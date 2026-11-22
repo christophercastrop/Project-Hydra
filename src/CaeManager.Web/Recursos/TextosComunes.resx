@@ -956,6 +956,9 @@
   <data name="MenuInboundQuienLee" xml:space="preserve">
     <value>Quién lee mis documentos</value>
   </data>
+  <data name="MenuInboundCredenciales" xml:space="preserve">
+    <value>Carnés de mis trabajadores</value>
+  </data>
   <data name="MenuGrupoInbound" xml:space="preserve">
     <value>Validación de contratistas</value>
   </data>

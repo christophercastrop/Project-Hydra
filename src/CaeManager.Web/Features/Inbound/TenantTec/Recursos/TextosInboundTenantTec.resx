@@ -156,6 +156,66 @@
   <data name="Continuar" xml:space="preserve">
     <value>Continuar</value>
   </data>
+  <data name="CrAvisoPresencia" xml:space="preserve">
+    <value>Descargar el carné no registra la entrada en el centro: la entrada se registra en la portería.</value>
+  </data>
+  <data name="CrColAccion" xml:space="preserve">
+    <value>Acción</value>
+  </data>
+  <data name="CrColCentros" xml:space="preserve">
+    <value>Centros</value>
+  </data>
+  <data name="CrColCliente" xml:space="preserve">
+    <value>Cliente</value>
+  </data>
+  <data name="CrColEstado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="CrColFechaDatos" xml:space="preserve">
+    <value>Fecha de los datos</value>
+  </data>
+  <data name="CrColTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="CrDescargar" xml:space="preserve">
+    <value>Descargar carné</value>
+  </data>
+  <data name="CrErrorDescarga" xml:space="preserve">
+    <value>No se ha podido descargar el carné. Inténtalo de nuevo.</value>
+  </data>
+  <data name="CrNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="CrNombreArchivo" xml:space="preserve">
+    <value>carne-de-acceso.pdf</value>
+  </data>
+  <data name="CrNotaAntelacion" xml:space="preserve">
+    <value>El carné se puede descargar desde el día anterior al acceso. Si los datos cambian, descárgalo de nuevo.</value>
+  </data>
+  <data name="CrPdfEmpresa" xml:space="preserve">
+    <value>Empresa</value>
+  </data>
+  <data name="CrPdfFechaDatos" xml:space="preserve">
+    <value>Fecha de los datos: {0}</value>
+  </data>
+  <data name="CrPdfPuesto" xml:space="preserve">
+    <value>Puesto</value>
+  </data>
+  <data name="CrPdfTitulo" xml:space="preserve">
+    <value>Carné de acceso · {0}</value>
+  </data>
+  <data name="CrTitulo" xml:space="preserve">
+    <value>Carnés de mis trabajadores</value>
+  </data>
+  <data name="CrVacioDescripcion" xml:space="preserve">
+    <value>Aparecen cuando un cliente emite la credencial de acceso de alguno de tus trabajadores.</value>
+  </data>
+  <data name="CrVacioTitulo" xml:space="preserve">
+    <value>Todavía no hay carnés</value>
+  </data>
+  <data name="CrValidoHasta" xml:space="preserve">
+    <value>Válido hasta el {0}</value>
+  </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
   </data>
