@@ -11,6 +11,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Aditiva y nula: la rellenan solo las dos ingestas (correo y WhatsApp) desde esta versión. Los adjuntos
+            // anteriores quedan con null y la lectura en segundo plano no los lee. Las concesiones de AdjuntosMensaje son
+            // de tabla (LineaBaseCompactada), así que la columna las hereda sin GRANT propio.
+            migrationBuilder.AddColumn<DateTime>(
+                name: "FechaIngestaUtc",
+                table: "AdjuntosMensaje",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "LecturasVegaAdjunto",
                 columns: table => new
@@ -70,6 +79,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 name: "LecturasVegaAdjunto");
 
             migrationBuilder.Sql("""ALTER TABLE public."AdjuntosMensaje" DROP CONSTRAINT "AK_AdjuntosMensaje_Id_TenantId";""");
+
+            migrationBuilder.DropColumn(
+                name: "FechaIngestaUtc",
+                table: "AdjuntosMensaje");
         }
     }
 }

@@ -48,10 +48,12 @@ public sealed class LectorVegaAdjunto(
 
     /// <summary>
     /// Lee el adjunto. Valor null si alguna de las dos puertas está cerrada: entonces no se abrió el archivo ni se llamó
-    /// al router. Fallo si el router falló.
+    /// al router. Fallo si el router falló. <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
+    /// documental; la lectura en segundo plano no la lee ni la escribe (DN-K, decisión de la subcoordinadora de
+    /// Comunicaciones del 2026-11-22).
     /// </summary>
     public async Task<Result<LecturaVegaDto?>> LeerAsync(
-        string archivoUrl, string nombreArchivo, string tipoEsperado, CancellationToken cancellationToken)
+        string archivoUrl, string nombreArchivo, string tipoEsperado, bool usarCache, CancellationToken cancellationToken)
     {
         // Nivel 0 por delante del kill-switch de despliegue, como en VerificacionIaDocumentoService.
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
@@ -66,7 +68,8 @@ public sealed class LectorVegaAdjunto(
         Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
         using (var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(almacenamiento, presupuestoMemoria, archivoUrl, cancellationToken))
         {
-            resultado = await router.ProcesarAsync(lectura.Contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken);
+            resultado = await router.ProcesarAsync(
+                lectura.Contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken, usarCache: usarCache);
         }
 
         if (resultado.EsFallido)

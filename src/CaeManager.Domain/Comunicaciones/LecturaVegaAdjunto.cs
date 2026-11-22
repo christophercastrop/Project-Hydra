@@ -22,8 +22,16 @@ public enum ResultadoLecturaVegaAdjunto
 /// SQL la migración. La fila no cambia tras escribirse: el rol de la aplicación solo tiene SELECT e INSERT.
 /// </para>
 /// </summary>
-public class LecturaVegaAdjunto : EntidadConTenant
+public class LecturaVegaAdjunto : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // DEC-38, como el resumen de ClasificacionRelevanciaCae o de SugerenciaGestionCorreo: el tipo detectado es texto
+    // libre de la IA sacado del contenido de un tercero. cae_app_soporte no tiene concesión sobre esta tabla y sí sobre
+    // RegistrosAuditoria: sin esta marca, Soporte TALVEG lo leería ahí. Lo demás de la fila (resultado, EsCae, confianza,
+    // identificadores, modelo y código de fallo) no es contenido y queda en claro. La marca es del Núcleo; el
+    // interceptor no nombra este tipo (ADR-013).
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(TipoDetectado)];
+
     public const int LongitudMaximaTipoDetectado = 150;
     public const int LongitudMaximaModelo = 200;
     public const int LongitudMaximaMotivoFallo = 100;

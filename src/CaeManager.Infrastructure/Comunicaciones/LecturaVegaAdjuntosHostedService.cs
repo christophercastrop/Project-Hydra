@@ -67,8 +67,10 @@ public class LecturaVegaAdjuntosHostedService(
             stoppingToken.ThrowIfCancellationRequested();
             try
             {
-                using var ambito = ambitoFactory.CreateScope();
+                // El Tenant se fija antes de abrir el ámbito, como en CierreConversacionesResueltasHostedService: así
+                // cualquier servicio que lo lea al construirse ya ve el Tenant propietario.
                 using var _ = AmbitoTenantExplicito.Establecer(tenantId);
+                using var ambito = ambitoFactory.CreateScope();
                 await ambito.ServiceProvider.GetRequiredService<LecturaVegaAdjuntosEntrantesService>()
                     .LeerPendientesAsync(stoppingToken);
             }

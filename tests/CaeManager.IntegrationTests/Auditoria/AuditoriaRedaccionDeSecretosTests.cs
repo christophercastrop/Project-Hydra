@@ -415,6 +415,32 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// DEC-38 (DN-K): el tipo que Vega escribe al leer un adjunto de entrada es texto de la IA sacado del contenido de un
+    /// tercero. Soporte TALVEG no lee LecturasVegaAdjunto pero sí RegistrosAuditoria; la confianza y el resultado, que no
+    /// son contenido, quedan en claro.
+    /// </summary>
+    [Fact]
+    public async Task El_tipo_detectado_de_una_lectura_de_Vega_no_aparece_en_claro_en_la_auditoria()
+    {
+        var mensajeId = await SembrarMensajeConAdjuntoAsync();
+
+        await using (var contexto = CrearContexto())
+        {
+            var adjuntoId = await contexto.AdjuntosMensaje.Where(a => a.MensajeId == mensajeId).Select(a => a.Id).FirstAsync();
+            contexto.LecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(
+                adjuntoId, esCae: true, TextoSecretoDelCuerpo, tipoDocumentoPropuestoId: null, confianza: 91,
+                duenoTrabajadorId: null, duenoEmpresaId: null, modelo: "modelo-de-prueba", DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        var registro = await ObtenerRegistroAsync(nameof(LecturaVegaAdjunto));
+
+        registro.DatosDespues.Should().NotContain(TextoSecretoDelCuerpo);
+        registro.DatosDespues.Should().Contain("\"TipoDetectado\":\"***\"");
+        registro.DatosDespues.Should().Contain("\"Confianza\":91");
+    }
+
+    /// <summary>
     /// Mismo motivo que el resto de tests hermanos de <c>DatosAntes</c>: la aplicación no reescribe el texto, y la columna
     /// ni lo admite para <c>cae_app_runtime</c>; se fuerza por el ChangeTracker para medir la redacción de un <c>Modified</c>.
     /// </summary>

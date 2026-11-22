@@ -402,6 +402,33 @@ public sealed class AnthropicParadaRespuestaTests
         }
     }
 
+    /// <summary>
+    /// «esDocumentoCae» es nuevo en el contrato (DN-K): un booleano, o su texto, se lee; cualquier otra forma, o su
+    /// ausencia, es null («no se sabe», nunca «no CAE») y no tumba el resto de la extracción.
+    /// </summary>
+    [Theory]
+    [InlineData(""","esDocumentoCae":true""", true)]
+    [InlineData(""","esDocumentoCae":false""", false)]
+    [InlineData(""","esDocumentoCae":"true" """, true)]
+    [InlineData(""","esDocumentoCae":"False" """, false)]
+    [InlineData(""","esDocumentoCae":"sí" """, null)]
+    [InlineData(""","esDocumentoCae":1""", null)]
+    [InlineData(""","esDocumentoCae":null""", null)]
+    [InlineData("", null)]
+    public async Task La_indicacion_esDocumentoCae_se_lee_solo_si_es_un_booleano_claro(string fragmento, bool? esperado)
+    {
+        var json = """{"tipoDetectado":"Certificado","campos":{"cifEmpresa":"B12345674"},"confianzaGeneral":88""" + fragmento + "}";
+        var manejador = new ManejadorFijo(Respuesta("end_turn", json));
+        var proveedor = new AnthropicDocumentAIProvider(new HttpClient(manejador), Opciones, NullLogger<AnthropicDocumentAIProvider>.Instance);
+
+        var resultado = await proveedor.ExtraerEstructuradoAsync("Texto", "Certificado");
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.EsDocumentoCae.Should().Be(esperado);
+        resultado.Valor.ConfianzaGeneral.Should().Be(88);
+        resultado.Valor.Campos.Should().ContainKey("cifEmpresa");
+    }
+
     private static string Respuesta(string motivoParada, string texto) =>
         JsonSerializer.Serialize(new
         {

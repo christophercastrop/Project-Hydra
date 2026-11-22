@@ -17,7 +17,14 @@ public interface IDocumentAIRouterService
     /// Cuando se indica, la <see cref="AuditoriaExtraccionIa"/> resultante queda
     /// enlazada a ese Documento — el enganche que permite registrar después la
     /// decisión humana (MACRO_PLAN § 6.6).
+    ///
+    /// <para>
+    /// Con <paramref name="usarCache"/> en false no se consulta ni se escribe la caché documental
+    /// (<see cref="ExtraccionIaCache"/>): la lectura en segundo plano de los adjuntos de entrada (DN-K) va siempre al
+    /// proveedor y no deja entradas que otro consumidor pueda servir después. La auditoría se registra igual.
+    /// </para>
     /// </summary>
     Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
-        byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default);
+        byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default,
+        bool usarCache = true);
 }

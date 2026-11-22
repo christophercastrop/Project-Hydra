@@ -82,7 +82,9 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
         var lector = new LectorVegaAdjunto(
             almacenamiento, presupuestoMemoria, router, opciones, instruccionTratamientoIa, tenantActual,
             tiposDocumentoContext, trabajadoresContext, empresasContext);
-        var resultado = await lector.LeerAsync(adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoDesconocido, cancellationToken);
+        // F-05 a demanda sigue sirviéndose de la caché documental, como antes de DN-K.
+        var resultado = await lector.LeerAsync(
+            adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoDesconocido, usarCache: true, cancellationToken);
 
         if (resultado.EsFallido)
             return Result.Fallo<DeteccionActualizacionDocumentoDto>(resultado.Error);

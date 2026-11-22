@@ -116,12 +116,14 @@ public class DocumentAIRouterService(
     }
 
     public async Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
-        byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default)
+        byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default,
+        bool usarCache = true)
     {
         var cronometro = Stopwatch.StartNew();
         var hash = CalcularHash(contenido);
 
-        var cacheado = await cacheRepositorio.ObtenerAsync(hash, tipoEsperado, cancellationToken);
+        // Sin caché (lectura en segundo plano de DN-K): ni se lee ni, más abajo, se escribe.
+        var cacheado = usarCache ? await cacheRepositorio.ObtenerAsync(hash, tipoEsperado, cancellationToken) : null;
         if (cacheado is not null)
         {
             var resultadoCache = DeserializarDesdeCache(cacheado.ExtraccionJson);
@@ -272,7 +274,7 @@ public class DocumentAIRouterService(
         // Una ampliación que falló por un error transitorio (OCR o estructuración)
         // no se cachea: la caché solo se invalida al cambiar la versión del
         // pipeline, y la lectura incompleta quedaría como definitiva.
-        var (entradaCachePendiente, vinculoCreado) = ampliacionFallida
+        var (entradaCachePendiente, vinculoCreado) = ampliacionFallida || !usarCache
             ? ((ExtraccionIaCache?)null, (ExtraccionIaCacheDocumento?)null)
             : await GuardarEnCacheAsync(hash, tipoEsperado, resultado.Valor, documentoId, cancellationToken);
         var incidencias = CombinarIncidencias(

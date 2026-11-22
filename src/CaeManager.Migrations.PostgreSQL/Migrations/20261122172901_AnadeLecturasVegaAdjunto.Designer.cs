@@ -1600,6 +1600,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<int>("EstadoReparto")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("FechaIngestaUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("MensajeId")
                         .HasColumnType("uuid");
 

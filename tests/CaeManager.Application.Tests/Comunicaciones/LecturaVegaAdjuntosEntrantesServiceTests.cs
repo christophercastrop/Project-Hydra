@@ -11,6 +11,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,28 +34,39 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     private readonly FileStorageServiceFalso _almacen = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly Instruccion _instruccion = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly RouterContado _router = new();
     private bool _activa = true;
+    private long _presupuestoBytes = 1L << 34;
 
     private LecturaVegaAdjuntosEntrantesService Crear()
     {
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
         var tenant = new Tenant(_tenant);
         var presupuesto = new PresupuestoMemoriaDocumentos(
-            Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = 1L << 34, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
+            Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
             TimeProvider.System);
         var lector = new LectorVegaAdjunto(
-            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, new EmpresasQueryContextFalso());
+            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
         return new LecturaVegaAdjuntosEntrantesService(
             _comunicaciones, lector, new Repositorio(_comunicaciones), _unitOfWork, opciones, _instruccion, tenant,
             NullLogger<LecturaVegaAdjuntosEntrantesService>.Instance);
     }
 
-    private async Task<AdjuntoMensaje> AdjuntoAsync(DireccionMensaje direccion = DireccionMensaje.Entrante)
+    /// <summary>
+    /// Por defecto, un adjunto de entrada ingerido ahora. <paramref name="sinIngesta"/> deja la hora de ingesta sin fijar,
+    /// como en un adjunto anterior a la columna; <paramref name="haceEnvio"/> mueve solo la fecha del mensaje.
+    /// </summary>
+    private async Task<AdjuntoMensaje> AdjuntoAsync(
+        DireccionMensaje direccion = DireccionMensaje.Entrante, TimeSpan? haceIngesta = null, TimeSpan haceEnvio = default,
+        bool sinIngesta = false)
     {
-        var mensaje = new Mensaje(Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", DateTime.UtcNow);
+        var mensaje = new Mensaje(
+            Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", DateTime.UtcNow - haceEnvio);
         var url = await _almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "reconocimiento.pdf");
         var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url);
+        if (!sinIngesta)
+            adjunto.RegistrarIngesta(DateTime.UtcNow - (haceIngesta ?? TimeSpan.Zero));
         _comunicaciones.ListaMensajes.Add(mensaje);
         _comunicaciones.ListaAdjuntosMensaje.Add(adjunto);
         return adjunto;
@@ -168,7 +180,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task Una_excepcion_del_router_se_guarda_como_lectura_fallida_y_la_cancelacion_si_se_propaga()
+    public async Task Una_excepcion_del_router_se_guarda_como_lectura_fallida()
     {
         _router.Excepcion = new HttpRequestException("caído");
         await AdjuntoAsync();
@@ -176,11 +188,122 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         await Crear().Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
         _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
             .Which.MotivoFallo.Should().Be(LecturaVegaAdjuntosEntrantesService.MotivoExcepcion);
+    }
 
+    /// <summary>
+    /// La cancelación llega durante la llamada al router, con el token aún vivo al entrar en el bucle: así la prueba
+    /// pasa por el <c>catch (OperationCanceledException)</c>. Sin él, el <c>catch</c> general la guardaría como lectura
+    /// fallida y la tragaría.
+    /// </summary>
+    [Fact]
+    public async Task Una_cancelacion_durante_la_lectura_se_propaga_sin_guardar_nada()
+    {
         await AdjuntoAsync();
         using var cancelado = new CancellationTokenSource();
-        await cancelado.CancelAsync();
+        _router.AlLlamar = () =>
+        {
+            cancelado.Cancel();
+            throw new OperationCanceledException(cancelado.Token);
+        };
+
         await Crear().Invoking(s => s.LeerPendientesAsync(cancelado.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_ventana_se_mide_con_la_hora_de_ingesta_y_no_con_la_de_envio()
+    {
+        var enviadoHaceDiasIngeridoAhora = await AdjuntoAsync(haceEnvio: TimeSpan.FromDays(5));
+        await AdjuntoAsync(haceIngesta: LecturaVegaAdjuntosEntrantesService.VentanaDeLectura + TimeSpan.FromMinutes(1));
+        await AdjuntoAsync(sinIngesta: true);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
+            .Which.AdjuntoMensajeId.Should().Be(enviadoHaceDiasIngeridoAhora.Id,
+                "uno ingerido fuera de la ventana o sin hora de ingesta (anterior a la columna) no se lee");
+    }
+
+    [Fact]
+    public async Task No_lee_los_adjuntos_que_ya_no_estan_pendientes_de_reparto()
+    {
+        var rechazado = await AdjuntoAsync();
+        rechazado.Rechazar("No es documentación", Guid.NewGuid(), DateTime.UtcNow);
+        var descartado = await AdjuntoAsync();
+        descartado.Descartar(Guid.NewGuid(), DateTime.UtcNow);
+        var asignado = await AdjuntoAsync();
+        asignado.MarcarAsignado(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_hueco_en_el_presupuesto_de_memoria_para_sin_escribir_y_el_adjunto_sigue_pendiente()
+    {
+        _presupuestoBytes = 1;
+        await AdjuntoAsync();
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0, "el archivo no se copió: la reserva falló antes");
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty("se reintenta en la siguiente pasada");
+
+        _presupuestoBytes = 1L << 34;
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_documento_de_Empresa_fija_el_dueno_por_CIF_unico()
+    {
+        var tipo = new TipoDocumento("Certificado de la Seguridad Social", 1, true, 0, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var empresa = new Empresa("Contratista de prueba", "B12345674");
+        _empresas.ListaEmpresas.Add(empresa);
+        _empresas.ListaEmpresas.Add(new Empresa("Otra empresa", "B87654323"));
+        _router.Resultado = Result.Exito(new ExtraccionEstructuradaDto(
+            "Certificado de la Seguridad Social", new Dictionary<string, string?> { ["cifEmpresa"] = "b-12345674" }, 85, null,
+            EsDocumentoCae: true));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.TipoDocumentoPropuestoId.Should().Be(tipo.Id);
+        lectura.DuenoEmpresaId.Should().Be(empresa.Id);
+        lectura.DuenoTrabajadorId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_empresas_con_el_mismo_CIF_dejan_la_lectura_sin_dueno()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento("Certificado de la Seguridad Social", 1, true, 0, AmbitoAplicacion.Empresa));
+        _empresas.ListaEmpresas.Add(new Empresa("Contratista de prueba", "B12345674"));
+        _empresas.ListaEmpresas.Add(new Empresa("Contratista duplicada", "B12345674"));
+        _router.Resultado = Result.Exito(new ExtraccionEstructuradaDto(
+            "Certificado de la Seguridad Social", new Dictionary<string, string?> { ["cifEmpresa"] = "B12345674" }, 85, null,
+            EsDocumentoCae: true));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.TieneDuenoUnico.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_lectura_en_segundo_plano_no_usa_la_cache_documental()
+    {
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        _router.UsosDeCache.Should().Equal(false);
     }
 
     [Fact]
@@ -227,12 +350,16 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
             Result.Exito(new ExtraccionEstructuradaDto(null, new Dictionary<string, string?>(), 80, null, EsDocumentoCae: true));
 
         public Exception? Excepcion { get; set; }
+        public Action? AlLlamar { get; set; }
         public int Llamadas { get; private set; }
+        public List<bool> UsosDeCache { get; } = [];
 
         public Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
-            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default)
+            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default, bool usarCache = true)
         {
             Llamadas++;
+            UsosDeCache.Add(usarCache);
+            AlLlamar?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             if (Excepcion is not null)
                 throw Excepcion;

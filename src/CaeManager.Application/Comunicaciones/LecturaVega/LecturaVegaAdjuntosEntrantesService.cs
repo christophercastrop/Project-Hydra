@@ -23,7 +23,13 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 /// <para>
 /// Idempotente: solo lee adjuntos sin lectura guardada, y la unicidad (TenantId, AdjuntoMensajeId) de la tabla impide
 /// una segunda fila aunque dos ejecuciones coincidan. Una lectura fallida se guarda como <c>Fallida</c> y no se
-/// reintenta. Está desacoplado de la ingesta: un fallo aquí no la toca.
+/// reintenta (tampoco ante un error pasajero del proveedor, que hoy no se distingue: hueco declarado en la PR 1 de
+/// DN-K). Está desacoplado de la ingesta: un fallo aquí no la toca.
+/// </para>
+///
+/// <para>
+/// Solo lee los adjuntos ingeridos en <see cref="VentanaDeLectura"/> (por <see cref="AdjuntoMensaje.FechaIngestaUtc"/>)
+/// y aún pendientes de reparto, y nunca usa la caché documental: cada lectura va al proveedor.
 /// </para>
 /// </summary>
 public sealed class LecturaVegaAdjuntosEntrantesService(
@@ -36,7 +42,7 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
     public const int LoteMaximo = 20;
 
     /// <summary>
-    /// Solo se leen los adjuntos llegados en este margen. Encender la puerta no lanza una lectura del histórico: ese
+    /// Solo se leen los adjuntos ingeridos en este margen (hora de ingesta, no de envío). Encender la puerta no lanza una lectura del histórico: ese
     /// relleno, si se quiere, es una decisión aparte (coste de IA y tratamiento de datos antiguos).
     /// </summary>
     public static readonly TimeSpan VentanaDeLectura = TimeSpan.FromDays(1);
@@ -55,14 +61,19 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return 0;
 
+        // La ventana se mide con la hora de ingesta, no con la de envío del mensaje (un correo enviado hace días y
+        // recibido ahora se lee; uno ingerido antes de que existiera la columna, no). Solo los adjuntos aún por repartir:
+        // uno ya asignado, rechazado, descartado o dividido lo ha resuelto una persona y leerlo solo costaría.
         var desde = DateTime.UtcNow - VentanaDeLectura;
         var pendientes = await (
                 from adjunto in comunicacionesContext.AdjuntosMensaje
                 join mensaje in comunicacionesContext.Mensajes on adjunto.MensajeId equals mensaje.Id
                 where mensaje.Direccion == DireccionMensaje.Entrante
-                      && mensaje.FechaUtc >= desde
+                      && adjunto.FechaIngestaUtc != null
+                      && adjunto.FechaIngestaUtc >= desde
+                      && adjunto.EstadoReparto == EstadoRepartoAdjunto.Pendiente
                       && !comunicacionesContext.LecturasVegaAdjunto.Any(l => l.AdjuntoMensajeId == adjunto.Id)
-                orderby mensaje.FechaUtc
+                orderby adjunto.FechaIngestaUtc
                 select new { adjunto.Id, adjunto.ArchivoUrl, adjunto.NombreArchivo })
             .Take(LoteMaximo)
             .ToListAsync(cancellationToken);
@@ -75,7 +86,9 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             LecturaVegaAdjunto? lectura;
             try
             {
-                var resultado = await lector.LeerAsync(adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, cancellationToken);
+                // Sin caché documental: ni se sirve de una lectura anterior ni deja una para otros (DN-K).
+                var resultado = await lector.LeerAsync(
+                    adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, usarCache: false, cancellationToken);
                 if (resultado.EsFallido)
                 {
                     lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, DateTime.UtcNow);
