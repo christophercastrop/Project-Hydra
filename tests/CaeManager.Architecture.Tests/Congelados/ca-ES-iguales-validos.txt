@@ -67,3 +67,6 @@ Administrador
 #
 # 2026-11-17 (regla del plazo de una Conversación, TextosPlazoConversacion): «Crítica: 1 h laborable» se escribe igual en catalán; adjetivo, cifra y unidad coinciden.
 Crítica: 1 h laborable
+#
+# 2026-11-23 (carnés de los Trabajadores del Tenant TEC, AF-04): «No disponible» se escribe igual en catalán (adverbio y adjetivo coinciden); estado del carné.
+No disponible

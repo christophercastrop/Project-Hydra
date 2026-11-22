@@ -92,6 +92,12 @@ public class PaginasClasificadasParaElEncargoTests
             "pantalla del Tenant TEC sin backend (shortcut de B-09): quién lee sus documentos y su autorización única; "
             + "solo muestra «no disponible» y no lee datos; su clasificación se revisa al cablear B-09, junto con la de "
             + "Requerimientos",
+        ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/Credenciales.razor"] =
+            "carnés de los Trabajadores del Tenant TEC (AF-04): no puede ir en PaginasExcluidasDelEncargo porque el Núcleo no "
+            + "conoce a Inbound (ADR-013 § 4.1, regla 3); como Requerimientos, lee por ObtenerCarnesTecQuery, que pide "
+            + "ParticipanteTec y el rol Administrador y cuya área AutorizacionesLectura está excluida del encargo no pleno, así que "
+            + "quien administra por ese encargo no recibe ningún carné (falla cerrado en la petición). Excluir también la "
+            + "página, para que no aparezca, queda pendiente con la de Requerimientos",
     };
 
 
