@@ -837,6 +837,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConfiguracionQueryContext"),
+        // Carné del Trabajador del Tenant TEC (AF-04): las credenciales llegan solo por la lectura entre Tenants
+        // ILectorCredencialesTec; el nombre, el puesto y la razón social de la Empresa salen del propio Trabajador y de su
+        // Empresa en el Tenant TEC activo, no de la instantánea del Tenant TCE. Solo lectura, del propio Tenant.
+        ("CredencialesAcceso.ObtenerCarnesTecQueryHandler", "ITrabajadoresQueryContext"),
+        ("CredencialesAcceso.ObtenerCarnesTecQueryHandler", "IEmpresasQueryContext"),
         // Subida a un requerimiento (demo Inbound, P2): elige el tipo propio del mismo nombre (D1) y busca el documento
         // vigente propio del sujeto para decidir entre crear y renovar; escribe por CrearDocumento/RenovarDocumento.
         ("AutorizacionesLectura.SubirDocumentoRequerimientoTecCommandHandler", "ITiposDocumentoQueryContext"),

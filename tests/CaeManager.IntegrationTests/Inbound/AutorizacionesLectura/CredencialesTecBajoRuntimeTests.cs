@@ -1,0 +1,385 @@
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+/// <summary>
+/// Carné del Trabajador del Tenant TEC (AF-04): <c>app_inbound_tec_credenciales()</c> bajo <c>cae_app_runtime</c> con el
+/// contexto firmado. El Tenant TEC lee las credenciales de acceso que el Tenant TCE emitió a sus Trabajadores (origen el
+/// Tenant TEC del contexto), una por Trabajador y Tenant TCE, con los Centros de los contratos de acceso que pasan el gate
+/// D10 y en los que ese Trabajador tiene alguna evidencia. Sin ninguna identidad de persona del Tenant TCE ni motivo de
+/// revocación (P-4); un carné no disponible sale sin serie ni fecha, así que no hay con qué firmar.
+/// </summary>
+public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
+{
+    private const string Funcion = "public.app_inbound_tec_credenciales()";
+    private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    private static readonly DateTime Antes = new(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Despues = new(2026, 11, 15, 9, 0, 0, DateTimeKind.Utc);
+
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tce = new("Logística Delta Sur S.A.");
+    private readonly Tenant _tec = new("Montajes Moncayo S.L.");
+    private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
+    private readonly Guid _usuarioTec = Guid.NewGuid();
+    private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly Guid _gestorTce = Guid.NewGuid();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+
+    // Trabajadores del Tenant TEC: identificadores de otro Tenant, sin FK.
+    private readonly Guid _conCarne = Guid.NewGuid();
+    private readonly Guid _revocado = Guid.NewGuid();
+    private readonly Guid _reemitido = Guid.NewGuid();
+    private readonly Guid _sinEvidencia = Guid.NewGuid();
+    private readonly Guid _soloEnFinalizado = Guid.NewGuid();
+    private readonly Guid _credencialEliminada = Guid.NewGuid();
+    private readonly Guid _deOtroTec = Guid.NewGuid();
+
+    private Guid _centroSinFin;
+    private Guid _centroConFin;
+    private Guid _centroFinalizado;
+    private DateOnly _finContrato;
+    private Guid _credencialConCarne;
+    private Guid _credencialRevocada;
+    private Guid _credencialReemitida;
+    private Guid _credencialRevocadaPosterior;
+    private readonly Dictionary<string, Guid> _credencialesExcluidas = [];
+
+    public async Task InitializeAsync()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        await contexto.Database.MigrateAsync();
+        contexto.Tenants.AddRange(_tce, _tec, _otroTec);
+
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial de Delta Sur", "B10380186", false, null, null);
+        var contratistaLocal = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        contexto.Empresas.AddRange(cliente, contratistaLocal);
+        var centroSinFin = new Centro(cliente.Id, cliente.Id, "Nave logística norte");
+        var centroConFin = new Centro(cliente.Id, cliente.Id, "Nave logística sur");
+        var centroFinalizado = new Centro(cliente.Id, cliente.Id, "Almacén cerrado");
+        contexto.Centros.AddRange(centroSinFin, centroConFin, centroFinalizado);
+        var formacion = new TipoDocumento("Formación específica del puesto", null, false, 0, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        contexto.TiposDocumento.Add(formacion);
+        await contexto.SaveChangesAsync();
+        _centroSinFin = centroSinFin.Id;
+        _centroConFin = centroConFin.Id;
+        _centroFinalizado = centroFinalizado.Id;
+        _finContrato = _hoy.AddDays(30);
+
+        ContratoAcceso Contrato(Guid centro, DateOnly? fin = null)
+        {
+            var c = ContratoAcceso.Crear(cliente.Id, centro, contratistaLocal.Id, _hoy.AddDays(-10), fin, null);
+            c.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(c);
+            return c;
+        }
+
+        var sinFin = Contrato(centroSinFin.Id);
+        var conFin = Contrato(centroConFin.Id, _finContrato);
+        var finalizado = Contrato(centroFinalizado.Id);
+        finalizado.Finalizar(_hoy.AddDays(-1));
+        contexto.ProductosContratados.Add(LineaInbound());
+        await contexto.SaveChangesAsync();
+
+        // Evidencias: lo que pone a un Trabajador en un contrato (supuesto H5 de AF-02).
+        foreach (var contrato in new[] { sinFin, conFin, finalizado })
+            contexto.EvidenciasInbound.Add(Evidencia(contrato.Id, _tec.Id, formacion.Id, _conCarne));
+        foreach (var trabajador in new[] { _revocado, _reemitido, _credencialEliminada })
+            contexto.EvidenciasInbound.Add(Evidencia(sinFin.Id, _tec.Id, formacion.Id, trabajador));
+        contexto.EvidenciasInbound.Add(Evidencia(finalizado.Id, _tec.Id, formacion.Id, _soloEnFinalizado));
+        // Una evidencia de otro Tenant TEC colgada del contrato vinculado a este.
+        contexto.EvidenciasInbound.Add(Evidencia(sinFin.Id, _otroTec.Id, formacion.Id, _deOtroTec));
+
+        var conCarne = Emitir(_tec.Id, _conCarne, Antes);
+        var revocada = Emitir(_tec.Id, _revocado, Antes);
+        revocada.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _gestorTce, Despues);
+        // La Emitida gana aunque la revocada sea posterior: el orden es primero el estado y después la fecha.
+        var reemitida = Emitir(_tec.Id, _reemitido, Antes);
+        var revocadaPosterior = Emitir(_tec.Id, _reemitido, Despues);
+        revocadaPosterior.Revocar(MotivoRevocacionCredencial.FinDeLaRelacion, _gestorTce, Despues);
+        var sinEvidencia = Emitir(_tec.Id, _sinEvidencia, Antes);
+        var soloEnFinalizado = Emitir(_tec.Id, _soloEnFinalizado, Antes);
+        var eliminada = Emitir(_tec.Id, _credencialEliminada, Antes);
+        eliminada.MarcarComoEliminado(_gestorTce);
+        var deOtroTec = Emitir(_otroTec.Id, _deOtroTec, Antes);
+        contexto.CredencialesAcceso.AddRange(conCarne, revocada, reemitida, revocadaPosterior, sinEvidencia, soloEnFinalizado,
+            eliminada, deOtroTec);
+        await contexto.SaveChangesAsync();
+
+        _credencialConCarne = conCarne.Id;
+        _credencialRevocada = revocada.Id;
+        _credencialReemitida = reemitida.Id;
+        _credencialRevocadaPosterior = revocadaPosterior.Id;
+        _credencialesExcluidas["sin evidencia del Trabajador en ningún contrato"] = sinEvidencia.Id;
+        _credencialesExcluidas["evidencia solo en un contrato Finalizado (gate D10)"] = soloEnFinalizado.Id;
+        _credencialesExcluidas["credencial eliminada"] = eliminada.Id;
+        _credencialesExcluidas["credencial de otro Tenant TEC"] = deOtroTec.Id;
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task El_carne_disponible_da_serie_y_los_Centros_de_los_contratos_que_pasan_el_gate()
+    {
+        var filas = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).ToList();
+
+        filas.Select(f => f.CentroId).Should().BeEquivalentTo(new[] { _centroSinFin, _centroConFin },
+            "el contrato Finalizado no pasa el gate D10 aunque el Trabajador tenga evidencia en él");
+        filas.Should().OnlyContain(f => f.TenantTceId == _tce.Id && f.TenantTceNombre == _tce.Nombre
+                                        && f.TrabajadorOrigenId == _conCarne && f.Disponible && f.Serie == 1);
+        filas.Single(f => f.CentroId == _centroSinFin).VigenteHasta.Should().BeNull("el contrato no tiene fecha de fin");
+        filas.Single(f => f.CentroId == _centroConFin).VigenteHasta.Should().Be(_finContrato);
+        filas.Should().OnlyContain(f => f.FechaDatosUtc > DateTime.UtcNow.AddMinutes(-5), "es el instante de la lectura");
+        (await CentroDelContratoFinalizadoExisteAsync()).Should().BeTrue("control: el Centro del contrato Finalizado existe");
+    }
+
+    [Fact]
+    public async Task Una_credencial_revocada_sale_no_disponible_sin_serie_ni_fecha()
+    {
+        var fila = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().ContainSingle(f => f.TrabajadorOrigenId == _revocado).Subject;
+
+        fila.Should().Be(new Fila(_credencialRevocada, _tce.Id, _tce.Nombre, _revocado, false, null, _centroSinFin,
+            "Nave logística norte", null, fila.FechaDatosUtc));
+    }
+
+    [Fact]
+    public async Task La_Emitida_gana_sobre_una_revocada_posterior_del_mismo_Trabajador()
+    {
+        var filas = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.TrabajadorOrigenId == _reemitido).ToList();
+
+        filas.Should().ContainSingle().Which.Should().Match<Fila>(f => f.CredencialId == _credencialReemitida && f.Disponible && f.Serie == 1);
+        filas.Should().NotContain(f => f.CredencialId == _credencialRevocadaPosterior, "una sola credencial por Trabajador y Tenant TCE");
+    }
+
+    [Fact]
+    public async Task Sin_evidencia_en_un_contrato_que_pasa_el_gate_eliminada_o_de_otro_origen_no_sale()
+    {
+        var credenciales = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.CredencialId).ToList();
+
+        credenciales.Should().Contain(_credencialConCarne, "control: la credencial que pasa el gate sí se lee");
+        foreach (var (caso, credencial) in _credencialesExcluidas)
+        {
+            credenciales.Should().NotContain(credencial, caso);
+            (await CredencialExisteAsync(credencial)).Should().BeTrue($"control: la credencial «{caso}» existe y la quita la función");
+        }
+    }
+
+    [Fact]
+    public async Task Otro_Tenant_TEC_no_ve_nada_aunque_la_GUC_diga_el_Tenant_TEC_vinculado()
+    {
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEmpty(
+            "ni siquiera su credencial con evidencia colgada del contrato vinculado a otro Tenant TEC");
+
+        // La conexión puede escribir app.tenant_id, pero no firmar el contexto: el Tenant TEC sale del token.
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec, $"SET LOCAL app.tenant_id = '{_tec.Id}';")).Should().BeEmpty();
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotBeEmpty("control: con su propio token, el Tenant TEC sí lee");
+    }
+
+    [Fact]
+    public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501()
+    {
+        foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
+                 {
+                     (_, _) => Task.CompletedTask,
+                     (conexion, transaccion) => ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, local: true, transaccion: transaccion),
+                 })
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync();
+            await firmar(conexion, transaccion);
+            await using var comando = new NpgsqlCommand($"SELECT * FROM {Funcion};", conexion, transaccion);
+
+            var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+
+            excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin carnés»");
+        }
+    }
+
+    [Fact]
+    public async Task Ninguna_columna_del_resultado_identifica_a_una_persona_del_Tenant_TCE_ni_da_el_motivo()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            $"""
+            SELECT a.nombre
+              FROM pg_proc p, unnest(p.proargnames, p.proargmodes) WITH ORDINALITY AS a(nombre, modo, orden)
+             WHERE p.oid = '{Funcion}'::regprocedure AND a.modo = 't'
+             ORDER BY a.orden;
+            """, conexion);
+        var columnas = new List<string>();
+        await using (var lector = await comando.ExecuteReaderAsync())
+        {
+            while (await lector.ReadAsync())
+                columnas.Add(lector.GetString(0));
+        }
+
+        columnas.Should().Equal("CredencialId", "TenantTceId", "TenantTceNombre", "TrabajadorOrigenId", "Disponible", "Serie",
+            "CentroId", "CentroNombre", "VigenteHasta", "FechaDatosUtc");
+        columnas.Should().NotContain(c => c.Contains("Usuario", StringComparison.OrdinalIgnoreCase)
+                                          || c.Contains("Motivo", StringComparison.OrdinalIgnoreCase)
+                                          || c.Contains("Sujeto", StringComparison.OrdinalIgnoreCase)
+                                          || c.Contains("Documento", StringComparison.OrdinalIgnoreCase)
+                                          || c.Contains("Token", StringComparison.OrdinalIgnoreCase),
+            "P-4: ni quién emitió o revocó, ni por qué, ni la instantánea del sujeto; y el token lo firma la aplicación");
+    }
+
+    [Fact]
+    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand($"""
+            SELECT p.prosecdef, p.proconfig, p.provolatile::text, p.pronargs,
+                   p.proowner = (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public."CredencialesAcceso"'::regclass),
+                   COALESCE((SELECT bool_or(a.grantee = 0) FROM aclexplode(p.proacl) a), true),
+                   has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE')
+            FROM pg_proc p WHERE p.oid = '{Funcion}'::regprocedure;
+            """, conexion);
+
+        await using var lector = await comando.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue();
+        lector.GetBoolean(0).Should().BeTrue("sin SECURITY DEFINER no leería nada del Tenant TCE");
+        lector.GetFieldValue<string[]>(1).Should().Equal(["search_path=pg_catalog, pg_temp"]);
+        lector.GetString(2).Should().Be("v", "lee clock_timestamp() para la fecha de los datos y el gate de la línea Inbound");
+        lector.GetInt16(3).Should().Be(0, "ningún parámetro elige el Tenant TEC");
+        lector.GetBoolean(4).Should().BeTrue("lee con el propietario de las tablas");
+        lector.GetBoolean(5).Should().BeFalse("PUBLIC no la ejecuta");
+        lector.GetBoolean(6).Should().BeTrue();
+        lector.GetBoolean(7).Should().BeFalse("Soporte TALVEG no lee las credenciales de un Tenant TEC");
+        lector.GetBoolean(8).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_lector_de_Infrastructure_traduce_las_filas_de_la_funcion()
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, tenantOrigenId: _tec.Id, usuarioId: _usuarioTec,
+            local: true, transaccion: transaccion);
+        var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
+        await contexto.Database.UseTransactionAsync(transaccion);
+
+        var credenciales = await new LectorCredencialesTecEnBase(contexto).CredencialesAsync();
+
+        credenciales.Select(c => c.CredencialId).Distinct().Should().BeEquivalentTo(
+            new[] { _credencialConCarne, _credencialRevocada, _credencialReemitida });
+        var conFin = credenciales.Single(c => c.CredencialId == _credencialConCarne && c.CentroId == _centroConFin);
+        conFin.Should().Be(new CredencialTecDto(_credencialConCarne, _tce.Id, _tce.Nombre, _conCarne, true, 1, _centroConFin,
+            "Nave logística sur", _finContrato, conFin.FechaDatosUtc));
+        conFin.FechaDatosUtc.Kind.Should().Be(DateTimeKind.Utc);
+        credenciales.Single(c => c.CredencialId == _credencialRevocada).Should().Match<CredencialTecDto>(
+            c => !c.Disponible && c.Serie == null && c.VigenteHasta == null);
+        credenciales.Should().NotContain(c => c.CentroId == _centroFinalizado);
+    }
+
+    private sealed record Fila(
+        Guid CredencialId, Guid TenantTceId, string TenantTceNombre, Guid TrabajadorOrigenId, bool Disponible, int? Serie,
+        Guid CentroId, string CentroNombre, DateOnly? VigenteHasta, DateTime FechaDatosUtc);
+
+    private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+            local: true, transaccion: transaccion);
+
+        await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
+            ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
+        if (antes is not null)
+        {
+            await using var previo = new NpgsqlCommand(antes, conexion, transaccion);
+            await previo.ExecuteNonQueryAsync();
+        }
+
+        await using var comando = new NpgsqlCommand($"SELECT * FROM {Funcion};", conexion, transaccion);
+        var filas = new List<Fila>();
+        await using var lector = await comando.ExecuteReaderAsync();
+        while (await lector.ReadAsync())
+        {
+            filas.Add(new Fila(
+                lector.GetGuid(0), lector.GetGuid(1), lector.GetString(2), lector.GetGuid(3), lector.GetBoolean(4),
+                lector.IsDBNull(5) ? null : lector.GetInt32(5), lector.GetGuid(6), lector.GetString(7),
+                lector.IsDBNull(8) ? null : lector.GetFieldValue<DateOnly>(8), lector.GetFieldValue<DateTime>(9)));
+        }
+
+        return filas;
+    }
+
+    private async Task<bool> CredencialExisteAsync(Guid credencial)
+    {
+        // Identidad propietaria: ve las filas sin la RLS.
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """SELECT count(*) FROM public."CredencialesAcceso" WHERE "Id" = @credencial;""", conexion);
+        comando.Parameters.AddWithValue("credencial", credencial);
+        return (long)(await comando.ExecuteScalarAsync())! == 1;
+    }
+
+    private async Task<bool> CentroDelContratoFinalizadoExisteAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM public."ContratosAcceso"
+             WHERE "CentroId" = @centro AND "Estado" = 'Finalizado' AND "TenantContratistaId" = @tec;
+            """, conexion);
+        comando.Parameters.AddWithValue("centro", _centroFinalizado);
+        comando.Parameters.AddWithValue("tec", _tec.Id);
+        return (long)(await comando.ExecuteScalarAsync())! == 1;
+    }
+
+    private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador, DateTime momento) =>
+        CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio de Montajes Moncayo", "00000000T"),
+            _gestorTce, momento);
+
+    // Cada evidencia con su propio Documento de origen (sin FK: es un identificador del Tenant TEC) y su propia autorización.
+    private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, Guid trabajador) =>
+        EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato, tenantOrigen, Guid.NewGuid(), Guid.NewGuid()), tipo,
+            new EvidenciaInbound.Sujeto(trabajador, "Trabajador ficticio de Montajes Moncayo", "00000000T"),
+            _hoy.AddDays(-20), _hoy.AddDays(300), false, null,
+            new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),
+            _gestorTce, Antes);
+
+    private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+
+    private CaeManagerDbContext Contexto(Guid tenantId)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadena, n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant))
+            .Options;
+        return new(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+}

@@ -144,6 +144,9 @@ namespace CaeManager.Architecture.Tests
             "ObtenerAuditoriaIaQuery",
             "ObtenerAuditoriaQuery",
             "ObtenerAutorizacionesLecturaQuery",
+            // AF-04: el carné del Trabajador del Tenant TEC lee por la lectura entre Tenants de AutorizacionesLectura y queda
+            // excluido del encargo no pleno como el resto del área.
+            "ObtenerCarnesTecQuery",
             "ObtenerClavesApiDeMiOrganizacionQuery",
             "ObtenerClavesApiQuery",
             "ObtenerCobrosLiquidacionOperadorCaeQuery",
