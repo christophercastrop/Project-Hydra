@@ -2,11 +2,13 @@
 @* Pantalla 20 de la maqueta de Inbound, «Gobierno de Inbound»: los ajustes del Tenant TCE, solo para su Administrador (el rol Administrador tal
    como lo comprueban las demás pantallas de configuración; no se crea ninguna capacidad nueva). Hoy contiene la convalidación entre
    Tenants TCE (CA-21), que activa solo el Administrador; la validación automática por tipo de documento llega en la ola siguiente y se enseña
-   como «Próximamente». Sin backend fusionado (B-36): el servicio responde «no disponible» y la pantalla no pinta ningún ajuste. *@
+   como «Próximamente». Sin backend fusionado (B-36): el servicio responde «no disponible» y la pantalla no pinta ningún ajuste.
+   Es una vista previa: lo que se cambia no se guarda, y el aviso de la cabecera y los controles deshabilitados lo dicen. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
 @inject IServicioGobiernoInbound Servicio
 @inject ToastService ToastService
@@ -18,6 +20,10 @@
 
 <div class="contenedor-pagina lista-design gb">
     <CabeceraListado Titulo="Reglas de validación" />
+    @if (VistaPrevia)
+    {
+        <AvisoVistaPrevia />
+    }
     <p class="gb-subtitulo">Ajustes de @NombreConPunto Solo los ve su Administrador.</p>
 
     @if (_reservada)
@@ -49,7 +55,7 @@
                     <p>Un documento que una persona de la empresa que gestiona esta organización ya validó en otra organización que esa misma empresa gestiona puede darse por bueno aquí, sin volver a validarlo.</p>
                 </div>
                 <button type="button" role="switch" class="gb-sw" aria-checked="@(_activa ? "true" : "false")"
-                        aria-label="Activar la convalidación entre organizaciones" @onclick="Alternar"></button>
+                        aria-label="Activar la convalidación entre organizaciones" disabled="@VistaPrevia" title="@MotivoVistaPrevia" @onclick="Alternar"></button>
             </div>
             <div class="@("gb-sub" + (_activa ? "" : " gb-sub-apagado"))">
                 <h3>Con qué organizaciones</h3>
@@ -59,7 +65,7 @@
                     {
                         var tenant = t;
                         <label class="gb-chk">
-                            <input type="checkbox" checked="@_tenants.Contains(tenant.Id)" disabled="@(!_activa)" @onchange="() => Cambiar(() => Marcar(_tenants, tenant.Id))" />
+                            <input type="checkbox" checked="@_tenants.Contains(tenant.Id)" disabled="@(!_activa || VistaPrevia)" @onchange="() => Cambiar(() => Marcar(_tenants, tenant.Id))" />
                             <span>@tenant.Nombre<small>@tenant.Nota</small></span>
                         </label>
                     }
@@ -86,7 +92,7 @@
                         var marcados = todos.Count(_tipos.Contains);
                         <div class="gb-ent">
                             <label class="gb-chk gb-ent-t">
-                                <input type="checkbox" checked="@(marcados == todos.Count)" disabled="@(!_activa)"
+                                <input type="checkbox" checked="@(marcados == todos.Count)" disabled="@(!_activa || VistaPrevia)"
                                        @onchange="() => Cambiar(() => MarcarTodos(todos, marcados != todos.Count))" />
                                 <span>@entidad <span class="gb-mut">@marcados de @todos.Count</span></span>
                             </label>
@@ -94,7 +100,7 @@
                             {
                                 var clave = tipo.Clave;
                                 <label class="gb-chk">
-                                    <input type="checkbox" checked="@_tipos.Contains(clave)" disabled="@(!_activa)" @onchange="() => Cambiar(() => Marcar(_tipos, clave))" />
+                                    <input type="checkbox" checked="@_tipos.Contains(clave)" disabled="@(!_activa || VistaPrevia)" @onchange="() => Cambiar(() => Marcar(_tipos, clave))" />
                                     <span>@tipo.Nombre</span>
                                 </label>
                             }
@@ -156,14 +162,22 @@
                 <span class="gb-error" role="alert">@_mensajeError</span>
             }
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="SinCambios" OnClick="Cancelar">Cancelar</Boton>
-            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(SinCambios || _guardando || MotivoNoGuardar is not null)" Cargando="_guardando"
-                   title="@MotivoNoGuardar" OnClick="GuardarAsync">Guardar</Boton>
+            <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(VistaPrevia || SinCambios || _guardando || MotivoNoGuardar is not null)" Cargando="_guardando"
+                   title="@(MotivoVistaPrevia ?? MotivoNoGuardar)" OnClick="GuardarAsync">Guardar</Boton>
         </div>
     }
 </div>
 </LimiteDeErrores>
 
 @code {
+    /// <summary>
+    /// Mientras el servicio no persista (B-36), la pantalla es una vista previa: avisa en la cabecera y deja deshabilitado lo que
+    /// fingiría guardar. Solo los tests de los flujos de guardado lo apagan; al llegar el backend se borra el parámetro con el aviso.
+    /// </summary>
+    [Parameter] public bool VistaPrevia { get; set; } = true;
+
+    private string? MotivoVistaPrevia => VistaPrevia ? AvisoVistaPrevia.Texto : null;
+
     private GobiernoInbound? _datos;
     private bool _cargando = true;
     private bool _error;
@@ -234,7 +248,11 @@
 
     private static string Cuando(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", new System.Globalization.CultureInfo("es-ES"));
 
-    private void Alternar() => Cambiar(() => _activa = !_activa);
+    private void Alternar()
+    {
+        if (VistaPrevia) return;
+        Cambiar(() => _activa = !_activa);
+    }
 
     private void Cambiar(Action cambio)
     {
@@ -263,7 +281,7 @@
 
     private async Task GuardarAsync()
     {
-        if (SinCambios || MotivoNoGuardar is not null) return;
+        if (VistaPrevia || SinCambios || MotivoNoGuardar is not null) return;
         _guardando = true;
         _mensajeError = null;
         try

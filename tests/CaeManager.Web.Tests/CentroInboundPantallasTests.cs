@@ -632,6 +632,39 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Markup.Should().Contain("Ningún Centro ha publicado información");
     }
 
+    [Fact]
+    public async Task Informacion_del_Centro_marca_la_vista_previa_conserva_la_lectura_y_no_ofrece_guardar()
+    {
+        Preparar(docs: [Documento("Riesgos de la zona de muelles", alDia: true), Documento("Normas de seguridad del Centro", alDia: false)]);
+
+        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
+
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be("Vista previa: esta pantalla aún no guarda los cambios.");
+        cut.Find("[data-pieza=banda]").GetAttribute("role").Should().Be("status");
+        // Lo que tenía la pantalla sigue: título, subtítulo, filtros, lista y panel de detalle con sus acuses y versiones.
+        cut.Find("h1").TextContent.Should().Contain("Información del Centro");
+        cut.Find("[data-pieza=subtitulo-informacion]").TextContent.Should().Contain("Lo que cada Centro entrega");
+        cut.FindAll("input[data-filtro-pantalla]").Should().ContainSingle();
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+        cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Acuse pendiente").And.Contain("Versiones");
+        // Las únicas acciones de escritura siguen deshabilitadas, y la pantalla no dice «guardado» en ningún sitio.
+        var escritura = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Editar").ToList();
+        escritura.Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
+        escritura.ForEach(b => b.Click());
+        cut.Markup.Should().NotContain("uardado").And.NotContain("uardada");
+        Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>().Mensajes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Informacion_del_Centro_sin_backend_tambien_marca_la_vista_previa()
+    {
+        Preparar();
+
+        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
+
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be("Vista previa: esta pantalla aún no guarda los cambios.");
+    }
+
     // ---------------------------------------------------------------- Alineación con Outbound: cabecera sin antetítulo y barra compartida
 
     [Fact]

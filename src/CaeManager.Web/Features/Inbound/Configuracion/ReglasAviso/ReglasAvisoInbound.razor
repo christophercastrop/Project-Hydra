@@ -2,10 +2,13 @@
 @* Pantalla 18 de la maqueta de Inbound, «Reglas de aviso» (CA-19): cuándo y con qué texto avisa el Tenant TCE a sus Empresas contratistas de lo que
    vence o no está al día, y qué le llega al Gestor CAE. Las de serie las pone TALVEG: se pausan o se editan, no se eliminan. Sin backend
    fusionado (no hay un B-xx propio de CA-19 en el plan de backend: las Commands y Queries de la tarjeta 18 cuelgan de B-31): el servicio
-   responde «no disponible» y la pantalla no pinta ninguna regla. La línea Inbound activa (gate B-01) la impone el menú y la base. *@
+   responde «no disponible» y la pantalla no pinta ninguna regla. La línea Inbound activa (gate B-01) la impone el menú y la base.
+   Es una vista previa: lo que se cambia no se guarda. Se puede leer cada regla (Editar abre su contenido), pero Añadir, Eliminar,
+   el interruptor de estado y Guardar quedan deshabilitados con el aviso de la cabecera. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
 @inject IServicioReglasAviso Servicio
 @inject ToastService ToastService
@@ -17,9 +20,13 @@
 <div class="contenedor-pagina lista-design ra">
     <CabeceraListado Titulo="Reglas de aviso" Contador="@(_datos is null ? null : _datos.Reglas.Count)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null)" OnClick="Anadir">Añadir</Boton></SoloConEscritura>
+            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || VistaPrevia)" title="@MotivoVistaPrevia" OnClick="Anadir">Añadir</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
+    @if (VistaPrevia)
+    {
+        <AvisoVistaPrevia />
+    }
     <p class="ra-subtitulo">Cuándo y con qué texto avisa TALVEG a las Empresas contratistas de @(_datos?.TenantTce ?? "esta organización") de lo que vence o no está al día, y qué le llega al Gestor CAE. Las reglas de serie las pone TALVEG: se pausan o se editan, no se eliminan.</p>
 
     @if (_cargando)
@@ -89,7 +96,8 @@
                             <AuthorizeView Roles="@CaeManager.Infrastructure.Identity.Roles.ConEscrituraCsv" Context="escritura">
                                 <Authorized>
                                     <button type="button" class="ra-sw" role="switch" aria-checked="@(r.Activa ? "true" : "false")"
-                                            aria-label="@((r.Activa ? "Pausar la regla " : "Reanudar la regla ") + r.Nombre)" @onclick="() => CambiarEstadoAsync(r)">
+                                            aria-label="@((r.Activa ? "Pausar la regla " : "Reanudar la regla ") + r.Nombre)" disabled="@VistaPrevia" title="@MotivoVistaPrevia"
+                                            @onclick="() => CambiarEstadoAsync(r)">
                                         <span class="ra-sw-pista"></span>@EstadoTexto(r)
                                     </button>
                                 </Authorized>
@@ -101,7 +109,7 @@
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@("Editar la regla " + r.Nombre)" OnClick="() => Editar(r)">Editar</Boton>
                                 @if (!r.DeSerie)
                                 {
-                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@("Eliminar la regla " + r.Nombre)" OnClick="() => _aEliminar = r">Eliminar</Boton>
+                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-label="@("Eliminar la regla " + r.Nombre)" Deshabilitado="VistaPrevia" title="@MotivoVistaPrevia" OnClick="() => _aEliminar = r">Eliminar</Boton>
                                 }
                             </SoloConEscritura>
                         </td>
@@ -135,8 +143,12 @@
                           Titulo="@(d.Nueva ? "Añadir regla de aviso" : "Editar regla de aviso")"
                           Subtitulo="@(d.DeSerie ? "Regla de serie" : $"Regla propia de {_datos?.TenantTce}")"
                           TextoGuardar="Guardar" TextoCancelar="Cancelar" HayCambios="() => _sucio" Guardando="_guardando"
-                          MensajeError="@_mensajeError" MotivoGuardarDeshabilitado="@(faltas.Count > 0 ? "Para guardar falta: " + string.Join(", ", faltas) + "." : null)"
+                          MensajeError="@_mensajeError" MotivoGuardarDeshabilitado="@(MotivoVistaPrevia ?? (faltas.Count > 0 ? "Para guardar falta: " + string.Join(", ", faltas) + "." : null))"
                           OnGuardar="GuardarAsync">
+            @if (VistaPrevia)
+            {
+                <AvisoVistaPrevia />
+            }
             <CampoTexto Etiqueta="Nombre de la regla" Valor="@d.Nombre" ValorChanged="v => Editado(() => d.Nombre = v)" Deshabilitado="d.DeSerie" />
             @if (d.DeSerie)
             {
@@ -305,6 +317,14 @@
 </LimiteDeErrores>
 
 @code {
+    /// <summary>
+    /// Mientras el servicio no persista (B-31), la pantalla es una vista previa: avisa en la cabecera y deja deshabilitado lo que
+    /// fingiría guardar. Solo los tests de los flujos de guardado lo apagan; al llegar el backend se borra el parámetro con el aviso.
+    /// </summary>
+    [Parameter] public bool VistaPrevia { get; set; } = true;
+
+    private string? MotivoVistaPrevia => VistaPrevia ? AvisoVistaPrevia.Texto : null;
+
     private ReglasDeAviso? _datos;
     private bool _cargando = true;
     private bool _error;
@@ -452,7 +472,7 @@
 
     private async Task GuardarAsync()
     {
-        if (_borrador is not { } d || LogicaReglasAviso.Faltas(d).Count > 0) return;
+        if (VistaPrevia || _borrador is not { } d || LogicaReglasAviso.Faltas(d).Count > 0) return;
         _guardando = true;
         try
         {
@@ -486,6 +506,7 @@
 
     private async Task CambiarEstadoAsync(ReglaAviso regla)
     {
+        if (VistaPrevia) return;
         var activa = !regla.Activa;
         try
         {
@@ -509,7 +530,7 @@
     {
         var regla = _aEliminar;
         _aEliminar = null;
-        if (regla is null || regla.DeSerie) return;
+        if (VistaPrevia || regla is null || regla.DeSerie) return;
         try
         {
             var respuesta = await Servicio.EliminarAsync(regla.Id);

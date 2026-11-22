@@ -1,0 +1,13 @@
+@*
+    Aviso de «vista previa» de las pantallas de Inbound que se fusionaron sin backend (Gobierno, Reglas de aviso e Información del
+    Centro): lo que se cambia ahí no se guarda, y la pantalla lo dice en su cabecera. Se marca, no se oculta (decisión del módulo
+    Inbound): la lectura y la navegación siguen. Es la BandaAccion neutra del design system, sin estilo propio.
+
+    shortcut: se borra pantalla a pantalla cuando entre su backend (B-29 Información del Centro, B-31 Reglas de aviso, B-36 Gobierno).
+*@
+<BandaAccion Tono="TonoBanda.Neutro"><span data-pieza="aviso-vista-previa">@Texto</span></BandaAccion>
+
+@code {
+    /// <summary>Texto del aviso. También es el motivo (title) de las acciones que se dejan deshabilitadas.</summary>
+    public const string Texto = "Vista previa: esta pantalla aún no guarda los cambios.";
+}

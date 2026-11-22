@@ -200,7 +200,7 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Pausar_una_regla_la_cambia_en_el_servicio()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = Render<ReglasAvisoInbound>();
+        var cut = ReglasConGuardado();
 
         cut.Find("[role=switch][aria-label='Pausar la regla Vencimiento a 30 días']").Click();
 
@@ -211,7 +211,7 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Añadir_una_regla_pide_lo_que_falta_enseña_la_vista_previa_y_guarda()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = Render<ReglasAvisoInbound>();
+        var cut = ReglasConGuardado();
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").Click();
 
@@ -275,7 +275,7 @@ public class InboundConfiguracionTests : BunitContext
     public async Task El_gobierno_pinta_las_secciones_y_guarda_solo_si_hay_cambios()
     {
         _gobierno.Datos = GobiernoEjemplo();
-        var cut = Render<GobiernoDeInbound>();
+        var cut = GobiernoConGuardado();
 
         foreach (var rotulo in new[] { "Convalidación entre organizaciones", "Con qué organizaciones", "Qué tipos de requisito", "Condición fija", "Validado por convalidación",
                      "Validación automática por tipo de documento", "Próximamente", "Quién gestiona", "Gestiones CAE Ebro S.L.", "Permiso para gestionar", "Registro de cambios",
@@ -317,7 +317,7 @@ public class InboundConfiguracionTests : BunitContext
     {
         _gobierno.Datos = GobiernoEjemplo(activa: false);
 
-        var cut = Render<GobiernoDeInbound>();
+        var cut = GobiernoConGuardado();
 
         cut.Find("[data-pieza=convalidacion] [role=switch]").GetAttribute("aria-checked").Should().Be("false");
         cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").Should().OnlyContain(c => c.HasAttribute("disabled"));
@@ -420,7 +420,7 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Eliminar_una_regla_propia_pide_confirmacion_y_no_borra_hasta_confirmar()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = Render<ReglasAvisoInbound>();
+        var cut = ReglasConGuardado();
         var propia = _reglas.Datos.Reglas.First(r => !r.DeSerie);
 
         cut.Find($"button[aria-label='Eliminar la regla {propia.Nombre}']").Click();
@@ -436,7 +436,7 @@ public class InboundConfiguracionTests : BunitContext
     {
         var vacio = GobiernoEjemplo(activa: false) with { Convalidacion = new ConvalidacionConfigurada(false, [], []) };
         _gobierno.Datos = vacio;
-        var cut = Render<GobiernoDeInbound>();
+        var cut = GobiernoConGuardado();
 
         cut.Find("[data-pieza=convalidacion] [role=switch]").Click();
 
@@ -504,7 +504,7 @@ public class InboundConfiguracionTests : BunitContext
         // Reglas de aviso: guardar y pausar
         _reglas.Datos = ReglasEjemplo();
         _reglas.RechazoAlEscribir = "Sin permiso para escribir";
-        var reglas = Render<ReglasAvisoInbound>();
+        var reglas = ReglasConGuardado();
         reglas.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").Click();
         Escribir(reglas, "[role=dialog] input[type=text]", "Aviso a 20 días");
         Guardar(reglas).Click();
@@ -514,7 +514,7 @@ public class InboundConfiguracionTests : BunitContext
         // Gobierno
         _gobierno.Datos = GobiernoEjemplo();
         _gobierno.RechazoAlGuardar = "Sin permiso sobre el gobierno";
-        var gobierno = Render<GobiernoDeInbound>();
+        var gobierno = GobiernoConGuardado();
         gobierno.FindAll("[data-pieza=convalidacion] input[type=checkbox]").First(c => c.ParentElement!.TextContent.Contains("Plásticos Jalón")).Change(true);
         gobierno.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar").Click();
         await gobierno.WaitForAssertionAsync(() => gobierno.Markup.Should().Contain("Sin permiso sobre el gobierno"));
@@ -548,7 +548,7 @@ public class InboundConfiguracionTests : BunitContext
     public void Dos_tipos_con_el_mismo_nombre_en_entidades_distintas_se_marcan_por_separado()
     {
         _gobierno.Datos = GobiernoEjemplo();
-        var cut = Render<GobiernoDeInbound>();
+        var cut = GobiernoConGuardado();
 
         var seguros = cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]").Where(c => c.ParentElement!.TextContent.Trim() == "Seguro").ToList();
         seguros.Should().HaveCount(2);
@@ -622,6 +622,106 @@ public class InboundConfiguracionTests : BunitContext
         var reglas = typeof(ReglasAvisoInbound).GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
             .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Single();
         reglas.Roles!.Split(',').Should().NotContain(Roles.Consulta);
+    }
+
+    // ---------------------------------------------------------------- Vista previa: sin backend, las pantallas no fingen guardar
+
+    private const string AvisoVista = "Vista previa: esta pantalla aún no guarda los cambios.";
+
+    // Los flujos de guardado se prueban con la vista previa apagada (así será la pantalla cuando entre su backend); lo que ve hoy quien
+    // entra, con la vista previa encendida, lo fijan los tests de esta sección.
+    private IRenderedComponent<ReglasAvisoInbound> ReglasConGuardado() => Render<ReglasAvisoInbound>(p => p.Add(c => c.VistaPrevia, false));
+
+    private IRenderedComponent<GobiernoDeInbound> GobiernoConGuardado() => Render<GobiernoDeInbound>(p => p.Add(c => c.VistaPrevia, false));
+
+    private IReadOnlyList<ToastMensaje> Avisos => Services.GetRequiredService<ToastService>().Mensajes;
+
+    [Fact]
+    public void Las_reglas_de_aviso_marcan_la_vista_previa_conservan_la_lectura_y_no_dejan_escribir()
+    {
+        _reglas.Datos = ReglasEjemplo();
+
+        var cut = Render<ReglasAvisoInbound>();
+
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
+        cut.Find("[data-pieza=banda]").GetAttribute("role").Should().Be("status");
+        // Lo que tenía la pantalla sigue: cabecera, notas, filtros, filas, De serie y cada regla se puede abrir para leerla.
+        cut.Find("h1").TextContent.Should().Contain("Reglas de aviso");
+        cut.Find("[data-pieza=nota-firma]").TextContent.Should().Contain("vía TALVEG");
+        cut.FindAll("input[placeholder='Filtrar: regla, Centro o destinatario']").Should().ContainSingle();
+        cut.FindAll("tbody tr").Should().HaveCount(4);
+        cut.Markup.Should().Contain("De serie");
+        var editar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Editar").ToList();
+        editar.Should().HaveCount(4).And.OnlyContain(b => !b.HasAttribute("disabled"));
+        // Lo que fingiría guardar queda deshabilitado, con el motivo.
+        var deshabilitadas = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Eliminar").Concat(cut.FindAll("[role=switch]")).ToList();
+        deshabilitadas.Should().HaveCount(1 + 2 + 4).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("title") == AvisoVista);
+
+        // Un clic sobre ellas no llega al servicio ni dice «guardado».
+        foreach (var b in deshabilitadas) b.Click();
+        _reglas.Cambios.Should().BeEmpty();
+        _reglas.Eliminadas.Should().BeEmpty();
+        Avisos.Should().BeEmpty();
+        cut.Markup.Should().NotContain("Se eliminará la regla").And.NotContain("Añadir regla de aviso");
+    }
+
+    [Fact]
+    public void El_editor_de_una_regla_en_vista_previa_se_lee_pero_no_se_guarda()
+    {
+        _reglas.Datos = ReglasEjemplo();
+        var cut = Render<ReglasAvisoInbound>();
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").Click();
+
+        cut.Find("[role=dialog] [data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
+        cut.Markup.Should().Contain("Editar regla de aviso").And.Contain("Vista previa con datos ficticios");
+        var guardar = Guardar(cut);
+        guardar.HasAttribute("disabled").Should().BeTrue();
+        guardar.GetAttribute("title").Should().Be(AvisoVista);
+        _reglas.Guardadas.Should().BeEmpty();
+        Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_gobierno_marca_la_vista_previa_conserva_la_lectura_y_no_deja_guardar()
+    {
+        _gobierno.Datos = GobiernoEjemplo();
+
+        var cut = Render<GobiernoDeInbound>();
+
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
+        cut.Find("[data-pieza=banda]").GetAttribute("role").Should().Be("status");
+        foreach (var rotulo in new[] { "Convalidación entre organizaciones", "Con qué organizaciones", "Qué tipos de requisito", "Condición fija",
+                     "Validación automática por tipo de documento", "Próximamente", "Quién gestiona", "Permiso para gestionar", "Registro de cambios", "Sin cambios por guardar." })
+            cut.Markup.Should().Contain(rotulo);
+        cut.Find("[data-pieza=registro]").TextContent.Should().Contain("Elena Gracia Sanz");
+        cut.Find("input[type=search]").HasAttribute("disabled").Should().BeFalse("buscar un tipo es leer, no guardar");
+
+        var interruptor = cut.Find("[data-pieza=convalidacion] [role=switch]");
+        interruptor.HasAttribute("disabled").Should().BeTrue();
+        interruptor.GetAttribute("title").Should().Be(AvisoVista);
+        var opciones = cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]");
+        opciones.Should().NotBeEmpty().And.OnlyContain(c => c.HasAttribute("disabled"));
+        var guardar = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar");
+        guardar.HasAttribute("disabled").Should().BeTrue();
+        guardar.GetAttribute("title").Should().Be(AvisoVista);
+
+        interruptor.Click();
+        opciones[0].Change(true);
+        guardar.Click();
+        cut.Markup.Should().NotContain("Hay cambios sin guardar.").And.NotContain("Guardado.");
+        _gobierno.Guardadas.Should().BeEmpty();
+        Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_la_vista_previa_apagada_ni_las_reglas_ni_el_gobierno_pintan_el_aviso()
+    {
+        _reglas.Datos = ReglasEjemplo();
+        _gobierno.Datos = GobiernoEjemplo();
+
+        ReglasConGuardado().FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
+        GobiernoConGuardado().FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
     }
 
     // ---------------------------------------------------------------- Falsos
