@@ -10,6 +10,9 @@
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
 @using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
+@using CaeManager.Web.Features.Inbound.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundVistaPrevia> TextosVistaPrevia
 @inject IServicioReglasAviso Servicio
 @inject ToastService ToastService
 
@@ -323,7 +326,7 @@
     /// </summary>
     [Parameter] public bool VistaPrevia { get; set; } = true;
 
-    private string? MotivoVistaPrevia => VistaPrevia ? AvisoVistaPrevia.Texto : null;
+    private string? MotivoVistaPrevia => VistaPrevia ? TextosVistaPrevia["AvisoVistaPrevia"].Value : null;
 
     private ReglasDeAviso? _datos;
     private bool _cargando = true;
@@ -472,7 +475,7 @@
 
     private async Task GuardarAsync()
     {
-        if (VistaPrevia || _borrador is not { } d || LogicaReglasAviso.Faltas(d).Count > 0) return;
+        if (_borrador is not { } d || LogicaReglasAviso.Faltas(d).Count > 0) return;
         _guardando = true;
         try
         {
@@ -506,6 +509,7 @@
 
     private async Task CambiarEstadoAsync(ReglaAviso regla)
     {
+        // El interruptor es un <button> plano: su `disabled` es del cliente y en Blazor Server se puede quitar (CWE-602).
         if (VistaPrevia) return;
         var activa = !regla.Activa;
         try
@@ -530,7 +534,7 @@
     {
         var regla = _aEliminar;
         _aEliminar = null;
-        if (VistaPrevia || regla is null || regla.DeSerie) return;
+        if (regla is null || regla.DeSerie) return;
         try
         {
             var respuesta = await Servicio.EliminarAsync(regla.Id);

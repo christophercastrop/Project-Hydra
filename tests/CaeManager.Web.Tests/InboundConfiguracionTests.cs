@@ -160,6 +160,7 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<ReglasAvisoInbound>();
 
         cut.Markup.Should().Contain("Reglas de aviso").And.Contain("Las reglas de aviso no están disponibles");
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
         cut.FindAll("table").Should().BeEmpty("sin backend no se inventa ninguna regla");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").HasAttribute("disabled").Should().BeTrue();
     }
@@ -267,6 +268,7 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<GobiernoDeInbound>();
 
         cut.Markup.Should().Contain("Reglas de validación").And.Contain("Las reglas de validación no están disponibles");
+        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
         cut.Markup.Should().NotContain("Gobierno de Inbound").And.NotContain("gobierno de Inbound");
         cut.FindAll("[role=switch]").Should().BeEmpty("sin backend no se enseña ningún ajuste");
     }
@@ -657,8 +659,13 @@ public class InboundConfiguracionTests : BunitContext
         var deshabilitadas = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Eliminar").Concat(cut.FindAll("[role=switch]")).ToList();
         deshabilitadas.Should().HaveCount(1 + 2 + 4).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("title") == AvisoVista);
 
-        // Un clic sobre ellas no llega al servicio ni dice «guardado».
-        foreach (var b in deshabilitadas) b.Click();
+        // Aunque quien usa el navegador les quite el `disabled` (en Blazor Server se puede), el clic no llega al servicio ni dice «guardado».
+        // bUnit no despacha eventos a un elemento deshabilitado: sin quitar el atributo este bloque pasaría por vacío.
+        foreach (var b in deshabilitadas)
+        {
+            b.RemoveAttribute("disabled");
+            b.Click();
+        }
         _reglas.Cambios.Should().BeEmpty();
         _reglas.Eliminadas.Should().BeEmpty();
         Avisos.Should().BeEmpty();
@@ -706,8 +713,12 @@ public class InboundConfiguracionTests : BunitContext
         guardar.HasAttribute("disabled").Should().BeTrue();
         guardar.GetAttribute("title").Should().Be(AvisoVista);
 
+        // Aunque se quite el `disabled` en el navegador, el servidor no anota el cambio ni guarda (bUnit no despacha a un elemento deshabilitado).
+        interruptor.RemoveAttribute("disabled");
         interruptor.Click();
+        opciones[0].RemoveAttribute("disabled");
         opciones[0].Change(true);
+        guardar.RemoveAttribute("disabled");
         guardar.Click();
         cut.Markup.Should().NotContain("Hay cambios sin guardar.").And.NotContain("Guardado.");
         _gobierno.Guardadas.Should().BeEmpty();

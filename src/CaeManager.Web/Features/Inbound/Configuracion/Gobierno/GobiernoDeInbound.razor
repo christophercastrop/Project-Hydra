@@ -10,6 +10,9 @@
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.Components
 @using CaeManager.Web.Features.Inbound.Configuracion
+@using CaeManager.Web.Features.Inbound.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundVistaPrevia> TextosVistaPrevia
 @inject IServicioGobiernoInbound Servicio
 @inject ToastService ToastService
 @inject AuthenticationStateProvider EstadoAutenticacion
@@ -176,7 +179,7 @@
     /// </summary>
     [Parameter] public bool VistaPrevia { get; set; } = true;
 
-    private string? MotivoVistaPrevia => VistaPrevia ? AvisoVistaPrevia.Texto : null;
+    private string? MotivoVistaPrevia => VistaPrevia ? TextosVistaPrevia["AvisoVistaPrevia"].Value : null;
 
     private GobiernoInbound? _datos;
     private bool _cargando = true;
@@ -248,14 +251,13 @@
 
     private static string Cuando(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm", new System.Globalization.CultureInfo("es-ES"));
 
-    private void Alternar()
-    {
-        if (VistaPrevia) return;
-        Cambiar(() => _activa = !_activa);
-    }
+    private void Alternar() => Cambiar(() => _activa = !_activa);
 
+    // Interruptor y casillas pasan por aquí: el estado deshabilitado es del cliente y en Blazor Server se puede quitar (CWE-602),
+    // así que la vista previa también se niega a anotar un cambio pendiente.
     private void Cambiar(Action cambio)
     {
+        if (VistaPrevia) return;
         cambio();
         _mensajeError = null;
     }
@@ -281,7 +283,7 @@
 
     private async Task GuardarAsync()
     {
-        if (VistaPrevia || SinCambios || MotivoNoGuardar is not null) return;
+        if (SinCambios || MotivoNoGuardar is not null) return;
         _guardando = true;
         _mensajeError = null;
         try

@@ -650,7 +650,6 @@ public class CentroInboundPantallasTests : BunitContext
         // Las únicas acciones de escritura siguen deshabilitadas, y la pantalla no dice «guardado» en ningún sitio.
         var escritura = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Editar").ToList();
         escritura.Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
-        escritura.ForEach(b => b.Click());
         cut.Markup.Should().NotContain("uardado").And.NotContain("uardada");
         Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>().Mensajes.Should().BeEmpty();
     }
