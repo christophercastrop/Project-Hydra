@@ -853,6 +853,15 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegenerarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
+        // Comprobar la credencial en el Centro (AF-05b): solo lectura. El Centro asignado a la portería (ControlAcceso), el
+        // mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos, evidencias, plantillas y tipos) y la razón social
+        // de la Empresa contratista del contrato que la proyección cita.
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IUsuarioControlAccesoCentroRepository"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),

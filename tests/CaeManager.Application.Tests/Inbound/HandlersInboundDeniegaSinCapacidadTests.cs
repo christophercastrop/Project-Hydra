@@ -24,6 +24,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
     /// <summary>La capacidad que pide cada handler (sin el prefijo <see cref="Espacio"/>).</summary>
     private static readonly Dictionary<string, CapacidadInbound> Esperada = new()
     {
+        ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RevocarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,

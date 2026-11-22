@@ -154,6 +154,26 @@ public class CredencialesAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_id_del_token_de_una_credencial_del_Tenant_X_leido_desde_el_Tenant_Y_no_encuentra_fila()
+    {
+        // Es la lectura que hace ComprobarCredencialQuery (AF-05b) tras verificar la firma: por el id del token, con el
+        // repositorio de verdad. Una firma válida no abre nada en otro Tenant TCE: la fila no existe para él.
+        var deX = await EmitirAsync(_tceX, _usuarioX);
+
+        await using (var contexto = Contexto(_tceY.Id, _usuarioY))
+        {
+            (await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(contexto).ObtenerPorIdAsync(deX))
+                .Should().BeNull("con el filtro de EF y la RLS, el Tenant Y no encuentra la credencial del X");
+            (await contexto.CredencialesAcceso.IgnoreQueryFilters().AnyAsync(c => c.Id == deX))
+                .Should().BeFalse("sin el filtro de EF, la RLS sigue sin devolverla");
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+            (await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(contexto).ObtenerPorIdAsync(deX))
+                .Should().NotBeNull("control: en su Tenant sí se encuentra");
+    }
+
+    [Fact]
     public async Task Una_segunda_Emitida_del_mismo_Trabajador_en_el_mismo_Tenant_choca_con_el_indice_unico_parcial()
     {
         await EmitirAsync(_tceX, _usuarioX);

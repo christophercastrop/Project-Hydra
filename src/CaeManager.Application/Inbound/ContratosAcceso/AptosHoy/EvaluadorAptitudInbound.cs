@@ -20,8 +20,26 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// <param name="ContratoOrigenAjenoId">El contrato cuyo «No apto» ajeno provoca el estado de la fila; nulo si procede de lo propio.</param>
 /// <param name="ContratoMasReciente">El contrato más reciente que cuenta y donde sale el Trabajador (cita de la proyección restringida).</param>
 /// <param name="IdentidadMasReciente">La evidencia más reciente de ese contrato, de donde salen nombre y documento.</param>
+/// <param name="Pendientes">
+/// Todos los requisitos que bloquean y no están en Apto en la evaluación que da el estado de la fila (la del contrato escogido), en
+/// el orden de la evaluación: primero los de la Empresa contratista. Los que revelan salud ya van con la causa
+/// <see cref="CausaNoAptitudInbound.NoAcreditado"/> y sin fecha, como el requisito citado en <paramref name="Dto"/>.
+/// </param>
 internal sealed record AptitudTrabajadorEvaluada(
-    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente);
+    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente,
+    IReadOnlyList<RequisitoPendienteEvaluado> Pendientes);
+
+/// <summary>
+/// Un requisito que bloquea y no está en Apto (AF-05b, decisión D-1). Sin contenido clínico: en uno que revela salud la causa es
+/// siempre <see cref="CausaNoAptitudInbound.NoAcreditado"/> y <paramref name="Vencimiento"/> es nulo.
+/// </summary>
+/// <param name="HayRechazada">
+/// Con <see cref="CausaNoAptitudInbound.SinDocumentoValidado"/>, si el sujeto tiene alguna evidencia de ese tipo rechazada en el
+/// Tenant TCE. Falso en uno que revela salud.
+/// </param>
+internal sealed record RequisitoPendienteEvaluado(
+    string Nombre, SujetoDelRequisitoInbound Sujeto, EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa,
+    DateOnly? Vencimiento, bool RevelaSalud, bool HayRechazada);
 
 /// <summary>El resultado de evaluar el Centro: un Trabajador por entrada y lo necesario para citar su contrato.</summary>
 internal sealed record EvaluacionAptitudCentro(
@@ -39,8 +57,9 @@ internal sealed record EvaluacionAptitudCentro(
 /// huecos declarados y la proyección por rol están documentados en el handler; aquí no se decide nada nuevo.
 ///
 /// <para>
-/// <b>No autoriza la capacidad.</b> Quien lo llama exige antes <see cref="CapacidadInbound.LeerInbound"/> y decide la
-/// proyección (la completa pide <see cref="CapacidadInbound.ValidarInbound"/>): este servicio devuelve datos completos,
+/// <b>No autoriza la capacidad.</b> Quien lo llama exige antes su capacidad y decide la proyección: «Aptos hoy» pide
+/// <see cref="CapacidadInbound.LeerInbound"/>, y la comprobación de credencial (AF-05b) <see cref="CapacidadInbound.ControlarAcceso"/>
+/// con el Centro asignado a la portería; la proyección completa pide en los dos <see cref="CapacidadInbound.ValidarInbound"/>. Este servicio devuelve datos completos,
 /// con requisito, causa y fecha, que no deben salir tal cual a un rol sin esa capacidad. Sí aplica el alcance del actor (lado de
 /// gestión, Centro visible y contratos que su Asignación de Cartera deja ver) y da vacío sin decir cuál falla.
 /// Es <c>internal</c> y no se registra en DI a propósito: ningún componente de la capa web debe poder inyectarlo y saltarse la puerta de un handler.
@@ -186,7 +205,8 @@ internal sealed class EvaluadorAptitudInbound(
                 par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] },
                 par.Value.ContratoOrigenAjenoId,
                 masRecientePorTrabajador[par.Key].Contrato,
-                masRecientePorTrabajador[par.Key].Identidad))
+                masRecientePorTrabajador[par.Key].Identidad,
+                par.Value.Pendientes))
             .ToList();
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades);
     }
@@ -227,7 +247,8 @@ internal sealed class EvaluadorAptitudInbound(
                 return new Evaluado(
                     x.Nombre, sujeto,
                     MejorDe(exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy),
-                    revelaSalud);
+                    revelaSalud,
+                    !revelaSalud && delTipo.Any(e => e.Estado == EstadoAcreditacion.Rechazada));
             })
             .ToList();
 
@@ -258,12 +279,23 @@ internal sealed class EvaluadorAptitudInbound(
             ? peor.Resultado.ContratoAjenoId
             : null;
 
+        // D-1 (AF-05b): todos los que no están en Apto, con la misma regla del art. 9 que el citado: en uno que revela salud, una
+        // sola causa y sin fecha.
+        var pendientes = evaluadas
+            .Where(e => e.Resultado.Estado != EstadoAptitudInbound.Apto)
+            .Select(e => new RequisitoPendienteEvaluado(
+                e.Nombre, e.Sujeto, e.Resultado.Estado,
+                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.Resultado.Causa,
+                e.RevelaSalud ? null : e.Resultado.Vencimiento,
+                e.RevelaSalud, e.HayRechazada))
+            .ToList();
+
         return new FilaInterna(
             new AptoHoyDto(
                 trabajadorId, identidad.SujetoNombre, identidad.SujetoDocumentoIdentidad, contrato.Id, contrato.EmpresaContratistaId,
                 contrato.Tipo, estado,
                 peor?.Nombre, peor?.Sujeto, causa, fecha),
-            origenAjeno);
+            origenAjeno, pendientes);
     }
 
     /// <summary>
@@ -390,7 +422,9 @@ internal sealed class EvaluadorAptitudInbound(
     /// La fila de un contrato, antes de escoger la del Trabajador. <paramref name="ContratoOrigenAjenoId"/> (dato privado de la
     /// query, no sale en el DTO) es el contrato cuyo «No apto» ajeno provoca el estado de la fila; nulo si procede de lo propio.
     /// </summary>
-    private sealed record FilaInterna(AptoHoyDto Dto, Guid? ContratoOrigenAjenoId);
+    private sealed record FilaInterna(
+        AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, IReadOnlyList<RequisitoPendienteEvaluado> Pendientes);
 
-    private sealed record Evaluado(string Nombre, SujetoDelRequisitoInbound Sujeto, Resultado Resultado, bool RevelaSalud);
+    private sealed record Evaluado(
+        string Nombre, SujetoDelRequisitoInbound Sujeto, Resultado Resultado, bool RevelaSalud, bool HayRechazada);
 }
