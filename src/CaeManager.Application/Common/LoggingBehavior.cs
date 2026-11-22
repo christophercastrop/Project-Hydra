@@ -271,7 +271,7 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             ambito["TenantOrigenId"] = tenantOrigenId;
 
         // Plano 3: un Actor de Plataforma TALVEG que opera un Tenant ajeno bajo una Sesión Privilegiada no es un
-        // acceso normal ni uno delegado, y el log tiene que poder separarlos. Mismo criterio y misma fuente que el
+        // acceso normal ni uno por Asignación de Operación (plano 2), y el log tiene que poder separarlos. Mismo criterio y misma fuente que el
         // rastro de auditoría duradero (ActorAuditoriaDesdeSesion, TipoViaAcceso.SesionPrivilegiada): el token de la
         // selección, que RevalidacionClienteActivoMiddleware invalida entero si la sesión no vale. Es una marca de
         // correlación, no autoridad: nadie decide nada leyéndola de aquí. UsuarioId sigue siendo el actor real;

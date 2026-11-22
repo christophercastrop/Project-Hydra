@@ -1,7 +1,9 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -94,7 +96,8 @@ public class LoggingBehaviorTests
     public async Task Marca_la_Sesion_Privilegiada_seleccionada_en_el_ambito()
     {
         // Plano 3: el Actor de Plataforma TALVEG que opera un Tenant ajeno bajo una Sesión Privilegiada tiene que
-        // distinguirse en el log de un acceso normal o delegado, con el mismo criterio que la auditoría duradera.
+        // distinguirse en el log de un acceso normal o por Asignación de Operación (plano 2), con el mismo criterio
+        // que la auditoría duradera.
         var fabrica = new FabricaLoggerFalsa();
         var behavior = Construir<FalsoCommand, Result>(fabrica, new SeleccionFalsa(sesionPrivilegiadaId: SesionPrivilegiadaId));
 
@@ -112,8 +115,8 @@ public class LoggingBehaviorTests
     [InlineData(true)]
     public async Task Sin_Sesion_Privilegiada_el_ambito_no_lleva_su_marca(bool porOperacionDelegada)
     {
-        // Sin selección registrada (arneses de solo Application) o con una selección por Asignación de Operación
-        // (acceso delegado), no hay Sesión Privilegiada que marcar.
+        // Sin selección (el null que el contenedor pasa cuando no está registrada, ver el test siguiente) o con una
+        // selección por Asignación de Operación (plano 2), no hay Sesión Privilegiada que marcar.
         var fabrica = new FabricaLoggerFalsa();
         var seleccion = porOperacionDelegada ? new SeleccionFalsa(asignacionOperacionId: Guid.NewGuid()) : null;
         var behavior = Construir<FalsoCommand, Result>(fabrica, seleccion);
@@ -122,6 +125,33 @@ public class LoggingBehaviorTests
 
         var ambito = fabrica.Logger.Ambitos.Should().ContainSingle().Subject;
         ambito.Should().NotContainKey("SesionPrivilegiadaId").And.NotContainKey("ViaAcceso");
+    }
+
+    [Fact]
+    public async Task Un_contenedor_de_solo_Application_construye_el_behavior_sin_la_seleccion_registrada()
+    {
+        // Los arneses de integración componen AddApplication() sin Web y no registran IClienteActivoSeleccionado:
+        // el behavior se construye para toda petición, así que la selección tiene que ser opcional para el
+        // contenedor. Se usa el registro real de AddApplication() (por tipo, genérico abierto) y se quitan los demás
+        // behaviors, que piden lo que estos arneses sí registran.
+        var deApplication = new ServiceCollection().AddApplication();
+        var servicios = new ServiceCollection();
+        foreach (var descriptor in deApplication.Where(d =>
+                     d.ServiceType != typeof(IPipelineBehavior<,>) || d.ImplementationType == typeof(LoggingBehavior<,>)))
+            servicios.Add(descriptor);
+        var fabrica = new FabricaLoggerFalsa();
+        servicios.AddSingleton<ILoggerFactory>(fabrica);
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId));
+        servicios.AddSingleton<ITenantActual>(new TenantActualFalso(TenantId));
+        await using var proveedor = servicios.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var ambitoDi = proveedor.CreateScope();
+
+        var behavior = ambitoDi.ServiceProvider.GetServices<IPipelineBehavior<FalsoCommand, Result>>()
+            .Should().ContainSingle().Which.Should().BeOfType<LoggingBehavior<FalsoCommand, Result>>().Subject;
+        await behavior.Handle(new FalsoCommand("12345678Z"), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
+
+        fabrica.Logger.Ambitos.Should().ContainSingle()
+            .Which.Should().NotContainKey("SesionPrivilegiadaId").And.NotContainKey("ViaAcceso");
     }
 
     // Requests propios para que el oyente de actividades, que es global, no recoja spans de otros tests.
