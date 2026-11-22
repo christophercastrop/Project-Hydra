@@ -135,7 +135,7 @@ public class LoggingBehaviorTests
         // contenedor. Se usa el registro real de AddApplication() (por tipo, genérico abierto) y se quitan los demás
         // behaviors, que piden lo que estos arneses sí registran.
         var deApplication = new ServiceCollection().AddApplication();
-        var servicios = new ServiceCollection();
+        IServiceCollection servicios = new ServiceCollection();
         foreach (var descriptor in deApplication.Where(d =>
                      d.ServiceType != typeof(IPipelineBehavior<,>) || d.ImplementationType == typeof(LoggingBehavior<,>)))
             servicios.Add(descriptor);
