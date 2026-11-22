@@ -13,6 +13,13 @@ namespace CaeManager.Application.Common;
 /// tanto, el flujo "Actualizar documentación desde conversación" existe
 /// pero no hace ninguna llamada a IA, solo deja los campos en blanco para
 /// que el gestor los rellene a mano.
+///
+/// <para>
+/// Desde DN-K (D1 (a), 2026-11-22) la misma puerta cubre también la lectura en segundo plano de todos los adjuntos de
+/// entrada (<see cref="Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService"/>): con ella apagada ese paso no
+/// enumera ningún Tenant ni llama a la IA. Encenderla activa a la vez F-05 a demanda y la lectura de cada adjunto que
+/// llegue; ambas quedan además detrás de Nivel 0 del Tenant.
+/// </para>
 /// </summary>
 public class ExtraccionDocumentoAdjuntoOptions
 {

@@ -142,7 +142,7 @@ internal static partial class PromptDocumental
     /// estar en un documento real, y retirarlos le quitaría al modelo justo lo que
     /// tiene que leer.
     /// </summary>
-    internal static readonly string[] CamposDeLaRespuesta = ["confianzaGeneral", "tipoDetectado", "notasValidacion"];
+    internal static readonly string[] CamposDeLaRespuesta = ["confianzaGeneral", "tipoDetectado", "notasValidacion", "esDocumentoCae"];
 
     /// <summary>
     /// Retira cualquier marca con forma de delimitador de datos —la de documento y

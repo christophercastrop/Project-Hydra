@@ -424,6 +424,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants (activos y suspendidos) desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreConversacionesResueltasHostedService (2026-11-08: conciliación de la regla A-1, apagada por defecto)"),
         ["src/CaeManager.Infrastructure/Comunicaciones/PropuestaRecordatoriosConversacionHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants (activos y suspendidos) desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreConversacionesResueltasHostedService (2026-10-18: propuesta de recordatorio a los 2 días laborables de espera de respuesta externa)"),
+        ["src/CaeManager.Infrastructure/Comunicaciones/LecturaVegaAdjuntosHostedService.cs"] =
+            new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre los Tenants activos desde el propio servicio, un CreateScope por Tenant propietario; dentro, solo los adjuntos de entrada sin lectura de ese Tenant (DN-K, 2026-11-22: lectura por Vega en segundo plano, inactiva por ExtraccionDocumentoAdjunto:Activa)"),
         ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "4 llamadas — tenantId del EventoWebhook ya persistido con su tenant resuelto por el paso de verificación previo"),
         ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookWhatsAppHostedService.cs"] =

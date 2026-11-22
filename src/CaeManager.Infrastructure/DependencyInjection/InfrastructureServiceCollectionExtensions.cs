@@ -328,6 +328,10 @@ public static class InfrastructureServiceCollectionExtensions
             services.AddHostedService<RecuperacionHuecoCorreoHostedService>();
         }
 
+        // Fuera del if: también lee los adjuntos que llegan por WhatsApp. Inactivo mientras
+        // ExtraccionDocumentoAdjunto:Activa esté apagada (por defecto): entonces no enumera ningún Tenant (DN-K).
+        services.AddHostedService<CaeManager.Infrastructure.Comunicaciones.LecturaVegaAdjuntosHostedService>();
+
         // Configuración a medias (p. ej. una sola de las dos rutas del certificado): los
         // servicios de arriba no se registran y, sin este aviso, nada lo diría. Va por el
         // mecanismo genérico, como el resto de gates; solo mira y avisa.
@@ -577,6 +581,7 @@ public static class InfrastructureServiceCollectionExtensions
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
             .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(30));
         services.AddScoped<CaeManager.Domain.Comunicaciones.IRespuestaSugeridaRepository, RespuestaSugeridaRepository>();
+        services.AddScoped<CaeManager.Domain.Comunicaciones.ILecturaVegaAdjuntoRepository, LecturaVegaAdjuntoRepository>();
         services.AddHttpClient<CaeManager.Application.Comunicaciones.IRedaccionRespuestaIa, AnthropicRedaccionRespuestaIaService>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
             .AplicarResilienciaHttpIa(TimeSpan.FromSeconds(30));

@@ -369,6 +369,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITiposDocumentoQueryContext"),
         ("Comunicaciones.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EditarMacroCommandHandler", "IEmpresaRepository"),
+        // Lectura de adjuntos por Vega (DN-K), extraída de F-05: tipo y dueño por DNI o CIF; solo lee otras features.
+        ("Comunicaciones.LectorVegaAdjunto", "IEmpresasQueryContext"),
+        ("Comunicaciones.LectorVegaAdjunto", "ITiposDocumentoQueryContext"),
+        ("Comunicaciones.LectorVegaAdjunto", "ITrabajadoresQueryContext"),
         ("Comunicaciones.EnviarMensajeNuevoCommandHandler", "IConexionIntegracionRepository"),
         // Comprueba que destino y tipo existan en el Tenant; solo lee otras features.
         ("Comunicaciones.FijarDestinoAdjuntoCommandHandler", "IEmpresasQueryContext"),
