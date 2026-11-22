@@ -1,7 +1,9 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -86,6 +88,134 @@ public class LoggingBehaviorTests
 
         fabrica.Logger.Ambitos.Should().ContainSingle()
             .Which.Should().Contain(new KeyValuePair<string, object?>("TenantOrigenId", tenantOrigen));
+    }
+
+    private static readonly Guid SesionPrivilegiadaId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+    [Fact]
+    public async Task Marca_la_Sesion_Privilegiada_seleccionada_en_el_ambito()
+    {
+        // Plano 3: el Actor de Plataforma TALVEG que opera un Tenant ajeno bajo una Sesión Privilegiada tiene que
+        // distinguirse en el log de un acceso normal o por Asignación de Operación (plano 2), con el mismo criterio
+        // que la auditoría duradera.
+        var fabrica = new FabricaLoggerFalsa();
+        var behavior = Construir<FalsoCommand, Result>(fabrica, new SeleccionFalsa(sesionPrivilegiadaId: SesionPrivilegiadaId));
+
+        await behavior.Handle(new FalsoCommand("12345678Z"), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
+
+        var ambito = fabrica.Logger.Ambitos.Should().ContainSingle().Subject;
+        ambito["SesionPrivilegiadaId"].Should().Be(SesionPrivilegiadaId);
+        ambito["ViaAcceso"].Should().Be("SesionPrivilegiada");
+        // El actor real sigue siendo el usuario de la petición: ninguna sesión simula a otro.
+        ambito["UsuarioId"].Should().Be(UsuarioId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sin_Sesion_Privilegiada_el_ambito_no_lleva_su_marca(bool porOperacionDelegada)
+    {
+        // Sin selección (el null que el contenedor pasa cuando no está registrada, ver el test siguiente) o con una
+        // selección por Asignación de Operación (plano 2), no hay Sesión Privilegiada que marcar.
+        var fabrica = new FabricaLoggerFalsa();
+        var seleccion = porOperacionDelegada ? new SeleccionFalsa(asignacionOperacionId: Guid.NewGuid()) : null;
+        var behavior = Construir<FalsoCommand, Result>(fabrica, seleccion);
+
+        await behavior.Handle(new FalsoCommand("12345678Z"), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
+
+        var ambito = fabrica.Logger.Ambitos.Should().ContainSingle().Subject;
+        ambito.Should().NotContainKey("SesionPrivilegiadaId").And.NotContainKey("ViaAcceso");
+    }
+
+    [Fact]
+    public async Task Un_contenedor_de_solo_Application_construye_el_behavior_sin_la_seleccion_registrada()
+    {
+        // Los arneses de integración componen AddApplication() sin Web y no registran IClienteActivoSeleccionado:
+        // el behavior se construye para toda petición, así que la selección tiene que ser opcional para el
+        // contenedor. Se usa el registro real de AddApplication() (por tipo, genérico abierto) y se quitan los demás
+        // behaviors, que piden lo que estos arneses sí registran.
+        var deApplication = new ServiceCollection().AddApplication();
+        IServiceCollection servicios = new ServiceCollection();
+        foreach (var descriptor in deApplication.Where(d =>
+                     d.ServiceType != typeof(IPipelineBehavior<,>) || d.ImplementationType == typeof(LoggingBehavior<,>)))
+            servicios.Add(descriptor);
+        var fabrica = new FabricaLoggerFalsa();
+        servicios.AddSingleton<ILoggerFactory>(fabrica);
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId));
+        servicios.AddSingleton<ITenantActual>(new TenantActualFalso(TenantId));
+        await using var proveedor = servicios.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var ambitoDi = proveedor.CreateScope();
+
+        var behavior = ambitoDi.ServiceProvider.GetServices<IPipelineBehavior<FalsoCommand, Result>>()
+            .Should().ContainSingle().Which.Should().BeOfType<LoggingBehavior<FalsoCommand, Result>>().Subject;
+        await behavior.Handle(new FalsoCommand("12345678Z"), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
+
+        fabrica.Logger.Ambitos.Should().ContainSingle()
+            .Which.Should().NotContainKey("SesionPrivilegiadaId").And.NotContainKey("ViaAcceso");
+    }
+
+    // Requests propios para que el oyente de actividades, que es global, no recoja spans de otros tests.
+    private record RequestBajoSesionPrivilegiada : ICommand;
+    private record RequestSinSesionPrivilegiada : ICommand;
+    private record RequestQueLanza : ICommand;
+
+    private static async Task<List<System.Diagnostics.Activity>> CapturarSpansAsync<TRequest>(
+        Func<LoggingBehavior<TRequest, Result>, Task> acto, IClienteActivoSeleccionado? seleccion)
+        where TRequest : notnull
+    {
+        var spans = new List<System.Diagnostics.Activity>();
+        using var oyente = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = origen => origen.Name == Observabilidad.NombreOrigen,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllData,
+            ActivityStopped = actividad =>
+            {
+                if (actividad.OperationName == typeof(TRequest).Name) lock (spans) spans.Add(actividad);
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(oyente);
+
+        try { await acto(Construir<TRequest, Result>(new FabricaLoggerFalsa(), seleccion)); }
+        catch (Exception) { /* la propagación ya la fijan otros tests; aquí solo se mira el span */ }
+        return spans;
+    }
+
+    [Fact]
+    public async Task El_span_lleva_la_Sesion_Privilegiada_y_la_via_de_acceso()
+    {
+        var spans = await CapturarSpansAsync<RequestBajoSesionPrivilegiada>(
+            b => b.Handle(new RequestBajoSesionPrivilegiada(), _ => Task.FromResult(Result.Exito()), CancellationToken.None),
+            new SeleccionFalsa(sesionPrivilegiadaId: SesionPrivilegiadaId));
+
+        var span = spans.Should().ContainSingle().Subject;
+        span.GetTagItem("SesionPrivilegiadaId").Should().Be(SesionPrivilegiadaId.ToString());
+        span.GetTagItem("ViaAcceso").Should().Be("SesionPrivilegiada");
+    }
+
+    [Fact]
+    public async Task Sin_Sesion_Privilegiada_el_span_no_lleva_su_marca()
+    {
+        var spans = await CapturarSpansAsync<RequestSinSesionPrivilegiada>(
+            b => b.Handle(new RequestSinSesionPrivilegiada(), _ => Task.FromResult(Result.Exito()), CancellationToken.None),
+            new SeleccionFalsa());
+
+        var span = spans.Should().ContainSingle().Subject;
+        span.GetTagItem("SesionPrivilegiadaId").Should().BeNull();
+        span.GetTagItem("ViaAcceso").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_estado_de_error_del_span_no_lleva_el_mensaje_de_la_excepcion()
+    {
+        // Un mensaje de excepción puede llevar datos personales; el span se queda con el tipo.
+        var spans = await CapturarSpansAsync<RequestQueLanza>(
+            b => b.Handle(new RequestQueLanza(), _ => throw new InvalidOperationException("dato-personal-12345678Z"), CancellationToken.None),
+            seleccion: null);
+
+        var span = spans.Should().ContainSingle().Subject;
+        span.Status.Should().Be(System.Diagnostics.ActivityStatusCode.Error);
+        span.StatusDescription.Should().Be(nameof(InvalidOperationException)).And.NotContain("12345678Z");
     }
 
     [Fact]
@@ -257,11 +387,20 @@ public class LoggingBehaviorTests
         medidas.Should().BeEmpty("navegar o reemplazar un debounce no es ni éxito ni fallo del servicio");
     }
 
-    private static LoggingBehavior<TRequest, TResponse> Construir<TRequest, TResponse>(FabricaLoggerFalsa fabrica)
+    private static LoggingBehavior<TRequest, TResponse> Construir<TRequest, TResponse>(
+        FabricaLoggerFalsa fabrica, IClienteActivoSeleccionado? seleccion = null)
         where TRequest : notnull
         => new(
             fabrica, new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId), new TenantActualFalso(TenantId),
-            new VentanaSaludOperativa(new AlertaOperativaFalsa()));
+            new VentanaSaludOperativa(new AlertaOperativaFalsa()), seleccion);
+
+    private sealed class SeleccionFalsa(Guid? asignacionOperacionId = null, Guid? sesionPrivilegiadaId = null)
+        : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => TenantId;
+        public Guid? AsignacionOperacionIdSeleccionada => asignacionOperacionId;
+        public Guid? SesionPrivilegiadaIdSeleccionada => sesionPrivilegiadaId;
+    }
 
     private sealed class TenantActualFalso(Guid? tenantId) : ITenantActual
     {

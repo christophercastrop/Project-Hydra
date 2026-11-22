@@ -22,11 +22,14 @@ namespace CaeManager.Application.Common;
 /// <c>SerializacionAccesoDatosBehavior</c>— para medir lo que el usuario
 /// espera de verdad, incluida la cola de acceso a datos. Puede hacerlo sin
 /// riesgo porque no toca la base de datos: <c>ITenantActual</c> es una
-/// propiedad síncrona ya resuelta y las dos llamadas a
-/// <c>ICurrentUserService</c> que usa leen claims, no filas.
+/// propiedad síncrona ya resuelta, las dos llamadas a
+/// <c>ICurrentUserService</c> que usa leen claims, no filas, y la Sesión
+/// Privilegiada sale de <see cref="IClienteActivoSeleccionado"/>, que lee el
+/// token de la cookie.
 ///
 /// Los nombres de propiedad (<c>Request</c>, <c>TenantId</c>,
-/// <c>UsuarioId</c>, <c>DuracionMs</c>) se eligen estables a propósito: son
+/// <c>UsuarioId</c>, <c>DuracionMs</c>, y bajo Sesión Privilegiada
+/// <c>SesionPrivilegiadaId</c> y <c>ViaAcceso</c>) se eligen estables a propósito: son
 /// los mismos que reutiliza OpenTelemetry ahora que se añadió (Horizonte 2.3,
 /// antes P3-30) como tags del span de <see cref="Observabilidad.ActivitySource"/>
 /// más abajo, para no tener que reescribir dashboards ni alertas al migrar.
@@ -61,15 +64,24 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
     private readonly ICurrentUserService _currentUserService;
     private readonly ITenantActual _tenantActual;
     private readonly VentanaSaludOperativa _ventanaSalud;
+    private readonly IClienteActivoSeleccionado? _seleccion;
 
+    /// <param name="seleccion">
+    /// Opcional a propósito: MediatR construye este behavior para toda petición, y los arneses que componen
+    /// <c>AddApplication()</c> sin Web no registran la selección de contexto (la registra Web, desde la cookie). Un
+    /// parámetro obligatorio tumbaría todas las peticiones de esos contenedores, como ya pasó con
+    /// <see cref="VentanaSaludOperativa"/> (ver <c>PipelineDeComandoSinWebTests</c>). Sin registro no hay token del
+    /// que leer una Sesión Privilegiada, así que la ausencia equivale a «no hay sesión».
+    /// </param>
     public LoggingBehavior(
         ILoggerFactory loggerFactory, ICurrentUserService currentUserService, ITenantActual tenantActual,
-        VentanaSaludOperativa ventanaSalud)
+        VentanaSaludOperativa ventanaSalud, IClienteActivoSeleccionado? seleccion = null)
     {
         _logger = loggerFactory.CreateLogger(CategoriaLog);
         _currentUserService = currentUserService;
         _tenantActual = tenantActual;
         _ventanaSalud = ventanaSalud;
+        _seleccion = seleccion;
     }
 
     public async Task<TResponse> Handle(
@@ -97,6 +109,10 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             actividad?.SetTag("TenantId", tenantIdTag?.ToString());
         if (ambito.TryGetValue("UsuarioId", out var usuarioIdTag))
             actividad?.SetTag("UsuarioId", usuarioIdTag?.ToString());
+        if (ambito.TryGetValue("SesionPrivilegiadaId", out var sesionPrivilegiadaIdTag))
+            actividad?.SetTag("SesionPrivilegiadaId", sesionPrivilegiadaIdTag?.ToString());
+        if (ambito.TryGetValue("ViaAcceso", out var viaAccesoTag))
+            actividad?.SetTag("ViaAcceso", viaAccesoTag?.ToString());
 
         var cronometro = Stopwatch.StartNew();
 
@@ -160,10 +176,15 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             // Lo verdaderamente inesperado: aquí sí interesa la excepción
             // completa, porque no hay Result que la describa (ver
             // Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Manejo de errores"). El span lo refleja con
-            // el mismo criterio: Error, no un Result de negocio.
+            // el mismo criterio: Error, no un Result de negocio. La descripción
+            // del estado lleva el tipo y no ex.Message: el mensaje de una
+            // excepción puede arrastrar datos personales (un valor que no
+            // validó, un nombre), y el estado del span es un dato de
+            // correlación que no tiene por qué llevarlos. La excepción
+            // completa sigue en el LogError de abajo, como hasta ahora.
             actividad?.SetTag("DuracionMs", cronometro.ElapsedMilliseconds);
             actividad?.SetTag("exception.type", ex.GetType().FullName);
-            actividad?.SetStatus(ActivityStatusCode.Error, ex.Message);
+            actividad?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
             _logger.LogError(
                 ex, "{Request} lanzó {Excepcion} tras {DuracionMs} ms",
                 nombre, ex.GetType().Name, cronometro.ElapsedMilliseconds);
@@ -248,6 +269,18 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
         // más falta hace poder reconstruir a posteriori.
         if (tenantOrigenId is not null && tenantOrigenId != tenantId)
             ambito["TenantOrigenId"] = tenantOrigenId;
+
+        // Plano 3: un Actor de Plataforma TALVEG que opera un Tenant ajeno bajo una Sesión Privilegiada no es un
+        // acceso normal ni uno por Asignación de Operación (plano 2), y el log tiene que poder separarlos. Mismo criterio y misma fuente que el
+        // rastro de auditoría duradero (ActorAuditoriaDesdeSesion, TipoViaAcceso.SesionPrivilegiada): el token de la
+        // selección, que RevalidacionClienteActivoMiddleware invalida entero si la sesión no vale. Es una marca de
+        // correlación, no autoridad: nadie decide nada leyéndola de aquí. UsuarioId sigue siendo el actor real;
+        // ninguna sesión simula a otro usuario.
+        if (_seleccion?.SesionPrivilegiadaIdSeleccionada is { } sesionPrivilegiadaId)
+        {
+            ambito["SesionPrivilegiadaId"] = sesionPrivilegiadaId;
+            ambito["ViaAcceso"] = nameof(TipoViaAcceso.SesionPrivilegiada);
+        }
 
         return ambito;
     }
