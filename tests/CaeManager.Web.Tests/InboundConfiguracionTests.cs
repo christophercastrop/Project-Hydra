@@ -685,6 +685,9 @@ public class InboundConfiguracionTests : BunitContext
         var guardar = Guardar(cut);
         guardar.HasAttribute("disabled").Should().BeTrue();
         guardar.GetAttribute("title").Should().Be(AvisoVista);
+        // CWE-602: el disabled es del cliente y puede quitarse; con el atributo fuera, el clic tampoco debe llegar al servicio.
+        guardar.RemoveAttribute("disabled");
+        guardar.Click();
         _reglas.Guardadas.Should().BeEmpty();
         Avisos.Should().BeEmpty();
     }
