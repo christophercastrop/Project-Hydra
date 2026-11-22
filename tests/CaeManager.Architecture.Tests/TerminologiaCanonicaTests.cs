@@ -574,7 +574,11 @@ public class TerminologiaCanonicaTests
         // 93 (antes 92, 2026-11-09): ContextoMarcoDelAmbito lee la selección (IClienteActivoSeleccionado ×1) para que la
         // clave del contexto del marco lleve el Tenant beneficiario y la Asignación de Operación: consumidor de la
         // interfaz existente; ningún nombre nuevo lleva el término.
-        ["ClienteActivo"] = 93,
+        // 95 (antes 93, 2026-11-22): LoggingBehavior lee la Sesión Privilegiada seleccionada
+        // (IClienteActivoSeleccionado ×2: el campo y el parámetro opcional del constructor) para marcar el ámbito de log
+        // y el span con SesionPrivilegiadaId y ViaAcceso; consumidor de la interfaz existente, ningún nombre nuevo
+        // lleva el término.
+        ["ClienteActivo"] = 95,
     };
 
     [Theory]
