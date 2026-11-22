@@ -17,8 +17,9 @@ namespace CaeManager.Application.Common;
 /// <para>
 /// Desde DN-K (D1 (a), 2026-11-22) la misma puerta cubre también la lectura en segundo plano de todos los adjuntos de
 /// entrada (<see cref="Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService"/>): con ella apagada ese paso no
-/// enumera ningún Tenant ni llama a la IA. Encenderla activa a la vez F-05 a demanda y la lectura de cada adjunto que
-/// llegue; ambas quedan además detrás de Nivel 0 del Tenant.
+/// enumera ningún Tenant ni llama a la IA. Encenderla activa F-05 a demanda, pero no la lectura de cada adjunto que
+/// llegue: esa exige además su interruptor propio, <see cref="LecturaVegaAdjuntoOptions.Activa"/>, apagado por
+/// defecto. Las dos quedan además detrás de Nivel 0 del Tenant.
 /// </para>
 /// </summary>
 public class ExtraccionDocumentoAdjuntoOptions

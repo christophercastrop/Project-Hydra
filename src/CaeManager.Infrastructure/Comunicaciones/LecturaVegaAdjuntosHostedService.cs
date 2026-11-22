@@ -15,12 +15,14 @@ namespace CaeManager.Infrastructure.Comunicaciones;
 /// Lanza, por sondeo, la lectura por Vega de los adjuntos de entrada de cada Tenant activo
 /// (<see cref="LecturaVegaAdjuntosEntrantesService"/>, DN-K). Mismo patrón que <c>IngestaWebhookHostedService</c>:
 /// actor de sistema, elección de líder, un Tenant a la vez dentro de <see cref="AmbitoTenantExplicito"/> y un fallo de un
-/// Tenant que no corta a los siguientes. Con <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/> apagada (por defecto)
-/// no enumera ningún Tenant.
+/// Tenant que no corta a los siguientes. Con <see cref="LecturaVegaAdjuntoOptions.Activa"/> (interruptor propio de este
+/// paso) o <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/> (compartida con F-05) apagadas, ambas por defecto, no
+/// pide el liderazgo, no abre ningún ámbito ni enumera ningún Tenant.
 /// </summary>
 public class LecturaVegaAdjuntosHostedService(
     IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider,
-    IOptions<ExtraccionDocumentoAdjuntoOptions> opciones, ILogger<LecturaVegaAdjuntosHostedService> logger)
+    IOptions<LecturaVegaAdjuntoOptions> opcionesLectura, IOptions<ExtraccionDocumentoAdjuntoOptions> opciones,
+    ILogger<LecturaVegaAdjuntosHostedService> logger)
     : BackgroundService
 {
     private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromMinutes(1);
@@ -32,7 +34,7 @@ public class LecturaVegaAdjuntosHostedService(
         using var temporizador = new PeriodicTimer(IntervaloSondeo);
         do
         {
-            if (!opciones.Value.Activa)
+            if (!opcionesLectura.Value.Activa || !opciones.Value.Activa)
                 continue;
 
             try

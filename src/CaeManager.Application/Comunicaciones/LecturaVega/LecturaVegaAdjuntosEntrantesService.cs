@@ -15,9 +15,12 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 ///
 /// <para>
 /// Corre con el Tenant propietario del adjunto como Tenant ambiente (lo fija el hosted service con
-/// <c>AmbitoTenantExplicito</c>); el filtro global y RLS hacen el resto. Las dos puertas se comprueban antes de
-/// consultar nada: <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/> (apagada por defecto) y Nivel 0 del Tenant.
-/// <see cref="LectorVegaAdjunto"/> las vuelve a comprobar antes de abrir cada archivo.
+/// <c>AmbitoTenantExplicito</c>); el filtro global y RLS hacen el resto. Las tres puertas se comprueban antes de
+/// consultar nada, en este orden: <see cref="LecturaVegaAdjuntoOptions.Activa"/> (interruptor propio de este paso,
+/// apagado por defecto), <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/> (compartida con F-05, apagada por
+/// defecto) y Nivel 0 del Tenant. El hosted service ya mira las dos primeras, pero se repiten aquí para que un llamador
+/// directo tampoco las salte. <see cref="LectorVegaAdjunto"/> vuelve a comprobar las dos últimas antes de abrir cada
+/// archivo; la primera no, porque el lector es compartido con F-05 y F-05 no depende de ella.
 /// </para>
 ///
 /// <para>
@@ -35,8 +38,9 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 public sealed class LecturaVegaAdjuntosEntrantesService(
     IComunicacionesQueryContext comunicacionesContext, LectorVegaAdjunto lector,
     ILecturaVegaAdjuntoRepository repositorio, IUnitOfWork unitOfWork,
-    IOptions<ExtraccionDocumentoAdjuntoOptions> opciones, IInstruccionTratamientoIaService instruccionTratamientoIa,
-    ITenantActual tenantActual, ILogger<LecturaVegaAdjuntosEntrantesService> logger)
+    IOptions<LecturaVegaAdjuntoOptions> opcionesLectura, IOptions<ExtraccionDocumentoAdjuntoOptions> opciones,
+    IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
+    ILogger<LecturaVegaAdjuntosEntrantesService> logger)
 {
     /// <summary>Adjuntos que se leen como mucho en una pasada por Tenant.</summary>
     public const int LoteMaximo = 20;
@@ -56,6 +60,9 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
     /// <summary>Lee los adjuntos de entrada pendientes del Tenant ambiente. Devuelve cuántas lecturas guardó.</summary>
     public async Task<int> LeerPendientesAsync(CancellationToken cancellationToken)
     {
+        // Interruptor propio primero: con él apagado (por defecto) no cuenta lo que diga la puerta compartida con F-05.
+        if (!opcionesLectura.Value.Activa)
+            return 0;
         if (!opciones.Value.Activa)
             return 0;
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))

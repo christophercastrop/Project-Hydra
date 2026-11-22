@@ -329,7 +329,8 @@ public static class InfrastructureServiceCollectionExtensions
         }
 
         // Fuera del if: también lee los adjuntos que llegan por WhatsApp. Inactivo mientras
-        // ExtraccionDocumentoAdjunto:Activa esté apagada (por defecto): entonces no enumera ningún Tenant (DN-K).
+        // LecturaVegaAdjunto:Activa (interruptor propio) o ExtraccionDocumentoAdjunto:Activa (compartida con F-05)
+        // estén apagadas, ambas por defecto: entonces no enumera ningún Tenant (DN-K, D1 (a)).
         services.AddHostedService<CaeManager.Infrastructure.Comunicaciones.LecturaVegaAdjuntosHostedService>();
 
         // Configuración a medias (p. ej. una sola de las dos rutas del certificado): los
@@ -910,6 +911,11 @@ public static class InfrastructureServiceCollectionExtensions
         // ExtraccionDocumentoAdjuntoOptions) — decisión del usuario, 2026-08-08.
         services.Configure<ExtraccionDocumentoAdjuntoOptions>(
             configuration.GetSection(ExtraccionDocumentoAdjuntoOptions.SeccionConfiguracion));
+
+        // Interruptor propio de la lectura por Vega en segundo plano (DN-K, D1 (a), 2026-11-22): apagado por defecto y
+        // exigido además de la puerta de arriba, que comparte con F-05 (ver LecturaVegaAdjuntoOptions).
+        services.Configure<LecturaVegaAdjuntoOptions>(
+            configuration.GetSection(LecturaVegaAdjuntoOptions.SeccionConfiguracion));
 
         // Cola durable en PostgreSQL (P2 #22 de Project-Hydra-Negocio/MATURITY_REVIEW.md
         // — antes, Channel<T> en memoria: un reinicio del proceso perdía los

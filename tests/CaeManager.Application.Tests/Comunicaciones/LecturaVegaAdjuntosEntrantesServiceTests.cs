@@ -20,7 +20,8 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Application.Tests.Comunicaciones;
 
 /// <summary>
-/// Lectura en segundo plano de los adjuntos de entrada (DN-K, PR 1): las dos puertas antes de la IA, lo que se guarda,
+/// Lectura en segundo plano de los adjuntos de entrada (DN-K, PR 1): las tres puertas antes de la IA (interruptor propio
+/// <c>LecturaVegaAdjunto:Activa</c>, <c>ExtraccionDocumentoAdjunto:Activa</c> compartida con F-05 y Nivel 0), lo que se guarda,
 /// la idempotencia y que un fallo de Vega no se propague. El Tenant de la fila lo sella el interceptor desde el Tenant
 /// ambiente y lo fija RLS: aquí se prueba que el paso decide con ese Tenant; la fila bajo RLS la prueba
 /// <c>LecturaVegaAdjuntoBajoRlsTests</c> (integración, solo CI).
@@ -37,11 +38,13 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly RouterContado _router = new();
     private bool _activa = true;
+    private bool _lecturaActiva = true;
     private long _presupuestoBytes = 1L << 34;
 
     private LecturaVegaAdjuntosEntrantesService Crear()
     {
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
+        var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva });
         var tenant = new Tenant(_tenant);
         var presupuesto = new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
@@ -49,8 +52,8 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         var lector = new LectorVegaAdjunto(
             _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
         return new LecturaVegaAdjuntosEntrantesService(
-            _comunicaciones, lector, new Repositorio(_comunicaciones), _unitOfWork, opciones, _instruccion, tenant,
-            NullLogger<LecturaVegaAdjuntosEntrantesService>.Instance);
+            _comunicaciones, lector, new Repositorio(_comunicaciones), _unitOfWork, opcionesLectura, opciones, _instruccion,
+            tenant, NullLogger<LecturaVegaAdjuntosEntrantesService>.Instance);
     }
 
     /// <summary>
@@ -83,6 +86,28 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
         _instruccion.Consultas.Should().BeEmpty("Activa se mira antes que Nivel 0 y antes de consultar nada");
+    }
+
+    /// <summary>
+    /// D1 (a) de DN-K: la lectura en segundo plano se fusiona inactiva. Aunque la puerta compartida con F-05 esté
+    /// encendida (por ejemplo, porque un servidor la tenga en true para F-05) y Nivel 0 del Tenant propietario esté
+    /// habilitado, sin el interruptor propio no se llama a la IA ni se guarda ninguna lectura.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_puerta_de_F05_encendida_y_el_interruptor_propio_apagado_no_llama_al_router_ni_escribe()
+    {
+        _activa = true;
+        _instruccion.Habilitada = true;
+        _lecturaActiva = false;
+        _router.Resultado = Result.Exito(Extraccion(90, esCae: true, dni: "12345678-z"));
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _instruccion.Consultas.Should().BeEmpty("el interruptor propio se mira antes que Nivel 0 y antes de consultar nada");
     }
 
     [Fact]
