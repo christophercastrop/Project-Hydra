@@ -396,7 +396,7 @@ public static class CatalogoMenuLateral
         new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "descargar", "MenuInboundCredenciales",
             ClaveRotulo: "MenuInboundCredenciales"),
         // Mis ingresos (AF-15b): las entradas y salidas de sus Trabajadores en los Centros de los Tenants TCE; MisIngresos.razor.
-        new("inbound-mis-ingresos", "inbound-tec", "inbound/mis-ingresos", "reloj", "MenuInboundMisIngresos",
+        new("inbound-mis-ingresos", "inbound-tec", "inbound/mis-ingresos", "agenda", "MenuInboundMisIngresos",
             ClaveRotulo: "MenuInboundMisIngresos"),
 
         // Alertas NO es una segunda cola de "qué hacer ahora": desde DEC-4 es la vista agregada de
