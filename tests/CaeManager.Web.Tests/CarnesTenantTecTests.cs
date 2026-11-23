@@ -84,6 +84,67 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void Si_la_carga_falla_lo_dice_sin_tabla_ni_detalle_del_error()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesQueFalla());
+
+        var cut = Render<Credenciales>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se han podido cargar los datos"));
+        cut.FindAll("table").Should().BeEmpty();
+        cut.Markup.Should().NotContain("detalle-interno-del-fallo");
+    }
+
+    [Fact]
+    public void Descargar_un_carne_disponible_entrega_el_PDF_al_navegador()
+    {
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", _ => true);
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]));
+
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
+        cut.Find("tbody tr button").Click();
+
+        cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void En_catalan_los_rotulos_salen_en_catalan_sin_jerga_interna_y_el_no_disponible_no_dice_por_que()
+    {
+        var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble(
+            [
+                Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto),
+                Carne("Luis Gómez Ara", "Frío Industrial Cierzo", false),
+            ]));
+
+            var cut = Render<Credenciales>();
+
+            cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+            var texto = cut.Find(".contenedor-pagina").TextContent;
+            texto.Should().Contain("Carnets dels meus treballadors").And.Contain("Descarregar carnet").And.Contain("Vàlid fins al");
+            texto.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound", "Emitida", "Revocada");
+            cut.FindAll("tbody tr")[1].QuerySelectorAll("button").Should().BeEmpty();
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
+    private sealed class CarnesQueFalla : ICarnesTenantTec
+    {
+        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default) =>
+            throw new InvalidOperationException("detalle-interno-del-fallo");
+    }
+
+    [Fact]
     public void El_PDF_lleva_una_pagina_por_QR_firmado()
     {
         var pdf = GeneradorPdfCarne.Generar(
