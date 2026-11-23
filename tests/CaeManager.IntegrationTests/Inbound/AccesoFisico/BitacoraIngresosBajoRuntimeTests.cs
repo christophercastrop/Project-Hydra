@@ -70,13 +70,14 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Traduce_a_SQL_el_emparejado_y_los_nombres_y_cada_Tenant_TCE_ve_solo_lo_suyo()
     {
-        var entradaA = await RegistrarAsync(_tceX, _usuarioX, _a, TipoRegistroAcceso.Entrada, A(8));
-        await RegistrarAsync(_tceX, _usuarioX, _a, TipoRegistroAcceso.Salida, A(16, 5));
-        await RegistrarAsync(_tceX, _usuarioX, _a, TipoRegistroAcceso.Salida, A(17));
-        var entradaB = await RegistrarAsync(_tceX, _usuarioX, _b, TipoRegistroAcceso.Entrada, A(9));
+        var entradaA = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        // Dos salidas sobre la misma entrada abierta, la más tardía guardada primero: cuenta la primera en el tiempo.
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(17));
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5));
+        var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
         // El mismo Trabajador entra en Y antes de la salida de X en A, y sale de Y entre medias: nada de Y cruza a X.
-        var entradaY = await RegistrarAsync(_tceY, _usuarioY, _y, TipoRegistroAcceso.Entrada, A(7));
-        await RegistrarAsync(_tceY, _usuarioY, _y, TipoRegistroAcceso.Salida, A(12));
+        var entradaY = await EntrarAsync(_tceY, _usuarioY, _y, A(7));
+        await SalirAsync(_tceY, _usuarioY, entradaY, A(12));
 
         var deX = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery());
         var deY = await ConsultarAsync(_tceY, _usuarioY, new ObtenerBitacoraIngresosQuery());
@@ -85,17 +86,17 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         deX.EntradasSinSalida.Should().Be(1);
         deX.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc, i.Centro, i.EmpresaContratista, i.Trabajador)).Should().Equal(
             (entradaB, (DateTime?)null, "Planta sur", "Otra contratista S.L.", "Ana Pérez"),
-            (entradaA, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
+            (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
         deY.Ingresos.Elementos.Should().ContainSingle()
-            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
     }
 
     [Fact]
     public async Task La_cartera_por_contrato_y_los_filtros_se_traducen_a_SQL()
     {
-        var entradaA = await RegistrarAsync(_tceX, _usuarioX, _a, TipoRegistroAcceso.Entrada, A(8));
-        var entradaB = await RegistrarAsync(_tceX, _usuarioX, _b, TipoRegistroAcceso.Entrada, A(9));
-        var otroDia = await RegistrarAsync(_tceX, _usuarioX, _a, TipoRegistroAcceso.Entrada, DiaDeNegocio.InicioEnUtc(Dia.AddDays(1)));
+        var entradaA = (await EntrarAsync(_tceX, _usuarioX, _a, A(8))).Id;
+        var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
+        var otroDia = (await EntrarAsync(_tceX, _usuarioX, _a, DiaDeNegocio.InicioEnUtc(Dia.AddDays(1)))).Id;
 
         async Task<IEnumerable<Guid>> Ids(ObtenerBitacoraIngresosQuery consulta, IReadOnlyList<Guid>? cartera = null) =>
             (await ConsultarAsync(_tceX, _usuarioX, consulta, cartera)).Ingresos.Elementos.Select(i => i.EntradaId);
@@ -157,16 +158,27 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         return new Lugar(new RegistroAcceso.LugarRegistroAcceso(centro.Id, contrato.Id, contratista.Id), cliente.Id, credencial);
     }
 
-    private async Task<Guid> RegistrarAsync(Tenant tce, Guid usuario, Lugar lugar, TipoRegistroAcceso tipo, DateTime ocurridoEnUtc)
+    private async Task<RegistroAcceso> EntrarAsync(Tenant tce, Guid usuario, Lugar lugar, DateTime ocurridoEnUtc)
     {
         await using var contexto = Contexto(tce.Id, usuario);
         var registro = RegistroAcceso.Registrar(
-            tipo, MedioRegistroAcceso.PorteriaWeb, lugar.Sitio,
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar.Sitio,
             new RegistroAcceso.Sujeto(lugar.Credencial, _tecT.Id, _trabajador, "Ana Pérez"),
             VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid());
         contexto.RegistrosAcceso.Add(registro);
         await contexto.SaveChangesAsync();
-        return registro.Id;
+        return registro;
+    }
+
+    // La salida sobre la entrada abierta que la abre, del mismo Trabajador y Tenant TEC (AF-06b).
+    private async Task SalirAsync(Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        contexto.RegistrosAcceso.Add(RegistroAcceso.RegistrarSalida(
+            entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid()));
+        await contexto.SaveChangesAsync();
     }
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)

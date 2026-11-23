@@ -15,7 +15,8 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
 /// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Todas las páginas
 /// llevan el mismo corte <see cref="ObtenerBitacoraIngresosQuery.RegistradoHastaUtc"/>, tomado al empezar: lo que la portería
-/// registre durante la descarga no duplica ni desplaza filas. Los roles son los
+/// registre durante la descarga queda acotado al corte. No es una instantánea estricta: una fila con <c>RegistradoEnUtc</c>
+/// anterior al corte cuya transacción se confirme después de leída una página puede aparecer en las siguientes. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
 /// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo

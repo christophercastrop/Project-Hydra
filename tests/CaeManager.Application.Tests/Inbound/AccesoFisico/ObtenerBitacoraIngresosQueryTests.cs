@@ -57,10 +57,12 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Empareja_cada_entrada_con_su_primera_salida_y_marca_sin_salida_la_que_no_la_tiene()
     {
-        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 16, 5));
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 17));
-        var abierta = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia.AddDays(1), 8));
+        var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
+        // Dos salidas sobre la misma entrada abierta (dos dispositivos que la cierran): cuenta la primera en el tiempo, no la
+        // primera guardada.
+        Salir(entrada, A(Dia, 17));
+        Salir(entrada, A(Dia, 16, 5));
+        var abierta = Entrar(_contratoA, _ana, A(Dia.AddDays(1), 8));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
@@ -79,9 +81,9 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Una_segunda_entrada_antes_de_la_salida_deja_sin_salida_a_la_primera()
     {
-        var primera = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        var segunda = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 10));
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 12));
+        var primera = Entrar(_contratoA, _ana, A(Dia, 8));
+        var segunda = Entrar(_contratoA, _ana, A(Dia, 10));
+        Salir(segunda, A(Dia, 12));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
@@ -93,39 +95,44 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task La_salida_de_otro_Trabajador_de_otro_Centro_o_anterior_a_la_entrada_no_la_cierra()
     {
-        // Otro Trabajador en el mismo Centro, el mismo Trabajador en otro Centro y una salida previa a la entrada.
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 7));
-        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _luis, A(Dia, 9), "Luis Gil");
-        Registrar(TipoRegistroAcceso.Salida, _contratoB, _ana, A(Dia, 10));
+        // Cada salida cierra su propia entrada, como exige el dominio; ninguna cierra la entrada observada de Ana en el Centro A:
+        // la de una visita anterior de Ana al mismo Centro, la de otro Trabajador en el mismo Centro y la de Ana en otro Centro.
+        var anterior = Entrar(_contratoA, _ana, A(Dia, 6));
+        Salir(anterior, A(Dia, 7));
+        var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
+        var deLuis = Entrar(_contratoA, _luis, A(Dia, 8, 30), "Luis Gil");
+        Salir(deLuis, A(Dia, 9));
+        var enOtroCentro = Entrar(_contratoB, _ana, A(Dia, 9, 30));
+        Salir(enOtroCentro, A(Dia, 10));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
-        bitacora.Ingresos.Elementos.Should().ContainSingle("una salida sin entrada no tiene fila")
-            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entrada.Id && i.SalidaUtc == null);
+        bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
+            (enOtroCentro.Id, (DateTime?)A(Dia, 10)), (deLuis.Id, (DateTime?)A(Dia, 9)), (entrada.Id, (DateTime?)null),
+            (anterior.Id, (DateTime?)A(Dia, 7)));
+        bitacora.EntradasSinSalida.Should().Be(1);
     }
 
     [Fact]
     public async Task El_mismo_Trabajador_de_otro_Tenant_TEC_no_cierra_la_entrada()
     {
-        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        _bitacora.Lista.Add(RegistroAcceso.Registrar(
-            TipoRegistroAcceso.Salida, MedioRegistroAcceso.PorteriaWeb, Lugar(_contratoA),
-            new RegistroAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), _ana, "Ana Pérez"),
-            VeredictoRegistroAcceso.Autorizado, A(Dia, 9), A(Dia, 9), Guid.NewGuid(), null, Guid.NewGuid()));
+        var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
+        // El mismo identificador de Trabajador en otro Tenant TEC entra y sale del mismo Centro mientras tanto.
+        var deOtroTenantTec = Entrar(_contratoA, _ana, A(Dia, 8, 30), tenantTec: Guid.NewGuid());
+        Salir(deOtroTenantTec, A(Dia, 9));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
-        bitacora.Ingresos.Elementos.Should().ContainSingle()
-            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entrada.Id && i.SalidaUtc == null);
+        bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
+            (deOtroTenantTec.Id, (DateTime?)A(Dia, 9)), (entrada.Id, (DateTime?)null));
     }
 
     [Fact]
     public async Task Un_Gestor_CAE_sin_Asignacion_de_Cartera_sobre_un_Cliente_empresarial_no_ve_sus_registros()
     {
-        var deA = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        var deB = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _luis, A(Dia, 9), "Luis Gil");
-        Registrar(TipoRegistroAcceso.Salida, _contratoB, _luis, A(Dia, 15), "Luis Gil");
+        var deA = Entrar(_contratoA, _ana, A(Dia, 8));
+        var deB = Entrar(_contratoB, _luis, A(Dia, 9), "Luis Gil");
+        Salir(deB, A(Dia, 15));
 
         var conCarteraA = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]))
             .Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
@@ -144,7 +151,7 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Un_contrato_eliminado_oculta_sus_registros_a_quien_filtra_por_cartera_y_no_a_quien_ve_todo_el_Tenant()
     {
-        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
         // El dominio solo elimina un contrato Cancelado o que no ha empezado: la baja se da antes de su inicio.
         _contratoA.Eliminar(_contratoA.FechaInicio.AddDays(-1), Guid.NewGuid());
 
@@ -159,7 +166,7 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Sin_LeerInbound_la_bitacora_sale_vacia()
     {
-        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        Entrar(_contratoA, _ana, A(Dia, 8));
 
         var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
                 _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
@@ -174,9 +181,9 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Los_filtros_de_Centro_Empresa_contratista_y_Trabajador_acotan_y_se_combinan()
     {
-        var anaA = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
-        var luisAOtra = Registrar(TipoRegistroAcceso.Entrada, _contratoAOtra, _luis, A(Dia, 9), "Luis Gil");
-        var anaB = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _ana, A(Dia, 10));
+        var anaA = Entrar(_contratoA, _ana, A(Dia, 8));
+        var luisAOtra = Entrar(_contratoAOtra, _luis, A(Dia, 9), "Luis Gil");
+        var anaB = Entrar(_contratoB, _ana, A(Dia, 10));
 
         async Task<IEnumerable<Guid>> Ids(ObtenerBitacoraIngresosQuery consulta) =>
             (await Handler().Handle(consulta, CancellationToken.None)).Ingresos.Elementos.Select(i => i.EntradaId);
@@ -191,10 +198,10 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Desde_y_Hasta_son_dias_de_negocio_incluidos_en_hora_peninsular()
     {
-        var antes = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia).AddMinutes(-1));
-        var primera = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia));
-        var ultima = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)).AddMinutes(-1));
-        var despues = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)));
+        var antes = Entrar(_contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia).AddMinutes(-1));
+        var primera = Entrar(_contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia));
+        var ultima = Entrar(_contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)).AddMinutes(-1));
+        var despues = Entrar(_contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia.AddDays(1)), CancellationToken.None);
 
@@ -209,9 +216,9 @@ public class ObtenerBitacoraIngresosQueryTests
     public async Task Pagina_en_orden_de_entrada_descendente_con_el_total_y_las_sin_salida_del_universo()
     {
         var entradas = Enumerable.Range(0, 7)
-            .Select(h => Registrar(TipoRegistroAcceso.Entrada, _contratoA, Guid.NewGuid(), A(Dia, 8 + h)))
+            .Select(h => Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8 + h)))
             .ToList();
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, entradas[0].TrabajadorOrigenId, A(Dia, 20));
+        Salir(entradas[0], A(Dia, 20));
 
         var segunda = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 3), CancellationToken.None);
         var ultima = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 3, TamanoPagina: 3), CancellationToken.None);
@@ -226,7 +233,7 @@ public class ObtenerBitacoraIngresosQueryTests
     public async Task El_tamano_de_pagina_se_acota_a_500_y_la_pagina_minima_es_la_primera()
     {
         for (var i = 0; i < ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo + 1; i++)
-            Registrar(TipoRegistroAcceso.Entrada, _contratoA, Guid.NewGuid(), A(Dia, 8).AddSeconds(i));
+            Entrar(_contratoA, Guid.NewGuid(), A(Dia, 8).AddSeconds(i));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 0, TamanoPagina: 10_000), CancellationToken.None);
         var sinRecuentos = await Handler().Handle(new ObtenerBitacoraIngresosQuery(TamanoPagina: 0, ConRecuentos: false), CancellationToken.None);
@@ -243,12 +250,12 @@ public class ObtenerBitacoraIngresosQueryTests
     public async Task El_corte_de_registro_deja_fuera_las_entradas_y_las_salidas_guardadas_despues()
     {
         var corte = A(Dia, 12);
-        var antes = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var antes = Entrar(_contratoA, _ana, A(Dia, 8));
         // Una salida que el servidor guardó después del corte no cierra la entrada en la instantánea.
-        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 11), registradoEnUtc: A(Dia, 13));
+        Salir(antes, A(Dia, 11), registradoEnUtc: A(Dia, 13));
         // Una entrada sincronizada tarde, ocurrida antes del corte pero guardada después, no aparece.
-        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _luis, A(Dia, 9), "Luis Gil", registradoEnUtc: A(Dia, 12, 1));
-        var justo = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _luis, A(Dia, 10), "Luis Gil", registradoEnUtc: corte);
+        Entrar(_contratoA, _luis, A(Dia, 9), "Luis Gil", registradoEnUtc: A(Dia, 12, 1));
+        var justo = Entrar(_contratoB, _luis, A(Dia, 10), "Luis Gil", registradoEnUtc: corte);
 
         var conCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(RegistradoHastaUtc: corte), CancellationToken.None);
         var sinCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
@@ -264,7 +271,7 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Los_extremos_del_calendario_no_acotan_ni_fallan()
     {
-        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
 
         var bitacora = await Handler().Handle(
             new ObtenerBitacoraIngresosQuery(Desde: DateOnly.MinValue, Hasta: DateOnly.MaxValue), CancellationToken.None);
@@ -275,7 +282,7 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task Una_pagina_enorme_no_desborda_el_desplazamiento()
     {
-        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        Entrar(_contratoA, _ana, A(Dia, 8));
 
         var bitacora = await Handler().Handle(
             new ObtenerBitacoraIngresosQuery(Pagina: int.MaxValue, TamanoPagina: 500), CancellationToken.None);
@@ -294,13 +301,24 @@ public class ObtenerBitacoraIngresosQueryTests
     private static RegistroAcceso.LugarRegistroAcceso Lugar(ContratoAcceso contrato) =>
         new(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
 
-    private RegistroAcceso Registrar(
-        TipoRegistroAcceso tipo, ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez",
-        DateTime? registradoEnUtc = null)
+    private RegistroAcceso Entrar(
+        ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez",
+        DateTime? registradoEnUtc = null, Guid? tenantTec = null)
     {
         var registro = RegistroAcceso.Registrar(
-            tipo, MedioRegistroAcceso.PorteriaWeb, Lugar(contrato),
-            new RegistroAcceso.Sujeto(Guid.NewGuid(), _tenantTec, trabajador, nombre),
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, Lugar(contrato),
+            new RegistroAcceso.Sujeto(Guid.NewGuid(), tenantTec ?? _tenantTec, trabajador, nombre),
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, registradoEnUtc ?? ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
+        _bitacora.Lista.Add(registro);
+        return registro;
+    }
+
+    /// <summary>La salida sobre la entrada abierta que la abre, del mismo Trabajador y Tenant TEC (AF-06b).</summary>
+    private RegistroAcceso Salir(RegistroAcceso entrada, DateTime ocurridoEnUtc, DateTime? registradoEnUtc = null)
+    {
+        var registro = RegistroAcceso.RegistrarSalida(
+            entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
             VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, registradoEnUtc ?? ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
         _bitacora.Lista.Add(registro);
         return registro;

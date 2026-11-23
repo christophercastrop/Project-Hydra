@@ -17,8 +17,9 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 /// <param name="ConRecuentos">Calcula las entradas sin salida del universo; la exportación no lo necesita.</param>
 /// <param name="RegistradoHastaUtc">
 /// Corte de la instantánea: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
-/// la tabla de solo inserción no cambia). La exportación lo fija al empezar y lo repite en cada página, para que una entrada
-/// registrada en portería entre dos páginas no duplique ni desplace filas del fichero.
+/// la tabla de solo inserción no cambia). La exportación lo fija al empezar y lo repite en cada página, lo que acota lo que la
+/// portería registre entre dos páginas. No es una instantánea estricta: <c>RegistradoEnUtc</c> lo pone la aplicación antes de
+/// confirmar, y una fila con hora anterior al corte confirmada después de leída una página puede aparecer en las siguientes.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerBitacoraIngresosQuery(
