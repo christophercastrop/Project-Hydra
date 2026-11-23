@@ -1,0 +1,228 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.ControlAcceso;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Registro de entrada y salida (AF-06b) bajo <c>cae_app_runtime</c> con contexto firmado. El Tenant TCE X tiene dos Centros con
+/// contrato de acceso; la persona con el rol de Control de acceso tiene asignado solo el primero. Lo que se prueba aquí, y no en
+/// Application: dos registros a la vez con la misma clave dejan una fila (el 23505 del índice único se trata como idempotente);
+/// la fila que escribe el comando no la reescribe el runtime; y la portería no registra en un Centro que no tiene asignado, con
+/// el repositorio de asignaciones real bajo RLS.
+/// </summary>
+public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
+{
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tceX = new("Tenant TCE X");
+    private readonly Tenant _tecT = new("Tenant TEC T");
+    private readonly Guid _gestor = Guid.NewGuid();
+    private readonly Guid _portero = Guid.NewGuid();
+    private readonly Guid _trabajador = Guid.NewGuid();
+    private RegistroAcceso.LugarRegistroAcceso _asignado = null!;
+    private RegistroAcceso.LugarRegistroAcceso _noAsignado = null!;
+    private CredencialAcceso _credencial = null!;
+    private Empresa? _cliente;
+    private Empresa? _contratista;
+
+    public async Task InitializeAsync()
+    {
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            await contexto.Database.MigrateAsync();
+            contexto.Tenants.AddRange(_tceX, _tecT);
+            await contexto.SaveChangesAsync();
+        }
+
+        _asignado = await SembrarCentroAsync("Nave logística norte");
+        _noAsignado = await SembrarCentroAsync("Nave logística sur");
+
+        await using (var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
+        {
+            _credencial = CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _gestor, DateTime.UtcNow);
+            contexto.CredencialesAcceso.Add(_credencial);
+            contexto.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(_portero, _asignado.CentroId));
+            await contexto.SaveChangesAsync();
+        }
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Dos_registros_a_la_vez_con_la_misma_clave_dejan_una_fila_y_el_perdedor_lo_trata_como_idempotente()
+    {
+        var clave = Guid.NewGuid();
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var repositorios = new[] { new RegistroAccesoRepository(primero), new RegistroAccesoRepository(segundo) };
+        foreach (var repositorio in repositorios)
+            repositorio.Agregar(Entrada(_asignado, clave));
+
+        var guardados = await Task.WhenAll(repositorios.Select(r => r.GuardarAsync(CancellationToken.None)));
+
+        guardados.Should().BeEquivalentTo([true, false], "el índice único deja pasar uno; el otro recibe 23505 y no es un error");
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.CountAsync(r => r.ClaveIdempotencia == clave)).Should().Be(1);
+
+        // El perdedor es el que devolvió false, gane cual gane la carrera.
+        var perdedor = Array.IndexOf(guardados, false);
+        var contextoPerdedor = perdedor == 0 ? primero : segundo;
+        contextoPerdedor.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added,
+            "la base rechazó el lote: si la fila perdedora siguiera Added, el siguiente guardado del circuito la reintentaría");
+        (await repositorios[perdedor].ObtenerPorClaveAsync(clave, CancellationToken.None)).Should().NotBeNull(
+            "tras descartar el lote fallido, el mismo contexto lee la fila ganadora");
+        await contextoPerdedor.SaveChangesAsync();
+        (await control.RegistrosAcceso.CountAsync(r => r.ClaveIdempotencia == clave)).Should().Be(1,
+            "un guardado posterior del contexto perdedor no reintenta nada");
+    }
+
+    // Llama al handler directamente, sin el pipeline: AutorizacionEscrituraBehavior deniega hoy estos comandos al rol
+    // ControlAcceso (AutorizacionEscrituraBehaviorTests.La_porteria_no_registra_todavia_una_salida). Lo que fija aquí es la
+    // defensa en profundidad del handler (el Centro asignado) y que el rol de runtime no reescribe la fila.
+    [Fact]
+    public async Task La_portería_registra_la_salida_en_su_Centro_y_el_runtime_no_reescribe_la_fila()
+    {
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            contexto.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        var clave = Guid.NewGuid();
+        Result<RegistroAccesoDto> resultado;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            resultado = await Salida(contexto, _asignado.CentroId, clave);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        resultado.Valor.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado,
+            "sin evidencias el Trabajador no es apto hoy, y la salida se admite igual (D-4)");
+
+        await using var runtime = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        foreach (var sentencia in new[]
+                 {
+                     $"UPDATE \"RegistrosAcceso\" SET \"VeredictoAlRegistrar\" = 'Autorizado' WHERE \"Id\" = '{resultado.Valor.RegistroId}'",
+                     $"DELETE FROM \"RegistrosAcceso\" WHERE \"Id\" = '{resultado.Valor.RegistroId}'",
+                 })
+        {
+            (await FluentActions.Awaiting(() => runtime.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, sentencia);
+        }
+
+        var fila = await runtime.RegistrosAcceso.AsNoTracking().SingleAsync(r => r.ClaveIdempotencia == clave);
+        (fila.CentroId, fila.RegistradoPorUsuarioId).Should().Be((_asignado.CentroId, (Guid?)_portero));
+    }
+
+    [Fact]
+    public async Task La_portería_no_registra_en_un_Centro_que_no_tiene_asignado()
+    {
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            contexto.RegistrosAcceso.Add(Entrada(_noAsignado, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        Result<RegistroAccesoDto> resultado;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            resultado = await Salida(contexto, _noAsignado.CentroId, Guid.NewGuid());
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(0);
+    }
+
+    private async Task<Result<RegistroAccesoDto>> Salida(CaeManagerDbContext contexto, Guid centroId, Guid clave)
+    {
+        var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
+        var handler = new RegistrarSalidaCommandHandler(
+            new FirmanteQueAcepta(_credencial, centroId), new CredencialAccesoRepository(contexto),
+            new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso(), usuario, new AutorizacionInbound(usuario),
+            new RegistroAccesoRepository(contexto), TimeProvider.System);
+        return await handler.Handle(new RegistrarSalidaCommand("token", centroId, clave), CancellationToken.None);
+    }
+
+    private RegistroAcceso Entrada(RegistroAcceso.LugarRegistroAcceso lugar, Guid clave)
+    {
+        var ahora = DateTime.UtcNow.AddMinutes(-30);
+        return RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar,
+            new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, ahora, ahora, _portero, null, clave);
+    }
+
+    private async Task<RegistroAcceso.LugarRegistroAcceso> SembrarCentroAsync(string nombre)
+    {
+        await using var contexto = Contexto(_tceX.Id);
+        if (_cliente is null)
+        {
+            _cliente = Empresa.CrearComoCliente("Cliente empresarial de X", "B10380186", false, null, null);
+            _contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            contexto.Empresas.AddRange(_cliente, _contratista);
+        }
+
+        var cliente = _cliente;
+        var contratista = _contratista!;
+        var centro = new Centro(cliente.Id, cliente.Id, nombre);
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
+        contexto.ContratosAcceso.Add(contrato);
+        await contexto.SaveChangesAsync();
+        return new RegistroAcceso.LugarRegistroAcceso(centro.Id, contrato.Id, contratista.Id);
+    }
+
+    // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
+    {
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (usuarioActual is not null)
+            opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    /// <summary>La firma se prueba en AF-05a; aquí cualquier token es la credencial sembrada, válida en el Centro pedido.</summary>
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    {
+        public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
+
+        public CredencialVerificada Verificar(string? token) =>
+            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+
+        public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}
