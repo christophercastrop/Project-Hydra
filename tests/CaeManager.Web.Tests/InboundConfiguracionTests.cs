@@ -656,13 +656,15 @@ public class InboundConfiguracionTests : BunitContext
         var editar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Editar").ToList();
         editar.Should().HaveCount(4).And.OnlyContain(b => !b.HasAttribute("disabled"));
         // Lo que fingiría guardar queda deshabilitado, con el motivo.
-        var deshabilitadas = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Eliminar").Concat(cut.FindAll("[role=switch]")).ToList();
-        deshabilitadas.Should().HaveCount(1 + 2 + 4).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("title") == AvisoVista);
+        List<AngleSharp.Dom.IElement> Deshabilitadas() => cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Eliminar").Concat(cut.FindAll("[role=switch]")).ToList();
+        Deshabilitadas().Should().HaveCount(1 + 2 + 4).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("title") == AvisoVista);
 
         // Aunque quien usa el navegador les quite el `disabled` (en Blazor Server se puede), el clic no llega al servicio ni dice «guardado».
-        // bUnit no despacha eventos a un elemento deshabilitado: sin quitar el atributo este bloque pasaría por vacío.
-        foreach (var b in deshabilitadas)
+        // bUnit no despacha eventos a un elemento deshabilitado: sin quitar el atributo este bloque pasaría por vacío. Tras cada clic la
+        // página se repinta y los manejadores cambian de identidad, así que cada elemento se vuelve a buscar.
+        for (var i = 0; i < 7; i++)
         {
+            var b = Deshabilitadas()[i];
             b.RemoveAttribute("disabled");
             b.Click();
         }
@@ -717,12 +719,16 @@ public class InboundConfiguracionTests : BunitContext
         guardar.GetAttribute("title").Should().Be(AvisoVista);
 
         // Aunque se quite el `disabled` en el navegador, el servidor no anota el cambio ni guarda (bUnit no despacha a un elemento deshabilitado).
-        interruptor.RemoveAttribute("disabled");
-        interruptor.Click();
-        opciones[0].RemoveAttribute("disabled");
-        opciones[0].Change(true);
-        guardar.RemoveAttribute("disabled");
-        guardar.Click();
+        // Tras cada acción la página se repinta y los manejadores cambian de identidad: cada elemento se vuelve a buscar.
+        var interruptorLibre = cut.Find("[data-pieza=convalidacion] [role=switch]");
+        interruptorLibre.RemoveAttribute("disabled");
+        interruptorLibre.Click();
+        var opcionLibre = cut.FindAll("[data-pieza=convalidacion] input[type=checkbox]")[0];
+        opcionLibre.RemoveAttribute("disabled");
+        opcionLibre.Change(true);
+        var guardarLibre = cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar");
+        guardarLibre.RemoveAttribute("disabled");
+        guardarLibre.Click();
         cut.Markup.Should().NotContain("Hay cambios sin guardar.").And.NotContain("Guardado.");
         _gobierno.Guardadas.Should().BeEmpty();
         Avisos.Should().BeEmpty();
