@@ -1285,6 +1285,9 @@ jobs:
       # Si responden, no se pasa ningún build-arg y la imagen se construye igual
       # que en deploy.yml. Si no, se pasa ESPEJO_UBUNTU con el primer espejo
       # oficial de reserva de apt-acotado (elegir-espejo.sh) que responda.
+      # Además, si el primer build falla por cualquier motivo, el segundo
+      # intento (más abajo) se construye con un espejo de reserva aunque esta
+      # sonda hubiera respondido (#2432).
       - name: Elegir el archivo de Ubuntu para la imagen
         id: espejo-ubuntu
         run: |
