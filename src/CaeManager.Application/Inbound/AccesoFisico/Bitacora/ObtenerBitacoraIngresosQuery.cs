@@ -16,10 +16,11 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 /// <param name="Hasta">Último día de negocio de la entrada, incluido.</param>
 /// <param name="ConRecuentos">Calcula las entradas sin salida del universo; la exportación no lo necesita.</param>
 /// <param name="RegistradoHastaUtc">
-/// Corte de la instantánea: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
+/// Corte de registro: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
 /// la tabla de solo inserción no cambia). La exportación lo fija al empezar y lo repite en cada página, lo que acota lo que la
 /// portería registre entre dos páginas. No es una instantánea estricta: <c>RegistradoEnUtc</c> lo pone la aplicación antes de
-/// confirmar, y una fila con hora anterior al corte confirmada después de leída una página puede aparecer en las siguientes.
+/// confirmar, y una entrada sellada antes del corte y confirmada después de leída una página va primera por orden y desplaza el
+/// OFFSET (el fichero repite una fila en el salto de página y no la incluye); una salida así puede cerrar una fila posterior.
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerBitacoraIngresosQuery(
@@ -93,7 +94,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
     private IQueryable<IngresoBitacoraDto> Universo(ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
     {
         var registros = bitacora.RegistrosAcceso;
-        // El corte vale para las entradas y para las salidas y entradas intermedias del emparejado: la misma instantánea.
+        // El corte vale para las entradas y para las salidas y entradas intermedias del emparejado: el mismo corte en todas.
         if (request.RegistradoHastaUtc is { } corte)
             registros = registros.Where(r => r.RegistradoEnUtc <= corte);
         var entradas = registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada);

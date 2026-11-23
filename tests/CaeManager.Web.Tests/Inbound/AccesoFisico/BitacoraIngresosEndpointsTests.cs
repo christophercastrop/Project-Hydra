@@ -72,7 +72,7 @@ public class BitacoraIngresosEndpointsTests
         registro.Filas.Should().Be(1_234, "la cifra del rastro es la del fichero");
         mediador.Consultas.Should().HaveCount(3).And.OnlyContain(c => !c.ConRecuentos
             && c.TamanoPagina == ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo
-            && c.RegistradoHastaUtc == Ahora.UtcDateTime, "todas las páginas leen la misma instantánea");
+            && c.RegistradoHastaUtc == Ahora.UtcDateTime, "todas las páginas leen con el mismo corte");
         mediador.Consultas[0].Trabajador.Should().Be("Ana");
         mediador.Consultas[0].Desde.Should().Be(new DateOnly(2026, 11, 1));
         mediador.Consultas[0].Hasta.Should().Be(new DateOnly(2026, 11, 30));

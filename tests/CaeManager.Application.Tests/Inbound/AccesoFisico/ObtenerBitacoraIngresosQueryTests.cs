@@ -97,18 +97,20 @@ public class ObtenerBitacoraIngresosQueryTests
     {
         // Cada salida cierra su propia entrada, como exige el dominio; ninguna cierra la entrada observada de Ana en el Centro A:
         // la de una visita anterior de Ana al mismo Centro, la de otro Trabajador en el mismo Centro y la de Ana en otro Centro.
+        // Las entradas ajenas van antes de la observada: entre ella y la salida ajena no queda ninguna entrada intermedia que
+        // tape la falta de la condición de Centro o de Trabajador.
         var anterior = Entrar(_contratoA, _ana, A(Dia, 6));
         Salir(anterior, A(Dia, 7));
+        var deLuis = Entrar(_contratoA, _luis, A(Dia, 7, 30), "Luis Gil");
+        var enOtroCentro = Entrar(_contratoB, _ana, A(Dia, 7, 45));
         var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
-        var deLuis = Entrar(_contratoA, _luis, A(Dia, 8, 30), "Luis Gil");
         Salir(deLuis, A(Dia, 9));
-        var enOtroCentro = Entrar(_contratoB, _ana, A(Dia, 9, 30));
         Salir(enOtroCentro, A(Dia, 10));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
         bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
-            (enOtroCentro.Id, (DateTime?)A(Dia, 10)), (deLuis.Id, (DateTime?)A(Dia, 9)), (entrada.Id, (DateTime?)null),
+            (entrada.Id, (DateTime?)null), (enOtroCentro.Id, (DateTime?)A(Dia, 10)), (deLuis.Id, (DateTime?)A(Dia, 9)),
             (anterior.Id, (DateTime?)A(Dia, 7)));
         bitacora.EntradasSinSalida.Should().Be(1);
     }
@@ -116,15 +118,16 @@ public class ObtenerBitacoraIngresosQueryTests
     [Fact]
     public async Task El_mismo_Trabajador_de_otro_Tenant_TEC_no_cierra_la_entrada()
     {
+        // El mismo identificador de Trabajador en otro Tenant TEC entra en el mismo Centro antes y sale después: su entrada no
+        // queda entre la observada y su salida, así que no tapa la falta de la condición de Tenant TEC.
+        var deOtroTenantTec = Entrar(_contratoA, _ana, A(Dia, 7, 30), tenantTec: Guid.NewGuid());
         var entrada = Entrar(_contratoA, _ana, A(Dia, 8));
-        // El mismo identificador de Trabajador en otro Tenant TEC entra y sale del mismo Centro mientras tanto.
-        var deOtroTenantTec = Entrar(_contratoA, _ana, A(Dia, 8, 30), tenantTec: Guid.NewGuid());
         Salir(deOtroTenantTec, A(Dia, 9));
 
         var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
 
         bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
-            (deOtroTenantTec.Id, (DateTime?)A(Dia, 9)), (entrada.Id, (DateTime?)null));
+            (entrada.Id, (DateTime?)null), (deOtroTenantTec.Id, (DateTime?)A(Dia, 9)));
     }
 
     [Fact]
