@@ -875,6 +875,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
+        // Bitácora de ingresos (AF-08a): solo lectura. La Asignación de Cartera se resuelve por el Cliente empresarial del
+        // contrato de acceso de la entrada, y el Centro y la Empresa contratista se nombran desde sus propios contextos.
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IEmpresasQueryContext"),
         // Registrar entrada y salida (AF-06b): reevalúan con el mismo ComprobadorCredencialEnCentro que la comprobación, así que
         // leen lo mismo que ella salvo la razón social. Escriben solo en su propia feature (RegistrosAcceso).
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IUsuarioControlAccesoCentroRepository"),

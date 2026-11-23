@@ -89,6 +89,7 @@ public class CaeManagerDbContext(
         CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
+        CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext,
         IBlindaje42QueryContext,
         IBusquedaGlobalQueryContext,
         CaeManager.Application.VigilanciaNormativa.IVigilanciaNormativaQueryContext,
@@ -320,8 +321,10 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
-    // Control de acceso físico (AF-06): bitácora de solo inserción. Hoy nadie escribe en ella; los comandos llegan en AF-06b.
+    // Control de acceso físico (AF-06): bitácora de solo inserción. Escriben en ella los comandos de entrada y salida de AF-06b.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> RegistrosAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso>();
+    // La bitácora de ingresos (AF-08) la lee por aquí, con el filtro de Tenant y la RLS del DbSet.
+    IQueryable<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext.RegistrosAcceso => RegistrosAcceso;
     // Estado materializado: las tablas (PR 2), que escribe el recálculo (PR 3 y 4) y leen los lectores de Centro (PR 6) por
     // IEstadoMaterializadoQueryContext.
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> EstadosRequisito => Set<CaeManager.Domain.EstadoMaterializado.EstadoRequisito>();

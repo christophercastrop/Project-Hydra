@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Bitácora de ingresos</value>
+  </data>
+  <data name="ColFecha" xml:space="preserve">
+    <value>Fecha</value>
+  </data>
+  <data name="ColHoras" xml:space="preserve">
+    <value>Horas</value>
+  </data>
+  <data name="ColTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="ColEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="ColCentro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="ExportColEntrada" xml:space="preserve">
+    <value>Hora de entrada</value>
+  </data>
+  <data name="ExportColSalida" xml:space="preserve">
+    <value>Hora de salida</value>
+  </data>
+  <data name="SinSalida" xml:space="preserve">
+    <value>Sin salida</value>
+  </data>
+  <data name="CentroNoDisponible" xml:space="preserve">
+    <value>Centro no disponible</value>
+  </data>
+  <data name="EmpresaNoDisponible" xml:space="preserve">
+    <value>Empresa no disponible</value>
+  </data>
+  
+</root>

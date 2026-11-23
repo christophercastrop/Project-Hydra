@@ -70,3 +70,6 @@ Crítica: 1 h laborable
 #
 # 2026-11-23 (carnés de los Trabajadores del Tenant TEC, AF-04): «No disponible» se escribe igual en catalán (adverbio y adjetivo coinciden); estado del carné.
 No disponible
+#
+# 2026-11-23 (bitácora de ingresos del control de acceso físico, AF-08a): «Empresa no disponible» se escribe igual en catalán (respaldo de una Empresa contratista sin nombre en la exportación).
+Empresa no disponible

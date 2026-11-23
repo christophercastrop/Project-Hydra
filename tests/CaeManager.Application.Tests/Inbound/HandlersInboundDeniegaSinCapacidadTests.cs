@@ -24,6 +24,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
     /// <summary>La capacidad que pide cada handler (sin el prefijo <see cref="Espacio"/>).</summary>
     private static readonly Dictionary<string, CapacidadInbound> Esperada = new()
     {
+        ["AccesoFisico.Bitacora.ObtenerBitacoraIngresosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -167,6 +168,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
             return !permitido;
         if (respuesta is System.Collections.IEnumerable lista)
             return !lista.Cast<object>().Any();
+        // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida: todo a cero.
+        if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
+            return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;

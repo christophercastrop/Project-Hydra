@@ -1,0 +1,243 @@
+using System.Security.Claims;
+using System.Text;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.AccesoFisico;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
+using ClosedXML.Excel;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+
+namespace CaeManager.Web.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Descarga de la bitácora de ingresos (AF-08a): los roles de los listados en los metadatos reales de las dos rutas (el rol de
+/// control de acceso y el rol Cliente reciben la denegación), y que el fichero lleva todas las filas del universo de la consulta,
+/// más allá del lote de 500, con el mismo número que anota el rastro de exportación.
+/// </summary>
+public class BitacoraIngresosEndpointsTests
+{
+    [Theory]
+    [InlineData(Roles.ControlAcceso, false)]
+    [InlineData(Roles.Cliente, false)]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, true)]
+    [InlineData(Roles.Administrador, true)]
+    public async Task Las_dos_descargas_exigen_los_roles_de_los_listados(string rol, bool admitido)
+    {
+        var builder = WebApplication.CreateBuilder();
+        // Con los servicios registrados, como en la aplicación: sin ellos, el enlace de parámetros los tomaría por el cuerpo.
+        builder.Services.AddSingleton<IMediator>(new MediadorFalso(0));
+        builder.Services.AddSingleton<IRegistroExportacionService>(new RegistroCapturador());
+        builder.Services.AddSingleton<IStringLocalizer<TextosBitacoraIngresos>>(new TextosQueDevuelvenLaClave());
+        builder.Services.AddSingleton<TimeProvider>(Reloj);
+        await using var app = builder.Build();
+        app.MapBitacoraIngresosEndpoints();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+        var autorizacion = new ServiceCollection().AddLogging().AddAuthorizationCore().BuildServiceProvider()
+            .GetRequiredService<IAuthorizationService>();
+        var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "Prueba"));
+
+        endpoints.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo([BitacoraIngresosEndpoints.RutaCsv, BitacoraIngresosEndpoints.RutaExcel]);
+        foreach (var endpoint in endpoints)
+        {
+            var politica = endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().Should().ContainSingle(endpoint.DisplayName).Subject;
+            (await autorizacion.AuthorizeAsync(usuario, null, politica)).Succeeded.Should().Be(admitido, $"{rol} en {endpoint.RoutePattern.RawText}");
+            endpoint.Metadata.Should().NotContain(m => m is IAllowAnonymous);
+        }
+    }
+
+    [Fact]
+    public async Task El_CSV_lleva_todas_las_filas_del_universo_mas_alla_del_lote_y_el_rastro_las_cuenta()
+    {
+        var mediador = new MediadorFalso(1_234);
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarCsvAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None,
+            centro: Guid.Empty.ToString(), trabajador: "Ana", desde: "2026-11-01", hasta: "2026-11-30");
+
+        var fichero = resultado.Should().BeOfType<FileContentHttpResult>().Subject;
+        var lineas = Encoding.UTF8.GetString(fichero.FileContents.ToArray()).TrimStart('﻿')
+            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        lineas.Should().HaveCount(1 + 1_234, "la cabecera y una línea por ingreso");
+        lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro");
+        registro.Filas.Should().Be(1_234, "la cifra del rastro es la del fichero");
+        mediador.Consultas.Should().HaveCount(3).And.OnlyContain(c => !c.ConRecuentos
+            && c.TamanoPagina == ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo
+            && c.RegistradoHastaUtc == Ahora.UtcDateTime, "todas las páginas leen con el mismo corte");
+        mediador.Consultas[0].Trabajador.Should().Be("Ana");
+        mediador.Consultas[0].Desde.Should().Be(new DateOnly(2026, 11, 1));
+        mediador.Consultas[0].Hasta.Should().Be(new DateOnly(2026, 11, 30));
+        registro.Criterios!["trabajador"].Should().Be("true", "un nombre de persona no llega al rastro");
+        registro.Criterios.Values.Should().NotContain("Ana");
+    }
+
+    [Fact]
+    public async Task El_CSV_escribe_sin_salida_las_horas_y_neutraliza_una_formula_en_el_nombre()
+    {
+        var entrada = new DateTime(2026, 11, 10, 7, 0, 0, DateTimeKind.Utc);
+        var mediador = new MediadorFalso(0,
+        [
+            new IngresoBitacoraDto
+            {
+                EntradaId = Guid.NewGuid(), EntradaUtc = entrada, SalidaUtc = entrada.AddHours(8).AddMinutes(5),
+                Trabajador = "=HYPERLINK(\"x\")", EmpresaContratista = null, Centro = "Nave norte",
+            },
+            new IngresoBitacoraDto { EntradaId = Guid.NewGuid(), EntradaUtc = entrada, Trabajador = "Ana Pérez", EmpresaContratista = "Montajes", Centro = null },
+        ]);
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarCsvAsync(
+            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None);
+
+        var lineas = Encoding.UTF8.GetString(((FileContentHttpResult)resultado).FileContents.ToArray()).TrimStart('﻿')
+            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        lineas[1].Should().Be("10/11/2026;08:00;16:05;8 h 05;\"'=HYPERLINK(\"\"x\"\")\";EmpresaNoDisponible;Nave norte");
+        lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible");
+    }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("+34 600", "'+34 600")]
+    [InlineData("-2", "'-2")]
+    [InlineData("@SUMA(A1)", "'@SUMA(A1)")]
+    [InlineData("\tAna", "'\tAna")]
+    [InlineData("\rAna", "\"'\rAna\"")]
+    [InlineData("Ana=Pérez", "Ana=Pérez")]
+    [InlineData("", "")]
+    [InlineData("Montajes; S.L.", "\"Montajes; S.L.\"")]
+    [InlineData("Nave \"norte\"", "\"Nave \"\"norte\"\"\"")]
+    [InlineData("Línea\nsegunda", "\"Línea\nsegunda\"")]
+    [InlineData("Montajes, S.L.", "Montajes, S.L.")]
+    public void Una_celda_del_CSV_neutraliza_formulas_y_entrecomilla_con_el_separador_propio(string valor, string esperado)
+    {
+        BitacoraIngresosEndpoints.SeparadorCsv.Should().Be(';');
+        BitacoraIngresosEndpoints.TextoCsv(valor).Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("=HYPERLINK(\"x\")")]
+    [InlineData("+1")]
+    [InlineData("-1")]
+    [InlineData("@x")]
+    [InlineData("\tx")]
+    [InlineData("\rx")]
+    [InlineData("a;b")]
+    [InlineData("a\"b")]
+    [InlineData("a\r\nb")]
+    [InlineData("Ana Pérez")]
+    public void La_celda_del_CSV_escapa_igual_que_la_liquidacion_del_Operador_CAE_externo(string valor) =>
+        BitacoraIngresosEndpoints.TextoCsv(valor).Should().Be(CaeManager.Web.Features.Facturacion.LiquidacionOperadorCsv.Texto(valor));
+
+    [Fact]
+    public async Task El_rastro_de_la_descarga_Excel_tampoco_lleva_el_texto_del_filtro_de_Trabajador()
+    {
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "Marta López");
+        await ((FileStreamHttpResult)resultado).FileStream.DisposeAsync();
+
+        registro.Criterios!["trabajador"].Should().Be("true");
+        registro.Criterios.Values.Should().NotContain(v => v.Contains("Marta", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sin_filtro_de_Trabajador_el_rastro_no_anota_la_clave()
+    {
+        var registro = new RegistroCapturador();
+
+        await BitacoraIngresosEndpoints.ExportarCsvAsync(
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "   ");
+
+        registro.Criterios!.Should().NotContainKey("trabajador");
+    }
+
+    [Fact]
+    public async Task El_Excel_lleva_todas_las_filas_del_universo_y_el_rastro_las_cuenta()
+    {
+        var mediador = new MediadorFalso(501);
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, empresa: "no-es-un-guid");
+
+        var fichero = resultado.Should().BeOfType<FileStreamHttpResult>().Subject;
+        using var libro = new XLWorkbook(fichero.FileStream);
+        libro.Worksheet(1).RowsUsed().Count().Should().Be(1 + 501);
+        registro.Filas.Should().Be(501);
+        mediador.Consultas.Should().HaveCount(2);
+        mediador.Consultas[0].EmpresaContratistaId.Should().BeNull("un identificador que no es Guid no filtra");
+        registro.Criterios!.Should().ContainKey("formato").WhoseValue.Should().Be("xlsx");
+    }
+
+    // ── Andamiaje ─────────────────────────────────────────────────────────
+
+    private static readonly DateTimeOffset Ahora = new(2026, 11, 23, 9, 30, 0, TimeSpan.Zero);
+    private static readonly TimeProvider Reloj = new RelojFijo(Ahora);
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
+    /// <summary>Hace de handler: un universo de <paramref name="total"/> ingresos (o los dados), servido por páginas.</summary>
+    private sealed class MediadorFalso(int total, IReadOnlyList<IngresoBitacoraDto>? ingresos = null) : IMediator
+    {
+        private readonly IReadOnlyList<IngresoBitacoraDto> _universo = ingresos ?? Enumerable.Range(0, total)
+            .Select(i => new IngresoBitacoraDto
+            {
+                EntradaId = Guid.NewGuid(),
+                EntradaUtc = new DateTime(2026, 11, 10, 7, 0, 0, DateTimeKind.Utc).AddMinutes(-i),
+                Trabajador = $"Trabajador {i}",
+            })
+            .ToList();
+
+        public List<ObtenerBitacoraIngresosQuery> Consultas { get; } = [];
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            var consulta = (ObtenerBitacoraIngresosQuery)(object)request;
+            Consultas.Add(consulta);
+            var pagina = _universo.Skip((consulta.Pagina - 1) * consulta.TamanoPagina).Take(consulta.TamanoPagina).ToList();
+            return Task.FromResult((TResponse)(object)new BitacoraIngresosDto(
+                new ResultadoPaginado<IngresoBitacoraDto>(pagina, _universo.Count, consulta.Pagina, consulta.TamanoPagina), 0));
+        }
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => throw new NotSupportedException();
+    }
+
+    private sealed class RegistroCapturador : IRegistroExportacionService
+    {
+        public IReadOnlyDictionary<string, string>? Criterios { get; private set; }
+        public int? Filas { get; private set; }
+
+        public Task RegistrarAsync(string entidadTipo, int filas, IReadOnlyDictionary<string, string> criterios,
+            CancellationToken cancellationToken = default)
+        {
+            Criterios = criterios;
+            Filas = filas;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Devuelve la clave: fija qué texto de <see cref="TextosBitacoraIngresos"/> elige el endpoint.</summary>
+    private sealed class TextosQueDevuelvenLaClave : IStringLocalizer<TextosBitacoraIngresos>
+    {
+        public LocalizedString this[string name] => new(name, name);
+        public LocalizedString this[string name, params object[] arguments] => new(name, name);
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
+}

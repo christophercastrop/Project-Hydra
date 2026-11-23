@@ -1,0 +1,224 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Bitácora de ingresos (AF-08a) bajo <c>cae_app_runtime</c> con contexto firmado. El Tenant TCE X tiene dos Clientes
+/// empresariales, A y B, cada uno con su Centro y su contrato de acceso; el Tenant TCE Y, el suyo. Las dos credenciales son del
+/// mismo Trabajador del Tenant TEC T. Lo que prueba la base, y no el doble de Application: que <see cref="ObtenerBitacoraIngresosQuery"/>
+/// traduce a SQL la subconsulta de la salida emparejada, las de los nombres de Centro y Empresa contratista, el filtro de
+/// cartera por contrato, el de Trabajador sin distinguir mayúsculas y los días de «Desde» y «Hasta»; y que bajo la RLS un
+/// Tenant TCE no ve los registros del otro aunque el Trabajador sea el mismo. Que no los empareje no lo fija este test: el
+/// Centro de Y es otro, y la condición de mismo Centro ya descarta su salida (los Id de Centro son únicos); el aislamiento
+/// del emparejado lo dan el filtro de Tenant y la RLS del DbSet.
+/// </summary>
+public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
+{
+    private static readonly DateOnly Dia = new(2026, 11, 10);
+
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tceX = new("Tenant TCE X");
+    private readonly Tenant _tceY = new("Tenant TCE Y");
+    private readonly Tenant _tecT = new("Tenant TEC T");
+    private readonly Guid _usuarioX = Guid.NewGuid();
+    private readonly Guid _usuarioY = Guid.NewGuid();
+    private readonly Guid _trabajador = Guid.NewGuid();
+    private Lugar _a = null!;
+    private Lugar _b = null!;
+    private Lugar _y = null!;
+
+    private sealed record Lugar(RegistroAcceso.LugarRegistroAcceso Sitio, Guid ClienteEmpresarialId, Guid Credencial);
+
+    public async Task InitializeAsync()
+    {
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            await contexto.Database.MigrateAsync();
+            contexto.Tenants.AddRange(_tceX, _tceY, _tecT);
+            var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
+            Cuenta(contexto, _usuarioX, _tceX.Id, roles[Roles.GestorCae]);
+            Cuenta(contexto, _usuarioY, _tceY.Id, roles[Roles.GestorCae]);
+            await contexto.SaveChangesAsync();
+        }
+
+        var credencialX = await EmitirAsync(_tceX, _usuarioX);
+        _a = await SembrarAsync(_tceX, "Cliente empresarial A", "B10380186", "Nave logística norte", "Montajes Moncayo S.L.", "B10380194", credencialX);
+        _b = await SembrarAsync(_tceX, "Cliente empresarial B", "B10380210", "Planta sur", "Otra contratista S.L.", "B10380202", credencialX);
+        _y = await SembrarAsync(_tceY, "Cliente empresarial de Y", "B10380186", "Nave de Y", "Montajes Moncayo S.L.", "B10380194",
+            await EmitirAsync(_tceY, _usuarioY));
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Traduce_a_SQL_el_emparejado_y_los_nombres_y_cada_Tenant_TCE_ve_solo_lo_suyo()
+    {
+        var entradaA = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        // Dos salidas sobre la misma entrada abierta, la más tardía guardada primero: cuenta la primera en el tiempo.
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(17));
+        await SalirAsync(_tceX, _usuarioX, entradaA, A(16, 5));
+        var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
+        // El mismo Trabajador entra en Y antes de la salida de X en A, y sale de Y entre medias: nada de Y cruza a X.
+        var entradaY = await EntrarAsync(_tceY, _usuarioY, _y, A(7));
+        await SalirAsync(_tceY, _usuarioY, entradaY, A(12));
+
+        var deX = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery());
+        var deY = await ConsultarAsync(_tceY, _usuarioY, new ObtenerBitacoraIngresosQuery());
+
+        deX.Ingresos.TotalElementos.Should().Be(2);
+        deX.EntradasSinSalida.Should().Be(1);
+        deX.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc, i.Centro, i.EmpresaContratista, i.Trabajador)).Should().Equal(
+            (entradaB, (DateTime?)null, "Planta sur", "Otra contratista S.L.", "Ana Pérez"),
+            (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
+        deY.Ingresos.Elementos.Should().ContainSingle()
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+    }
+
+    [Fact]
+    public async Task La_cartera_por_contrato_y_los_filtros_se_traducen_a_SQL()
+    {
+        var entradaA = (await EntrarAsync(_tceX, _usuarioX, _a, A(8))).Id;
+        var entradaB = (await EntrarAsync(_tceX, _usuarioX, _b, A(9))).Id;
+        var otroDia = (await EntrarAsync(_tceX, _usuarioX, _a, DiaDeNegocio.InicioEnUtc(Dia.AddDays(1)))).Id;
+
+        async Task<IEnumerable<Guid>> Ids(ObtenerBitacoraIngresosQuery consulta, IReadOnlyList<Guid>? cartera = null) =>
+            (await ConsultarAsync(_tceX, _usuarioX, consulta, cartera)).Ingresos.Elementos.Select(i => i.EntradaId);
+
+        (await Ids(new(), [_a.ClienteEmpresarialId])).Should().BeEquivalentTo([entradaA, otroDia],
+            "un Gestor CAE sin Asignación de Cartera sobre el Cliente empresarial B no ve sus registros");
+        (await Ids(new(), [])).Should().BeEmpty("cartera vacía");
+        (await Ids(new(), [_y.ClienteEmpresarialId])).Should().BeEmpty("un Cliente empresarial de otro Tenant no abre nada");
+        (await Ids(new(CentroId: _b.Sitio.CentroId))).Should().Equal([entradaB]);
+        (await Ids(new(EmpresaContratistaId: _a.Sitio.EmpresaContratistaId))).Should().BeEquivalentTo([entradaA, otroDia]);
+        // Letras ASCII: que upper() iguale también las acentuadas depende del LC_CTYPE de la base, y la búsqueda distingue tildes.
+        (await Ids(new(Trabajador: " aNa "))).Should().HaveCount(3, "upper() en SQL, sin distinguir mayúsculas");
+        (await Ids(new(Trabajador: "luis"))).Should().BeEmpty();
+        (await Ids(new(Desde: Dia, Hasta: Dia))).Should().BeEquivalentTo([entradaA, entradaB], "«Hasta» incluye su día y no el siguiente");
+        (await Ids(new(Desde: Dia.AddDays(1)))).Should().Equal([otroDia]);
+        // El corte de la instantánea de la exportación, dentro de las subconsultas del emparejado, también se traduce.
+        (await Ids(new(RegistradoHastaUtc: DateTime.UtcNow.AddYears(1)))).Should().HaveCount(3);
+        (await Ids(new(RegistradoHastaUtc: new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)))).Should().BeEmpty();
+
+        var pagina = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 2));
+        pagina.Ingresos.TotalElementos.Should().Be(3);
+        pagina.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entradaA], "orden por entrada descendente");
+    }
+
+    private async Task<BitacoraIngresosDto> ConsultarAsync(
+        Tenant tce, Guid usuario, ObtenerBitacoraIngresosQuery consulta, IReadOnlyList<Guid>? cartera = null)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        return await new ObtenerBitacoraIngresosQueryHandler(
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+            .Handle(consulta, CancellationToken.None);
+    }
+
+    private static DateTime A(int hora, int minuto = 0) => DiaDeNegocio.InicioEnUtc(Dia).AddHours(hora).AddMinutes(minuto);
+
+    private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        var credencial = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow);
+        contexto.CredencialesAcceso.Add(credencial);
+        await contexto.SaveChangesAsync();
+        return credencial.Id;
+    }
+
+    private async Task<Lugar> SembrarAsync(
+        Tenant tce, string clienteNombre, string clienteCif, string centroNombre, string contratistaNombre, string contratistaCif, Guid credencial)
+    {
+        await using var contexto = Contexto(tce.Id);
+        var cliente = Empresa.CrearComoCliente(clienteNombre, clienteCif, false, null, null);
+        var contratista = new Empresa(contratistaNombre, contratistaCif);
+        contexto.Empresas.AddRange(cliente, contratista);
+        var centro = new Centro(cliente.Id, cliente.Id, centroNombre);
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Dia.AddDays(-30), null, null);
+        contexto.ContratosAcceso.Add(contrato);
+        await contexto.SaveChangesAsync();
+        return new Lugar(new RegistroAcceso.LugarRegistroAcceso(centro.Id, contrato.Id, contratista.Id), cliente.Id, credencial);
+    }
+
+    private async Task<RegistroAcceso> EntrarAsync(Tenant tce, Guid usuario, Lugar lugar, DateTime ocurridoEnUtc)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        var registro = RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar.Sitio,
+            new RegistroAcceso.Sujeto(lugar.Credencial, _tecT.Id, _trabajador, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid());
+        contexto.RegistrosAcceso.Add(registro);
+        await contexto.SaveChangesAsync();
+        return registro;
+    }
+
+    // La salida sobre la entrada abierta que la abre, del mismo Trabajador y Tenant TEC (AF-06b).
+    private async Task SalirAsync(Tenant tce, Guid usuario, RegistroAcceso entrada, DateTime ocurridoEnUtc)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        contexto.RegistrosAcceso.Add(RegistroAcceso.RegistrarSalida(
+            entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, DateTime.UtcNow, usuario, null, Guid.NewGuid()));
+        await contexto.SaveChangesAsync();
+    }
+
+    private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
+    {
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = id,
+            TenantId = tenantId,
+            UserName = $"{id:N}@caemanager.local",
+            NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
+            Email = $"{id:N}@caemanager.local",
+            NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Usuario",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
+    }
+
+    // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    {
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null;
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (usuarioActual is not null)
+            opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}
