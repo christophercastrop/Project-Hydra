@@ -61,7 +61,9 @@ public class ObtenerCarnesTecQueryHandler(
     : IRequestHandler<ObtenerCarnesTecQuery, IReadOnlyList<CarneTecDto>>
 {
     // shortcut: D-2 pide descargar el carné con 24 horas de antelación; Chris aún no ha confirmado la interpretación
-    // (plan de control de acceso físico § 7). Un día de ventana: el carné descargado hoy vale hoy y mañana.
+    // (plan de control de acceso físico § 7). Un día de ventana: el carné descargado hoy vale hoy y mañana. Límite: el gate
+    // D10 de app_inbound_tec_credenciales() exige que el contrato ya haya empezado, así que el carné del primer día de un
+    // contrato que empieza mañana no se puede descargar hoy; va con la misma confirmación de D-2.
     public const int VentanaDescargaAnticipadaDias = 1;
 
     public async Task<IReadOnlyList<CarneTecDto>> Handle(ObtenerCarnesTecQuery request, CancellationToken cancellationToken)

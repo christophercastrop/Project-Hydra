@@ -14,8 +14,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// si no la última, para que un carné revocado o caducado se vea como no disponible en vez de desaparecer. Solo credenciales
     /// cuyo origen es el Tenant TEC del contexto (<c>"TenantOrigenId" = app_ctx_tenant_id()</c>), no eliminadas, y solo por un
     /// contrato de acceso que pasa el mismo gate D10 que <c>app_inbound_tec_requerimientos()</c> (texto idéntico, vinculado al
-    /// Tenant TEC del contexto) y en el que el Trabajador tiene alguna evidencia no eliminada de ese origen: el supuesto H5 de
-    /// AF-02, el mismo con el que se emite. Los Centros del carné son los de esos contratos.
+    /// Tenant TEC del contexto) y en el que el Trabajador tiene alguna evidencia no eliminada de ese origen, en cualquier
+    /// estado: el supuesto H5 de AF-02, más amplio que el de la emisión, que exige una evidencia Aceptada. La portería
+    /// recalcula el veredicto en cada lectura. Los Centros del carné son los de esos contratos.
     /// </para>
     /// <para>
     /// Qué columnas (P-4): ninguna identifica a una persona del Tenant TCE. Ni quién emitió, regeneró o revocó, ni el motivo de

@@ -103,6 +103,19 @@ public class LecturaCredencialesTecTests
     }
 
     [Fact]
+    public void Elige_la_Emitida_y_si_no_la_ultima_y_solo_cuenta_evidencias_no_eliminadas()
+    {
+        var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
+
+        normalizado.Should().Contain(
+            "ORDER BY cr.\"TenantId\", cr.\"TrabajadorOrigenId\", (cr.\"Estado\" = 'Emitida') DESC, cr.\"EmitidaEnUtc\" DESC, cr.\"Id\"",
+            "una credencial por Trabajador y Tenant TCE: la Emitida si la hay y si no la más reciente");
+        normalizado.Should().Contain(
+            "AND e.\"TenantOrigenId\" = v_tec AND e.\"TrabajadorOrigenId\" = v.\"TrabajadorOrigenId\" AND NOT e.\"EstaEliminado\")",
+            "una evidencia eliminada no añade su Centro al carné firmado");
+    }
+
+    [Fact]
     public void El_DTO_del_puerto_tiene_las_mismas_columnas_y_ninguna_identidad_de_persona_del_Tenant_TCE()
     {
         typeof(CredencialTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(Columnas);

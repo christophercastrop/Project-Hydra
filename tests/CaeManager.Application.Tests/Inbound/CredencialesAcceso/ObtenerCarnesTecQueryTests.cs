@@ -81,13 +81,20 @@ public class ObtenerCarnesTecQueryTests
         var credencial = Guid.NewGuid();
         var sinFin = Guid.NewGuid();
         var acabaHoy = Guid.NewGuid();
-        var lector = new LectorFalso([Fila(credencial, true, sinFin, null), Fila(credencial, true, acabaHoy, _hoy)]);
+        var acabaMasTarde = Guid.NewGuid();
+        var lector = new LectorFalso([
+            Fila(credencial, true, sinFin, null), Fila(credencial, true, acabaHoy, _hoy),
+            Fila(credencial, true, acabaMasTarde, _hoy.AddDays(30)),
+        ]);
 
         var carnes = await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default);
 
         var tope = _hoy.AddDays(ObtenerCarnesTecQueryHandler.VentanaDescargaAnticipadaDias);
         _firmante.Firmadas.Should().ContainSingle().Which.Should().BeEquivalentTo(new CredencialParaFirmar(credencial, 3,
-            [new CentroConFechaMaxima(sinFin, tope), new CentroConFechaMaxima(acabaHoy, _hoy)]));
+            [
+                new CentroConFechaMaxima(sinFin, tope), new CentroConFechaMaxima(acabaHoy, _hoy),
+                new CentroConFechaMaxima(acabaMasTarde, tope),
+            ]), "un contrato que acaba después de la ventana no alarga la fecha firmada más allá del tope (D-2)");
         var carne = carnes.Should().ContainSingle().Subject;
         carne.Disponible.Should().BeTrue();
         carne.Tokens.Should().Equal($"token-{credencial:N}-3");
@@ -96,7 +103,7 @@ public class ObtenerCarnesTecQueryTests
         carne.TrabajadorNombre.Should().Be("Luis Gómez Ara", "el nombre es el del Trabajador propio, no la instantánea del Tenant TCE");
         carne.EmpresaNombre.Should().Be("Montajes Moncayo S.L.");
         carne.ClienteNombre.Should().Be("Logística Delta Sur");
-        carne.Centros.Should().HaveCount(2);
+        carne.Centros.Should().HaveCount(3);
     }
 
     [Fact]
@@ -132,13 +139,17 @@ public class ObtenerCarnesTecQueryTests
     }
 
     [Fact]
-    public async Task Un_Trabajador_eliminado_o_que_no_es_del_Tenant_TEC_no_da_carne()
+    public async Task Un_Trabajador_eliminado_anonimizado_o_que_no_es_del_Tenant_TEC_no_da_carne()
     {
         var eliminado = Trabajador.DeEmpresa(_propia.Id, "Ana", "Pérez", "00000000T");
         eliminado.MarcarComoEliminado(Guid.NewGuid());
+        var anonimizado = Trabajador.DeEmpresa(_propia.Id, "Eva", "Ruiz", "11111111H");
+        anonimizado.Anonimizar(DateTime.UtcNow);
         _trabajadores.ListaTrabajadores.Add(eliminado);
+        _trabajadores.ListaTrabajadores.Add(anonimizado);
         var lector = new LectorFalso([
             Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, eliminado.Id),
+            Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, anonimizado.Id),
             Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, Guid.NewGuid()),
         ]);
 
