@@ -75,11 +75,16 @@ public interface IDocumentAIProvider
 /// router lo fija cuando un escaneado largo no se leyó entero, y 0 significa
 /// que no quedó ninguna. Se guarda en la caché, de modo que una lectura parcial
 /// lo sigue siendo al repetirse desde ella.
+///
+/// <paramref name="EsDocumentoCae"/> es la indicación explícita del proveedor de si el documento es documentación CAE
+/// (DN-K, D2, 2026-11-22). Null si no se pronunció, si respondió algo que no es un booleano o si la entrada de caché es
+/// anterior a que existiera: quien decide con él lo trata como «no se sabe», nunca como «no CAE». Un «no CAE» solo
+/// cuenta con <paramref name="ConfianzaGeneral"/> de 70 o más; esa regla la aplica quien lo usa, no el proveedor.
 /// </summary>
 public record ExtraccionEstructuradaDto(
     string? TipoDetectado, IReadOnlyDictionary<string, string?> Campos, int ConfianzaGeneral, string? NotasValidacion,
     decimal? CosteEstimado = null, string? ModeloExacto = null, string? RequestId = null,
-    ContrasteTextoDocumentoDto? Contraste = null, int PaginasSinLeer = 0);
+    ContrasteTextoDocumentoDto? Contraste = null, int PaginasSinLeer = 0, bool? EsDocumentoCae = null);
 
 /// <summary>
 /// Resultado del paso de OCR/lectura nativa de <see cref="IDocumentAIProvider.ExtraerTextoAsync"/>:

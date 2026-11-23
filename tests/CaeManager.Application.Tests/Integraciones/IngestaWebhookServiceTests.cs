@@ -1036,7 +1036,8 @@ public class IngestaWebhookServiceTests
         servicio.ArchivosGuardados.Should().ContainSingle().Which.Should().EndWith("informe.pdf");
         var conversacion = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject;
         var mensaje = conversacion.Mensajes.Should().ContainSingle().Subject;
-        mensaje.Adjuntos.Should().ContainSingle(a => a.ArchivoUrl == servicio.ArchivosGuardados[0]);
+        mensaje.Adjuntos.Should().ContainSingle(a => a.ArchivoUrl == servicio.ArchivosGuardados[0])
+            .Which.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
     }
 
     [Fact]

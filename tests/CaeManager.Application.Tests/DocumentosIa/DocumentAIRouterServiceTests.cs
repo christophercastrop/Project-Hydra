@@ -61,6 +61,28 @@ public class DocumentAIRouterServiceTests
         proveedor.VecesLlamadoParaEstructurado.Should().Be(1);
     }
 
+    /// <summary>
+    /// La lectura en segundo plano de DN-K pide <c>usarCache: false</c>: ni se sirve de una entrada que ya existe ni deja
+    /// una que otro consumidor pueda servir después. La auditoría se registra igual.
+    /// </summary>
+    [Fact]
+    public async Task Sin_cache_ni_lee_ni_escribe_la_cache_documental()
+    {
+        var proveedor = new ProveedorIaFalso("anthropic", CapacidadesProveedorIa.OcrImagenAEscaneado | CapacidadesProveedorIa.ExtraccionEstructurada);
+        var (router, _, auditoria, _) = CrearRouterConDependencias(Clasificacion(TipoContenidoDocumento.Digital, true), Result.Exito("texto"), proveedor);
+
+        (await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento", usarCache: false)).EsExitoso.Should().BeTrue();
+        await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento");
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(2, "la lectura sin caché no dejó entrada que servir");
+
+        await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento", usarCache: false);
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(3, "la lectura sin caché no se sirve de la entrada que dejó la segunda");
+
+        await router.ProcesarAsync([1, 2, 3], "documento.pdf", "Reconocimiento");
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(3, "con caché, la entrada de la segunda sí se sirve");
+        auditoria.Auditorias.Should().HaveCount(4);
+    }
+
     [Theory]
     [InlineData(TipoContenidoDocumento.Escaneado)]
     [InlineData(TipoContenidoDocumento.Imagen)]

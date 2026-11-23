@@ -94,6 +94,7 @@ public class TodaRutaDeIaCompruebaElConmutadorDelTenantTests
         ["CaeManager.Application.Documentos.Verificacion.VerificacionIaDocumentoService"] = "Verificación IA de un documento: extracción de metadatos vía IExtraccionMetadatosDocumentoIaService (router documental).",
         ["CaeManager.Application.Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQueryHandler"] = "Detección de campos de un documento: envía el PDF al router documental IDocumentAIRouterService.",
         ["CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla.DetectarCamposPlantillaQueryHandler"] = "Detección de campos de una plantilla: envía el PDF al router documental IDocumentAIRouterService.",
+        ["CaeManager.Application.Comunicaciones.LecturaVega.LectorVegaAdjunto"] = "Lectura de un adjunto por Vega, compartida por F-05 y la lectura en segundo plano de los adjuntos de entrada (DN-K): envía el adjunto al router documental IDocumentAIRouterService.",
         ["CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler"] = "Detección de actualización de documento desde un adjunto: envía el adjunto al router documental IDocumentAIRouterService.",
     };
     // ---------------------------------------------------------------- tests sobre el código real

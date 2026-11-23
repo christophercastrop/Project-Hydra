@@ -22,6 +22,7 @@ public interface IComunicacionesQueryContext
     IQueryable<RespuestaSugerida> RespuestasSugeridas { get; }
     IQueryable<ClasificacionRuidoMensaje> ClasificacionesRuidoMensaje { get; }
     IQueryable<ClasificacionRelevanciaCae> ClasificacionesRelevanciaCae { get; }
+    IQueryable<LecturaVegaAdjunto> LecturasVegaAdjunto { get; }
 
     /// <summary>
     /// Ejecuta <paramref name="lectura"/> sobre una instantánea consistente de la base: una transacción de solo lectura
