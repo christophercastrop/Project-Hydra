@@ -103,6 +103,14 @@ public class ObtenerInformePermanenciaQueryHandler(
         return total;
     }
 
+    // shortcut: interpretación provisional (a) de la tarjeta 43, pendiente de Chris; cambiar aquí si elige (b) días naturales o (c) festivos del Centro
+    /// <summary>
+    /// Frecuencia de un grupo: días con presencia entre días laborables del rango; nula si el rango no tiene laborables. Un día
+    /// con presencia en fin de semana suma al numerador y no al denominador, así que puede pasar de 1.
+    /// </summary>
+    internal static decimal? CalcularFrecuencia(int diasConPresencia, int diasLaborables) =>
+        diasLaborables > 0 ? (decimal)diasConPresencia / diasLaborables : null;
+
     // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
     private static List<ResumenPermanenciaDto> Resumir<TClave>(
         List<IngresoBitacoraDto> ingresos, Func<IngresoBitacoraDto, TClave> clave,
@@ -114,7 +122,7 @@ public class ObtenerInformePermanenciaQueryHandler(
                 var dias = conSalida.Select(i => DiaDeNegocio.De(i.EntradaUtc)).Distinct().Count();
                 var (id, nombre) = quien(grupo.MaxBy(i => i.EntradaUtc)!);
                 return new ResumenPermanenciaDto(
-                    id, nombre, dias, laborables > 0 ? (decimal)dias / laborables : null,
+                    id, nombre, dias, CalcularFrecuencia(dias, laborables),
                     conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)),
                     conSalida.Count, grupo.Count() - conSalida.Count);
             })

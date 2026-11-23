@@ -142,6 +142,21 @@ public class ObtenerInformePermanenciaQueryTests
     }
 
     [Fact]
+    public async Task Una_semana_entera_con_presencia_son_siete_dias_entre_cinco_laborables_y_la_frecuencia_pasa_de_uno()
+    {
+        // Fija la interpretación provisional (a) de la tarjeta 43: con (b) días naturales saldría 1, y este test, en rojo.
+        for (var dia = Lunes; dia <= Domingo; dia = dia.AddDays(1))
+            Ingreso(_contratoA, _ana, A(dia, 8), A(dia, 12));
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        var ana = informe.PorTrabajador.Single();
+        (ana.Dias, informe.DiasLaborables, ana.Frecuencia).Should().Be((7, 5, (decimal?)(7m / 5)));
+        informe.PorCentro.Single().Frecuencia.Should().Be(7m / 5);
+        informe.PorEmpresaContratista.Single().Frecuencia.Should().Be(7m / 5);
+    }
+
+    [Fact]
     public async Task Por_Empresa_contratista_y_por_Centro_los_dias_son_los_distintos_con_presencia_y_las_horas_se_suman()
     {
         Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 12));
@@ -232,13 +247,19 @@ public class ObtenerInformePermanenciaQueryTests
     public async Task Un_rango_al_reves_sale_vacio_y_uno_demasiado_largo_se_recorta_por_el_inicio()
     {
         Ingreso(_contratoA, _ana, A(Domingo, 8), A(Domingo, 9));
+        Ingreso(_contratoA, _ana, A(Domingo.AddDays(-500), 8), A(Domingo.AddDays(-500), 9));
 
         var alReves = await Handler().Handle(new(Domingo, Lunes), CancellationToken.None);
         var largo = await Handler().Handle(new(Domingo.AddDays(-1000), Domingo), CancellationToken.None);
 
         alReves.PorTrabajador.Should().BeEmpty();
-        (largo.Hasta, largo.Desde).Should().Be((Domingo, Domingo.AddDays(-(ObtenerInformePermanenciaQueryHandler.DiasMaximos - 1))));
-        largo.PorTrabajador.Single().Dias.Should().Be(1);
+        var desdeEfectivo = Domingo.AddDays(-(ObtenerInformePermanenciaQueryHandler.DiasMaximos - 1));
+        (largo.Hasta, largo.Desde).Should().Be((Domingo, desdeEfectivo));
+        var ana = largo.PorTrabajador.Single();
+        (ana.Dias, ana.Ingresos).Should().Be((1, 1), "el ingreso de hace 500 días queda fuera del rango recortado");
+        largo.DiasLaborables.Should().Be(ObtenerInformePermanenciaQueryHandler.DiasLaborables(desdeEfectivo, Domingo),
+            "los laborables son los del rango recortado, no los del pedido");
+        ana.Frecuencia.Should().Be(ObtenerInformePermanenciaQueryHandler.CalcularFrecuencia(1, largo.DiasLaborables));
     }
 
     [Fact]
