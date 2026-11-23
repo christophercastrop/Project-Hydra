@@ -224,8 +224,10 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
             new TenantSelladoInterceptor(_tenantDeLaPeticion),
             new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), Usuario(), BaseDatosPostgresDePruebas.FirmanteContextoRls),
         ];
+        // Mismo orden que ConfiguracionDeContexto: la auditoría va antes del sellado del Tenant, para que el registro de
+        // auditoría que añade quede sellado con el Tenant de la petición (sin sellar, RLS rechaza la fila con un 42501).
         if (conAuditoria)
-            interceptores.Add(new AuditoriaInterceptor(new ActorAuditoriaFijo(ActorAuditoria.Normal(_usuarioId))));
+            interceptores.Insert(0, new AuditoriaInterceptor(new ActorAuditoriaFijo(ActorAuditoria.Normal(_usuarioId))));
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(interceptores)
