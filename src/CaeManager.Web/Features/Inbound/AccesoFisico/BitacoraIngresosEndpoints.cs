@@ -1,0 +1,131 @@
+using System.Text;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Web.Exportacion;
+using CaeManager.Web.Features.Facturacion;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
+using ClosedXML.Excel;
+using MediatR;
+using Microsoft.Extensions.Localization;
+
+namespace CaeManager.Web.Features.Inbound.AccesoFisico;
+
+/// <summary>
+/// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla. Lee con la misma consulta que la
+/// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
+/// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Los roles son los
+/// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
+/// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
+/// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo.
+/// </summary>
+public static class BitacoraIngresosEndpoints
+{
+    public const string RutaCsv = "/inbound/bitacora/exportar.csv";
+    public const string RutaExcel = "/inbound/bitacora/exportar.xlsx";
+
+    public static IEndpointRouteBuilder MapBitacoraIngresosEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet(RutaCsv, ExportarCsvAsync).SoloRolesDelListado();
+        endpoints.MapGet(RutaExcel, ExportarExcelAsync).SoloRolesDelListado();
+        return endpoints;
+    }
+
+    public static async Task<IResult> ExportarCsvAsync(
+        IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
+        CancellationToken cancellationToken,
+        string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
+    {
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
+
+        var texto = new StringBuilder();
+        foreach (var fila in filas.Prepend(Cabeceras(textos)))
+            texto.Append(string.Join(';', fila.Select(LiquidacionOperadorCsv.Texto))).Append("\r\n");
+        byte[] contenido = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(texto.ToString())];
+
+        await RegistrarAsync(registroExportacion, consulta, "csv", filas.Count, cancellationToken);
+        return Results.File(contenido, LiquidacionOperadorCsv.TipoContenido, "bitacora-ingresos.csv");
+    }
+
+    public static async Task<IResult> ExportarExcelAsync(
+        IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
+        CancellationToken cancellationToken,
+        string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
+    {
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
+
+        var (libro, escritas) = await LibroDeListado.EscribirAsync(
+            textos["TituloPagina"].Value, Cabeceras(textos), Celdas(filas), cancellationToken);
+        try
+        {
+            await RegistrarAsync(registroExportacion, consulta, "xlsx", escritas, cancellationToken);
+        }
+        catch
+        {
+            await libro.DisposeAsync();
+            throw;
+        }
+
+        return Results.File(libro, LibroDeListado.TipoContenido, "bitacora-ingresos.xlsx");
+    }
+
+    public static ObtenerBitacoraIngresosQuery Consulta(string? centro, string? empresa, string? trabajador, string? desde, string? hasta) =>
+        new(
+            CentroId: Guid.TryParse(centro, out var centroId) ? centroId : null,
+            EmpresaContratistaId: Guid.TryParse(empresa, out var empresaId) ? empresaId : null,
+            Trabajador: string.IsNullOrWhiteSpace(trabajador) ? null : trabajador,
+            Desde: BitacoraIngresosUi.LeerDia(desde),
+            Hasta: BitacoraIngresosUi.LeerDia(hasta),
+            ConRecuentos: false);
+
+    private static string[] Cabeceras(IStringLocalizer<TextosBitacoraIngresos> textos) =>
+    [
+        textos["ColFecha"].Value, textos["ExportColEntrada"].Value, textos["ExportColSalida"].Value, textos["ColHoras"].Value,
+        textos["ColTrabajador"].Value, textos["ColEmpresa"].Value, textos["ColCentro"].Value,
+    ];
+
+    private static async Task<List<string[]>> FilasAsync(
+        IMediator mediator, ObtenerBitacoraIngresosQuery consulta, IStringLocalizer<TextosBitacoraIngresos> textos,
+        CancellationToken cancellationToken)
+    {
+        var sinSalida = textos["SinSalida"].Value;
+        var filas = new List<string[]>();
+        await foreach (var ingreso in PaginadorExportacion.PaginarAsync(async (pagina, tamano) =>
+                           (await mediator.Send(consulta with { Pagina = pagina, TamanoPagina = tamano }, cancellationToken)).Ingresos))
+        {
+            filas.Add(
+            [
+                BitacoraIngresosUi.Fecha(ingreso.EntradaUtc), BitacoraIngresosUi.Hora(ingreso.EntradaUtc),
+                ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : sinSalida,
+                BitacoraIngresosUi.Horas(ingreso) ?? string.Empty, ingreso.Trabajador,
+                ingreso.EmpresaContratista ?? string.Empty, ingreso.Centro ?? string.Empty,
+            ]);
+        }
+
+        return filas;
+    }
+
+    private static async IAsyncEnumerable<IReadOnlyList<XLCellValue>> Celdas(List<string[]> filas)
+    {
+        await Task.CompletedTask;
+        foreach (var fila in filas)
+            yield return fila.Select(c => (XLCellValue)c).ToList();
+    }
+
+    // El texto del filtro de Trabajador es un nombre de persona: al rastro solo llega que lo hubo.
+    private static Task RegistrarAsync(
+        IRegistroExportacionService registro, ObtenerBitacoraIngresosQuery consulta, string formato, int filas, CancellationToken cancellationToken) =>
+        registro.RegistrarAsync(
+            nameof(RegistroAcceso), filas,
+            CriteriosExportacion.Desde(
+                ("listado", "bitacora-ingresos"),
+                ("formato", formato),
+                ("centro", consulta.CentroId?.ToString()),
+                ("empresa", consulta.EmpresaContratistaId?.ToString()),
+                ("trabajador", consulta.Trabajador is null ? null : "true"),
+                ("desde", consulta.Desde is { } d ? BitacoraIngresosUi.Dia(d) : null),
+                ("hasta", consulta.Hasta is { } h ? BitacoraIngresosUi.Dia(h) : null)),
+            cancellationToken);
+}

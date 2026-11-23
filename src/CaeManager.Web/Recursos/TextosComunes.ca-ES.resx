@@ -911,6 +911,9 @@
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documents per validar</value>
   </data>
+  <data name="MenuInboundBitacora" xml:space="preserve">
+    <value>Bitàcola d'ingressos</value>
+  </data>
   <data name="MenuInboundCentros" xml:space="preserve">
     <value>Els meus centres</value>
   </data>

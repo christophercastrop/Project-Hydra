@@ -364,6 +364,9 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundCentros"),
         new("inbound-validacion", "inbound", "inbound/validacion", "seleccion", "MenuInboundValidacion",
             ClaveRotulo: "MenuInboundValidacion"),
+        // Bitácora de ingresos (AF-08, tarjeta 43): entradas y salidas de portería. Fuera del grupo del rol «Control de acceso».
+        new("inbound-bitacora", "inbound", "inbound/bitacora", "reloj", "MenuInboundBitacora",
+            ClaveRotulo: "MenuInboundBitacora"),
         new("inbound-informacion-centro", "inbound", "inbound/informacion-centro", "tipos-documento", "MenuInboundInformacionCentro",
             ClaveRotulo: "MenuInboundInformacionCentro"),
         // Mis Centros (AF-01): los Centros en los que la persona de portería opera. La portería (AF-07) cuelga de aquí.
