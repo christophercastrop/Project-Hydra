@@ -33,7 +33,10 @@ public class PlantillaCredencialTests
     }
 
     private static CrearOActualizarPlantillaCredencialCommand Comando(string? texto = null, params CampoOpcionalCredencial[] campos) =>
-        new(campos, texto);
+        new(campos, texto, null);
+
+    private CrearOActualizarPlantillaCredencialCommand Edicion(string? texto = null, params CampoOpcionalCredencial[] campos) =>
+        new(campos, texto, _repositorio.Guardada!.Version);
 
     [Theory]
     [InlineData("GestorCae", PapelActivo.TenantDeOrigen)]
@@ -98,7 +101,7 @@ public class PlantillaCredencialTests
         await Handler().Handle(Comando(null, CampoOpcionalCredencial.Foto), default);
         var primera = _repositorio.Guardada;
 
-        var resultado = await Handler().Handle(Comando("Casco obligatorio", CampoOpcionalCredencial.TextoLibre), default);
+        var resultado = await Handler().Handle(Edicion("Casco obligatorio", CampoOpcionalCredencial.TextoLibre), default);
 
         resultado.EsExitoso.Should().BeTrue();
         _repositorio.Altas.Should().Be(1);
@@ -129,13 +132,74 @@ public class PlantillaCredencialTests
     }
 
     [Fact]
-    public void El_validador_rechaza_un_campo_fuera_de_la_lista_y_un_texto_largo()
+    public async Task Dos_ediciones_sobre_la_misma_version_a_la_vez_se_responden_como_conflicto()
+    {
+        await Handler().Handle(Comando(null, CampoOpcionalCredencial.Foto), default);
+        _unidad.ExcepcionAlGuardar = new DbUpdateConcurrencyException("otra edición");
+
+        var resultado = await Handler().Handle(Edicion(null, CampoOpcionalCredencial.FechaValidez), default);
+
+        resultado.Error.Should().Be(PlantillaCredencialErrores.Conflicto);
+        _descarte.Descartes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Editar_con_una_version_que_ya_no_es_la_guardada_es_conflicto_y_no_pisa()
+    {
+        await Handler().Handle(Comando(null, CampoOpcionalCredencial.Foto), default);
+
+        var resultado = await Handler().Handle(
+            new CrearOActualizarPlantillaCredencialCommand([CampoOpcionalCredencial.FechaValidez], null, Guid.NewGuid()), default);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Guardada!.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.Foto);
+        _unidad.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Crear_cuando_otra_persona_ya_guardo_una_es_conflicto_y_no_pisa()
+    {
+        await Handler().Handle(Comando(null, CampoOpcionalCredencial.Foto), default);
+
+        var resultado = await Handler().Handle(Comando(null, CampoOpcionalCredencial.FechaValidez), default);
+
+        resultado.Error.Should().Be(PlantillaCredencialErrores.Conflicto);
+        _repositorio.Guardada!.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.Foto);
+        _unidad.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Editar_una_plantilla_que_no_existe_es_conflicto()
+    {
+        var resultado = await Handler().Handle(
+            new CrearOActualizarPlantillaCredencialCommand([CampoOpcionalCredencial.Foto], null, Guid.NewGuid()), default);
+
+        resultado.Error.Should().Be(PlantillaCredencialErrores.Conflicto);
+        _repositorio.Altas.Should().Be(0);
+    }
+
+    [Fact]
+    public void El_validador_rechaza_un_campo_fuera_de_la_lista_un_texto_largo_y_una_version_vacia()
     {
         var validador = new CrearOActualizarPlantillaCredencialCommandValidator();
 
         validador.Validate(Comando(null, (CampoOpcionalCredencial)99)).IsValid.Should().BeFalse();
         validador.Validate(Comando(new string('a', 61), CampoOpcionalCredencial.TextoLibre)).IsValid.Should().BeFalse();
+        validador.Validate(Comando("   ", CampoOpcionalCredencial.TextoLibre)).IsValid.Should().BeFalse();
+        validador.Validate(Comando(null, CampoOpcionalCredencial.TextoLibre)).IsValid.Should().BeFalse();
+        validador.Validate(new CrearOActualizarPlantillaCredencialCommand([], null, Guid.Empty)).IsValid.Should().BeFalse();
         validador.Validate(Comando("Casco", CampoOpcionalCredencial.TextoLibre)).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_validador_mide_el_texto_como_el_dominio_recortado_y_solo_con_su_campo_activo()
+    {
+        var validador = new CrearOActualizarPlantillaCredencialCommandValidator();
+        var sesentaConEspacios = "  " + new string('a', PlantillaCredencial.LongitudMaximaTextoLibre) + "  ";
+
+        validador.Validate(Comando(sesentaConEspacios, CampoOpcionalCredencial.TextoLibre)).IsValid.Should().BeTrue();
+        validador.Validate(Comando(new string('a', 70), CampoOpcionalCredencial.Foto)).IsValid.Should()
+            .BeTrue("con el texto libre inactivo el texto se descarta");
     }
 
     [Fact]
@@ -149,6 +213,7 @@ public class PlantillaCredencialTests
 
         dto.Should().NotBeNull();
         dto!.EsPorOmision.Should().BeTrue();
+        dto.Version.Should().BeNull("sin plantilla guardada el comando espera un alta");
         dto.CamposOpcionales.Should().BeEmpty();
         dto.CamposFijos.Should().Equal("NombreTrabajador", "Puesto", "CodigoQr");
     }
@@ -165,6 +230,7 @@ public class PlantillaCredencialTests
         var dto = await handler.Handle(new ObtenerPlantillaCredencialQuery(), default);
 
         dto!.EsPorOmision.Should().BeFalse();
+        dto.Version.Should().Be(guardada.Version, "la pantalla la devuelve en el comando");
         dto.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.FechaValidez);
         dto.ActualizadaEnUtc.Should().Be(Ahora.UtcDateTime);
     }

@@ -14,12 +14,14 @@ public interface IPlantillaCredencialQueryContext
 }
 
 /// <param name="EsPorOmision">El Tenant TCE no ha guardado ninguna: el carné lleva solo los campos fijos.</param>
+/// <param name="Version">La que el comando espera de vuelta; nula en la de por omisión.</param>
 public sealed record PlantillaCredencialDto(
     IReadOnlyList<string> CamposFijos,
     IReadOnlyList<CampoOpcionalCredencial> CamposOpcionales,
     string? TextoLibre,
     bool EsPorOmision,
-    DateTime? ActualizadaEnUtc);
+    DateTime? ActualizadaEnUtc,
+    Guid? Version);
 
 /// <summary>
 /// La plantilla de credencial del Tenant TCE activo, o la de por omisión si no hay ninguna guardada. Nulo sin
@@ -47,6 +49,6 @@ public class ObtenerPlantillaCredencialQueryHandler(
         var plantilla = guardada ?? PlantillaCredencial.PorOmision();
         return new PlantillaCredencialDto(
             PlantillaCredencial.CamposFijos, plantilla.CamposOpcionales, plantilla.TextoLibre, guardada is null,
-            guardada?.ActualizadaEnUtc);
+            guardada?.ActualizadaEnUtc, guardada?.Version);
     }
 }

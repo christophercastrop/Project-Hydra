@@ -20,9 +20,15 @@ namespace CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial;
 /// <summary>Sustituye la configuración entera; la crea si el Tenant TCE todavía no tenía ninguna.</summary>
 /// <param name="CamposOpcionales">Los activos, de la lista cerrada <see cref="CampoOpcionalCredencial"/>.</param>
 /// <param name="TextoLibre">Solo con <see cref="CampoOpcionalCredencial.TextoLibre"/> activo; si no, se descarta.</param>
+/// <param name="VersionEsperada">
+/// La <see cref="EntidadBase.Version"/> que se vio en pantalla (<see cref="PlantillaCredencialDto.Version"/>), o nulo si se vio
+/// la de por omisión: entonces se espera un alta y, si otra persona ya guardó una, es conflicto. Así dos personas con la
+/// pantalla abierta no se pisan en silencio (<see cref="ConcurrenciaOptimista"/>).
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record CrearOActualizarPlantillaCredencialCommand(
-    IReadOnlyList<CampoOpcionalCredencial> CamposOpcionales, string? TextoLibre) : ICommand, IComandoInbound;
+    IReadOnlyList<CampoOpcionalCredencial> CamposOpcionales, string? TextoLibre, Guid? VersionEsperada)
+    : ICommand, IComandoInbound;
 
 public class CrearOActualizarPlantillaCredencialCommandValidator : AbstractValidator<CrearOActualizarPlantillaCredencialCommand>
 {
@@ -30,7 +36,17 @@ public class CrearOActualizarPlantillaCredencialCommandValidator : AbstractValid
     {
         RuleFor(c => c.CamposOpcionales).NotNull();
         RuleForEach(c => c.CamposOpcionales).IsInEnum();
-        RuleFor(c => c.TextoLibre).MaximumLength(PlantillaCredencial.LongitudMaximaTextoLibre);
+        // Como el dominio: el texto solo cuenta con su campo activo, y se mide recortado.
+        RuleFor(c => c.TextoLibre!.Trim())
+            .NotEmpty()
+            .MaximumLength(PlantillaCredencial.LongitudMaximaTextoLibre)
+            .OverridePropertyName(nameof(CrearOActualizarPlantillaCredencialCommand.TextoLibre))
+            .When(c => c.CamposOpcionales?.Contains(CampoOpcionalCredencial.TextoLibre) == true && c.TextoLibre is not null);
+        RuleFor(c => c.TextoLibre)
+            .NotNull()
+            .When(c => c.CamposOpcionales?.Contains(CampoOpcionalCredencial.TextoLibre) == true);
+        // Guid.Empty desactivaría la comprobación de ConcurrenciaOptimista: o nulo (alta) o la versión vista.
+        RuleFor(c => c.VersionEsperada).NotEqual(Guid.Empty);
     }
 }
 
@@ -68,15 +84,26 @@ public class CrearOActualizarPlantillaCredencialCommandHandler(
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         var ahora = reloj.GetUtcNow().UtcDateTime;
+        var existente = await repositorio.ObtenerAsync(cancellationToken);
+
+        // Se vio la de por omisión y otra persona ya guardó una, o se vio una guardada que ya no existe: conflicto.
+        if ((existente is null) != (request.VersionEsperada is null))
+            return Result.Fallo(PlantillaCredencialErrores.Conflicto);
+        if (existente is not null
+            && ConcurrenciaOptimista.Verificar(existente, request.VersionEsperada!.Value, "la plantilla de credencial") is { } conflicto)
+            return Result.Fallo(conflicto);
+
         try
         {
-            if (await repositorio.ObtenerAsync(cancellationToken) is { } existente)
+            if (existente is not null)
                 existente.Configurar(request.CamposOpcionales, request.TextoLibre, usuarioId, ahora);
             else
                 repositorio.Agregar(PlantillaCredencial.Crear(request.CamposOpcionales, request.TextoLibre, usuarioId, ahora));
         }
         catch (InvalidOperationException ex)
         {
+            // Solo la invariante del dominio: la lectura de arriba queda fuera, para no responder un fallo de
+            // infraestructura como si fuera de validación.
             return Result.Fallo(PlantillaCredencialErrores.Invalida(ex.Message));
         }
 

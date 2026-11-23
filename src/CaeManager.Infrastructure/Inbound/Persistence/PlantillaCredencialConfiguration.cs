@@ -19,7 +19,7 @@ public class PlantillaCredencialConfiguration : IEntityTypeConfiguration<Plantil
             // El texto libre existe, y no está en blanco, si y solo si su campo está activo.
             t.HasCheckConstraint(
                 "CK_PlantillasCredencial_TextoLibreCoherente",
-                "(\"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '') = ('TextoLibre' = ANY (\"CamposOpcionales\"))");
+                "CASE WHEN 'TextoLibre' = ANY (\"CamposOpcionales\") THEN \"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '' ELSE \"TextoLibre\" IS NULL END");
         });
         builder.HasKey(p => p.Id);
 

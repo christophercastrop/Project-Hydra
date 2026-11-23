@@ -116,6 +116,17 @@ public class PlantillaCredencialTests
         accion.Should().Throw<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData("Casco\0")]
+    [InlineData("Primera línea\nSegunda")]
+    [InlineData("Con\ttabulador")]
+    public void El_texto_libre_no_admite_caracteres_de_control(string texto)
+    {
+        var accion = () => PlantillaCredencial.Crear([CampoOpcionalCredencial.TextoLibre], texto, Usuario, Ahora);
+
+        accion.Should().Throw<InvalidOperationException>().WithMessage("*sin caracteres de control*");
+    }
+
     [Fact]
     public void Exige_el_usuario_que_configura()
     {

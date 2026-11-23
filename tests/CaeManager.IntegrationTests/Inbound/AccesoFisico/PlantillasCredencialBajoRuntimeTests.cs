@@ -188,6 +188,8 @@ public class PlantillasCredencialBajoRuntimeTests : IAsyncLifetime
     [InlineData("{TextoLibre}", null)]
     [InlineData("{TextoLibre}", "   ")]
     [InlineData("{Foto}", "Texto sin su campo")]
+    [InlineData("{Foto}", "")]
+    [InlineData("{Foto}", "   ")]
     public async Task El_CHECK_exige_texto_libre_si_y_solo_si_su_campo_esta_activo(string campos, string? texto)
     {
         var restriccion = await InsertarComoPropietarioAsync(campos, texto);

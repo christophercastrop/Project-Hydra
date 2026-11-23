@@ -8184,7 +8184,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_PlantillasCredencial_SoloCamposPermitidos", "\"CamposOpcionales\" <@ ARRAY['Foto', 'EmpresaContratista', 'CentrosAutorizados', 'FechaValidez', 'DocumentoIdentidadParcial', 'LogotipoCliente', 'TelefonoEmergenciasCentro', 'TextoLibre']::text[]");
 
-                            t.HasCheckConstraint("CK_PlantillasCredencial_TextoLibreCoherente", "(\"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '') = ('TextoLibre' = ANY (\"CamposOpcionales\"))");
+                            t.HasCheckConstraint("CK_PlantillasCredencial_TextoLibreCoherente", "CASE WHEN 'TextoLibre' = ANY (\"CamposOpcionales\") THEN \"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '' ELSE \"TextoLibre\" IS NULL END");
                         });
                 });
 
