@@ -115,10 +115,11 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <para>
 /// <b>Alcance.</b> La proyección completa evalúa con la cartera del Gestor CAE, como «Aptos hoy». La portería no tiene cartera (su
 /// alcance de datos es ninguno): la acota el Centro asignado, y entran todos los contratos que cuentan en ese Centro del Tenant TCE
-/// (<see cref="AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria"/>). Hueco declarado, que falla cerrado: si la cartera del
-/// Gestor CAE no ve el Cliente empresarial de un contrato del Centro (hoy no se da, porque el contrato nace con el Cliente
-/// empresarial del Centro y los Centros visibles salen de los Clientes visibles), ese contrato no entra en su evaluación y su
-/// veredicto puede ser No autorizado donde la portería daría Autorizado; nunca al revés.
+/// (<see cref="AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria"/>). Hueco declarado: si la cartera del Gestor CAE no ve el
+/// Cliente empresarial de un contrato del Centro, ese contrato no entra en su evaluación y los dos veredictos pueden divergir en
+/// ambas direcciones: No autorizado donde la portería daría Autorizado (falta el apto de ese contrato) o Autorizado donde la
+/// portería daría No autorizado (falta el «No apto» de ese contrato, que bloquea). Hoy el supuesto no se da, porque el contrato
+/// nace con el Cliente empresarial del Centro y los Centros visibles salen de los Clientes visibles.
 /// </para>
 /// <para>
 /// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la del contrato que da el estado y los

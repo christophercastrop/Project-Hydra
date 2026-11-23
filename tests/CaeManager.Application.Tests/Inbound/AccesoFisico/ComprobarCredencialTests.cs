@@ -240,6 +240,27 @@ public class ComprobarCredencialTests
         dto.EmpresaContratistaId.Should().BeNull();
     }
 
+    [Fact]
+    public async Task La_porteria_sin_cartera_ve_No_autorizado_si_un_contrato_Suspendido_del_Centro_tiene_un_No_apto_posterior_al_apto()
+    {
+        // La portería no tiene cartera: el «No apto» de un contrato que no cuenta se lee igual sin pasar por la Asignación de
+        // Cartera. Si se leyera con ella, la portería, que no ve ningún Cliente empresarial, dejaría entrar con el apto anterior.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var suspendido = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        suspendido.VincularTenantContratista(_tenantContratista);
+        suspendido.Suspender();
+        _contratos.ListaContratos.Add(suspendido);
+        Dar(_aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contrato: suspendido);
+
+        var dto = await ComprobarOk(Token());
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado,
+            "el «No apto» Aceptado del contrato Suspendido es posterior al apto y bloquea también en la portería");
+        dto.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
+        JsonSerializer.Serialize(dto).Should().NotContain(_aptitud.Nombre).And.NotContain("2026-10-01");
+    }
+
     // ---------------------------------------------------------------- Proyección completa (Gestor CAE)
 
     [Fact]
