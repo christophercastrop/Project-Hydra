@@ -65,6 +65,8 @@ public class ReferenciasACentroInventariadasTests
         "ContratoAcceso",
         // AF-01: los Centros de portería de una persona con el rol «Control de acceso», con FK compuesta (TenantId, CentroId) en RESTRICT.
         "UsuarioControlAccesoCentro",
+        // AF-06: la bitácora de acceso físico, con FK compuesta (TenantId, CentroId) en RESTRICT.
+        "RegistroAcceso",
         // B-14: la plantilla de requisitos de un Centro, con FK compuesta (TenantId, CentroId) en RESTRICT.
         "PlantillaRequisitos",
         "TipoDocumentoCentro",
