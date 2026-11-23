@@ -15,6 +15,7 @@ using CaeManager.Application.Contactos.Commands.GuardarContactoAgenda;
 using CaeManager.Application.Contactos.Queries.ObtenerAgendaContactos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.GuardarSelloEmpresa;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacion;
 using CaeManager.Application.Reclamaciones.Commands.EnviarReclamacionEmpresa;
@@ -94,6 +95,44 @@ public class AutorizacionEscrituraBehaviorTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
+    }
+
+    // AF-06b: la portería (rol ControlAcceso) todavía no registra entradas ni salidas. Abrirle esos comandos es una decisión
+    // pendiente (plan L83 frente al contrato de IComandoDeAutoservicio) y un incremento propio; mientras, el behavior la deniega.
+    [Fact]
+    public async Task La_porteria_no_registra_todavia_una_entrada()
+    {
+        var behavior = new AutorizacionEscrituraBehavior<RegistrarEntradaCommand, Result<RegistroAccesoDto>>(
+            new CurrentUserServiceFalso(Guid.NewGuid(), "ControlAcceso"), SinSesionPrivilegiada, SinTenant);
+        var siguienteFueLlamado = false;
+
+        var resultado = await behavior.Handle(new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid()), _ =>
+        {
+            siguienteFueLlamado = true;
+            return Task.FromResult(Result.Exito<RegistroAccesoDto>(null!));
+        }, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
+        siguienteFueLlamado.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_porteria_no_registra_todavia_una_salida()
+    {
+        var behavior = new AutorizacionEscrituraBehavior<RegistrarSalidaCommand, Result<RegistroAccesoDto>>(
+            new CurrentUserServiceFalso(Guid.NewGuid(), "ControlAcceso"), SinSesionPrivilegiada, SinTenant);
+        var siguienteFueLlamado = false;
+
+        var resultado = await behavior.Handle(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), _ =>
+        {
+            siguienteFueLlamado = true;
+            return Task.FromResult(Result.Exito<RegistroAccesoDto>(null!));
+        }, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
+        siguienteFueLlamado.Should().BeFalse();
     }
 
     [Theory]

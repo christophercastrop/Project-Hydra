@@ -87,11 +87,26 @@ public class HandlersInboundDeniegaSinCapacidadTests
         }
     }
 
-    private static IEnumerable<Type> HandlersConPuerta() =>
+    /// <summary>
+    /// Clases de Inbound que reciben la puerta sin ser handlers de MediatR: solo las construyen handlers de la tabla, que les pasan
+    /// la suya, así que la denegación se prueba en esos handlers. Una nueva entra aquí a sabiendas, no por descuido.
+    /// </summary>
+    private static readonly string[] AuxiliaresConPuerta =
+    [
+        // La construyen ComprobarCredencialQueryHandler, RegistrarEntradaCommandHandler y RegistrarSalidaCommandHandler.
+        "AccesoFisico.Comprobar.ComprobadorCredencialEnCentro",
+    ];
+
+    private static IEnumerable<Type> ClasesConPuerta() =>
         typeof(ICommand).Assembly.GetTypes().Where(t =>
             t is { IsClass: true, IsAbstract: false }
             && t.FullName!.StartsWith(Espacio, StringComparison.Ordinal)
             && t.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IAutorizacionInbound))));
+
+    private static bool EsHandler(Type t) =>
+        t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>));
+
+    private static IEnumerable<Type> HandlersConPuerta() => ClasesConPuerta().Where(EsHandler);
 
     public static TheoryData<string> Handlers()
     {
@@ -105,6 +120,14 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         HandlersConPuerta().Select(h => h.FullName![Espacio.Length..]).Should().BeEquivalentTo(Esperada.Keys,
             "un handler Inbound nuevo con la puerta entra en la tabla con su capacidad; uno que la pierde sale");
+    }
+
+    [Fact]
+    public void Lo_que_recibe_la_puerta_sin_ser_handler_esta_inventariado()
+    {
+        ClasesConPuerta().Where(t => !EsHandler(t)).Select(t => t.FullName![Espacio.Length..]).Should().BeEquivalentTo(
+            AuxiliaresConPuerta,
+            "una clase que recibe la puerta sin ser handler no se prueba aquí; solo vale si la construye un handler de la tabla");
     }
 
     [Theory]

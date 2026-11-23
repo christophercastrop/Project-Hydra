@@ -20,6 +20,9 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 //
 // Autorización: la de ComprobarCredencialQuery, por el mismo ComprobadorCredencialEnCentro: ControlarAcceso y, para el rol
 // «Control de acceso», solo en un Centro que el Gestor CAE le asignó; para un rol con escritura, el Centro en su alcance.
+// Hoy AutorizacionEscrituraBehavior deniega estos comandos al rol ControlAcceso, que no es de escritura: solo registran los
+// roles con escritura. Abrirlos a la portería es una decisión pendiente y un incremento propio; el acotado por Centro asignado
+// de aquí se queda como defensa en profundidad para entonces.
 
 /// <summary>Lo que piden los dos comandos de registro.</summary>
 /// <param name="Token">El QR leído; no se guarda.</param>
