@@ -19,7 +19,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// Emparejado, el mismo criterio que la bitácora del Tenant TCE (AF-08): la salida de una entrada es la primera salida del
     /// mismo Trabajador y origen en el mismo Centro y el mismo Tenant TCE, no anterior a la entrada y sin otra entrada entre
-    /// las dos. Sin ella, salida y medio de salida nulos.
+    /// las dos. Sin ella, salida y medio de salida nulos. Como en AF-08, el emparejado no mira el contrato de acceso de la
+    /// salida ni de las entradas intermedias, y dos entradas en el mismo instante reciben la misma salida.
     /// </para>
     /// <para>
     /// Qué columnas (P-4): ninguna identifica a una persona del Tenant TCE. Ni quién registró (<c>"RegistradoPorUsuarioId"</c>),

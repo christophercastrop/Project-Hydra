@@ -118,6 +118,8 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         contexto.RegistrosAcceso.AddRange(
             Registro(TipoRegistroAcceso.Entrada, contratoNorte, luis, _entradaConSalida),
             Registro(TipoRegistroAcceso.Salida, contratoNorte, luis, _salida, MedioRegistroAcceso.LectorTercero),
+            // Una segunda salida antes de la siguiente entrada: la salida de la entrada es la primera por hora, no la última.
+            Registro(TipoRegistroAcceso.Salida, contratoNorte, luis, _salida.AddHours(1), MedioRegistroAcceso.Manual),
             // La primera entrada del día siguiente se queda sin salida: entre ella y la salida hay otra entrada.
             Registro(TipoRegistroAcceso.Entrada, contratoNorte, luis, _entradaSinSalida),
             Registro(TipoRegistroAcceso.Entrada, contratoNorte, luis, _entradaRepetida, MedioRegistroAcceso.Manual),
