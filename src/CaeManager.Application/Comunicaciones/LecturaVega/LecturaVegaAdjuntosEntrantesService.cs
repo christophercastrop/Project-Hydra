@@ -17,8 +17,8 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 /// Corre con el Tenant propietario del adjunto como Tenant ambiente (lo fija el hosted service con
 /// <c>AmbitoTenantExplicito</c>); el filtro global y RLS hacen el resto. Las tres puertas se comprueban antes de
 /// consultar nada, en este orden: <see cref="LecturaVegaAdjuntoOptions.Activa"/> (interruptor propio de este paso,
-/// apagado por defecto), <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/> (compartida con F-05, apagada por
-/// defecto) y Nivel 0 del Tenant. El hosted service ya mira las dos primeras, pero se repiten aquí para que un llamador
+/// apagado por defecto, y con él su tope diario, que falla cerrado), <see cref="ExtraccionDocumentoAdjuntoOptions.Activa"/>
+/// (compartida con F-05, apagada por defecto) y Nivel 0 del Tenant. El hosted service ya mira las dos primeras, pero se repiten aquí para que un llamador
 /// directo tampoco las salte. <see cref="LectorVegaAdjunto"/> vuelve a comprobar las dos últimas antes de abrir cada
 /// archivo; la primera no, porque el lector es compartido con F-05 y F-05 no depende de ella.
 /// </para>
@@ -34,12 +34,21 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 /// Solo lee los adjuntos ingeridos en <see cref="VentanaDeLectura"/> (por <see cref="AdjuntoMensaje.FechaIngestaUtc"/>)
 /// y aún pendientes de reparto, y nunca usa la caché documental: cada lectura va al proveedor.
 /// </para>
+///
+/// <para>
+/// Tope de coste (decisión de la coordinadora, 2026-11-22): como mucho
+/// <see cref="LecturaVegaAdjuntoOptions.TopeDiarioPorTenant"/> lecturas guardadas por Tenant propietario y día UTC,
+/// contando las leídas y las fallidas por su <see cref="LecturaVegaAdjunto.LeidaEnUtc"/>. Falla cerrado: sin tope válido
+/// no se lee nada. El lote se recorta a lo que queda de tope antes de llamar a Vega, y al alcanzarlo se avisa con un
+/// <c>LogWarning</c> una vez por Tenant y día (<see cref="AvisosTopeLecturaVegaAdjunto"/>).
+/// </para>
 /// </summary>
 public sealed class LecturaVegaAdjuntosEntrantesService(
     IComunicacionesQueryContext comunicacionesContext, LectorVegaAdjunto lector,
-    ILecturaVegaAdjuntoRepository repositorio, IUnitOfWork unitOfWork,
+    ILecturaVegaAdjuntoRepository repositorio,
     IOptions<LecturaVegaAdjuntoOptions> opcionesLectura, IOptions<ExtraccionDocumentoAdjuntoOptions> opciones,
     IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
+    TimeProvider reloj, AvisosTopeLecturaVegaAdjunto avisosTope,
     ILogger<LecturaVegaAdjuntosEntrantesService> logger)
 {
     /// <summary>Adjuntos que se leen como mucho en una pasada por Tenant.</summary>
@@ -63,16 +72,29 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         // Interruptor propio primero: con él apagado (por defecto) no cuenta lo que diga la puerta compartida con F-05.
         if (!opcionesLectura.Value.Activa)
             return 0;
+        // Falla cerrado: encender el interruptor sin fijar la cifra del tope no lee nada.
+        if (opcionesLectura.Value.TopeDiarioValido is not { } tope)
+            return 0;
         if (!opciones.Value.Activa)
             return 0;
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return 0;
 
+        // Lecturas del día UTC en curso del Tenant ambiente (filtro global y RLS), leídas o fallidas: las dos consumen IA.
+        // Sin cota superior a propósito: una fila con la hora adelantada de otra réplica cuenta, no se escapa del tope.
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var inicioDelDia = ahora.Date;
+        var hechasHoy = await comunicacionesContext.LecturasVegaAdjunto
+            .CountAsync(l => l.LeidaEnUtc >= inicioDelDia, cancellationToken);
+        var cupo = Math.Max(tope - hechasHoy, 0);
+
         // La ventana se mide con la hora de ingesta, no con la de envío del mensaje (un correo enviado hace días y
         // recibido ahora se lee; uno ingerido antes de que existiera la columna, no). Solo los adjuntos aún por repartir:
         // uno ya asignado, rechazado, descartado o dividido lo ha resuelto una persona y leerlo solo costaría.
-        var desde = DateTime.UtcNow - VentanaDeLectura;
-        var pendientes = await (
+        // Por debajo del lote se pide uno más de los que caben en el tope: si llega, el tope deja adjuntos sin leer.
+        var desde = ahora - VentanaDeLectura;
+        var aPedir = Math.Min(LoteMaximo, cupo + 1);
+        var candidatos = await (
                 from adjunto in comunicacionesContext.AdjuntosMensaje
                 join mensaje in comunicacionesContext.Mensajes on adjunto.MensajeId equals mensaje.Id
                 where mensaje.Direccion == DireccionMensaje.Entrante
@@ -82,8 +104,16 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                       && !comunicacionesContext.LecturasVegaAdjunto.Any(l => l.AdjuntoMensajeId == adjunto.Id)
                 orderby adjunto.FechaIngestaUtc
                 select new { adjunto.Id, adjunto.ArchivoUrl, adjunto.NombreArchivo })
-            .Take(LoteMaximo)
+            .Take(aPedir)
             .ToListAsync(cancellationToken);
+
+        var pendientes = candidatos.Take(cupo).ToList();
+        if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, DateOnly.FromDateTime(inicioDelDia)))
+        {
+            logger.LogWarning(
+                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes no se leen hasta el día siguiente (UTC).",
+                tenantId, tope, DateOnly.FromDateTime(inicioDelDia));
+        }
 
         var guardadas = 0;
         foreach (var adjunto in pendientes)
@@ -98,7 +128,7 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                     adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, usarCache: false, cancellationToken);
                 if (resultado.EsFallido)
                 {
-                    lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, DateTime.UtcNow);
+                    lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, reloj.GetUtcNow().UtcDateTime);
                 }
                 else if (resultado.Valor is not { } leida)
                 {
@@ -122,11 +152,18 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Vega no pudo leer el adjunto {AdjuntoId}; se guarda como lectura fallida.", adjunto.Id);
-                lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, DateTime.UtcNow);
+                lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, reloj.GetUtcNow().UtcDateTime);
             }
 
-            repositorio.Agregar(lectura);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            // Cada lectura se guarda sola (BAJA 5.1 de la revisión de la PR #2423): si otra réplica guardó antes la del
+            // mismo adjunto, en una conmutación de líder, esta se descarta y el lote sigue con el adjunto siguiente.
+            if (!await repositorio.GuardarSiNoExisteAsync(lectura, cancellationToken))
+            {
+                logger.LogInformation(
+                    "El adjunto {AdjuntoId} ya tenía una lectura de Vega guardada por otra ejecución; se descarta esta.", adjunto.Id);
+                continue;
+            }
+
             guardadas++;
         }
 
@@ -137,10 +174,10 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
     /// Solo un dueño único por DNI o CIF se guarda (D3); varias coincidencias dejan el dueño vacío y la lectura queda
     /// «dudosa» para quien la derive.
     /// </summary>
-    private static LecturaVegaAdjunto Construir(Guid adjuntoId, LecturaVegaDto leida) =>
+    private LecturaVegaAdjunto Construir(Guid adjuntoId, LecturaVegaDto leida) =>
         LecturaVegaAdjunto.Leida(
             adjuntoId, leida.EsCae, leida.TipoDetectado, leida.TipoDocumentoId, Math.Clamp(leida.Confianza, 0, 100),
             leida.CoincidenciasTrabajador == 1 ? leida.TrabajadorId : null,
             leida.CoincidenciasEmpresa == 1 ? leida.EmpresaId : null,
-            leida.Modelo, DateTime.UtcNow);
+            leida.Modelo, reloj.GetUtcNow().UtcDateTime);
 }

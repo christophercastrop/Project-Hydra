@@ -14,7 +14,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Application.Tests.Comunicaciones;
@@ -33,18 +33,29 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
     private readonly FileStorageServiceFalso _almacen = new();
-    private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly Instruccion _instruccion = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly RouterContado _router = new();
+    private readonly Repositorio _repositorio;
+    private readonly RelojFijo _reloj;
+    private readonly AvisosTopeLecturaVegaAdjunto _avisos = new();
+    private readonly LoggerCaptura _logger = new();
+    private readonly DateTime _ahora = DateTime.UtcNow;
     private bool _activa = true;
     private bool _lecturaActiva = true;
+    private int? _tope = 100;
     private long _presupuestoBytes = 1L << 34;
+
+    public LecturaVegaAdjuntosEntrantesServiceTests()
+    {
+        _repositorio = new Repositorio(_comunicaciones);
+        _reloj = new RelojFijo(_ahora);
+    }
 
     private LecturaVegaAdjuntosEntrantesService Crear()
     {
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
-        var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva });
+        var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva, TopeDiarioPorTenant = _tope });
         var tenant = new Tenant(_tenant);
         var presupuesto = new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
@@ -52,9 +63,14 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         var lector = new LectorVegaAdjunto(
             _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
         return new LecturaVegaAdjuntosEntrantesService(
-            _comunicaciones, lector, new Repositorio(_comunicaciones), _unitOfWork, opcionesLectura, opciones, _instruccion,
-            tenant, NullLogger<LecturaVegaAdjuntosEntrantesService>.Instance);
+            _comunicaciones, lector, _repositorio, opcionesLectura, opciones, _instruccion, tenant, _reloj, _avisos, _logger);
     }
+
+    /// <summary>Una lectura ya guardada de otro adjunto, con la hora de lectura dada (cuenta para el tope de ese día).</summary>
+    private void LecturaYaGuardada(DateTime leidaEnUtc, bool fallida = false) =>
+        _comunicaciones.ListaLecturasVegaAdjunto.Add(fallida
+            ? LecturaVegaAdjunto.Fallida(Guid.NewGuid(), "DocumentAI.SinProveedor", leidaEnUtc)
+            : LecturaVegaAdjunto.Leida(Guid.NewGuid(), true, null, null, 80, null, null, null, leidaEnUtc));
 
     /// <summary>
     /// Por defecto, un adjunto de entrada ingerido ahora. <paramref name="sinIngesta"/> deja la hora de ingesta sin fijar,
@@ -65,11 +81,11 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         bool sinIngesta = false)
     {
         var mensaje = new Mensaje(
-            Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", DateTime.UtcNow - haceEnvio);
+            Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", _ahora - haceEnvio);
         var url = await _almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "reconocimiento.pdf");
         var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url);
         if (!sinIngesta)
-            adjunto.RegistrarIngesta(DateTime.UtcNow - (haceIngesta ?? TimeSpan.Zero));
+            adjunto.RegistrarIngesta(_ahora - (haceIngesta ?? TimeSpan.Zero));
         _comunicaciones.ListaMensajes.Add(mensaje);
         _comunicaciones.ListaAdjuntosMensaje.Add(adjunto);
         return adjunto;
@@ -106,10 +122,15 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
-        _unitOfWork.VecesGuardado.Should().Be(0);
+        _repositorio.VecesGuardado.Should().Be(0);
         _instruccion.Consultas.Should().BeEmpty("el interruptor propio se mira antes que Nivel 0 y antes de consultar nada");
     }
 
+    /// <summary>
+    /// BAJA 7.1 de la revisión de la PR #2423: el lector repite la comprobación de Nivel 0, así que sin la última aserción
+    /// el test seguiría en verde aunque el servicio perdiera su puerta. La puerta del servicio se mira antes de consultar
+    /// los adjuntos pendientes (que leen Mensajes); la del lector, ya con el adjunto en la mano.
+    /// </summary>
     [Fact]
     public async Task Con_Nivel_0_deshabilitado_no_llama_al_router_ni_escribe()
     {
@@ -120,6 +141,122 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+        _instruccion.Consultas.Should().Equal(_tenant);
+        _comunicaciones.ConsultasFueraDeInstantanea.Should().Be(0,
+            "con Nivel 0 deshabilitado el servicio no llega a consultar los adjuntos pendientes");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Sin_tope_diario_valido_no_llama_al_router_aunque_todo_este_encendido(int? tope)
+    {
+        _tope = tope;
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+        _instruccion.Consultas.Should().BeEmpty("el tope se mira, como el interruptor, antes de consultar nada");
+    }
+
+    [Fact]
+    public async Task Con_tope_N_y_mas_pendientes_lee_exactamente_N_y_avisa()
+    {
+        _tope = 2;
+        for (var i = 0; i < 5; i++)
+            await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+
+        _router.Llamadas.Should().Be(2);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().HaveCount(2);
+        _logger.Avisos.Should().ContainSingle().Which.Should().Contain(_tenant.ToString()).And.Contain("2");
+    }
+
+    [Fact]
+    public async Task Con_tantos_pendientes_como_tope_los_lee_todos_sin_avisar()
+    {
+        _tope = 3;
+        for (var i = 0; i < 3; i++)
+            await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(3);
+
+        _router.Llamadas.Should().Be(3);
+        _logger.Avisos.Should().BeEmpty("el tope no ha dejado ningún adjunto sin leer");
+    }
+
+    [Fact]
+    public async Task Con_el_tope_ya_consumido_hoy_por_leidas_y_fallidas_no_llama_al_router()
+    {
+        _tope = 2;
+        LecturaYaGuardada(_ahora.Date);
+        LecturaYaGuardada(_ahora, fallida: true);
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().HaveCount(2);
+        _logger.Avisos.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Las_lecturas_de_ayer_no_cuentan_para_el_tope_de_hoy()
+    {
+        _tope = 2;
+        LecturaYaGuardada(_ahora.Date.AddTicks(-1));
+        LecturaYaGuardada(_ahora.Date.AddHours(-3), fallida: true);
+        await AdjuntoAsync();
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+
+        _router.Llamadas.Should().Be(2);
+        _logger.Avisos.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El servicio es scoped (un ámbito por Tenant y ciclo de un minuto): el aviso no se repite en cada ciclo del mismo
+    /// día porque su estado vive en el singleton <see cref="AvisosTopeLecturaVegaAdjunto"/>; al día siguiente, sí.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_del_tope_sale_una_vez_por_Tenant_y_dia()
+    {
+        _tope = 1;
+        for (var i = 0; i < 4; i++)
+            await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+        _logger.Avisos.Should().ContainSingle();
+
+        _reloj.Ahora = _ahora.Date.AddDays(1);
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+        _router.Llamadas.Should().Be(2);
+        _logger.Avisos.Should().HaveCount(2, "otro día UTC, otro aviso");
+    }
+
+    /// <summary>
+    /// BAJA 5.1 de la revisión de la PR #2423: si otra réplica guardó antes la lectura de un adjunto (23505 del índice
+    /// único, que el repositorio traduce a <c>false</c>), el lote sigue con el adjunto siguiente.
+    /// </summary>
+    [Fact]
+    public async Task Una_lectura_que_ya_existia_no_corta_el_resto_del_lote()
+    {
+        var yaLeido = await AdjuntoAsync();
+        var siguiente = await AdjuntoAsync();
+        _repositorio.YaExistentes.Add(yaLeido.Id);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _router.Llamadas.Should().Be(2);
+        _repositorio.VecesGuardado.Should().Be(2);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.AdjuntoMensajeId.Should().Be(siguiente.Id);
     }
 
     [Fact]
@@ -142,7 +279,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         lectura.TipoDocumentoPropuestoId.Should().Be(tipo.Id);
         lectura.DuenoTrabajadorId.Should().Be(trabajador.Id);
         lectura.DuenoEmpresaId.Should().BeNull();
-        _unitOfWork.VecesGuardado.Should().Be(1);
+        _repositorio.VecesGuardado.Should().Be(1);
     }
 
     [Fact]
@@ -364,9 +501,46 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         public Guid? TenantId => id;
     }
 
+    /// <summary>
+    /// Doble del repositorio: guarda en la lista del contexto falso y, para los adjuntos de <see cref="YaExistentes"/>,
+    /// devuelve <c>false</c> sin guardar, como el repositorio real ante el 23505 del índice único (otra réplica ya la
+    /// guardó). La traducción del 23505 en sí necesita PostgreSQL: no se prueba aquí.
+    /// </summary>
     private sealed class Repositorio(ComunicacionesQueryContextFalso contexto) : ILecturaVegaAdjuntoRepository
     {
-        public void Agregar(LecturaVegaAdjunto lectura) => contexto.ListaLecturasVegaAdjunto.Add(lectura);
+        public HashSet<Guid> YaExistentes { get; } = [];
+        public int VecesGuardado { get; private set; }
+
+        public Task<bool> GuardarSiNoExisteAsync(LecturaVegaAdjunto lectura, CancellationToken cancellationToken = default)
+        {
+            VecesGuardado++;
+            if (YaExistentes.Contains(lectura.AdjuntoMensajeId))
+                return Task.FromResult(false);
+            contexto.ListaLecturasVegaAdjunto.Add(lectura);
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class RelojFijo(DateTime ahora) : TimeProvider
+    {
+        public DateTime Ahora { get; set; } = ahora;
+        public override DateTimeOffset GetUtcNow() => new(Ahora, TimeSpan.Zero);
+    }
+
+    /// <summary>Guarda el texto de los avisos (Warning) que emite el servicio.</summary>
+    private sealed class LoggerCaptura : ILogger<LecturaVegaAdjuntosEntrantesService>
+    {
+        public List<string> Avisos { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning && exception is null)
+                Avisos.Add(formatter(state, exception));
+        }
     }
 
     private sealed class RouterContado : IDocumentAIRouterService
