@@ -13,7 +13,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// <summary>
 /// Mis ingresos del Tenant TEC (AF-15) sin base de datos: el rango llega tal cual al lector, el nombre sale del Trabajador
 /// propio, un Trabajador eliminado, anonimizado o ajeno no da filas, y sin ParticipanteTec, sin ser Administrador o con el
-/// rango al revés no se lee nada. Que la lectura entre Tenants solo dé ingresos del Tenant TEC del contexto firmado, sin
+/// rango al revés o de más de 92 días no se lee nada. Que la lectura entre Tenants solo dé ingresos del Tenant TEC del contexto firmado, sin
 /// subcontratas y con el emparejado acotado al contrato de acceso de la entrada, lo mide la integración (solo en CI).
 /// </summary>
 public class ObtenerIngresosTecQueryTests
@@ -32,11 +32,11 @@ public class ObtenerIngresosTecQueryTests
         _trabajadores.ListaTrabajadores.Add(_luis);
     }
 
-    private sealed class LectorFalso(IReadOnlyList<IngresoTecFilaDto> filas) : ILectorIngresosTec
+    private class LectorFalso(IReadOnlyList<IngresoTecFilaDto> filas) : ILectorIngresosTec
     {
         public List<(DateOnly Desde, DateOnly Hasta)> Llamadas { get; } = [];
 
-        public Task<IReadOnlyList<IngresoTecFilaDto>> IngresosAsync(DateOnly desde, DateOnly hasta, CancellationToken cancellationToken = default)
+        public virtual Task<IReadOnlyList<IngresoTecFilaDto>> IngresosAsync(DateOnly desde, DateOnly hasta, CancellationToken cancellationToken = default)
         {
             Llamadas.Add((desde, hasta));
             return Task.FromResult(filas);
@@ -99,5 +99,88 @@ public class ObtenerIngresosTecQueryTests
         lector.Llamadas.Should().BeEmpty();
         (await Handler(lector).Handle(new ObtenerIngresosTecQuery(_desde, _desde), default)).Should().ContainSingle(
             "control: el Administrador sí lo ve, también con un solo día");
+    }
+
+    // La amplitud máxima es de 92 días contando los dos extremos (un trimestre): del 1/9 al 1/12 de 2026 son 92.
+    private static readonly DateOnly InicioTrimestre = new(2026, 9, 1);
+    private static readonly DateOnly Fin92 = new(2026, 12, 1);
+    private static readonly DateOnly Fin93 = new(2026, 12, 2);
+
+    [Fact]
+    public void Los_extremos_de_la_prueba_son_92_y_93_dias_contando_los_dos()
+    {
+        ObtenerIngresosTecQuery.DiasMaximos.Should().Be(92);
+        ObtenerIngresosTecQuery.DiasDelRango(InicioTrimestre, Fin92).Should().Be(92);
+        ObtenerIngresosTecQuery.DiasDelRango(InicioTrimestre, Fin93).Should().Be(93);
+        ObtenerIngresosTecQuery.DiasDelRango(InicioTrimestre, InicioTrimestre).Should().Be(1);
+    }
+
+    [Fact]
+    public void El_validador_rechaza_un_rango_de_93_dias_y_admite_uno_de_92()
+    {
+        var validador = new ObtenerIngresosTecQueryValidator();
+
+        var rechazo = validador.Validate(new ObtenerIngresosTecQuery(InicioTrimestre, Fin93));
+        rechazo.IsValid.Should().BeFalse();
+        rechazo.Errors.Should().ContainSingle().Which.ErrorMessage.Should().Contain("92 días");
+
+        validador.Validate(new ObtenerIngresosTecQuery(InicioTrimestre, Fin92)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerIngresosTecQuery(InicioTrimestre, InicioTrimestre)).IsValid.Should().BeTrue("un solo día");
+        validador.Validate(new ObtenerIngresosTecQuery(Fin92, InicioTrimestre)).IsValid.Should().BeTrue(
+            "el rango al revés no es demasiado amplio: lo resuelve el handler con la lista vacía");
+    }
+
+    [Fact]
+    public async Task En_el_pipeline_un_rango_de_93_dias_se_rechaza_antes_de_llegar_al_handler()
+    {
+        var comportamiento = new CaeManager.Application.Common.ValidationBehavior<ObtenerIngresosTecQuery, IReadOnlyList<IngresoTecDto>>(
+            [new ObtenerIngresosTecQueryValidator()]);
+        var llamadas = 0;
+        MediatR.RequestHandlerDelegate<IReadOnlyList<IngresoTecDto>> siguiente = _ =>
+        {
+            llamadas++;
+            return Task.FromResult<IReadOnlyList<IngresoTecDto>>([]);
+        };
+
+        var rechazo = () => comportamiento.Handle(new ObtenerIngresosTecQuery(InicioTrimestre, Fin93), siguiente, default);
+
+        await rechazo.Should().ThrowAsync<FluentValidation.ValidationException>();
+        llamadas.Should().Be(0, "el handler no llega a leer");
+        await comportamiento.Handle(new ObtenerIngresosTecQuery(InicioTrimestre, Fin92), siguiente, default);
+        llamadas.Should().Be(1, "control: con 92 días pasa al handler");
+    }
+
+    [Fact]
+    public async Task El_handler_sin_pipeline_no_lee_un_rango_de_93_dias_y_si_uno_de_92()
+    {
+        var lector = new LectorFalso([Fila()]);
+
+        (await Handler(lector).Handle(new ObtenerIngresosTecQuery(InicioTrimestre, Fin93), default)).Should().BeEmpty();
+        lector.Llamadas.Should().BeEmpty("con 93 días no se lee");
+
+        (await Handler(lector).Handle(new ObtenerIngresosTecQuery(InicioTrimestre, Fin92), default)).Should().ContainSingle();
+        lector.Llamadas.Should().Equal((InicioTrimestre, Fin92));
+    }
+
+    [Fact]
+    public async Task El_handler_pasa_el_token_de_cancelacion_al_lector()
+    {
+        var lector = new LectorQueGuardaElToken();
+        using var cts = new CancellationTokenSource();
+
+        await Handler(lector).Handle(new ObtenerIngresosTecQuery(_desde, _hasta), cts.Token);
+
+        lector.Token.Should().Be(cts.Token);
+    }
+
+    private sealed class LectorQueGuardaElToken() : LectorFalso([])
+    {
+        public CancellationToken Token { get; private set; }
+
+        public override Task<IReadOnlyList<IngresoTecFilaDto>> IngresosAsync(DateOnly desde, DateOnly hasta, CancellationToken cancellationToken = default)
+        {
+            Token = cancellationToken;
+            return base.IngresosAsync(desde, hasta, cancellationToken);
+        }
     }
 }
