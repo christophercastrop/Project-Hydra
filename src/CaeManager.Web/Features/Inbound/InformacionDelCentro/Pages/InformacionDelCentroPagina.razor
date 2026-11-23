@@ -1,10 +1,11 @@
 @page "/inbound/informacion-centro"
 @* Tarjeta 15 · Información del Centro (Inbound). Sin backend fusionado (B-29): el servicio responde «no disponible» y la pantalla no
    pinta ningún dato. «Añadir», «Editar» y «Publicar» (plazo del acuse, D-14) tampoco existen hasta B-29: los botones salen
-   deshabilitados y la cifra del plazo no se muestra. *@
+   deshabilitados y la cifra del plazo no se muestra. Es una vista previa: el aviso de la cabecera lo dice (la pantalla es de solo lectura). *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Web.Features.Inbound.Components
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>Información del Centro — @Marca.Nombre</PageTitle>
@@ -19,6 +20,7 @@
             </SoloConEscritura>
         </Primaria>
     </CabeceraListado>
+    <AvisoVistaPrevia />
     <p class="inbound-secundario" data-pieza="subtitulo-informacion">Lo que cada Centro entrega a las Empresas contratistas. Una versión nueva vuelve a pedir la firma o la lectura y, hasta tenerla, esa Empresa contratista no puede asignar a nadie más.</p>
 
     @if (_cargando)
