@@ -94,10 +94,10 @@ public static class AccesoFisicoDemoSeeder
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             if (await db.CredencialesAcceso.AnyAsync(c => c.TenantOrigenId == tecId, cancellationToken))
-                {
-                    logger.LogInformation("La siembra de acceso físico no escribe nada: el Tenant TCE ya tiene credenciales del Tenant TEC.");
-                    return;
-                }
+            {
+                logger.LogInformation("La siembra de acceso físico no escribe nada: el Tenant TCE ya tiene credenciales del Tenant TEC.");
+                return;
+            }
 
             // La búsqueda por correo va dentro del ámbito: la política de lectura de las cuentas exige un Tenant en la sesión.
             gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
