@@ -7,6 +7,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.IntegrationTests.Reclamaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -138,6 +139,37 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
 
         excepcion.Should().BeOfType<DbUpdateException>()
             .Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be("23505");
+    }
+
+    /// <summary>
+    /// BAJA 5.1 de la revisión de la PR #2423: el repositorio traduce ese 23505 a <c>false</c> y retira la lectura del
+    /// change tracker, así que el mismo contexto guarda después la lectura de otro adjunto (el lote no se corta).
+    /// </summary>
+    [Fact]
+    public async Task El_repositorio_traduce_la_unicidad_a_false_y_el_contexto_guarda_la_siguiente()
+    {
+        await using (var runtime = CrearRuntime())
+        {
+            runtime.LecturasVegaAdjunto.Add(LecturaVegaAdjunto.Fallida(_adjuntoPropio, "Uno", DateTime.UtcNow));
+            await runtime.SaveChangesAsync();
+        }
+        var otroAdjunto = await SembrarAdjuntoAsync(_tenantSesion);
+
+        await using var segundo = CrearRuntime();
+        var repositorio = new LecturaVegaAdjuntoRepository(segundo);
+
+        (await repositorio.GuardarSiNoExisteAsync(LecturaVegaAdjunto.Fallida(_adjuntoPropio, "Dos", DateTime.UtcNow)))
+            .Should().BeFalse();
+        segundo.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added);
+        (await repositorio.GuardarSiNoExisteAsync(LecturaVegaAdjunto.Fallida(otroAdjunto, "Tres", DateTime.UtcNow)))
+            .Should().BeTrue();
+
+        await using var propietario = CrearPropietarioLimpio();
+        (await propietario.LecturasVegaAdjunto.IgnoreQueryFilters()
+                .Where(l => l.AdjuntoMensajeId == _adjuntoPropio || l.AdjuntoMensajeId == otroAdjunto)
+                .Select(l => l.MotivoFallo)
+                .ToListAsync())
+            .Should().BeEquivalentTo(new[] { "Uno", "Tres" });
     }
 
     [Theory]
