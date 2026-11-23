@@ -155,6 +155,9 @@ namespace CaeManager.Architecture.Tests
             "ObtenerContactosSeguridadPropuestosQuery",
             "ObtenerHistorialImportacionesQuery",
             "ObtenerIncidenteSeguridadQuery",
+            // AF-15: los ingresos de los Trabajadores del Tenant TEC leen por una lectura entre Tenants del mismo tipo que el
+            // carné y quedan excluidos del encargo no pleno como el resto del área AutorizacionesLectura.
+            "ObtenerIngresosTecQuery",
             "ObtenerLineasWhatsAppQuery",
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.

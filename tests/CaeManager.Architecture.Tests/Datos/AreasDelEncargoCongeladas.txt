@@ -442,6 +442,7 @@ ObtenerIdentidadPlataformaQuery	Plataforma
 ObtenerIncidenciaPorIdQuery	Incidencias
 ObtenerIncidenciasQuery	Incidencias
 ObtenerIncidenteSeguridadQuery	Seguridad
+ObtenerIngresosTecQuery	AutorizacionesLectura
 ObtenerIntencionConversacionQuery	Comunicaciones
 ObtenerKpisBpoQuery	Dashboard
 ObtenerKpisDashboardQuery	Dashboard

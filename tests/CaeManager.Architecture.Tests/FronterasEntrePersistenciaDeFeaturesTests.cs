@@ -846,6 +846,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Empresa en el Tenant TEC activo, no de la instantánea del Tenant TCE. Solo lectura, del propio Tenant.
         ("CredencialesAcceso.ObtenerCarnesTecQueryHandler", "ITrabajadoresQueryContext"),
         ("CredencialesAcceso.ObtenerCarnesTecQueryHandler", "IEmpresasQueryContext"),
+        // Mis ingresos del Tenant TEC (AF-15): los ingresos llegan solo por la lectura entre Tenants ILectorIngresosTec; el
+        // nombre sale del propio Trabajador del Tenant TEC activo, no de la instantánea del Tenant TCE. Solo lectura, del
+        // propio Tenant.
+        ("AccesoFisico.ObtenerIngresosTecQueryHandler", "ITrabajadoresQueryContext"),
         // Subida a un requerimiento (demo Inbound, P2): elige el tipo propio del mismo nombre (D1) y busca el documento
         // vigente propio del sujeto para decidir entre crear y renovar; escribe por CrearDocumento/RenovarDocumento.
         ("AutorizacionesLectura.SubirDocumentoRequerimientoTecCommandHandler", "ITiposDocumentoQueryContext"),

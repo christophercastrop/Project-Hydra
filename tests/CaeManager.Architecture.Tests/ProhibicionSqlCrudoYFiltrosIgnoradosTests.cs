@@ -240,6 +240,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);""")] = 1,
 
+        // Mis ingresos (AF-15): app_inbound_tec_ingresos(p_desde, p_hasta) de la migración AnadeLecturaIngresosTec. La
+        // bitácora es del Tenant TCE y RLS la oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto
+        // firmado, exige el gate D10 y no devuelve quién registró, ni el punto de acceso, ni el veredicto. Los dos parámetros
+        // son solo el rango de fechas y van interpolados como parámetros de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorIngresosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaIngreso>($"SELECT * FROM app_inbound_tec_ingresos({desde}, {hasta})").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista
