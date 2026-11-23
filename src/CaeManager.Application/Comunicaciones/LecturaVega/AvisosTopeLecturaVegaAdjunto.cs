@@ -13,8 +13,10 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 /// </list>
 ///
 /// <para>
-/// Límite: el estado es por réplica. Tras una conmutación de líder, la réplica nueva parte de cero ese día (manda el
-/// recuento de filas) y puede avisar una vez más.
+/// Límite: el estado es por réplica y vive en memoria. Tras una conmutación de líder o un reinicio, la réplica parte de
+/// cero ese día (manda el recuento de filas) y puede avisar una vez más. Si además el guardado falla siempre, cada
+/// reinicio concede otro tope entero de llamadas ese día; lo mismo si el borrado en cascada de adjuntos retira filas de
+/// hoy antes de un reinicio.
 /// </para>
 /// </summary>
 public sealed class AvisosTopeLecturaVegaAdjunto

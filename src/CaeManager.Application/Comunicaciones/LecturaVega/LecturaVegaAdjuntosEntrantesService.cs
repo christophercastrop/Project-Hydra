@@ -96,7 +96,8 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         // uno ya asignado, rechazado, descartado o dividido lo ha resuelto una persona y leerlo solo costaría.
         // Por debajo del lote se pide uno más de los que caben en el tope: si llega, el tope deja adjuntos sin leer.
         var desde = ahora - VentanaDeLectura;
-        var aPedir = Math.Min(LoteMaximo, cupo + 1);
+        // Sin «cupo + 1» cuando el cupo ya llena el lote: con un tope de int.MaxValue desbordaría a negativo.
+        var aPedir = cupo >= LoteMaximo ? LoteMaximo : cupo + 1;
         var candidatos = await (
                 from adjunto in comunicacionesContext.AdjuntosMensaje
                 join mensaje in comunicacionesContext.Mensajes on adjunto.MensajeId equals mensaje.Id
@@ -114,7 +115,7 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, dia))
         {
             logger.LogWarning(
-                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes no se leen hasta el día siguiente (UTC).",
+                "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes se leerán en días siguientes (UTC) mientras sigan en la ventana de 24 horas desde su ingesta, y los que salgan de ella no se leen.",
                 tenantId, tope, dia);
         }
 

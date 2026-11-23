@@ -196,13 +196,20 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     /// <summary>
     /// Hallazgo 1 de la revisión puente: un guardado que falla siempre (no un 23505) no deja fila, así que el recuento
     /// de filas no lo ve y el adjunto volvería a Vega cada minuto. La segunda cota, las llamadas de hoy en memoria, lo
-    /// para en el tope.
+    /// para en el tope, tanto si Vega leyó como si devolvió un fallo o lanzó (ronda 2: cada rama registra su llamada).
     /// </summary>
-    [Fact]
-    public async Task Un_guardado_que_falla_siempre_no_deja_pasar_del_tope_de_llamadas()
+    [Theory]
+    [InlineData("exito")]
+    [InlineData("fallo")]
+    [InlineData("excepcion")]
+    public async Task Un_guardado_que_falla_siempre_no_deja_pasar_del_tope_de_llamadas(string respuestaDeVega)
     {
         _tope = 2;
         _repositorio.FallaSiempre = true;
+        if (respuestaDeVega == "fallo")
+            _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("DocumentAI.SinProveedor", "Sin proveedor."));
+        else if (respuestaDeVega == "excepcion")
+            _router.Excepcion = new TimeoutException("Vega no responde.");
         await AdjuntoAsync();
 
         var fallos = 0;
@@ -223,6 +230,20 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(2, "cada ciclo vuelve a leer el mismo adjunto, pero solo hasta el tope");
         _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    /// <summary>Ronda 2: con un tope de int.MaxValue, «cupo + 1» no debe desbordar y dejar el lote sin leer.</summary>
+    [Fact]
+    public async Task Un_tope_de_int_MaxValue_lee_el_lote_sin_desbordar()
+    {
+        _tope = int.MaxValue;
+        await AdjuntoAsync();
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+
+        _router.Llamadas.Should().Be(2);
+        _logger.Avisos.Should().BeEmpty();
     }
 
     [Fact]
@@ -457,6 +478,8 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     [Fact]
     public async Task Sin_hueco_en_el_presupuesto_de_memoria_para_sin_escribir_y_el_adjunto_sigue_pendiente()
     {
+        // Con el tope justo: si la reserva fallida contara como llamada a Vega, la segunda pasada leería solo uno.
+        _tope = 2;
         _presupuestoBytes = 1;
         await AdjuntoAsync();
         await AdjuntoAsync();
