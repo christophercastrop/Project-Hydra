@@ -65,6 +65,12 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         public bool FallaLaBitacora { get; set; }
 
+        /// <summary>Retiene la respuesta de una consulta hasta que el test la suelta.</summary>
+        public Func<ObtenerBitacoraIngresosQuery, Task>? Compuerta { get; set; }
+
+        /// <summary>Las filas de cada consulta; por omisión, siempre las mismas.</summary>
+        public Func<ObtenerBitacoraIngresosQuery, IReadOnlyList<IngresoBitacoraDto>>? Selector { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public ObtenerBitacoraIngresosQuery UltimaConsulta =>
@@ -74,11 +80,13 @@ public class BitacoraIngresosPantallaTests : BunitContext
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (request is ObtenerBitacoraIngresosQuery retenida && Compuerta is not null)
+                await Compuerta(retenida);
             return (TResponse)(request switch
             {
                 ObtenerBitacoraIngresosQuery when FallaLaBitacora => throw new InvalidOperationException("sin bitácora"),
                 ObtenerBitacoraIngresosQuery q => new BitacoraIngresosDto(
-                    new ResultadoPaginado<IngresoBitacoraDto>(Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
+                    new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
                 ObtenerContratosAccesoQuery => (object)(IReadOnlyList<ContratoAccesoDto>)[Contrato()],
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
@@ -177,7 +185,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cerradaTexto.Should().NotContain("Sin salida");
         var abiertaTexto = filas.Single(f => f.GetAttribute("data-ingreso") == abierta.EntradaId.ToString()).TextContent;
         abiertaTexto.Should().Contain("Sin salida").And.Contain("Luis Gil").And.Contain("Empresa no disponible");
-        cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("2 registros").And.Contain("1 entradas sin salida");
+        cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("Registros: 2").And.Contain("Entradas sin salida: 1");
     }
 
     [Fact]
@@ -198,6 +206,70 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Markup.Should().Contain("Todavía no hay registros").And.NotContain("Quitar los filtros");
+    }
+
+    [Fact]
+    public async Task Con_filtros_y_sin_coincidencias_dice_sin_resultados_y_ofrece_quitarlos()
+    {
+        var mediador = Preparar();
+        var cut = Cargada();
+
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("nadie"));
+
+        cut.Markup.Should().Contain("Sin resultados").And.NotContain("Todavía no hay registros");
+        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Quitar los filtros").Should().Be(1);
+        mediador.UltimaConsulta.Trabajador.Should().Be("nadie");
+    }
+
+    [Fact]
+    public async Task Una_respuesta_que_llega_tarde_no_pisa_la_del_filtro_actual()
+    {
+        var suelta = new TaskCompletionSource();
+        var mediador = Preparar([Ingreso("Base", DateTime.UtcNow, null)]);
+        mediador.Selector = q => [Ingreso(q.Trabajador == "lenta" ? "Fila Lenta" : "Fila Rapida", DateTime.UtcNow, null)];
+        mediador.Compuerta = q => q.Trabajador == "lenta" ? suelta.Task : Task.CompletedTask;
+        var cut = Cargada();
+
+        var lenta = cut.InvokeAsync(() => Buscador(cut).Instance.ValorChanged.InvokeAsync("lenta"));
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("rapida"));
+        suelta.SetResult();
+        await lenta;
+
+        cut.Markup.Should().Contain("Fila Rapida").And.NotContain("Fila Lenta");
+    }
+
+    [Fact]
+    public async Task Una_pagina_que_ya_no_existe_vuelve_a_pedir_la_ultima()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 30);
+        mediador.Selector = q => q.Pagina > 2 ? [] : [Ingreso("Ana Pérez", DateTime.UtcNow, null)];
+        var cut = Cargada();
+
+        await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(4));
+
+        mediador.UltimaConsulta.Pagina.Should().Be(2);
+        cut.FindAll("tbody tr").Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task Una_fecha_a_medias_no_consulta_avisa_y_no_ofrece_exportar_la_bitacora_entera()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var cut = Cargada();
+        var consultas = mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count();
+
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.FechaNoValidaChanged.InvokeAsync(true));
+
+        cut.Find("[data-pieza=error-fecha-incompleta]").TextContent.Should().Contain("Escribe la fecha completa");
+        cut.FindAll("tbody tr").Should().BeEmpty();
+        cut.FindAll("a[download]").Should().BeEmpty();
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("sin consulta válida tampoco se ofrece el CSV");
+        mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count().Should().Be(consultas);
+
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.FechaNoValidaChanged.InvokeAsync(false));
+
+        cut.FindAll("tbody tr").Should().HaveCount(1);
+        cut.FindAll("a[download]").Should().HaveCount(1);
     }
 
     [Fact]
@@ -256,6 +328,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("[data-pieza=error-rango]").TextContent.Should().Contain("Desde no puede ser posterior a Hasta");
         cut.FindAll("tbody tr").Should().BeEmpty();
         cut.FindAll("a[download]").Should().BeEmpty();
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("sin consulta válida tampoco se ofrece el CSV");
         // La consulta de «Desde» sola sí se hizo; la del rango imposible no.
         mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Count().Should().Be(consultas + 1);
     }

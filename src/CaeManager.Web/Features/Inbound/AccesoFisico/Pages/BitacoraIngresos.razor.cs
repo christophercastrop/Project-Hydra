@@ -41,6 +41,8 @@ public partial class BitacoraIngresos
     private string _empresa = string.Empty;
     private string _desde = string.Empty;
     private string _hasta = string.Empty;
+    private bool _desdeNoValido;
+    private bool _hastaNoValido;
 
     private DateOnly? DiaDesde => BitacoraIngresosUi.LeerDia(_desde);
 
@@ -48,6 +50,11 @@ public partial class BitacoraIngresos
 
     // «Desde» posterior a «Hasta» no es una consulta: la consulta devolvería siempre cero filas sin decir por qué.
     private bool RangoInvalido => DiaDesde is { } desde && DiaHasta is { } hasta && desde > hasta;
+
+    // Un texto a medias en un campo de fecha llega aquí como «» y se confundiría con «sin filtro»: no se consulta ni se exporta.
+    private bool FechaIncompleta => _desdeNoValido || _hastaNoValido;
+
+    private bool SinConsulta => FechaIncompleta || RangoInvalido;
 
     private bool HayFiltrosActivos =>
         !string.IsNullOrWhiteSpace(_trabajador) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
@@ -103,9 +110,9 @@ public partial class BitacoraIngresos
         var solicitud = ++_solicitud;
         _cargando = true;
         _errorCarga = false;
-        if (RangoInvalido)
+        if (SinConsulta)
         {
-            // Sin consulta: el mensaje del rango ocupa su lugar.
+            // Sin consulta: el mensaje de la fecha o del rango ocupa su lugar.
             _ingresos = [];
             _total = _sinSalida = 0;
             _cargando = false;
@@ -127,6 +134,14 @@ public partial class BitacoraIngresos
             _totalPaginas = Math.Max(1, resultado.Ingresos.TotalPaginas);
             _pagina = resultado.Ingresos.Pagina;
             _sinSalida = resultado.EntradasSinSalida;
+
+            // Una página que ya no existe (el total bajó entre dos lecturas) no deja la pantalla en «sin registros» sin paginador:
+            // se vuelve a pedir la última.
+            if (_ingresos.Count == 0 && _total > 0 && _pagina > _totalPaginas)
+            {
+                _pagina = _totalPaginas;
+                await CargarAsync();
+            }
         }
         catch (Exception)
         {
@@ -150,8 +165,16 @@ public partial class BitacoraIngresos
 
     private Task CambiarHastaAsync(string valor) => CambiarFiltroAsync(() => _hasta = valor ?? string.Empty);
 
+    private Task CambiarDesdeNoValidoAsync(bool noValido) => CambiarFiltroAsync(() => _desdeNoValido = noValido);
+
+    private Task CambiarHastaNoValidoAsync(bool noValido) => CambiarFiltroAsync(() => _hastaNoValido = noValido);
+
     private Task LimpiarFiltrosAsync() =>
-        CambiarFiltroAsync(() => _trabajador = _centro = _empresa = _desde = _hasta = string.Empty);
+        CambiarFiltroAsync(() =>
+        {
+            _trabajador = _centro = _empresa = _desde = _hasta = string.Empty;
+            _desdeNoValido = _hastaNoValido = false;
+        });
 
     private Task CambiarFiltroAsync(Action cambio)
     {

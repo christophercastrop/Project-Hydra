@@ -19,10 +19,6 @@ src/CaeManager.Web/Features/Centros/Components/DrawerAsignacionMasiva.razor :: C
 src/CaeManager.Web/Features/DashboardEjecutivo/Pages/DashboardEjecutivo.razor :: CampoFecha sin marca: Valor=_desdePersonalizado = 1
 # motivo: filtro de solo lectura (fin del rango personalizado del cuadro de mando ejecutivo; solo vuelve a consultar)
 src/CaeManager.Web/Features/DashboardEjecutivo/Pages/DashboardEjecutivo.razor :: CampoFecha sin marca: Valor=_hastaPersonalizado = 1
-# motivo: filtro de solo lectura de la bitácora de ingresos; un texto a medias cuenta como sin filtrar y la consulta nunca guarda nada
-src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/BitacoraIngresos.razor :: CampoFecha sin marca: Valor=_desde = 1
-# motivo: filtro de solo lectura de la bitácora de ingresos; un texto a medias cuenta como sin filtrar y la consulta nunca guarda nada
-src/CaeManager.Web/Features/Inbound/AccesoFisico/Pages/BitacoraIngresos.razor :: CampoFecha sin marca: Valor=_hasta = 1
 # motivo: pendiente de migrar; obligatoria, a medias la rechaza Incidencias.razor.cs (ErrorFechaInvalida), también al editar
 src/CaeManager.Web/Features/Incidencias/Pages/Incidencias.razor :: CampoFecha sin marca: Valor=_fechaOcurrencia = 1
 # motivo: pendiente de migrar; obligatoria, a medias la rechaza TrabajadorDetalle.razor.cs (ErrorFechaAltaInvalida)

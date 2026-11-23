@@ -19,15 +19,8 @@
     @* La exportación es la del listado: mismos filtros que la tabla, sin página ni tamaño de página (BitacoraIngresosEndpoints).
        Con un rango imposible no hay nada que exportar y el icono no se pinta. *@
     <CabeceraListado Titulo="@Textos["TituloPagina"]"
-                     RutaExportar="@(RangoInvalido ? null : BitacoraIngresosEndpoints.RutaExcel)" EtiquetaExportar="@Textos["ExportarExcel"]"
-                     CriteriosExportar="CriteriosExportar">
-        <Menu>
-            @if (!RangoInvalido)
-            {
-                <ItemMenuAccion Href="@EnlaceCsv">@Textos["ExportarCsv"]</ItemMenuAccion>
-            }
-        </Menu>
-    </CabeceraListado>
+                     RutaExportar="@(SinConsulta ? null : BitacoraIngresosEndpoints.RutaExcel)" EtiquetaExportar="@Textos["ExportarExcel"]"
+                     CriteriosExportar="CriteriosExportar" Menu="@(SinConsulta ? null : ItemCsv)" />
     <p class="inbound-secundario" data-pieza="subtitulo-bitacora">@Textos["Subtitulo"]</p>
 
     @if (!_errorCarga)
@@ -41,13 +34,20 @@
                 </div>
                 <PastillaFiltro Etiqueta="@Textos["FiltroCentro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
                                 ValorChanged="CambiarCentroAsync" Opciones="_opcionesCentro" />
-                <PastillaFiltro Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_empresa"
+                <PastillaFiltro Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
                                 ValorChanged="CambiarEmpresaAsync" Opciones="_opcionesEmpresa" />
-                <CampoTexto Type="date" Etiqueta="@Textos["FiltroDesde"]" Valor="@_desde" ValorChanged="CambiarDesdeAsync" data-filtro="desde" />
-                <CampoTexto Type="date" Etiqueta="@Textos["FiltroHasta"]" Valor="@_hasta" ValorChanged="CambiarHastaAsync" data-filtro="hasta" />
+                <CampoTexto Type="date" Etiqueta="@Textos["FiltroDesde"]" Valor="@_desde" ValorChanged="CambiarDesdeAsync" data-filtro="desde"
+                            FechaNoValida="_desdeNoValido" FechaNoValidaChanged="CambiarDesdeNoValidoAsync" />
+                <CampoTexto Type="date" Etiqueta="@Textos["FiltroHasta"]" Valor="@_hasta" ValorChanged="CambiarHastaAsync" data-filtro="hasta"
+                            FechaNoValida="_hastaNoValido" FechaNoValidaChanged="CambiarHastaNoValidoAsync" />
             </div>
 
-            @if (RangoInvalido)
+            @if (FechaIncompleta)
+            {
+                @* Un texto a medias llega al filtro como «»: sin este aviso la tabla y el fichero serían los de la bitácora entera. *@
+                <p class="campo-mensaje-error" role="alert" data-pieza="error-fecha-incompleta">@Textos["ErrorFechaIncompleta"]</p>
+            }
+            else if (RangoInvalido)
             {
                 <p class="campo-mensaje-error" role="alert" data-pieza="error-rango">@Textos["ErrorRango"]</p>
             }
@@ -97,9 +97,9 @@
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
-    else if (RangoInvalido)
+    else if (SinConsulta)
     {
-        @* El mensaje del rango ya está sobre la tabla: no se consulta ni se pinta una lista que no corresponde a ningún filtro. *@
+        @* El mensaje de la fecha o del rango ya está sobre la tabla: no se consulta ni se pinta una lista que no corresponde a ningún filtro. *@
     }
     else if (_ingresos.Count > 0)
     {
@@ -161,3 +161,11 @@
     }
 </div>
 </LimiteDeErrores>
+
+@code {
+    // El CSV va en el menú «⋯» de la cabecera; sin consulta válida el menú no se pinta (un menú vacío no lleva a nada).
+    private RenderFragment ItemCsv => __builder =>
+    {
+        <ItemMenuAccion Href="@EnlaceCsv">@Textos["ExportarCsv"]</ItemMenuAccion>
+    };
+}

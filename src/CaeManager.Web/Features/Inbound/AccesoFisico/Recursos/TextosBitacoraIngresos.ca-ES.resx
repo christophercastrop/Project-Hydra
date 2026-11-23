@@ -50,7 +50,7 @@
     <value>Entrades i sortides registrades a la porteria en llegir el QR del Treballador</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>{0} registres · {1} entrades sense sortida</value>
+    <value>Registres: {0} · Entrades sense sortida: {1}</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtra per Treballador</value>
@@ -132,5 +132,11 @@
   </data>
   <data name="QuitarFiltro" xml:space="preserve">
     <value>Treu el filtre: {0}</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="ErrorFechaIncompleta" xml:space="preserve">
+    <value>Escriu la data completa (dia, mes i any) o buida el camp.</value>
   </data>
 </root>

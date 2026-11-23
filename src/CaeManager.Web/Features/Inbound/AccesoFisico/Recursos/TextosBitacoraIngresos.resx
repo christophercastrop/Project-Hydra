@@ -50,7 +50,7 @@
     <value>Entradas y salidas registradas en portería al leer el QR del Trabajador</value>
   </data>
   <data name="Resumen" xml:space="preserve">
-    <value>{0} registros · {1} entradas sin salida</value>
+    <value>Registros: {0} · Entradas sin salida: {1}</value>
   </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar por Trabajador</value>
@@ -132,5 +132,11 @@
   </data>
   <data name="QuitarFiltro" xml:space="preserve">
     <value>Quitar el filtro: {0}</value>
+  </data>
+  <data name="FiltroTodas" xml:space="preserve">
+    <value>Todas</value>
+  </data>
+  <data name="ErrorFechaIncompleta" xml:space="preserve">
+    <value>Escribe la fecha completa (día, mes y año) o vacía el campo.</value>
   </data>
 </root>
