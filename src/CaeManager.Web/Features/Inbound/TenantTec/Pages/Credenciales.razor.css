@@ -1,0 +1,31 @@
+/* Carnés de los Trabajadores del Tenant TEC (AF-04). Las reglas son propias de la página: las mismas que usan
+   Requerimientos y Quién lee mis documentos, pero el CSS aislado no viaja entre componentes. */
+.req-sub {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+}
+
+.req-accion {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.det-sub {
+    color: var(--color-text-muted);
+    font-size: 13px;
+}
+
+.det-motivo {
+    color: var(--color-danger-700);
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+}

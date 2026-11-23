@@ -1,0 +1,168 @@
+@page "/inbound/credenciales"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@implements IAsyncDisposable
+@using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject ICarnesTenantTec Carnes
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IJSRuntime JS
+@inject ILogger<Credenciales> Registro
+
+@* Tarjeta 40 (AF-04): el carné de cada Trabajador, uno por Cliente y nunca compartido entre Clientes. Los QR firmados solo
+   viajan dentro del PDF: la página no los pinta. Un carné no disponible no dice por qué. *@
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["CrTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["CrTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["CrTitulo"]" Contador="@(_carnes?.Count)" />
+    <p class="det-sub">@Textos["CrAvisoPresencia"]</p>
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="3" />
+    }
+    else if (_carnes is null)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]" />
+    }
+    else if (_carnes.Count == 0)
+    {
+        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["CrVacioTitulo"]" Descripcion="@Textos["CrVacioDescripcion"]" />
+    }
+    else
+    {
+        <table class="tabla-datos">
+            <thead>
+                <tr>
+                    <th scope="col">@Textos["CrColTrabajador"]</th>
+                    <th scope="col">@Textos["CrColCliente"]</th>
+                    <th scope="col">@Textos["CrColCentros"]</th>
+                    <th scope="col">@Textos["CrColFechaDatos"]</th>
+                    <th scope="col">@Textos["CrColEstado"]</th>
+                    <th scope="col"><span class="visually-hidden">@Textos["CrColAccion"]</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in _carnes)
+                {
+                    <tr @key="c.CredencialId" data-credencial="@c.CredencialId">
+                        <td>
+                            @c.TrabajadorNombre
+                            <div class="req-sub">@c.EmpresaNombre</div>
+                        </td>
+                        <td>@c.ClienteNombre</td>
+                        <td>@string.Join(" · ", c.Centros)</td>
+                        <td>@FechaDatos(c)</td>
+                        <td>
+                            @if (c.Disponible && c.ValidoHasta is { } hasta)
+                            {
+                                <Badge Tono="TonoBadge.Exito">@Textos["CrValidoHasta", PresentacionTenantTec.Fecha(hasta)]</Badge>
+                            }
+                            else
+                            {
+                                <Badge Tono="TonoBadge.Neutro">@Textos["CrNoDisponible"]</Badge>
+                            }
+                        </td>
+                        <td class="req-accion">
+                            @if (c.Disponible)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_descargando"
+                                       OnClick="() => DescargarAsync(c)">@Textos["CrDescargar"]</Boton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="det-sub">@Textos["CrNotaDatosCambian"]</p>
+    }
+
+    @if (_errorDescarga)
+    {
+        <p role="alert" class="det-motivo">@Textos["CrErrorDescarga"]</p>
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private IReadOnlyList<CarneTecDto>? _carnes;
+    private bool _cargando = true;
+    private bool _descargando;
+    private bool _errorDescarga;
+    private IJSObjectReference? _modulo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _carnes = await Carnes.ListarAsync();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se han podido cargar los carnés de los Trabajadores del Tenant TEC.");
+            _carnes = null;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static string FechaDatos(CarneTecDto c) =>
+        PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
+
+    private async Task DescargarAsync(CarneTecDto carne)
+    {
+        if (_descargando || !carne.Disponible || carne.ValidoHasta is not { } hasta)
+        {
+            return;
+        }
+
+        _descargando = true;
+        _errorDescarga = false;
+        try
+        {
+            var pdf = GeneradorPdfCarne.Generar(carne, new TextosCarnePdf(
+                Textos["CrPdfTitulo", carne.ClienteNombre],
+                Textos["CrPdfEmpresa"],
+                Textos["CrPdfPuesto"],
+                Textos["CrColCentros"],
+                Textos["CrPdfFechaDatos", FechaDatos(carne)],
+                Textos["CrValidoHasta", PresentacionTenantTec.Fecha(hasta)],
+                Textos["CrAvisoPresencia"]));
+            _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
+            using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
+            await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", carne.CredencialId);
+            _errorDescarga = true;
+        }
+        finally
+        {
+            _descargando = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_modulo is not null)
+        {
+            try
+            {
+                await _modulo.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

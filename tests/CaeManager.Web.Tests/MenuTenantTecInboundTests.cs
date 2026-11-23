@@ -23,7 +23,7 @@ namespace CaeManager.Web.Tests;
 public class MenuTenantTecInboundTests
 {
     private const string GrupoTec = "inbound-tec";
-    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/quien-lee"];
+    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/quien-lee", "inbound/credenciales"];
 
     private static ContextoMenuLateral Contexto(bool tenantTec, string rol = Roles.Administrador, bool lineaInbound = false) => new(
         new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba")),
@@ -33,12 +33,12 @@ public class MenuTenantTecInboundTests
     // ------------------------------------------------------------ catálogo
 
     [Fact]
-    public void Con_una_autorizacion_concedida_el_Administrador_ve_el_grupo_con_sus_dos_enlaces()
+    public void Con_una_autorizacion_concedida_el_Administrador_ve_el_grupo_con_sus_tres_enlaces()
     {
         var grupo = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true)).Single(g => g.Grupo.Id == GrupoTec);
 
-        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos y Quién lee mis documentos");
-        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-quien-lee");
+        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Quién lee mis documentos y los carnés");
+        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-quien-lee", "inbound-credenciales");
         grupo.Grupo.ClaveTitulo.Should().Be("MenuGrupoInboundTec", "el título se localiza: no es un literal de varias palabras");
         grupo.Enlaces.Should().OnlyContain(e => e.ClaveRotulo != null && e.RotuloEn(Rotulos) != e.ClaveRotulo,
             "cada rótulo sale de TextosComunes y la clave existe");
@@ -95,10 +95,10 @@ public class MenuTenantTecInboundTests
     }
 
     [Fact]
-    public void El_menu_y_el_Authorize_de_las_dos_paginas_coinciden_en_el_rol()
+    public void El_menu_y_el_Authorize_de_las_tres_paginas_coinciden_en_el_rol()
     {
-        // Los roles del grupo son los de las dos páginas: si una cambiara, el menú ofrecería un destino que la página niega.
-        foreach (var pagina in new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos) })
+        // Los roles del grupo son los de las tres páginas: si una cambiara, el menú ofrecería un destino que la página niega.
+        foreach (var pagina in new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales) })
         {
             var autorizados = pagina.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>().Single()
                 .Roles!.Split(',', StringSplitOptions.TrimEntries);
@@ -115,7 +115,7 @@ public class MenuTenantTecInboundTests
     [Fact]
     public void Las_rutas_del_grupo_son_las_de_las_paginas()
     {
-        var rutas = new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos) }
+        var rutas = new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales) }
             .SelectMany(p => p.GetCustomAttributes(typeof(Microsoft.AspNetCore.Components.RouteAttribute), true)
                 .Cast<Microsoft.AspNetCore.Components.RouteAttribute>().Select(r => r.Template))
             .ToList();
