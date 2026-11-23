@@ -320,6 +320,8 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
+    // Control de acceso físico (AF-06): bitácora de solo inserción. Hoy nadie escribe en ella; los comandos llegan en AF-06b.
+    public DbSet<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso> RegistrosAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso>();
     // Estado materializado: las tablas (PR 2), que escribe el recálculo (PR 3 y 4) y leen los lectores de Centro (PR 6) por
     // IEstadoMaterializadoQueryContext.
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> EstadosRequisito => Set<CaeManager.Domain.EstadoMaterializado.EstadoRequisito>();

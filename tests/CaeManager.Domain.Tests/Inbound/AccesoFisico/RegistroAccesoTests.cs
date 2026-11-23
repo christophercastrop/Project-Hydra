@@ -1,0 +1,156 @@
+using System.Reflection;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Domain.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Invariantes de la fila de bitácora de acceso físico (AF-06a): la registra exactamente una persona o un punto de acceso,
+/// sin conexión exige la fecha de los datos de la instantánea, la salida automática no se crea todavía (AF-10) y no hay
+/// ninguna vía pública que cambie una fila ya creada. La base repite lo esencial con los CHECK y el trigger de
+/// RegistrosAcceso (RegistrosAccesoBajoRuntimeTests).
+/// </summary>
+public class RegistroAccesoTests
+{
+    private static readonly DateTime Ocurrido = new(2026, 11, 23, 7, 58, 0, DateTimeKind.Utc);
+    private static readonly DateTime Registrado = new(2026, 11, 23, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly Guid Usuario = Guid.NewGuid();
+    private static readonly Guid Punto = Guid.NewGuid();
+
+    private static RegistroAcceso.LugarRegistroAcceso Lugar() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+    private static RegistroAcceso.Sujeto Sujeto(string nombre = "Ana Pérez") =>
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), nombre);
+
+    private static RegistroAcceso Registrar(
+        TipoRegistroAcceso tipo = TipoRegistroAcceso.Entrada,
+        MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb,
+        RegistroAcceso.LugarRegistroAcceso? lugar = null,
+        RegistroAcceso.Sujeto? sujeto = null,
+        VeredictoRegistroAcceso veredicto = VeredictoRegistroAcceso.Autorizado,
+        DateTime? ocurrido = null,
+        DateTime? registrado = null,
+        Guid? usuario = null,
+        Guid? punto = null,
+        bool sinQuienRegistra = false,
+        Guid? clave = null,
+        DateTime? fechaDatos = null) =>
+        RegistroAcceso.Registrar(
+            tipo, medio, lugar ?? Lugar(), sujeto ?? Sujeto(), veredicto, ocurrido ?? Ocurrido, registrado ?? Registrado,
+            sinQuienRegistra ? null : usuario ?? (punto is null ? Usuario : null), punto, clave ?? Guid.NewGuid(), fechaDatos);
+
+    [Fact]
+    public void Registrar_copia_lugar_sujeto_horas_y_quien_registra_y_recorta_el_nombre()
+    {
+        var lugar = Lugar();
+        var sujeto = Sujeto("  Ana Pérez  ");
+        var clave = Guid.NewGuid();
+
+        var registro = Registrar(TipoRegistroAcceso.Salida, lugar: lugar, sujeto: sujeto,
+            veredicto: VeredictoRegistroAcceso.NoAutorizado, usuario: Usuario, clave: clave);
+
+        (registro.CentroId, registro.ContratoAccesoId, registro.EmpresaContratistaId)
+            .Should().Be((lugar.CentroId, lugar.ContratoAccesoId, lugar.EmpresaContratistaId));
+        (registro.CredencialId, registro.TenantOrigenId, registro.TrabajadorOrigenId)
+            .Should().Be((sujeto.CredencialId, sujeto.TenantOrigenId, sujeto.TrabajadorOrigenId));
+        registro.SujetoNombre.Should().Be("Ana Pérez");
+        registro.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        registro.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
+        registro.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "una salida se admite aunque ya no esté autorizado (D-4)");
+        (registro.OcurridoEnUtc, registro.RegistradoEnUtc).Should().Be((Ocurrido, Registrado));
+        (registro.RegistradoPorUsuarioId, registro.PuntoDeAccesoId).Should().Be((Usuario, (Guid?)null));
+        registro.ClaveIdempotencia.Should().Be(clave);
+        registro.FechaDatosInstantaneaUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void Un_punto_de_acceso_registra_sin_persona()
+    {
+        var registro = Registrar(medio: MedioRegistroAcceso.LectorTercero, punto: Punto);
+
+        (registro.RegistradoPorUsuarioId, registro.PuntoDeAccesoId).Should().Be(((Guid?)null, Punto));
+    }
+
+    [Fact]
+    public void Lo_registra_exactamente_uno_ni_los_dos_ni_ninguno()
+    {
+        FluentActions.Invoking(() => Registrar(usuario: Usuario, punto: Punto)).Should().Throw<ArgumentException>()
+            .WithMessage("*exactamente uno*");
+        FluentActions.Invoking(() => Registrar(sinQuienRegistra: true)).Should().Throw<ArgumentException>()
+            .WithMessage("*exactamente uno*");
+        FluentActions.Invoking(() => Registrar(usuario: Guid.Empty)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Registrar(sinQuienRegistra: true, punto: Guid.Empty)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Sin_conexion_exige_la_fecha_de_los_datos_de_la_instantanea()
+    {
+        FluentActions.Invoking(() => Registrar(medio: MedioRegistroAcceso.SinConexion)).Should().Throw<ArgumentException>()
+            .WithParameterName("fechaDatosInstantaneaUtc");
+
+        var fecha = Ocurrido.AddHours(-20);
+        Registrar(medio: MedioRegistroAcceso.SinConexion, fechaDatos: fecha).FechaDatosInstantaneaUtc.Should().Be(fecha);
+    }
+
+    [Theory]
+    [InlineData(MedioRegistroAcceso.PorteriaWeb)]
+    [InlineData(MedioRegistroAcceso.LectorTercero)]
+    [InlineData(MedioRegistroAcceso.Manual)]
+    public void Con_conexion_no_necesita_fecha_de_datos(MedioRegistroAcceso medio) =>
+        Registrar(medio: medio).FechaDatosInstantaneaUtc.Should().BeNull();
+
+    [Fact]
+    public void La_salida_automatica_no_se_crea_hasta_que_AF_10_fije_su_medio_y_su_actor()
+    {
+        FluentActions.Invoking(() => Registrar(TipoRegistroAcceso.SalidaAutomatica)).Should().Throw<ArgumentException>()
+            .WithParameterName("tipo");
+    }
+
+    [Fact]
+    public void Rechaza_ids_vacios_nombre_vacio_o_largo_valores_fuera_del_enum_y_horas_no_UTC()
+    {
+        var lugar = Lugar();
+        var sujeto = Sujeto();
+        var casos = new Func<RegistroAcceso>[]
+        {
+            () => Registrar(lugar: lugar with { CentroId = Guid.Empty }),
+            () => Registrar(lugar: lugar with { ContratoAccesoId = Guid.Empty }),
+            () => Registrar(lugar: lugar with { EmpresaContratistaId = Guid.Empty }),
+            () => Registrar(sujeto: sujeto with { CredencialId = Guid.Empty }),
+            () => Registrar(sujeto: sujeto with { TenantOrigenId = Guid.Empty }),
+            () => Registrar(sujeto: sujeto with { TrabajadorOrigenId = Guid.Empty }),
+            () => Registrar(sujeto: sujeto with { Nombre = "  " }),
+            () => Registrar(sujeto: sujeto with { Nombre = new string('a', RegistroAcceso.LongitudMaximaSujetoNombre + 1) }),
+            () => Registrar(clave: Guid.Empty),
+            () => Registrar((TipoRegistroAcceso)99),
+            () => Registrar(medio: (MedioRegistroAcceso)99),
+            () => Registrar(veredicto: (VeredictoRegistroAcceso)99),
+            () => Registrar(ocurrido: DateTime.SpecifyKind(Ocurrido, DateTimeKind.Unspecified)),
+            () => Registrar(registrado: DateTime.SpecifyKind(Registrado, DateTimeKind.Local)),
+            () => Registrar(medio: MedioRegistroAcceso.SinConexion, fechaDatos: DateTime.SpecifyKind(Ocurrido, DateTimeKind.Unspecified)),
+        };
+
+        foreach (var caso in casos)
+            FluentActions.Invoking(caso).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, null!, sujeto,
+            VeredictoRegistroAcceso.Autorizado, Ocurrido, Registrado, Usuario, null, Guid.NewGuid())).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void No_expone_ninguna_via_publica_para_cambiar_una_fila_ya_creada()
+    {
+        var metodos = typeof(RegistroAcceso)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => !m.IsSpecialName)
+            .ToList();
+        var setters = typeof(RegistroAcceso).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.SetMethod is { IsPublic: true })
+            .ToList();
+
+        // DeclaredOnly deja fuera la base: se fija que es EntidadConTenant, sin el borrado lógico de EntidadBase.
+        typeof(RegistroAcceso).BaseType.Should().Be(typeof(CaeManager.Domain.Common.EntidadConTenant));
+        metodos.Should().BeEmpty("la bitácora es de solo inserción: una corrección es otra fila");
+        setters.Should().BeEmpty();
+    }
+}

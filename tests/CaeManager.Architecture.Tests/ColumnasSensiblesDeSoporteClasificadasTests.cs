@@ -102,6 +102,8 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["ProveedoresPlataformaCae.Codigo"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; dato operativo o metadato, necesidad por revisar."),
         ["AspNetUserLogins.ProviderKey"] = new(Decision.Retirada, "Retirada por la migración 20261101060000_SoporteSinLecturaDeUserLogins."),
         ["AspNetUsers.SecurityStamp"] = new(Decision.ConcedidaPorRevisar, "Identity materializa la cuenta completa; exposición por revisar."),
+        ["RegistrosAcceso.ClaveIdempotencia"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) y solo concede SELECT e INSERT al runtime (AF-06); no es un secreto, es el Guid que pone quien origina el evento."),
+        ["RegistrosAcceso.CredencialId"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) (AF-06); no es un secreto, es el Id de la credencial de acceso físico leída."),
         ["RespuestasSugeridas.TextoHash"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla."),
         ["SesionesUsuario.Sid"] = new(Decision.Retirada, "Retirada por la migración 20261031000000_SoporteSinSidSesionUsuario."),
         ["SolicitudesAlta.HashContrasena"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla."),
