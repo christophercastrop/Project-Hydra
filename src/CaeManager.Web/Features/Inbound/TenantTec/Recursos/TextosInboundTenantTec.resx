@@ -189,8 +189,8 @@
   <data name="CrNombreArchivo" xml:space="preserve">
     <value>carne-de-acceso.pdf</value>
   </data>
-  <data name="CrNotaAntelacion" xml:space="preserve">
-    <value>El carné se puede descargar desde el día anterior al acceso. Si los datos cambian, descárgalo de nuevo.</value>
+  <data name="CrNotaDatosCambian" xml:space="preserve">
+    <value>Si los datos cambian, descarga el carné de nuevo.</value>
   </data>
   <data name="CrPdfEmpresa" xml:space="preserve">
     <value>Empresa</value>

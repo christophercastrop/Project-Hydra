@@ -5,6 +5,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Reportes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf.IO;
 using Xunit;
@@ -107,7 +108,45 @@ public sealed class CarnesTenantTecTests : BunitContext
         cut.Find("tbody tr button").Click();
 
         cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
+        var invocacion = modulo.Invocations["descargarPdf"].Single();
+        invocacion.Arguments[0].Should().Be("carne-de-acceso.pdf", "el nombre del fichero es fijo: nunca lleva el token ni el nombre del Trabajador");
+        invocacion.Arguments[1].Should().BeOfType<DotNetStreamReference>();
         cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_la_descarga_falla_avisa_sin_detalle_del_error_y_deja_reintentar()
+    {
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", _ => true).SetException(new InvalidOperationException("detalle-interno-del-fallo"));
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]));
+
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
+        cut.Find("tbody tr button").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido descargar el carné"));
+        cut.Markup.Should().NotContain("detalle-interno-del-fallo").And.NotContain(TokenSecreto);
+        cut.Find("tbody tr button").HasAttribute("disabled").Should().BeFalse("tras el fallo se puede volver a intentar");
+    }
+
+    [Fact]
+    public void La_tabla_fija_las_cabeceras_la_Empresa_la_fecha_de_los_datos_en_hora_peninsular_y_la_nota()
+    {
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]));
+
+        var cut = Render<Credenciales>();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
+        cut.FindAll("thead th").Select(c => c.TextContent.Trim()).Should()
+            .Equal("Trabajador", "Cliente", "Centros", "Fecha de los datos", "Estado", "Acción");
+        cut.Markup.Should().Contain("Carnés de mis trabajadores");
+        var fila = cut.Find("tbody tr");
+        fila.TextContent.Should().Contain("Luis Gómez Ara").And.Contain("Montajes Moncayo S.L.")
+            .And.Contain("23/11/2026 · 09:30", "las 08:30 UTC son las 09:30 en la Península en noviembre")
+            .And.Contain("Válido hasta el 24/11/2026");
+        cut.Markup.Should().Contain("Si los datos cambian, descarga el carné de nuevo.")
+            .And.NotContain("día anterior", "el atajo de la descarga anticipada vive en la consulta, no en la pantalla");
     }
 
     [Fact]
@@ -155,6 +194,52 @@ public sealed class CarnesTenantTecTests : BunitContext
         System.Text.Encoding.ASCII.GetString(pdf, 0, 4).Should().Be("%PDF");
         using var documento = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
         documento.PageCount.Should().Be(2);
+        documento.Info.Title.Should().Be("Carné de acceso").And.NotContain(TokenSecreto);
+    }
+
+    [Fact]
+    public void Con_un_token_por_Centro_cada_pagina_enseña_solo_su_Centro_y_con_un_solo_token_todos()
+    {
+        var porCentro = Carne("Luis Gómez Ara", "Logística Delta Sur", true, "token-a", "token-b", "token-c") with { Centros = ["A", "B", "C"] };
+        var unico = Carne("Luis Gómez Ara", "Logística Delta Sur", true, "token-unico") with { Centros = ["A", "B", "C"] };
+
+        GeneradorPdfCarne.CentrosDeLaPagina(porCentro, 0).Should().Equal("A");
+        GeneradorPdfCarne.CentrosDeLaPagina(porCentro, 2).Should().Equal("C");
+        GeneradorPdfCarne.CentrosDeLaPagina(unico, 0).Should().Equal("A", "B", "C");
+    }
+
+    [Fact]
+    public void Una_linea_que_no_cabe_se_reparte_sin_perder_texto_y_ninguna_supera_el_ancho()
+    {
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        using var graficos = PdfSharp.Drawing.XGraphics.FromPdfPage(documento.AddPage());
+        var fuente = new PdfSharp.Drawing.XFont(EmbeddedFontResolver.NombreFuente, 10, PdfSharp.Drawing.XFontStyleEx.Regular);
+        const double ancho = 483;
+        var centros = string.Join(", ", Enumerable.Range(1, 8).Select(i => $"Planta de tratamiento de aguas residuales número {i} de la comarca"));
+        var sinEspacios = new string('P', 400);
+
+        var lineasCentros = GeneradorPdfCarne.Ajustar(graficos, $"Centros: {centros}", fuente, ancho);
+        var lineasLargas = GeneradorPdfCarne.Ajustar(graficos, sinEspacios, fuente, ancho);
+
+        lineasCentros.Should().HaveCountGreaterThan(1, "ocho Centros con nombre real no caben en una línea de A4");
+        string.Join(" ", lineasCentros).Should().Be($"Centros: {centros}", "repartir no pierde ningún Centro");
+        lineasLargas.Should().HaveCountGreaterThan(1);
+        string.Concat(lineasLargas).Should().Be(sinEspacios);
+        lineasCentros.Concat(lineasLargas).Should().OnlyContain(l => graficos.MeasureString(l, fuente).Width <= ancho);
+    }
+
+    [Fact]
+    public void El_PDF_de_un_Trabajador_con_nombres_largos_se_genera_con_una_pagina()
+    {
+        var carne = Carne("Luis Gómez Ara-Fernández de la Vega y Ortiz de Zárate-Montenegro Soto", "Logística Delta Sur", true, TokenSecreto)
+            with
+        { Centros = Enumerable.Range(1, 8).Select(i => $"Planta de tratamiento número {i} de la comarca").ToArray(), Puesto = new string('P', 140) };
+
+        var pdf = GeneradorPdfCarne.Generar(carne,
+            new TextosCarnePdf("Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Válido hasta 24/11/2026", "Aviso."));
+
+        using var documento = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
+        documento.PageCount.Should().Be(1);
     }
 
     [Fact]

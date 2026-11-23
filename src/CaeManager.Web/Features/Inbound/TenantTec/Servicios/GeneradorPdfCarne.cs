@@ -20,6 +20,14 @@ public static class GeneradorPdfCarne
     private const double Margen = 56;
     private const double LadoQr = 230;
 
+    /// <summary>
+    /// Los Centros que firma el QR de la página <paramref name="indice"/>. Con un token por Centro (más Centros que el tope
+    /// de un token, D-8) el orden de los tokens es el de los Centros y cada página enseña solo el suyo: si todas listaran
+    /// todos, la portería de un Centro no sabría qué página enseñar. Con un solo token, o por grupos, la página lista todos.
+    /// </summary>
+    public static IReadOnlyList<string> CentrosDeLaPagina(CarneTecDto carne, int indice) =>
+        carne.Tokens.Count > 1 && carne.Tokens.Count == carne.Centros.Count ? [carne.Centros[indice]] : carne.Centros;
+
     public static byte[] Generar(CarneTecDto carne, TextosCarnePdf textos)
     {
         ArgumentNullException.ThrowIfNull(carne);
@@ -34,16 +42,23 @@ public static class GeneradorPdfCarne
         var fuenteDato = new XFont(EmbeddedFontResolver.NombreFuente, 10, XFontStyleEx.Regular);
         var fuenteAviso = new XFont(EmbeddedFontResolver.NombreFuente, 9, XFontStyleEx.Italic);
 
-        foreach (var token in carne.Tokens)
+        for (var indice = 0; indice < carne.Tokens.Count; indice++)
         {
+            var token = carne.Tokens[indice];
             var pagina = documento.AddPage();
             using var graficos = XGraphics.FromPdfPage(pagina);
+            var ancho = pagina.Width.Point - (2 * Margen);
             var y = Margen;
 
+            // Una línea de texto que no cabe en el ancho útil pasa a la siguiente: un carné impreso no puede perder Centros en silencio.
             void Linea(string texto, XFont fuente, XBrush color, double salto)
             {
-                graficos.DrawString(texto, fuente, color, new XPoint(Margen, y));
-                y += salto;
+                var tramos = Ajustar(graficos, texto, fuente, ancho);
+                for (var i = 0; i < tramos.Count; i++)
+                {
+                    graficos.DrawString(tramos[i], fuente, color, new XPoint(Margen, y));
+                    y += i < tramos.Count - 1 ? Math.Min(salto, fuente.Size * 1.3) : salto;
+                }
             }
 
             Linea(textos.Titulo, fuenteTitulo, XBrushes.Gray, 28);
@@ -52,7 +67,7 @@ public static class GeneradorPdfCarne
                 Linea($"{textos.Empresa}: {carne.EmpresaNombre}", fuenteDato, XBrushes.Black, 16);
             if (!string.IsNullOrWhiteSpace(carne.Puesto))
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
-            Linea($"{textos.Centros}: {string.Join(", ", carne.Centros)}", fuenteDato, XBrushes.Black, 24);
+            Linea($"{textos.Centros}: {string.Join(", ", CentrosDeLaPagina(carne, indice))}", fuenteDato, XBrushes.Black, 24);
 
             DibujarQr(graficos, token, Margen, y);
             y += LadoQr + 28;
@@ -65,6 +80,46 @@ public static class GeneradorPdfCarne
         using var flujo = new MemoryStream();
         documento.Save(flujo, false);
         return flujo.ToArray();
+    }
+
+    /// <summary>Reparte el texto en líneas que caben en el ancho: por palabras y, si una palabra sola no cabe, por caracteres.</summary>
+    public static IReadOnlyList<string> Ajustar(XGraphics graficos, string texto, XFont fuente, double ancho)
+    {
+        var lineas = new List<string>();
+        var actual = string.Empty;
+        foreach (var palabra in texto.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidata = actual.Length == 0 ? palabra : $"{actual} {palabra}";
+            if (graficos.MeasureString(candidata, fuente).Width <= ancho)
+            {
+                actual = candidata;
+                continue;
+            }
+
+            if (actual.Length > 0)
+            {
+                lineas.Add(actual);
+                actual = string.Empty;
+            }
+
+            var resto = palabra;
+            while (resto.Length > 1 && graficos.MeasureString(resto, fuente).Width > ancho)
+            {
+                var corte = resto.Length - 1;
+                while (corte > 1 && graficos.MeasureString(resto[..corte], fuente).Width > ancho)
+                    corte--;
+                lineas.Add(resto[..corte]);
+                resto = resto[corte..];
+            }
+
+            actual = resto;
+        }
+
+        if (actual.Length > 0)
+            lineas.Add(actual);
+        if (lineas.Count == 0)
+            lineas.Add(string.Empty);
+        return lineas;
     }
 
     // El QR va en vectores, un rectángulo por cada tramo de módulos negros de una fila: nítido al imprimir y sin pasar por

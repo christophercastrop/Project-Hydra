@@ -189,8 +189,8 @@
   <data name="CrNombreArchivo" xml:space="preserve">
     <value>carnet-d-acces.pdf</value>
   </data>
-  <data name="CrNotaAntelacion" xml:space="preserve">
-    <value>El carnet es pot descarregar des del dia anterior a l&apos;accés. Si les dades canvien, torna&apos;l a descarregar.</value>
+  <data name="CrNotaDatosCambian" xml:space="preserve">
+    <value>Si les dades canvien, descarrega el carnet de nou.</value>
   </data>
   <data name="CrPdfEmpresa" xml:space="preserve">
     <value>Empresa</value>
