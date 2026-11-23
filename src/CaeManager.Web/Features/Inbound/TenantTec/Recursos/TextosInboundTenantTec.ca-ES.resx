@@ -363,6 +363,9 @@
   <data name="MiRangoInvalido" xml:space="preserve">
     <value>Indica les dues dates; «Des de» no pot ser posterior a «Fins a».</value>
   </data>
+  <data name="MiRangoDemasiadoAmplio" xml:space="preserve">
+    <value>Tria com a màxim {0} dies entre «Des de» i «Fins a», uns tres mesos.</value>
+  </data>
   <data name="MiSinSalida" xml:space="preserve">
     <value>Sense sortida</value>
   </data>

@@ -1,6 +1,7 @@
 @page "/inbound/mis-ingresos"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
+@implements IDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Application.Inbound.AccesoFisico.IngresosTec
 @using CaeManager.Domain.Common
@@ -14,7 +15,10 @@
 @inject TimeProvider Reloj
 
 @* Tarjeta 44 (AF-15b): las entradas y salidas de los Trabajadores propios en los Centros de las empresas con las que hay acceso
-   concedido. Solo se pinta lo que la consulta devuelve: nunca quién registró el ingreso ni el veredicto. *@
+   concedido. Solo se pinta lo que la consulta devuelve: nunca quién registró el ingreso ni el veredicto. El rango abarca como
+   mucho ObtenerIngresosTecQuery.DiasMaximos días (la lectura no pagina); uno más amplio se avisa sin consultar, y la consulta
+   también lo rechaza. Como Requerimientos, Quién lee y Credenciales, la página solo exige el rol Administrador: a un
+   Administrador de un Tenant que no es TEC (sin ParticipanteTec) la consulta le devuelve la lista vacía sin leer. *@
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["MiTitulo"] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["MiTitulo"]} — {Marca.Nombre}")" />
@@ -38,6 +42,10 @@
     @if (_rangoInvalido)
     {
         <p role="alert" class="det-motivo">@Textos["MiRangoInvalido"]</p>
+    }
+    else if (_rangoDemasiadoAmplio)
+    {
+        <p role="alert" class="det-motivo">@Textos["MiRangoDemasiadoAmplio", ObtenerIngresosTecQuery.DiasMaximos]</p>
     }
     else if (_cargando)
     {
@@ -107,6 +115,8 @@
     private bool _cargando = true;
     private bool _errorCarga;
     private bool _rangoInvalido;
+    private bool _rangoDemasiadoAmplio;
+    private readonly CancellationTokenSource _ciclo = new();
 
     protected override Task OnInitializedAsync()
     {
@@ -116,17 +126,19 @@
         return CargarAsync();
     }
 
-    private static string Hora(DateTime instanteUtc) =>
-        PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(instanteUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
+    private static string Hora(DateTime instanteUtc) => PresentacionTenantTec.FechaHoraPeninsular(instanteUtc);
 
     private Task BuscarAsync() => _cargando ? Task.CompletedTask : CargarAsync();
 
     private async Task CargarAsync()
     {
         _rangoInvalido = _desde is not { } d || _hasta is not { } h || h < d;
-        if (_rangoInvalido)
+        _rangoDemasiadoAmplio = !_rangoInvalido
+                                && ObtenerIngresosTecQuery.DiasDelRango(_desde!.Value, _hasta!.Value) > ObtenerIngresosTecQuery.DiasMaximos;
+        if (_rangoInvalido || _rangoDemasiadoAmplio)
         {
             _ingresos = null;
+            _errorCarga = false;
             _cargando = false;
             return;
         }
@@ -136,7 +148,7 @@
         _errorCarga = false;
         try
         {
-            _ingresos = await Ingresos.ListarAsync(_desde!.Value, _hasta!.Value);
+            _ingresos = await Ingresos.ListarAsync(_desde!.Value, _hasta!.Value, _ciclo.Token);
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
@@ -148,5 +160,11 @@
         {
             _cargando = false;
         }
+    }
+
+    public void Dispose()
+    {
+        _ciclo.Cancel();
+        _ciclo.Dispose();
     }
 }

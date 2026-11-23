@@ -1,11 +1,19 @@
+using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Comercial.LineaOutbound;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.IngresosTec;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -13,8 +21,10 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Tarjeta 44 (AF-15b), «Mis ingresos» del Tenant TEC: el rango de fechas llega a la consulta, cada fila pinta el Trabajador, el
-/// Centro, la empresa del Centro (el Tenant TCE), la entrada, la salida y el medio, y nunca quién registró el ingreso. Qué
-/// ingresos existen y cuáles se ocultan lo deciden la consulta (Application) y la función de la base (integración, solo en CI).
+/// Centro, la empresa del Centro (el Tenant TCE), la entrada, la salida y el medio, y nunca quién registró el ingreso. Un rango de
+/// más de 92 días se avisa sin consultar, la consulta recibe un token que se cancela al cerrar la página, al navegar solo pasa el
+/// Administrador, y a un Administrador sin ParticipanteTec la consulta real le da el listado vacío sin leer. Qué ingresos existen
+/// y cuáles se ocultan lo deciden la consulta (Application) y la función de la base (integración, solo en CI).
 /// </summary>
 public sealed class MisIngresosTenantTecTests : BunitContext
 {
@@ -37,10 +47,12 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     private sealed class IngresosDoble(IReadOnlyList<IngresoTecDto> ingresos, Exception? fallo = null) : IIngresosTenantTec
     {
         public List<(DateOnly Desde, DateOnly Hasta)> Consultas { get; } = [];
+        public List<CancellationToken> Tokens { get; } = [];
 
         public Task<IReadOnlyList<IngresoTecDto>> ListarAsync(DateOnly desde, DateOnly hasta, CancellationToken ct = default)
         {
             Consultas.Add((desde, hasta));
+            Tokens.Add(ct);
             return fallo is null ? Task.FromResult(ingresos) : throw fallo;
         }
     }
@@ -162,16 +174,41 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         celdas[4].TextContent.Trim().Should().Be("Sin salida");
     }
 
+    // El contrato que la pantalla recibe, campo a campo: si la consulta empezara a traer quién registró el ingreso, el veredicto o
+    // cualquier otro dato, este test falla y obliga a decidir si la pantalla lo pinta (P-4 dice que no).
     [Fact]
-    public void Nunca_aparece_quien_registro_el_ingreso_ni_la_jerga_interna()
+    public void El_contrato_que_llega_a_la_pantalla_son_exactamente_estos_campos()
     {
-        typeof(IngresoTecDto).GetProperties().Select(p => p.Name).Should().NotContain(n => n.Contains("Registr") || n.Contains("Usuario"),
-            "el contrato no lleva quién registró (P-4); si lo llevara, esta pantalla no debe pintarlo");
-        Registrar(Ingreso(salida: new DateTime(2026, 11, 23, 16, 5, 0, DateTimeKind.Utc), medioSalida: MedioRegistroAcceso.Manual));
+        typeof(IngresoTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            "TenantTceId", "TenantTceNombre", "CentroId", "CentroNombre", "TrabajadorId", "TrabajadorNombre",
+            "EntradaUtc", "MedioEntrada", "SalidaUtc", "MedioSalida");
+    }
+
+    // De lo que llega, la fila pinta los nombres, las horas y los medios: nunca los identificadores, y nada más que eso.
+    [Fact]
+    public void La_fila_solo_pinta_lo_previsto_sin_identificadores_ni_jerga_interna()
+    {
+        var ingreso = Ingreso(salida: new DateTime(2026, 11, 23, 16, 5, 0, DateTimeKind.Utc), medioSalida: MedioRegistroAcceso.Manual);
+        Registrar(ingreso);
 
         var cut = Render<MisIngresos>();
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
+        // Cada celda, como «texto propio | subtítulo» (el medio va en un .req-sub dentro de la celda).
+        static string Celda(AngleSharp.Dom.IElement c)
+        {
+            var sub = c.QuerySelector(".req-sub")?.TextContent.Trim();
+            var propio = sub is null ? c.TextContent : c.TextContent.Replace(c.QuerySelector(".req-sub")!.TextContent, " ");
+            var texto = string.Join(" ", propio.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return sub is null ? texto : $"{texto} | {sub}";
+        }
+
+        var celdas = cut.Find("tbody tr").QuerySelectorAll("td").Select(Celda).ToList();
+        celdas.Should().Equal(
+            "Luis Gómez Ara", "Planta Zaragoza Norte", "Logística Delta Sur", "23/11/2026 · 09:30 | Portería",
+            "23/11/2026 · 17:05 | Registro manual");
+        cut.Markup.Should().NotContainAny(
+            ingreso.TenantTceId.ToString(), ingreso.CentroId.ToString(), ingreso.TrabajadorId.ToString());
         var texto = cut.Find(".contenedor-pagina").TextContent;
         texto.Should().NotContainAny("Registrado por", "Registró", "Tenant", "TCE", "TEC", "Inbound", "Outbound");
     }
@@ -234,14 +271,227 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     }
 
     [Fact]
-    public async Task El_servicio_envia_el_rango_tal_cual_a_la_consulta()
+    public async Task El_servicio_envia_el_rango_y_el_token_a_la_consulta_y_devuelve_lo_que_responde()
     {
-        var mediador = new MediadorQueGuarda();
+        var respuesta = new[] { Ingreso(), Ingreso(trabajador: "Ana Pérez Sanz") };
+        var mediador = new MediadorQueGuarda(respuesta);
+        using var cts = new CancellationTokenSource();
 
-        var filas = await new IngresosTenantTecConBackend(mediador).ListarAsync(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15));
+        var filas = await new IngresosTenantTecConBackend(mediador)
+            .ListarAsync(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15), cts.Token);
 
-        filas.Should().BeEmpty();
+        filas.Should().Equal(respuesta);
         mediador.Peticion.Should().Be(new ObtenerIngresosTecQuery(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15)));
+        mediador.Token.Should().Be(cts.Token);
+    }
+
+    // ------------------------------------------------------------ Amplitud del rango y cancelación
+
+    [Fact]
+    public void Un_rango_de_93_dias_avisa_y_no_consulta_y_uno_de_92_si()
+    {
+        var doble = Registrar(Ingreso());
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        // Del 23/8 al 23/11 de 2026 son 93 días contando los dos.
+        cut.FindAll("input[type=date]")[0].Change("2026-08-23");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("como mucho 92 días"));
+        cut.FindAll("table").Should().BeEmpty();
+        doble.Consultas.Should().ContainSingle("con 93 días no se consulta");
+
+        cut.FindAll("input[type=date]")[0].Change("2026-08-24");
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => doble.Consultas.Should().HaveCount(2));
+        doble.Consultas[1].Should().Be((new DateOnly(2026, 8, 24), new DateOnly(2026, 11, 23)), "92 días sí se consultan");
+        cut.WaitForAssertion(() => cut.FindAll("[role=alert]").Should().BeEmpty());
+        cut.FindAll("tbody tr").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void El_aviso_de_amplitud_sale_en_catalan()
+    {
+        var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var doble = Registrar();
+            var cut = Render<MisIngresos>();
+            AngleSharp.Dom.IElement Boton() => cut.FindAll("button").Single(b => b.TextContent.Contains("Mostrar ingressos"));
+            cut.WaitForAssertion(() =>
+            {
+                doble.Consultas.Should().ContainSingle();
+                Boton().HasAttribute("disabled").Should().BeFalse();
+            });
+
+            cut.FindAll("input[type=date]")[0].Change("2026-01-01");
+            Boton().Click();
+
+            cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("com a màxim 92 dies"));
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task La_consulta_recibe_un_token_que_se_cancela_al_cerrar_la_pagina()
+    {
+        var doble = Registrar();
+        var cut = Render<MisIngresos>();
+        EsperarCarga(cut, doble);
+
+        var token = doble.Tokens.Should().ContainSingle().Which;
+        token.CanBeCanceled.Should().BeTrue("la página pasa su propio token, no CancellationToken.None");
+        token.IsCancellationRequested.Should().BeFalse();
+
+        await DisposeComponentsAsync();
+
+        token.IsCancellationRequested.Should().BeTrue("al cerrar la página se cancela la consulta en vuelo");
+    }
+
+    // ------------------------------------------------------------ Hora peninsular en el límite del día
+
+    [Theory]
+    [InlineData(2026, 11, 23, 22, 59, "23/11/2026 · 23:59")] // invierno, UTC+1
+    [InlineData(2026, 11, 23, 23, 0, "24/11/2026 · 00:00")]
+    [InlineData(2026, 7, 1, 21, 59, "01/07/2026 · 23:59")] // verano, UTC+2
+    [InlineData(2026, 7, 1, 22, 0, "02/07/2026 · 00:00")]
+    public void La_hora_sale_en_hora_peninsular_y_cambia_de_dia_a_la_medianoche_peninsular(
+        int anio, int mes, int dia, int hora, int minuto, string esperado)
+    {
+        Registrar(Ingreso(entrada: new DateTime(anio, mes, dia, hora, minuto, 0, DateTimeKind.Utc)));
+
+        var cut = Render<MisIngresos>();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().ContainSingle());
+        cut.Find("tbody tr").QuerySelectorAll("td")[3].TextContent.Should().Contain(esperado);
+    }
+
+    [Fact]
+    public void La_hora_de_una_columna_Utc_leida_sin_tipo_se_lee_como_UTC()
+    {
+        // EF devuelve las columnas ...Utc como Unspecified: la conversión las trata como UTC, no como hora local del servidor.
+        PresentacionTenantTec.FechaHoraPeninsular(new DateTime(2026, 11, 23, 23, 0, 0, DateTimeKind.Unspecified))
+            .Should().Be("24/11/2026 · 00:00");
+    }
+
+    // ------------------------------------------------------------ Autorización en ejecución
+
+    // La evaluación que hace AuthorizeRouteView al navegar a la página: la política combinada de sus [Authorize], con la ruta como
+    // recurso y los dos handlers de papel de Program.cs. Solo el Administrador la pasa; con cualquier otro rol, Routes.razor lleva
+    // a «Acceso denegado» sin pintar la página ni consultar nada. Con papel Inbound no se cierra (es del espacio de Inbound).
+    public static TheoryData<string, PapelActivo, bool> RolesAlNavegar()
+    {
+        var datos = new TheoryData<string, PapelActivo, bool>();
+        foreach (var rol in Roles.Todos)
+            datos.Add(rol, PapelActivo.TenantDeOrigen, rol == Roles.Administrador);
+        datos.Add(Roles.Administrador, PapelActivo.Inbound, true);
+        datos.Add(Roles.GestorCae, PapelActivo.Inbound, false);
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(RolesAlNavegar))]
+    public async Task Al_navegar_la_autorizacion_admite_solo_al_Administrador_y_niega_los_demas(string rol, PapelActivo papel, bool admitido)
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddAuthorizationCore();
+        servicios.AddSingleton<ICurrentUserService>(new UsuarioConPapel(rol, papel));
+        servicios.AddSingleton<ITenantActual>(new SeleccionEmpresaGestionadaDePrueba());
+        servicios.AddSingleton<ITenantSoloInbound>(new NoSoloInbound());
+        servicios.AddScoped<ICriterioDeOutbound, CriterioDeOutbound>();
+        servicios.AddScoped<IAuthorizationHandler, PaginaDeOutboundPorPapelAuthorizationHandler>();
+        servicios.AddScoped<IAuthorizationHandler, NucleoCerradoConPapelInboundAuthorizationHandler>();
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var politica = await AuthorizationPolicy.CombineAsync(
+            ambito.ServiceProvider.GetRequiredService<IAuthorizationPolicyProvider>(),
+            typeof(MisIngresos).GetCustomAttributes(true).OfType<IAuthorizeData>());
+        var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba"));
+
+        var resultado = await ambito.ServiceProvider.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(usuario, new RouteData(typeof(MisIngresos), new Dictionary<string, object?>()), politica!);
+
+        politica.Should().NotBeNull("la página declara [Authorize]");
+        resultado.Succeeded.Should().Be(admitido, $"{rol} con papel {papel}");
+    }
+
+    // Un Administrador de un Tenant que no es TEC (sin ParticipanteTec) pasa el [Authorize] de la página, como en Requerimientos,
+    // Quién lee y Credenciales, pero la consulta real le devuelve la lista vacía sin leer: ve «No hay ingresos en estas fechas», no
+    // un 403. El control es el mismo montaje con ParticipanteTec, que sí llega al lector.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Un_Administrador_sin_ParticipanteTec_ve_el_listado_vacio_y_la_consulta_no_lee(bool participanteTec)
+    {
+        var lector = new LectorQueCuenta();
+        var handler = new ObtenerIngresosTecQueryHandler(
+            lector, null!, new UsuarioConPapel(Roles.Administrador, PapelActivo.TenantDeOrigen), new PuertaInbound(participanteTec));
+        Services.AddScoped<IIngresosTenantTec>(_ => new IngresosTenantTecConBackend(new MediadorConHandler(handler)));
+
+        var cut = Render<MisIngresos>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No hay ingresos en estas fechas"));
+        cut.FindAll("table").Should().BeEmpty();
+        cut.Markup.Should().NotContain("No se han podido cargar los datos", "no es un error: es una lista vacía");
+        lector.Llamadas.Should().Be(participanteTec ? 1 : 0, participanteTec
+            ? "control: con ParticipanteTec la consulta sí lee (y el lector de la prueba no trae filas)"
+            : "sin ParticipanteTec la consulta no llega a leer");
+    }
+
+    private sealed class LectorQueCuenta : ILectorIngresosTec
+    {
+        public int Llamadas { get; private set; }
+
+        public Task<IReadOnlyList<IngresoTecFilaDto>> IngresosAsync(DateOnly desde, DateOnly hasta, CancellationToken cancellationToken = default)
+        {
+            Llamadas++;
+            return Task.FromResult<IReadOnlyList<IngresoTecFilaDto>>([]);
+        }
+    }
+
+    private sealed class PuertaInbound(bool participanteTec) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(participanteTec && capacidad == CapacidadInbound.ParticipanteTec);
+    }
+
+    private sealed class MediadorConHandler(ObtenerIngresosTecQueryHandler handler) : IMediator
+    {
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            request is ObtenerIngresosTecQuery consulta
+                ? handler.Handle(consulta, cancellationToken).ContinueWith(t => (TResponse)(object)t.Result, cancellationToken,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
+                : throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => throw new NotSupportedException();
+    }
+
+    private sealed class UsuarioConPapel(string rol, PapelActivo papel) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+
+    private sealed class NoSoloInbound : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 
     [Fact]
@@ -251,15 +501,17 @@ public sealed class MisIngresosTenantTecTests : BunitContext
             s.ServiceType == typeof(IIngresosTenantTec) && s.ImplementationType == typeof(IngresosTenantTecConBackend));
     }
 
-    private sealed class MediadorQueGuarda : IMediator
+    private sealed class MediadorQueGuarda(IReadOnlyList<IngresoTecDto> respuesta) : IMediator
     {
         public object? Peticion { get; private set; }
+        public CancellationToken Token { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Peticion = request;
+            Token = cancellationToken;
             return request is ObtenerIngresosTecQuery
-                ? Task.FromResult((TResponse)(object)(IReadOnlyList<IngresoTecDto>)[])
+                ? Task.FromResult((TResponse)(object)respuesta)
                 : throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
         }
 

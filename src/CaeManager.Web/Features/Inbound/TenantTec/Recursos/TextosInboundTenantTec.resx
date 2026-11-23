@@ -363,6 +363,9 @@
   <data name="MiRangoInvalido" xml:space="preserve">
     <value>Indica las dos fechas; «Desde» no puede ser posterior a «Hasta».</value>
   </data>
+  <data name="MiRangoDemasiadoAmplio" xml:space="preserve">
+    <value>Elige como mucho {0} días entre «Desde» y «Hasta», unos tres meses.</value>
+  </data>
   <data name="MiSinSalida" xml:space="preserve">
     <value>Sin salida</value>
   </data>
