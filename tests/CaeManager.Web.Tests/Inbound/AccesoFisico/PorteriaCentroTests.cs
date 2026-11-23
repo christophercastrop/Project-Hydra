@@ -45,6 +45,9 @@ public class PorteriaCentroTests : BunitContext
         /// <summary>Si se fija, la primera comprobación espera a que el test la suelte: una comprobación en vuelo.</summary>
         public TaskCompletionSource? RetenerPrimeraComprobacion { get; set; }
 
+        /// <summary>Igual, para el primer registro de entrada o salida.</summary>
+        public TaskCompletionSource? RetenerPrimerRegistro { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
@@ -53,6 +56,11 @@ public class PorteriaCentroTests : BunitContext
             {
                 RetenerPrimeraComprobacion = null;
                 await retenida.Task;
+            }
+            if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && RetenerPrimerRegistro is { } registroRetenido)
+            {
+                RetenerPrimerRegistro = null;
+                await registroRetenido.Task;
             }
             if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && FallosDeRedPendientes > 0)
             {
@@ -328,8 +336,10 @@ public class PorteriaCentroTests : BunitContext
         cut.Find("[data-pieza=porteria-codigo]").Input(Token);
         var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
+            "un lector USB escribe detrás de lo que haya: la lectura se consume antes de esperar la respuesta"), Plazo);
 
-        // Cola en el torno: la credencial siguiente se lee antes de que vuelva la respuesta de la primera.
+        // Cola en el torno: la credencial siguiente se lee antes de que vuelva la respuesta de la primera, en el campo ya vacío.
         cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("la segunda espera a que termine la primera");
@@ -342,6 +352,44 @@ public class PorteriaCentroTests : BunitContext
         cut.Find("[data-accion=registrar-entrada]").Click();
         cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle()
             .Which.Token.Should().Be(Siguiente, "lo que se registra es la última credencial leída"), Plazo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_lectura_con_un_registro_en_vuelo_no_tapa_el_resultado_del_registro(bool registroFalla)
+    {
+        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var retenido = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimerRegistro = retenido;
+        if (registroFalla)
+            _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+        var registro = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        retenido.SetResult();
+        await registro;
+
+        if (registroFalla)
+        {
+            // El aviso del registro fallido se queda a la vista y la lectura siguiente espera en el campo a otro Intro.
+            cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+                .Should().Contain("No puede entrar: no se ha registrado la entrada."), Plazo);
+            Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("tras un registro fallido no se encadena la lectura siguiente");
+            cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(Siguiente);
+        }
+        else
+        {
+            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(Token, Siguiente), Plazo);
+            cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-resultado]").Should().ContainSingle(), Plazo);
+            cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.",
+                "la comprobación encadenada no borra la confirmación del registro anterior");
+        }
     }
 
     [Fact]

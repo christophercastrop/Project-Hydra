@@ -229,10 +229,13 @@
     }
 
     // Un Intro con otra comprobación o un registro en vuelo no se pierde: queda pendiente y, al terminar, se comprueba lo que
-    // haya en el campo (con cola en el torno, la credencial siguiente llega antes de la respuesta de la anterior).
+    // haya en el campo (con cola en el torno, la credencial siguiente llega antes de la respuesta de la anterior). Si lo anterior
+    // terminó en error, no se encadena: el aviso se queda a la vista y la lectura siguiente sigue en el campo para repetir Intro.
     private bool _comprobarAlTerminar;
 
-    private async Task ComprobarAsync()
+    private Task ComprobarAsync() => ComprobarDesdeAsync(encadenada: false);
+
+    private async Task ComprobarDesdeAsync(bool encadenada)
     {
         if (_comprobando || _registrando)
         {
@@ -243,19 +246,23 @@
         do
         {
             _comprobarAlTerminar = false;
-            await ComprobarUnaAsync();
+            await ComprobarUnaAsync(encadenada);
+            encadenada = true;
         }
-        while (_comprobarAlTerminar && HayLecturaPendiente());
+        while (PuedeEncadenar());
         _comprobarAlTerminar = false;
     }
 
-    private bool HayLecturaPendiente() => !_noAsignado && !_ciclo.IsCancellationRequested && _codigo.Trim().Length > 0;
+    private bool PuedeEncadenar() =>
+        _comprobarAlTerminar && _error is null && !_noAsignado && !_ciclo.IsCancellationRequested && _codigo.Trim().Length > 0;
 
-    private async Task ComprobarUnaAsync()
+    // Encadenada tras otra comprobación o tras un registro, conserva la confirmación del registro anterior.
+    private async Task ComprobarUnaAsync(bool encadenada)
     {
         var token = _codigo.Trim();
         _error = null;
-        _confirmacion = null;
+        if (!encadenada)
+            _confirmacion = null;
         if (token.Length == 0)
         {
             _error = Textos["CodigoVacio"].Value;
@@ -263,6 +270,9 @@
             return;
         }
 
+        // La lectura queda consumida antes de esperar: un lector USB escribe detrás de lo que haya en el campo, y la credencial
+        // siguiente tiene que empezar en un campo vacío. Si la comprobación falla, el código vuelve al campo para repetirla.
+        _codigo = string.Empty;
         _comprobando = true;
         try
         {
@@ -271,20 +281,22 @@
             {
                 Olvidar();
                 if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+                {
                     _noAsignado = true;
+                }
                 else
+                {
                     _error = Textos["ErrorGenerico"].Value;
+                    DevolverAlCampo(token);
+                }
                 return;
             }
 
+            // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida ? null : token;
             _claveEntrada = IdentificadorEntidad.Nuevo();
             _claveSalida = IdentificadorEntidad.Nuevo();
-            // El campo queda limpio para la credencial siguiente; lo comprobado sigue en pantalla hasta registrar. Si mientras
-            // tanto se leyó otra, se conserva para comprobarla después.
-            if (_codigo.Trim() == token)
-                _codigo = string.Empty;
         }
         catch (OperationCanceledException)
         {
@@ -294,6 +306,7 @@
         {
             Olvidar();
             _error = Textos["ErrorGenerico"].Value;
+            DevolverAlCampo(token);
         }
         finally
         {
@@ -311,13 +324,17 @@
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
         await RegistrarUnaAsync(comando, claveConfirmacion);
-        if (_comprobarAlTerminar && !_registrando && !_comprobando)
-        {
-            if (HayLecturaPendiente())
-                await ComprobarAsync();
-            else
-                _comprobarAlTerminar = false;
-        }
+        if (PuedeEncadenar())
+            await ComprobarDesdeAsync(encadenada: true);
+        else
+            _comprobarAlTerminar = false;
+    }
+
+    // Solo si el campo sigue vacío: si mientras tanto se leyó otra credencial, manda la nueva.
+    private void DevolverAlCampo(string token)
+    {
+        if (_codigo.Length == 0)
+            _codigo = token;
     }
 
     private async Task RegistrarUnaAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
