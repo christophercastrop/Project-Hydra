@@ -17,13 +17,13 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 
 /// <summary>
-/// Informe de permanencia del Tenant TCE (AF-11): las definiciones de dÃ­as, frecuencia y horas (DECISION_LOG, tarjeta 43) en
-/// sus casos lÃ­mite, que el resumen cuadra con la bitÃ¡cora para el mismo filtro y la autorizaciÃ³n (<c>LeerInbound</c> y
-/// AsignaciÃ³n de Cartera). El universo y el emparejado los prueba <c>ObtenerBitacoraIngresosQueryTests</c>.
+/// Informe de permanencia del Tenant TCE (AF-11): las definiciones de días, frecuencia y horas (DECISION_LOG, tarjeta 43) en
+/// sus casos límite, que el resumen cuadra con la bitácora para el mismo filtro y la autorización (<c>LeerInbound</c> y
+/// Asignación de Cartera). El universo y el emparejado los prueba <c>ObtenerBitacoraIngresosQueryTests</c>.
 /// </summary>
 public class ObtenerInformePermanenciaQueryTests
 {
-    // Lunes 2026-11-09 a domingo 2026-11-15: cinco dÃ­as laborables.
+    // Lunes 2026-11-09 a domingo 2026-11-15: cinco días laborables.
     private static readonly DateOnly Lunes = new(2026, 11, 9);
     private static readonly DateOnly Domingo = Lunes.AddDays(6);
 
@@ -47,7 +47,7 @@ public class ObtenerInformePermanenciaQueryTests
 
     public ObtenerInformePermanenciaQueryTests()
     {
-        _centroA = new Centro(_clienteA.Id, _clienteA.Id, "Nave logÃ­stica norte");
+        _centroA = new Centro(_clienteA.Id, _clienteA.Id, "Nave logística norte");
         _centroB = new Centro(_clienteB.Id, _clienteB.Id, "Planta sur");
         _contratoA = ContratoAcceso.Crear(_clienteA.Id, _centroA.Id, _contratista.Id, Lunes.AddDays(-30), null, null);
         _contratoAOtra = ContratoAcceso.Crear(_clienteA.Id, _centroA.Id, _otraContratista.Id, Lunes.AddDays(-30), null, null);
@@ -81,7 +81,7 @@ public class ObtenerInformePermanenciaQueryTests
         var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
 
         var ana = informe.PorTrabajador.Single();
-        ana.Dias.Should().Be(1, "el dÃ­a de negocio es el de la entrada, como en el filtro de fechas de la bitÃ¡cora");
+        ana.Dias.Should().Be(1, "el día de negocio es el de la entrada, como en el filtro de fechas de la bitácora");
         ana.Permanencia.Should().Be(TimeSpan.FromHours(8));
     }
 
@@ -100,7 +100,7 @@ public class ObtenerInformePermanenciaQueryTests
     [Fact]
     public async Task El_dia_se_cuenta_en_hora_peninsular_no_en_UTC()
     {
-        // 00:30 de Madrid del martes es todavÃ­a lunes en UTC: el ingreso es del martes.
+        // 00:30 de Madrid del martes es todavía lunes en UTC: el ingreso es del martes.
         Ingreso(_contratoA, _ana, A(Lunes.AddDays(1), 0, 30), A(Lunes.AddDays(1), 2));
         Ingreso(_contratoA, _ana, A(Lunes, 23, 30), A(Lunes.AddDays(1), 0, 15));
 
@@ -118,11 +118,11 @@ public class ObtenerInformePermanenciaQueryTests
 
         var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
 
-        var ana = informe.PorTrabajador.Single(t => t.Nombre == "Ana PÃ©rez");
+        var ana = informe.PorTrabajador.Single(t => t.Nombre == "Ana Pérez");
         (ana.Dias, ana.Ingresos, ana.IngresosSinSalida, ana.Permanencia).Should().Be((1, 1, 1, TimeSpan.FromHours(8)));
         var luis = informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil");
         (luis.Dias, luis.Frecuencia, luis.Permanencia, luis.IngresosSinSalida).Should().Be((0, (decimal?)0m, TimeSpan.Zero, 1));
-        informe.PorCentro.Single().Dias.Should().Be(1, "el martes de Ana quedÃ³ sin salida");
+        informe.PorCentro.Single().Dias.Should().Be(1, "el martes de Ana quedó sin salida");
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public class ObtenerInformePermanenciaQueryTests
         var finDeSemana = await Handler().Handle(new(Lunes.AddDays(5), Domingo), CancellationToken.None);
 
         semana.PorTrabajador.Single().Dias.Should().Be(3);
-        semana.PorTrabajador.Single().Frecuencia.Should().Be(3m / 5, "un sÃ¡bado con presencia suma a los dÃ­as, no a los laborables");
+        semana.PorTrabajador.Single().Frecuencia.Should().Be(3m / 5, "un sábado con presencia suma a los días, no a los laborables");
         finDeSemana.DiasLaborables.Should().Be(0);
         finDeSemana.PorTrabajador.Single().Frecuencia.Should().BeNull();
     }
@@ -156,9 +156,9 @@ public class ObtenerInformePermanenciaQueryTests
             .Should().Be(("Montajes Moncayo S.L.", 2, 3, TimeSpan.FromHours(7)));
         informe.PorEmpresaContratista.Single(e => e.Id == _otraContratista.Id).Dias.Should().Be(1);
         var centroA = informe.PorCentro.Single(c => c.Id == _centroA.Id);
-        (centroA.Nombre, centroA.Dias, centroA.Permanencia).Should().Be(("Nave logÃ­stica norte", 2, TimeSpan.FromHours(7)));
+        (centroA.Nombre, centroA.Dias, centroA.Permanencia).Should().Be(("Nave logística norte", 2, TimeSpan.FromHours(7)));
         informe.PorCentro.Single(c => c.Id == _centroB.Id).Dias.Should().Be(1);
-        informe.PorTrabajador.Single(t => t.Nombre == "Ana PÃ©rez").Dias.Should().Be(2, "Ana en dos Centros cuenta sus dos dÃ­as");
+        informe.PorTrabajador.Single(t => t.Nombre == "Ana Pérez").Dias.Should().Be(2, "Ana en dos Centros cuenta sus dos días");
     }
 
     [Fact]
@@ -193,8 +193,8 @@ public class ObtenerInformePermanenciaQueryTests
         var justo = await Handler().Handle(new(Domingo.AddDays(-(ObtenerInformePermanenciaQueryHandler.DiasMaximos - 1)), Domingo), CancellationToken.None);
         var unoMas = await Handler().Handle(new(Domingo.AddDays(-ObtenerInformePermanenciaQueryHandler.DiasMaximos), Domingo), CancellationToken.None);
 
-        justo.Desde.Should().Be(Domingo.AddDays(-365), "366 dÃ­as caben");
-        unoMas.Desde.Should().Be(Domingo.AddDays(-365), "367 dÃ­as se recortan por el inicio");
+        justo.Desde.Should().Be(Domingo.AddDays(-365), "366 días caben");
+        unoMas.Desde.Should().Be(Domingo.AddDays(-365), "367 días se recortan por el inicio");
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public class ObtenerInformePermanenciaQueryTests
         var delCentro = await Handler().Handle(new(Lunes, Domingo, CentroId: _centroA.Id), CancellationToken.None);
         var deLaEmpresa = await Handler().Handle(new(Lunes, Domingo, EmpresaContratistaId: _contratista.Id), CancellationToken.None);
 
-        todos.PorCentro.Sum(c => c.Ingresos).Should().Be(3, "fuera del rango, ni el dÃ­a anterior ni el siguiente");
+        todos.PorCentro.Sum(c => c.Ingresos).Should().Be(3, "fuera del rango, ni el día anterior ni el siguiente");
         delCentro.PorCentro.Single().Id.Should().Be(_centroA.Id);
         delCentro.PorCentro.Single().Ingresos.Should().Be(2);
         deLaEmpresa.PorEmpresaContratista.Single().Id.Should().Be(_contratista.Id);
@@ -284,7 +284,7 @@ public class ObtenerInformePermanenciaQueryTests
             .Handle(new(Lunes, Domingo), CancellationToken.None);
         var todoElTenant = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
 
-        conCarteraA.PorTrabajador.Select(t => t.Nombre).Should().Equal("Ana PÃ©rez");
+        conCarteraA.PorTrabajador.Select(t => t.Nombre).Should().Equal("Ana Pérez");
         conCarteraA.PorCentro.Select(c => c.Id).Should().Equal(_centroA.Id);
         conCarteraA.PorEmpresaContratista.Single().Permanencia.Should().Be(TimeSpan.FromHours(1), "las horas del Cliente empresarial B no suman");
         sinCartera.PorTrabajador.Should().BeEmpty();
@@ -301,8 +301,12 @@ public class ObtenerInformePermanenciaQueryTests
         var informe = await new ObtenerInformePermanenciaQueryHandler(
                 Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
             .Handle(new(Lunes, Domingo), CancellationToken.None);
+        var largo = await new ObtenerInformePermanenciaQueryHandler(
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new(Domingo.AddDays(-1000), Domingo), CancellationToken.None);
 
         (informe.Desde, informe.Hasta, informe.DiasLaborables).Should().Be((Lunes, Domingo, 0));
+        largo.Desde.Should().Be(Domingo.AddDays(-365), "el rango efectivo es el mismo con o sin capacidad");
         informe.PorTrabajador.Should().BeEmpty();
         informe.PorEmpresaContratista.Should().BeEmpty();
         informe.PorCentro.Should().BeEmpty();
@@ -318,7 +322,7 @@ public class ObtenerInformePermanenciaQueryTests
 
     /// <summary>Una entrada y, si se da, su salida (AF-06b): del mismo Trabajador y Tenant TEC.</summary>
     private RegistroAcceso Ingreso(
-        ContratoAcceso contrato, Guid trabajador, DateTime entradaUtc, DateTime? salidaUtc, string nombre = "Ana PÃ©rez",
+        ContratoAcceso contrato, Guid trabajador, DateTime entradaUtc, DateTime? salidaUtc, string nombre = "Ana Pérez",
         Guid? tenantTec = null)
     {
         var lugar = new RegistroAcceso.LugarRegistroAcceso(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);

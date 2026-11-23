@@ -71,14 +71,13 @@ public class ObtenerInformePermanenciaQueryHandler(
 
     public async Task<InformePermanenciaDto> Handle(ObtenerInformePermanenciaQuery request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
-            return InformePermanenciaDto.Vacio(request.Desde, request.Hasta);
-
+        // El rango efectivo es puro: se calcula antes de la puerta para que la denegación diga el mismo rango que diría el informe.
         var (desde, hasta) = (request.Desde, request.Hasta);
-        if (hasta < desde)
-            return InformePermanenciaDto.Vacio(desde, hasta);
-        if (hasta.DayNumber - desde.DayNumber >= DiasMaximos)
+        if (hasta >= desde && hasta.DayNumber - desde.DayNumber >= DiasMaximos)
             desde = DateOnly.FromDayNumber(hasta.DayNumber - DiasMaximos + 1);
+
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken) || hasta < desde)
+            return InformePermanenciaDto.Vacio(desde, hasta);
 
         var consulta = new ObtenerBitacoraIngresosQuery(
             request.CentroId, request.EmpresaContratistaId, Desde: desde, Hasta: hasta, ConRecuentos: false);
