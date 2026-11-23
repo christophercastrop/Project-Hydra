@@ -130,7 +130,7 @@ public class ComprobarCredencialTests
         var dto = await ComprobarOk(Token());
 
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
-        // En el orden de la evaluación (por nombre): la entrada genérica ocupa el lugar del requisito de salud.
+        // La entrada genérica va siempre al final, detrás de los demás.
         dto.RequisitosPendientes.Should().Equal(
             new RequisitoPendienteDto(_formacion.Nombre, SujetoDelRequisitoInbound.Trabajador, EstadoRequisitoPendiente.Vencido,
                 new DateOnly(2026, 10, 1), false),
@@ -186,7 +186,76 @@ public class ComprobarCredencialTests
         dto.EmpresaContratistaId.Should().BeNull();
     }
 
+    [Fact]
+    public async Task La_entrada_generica_de_salud_va_al_final_aunque_por_nombre_le_tocara_antes_para_no_delatar_cual_es()
+    {
+        // «Certificado de aptitud» va por nombre entre «Carné…» y «Formación…»: en ese hueco, la portería sabría cuál es.
+        var electrica = Tipo("Formación en riesgo eléctrico", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        Requisito(electrica);
+        Dar(_formacion, new DateOnly(2025, 10, 1));
+
+        var dto = await ComprobarOk(Token());
+
+        dto.RequisitosPendientes.Select(r => r.Requisito).Should().Equal(_formacion.Nombre, electrica.Nombre, null);
+        dto.RequisitosPendientes[^1].ConsulteACoordinacion.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Con_dos_contratos_en_el_Centro_la_Empresa_contratista_es_la_del_contrato_que_da_los_pendientes()
+    {
+        var otra = new Empresa("Andamios Ebro S.L.");
+        _empresas.ListaEmpresas.Add(otra);
+        var anterior = ContratoAcceso.Crear(_cliente, _centro, otra.Id, new DateOnly(2025, 6, 1), null, null);
+        anterior.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(anterior);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Dar(_formacion, new DateOnly(2025, 10, 1), contrato: anterior); // en el anterior, vencida: es el menos favorable
+
+        var dto = await ComprobarOk(Token());
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        (dto.EmpresaContratistaId, dto.EmpresaContratista).Should().Be((otra.Id, "Andamios Ebro S.L."),
+            "la Empresa y los pendientes salen del mismo contrato, no la del más reciente con los del otro");
+        dto.RequisitosPendientes.Should().Contain(r => r.Requisito == _formacion.Nombre && r.Estado == EstadoRequisitoPendiente.Vencido);
+    }
+
+    [Fact]
+    public async Task Una_credencial_del_mismo_Trabajador_emitida_para_otro_Tenant_TEC_no_toma_la_aptitud_del_contrato_ajeno()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _credenciales.Filas.Clear();
+        var deOtroTec = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(Guid.NewGuid(), _trabajador, "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(),
+            Ahora.UtcDateTime.AddDays(-1));
+        _credenciales.Filas.Add(deOtroTec);
+        var token = _firmante.Firmar(new CredencialParaFirmar(
+            deOtroTec.Id, deOtroTec.Serie, [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
+
+        var dto = await ComprobarOk(token);
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequisitosPendientes.Should().BeEmpty();
+        dto.EmpresaContratistaId.Should().BeNull();
+    }
+
     // ---------------------------------------------------------------- Proyección completa (Gestor CAE)
+
+    [Fact]
+    public async Task El_Gestor_CAE_cuya_cartera_no_ve_el_Cliente_empresarial_no_recibe_la_aptitud_aunque_vea_el_Centro()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var dto = await ComprobarOk(Token(), ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound),
+            usuario: Guid.NewGuid(), alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()],
+                centroIdsVisibles: [_centro]));
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado,
+            "la proyección completa sigue la Asignación de Cartera; solo la portería la sustituye por el Centro asignado");
+        dto.RequisitosPendientes.Should().BeEmpty();
+    }
 
     [Fact]
     public async Task El_Gestor_CAE_con_ValidarInbound_ve_la_proyeccion_completa_y_el_requisito_de_salud_con_nombre_pero_sin_fecha()
@@ -324,22 +393,33 @@ public class ComprobarCredencialTests
 
     private static Puerta ConPuerta(params CapacidadInbound[] concedidas) => new(concedidas);
 
-    private async Task<ComprobacionCredencialDto> ComprobarOk(string token, Puerta? puerta = null, Guid? usuario = null)
+    private async Task<ComprobacionCredencialDto> ComprobarOk(
+        string token, Puerta? puerta = null, Guid? usuario = null, AlcanceDatosServiceFalso? alcance = null)
     {
-        var resultado = await Comprobar(token, puerta, usuario: usuario);
+        var resultado = await Comprobar(token, puerta, alcance, usuario: usuario);
         resultado.EsExitoso.Should().BeTrue();
         return resultado.Valor;
     }
 
+    /// <summary>El Gestor CAE con una Asignación de Cartera que ve el Cliente empresarial y el Centro.</summary>
+    private AlcanceDatosServiceFalso GestorConCartera() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+
+    /// <summary>
+    /// Por defecto, el alcance real de cada papel: la portería, sin cartera (su alcance de datos es ninguno, como el rol
+    /// Control de acceso con AlcanceDatosService); el Gestor CAE, con cartera sobre el Cliente empresarial y el Centro.
+    /// </summary>
     private async Task<Result<ComprobacionCredencialDto>> Comprobar(
         string token, Puerta? puerta = null, AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, Guid? usuario = null)
     {
+        puerta ??= ConPuerta(CapacidadInbound.ControlarAcceso);
+        alcance ??= puerta.Concede(CapacidadInbound.ValidarInbound) ? GestorConCartera() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ComprobarCredencialQueryHandler(
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
-            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
             new UsuarioActual(usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero),
-            puerta ?? ConPuerta(CapacidadInbound.ControlarAcceso));
+            puerta);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 
@@ -362,11 +442,12 @@ public class ComprobarCredencialTests
         requisito.Entidad.Should().Be(entidad, "el ámbito del tipo decide a quién se le pide");
     }
 
-    private EvidenciaInbound Dar(TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateOnly? venc = null)
+    private EvidenciaInbound Dar(
+        TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null, DateOnly? venc = null, ContratoAcceso? contrato = null)
     {
         var deEmpresa = tipo.AmbitoAplicacion == AmbitoAplicacion.Empresa;
         var evidencia = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id,
             new EvidenciaInbound.Sujeto(deEmpresa ? null : _trabajador, deEmpresa ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 deEmpresa ? null : "12345678Z"),
@@ -379,6 +460,8 @@ public class ComprobarCredencialTests
 
     internal sealed class Puerta(CapacidadInbound[] concedidas) : IAutorizacionInbound
     {
+        public bool Concede(CapacidadInbound capacidad) => concedidas.Contains(capacidad);
+
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
             Task.FromResult(concedidas.Contains(capacidad));
     }
@@ -416,6 +499,9 @@ public class ComprobarCredencialTests
         public int Agregadas { get; private set; }
 
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Comprobar lee sin seguimiento: una copia rastreada seguiría Emitida tras revocarla.");
+
+        public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Filas.SingleOrDefault(c => c.Id == id));
 
         public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(

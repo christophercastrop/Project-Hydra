@@ -51,6 +51,24 @@ internal sealed record EvaluacionAptitudCentro(
         [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>());
 }
 
+/// <summary>Qué alcance acota los contratos que entran en la evaluación.</summary>
+internal enum AlcanceEvaluacionAptitud
+{
+    /// <summary>
+    /// El del actor: Centro visible y contratos cuyo Cliente empresarial deja ver su Asignación de Cartera («Aptos hoy» y la
+    /// proyección completa de la comprobación de credencial).
+    /// </summary>
+    CarteraDelActor = 0,
+
+    /// <summary>
+    /// El Centro asignado a la portería (AF-01: el rol Control de acceso solo opera en los Centros que le asigna el Gestor CAE y su
+    /// alcance de cartera es ninguno). Entran todos los contratos del Centro en el Tenant actual, sin filtro de cartera. Solo lo
+    /// usa la comprobación de credencial después de comprobar <see cref="CapacidadInbound.ControlarAcceso"/> y que el Centro está
+    /// asignado al usuario; la proyección de portería no lleva contrato, documento ni Cliente empresarial.
+    /// </summary>
+    CentroAsignadoALaPorteria = 1
+}
+
 /// <summary>
 /// La evaluación de aptitud de los Trabajadores de un Centro hoy, extraída de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>
 /// (refactor sin cambio de reglas ni de DTO) para que la comprobación de credencial use exactamente el mismo cálculo. La regla, los
@@ -60,8 +78,9 @@ internal sealed record EvaluacionAptitudCentro(
 /// <b>No autoriza la capacidad.</b> Quien lo llama exige antes su capacidad y decide la proyección: «Aptos hoy» pide
 /// <see cref="CapacidadInbound.LeerInbound"/>, y la comprobación de credencial (AF-05b) <see cref="CapacidadInbound.ControlarAcceso"/>
 /// con el Centro asignado a la portería; la proyección completa pide en los dos <see cref="CapacidadInbound.ValidarInbound"/>. Este servicio devuelve datos completos,
-/// con requisito, causa y fecha, que no deben salir tal cual a un rol sin esa capacidad. Sí aplica el alcance del actor (lado de
-/// gestión, Centro visible y contratos que su Asignación de Cartera deja ver) y da vacío sin decir cuál falla.
+/// con requisito, causa y fecha, que no deben salir tal cual a un rol sin esa capacidad. Por defecto aplica el alcance del actor (lado de
+/// gestión, Centro visible y contratos que su Asignación de Cartera deja ver) y da vacío sin decir cuál falla; con
+/// <see cref="AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria"/> solo el lado de gestión, porque el Centro asignado lo comprobó el llamador.
 /// Es <c>internal</c> y no se registra en DI a propósito: ningún componente de la capa web debe poder inyectarlo y saltarse la puerta de un handler.
 /// Quien lo use desde otra feature lee plantillas, tipos, contratos y evidencias de ContratosAcceso: debe declarar esa dependencia entre
 /// features como lo hace el ratchet de fronteras para los handlers.
@@ -79,13 +98,20 @@ internal sealed class EvaluadorAptitudInbound(
     /// Si se indica, solo se evalúa a ese Trabajador (el de <c>TrabajadorOrigenId</c> de sus evidencias); su resultado es el mismo
     /// que con toda la lista. Si no tiene evidencia en un contrato que cuenta del Centro, no sale (hueco 1 del handler).
     /// </param>
-    public async Task<EvaluacionAptitudCentro> EvaluarAsync(Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    /// <param name="alcance">Qué acota los contratos; por defecto, la cartera del actor.</param>
+    public async Task<EvaluacionAptitudCentro> EvaluarAsync(
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor)
     {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return EvaluacionAptitudCentro.Vacia;
-        var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
-            return EvaluacionAptitudCentro.Vacia;
+        var porCartera = alcance == AlcanceEvaluacionAptitud.CarteraDelActor;
+        if (porCartera)
+        {
+            var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+            if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
+                return EvaluacionAptitudCentro.Vacia;
+        }
 
         var hoy = DiaDeNegocio.Hoy();
         var candidatos = await contratosContext.ContratosAcceso
@@ -97,7 +123,7 @@ internal sealed class EvaluadorAptitudInbound(
         var contratos = new List<ContratoAcceso>();
         foreach (var contrato in candidatos)
         {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            if (!porCartera || await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
                 contratos.Add(contrato);
         }
 
@@ -122,7 +148,7 @@ internal sealed class EvaluadorAptitudInbound(
         var otrosIds = new List<Guid>();
         foreach (var contrato in noCuentan)
         {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            if (!porCartera || await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
                 otrosIds.Add(contrato.Id);
         }
 
@@ -248,7 +274,7 @@ internal sealed class EvaluadorAptitudInbound(
                     x.Nombre, sujeto,
                     MejorDe(exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy),
                     revelaSalud,
-                    !revelaSalud && delTipo.Any(e => e.Estado == EstadoAcreditacion.Rechazada));
+                    !revelaSalud && delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
             })
             .ToList();
 

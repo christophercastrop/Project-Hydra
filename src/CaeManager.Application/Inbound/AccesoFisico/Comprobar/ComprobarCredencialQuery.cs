@@ -101,7 +101,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// </para>
 /// <para>
 /// <b>Credencial.</b> La firma la verifica <see cref="IFirmanteCredencialAcceso"/>; después se lee la credencial por su id en el
-/// Tenant TCE activo (RLS y filtro de Tenant: la de otro Tenant TCE no se encuentra) y vale solo Emitida, con la serie vigente y
+/// Tenant TCE activo, de la base y sin seguimiento (RLS y filtro de Tenant: la de otro Tenant TCE no se encuentra; una revocada
+/// desde otra sesión se ve revocada aunque el contexto del circuito ya la tuviera) y vale solo Emitida, con la serie vigente y
 /// con este Centro en el token y su fecha máxima sin vencer (<see cref="CredencialVerificada.Admite"/>). Si no,
 /// <see cref="ComprobacionCredencialDto.NoValida"/>.
 /// </para>
@@ -112,9 +113,14 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// la del carné que la portería compara con el documento del Trabajador.
 /// </para>
 /// <para>
-/// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la del contrato más reciente que cuenta, como
-/// la proyección restringida de «Aptos hoy»), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que
-/// revelan salud (art. 9 RGPD) salen en una sola entrada genérica, sin nombre, sujeto, estado ni fecha. La proyección completa
+/// <b>Alcance.</b> La proyección completa evalúa con la cartera del Gestor CAE, como «Aptos hoy». La portería no tiene cartera (su
+/// alcance de datos es ninguno): la acota el Centro asignado, y entran todos los contratos que cuentan en ese Centro del Tenant TCE
+/// (<see cref="AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria"/>).
+/// </para>
+/// <para>
+/// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la del contrato que da el estado y los
+/// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
+/// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
 /// <see cref="EstadoRequisitoPendiente.NoAcreditado"/> y sin fecha.
 /// </para>
@@ -150,17 +156,21 @@ public class ComprobarCredencialQueryHandler(
             return Result.Exito(ComprobacionCredencialDto.NoValida);
 
         var hoy = DiaDeNegocio.Hoy();
-        var credencial = await credenciales.ObtenerPorIdAsync(verificada.CredencialId, cancellationToken);
+        var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
         if (credencial is not { Estado: EstadoCredencialAcceso.Emitida }
             || !verificada.Admite(request.CentroId, hoy, credencial.Serie))
             return Result.Exito(ComprobacionCredencialDto.NoValida);
 
         var fechaMaxima = verificada.Centros.Where(c => c.CentroId == request.CentroId).Max(c => c.FechaMaxima);
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
-        var evaluacion = await evaluador.EvaluarAsync(request.CentroId, credencial.TrabajadorOrigenId, cancellationToken);
-        // El Trabajador es el de la credencial solo si su contrato es con el mismo Tenant TEC.
-        var aptitud = evaluacion.Trabajadores.SingleOrDefault(
-            t => t.Dto.TrabajadorId == credencial.TrabajadorOrigenId && t.ContratoMasReciente.TenantContratistaId == credencial.TenantOrigenId);
+        // La portería no tiene cartera (su alcance de datos es ninguno): la acota el Centro asignado, ya comprobado arriba.
+        var evaluacion = await evaluador.EvaluarAsync(
+            request.CentroId, credencial.TrabajadorOrigenId, cancellationToken,
+            completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
+        // El Trabajador es el de la credencial solo si el contrato que da su estado es con el mismo Tenant TEC.
+        var aptitud = evaluacion.Trabajadores.SingleOrDefault(t => t.Dto.TrabajadorId == credencial.TrabajadorOrigenId
+            && evaluacion.ContratosPorId.TryGetValue(t.Dto.ContratoAccesoId, out var contrato)
+            && contrato.TenantContratistaId == credencial.TenantOrigenId);
 
         var documento = completa ? credencial.SujetoDocumentoIdentidad : DniParcialAptosHoy.Enmascarar(credencial.SujetoDocumentoIdentidad);
         if (aptitud is null)
@@ -170,7 +180,8 @@ public class ComprobarCredencialQueryHandler(
                 completa ? credencial.TrabajadorOrigenId : null));
         }
 
-        var empresaId = completa ? aptitud.Dto.EmpresaContratistaId : aptitud.ContratoMasReciente.EmpresaContratistaId;
+        // La Empresa contratista es la del contrato que da el estado y los pendientes, en las dos proyecciones.
+        var empresaId = aptitud.Dto.EmpresaContratistaId;
         var empresa = await empresasContext.Empresas
             .Where(e => e.Id == empresaId)
             .Select(e => e.RazonSocial)
@@ -203,25 +214,16 @@ public class ComprobarCredencialQueryHandler(
 
     /// <summary>
     /// D-1: los requisitos con su estado; los que revelan salud, en una sola entrada genérica (ni cuántos son, ni cuál, ni su estado),
-    /// en el lugar del primero.
+    /// siempre al final: en el lugar del primero, su posición en el orden por nombre delataría cuál es.
     /// </summary>
     private static List<RequisitoPendienteDto> DePorteria(IReadOnlyList<RequisitoPendienteEvaluado> pendientes)
     {
-        var lista = new List<RequisitoPendienteDto>();
-        var generica = false;
-        foreach (var pendiente in pendientes)
-        {
-            if (pendiente.RevelaSalud)
-            {
-                if (!generica)
-                    lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
-                generica = true;
-                continue;
-            }
-
-            lista.Add(new RequisitoPendienteDto(pendiente.Nombre, pendiente.Sujeto, Estado(pendiente), pendiente.Vencimiento, false));
-        }
-
+        var lista = pendientes
+            .Where(p => !p.RevelaSalud)
+            .Select(p => new RequisitoPendienteDto(p.Nombre, p.Sujeto, Estado(p), p.Vencimiento, false))
+            .ToList();
+        if (pendientes.Any(p => p.RevelaSalud))
+            lista.Add(new RequisitoPendienteDto(null, null, null, null, ConsulteACoordinacion: true));
         return lista;
     }
 

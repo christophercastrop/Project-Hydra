@@ -68,6 +68,10 @@ internal static class EvidenciasInboundProyeccion
     public static bool EstaAceptada(EvidenciaInbound evidencia) =>
         evidencia.Estado == Domain.Documentos.EstadoAcreditacion.Aceptada;
 
+    /// <summary>¿La evidencia está Rechazada? (la comprobación de credencial, AF-05b, distingue «rechazado» de «sin documento»).</summary>
+    public static bool EstaRechazada(EvidenciaInbound evidencia) =>
+        evidencia.Estado == Domain.Documentos.EstadoAcreditacion.Rechazada;
+
     /// <summary>La misma pregunta que <see cref="EstaAceptada"/>, como expresión traducible a SQL para filtrar en consulta.</summary>
     public static System.Linq.Expressions.Expression<Func<EvidenciaInbound, bool>> AceptadaEnConsulta { get; } =
         e => e.Estado == Domain.Documentos.EstadoAcreditacion.Aceptada;
