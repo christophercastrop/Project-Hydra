@@ -282,7 +282,9 @@ else if (_errorCarga is not null)
             _filas = adjuntos.Select(a => new FilaReparto(a, EdicionDe(a.Id), NombresConocidos(a))).ToList();
             // Un destino o un tipo que no está en los selectores pudo crearse o proponerse después de leerlos: se releen en la
             // próxima carga (la de después de una acción, la de «Reintentar» o la recarga del hilo) en vez de esperar a cambiar de hilo.
-            if (_filas.Any(f => f.Pendiente && !f.NombresConocidos)) _selectoresCargados = false;
+            // Igual con el dueño que Vega propone: un Trabajador dado de alta después de leerlos dejaría la fila «Dudoso» hasta cambiar de hilo.
+            if (_filas.Any(f => f.Pendiente && (!f.NombresConocidos || f.Adjunto.LecturaVega is { Estado: EstadoLecturaVega.Cae } vega && DuenoVega(vega) is null)))
+                _selectoresCargados = false;
             _errorCarga = null;
             // Sin filas pendientes, o con el adjunto en foco ya fuera de la lista, no hay nada que mostrar «uno a uno»: se vuelve a la lista.
             if (_enFoco && (!_filas.Any(f => f.Pendiente) || FilaEnFoco is null)) _enFoco = false;

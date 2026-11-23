@@ -195,23 +195,42 @@ public class RepartoAdjuntosLecturaVegaTests
     }
 
     [Fact]
-    public async Task Cada_Trabajador_y_cada_Empresa_se_comprueban_una_sola_vez_por_consulta_aunque_salgan_en_varias_filas()
+    public async Task Cada_lista_de_alcance_se_pide_una_sola_vez_por_consulta_para_todos_los_duenos_y_destinos()
     {
         var adjuntos = Enumerable.Range(0, 6).Select(_ => Sembrar()).ToList();
-        // Lo que pide la consulta sin lecturas (la visibilidad del hilo), para contar solo lo que añaden los dueños.
+        // Lo que pide la consulta sin lecturas ni destinos (la visibilidad del hilo), para contar solo lo que añaden las filas.
         var sinLecturas = new AlcanceQueCuenta();
         await Leer(sinLecturas);
+        // Un Trabajador o una Empresa distintos por fila, y cada adjunto con su dueño también como destino.
         for (var i = 0; i < adjuntos.Count; i++)
-            _contexto.ListaLecturasVegaAdjunto.Add(i % 2 == 0
-                ? LecturaVegaAdjunto.Leida(adjuntos[i].Id, true, "Aptitud médica", Tipo, 90, Trabajador, null, null, Ahora)
-                : LecturaVegaAdjunto.Leida(adjuntos[i].Id, true, "Seguro", Tipo, 90, null, Empresa, null, Ahora));
+        {
+            Guid? trabajador = i % 2 == 0 ? Guid.NewGuid() : null;
+            Guid? empresa = i % 2 == 0 ? null : Guid.NewGuid();
+            adjuntos[i].FijarDestino(trabajador, empresa, null);
+            _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(adjuntos[i].Id, true, "Seguro", Tipo, 90, trabajador, empresa, null, Ahora));
+        }
         var alcance = new AlcanceQueCuenta();
 
         var filas = await Leer(alcance);
 
-        filas.Should().HaveCount(6).And.OnlyContain(f => f.LecturaVega!.Estado == EstadoLecturaVega.Cae);
+        filas.Should().HaveCount(6).And.OnlyContain(f => f.LecturaVega!.Estado == EstadoLecturaVega.Cae)
+            .And.OnlyContain(f => f.DestinoTrabajadorId != null || f.DestinoEmpresaId != null);
         (alcance.LecturasTrabajadores - sinLecturas.LecturasTrabajadores).Should().Be(1);
         (alcance.LecturasEmpresasParaGestion - sinLecturas.LecturasEmpresasParaGestion).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task CarteraEnMemoria_decide_la_Empresa_para_gestion_igual_que_la_extension(bool accesoTotal, bool enLaCartera)
+    {
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: accesoTotal, empresaIdsParaGestion: accesoTotal ? null : enLaCartera ? [Empresa] : []);
+
+        foreach (var comoConjunto in new[] { true, false })
+            (await new CaeManager.Application.Common.CarteraEnMemoria(alcance, comoConjunto).EmpresaParaGestionVisibleAsync(Empresa))
+                .Should().Be(await CaeManager.Application.Common.AlcanceDatosServiceExtensions.EmpresaParaGestionVisibleAsync(alcance, Empresa))
+                .And.Be(accesoTotal || enLaCartera);
     }
 
     // Vuelve a implementar la interfaz para contar cuántas veces se pide cada lista de alcance; lo demás, como el falso de siempre.

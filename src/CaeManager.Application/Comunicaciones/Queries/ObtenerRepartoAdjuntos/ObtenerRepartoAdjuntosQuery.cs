@@ -65,22 +65,11 @@ public class ObtenerRepartoAdjuntosQueryHandler(
             filas.Where(f => f.DocumentoId is not null).Select(f => f.DocumentoId!.Value).Distinct().ToList(),
             documentosContext, proyectosContext, cancellationToken);
 
-        // Cada Id se comprueba una sola vez por consulta, aunque salga en varias filas o como destino y como dueño a la vez: sin esto,
-        // un hilo con muchos adjuntos repetía la misma comprobación por fila.
-        var trabajadoresVisibles = new Dictionary<Guid, bool>();
-        var empresasVisibles = new Dictionary<Guid, bool>();
-        async Task<bool> TrabajadorVisibleAsync(Guid id)
-        {
-            if (!trabajadoresVisibles.TryGetValue(id, out var visible))
-                trabajadoresVisibles[id] = visible = await alcanceDatos.TrabajadorVisibleAsync(id, cancellationToken);
-            return visible;
-        }
-        async Task<bool> EmpresaVisibleAsync(Guid id)
-        {
-            if (!empresasVisibles.TryGetValue(id, out var visible))
-                empresasVisibles[id] = visible = await alcanceDatos.EmpresaParaGestionVisibleAsync(id, cancellationToken);
-            return visible;
-        }
+        // Cada lista de alcance se lee una vez por consulta y se busca en un conjunto (CarteraEnMemoria), para el destino y para el
+        // dueño de Vega: sin esto, un hilo con muchos adjuntos repetía por fila la petición y el recorrido de la lista.
+        var cartera = new CarteraEnMemoria(alcanceDatos);
+        Task<bool> TrabajadorVisibleAsync(Guid id) => cartera.TrabajadorVisibleAsync(id, cancellationToken);
+        Task<bool> EmpresaVisibleAsync(Guid id) => cartera.EmpresaParaGestionVisibleAsync(id, cancellationToken);
 
         var resultado = new List<AdjuntoRepartoDto>(filas.Count);
         foreach (var fila in filas)

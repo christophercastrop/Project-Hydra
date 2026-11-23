@@ -1166,6 +1166,25 @@ public class RepartoAdjuntosPanelTests : BunitContext
         NotasVega(cut).Should().BeEmpty();
     }
 
+    [Fact]
+    public void Un_CAE_con_dueno_que_la_pantalla_no_puede_nombrar_es_dudoso_tambien_con_destino_o_ya_asignado_y_sin_pedir_elegir()
+    {
+        // La degradación de D3 no depende de que la fila esté pendiente: con destino ya elegido o ya asignada queda «Dudoso», sin la
+        // petición (una persona ya eligió) y sin el identificador del dueño.
+        var desconocido = Guid.NewGuid();
+        Preparar(Roles.GestorCae,
+            Adj("con-destino.pdf", trabajador: Marta, vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)),
+            Adj("asignado.pdf", trabajador: Pedro, tipo: TipoDniTrabajador, estado: EstadoRepartoAdjunto.Asignado,
+                vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)));
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        cut.FindAll(".adjb-hc button").Single(b => b.TextContent.Trim().StartsWith("Ver resueltos")).Click();
+
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+        NotasVega(cut).Should().BeEmpty();
+        cut.Markup.Should().NotContain(desconocido.ToString());
+    }
+
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => ahora;
