@@ -247,6 +247,11 @@
         {
             // El circuito se cerró entre el render y el foco.
         }
+        catch (JSException)
+        {
+            // El campo dejó de estar pintado entre el render y el foco (una ElementReference no se vacía al retirarse el
+            // elemento): sin foco no se pierde nada, y la página no debe caer al aviso de error por ello.
+        }
     }
 
     private async Task TeclaAsync(KeyboardEventArgs e)
@@ -349,7 +354,8 @@
         finally
         {
             _comprobando = false;
-            _enfocar = !_noAsignado;
+            if (generacion == _generacion)
+                _enfocar = !_noAsignado;
         }
     }
 
@@ -402,6 +408,10 @@
                 else
                 {
                     _error = MensajeDeError(codigo);
+                    // La clave ya sirvió para otro registro: repetir con ella daría el mismo rechazo. Como dice el aviso, hay
+                    // que volver a leer la credencial, que estrena una comprobación y una clave nuevas.
+                    if (codigo == RegistroAccesoErrores.ClaveYaUsada.Codigo)
+                        Olvidar();
                 }
                 return;
             }
@@ -425,7 +435,8 @@
         finally
         {
             _registrando = false;
-            _enfocar = !_noAsignado;
+            if (generacion == _generacion)
+                _enfocar = !_noAsignado;
         }
     }
 
