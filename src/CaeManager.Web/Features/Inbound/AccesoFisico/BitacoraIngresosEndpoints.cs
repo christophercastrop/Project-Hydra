@@ -52,7 +52,7 @@ public static class BitacoraIngresosEndpoints
         CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? desde = null, string? hasta = null, string? agrupar = null)
     {
-        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta)
+        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta || consulta.Desde > consulta.Hasta)
             return Results.BadRequest();
 
         var informe = await mediator.Send(consulta, cancellationToken);
@@ -64,7 +64,8 @@ public static class BitacoraIngresosEndpoints
         var pdf = GeneradorPdfResumenPermanencia.Generar(
             textos["PdfTitulo"].Value, subtitulo,
             [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
-            [160, 55, 65, 75, 75, 85], filas);
+            [125, 100, 65, 70, 75, 80], filas,
+            [textos["PieHoras"].Value, textos["ResPieFrecuencia"].Value, .. consulta.CentroId is null && consulta.EmpresaContratistaId is null ? Array.Empty<string>() : [textos["PdfFiltrado"].Value]]);
 
         await registroExportacion.RegistrarAsync(
             nameof(RegistroAcceso), filas.Count,
@@ -93,14 +94,14 @@ public static class BitacoraIngresosEndpoints
             BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
             BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
             _ => "—",
-        }, 30),
+        }, 22),
         r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
-        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorIngreso(r),
+        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r),
         r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
     ];
 
-    // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 30 caracteres, pensando en
-    // la columna de 160 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
+    // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 22 caracteres, pensando en
+    // la columna de 125 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
     private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..(maximo - 1)] + "…";
 
     public static async Task<IResult> ExportarCsvAsync(

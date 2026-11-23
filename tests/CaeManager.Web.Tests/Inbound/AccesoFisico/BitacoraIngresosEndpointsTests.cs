@@ -229,10 +229,22 @@ public class BitacoraIngresosEndpointsTests
         registro.Filas.Should().Be(filasEsperadas);
     }
 
+    [Fact]
+    public void La_media_es_por_dia_con_presencia_y_no_por_ingreso()
+    {
+        // Un día con dos ingresos de 4 h: la media por día es 8 h (por ingreso saldría 4 h).
+        var dosIngresosUnDia = new ResumenPermanenciaDto(null, "Ana", 1, 0.1m, TimeSpan.FromHours(8), 2, 0);
+        var sinSalidas = dosIngresosUnDia with { Permanencia = TimeSpan.Zero, Ingresos = 0, IngresosSinSalida = 2 };
+
+        BitacoraIngresosUi.MediaPorDia(dosIngresosUnDia).Should().Be(BitacoraIngresosUi.Duracion(TimeSpan.FromHours(8)));
+        BitacoraIngresosUi.MediaPorDia(sinSalidas).Should().Be("—");
+    }
+
     [Theory]
     [InlineData(null, "2026-11-13")]
     [InlineData("2026-11-02", null)]
     [InlineData("02/11/2026", "2026-11-13")]
+    [InlineData("2026-11-13", "2026-11-02")]
     public async Task El_PDF_sin_las_dos_fechas_validas_es_una_peticion_incorrecta_y_no_consulta_ni_deja_rastro(string? desde, string? hasta)
     {
         var mediador = new MediadorDeInforme(InformeDePrueba());

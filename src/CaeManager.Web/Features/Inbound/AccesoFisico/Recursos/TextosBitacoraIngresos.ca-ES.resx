@@ -199,4 +199,7 @@
   <data name="PdfSubtitulo" xml:space="preserve">
     <value>Del {0} al {1} · {2} dies laborables · Agrupat per {3}</value>
   </data>
+  <data name="PdfFiltrado" xml:space="preserve">
+    <value>Informe filtrat per Centre o per Empresa contractista: no inclou la resta.</value>
+  </data>
 </root>

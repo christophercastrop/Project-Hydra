@@ -36,9 +36,9 @@ public static class BitacoraIngresosUi
     /// <summary>Horas totales de un resumen; sin ningún ingreso con salida no hay horas.</summary>
     public static string HorasTotales(ResumenPermanenciaDto resumen) => resumen.Ingresos > 0 ? Duracion(resumen.Permanencia) : "—";
 
-    /// <summary>Media de horas por ingreso con salida (la «Media por día» de la maqueta); sin ellos no hay media.</summary>
-    public static string MediaPorIngreso(ResumenPermanenciaDto resumen) =>
-        resumen.Ingresos > 0 ? Duracion(resumen.Permanencia / resumen.Ingresos) : "—";
+    /// <summary>Media de horas por día con presencia (la «Media por día» de la maqueta); sin ingresos con salida no hay media.</summary>
+    public static string MediaPorDia(ResumenPermanenciaDto resumen) =>
+        resumen.Ingresos > 0 && resumen.Dias > 0 ? Duracion(resumen.Permanencia / resumen.Dias) : "—";
 
     /// <summary>Cómo se agrupa el resumen de permanencia: por Trabajador, por Empresa contratista o por Centro.</summary>
     public enum Agrupacion { Trabajador, Empresa, Centro }

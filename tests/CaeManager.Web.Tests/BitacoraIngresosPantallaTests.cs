@@ -550,7 +550,12 @@ public class BitacoraIngresosPantallaTests : BunitContext
     public async Task El_resumen_se_descarga_en_PDF_con_los_mismos_filtros_y_la_agrupacion_elegida()
     {
         PrepararInforme();
-        var cut = await ResumenConFechasAsync();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
         await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
 
         cut.Find("button[data-agrupar=empresa]").Click();
@@ -564,7 +569,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         criterios["centro"].ToString().Should().Be(CentroId.ToString());
         criterios["desde"].ToString().Should().Be("2026-11-02");
         criterios["hasta"].ToString().Should().Be("2026-11-13");
-        criterios.Should().NotContainKey("trabajador", "el informe no filtra por Trabajador");
+        criterios.Should().NotContainKey("trabajador", "el informe no filtra por Trabajador aunque el listado tuviera uno escrito");
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("el resumen no ofrece el CSV del listado");
     }
 

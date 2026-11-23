@@ -16,8 +16,28 @@ public static class GeneradorPdfResumenPermanencia
     private const double Margen = 40;
     private const double AltoFila = 20;
 
+    // shortcut: parte las notas por palabras a 105 caracteres (A4 con 9 pt), sin medir el texto; medir con XGraphics si hay notas muy anchas.
+    private static IEnumerable<string> Partir(string nota)
+    {
+        var linea = new System.Text.StringBuilder();
+        foreach (var palabra in nota.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (linea.Length > 0 && linea.Length + 1 + palabra.Length > 105)
+            {
+                yield return linea.ToString();
+                linea.Clear();
+            }
+            if (linea.Length > 0)
+                linea.Append(' ');
+            linea.Append(palabra);
+        }
+        if (linea.Length > 0)
+            yield return linea.ToString();
+    }
+
     public static byte[] Generar(
-        string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas)
+        string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas,
+        IReadOnlyList<string>? notas = null)
     {
         using var documento = new PdfDocument();
         var fuenteTitulo = new XFont(EmbeddedFontResolver.NombreFuente, 16, XFontStyleEx.Bold);
@@ -67,6 +87,16 @@ public static class GeneradorPdfResumenPermanencia
                 x += anchoColumnas[i];
             }
             y += AltoFila;
+        }
+
+        // Las notas (definiciones y filtros) van bajo la tabla: el PDF debe explicarse solo.
+        y += 6;
+        foreach (var linea in (notas ?? []).SelectMany(Partir))
+        {
+            if (y + AltoFila > pagina!.Height.Point - Margen)
+                NuevaPagina(conTitulo: false);
+            graficos!.DrawString(linea, fuenteSubtitulo, XBrushes.Gray, new XPoint(Margen, y));
+            y += 12;
         }
 
         graficos?.Dispose();
