@@ -169,8 +169,10 @@ public class RepartoAdjuntosLecturaVegaTests
         return lectura;
     }
 
+    // Con los dos dueños la regla de los dos dueños decide antes que la cartera, así que este caso no prueba la comprobación de cartera
+    // (la prueban los dos tests de un único dueño de arriba): prueba que el dueño que la sesión sí alcanza tampoco se propone.
     [Fact]
-    public async Task Si_la_sesion_no_alcanza_uno_de_los_duenos_que_traia_la_lectura_la_fila_es_dudosa_y_no_propone_el_otro()
+    public async Task Con_los_dos_duenos_y_la_sesion_alcanzando_solo_a_uno_la_fila_es_dudosa_y_no_propone_al_que_alcanza()
     {
         var adjunto = Sembrar();
         _contexto.ListaLecturasVegaAdjunto.Add(LeidaConLosDosDuenos(adjunto.Id));
@@ -183,6 +185,30 @@ public class RepartoAdjuntosLecturaVegaTests
         var dudoso = new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null);
         (await Leer(sinTrabajadores)).Single().LecturaVega.Should().Be(dudoso);
         (await Leer(sinEmpresa)).Single().LecturaVega.Should().Be(dudoso);
+    }
+
+    [Fact]
+    public async Task Un_CAE_sin_ningun_dueno_sale_de_la_consulta_como_dudoso_sin_tipo_ni_dueno()
+    {
+        var adjunto = Sembrar();
+        _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(adjunto.Id, true, "Aptitud médica", Tipo, 95, null, null, null, Ahora));
+
+        (await Leer()).Single().LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null));
+    }
+
+    // La derivación ya no da un «CAE» sin dueño (exige TieneDuenoUnico), así que la consulta de arriba no llega a la defensa de la salida:
+    // esta la prueba sola, por si la derivación cambiara. Lo que no es «CAE» no se toca: «No CAE» y el dudoso no llevan dueño.
+    [Fact]
+    public async Task La_salida_de_la_consulta_degrada_por_si_misma_un_CAE_sin_ningun_dueno()
+    {
+        static Task<bool> Visible(Guid _) => Task.FromResult(true);
+        var dudoso = new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null);
+        var noCae = new LecturaVegaRepartoDto(EstadoLecturaVega.NoCae, null, null, null, null);
+
+        (await ObtenerRepartoAdjuntosQueryHandler.LecturaAlcanzableAsync(
+            new LecturaVegaRepartoDto(EstadoLecturaVega.Cae, "Aptitud médica", Tipo, null, null), Visible, Visible)).Should().Be(dudoso);
+        (await ObtenerRepartoAdjuntosQueryHandler.LecturaAlcanzableAsync(noCae, Visible, Visible)).Should().Be(noCae);
+        (await ObtenerRepartoAdjuntosQueryHandler.LecturaAlcanzableAsync(dudoso, Visible, Visible)).Should().Be(dudoso);
     }
 
     [Fact]

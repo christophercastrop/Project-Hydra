@@ -93,14 +93,16 @@ public class ObtenerRepartoAdjuntosQueryHandler(
     /// los salta. Si esta sesión no alcanza alguno de los dueños que la lectura traía, no hay para ella un dueño único (D3): la fila es
     /// dudosa, sin tipo ni dueño, nunca un «CAE» que proponga al dueño que sí alcanza. El dominio no deja guardar los dos dueños a la
     /// vez, pero la tabla no lo impide: se degrada por cualquiera de ellos, no solo cuando se queda sin ninguno, y con los dos no hay
-    /// dueño único aunque los alcance.
+    /// dueño único aunque los alcance. Un «CAE» sin ninguno de los dos tampoco sale: <see cref="DerivacionLecturaVega.Derivar"/> ya no
+    /// lo produce (exige <c>TieneDuenoUnico</c>), pero D3 se cumple aquí, en la salida de la consulta, sin depender de ello.
     /// </summary>
-    private static async Task<LecturaVegaRepartoDto?> LecturaAlcanzableAsync(
+    internal static async Task<LecturaVegaRepartoDto?> LecturaAlcanzableAsync(
         LecturaVegaRepartoDto? lectura, Func<Guid, Task<bool>> trabajadorVisible, Func<Guid, Task<bool>> empresaVisible)
     {
         if (lectura is null) return null;
         var sinDuenoUnicoAlcanzable =
-            lectura is { DuenoTrabajadorId: not null, DuenoEmpresaId: not null }
+            lectura is { Estado: EstadoLecturaVega.Cae, DuenoTrabajadorId: null, DuenoEmpresaId: null }
+            || lectura is { DuenoTrabajadorId: not null, DuenoEmpresaId: not null }
             || (lectura.DuenoTrabajadorId is { } trabajadorId && !await trabajadorVisible(trabajadorId))
             || (lectura.DuenoEmpresaId is { } empresaId && !await empresaVisible(empresaId));
         return sinDuenoUnicoAlcanzable ? new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null) : lectura;

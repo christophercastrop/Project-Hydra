@@ -208,6 +208,8 @@ else if (_errorCarga is not null)
     private Dictionary<Guid, string> _nombresEmpresas = [];
     private Dictionary<Guid, string> _nombresTipos = [];
     private bool _selectoresCargados;
+    // Los dueños de Vega ausentes de los selectores por los que ya se releyeron en esta conversación (una vez por dueño).
+    private readonly HashSet<Guid> _duenosVegaReleidos = [];
     private bool _selectorFallo;
     private IReadOnlyList<EtiquetaTrabajador> _etiquetasTrabajadores = [];
     private bool _filaSinAsignar;
@@ -251,6 +253,7 @@ else if (_errorCarga is not null)
         _filas = [];
         _ediciones.Clear();
         _selectoresCargados = false;
+        _duenosVegaReleidos.Clear();
         _selectorFallo = false;
         _plegado = _verResueltos = _agruparPorTrabajador = _enFoco = false;
         // El visor es de la conversación que se dejó: no sigue abierto sobre otra.
@@ -283,7 +286,14 @@ else if (_errorCarga is not null)
             // Un destino o un tipo que no está en los selectores pudo crearse o proponerse después de leerlos: se releen en la
             // próxima carga (la de después de una acción, la de «Reintentar» o la recarga del hilo) en vez de esperar a cambiar de hilo.
             // Igual con el dueño que Vega propone: un Trabajador dado de alta después de leerlos dejaría la fila «Dudoso» hasta cambiar de hilo.
-            if (_filas.Any(f => f.Pendiente && (!f.NombresConocidos || f.Adjunto.LecturaVega is { Estado: EstadoLecturaVega.Cae } vega && DuenoVega(vega) is null)))
+            // Pero cada dueño ausente solo provoca una relectura por conversación: el que nunca estará en los selectores (fuera de la
+            // cartera, o una Empresa contraparte) no hace releerlos en cada carga.
+            var duenoAusenteNuevo = false;
+            foreach (var f in _filas)
+                if (f.Pendiente && f.Adjunto.LecturaVega is { Estado: EstadoLecturaVega.Cae } vega && DuenoVega(vega) is null
+                    && (vega.DuenoTrabajadorId ?? vega.DuenoEmpresaId) is { } duenoId && _duenosVegaReleidos.Add(duenoId))
+                    duenoAusenteNuevo = true;
+            if (duenoAusenteNuevo || _filas.Any(f => f.Pendiente && !f.NombresConocidos))
                 _selectoresCargados = false;
             _errorCarga = null;
             // Sin filas pendientes, o con el adjunto en foco ya fuera de la lista, no hay nada que mostrar «uno a uno»: se vuelve a la lista.

@@ -1114,6 +1114,45 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.Markup.Should().NotContain(desconocido.ToString());
     }
 
+    [Fact]
+    public void Un_dueno_de_Vega_ausente_de_los_selectores_los_hace_releer_una_sola_vez_por_conversacion()
+    {
+        // El dueño que puede llegar a los selectores (un Trabajador dado de alta después de leerlos) se nombra tras una relectura; el que
+        // nunca estará en ellos (aquí, una Empresa que no es de la cartera) no hace releerlos en cada carga del hilo.
+        var nuevo = Guid.NewGuid();
+        var ajena = Guid.NewGuid();
+        var mediador = Preparar(Roles.GestorCae,
+            Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: nuevo, tipo: TipoDniTrabajador)),
+            Adj("seguro.pdf", vega: Vega(esCae: true, confianza: 90, empresa: ajena, tipo: TipoSeguroEmpresa)));
+        var cut = Pintar();
+        int LecturasSelectores() => mediador.De<ObtenerTrabajadoresParaSelectorQuery>().Count();
+        int CargasReparto() => mediador.De<ObtenerRepartoAdjuntosQuery>().Count();
+        void Recargar() => cut.Render(p => p.Add(x => x.Recarga, new object()));
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        LecturasSelectores().Should().Be(1);
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+
+        mediador.Trabajadores.Add(new(nuevo, "Lucía Mora", null, null));
+        Recargar();
+        cut.WaitForAssertion(() => Distintivos(cut).Should().BeEquivalentTo("CAE", "Dudoso"));
+        LecturasSelectores().Should().Be(2, "los dueños ausentes en la primera carga hacen releer los selectores una vez");
+
+        Recargar();
+        Recargar();
+        Recargar();
+        cut.WaitForAssertion(() => CargasReparto().Should().Be(5));
+        LecturasSelectores().Should().Be(2, "la Empresa que nunca estará en los selectores no los hace releer en cada carga");
+
+        // Un dueño ausente que el hilo no traía antes da una relectura más, y solo una.
+        mediador.Reparto.Add(Adj("aptitud.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: Guid.NewGuid(), tipo: TipoDniTrabajador)));
+        Recargar();
+        Recargar();
+        Recargar();
+        cut.WaitForAssertion(() => CargasReparto().Should().Be(8));
+        LecturasSelectores().Should().Be(3);
+    }
+
     [Theory]
     [InlineData(true, 40, true)]
     [InlineData(true, 95, false)]
