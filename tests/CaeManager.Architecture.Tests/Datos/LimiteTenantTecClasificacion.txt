@@ -110,6 +110,7 @@ CrearIncidenciaCommand	no-aplica
 CrearLineaWhatsAppCommand	no-aplica
 CrearMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 CrearNotaInternaConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+CrearOActualizarPlantillaCredencialCommand	no-aplica
 CrearOperadorCaeExternoCommand	no-aplica	alta por el Actor de Plataforma TALVEG de un Tenant nuevo, que nace sin el marcador
 CrearPlantillaDocumentoCommand	no-aplica
 CrearPlantillaRequisitosCommand	no-aplica

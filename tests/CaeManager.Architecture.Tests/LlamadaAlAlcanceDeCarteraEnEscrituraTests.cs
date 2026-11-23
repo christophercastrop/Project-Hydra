@@ -476,6 +476,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
                 new(typeof(ICurrentUserService), nameof(ICurrentUserService.ObtenerRolEfectivoAsync)),
                 new(typeof(IAlcanceDatosService), nameof(IAlcanceDatosService.AlcanzaElTenantEnteroAsync)),
             ]),
+        ["AccesoFisico.CrearOActualizarPlantillaCredencialCommandHandler"] = new(
+            "configura la plantilla de credencial del Tenant TCE (AF-16a), una por Tenant y común a los carnés de todos sus " +
+            "Centros: solo si AlcanzaElTenantEnteroAsync, como las plantillas de requisitos por Actividad o por riesgo; una " +
+            "cartera acotada no decide lo que llevan los carnés de los Centros de otro Gestor CAE",
+            Guardas: [new(typeof(IAlcanceDatosService), nameof(IAlcanceDatosService.AlcanzaElTenantEnteroAsync))]),
 
         // ── Alta de una raíz nueva: no hay fila existente cuya cartera mirar ────────────────────
         ["Clientes.CrearClienteCommandHandler"] = new(
@@ -597,7 +602,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 51;
+    private const int MaximoDeExentos = 52;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;
