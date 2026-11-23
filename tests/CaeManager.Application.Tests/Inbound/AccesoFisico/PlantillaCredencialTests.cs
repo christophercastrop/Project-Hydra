@@ -151,9 +151,17 @@ public class PlantillaCredencialTests
         var resultado = await Handler().Handle(
             new CrearOActualizarPlantillaCredencialCommand([CampoOpcionalCredencial.FechaValidez], null, Guid.NewGuid()), default);
 
-        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        resultado.Error.Should().Be(PlantillaCredencialErrores.Conflicto);
         _repositorio.Guardada!.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.Foto);
         _unidad.Guardados.Should().Be(1);
+    }
+
+    // AF-16b cierra la BAJA de #2443: había dos códigos de conflicto (el común y uno propio de la plantilla) según el camino.
+    // La pantalla reconoce el conflicto por el código común, como en el resto de agregados editables; uno propio lo esconde.
+    [Fact]
+    public void El_conflicto_de_la_plantilla_usa_el_codigo_comun_de_concurrencia_optimista()
+    {
+        PlantillaCredencialErrores.Conflicto.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
     }
 
     [Fact]

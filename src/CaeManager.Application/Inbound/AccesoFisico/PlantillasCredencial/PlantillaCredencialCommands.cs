@@ -10,8 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial;
 
-// Plantilla de credencial del Tenant TCE (plan de control de acceso físico, AF-16a; tarjeta 42). Sin pantalla: la pantalla y
-// que el carné la lea son AF-16b. Autorización como las demás escrituras de configuración Inbound del Tenant TCE:
+// Plantilla de credencial del Tenant TCE (plan de control de acceso físico, AF-16a; tarjeta 42). La pantalla es AF-16b
+// (Web, Features/Inbound/AccesoFisico/Pages/PlantillaCredencialPagina.razor); que el carné del Tenant TEC la lea exige ampliar
+// app_inbound_tec_credenciales() y queda fuera de AF-16b. Autorización como las demás escrituras de configuración Inbound del Tenant TCE:
 // GestionarInbound por la puerta IAutorizacionInbound como primera orden (el rol Control de acceso y el lado del Tenant TEC,
 // con papel Outbound, no la tienen) y, porque la plantilla vale para todo el Tenant TCE, alcanzar el Tenant entero, como las
 // plantillas de requisitos por Actividad o por riesgo (PlantillaRequisitosAutorizacion): una cartera acotada no decide lo
@@ -56,8 +57,12 @@ public static class PlantillaCredencialErrores
         "PlantillaCredencial.SinAlcance",
         "La plantilla de credencial vale para toda la organización: cambiarla exige alcanzar todos sus Centros.");
 
+    // Un único error de conflicto, con el código común de ConcurrenciaOptimista, para los cuatro caminos (alta que ya existe,
+    // edición de una que ya no existe, versión vista distinta y choque al guardar): la pantalla lo distingue por ese código,
+    // como en el resto de agregados editables, y no por uno propio de la plantilla.
     public static readonly Error Conflicto = Error.Crear(
-        "PlantillaCredencial.Conflicto", "Otra persona ha cambiado la plantilla de credencial a la vez. Vuelve a abrirla.");
+        ConcurrenciaOptimista.CodigoConflicto,
+        "Otra persona ha cambiado la plantilla de credencial mientras la editabas. Vuelve a abrirla para ver los cambios y aplica los tuyos de nuevo.");
 
     public static Error Invalida(string mensaje) => Error.Crear("PlantillaCredencial.Invalida", mensaje);
 }
@@ -90,8 +95,8 @@ public class CrearOActualizarPlantillaCredencialCommandHandler(
         if ((existente is null) != (request.VersionEsperada is null))
             return Result.Fallo(PlantillaCredencialErrores.Conflicto);
         if (existente is not null
-            && ConcurrenciaOptimista.Verificar(existente, request.VersionEsperada!.Value, "la plantilla de credencial") is { } conflicto)
-            return Result.Fallo(conflicto);
+            && ConcurrenciaOptimista.Verificar(existente, request.VersionEsperada!.Value, "la plantilla de credencial") is not null)
+            return Result.Fallo(PlantillaCredencialErrores.Conflicto);
 
         try
         {
