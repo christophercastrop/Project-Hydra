@@ -103,6 +103,7 @@ public class ObtenerInformePermanenciaQueryHandler(
         return total;
     }
 
+    // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
     private static List<ResumenPermanenciaDto> Resumir<TClave>(
         List<IngresoBitacoraDto> ingresos, Func<IngresoBitacoraDto, TClave> clave,
         Func<IngresoBitacoraDto, (Guid? Id, string? Nombre)> quien, int laborables) where TClave : notnull =>
@@ -117,7 +118,6 @@ public class ObtenerInformePermanenciaQueryHandler(
                     conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)),
                     conSalida.Count, grupo.Count() - conSalida.Count);
             })
-            // Dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
             .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
             .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
             .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)
