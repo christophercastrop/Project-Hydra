@@ -26,8 +26,14 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// <b>Quién registra.</b> Exactamente uno de <see cref="RegistradoPorUsuarioId"/> (una persona del Tenant TCE en la portería)
 /// o <see cref="PuntoDeAccesoId"/> (un lector de tercero, AF-13a). El cierre automático (<see cref="TipoRegistroAcceso.SalidaAutomatica"/>,
 /// AF-10) no tiene ninguno de los dos, y su Medio y su actor están sin fijar: esta fábrica no lo crea, y la base tampoco
-/// (<c>CK_RegistrosAcceso_TipoValido</c> no incluye el valor) hasta que AF-10 lo decida en su propia migración. La regla «no hay salida sin entrada abierta»
-/// (D-4) necesita leer otras filas y la aplica el comando de AF-06b, no la entidad.
+/// (<c>CK_RegistrosAcceso_TipoValido</c> no incluye el valor) hasta que AF-10 lo decida en su propia migración.
+/// </para>
+///
+/// <para>
+/// <b>No hay salida sin entrada abierta.</b> Una salida solo nace de <see cref="RegistrarSalida"/>, que recibe la última fila
+/// del Trabajador en el Centro y exige que sea una entrada; el lugar lo toma de esa entrada. D-4 dispensa a la salida del
+/// veredicto (se admite aunque el Trabajador ya no esté autorizado), no de la entrada. Buscar esa última fila lo hace el
+/// comando de AF-06b, porque necesita leer otras filas.
 /// </para>
 /// </summary>
 public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
@@ -84,6 +90,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// <summary>Quién entra o sale: la credencial leída y la instantánea de su sujeto en el Tenant TEC.</summary>
     public sealed record Sujeto(Guid CredencialId, Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre);
 
+    /// <summary>Una entrada. La salida va por <see cref="RegistrarSalida"/>, que exige la entrada abierta.</summary>
     public static RegistroAcceso Registrar(
         TipoRegistroAcceso tipo,
         MedioRegistroAcceso medio,
@@ -96,6 +103,59 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         Guid? puntoDeAccesoId,
         Guid claveIdempotencia,
         DateTime? fechaDatosInstantaneaUtc = null)
+    {
+        if (tipo == TipoRegistroAcceso.Salida)
+            throw new ArgumentException("Una salida se registra con RegistrarSalida, sobre la entrada abierta.", nameof(tipo));
+        return Crear(tipo, medio, lugar, sujeto, veredictoAlRegistrar, ocurridoEnUtc, registradoEnUtc, registradoPorUsuarioId,
+            puntoDeAccesoId, claveIdempotencia, fechaDatosInstantaneaUtc);
+    }
+
+    /// <summary>Si la última fila del Trabajador en el Centro deja una entrada abierta.</summary>
+    public static bool EsEntradaAbierta(RegistroAcceso? ultimoDelTrabajadorEnElCentro) =>
+        ultimoDelTrabajadorEnElCentro is { Tipo: TipoRegistroAcceso.Entrada };
+
+    /// <summary>
+    /// La salida de un Trabajador con la entrada abierta en el Centro: <paramref name="ultimoDelTrabajadorEnElCentro"/> tiene que
+    /// ser su última fila allí y una entrada, del mismo Trabajador del mismo Tenant TEC. El lugar (Centro, contrato de acceso y
+    /// Empresa contratista) es el de esa entrada; el veredicto, el del momento de salir, que puede ser No autorizado (D-4).
+    /// </summary>
+    public static RegistroAcceso RegistrarSalida(
+        RegistroAcceso? ultimoDelTrabajadorEnElCentro,
+        MedioRegistroAcceso medio,
+        Sujeto sujeto,
+        VeredictoRegistroAcceso veredictoAlRegistrar,
+        DateTime ocurridoEnUtc,
+        DateTime registradoEnUtc,
+        Guid? registradoPorUsuarioId,
+        Guid? puntoDeAccesoId,
+        Guid claveIdempotencia,
+        DateTime? fechaDatosInstantaneaUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(sujeto);
+        if (!EsEntradaAbierta(ultimoDelTrabajadorEnElCentro))
+            throw new InvalidOperationException("No hay salida sin una entrada abierta del Trabajador en el Centro.");
+        var entrada = ultimoDelTrabajadorEnElCentro!;
+        if (sujeto.TenantOrigenId != entrada.TenantOrigenId || sujeto.TrabajadorOrigenId != entrada.TrabajadorOrigenId)
+            throw new ArgumentException("La salida es del mismo Trabajador, del mismo Tenant TEC, que la entrada abierta.", nameof(sujeto));
+
+        return Crear(TipoRegistroAcceso.Salida, medio,
+            new LugarRegistroAcceso(entrada.CentroId, entrada.ContratoAccesoId, entrada.EmpresaContratistaId), sujeto,
+            veredictoAlRegistrar, ocurridoEnUtc, registradoEnUtc, registradoPorUsuarioId, puntoDeAccesoId, claveIdempotencia,
+            fechaDatosInstantaneaUtc);
+    }
+
+    private static RegistroAcceso Crear(
+        TipoRegistroAcceso tipo,
+        MedioRegistroAcceso medio,
+        LugarRegistroAcceso lugar,
+        Sujeto sujeto,
+        VeredictoRegistroAcceso veredictoAlRegistrar,
+        DateTime ocurridoEnUtc,
+        DateTime registradoEnUtc,
+        Guid? registradoPorUsuarioId,
+        Guid? puntoDeAccesoId,
+        Guid claveIdempotencia,
+        DateTime? fechaDatosInstantaneaUtc)
     {
         ArgumentNullException.ThrowIfNull(lugar);
         ArgumentNullException.ThrowIfNull(sujeto);
@@ -127,9 +187,15 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         if (registradoPorUsuarioId.HasValue == puntoDeAccesoId.HasValue)
             throw new ArgumentException("El registro lo hace una persona o un punto de acceso: exactamente uno de los dos.");
 
+        // shortcut: la coherencia Medio/PuntoDeAcceso/FechaDatos solo se valida en dominio, CHECK en la base con AF-13a
+        if (medio == MedioRegistroAcceso.LectorTercero && puntoDeAccesoId is null)
+            throw new ArgumentException("Un lector de tercero registra con su punto de acceso.", nameof(puntoDeAccesoId));
         if (medio == MedioRegistroAcceso.SinConexion && fechaDatosInstantaneaUtc is null)
             throw new ArgumentException(
                 "Un registro sin conexión necesita la fecha de los datos de la instantánea con la que decidió.", nameof(fechaDatosInstantaneaUtc));
+        if (medio != MedioRegistroAcceso.SinConexion && fechaDatosInstantaneaUtc is not null)
+            throw new ArgumentException(
+                "Solo un registro sin conexión lleva la fecha de los datos de una instantánea.", nameof(fechaDatosInstantaneaUtc));
 
         ExigirUtc(ocurridoEnUtc, nameof(ocurridoEnUtc));
         ExigirUtc(registradoEnUtc, nameof(registradoEnUtc));
@@ -201,4 +267,25 @@ public enum VeredictoRegistroAcceso
     Autorizado = 0,
     AutorizadoEnTolerancia = 1,
     NoAutorizado = 2,
+}
+
+/// <summary>
+/// La bitácora del Tenant TCE activo (filtro de Tenant y RLS). Solo lee y añade: no hay ninguna vía que cambie o borre una fila.
+/// Las lecturas van sin seguimiento: el contexto de la portería es el del circuito y vive mucho.
+/// </summary>
+public interface IRegistroAccesoRepository
+{
+    Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
+
+    /// <summary>La última fila del Trabajador (de su Tenant TEC) en el Centro, por hora del evento y después de registro.</summary>
+    Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
+        Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
+
+    void Agregar(RegistroAcceso registro);
+
+    /// <summary>
+    /// Guarda lo añadido. <c>false</c> si otra fila con la misma clave de idempotencia se escribió antes (violación del índice
+    /// único, 23505): el lote fallido se descarta y quien llama lee la fila ganadora. Cualquier otro error se propaga.
+    /// </summary>
+    Task<bool> GuardarAsync(CancellationToken cancellationToken = default);
 }

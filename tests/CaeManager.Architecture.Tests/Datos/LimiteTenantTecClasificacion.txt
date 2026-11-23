@@ -295,11 +295,13 @@ ReconocerAvisoHuecoCommand	no-aplica
 ReenviarAcuseAceptacionContractualCommand	no-aplica
 RegenerarCredencialCommand	no-aplica
 RegistrarEncargoAdministracionCommand	cerrado-behavior	por el Tenant beneficiario en el behavior y por el Tenant de origen del Operador CAE de la operación en el handler (EP-4)
+RegistrarEntradaCommand	no-aplica	Inbound (IComandoInbound, AF-06b): bitácora de acceso físico del Tenant TCE en su Centro; no crea operación Outbound ni Asignación de Cartera u Operación
 RegistrarEvidenciaInboundCommand	no-aplica
 RegistrarHistorialImportacionCommand	cerrado-behavior
 RegistrarHistorialInformeCommand	no-aplica
 RegistrarInstruccionTratamientoIaTenantPropietarioCommand	no-aplica
 RegistrarRespuestaCertificacionTgssCommand	no-aplica
+RegistrarSalidaCommand	no-aplica	Inbound (IComandoInbound, AF-06b): bitácora de acceso físico del Tenant TCE en su Centro; no crea operación Outbound ni Asignación de Cartera u Operación
 RegistrarSolicitudDerechoInteresadoCommand	no-aplica
 RegistrarSuscripcionTenantCommand	no-aplica
 RegistrarTramoGestionCommand	no-aplica

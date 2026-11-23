@@ -47,22 +47,85 @@ public class RegistroAccesoTests
         var sujeto = Sujeto("  Ana Pérez  ");
         var clave = Guid.NewGuid();
 
-        var registro = Registrar(TipoRegistroAcceso.Salida, lugar: lugar, sujeto: sujeto,
-            veredicto: VeredictoRegistroAcceso.NoAutorizado, usuario: Usuario, clave: clave);
+        var registro = Registrar(lugar: lugar, sujeto: sujeto,
+            veredicto: VeredictoRegistroAcceso.AutorizadoEnTolerancia, usuario: Usuario, clave: clave);
 
         (registro.CentroId, registro.ContratoAccesoId, registro.EmpresaContratistaId)
             .Should().Be((lugar.CentroId, lugar.ContratoAccesoId, lugar.EmpresaContratistaId));
         (registro.CredencialId, registro.TenantOrigenId, registro.TrabajadorOrigenId)
             .Should().Be((sujeto.CredencialId, sujeto.TenantOrigenId, sujeto.TrabajadorOrigenId));
         registro.SujetoNombre.Should().Be("Ana Pérez");
-        registro.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        registro.Tipo.Should().Be(TipoRegistroAcceso.Entrada);
         registro.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
-        registro.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "una salida se admite aunque ya no esté autorizado (D-4)");
+        registro.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.AutorizadoEnTolerancia);
         (registro.OcurridoEnUtc, registro.RegistradoEnUtc).Should().Be((Ocurrido, Registrado));
         (registro.RegistradoPorUsuarioId, registro.PuntoDeAccesoId).Should().Be((Usuario, (Guid?)null));
         registro.ClaveIdempotencia.Should().Be(clave);
         registro.FechaDatosInstantaneaUtc.Should().BeNull();
     }
+
+    private static RegistroAcceso Salir(RegistroAcceso? ultimo, RegistroAcceso.Sujeto sujeto,
+        VeredictoRegistroAcceso veredicto = VeredictoRegistroAcceso.NoAutorizado, Guid? clave = null) =>
+        RegistroAcceso.RegistrarSalida(ultimo, MedioRegistroAcceso.PorteriaWeb, sujeto, veredicto,
+            Ocurrido.AddHours(8), Registrado.AddHours(8), Usuario, null, clave ?? Guid.NewGuid());
+
+    [Fact]
+    public void La_salida_cierra_la_entrada_abierta_en_su_lugar_aunque_ya_no_este_autorizado_D_4()
+    {
+        var lugar = Lugar();
+        var sujeto = Sujeto();
+        var entrada = Registrar(lugar: lugar, sujeto: sujeto);
+        var otraCredencial = sujeto with { CredencialId = Guid.NewGuid(), Nombre = "Ana Pérez García" };
+
+        var salida = Salir(entrada, otraCredencial);
+
+        salida.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        salida.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "una salida se admite aunque ya no esté autorizado (D-4)");
+        (salida.CentroId, salida.ContratoAccesoId, salida.EmpresaContratistaId)
+            .Should().Be((lugar.CentroId, lugar.ContratoAccesoId, lugar.EmpresaContratistaId), "la salida es del lugar de su entrada");
+        salida.CredencialId.Should().Be(otraCredencial.CredencialId, "la persona puede salir con una credencial reemitida");
+        RegistroAcceso.EsEntradaAbierta(salida).Should().BeFalse();
+        RegistroAcceso.EsEntradaAbierta(entrada).Should().BeTrue();
+    }
+
+    [Fact]
+    public void No_hay_salida_sin_entrada_abierta()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var salida = Salir(entrada, sujeto);
+
+        FluentActions.Invoking(() => Salir(null, sujeto)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => Salir(salida, sujeto)).Should().Throw<InvalidOperationException>("la entrada ya está cerrada");
+        FluentActions.Invoking(() => Registrar(TipoRegistroAcceso.Salida)).Should().Throw<ArgumentException>()
+            .WithParameterName("tipo");
+    }
+
+    [Fact]
+    public void La_salida_es_del_mismo_Trabajador_del_mismo_Tenant_que_la_entrada()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+
+        FluentActions.Invoking(() => Salir(entrada, sujeto with { TrabajadorOrigenId = Guid.NewGuid() }))
+            .Should().Throw<ArgumentException>().WithParameterName("sujeto");
+        FluentActions.Invoking(() => Salir(entrada, sujeto with { TenantOrigenId = Guid.NewGuid() }))
+            .Should().Throw<ArgumentException>().WithParameterName("sujeto");
+    }
+
+    [Fact]
+    public void Un_lector_de_tercero_exige_su_punto_de_acceso()
+    {
+        FluentActions.Invoking(() => Registrar(medio: MedioRegistroAcceso.LectorTercero)).Should().Throw<ArgumentException>()
+            .WithParameterName("puntoDeAccesoId");
+    }
+
+    [Theory]
+    [InlineData(MedioRegistroAcceso.PorteriaWeb)]
+    [InlineData(MedioRegistroAcceso.Manual)]
+    public void Solo_sin_conexion_lleva_fecha_de_datos(MedioRegistroAcceso medio) =>
+        FluentActions.Invoking(() => Registrar(medio: medio, fechaDatos: Ocurrido.AddHours(-1))).Should().Throw<ArgumentException>()
+            .WithParameterName("fechaDatosInstantaneaUtc");
 
     [Fact]
     public void Un_punto_de_acceso_registra_sin_persona()
@@ -95,7 +158,6 @@ public class RegistroAccesoTests
 
     [Theory]
     [InlineData(MedioRegistroAcceso.PorteriaWeb)]
-    [InlineData(MedioRegistroAcceso.LectorTercero)]
     [InlineData(MedioRegistroAcceso.Manual)]
     public void Con_conexion_no_necesita_fecha_de_datos(MedioRegistroAcceso medio) =>
         Registrar(medio: medio).FechaDatosInstantaneaUtc.Should().BeNull();

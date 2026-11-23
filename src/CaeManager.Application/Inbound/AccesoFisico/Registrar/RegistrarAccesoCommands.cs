@@ -1,0 +1,243 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ControlAcceso;
+using FluentValidation;
+using MediatR;
+
+namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
+
+// Registrar entrada y salida en la portería (AF-06b del plan de control de acceso físico). Escriben en la bitácora
+// RegistrosAcceso, de solo inserción (AF-06a). Sin pantalla (AF-07) y sin purga (D-11 abierta).
+//
+// Autorización: la de ComprobarCredencialQuery, por el mismo ComprobadorCredencialEnCentro: ControlarAcceso y, para el rol
+// «Control de acceso», solo en un Centro que el Gestor CAE le asignó; para un rol con escritura, el Centro en su alcance.
+// Hoy AutorizacionEscrituraBehavior deniega estos comandos al rol ControlAcceso, que no es de escritura: solo registran los
+// roles con escritura. Abrirlos a la portería es una decisión pendiente y un incremento propio; el acotado por Centro asignado
+// de aquí se queda como defensa en profundidad para entonces.
+
+/// <summary>Lo que piden los dos comandos de registro.</summary>
+/// <param name="Token">El QR leído; no se guarda.</param>
+/// <param name="ClaveIdempotencia">La pone la portería por cada intento de registro; repetirla devuelve lo ya registrado.</param>
+/// <param name="FechaDatosInstantaneaUtc">Solo con <see cref="MedioRegistroAcceso.SinConexion"/>, y obligatoria con él.</param>
+public interface ISolicitudRegistroAcceso
+{
+    string? Token { get; }
+    Guid CentroId { get; }
+    Guid ClaveIdempotencia { get; }
+    MedioRegistroAcceso Medio { get; }
+    DateTime? FechaDatosInstantaneaUtc { get; }
+}
+
+/// <summary>
+/// Reevalúa la credencial en el servidor con el cálculo de <see cref="ComprobarCredencialQuery"/> y rechaza la entrada si no es
+/// Autorizado ni Autorizado en tolerancia («puede entrar», Q-10). Guarda ese veredicto en la fila.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record RegistrarEntradaCommand(
+    string? Token, Guid CentroId, Guid ClaveIdempotencia, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
+    DateTime? FechaDatosInstantaneaUtc = null)
+    : ICommand<RegistroAccesoDto>, IComandoInbound, ISolicitudRegistroAcceso;
+
+/// <summary>
+/// Se admite aunque el Trabajador ya no esté autorizado (D-4), con el veredicto del momento, pero no sin una entrada abierta
+/// suya en el Centro (<see cref="RegistroAcceso.RegistrarSalida"/>).
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record RegistrarSalidaCommand(
+    string? Token, Guid CentroId, Guid ClaveIdempotencia, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
+    DateTime? FechaDatosInstantaneaUtc = null)
+    : ICommand<RegistroAccesoDto>, IComandoInbound, ISolicitudRegistroAcceso;
+
+/// <param name="YaRegistrado">La clave ya había registrado este evento: no se escribió otra fila.</param>
+public record RegistroAccesoDto(
+    Guid RegistroId, TipoRegistroAcceso Tipo, VeredictoRegistroAcceso Veredicto, DateTime OcurridoEnUtc, bool YaRegistrado);
+
+public static class RegistroAccesoErrores
+{
+    /// <summary>Igual para todos los casos de <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/>.</summary>
+    public static readonly Error CredencialNoValida = Error.Crear("RegistroAcceso.CredencialNoValida", "La credencial no es válida.");
+
+    public static readonly Error EntradaNoAutorizada = Error.Crear(
+        "RegistroAcceso.EntradaNoAutorizada", "El Trabajador no está autorizado a entrar en este Centro: no se ha registrado la entrada.");
+
+    public static readonly Error SinEntradaAbierta = Error.Crear(
+        "RegistroAcceso.SinEntradaAbierta", "Este Trabajador no tiene una entrada abierta en este Centro: no se ha registrado la salida.");
+
+    /// <summary>La clave ya registró otro evento (otro tipo, otro Centro u otra persona): no se dice cuál.</summary>
+    public static readonly Error ClaveYaUsada = Error.Crear(
+        "RegistroAcceso.ClaveYaUsada", "Este intento de registro ya se usó para otro evento. Vuelve a leer la credencial.");
+}
+
+/// <summary>
+/// La regla de coherencia del módulo: un lector de tercero exige su punto de acceso, que esta vía (la de una persona en la
+/// portería) no lleva, así que no lo admite; la fecha de los datos de la instantánea va solo con «sin conexión» y es obligatoria
+/// con él. La repite <see cref="RegistroAcceso"/>.
+/// </summary>
+public abstract class SolicitudRegistroAccesoValidator<T> : AbstractValidator<T> where T : ISolicitudRegistroAcceso
+{
+    protected SolicitudRegistroAccesoValidator()
+    {
+        RuleFor(c => c.Token).NotEmpty();
+        RuleFor(c => c.CentroId).NotEmpty();
+        RuleFor(c => c.ClaveIdempotencia).NotEmpty();
+        RuleFor(c => c.Medio).IsInEnum();
+        RuleFor(c => c.Medio).NotEqual(MedioRegistroAcceso.LectorTercero)
+            .WithMessage("Un lector de tercero registra con su punto de acceso; esta vía es la de una persona en la portería.");
+        RuleFor(c => c.FechaDatosInstantaneaUtc).NotNull().When(c => c.Medio == MedioRegistroAcceso.SinConexion)
+            .WithMessage("Un registro sin conexión necesita la fecha de los datos de su instantánea.");
+        RuleFor(c => c.FechaDatosInstantaneaUtc).Null().When(c => c.Medio != MedioRegistroAcceso.SinConexion)
+            .WithMessage("Solo un registro sin conexión lleva la fecha de los datos de una instantánea.");
+        RuleFor(c => c.FechaDatosInstantaneaUtc).Must(f => f!.Value.Kind == DateTimeKind.Utc)
+            .When(c => c.FechaDatosInstantaneaUtc is not null)
+            .WithMessage("La fecha de los datos de la instantánea va en UTC.");
+    }
+}
+
+public class RegistrarEntradaCommandValidator : SolicitudRegistroAccesoValidator<RegistrarEntradaCommand>
+{
+}
+
+public class RegistrarSalidaCommandValidator : SolicitudRegistroAccesoValidator<RegistrarSalidaCommand>
+{
+}
+
+public class RegistrarEntradaCommandHandler(
+    IFirmanteCredencialAcceso firmante,
+    ICredencialAccesoRepository credenciales,
+    IUsuarioControlAccesoCentroRepository centrosAsignados,
+    IContratosAccesoQueryContext contratosContext,
+    IEvidenciasInboundQueryContext evidenciasContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
+    ITiposDocumentoQueryContext tiposContext,
+    IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUser,
+    IAutorizacionInbound autorizacionInbound,
+    IRegistroAccesoRepository registros,
+    TimeProvider reloj)
+    : IRequestHandler<RegistrarEntradaCommand, Result<RegistroAccesoDto>>
+{
+    public Task<Result<RegistroAccesoDto>> Handle(RegistrarEntradaCommand request, CancellationToken cancellationToken) =>
+        new RegistradorAcceso(
+                new ComprobadorCredencialEnCentro(firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext,
+                    plantillasContext, tiposContext, alcanceDatos, currentUser, autorizacionInbound),
+                registros, currentUser, reloj)
+            .RegistrarAsync(request, TipoRegistroAcceso.Entrada, cancellationToken);
+}
+
+public class RegistrarSalidaCommandHandler(
+    IFirmanteCredencialAcceso firmante,
+    ICredencialAccesoRepository credenciales,
+    IUsuarioControlAccesoCentroRepository centrosAsignados,
+    IContratosAccesoQueryContext contratosContext,
+    IEvidenciasInboundQueryContext evidenciasContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
+    ITiposDocumentoQueryContext tiposContext,
+    IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUser,
+    IAutorizacionInbound autorizacionInbound,
+    IRegistroAccesoRepository registros,
+    TimeProvider reloj)
+    : IRequestHandler<RegistrarSalidaCommand, Result<RegistroAccesoDto>>
+{
+    public Task<Result<RegistroAccesoDto>> Handle(RegistrarSalidaCommand request, CancellationToken cancellationToken) =>
+        new RegistradorAcceso(
+                new ComprobadorCredencialEnCentro(firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext,
+                    plantillasContext, tiposContext, alcanceDatos, currentUser, autorizacionInbound),
+                registros, currentUser, reloj)
+            .RegistrarAsync(request, TipoRegistroAcceso.Salida, cancellationToken);
+}
+
+/// <summary>
+/// El flujo común. Orden: autorización y Centro (antes de mirar nada), reintento con la misma clave (lo ya registrado, sin volver
+/// a evaluar), credencial y veredicto, la regla del tipo y el guardado. Si dos registros con la misma clave llegan a la vez, el
+/// índice único deja pasar uno y el otro devuelve la fila ganadora.
+/// </summary>
+internal sealed class RegistradorAcceso(
+    ComprobadorCredencialEnCentro comprobador, IRegistroAccesoRepository registros, ICurrentUserService currentUser, TimeProvider reloj)
+{
+    internal async Task<Result<RegistroAccesoDto>> RegistrarAsync(
+        ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, CancellationToken cancellationToken)
+    {
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is not { } completa
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
+            return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
+
+        if (await comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken) is not { } comprobada)
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
+
+        var credencial = comprobada.Credencial;
+        var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
+        var veredicto = Veredicto(comprobada.Resultado);
+        // En línea, la hora del evento es la del servidor; la del dispositivo llega con la sincronización sin conexión (AF-12).
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+
+        RegistroAcceso registro;
+        if (tipo == TipoRegistroAcceso.Entrada)
+        {
+            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud)
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+
+            // El contrato de acceso que da el estado: el que ampara la entrada.
+            var lugar = new RegistroAcceso.LugarRegistroAcceso(
+                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId);
+            registro = RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, solicitud.Medio, lugar, sujeto, veredicto, ahora, ahora, usuarioId, null,
+                solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
+        }
+        else
+        {
+            var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
+                solicitud.CentroId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, cancellationToken);
+            if (!RegistroAcceso.EsEntradaAbierta(ultimo))
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+
+            registro = RegistroAcceso.RegistrarSalida(
+                ultimo, solicitud.Medio, sujeto, veredicto, ahora, ahora, usuarioId, null, solicitud.ClaveIdempotencia,
+                solicitud.FechaDatosInstantaneaUtc);
+        }
+
+        registros.Agregar(registro);
+        if (await registros.GuardarAsync(cancellationToken))
+            return Result.Exito(Dto(registro, yaRegistrado: false));
+
+        // Otro registro con la misma clave se escribió antes (23505): su fila es el resultado.
+        var ganador = await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken)
+            ?? throw new InvalidOperationException("El índice único rechazó la clave, pero su fila no se encuentra en el Tenant.");
+        return Repetido(ganador, solicitud, tipo, usuarioId);
+    }
+
+    /// <summary>
+    /// Lo ya registrado con la clave, solo si es el mismo evento: mismo tipo, mismo Centro, la misma persona que registra y la
+    /// misma credencial (la firma del token, sin volver a evaluarla: un reintento vale aunque el token haya caducado entre medias).
+    /// Sin la credencial, la clave de A reutilizada con el token de B confirmaría la entrada de B sin evaluarla y sin fila. Si no
+    /// es el mismo evento, un error que no dice nada de la otra fila (la portería no lee la bitácora, AF-08).
+    /// </summary>
+    private Result<RegistroAccesoDto> Repetido(
+        RegistroAcceso registro, ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId) =>
+        registro.Tipo == tipo && registro.CentroId == solicitud.CentroId && registro.RegistradoPorUsuarioId == usuarioId
+        && comprobador.CredencialDelToken(solicitud.Token) == registro.CredencialId
+            ? Result.Exito(Dto(registro, yaRegistrado: true))
+            : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
+
+    private static RegistroAccesoDto Dto(RegistroAcceso registro, bool yaRegistrado) =>
+        new(registro.Id, registro.Tipo, registro.VeredictoAlRegistrar, registro.OcurridoEnUtc, yaRegistrado);
+
+    private static VeredictoRegistroAcceso Veredicto(ResultadoComprobacionCredencial resultado) => resultado switch
+    {
+        ResultadoComprobacionCredencial.Autorizado => VeredictoRegistroAcceso.Autorizado,
+        ResultadoComprobacionCredencial.AutorizadoEnTolerancia => VeredictoRegistroAcceso.AutorizadoEnTolerancia,
+        _ => VeredictoRegistroAcceso.NoAutorizado,
+    };
+}

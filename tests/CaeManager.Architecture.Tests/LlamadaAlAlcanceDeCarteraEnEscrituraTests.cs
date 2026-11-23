@@ -239,6 +239,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",
+        // Registrar entrada y salida (AF-06b): el Centro en el alcance del actor con escritura (CentroVisibleAsync); el rol de
+        // Control de acceso, sin cartera, por su Centro asignado (ComprobadorCredencialEnCentro).
+        "AccesoFisico.RegistrarEntradaCommandHandler",
+        "AccesoFisico.RegistrarSalidaCommandHandler",
         // Copias de evidencia validada (Inbound M1, PR 4): la autoridad es la de la lectura Inbound
         // (LecturaInboundAutoridad), por el Cliente del contrato de la evidencia.
         "ContratosAcceso.RegistrarEvidenciaInboundCommandHandler",
