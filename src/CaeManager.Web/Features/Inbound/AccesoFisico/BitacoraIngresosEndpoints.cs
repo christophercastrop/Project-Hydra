@@ -3,7 +3,6 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Exportacion;
-using CaeManager.Web.Features.Facturacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
 using ClosedXML.Excel;
 using MediatR;
@@ -41,11 +40,11 @@ public static class BitacoraIngresosEndpoints
 
         var texto = new StringBuilder();
         foreach (var fila in filas.Prepend(Cabeceras(textos)))
-            texto.Append(string.Join(';', fila.Select(LiquidacionOperadorCsv.Texto))).Append("\r\n");
+            texto.Append(string.Join(SeparadorCsv, fila.Select(TextoCsv))).Append("\r\n");
         byte[] contenido = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(texto.ToString())];
 
-        await RegistrarAsync(registroExportacion, consulta, "csv", filas.Count, cancellationToken);
-        return Results.File(contenido, LiquidacionOperadorCsv.TipoContenido, "bitacora-ingresos.csv");
+        await registroExportacion.RegistrarAsync(nameof(RegistroAcceso), filas.Count, Criterios(consulta, "csv"), cancellationToken);
+        return Results.File(contenido, TipoContenidoCsv, "bitacora-ingresos.csv");
     }
 
     public static async Task<IResult> ExportarExcelAsync(
@@ -60,7 +59,7 @@ public static class BitacoraIngresosEndpoints
             textos["TituloPagina"].Value, Cabeceras(textos), Celdas(filas), cancellationToken);
         try
         {
-            await RegistrarAsync(registroExportacion, consulta, "xlsx", escritas, cancellationToken);
+            await registroExportacion.RegistrarAsync(nameof(RegistroAcceso), escritas, Criterios(consulta, "xlsx"), cancellationToken);
         }
         catch
         {
@@ -117,17 +116,27 @@ public static class BitacoraIngresosEndpoints
     }
 
     // El texto del filtro de Trabajador es un nombre de persona: al rastro solo llega que lo hubo.
-    private static Task RegistrarAsync(
-        IRegistroExportacionService registro, ObtenerBitacoraIngresosQuery consulta, string formato, int filas, CancellationToken cancellationToken) =>
-        registro.RegistrarAsync(
-            nameof(RegistroAcceso), filas,
-            CriteriosExportacion.Desde(
-                ("listado", "bitacora-ingresos"),
-                ("formato", formato),
-                ("centro", consulta.CentroId?.ToString()),
-                ("empresa", consulta.EmpresaContratistaId?.ToString()),
-                ("trabajador", consulta.Trabajador is null ? null : "true"),
-                ("desde", consulta.Desde is { } d ? BitacoraIngresosUi.Dia(d) : null),
-                ("hasta", consulta.Hasta is { } h ? BitacoraIngresosUi.Dia(h) : null)),
-            cancellationToken);
+    private static IReadOnlyDictionary<string, string> Criterios(ObtenerBitacoraIngresosQuery consulta, string formato) =>
+        CriteriosExportacion.Desde(
+            ("listado", "bitacora-ingresos"),
+            ("formato", formato),
+            ("centro", consulta.CentroId?.ToString()),
+            ("empresa", consulta.EmpresaContratistaId?.ToString()),
+            ("trabajador", consulta.Trabajador is null ? null : "true"),
+            ("desde", consulta.Desde is { } d ? BitacoraIngresosUi.Dia(d) : null),
+            ("hasta", consulta.Hasta is { } h ? BitacoraIngresosUi.Dia(h) : null));
+
+    private const char SeparadorCsv = ';';
+    private const string TipoContenidoCsv = "text/csv; charset=utf-8";
+
+    // La misma regla que el CSV de la liquidación del Operador CAE externo: neutraliza fórmulas (CWE-1236) y entrecomilla si el
+    // texto lleva separador, comillas o saltos de línea. Copia local para que Inbound no dependa del módulo de Facturación.
+    private static string TextoCsv(string valor)
+    {
+        if (valor.Length > 0 && valor[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+            valor = "'" + valor;
+        return valor.IndexOfAny([SeparadorCsv, '"', '\r', '\n']) >= 0
+            ? "\"" + valor.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""
+            : valor;
+    }
 }
