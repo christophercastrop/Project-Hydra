@@ -532,6 +532,7 @@ else if (_errorCarga is not null)
                     <a class="link adjb-nm" href="@UrlArchivo(f)" target="_blank" rel="noopener"
                        title="@Textos["Abrir", f.Adjunto.NombreArchivo]">@f.Adjunto.NombreArchivo</a>
                     <span class="m-d adjb-tp" title="@NombreTipo(f.Adjunto)">@NombreTipo(f.Adjunto)</span>
+                    @VegaChips(f)
                 </div>
                 <div class="adjb-2">
                     @if (f.Pendiente)
@@ -592,8 +593,75 @@ else if (_errorCarga is not null)
         {
             <div class="adjb-m"><span class="m-d adjb-nota-fila">@notaFila</span></div>
         }
+        @VegaNota(f)
         @MotivoYAviso(f)
     </div>;
+
+    // ---------- Lectura de Vega (DN-K) ----------
+
+    // Lo que Vega leyó del adjunto al ingerirlo (el estado se deriva en la consulta: CAE, No CAE o Dudoso). Es una lectura de sistema, no
+    // una decisión: no cambia la situación del adjunto ni lo que se puede asignar, y solo se pinta si hay lectura (sin ella, o con la
+    // lectura fallida, la fila es la de siempre). El distintivo va en cian de sistema (DDL-009), el estado en un Badge corriente.
+    private RenderFragment<FilaReparto> VegaChips => f => @<text>
+        @if (f.Adjunto.LecturaVega is { } vega)
+        {
+            <span class="badge-sistema" data-vega-origen><Icono Nombre="ia" Tamano="TamanoIcono.Pequeno" />@Textos["Vega_Distintivo"]</span>
+            <Badge Tono="TonoVega(vega.Estado)" Tamano="TamanoBadge.Pequeno" data-vega="@ClaveVega(vega.Estado)">@TextoVega(vega.Estado)</Badge>
+        }
+    </text>;
+
+    // Nunca candidatos por nombre (D3): en el dudoso solo se pide elegir; en CAE solo sale lo que Vega fijó por DNI o CIF, y el nombre sale
+    // de los selectores de la pantalla (si no está en ellos, no se dice).
+    private RenderFragment<FilaReparto> VegaNota => f => @<text>
+        @if (f.Adjunto.LecturaVega is { } vega && NotaVega(f, vega) is { } nota)
+        {
+            <div class="adjb-m"><span class="m-d adjb-nota-fila" data-vega-nota>@nota</span></div>
+        }
+    </text>;
+
+    private string? NotaVega(FilaReparto f, LecturaVegaRepartoDto vega)
+    {
+        switch (vega.Estado)
+        {
+            case EstadoLecturaVega.NoCae:
+                return Textos["Vega_NoCaeNota"].Value;
+            case EstadoLecturaVega.Dudoso:
+                // Con un destino ya elegido por una persona, la duda está resuelta: queda el estado, no la petición.
+                return f.Pendiente && !f.TieneDestino ? Textos["Vega_DudosoNota"].Value : null;
+            default:
+                var partes = new List<string>();
+                if (vega.TipoDocumentoPropuestoId is { } tipoId && _nombresTipos.TryGetValue(tipoId, out var tipo))
+                    partes.Add(Textos["Vega_Tipo", tipo].Value);
+                else if (vega.TipoDetectado is { Length: > 0 } detectado)
+                    partes.Add(Textos["Vega_TipoSugerido", detectado].Value);
+                if (vega.DuenoTrabajadorId is { } t && _nombresTrabajadores.TryGetValue(t, out var trabajador))
+                    partes.Add(Textos["Vega_DuenoTrabajador", trabajador].Value);
+                else if (vega.DuenoEmpresaId is { } e && _nombresEmpresas.TryGetValue(e, out var empresa))
+                    partes.Add(Textos["Vega_DuenoEmpresa", empresa].Value);
+                return partes.Count == 0 ? null : Textos["Vega_Propuesta", string.Join(" · ", partes)].Value;
+        }
+    }
+
+    private static string ClaveVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => "cae",
+        EstadoLecturaVega.NoCae => "no-cae",
+        _ => "dudoso"
+    };
+
+    private string TextoVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => Textos["Vega_Cae"].Value,
+        EstadoLecturaVega.NoCae => Textos["Vega_NoCae"].Value,
+        _ => Textos["Vega_Dudoso"].Value
+    };
+
+    private static TonoBadge TonoVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => TonoBadge.Exito,
+        EstadoLecturaVega.NoCae => TonoBadge.Neutro,
+        _ => TonoBadge.Advertencia
+    };
 
     private RenderFragment<FilaReparto> MotivoYAviso => f => @<text>
         @if (f.Pendiente && f.Edicion.PideMotivo)
@@ -700,6 +768,11 @@ else if (_errorCarga is not null)
         </div>
         <div class="adjb-uno-cuerpo">
             <a class="link" href="@UrlArchivo(f)" target="_blank" rel="noopener">@Textos["AbrirEnVisor"]</a>
+            @if (f.Adjunto.LecturaVega is not null)
+            {
+                <div class="adjb-1">@VegaChips(f)</div>
+            }
+            @VegaNota(f)
             @if (f.Pendiente)
             {
                 <div class="adjb-2">@Campos(f)</div>

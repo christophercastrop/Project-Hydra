@@ -44,6 +44,7 @@ public class RepartoAdjuntosBajoRlsTests : IAsyncLifetime
     private CaeManagerDbContext _propietario = null!;
     private TenantActualDeLaPeticion _tenantDeLaPeticion = null!;
     private Guid _tenantSesion;
+    private Guid _tenantAjeno;
     private Guid _conversacionPropia;
     private Guid _conversacionAjena;
     private Guid _adjuntoPropio;
@@ -66,6 +67,7 @@ public class RepartoAdjuntosBajoRlsTests : IAsyncLifetime
         _propietario.Tenants.AddRange(tenantSesion, tenantAjeno);
         await _propietario.SaveChangesAsync();
         _tenantSesion = tenantSesion.Id;
+        _tenantAjeno = tenantAjeno.Id;
 
         (_conversacionPropia, _adjuntoPropio, _empresaPropia) = await SembrarAsync(tenantSesion.Id, "Montajes Springfield");
         (_conversacionAjena, _adjuntoAjeno, _empresaAjena) = await SembrarAsync(tenantAjeno.Id, "Montajes Shelbyville");
@@ -505,6 +507,34 @@ public class RepartoAdjuntosBajoRlsTests : IAsyncLifetime
     private AlcanceDatosService Alcance(CaeManagerDbContext contexto) => new(
         contexto, new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, tenantOrigenId: _tenantSesion),
         _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
+
+    /// <summary>
+    /// La lectura de Vega (DN-K) sale con el reparto, solo la del Tenant de la sesión: la del adjunto del Tenant ajeno ni se ve bajo RLS ni
+    /// sale en su hilo. Control positivo: la propia sale derivada (confianza 80, dueño único: «CAE»).
+    /// </summary>
+    [Fact]
+    public async Task La_lectura_de_Vega_sale_con_el_reparto_solo_si_es_del_Tenant_de_la_sesion()
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            _propietario.LecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(_adjuntoPropio, true, "Seguro", null, 80, null, _empresaPropia, "modelo", DateTime.UtcNow));
+            await _propietario.SaveChangesAsync();
+        }
+
+        using (AmbitoTenantExplicito.Establecer(_tenantAjeno))
+        {
+            _propietario.LecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(_adjuntoAjeno, false, "Factura", null, 90, null, null, "modelo", DateTime.UtcNow));
+            await _propietario.SaveChangesAsync();
+        }
+
+        await using var runtime = CrearRuntime();
+
+        (await runtime.LecturasVegaAdjunto.IgnoreQueryFilters().CountAsync(l => l.AdjuntoMensajeId == _adjuntoAjeno)).Should().Be(0,
+            "sin filtro global de EF, solo RLS puede ocultar la lectura del Tenant ajeno");
+        var fila = (await Consulta(runtime).Handle(new ObtenerRepartoAdjuntosQuery(_conversacionPropia), CancellationToken.None)).Should().ContainSingle().Subject;
+        fila.LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Cae, "Seguro", null, null, _empresaPropia));
+        (await Consulta(runtime).Handle(new ObtenerRepartoAdjuntosQuery(_conversacionAjena), CancellationToken.None)).Should().BeEmpty();
+    }
 
     private async Task<(Guid Conversacion, Guid Adjunto, Guid Empresa)> SembrarAsync(Guid tenantId, string razonSocial)
     {
