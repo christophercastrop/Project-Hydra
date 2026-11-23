@@ -53,6 +53,7 @@ public class ColeccionesDeE2ECongeladasTests
     private static readonly string[] ColeccionesCongeladas =
     [
         "AppCollection",
+        "AppCollectionAccesoFisico",
         "AppCollectionBajoRuntime",
         "AppCollectionConCatalan",
         "AppCollectionConsultasSql",

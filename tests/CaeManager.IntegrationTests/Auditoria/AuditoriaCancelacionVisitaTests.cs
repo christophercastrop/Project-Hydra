@@ -160,7 +160,9 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
             var texto = (registro.DatosAntes ?? "") + (registro.DatosDespues ?? "");
             texto.Should().NotContain("Ana").And.NotContain("12345678Z").And.NotContain("87654321X");
         }
-        registros.Single(r => r.Accion == "Modificado").DatosDespues.Should().Contain("\"Serie\":2",
+        registros.Select(r => r.Accion).Should().BeEquivalentTo(new[] { "Creado", RegistroAuditoria.AccionCredencialRegenerada },
+            "la emisión queda como creación y la regeneración con su acción propia (AF-09)");
+        registros.Single(r => r.Accion == RegistroAuditoria.AccionCredencialRegenerada).DatosDespues.Should().Contain("\"Serie\":2",
             "la serie no es dato personal y queda en claro");
     }
 

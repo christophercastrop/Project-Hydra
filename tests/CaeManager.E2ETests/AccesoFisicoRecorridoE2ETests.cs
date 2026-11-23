@@ -1,0 +1,164 @@
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace CaeManager.E2ETests;
+
+/// <summary>
+/// Instancia propia con la siembra del control de acceso físico de Inbound (plan de control de acceso físico, AF-09): el Tenant
+/// TCE «Logística Delta Sur», los Tenants TEC de sus Empresas contratistas, la portería del Centro de Zaragoza y la credencial
+/// emitida del primer Trabajador de Montajes Moncayo, con las evidencias de sus cuatro requisitos que bloquean (ver
+/// AccesoFisicoDemoSeeder). En su colección: el recorrido registra entradas y hace vencer una evidencia, y el resto de la suite no
+/// debe ver cuatro Tenants más en ningún selector.
+/// </summary>
+[CollectionDefinition("AppCollectionAccesoFisico")]
+public class AppCollectionAccesoFisico : ICollectionFixture<WebAppFixtureAccesoFisico>;
+
+public sealed class WebAppFixtureAccesoFisico : WebAppFixture
+{
+    protected override IReadOnlyDictionary<string, string> VariablesDeEntornoAdicionales() =>
+        new Dictionary<string, string>
+        {
+            ["DatosPrueba__Inbound__Activo"] = "true",
+            ["DatosPrueba__Inbound__AccesoFisico"] = "true",
+        };
+}
+
+/// <summary>
+/// Primer recorrido E2E del control de acceso físico de Inbound (AF-09), con las cuentas de la siembra y la interfaz real:
+/// <list type="number">
+/// <item>El Usuario del Tenant TEC descarga el carné de su Trabajador, la portería del Centro lee el código del QR del PDF
+/// (como lo haría el lector USB: escribe el código y termina con Intro), ve verde y registra la entrada, y la Gestora CAE del
+/// Tenant TCE la ve en la bitácora de ingresos.</item>
+/// <item>Tras vencer un documento que el Centro exige (el seguro de responsabilidad civil de la Empresa contratista, que no tiene
+/// tolerancia), la misma credencial da rojo en la portería y no ofrece registrar la entrada.</item>
+/// </list>
+/// El token firmado solo viaja dentro del QR vectorial del PDF: el recorrido lo recupera de ahí (LectorQrDeCarnePdf), sin
+/// conocer la clave de firma ni tocar el código de producción. Las dos pruebas son independientes entre sí: la que hace vencer
+/// la evidencia la deja como estaba antes de terminar, así que el orden en que corran no cambia el resultado.
+/// </summary>
+[Collection("AppCollectionAccesoFisico")]
+public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
+{
+    private const string EmailUsuarioMoncayo = "usuario.moncayo.inbound@caemanager.local";
+    private const string EmailGestoraTce = "gestora.deltasur.inbound@caemanager.local";
+    private const string EmailPorteriaTce = "porteria.deltasur.inbound@caemanager.local";
+    private const string Trabajador = "Laura Gimeno Royo";
+    private const string EmpresaContratista = "Montajes Moncayo S.L.";
+    private const string CentroZaragoza = "Plataforma logística Zaragoza Norte";
+    private const string SeguroResponsabilidadCivil = "Seguro de Responsabilidad Civil";
+    private const int EsperaMs = 30_000;
+
+    [Fact]
+    public async Task El_Tenant_TEC_descarga_el_carne_la_porteria_registra_la_entrada_y_la_Gestora_CAE_la_ve_en_la_bitacora()
+    {
+        var token = await DescargarCarneYLeerTokenAsync();
+
+        await using var contextoPorteria = await fixture.Browser.NewContextAsync();
+        var porteria = await contextoPorteria.NewPageAsync();
+        var resultado = await ComprobarEnLaPorteriaAsync(porteria, token);
+
+        await Expect(resultado).ToHaveAttributeAsync("data-estado", "verde");
+        await Expect(resultado.Locator("[data-dato=\"nombre\"]")).ToHaveTextAsync(Trabajador);
+        await Expect(resultado.Locator("[data-dato=\"empresa\"]")).ToContainTextAsync(EmpresaContratista);
+
+        await porteria.Locator("[data-accion=\"registrar-entrada\"]").ClickAsync();
+        await Expect(porteria.Locator("[data-pieza=\"porteria-confirmacion\"]")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+
+        await using var contextoGestora = await fixture.Browser.NewContextAsync();
+        var gestora = await contextoGestora.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(gestora, fixture.BaseUrl, EmailGestoraTce, Ayudas.ContrasenaUsuariosPrueba);
+        await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}/inbound/bitacora");
+
+        // Una fila de la bitácora lleva a la vez el Trabajador, la Empresa y el Centro: se exige en una sola expresión sobre el
+        // texto de la fila (sin localizar la fila por su texto), en cualquier orden.
+        var filaDelIngreso = new Regex(
+            $@"^(?=[\s\S]*{Regex.Escape(Trabajador)})(?=[\s\S]*{Regex.Escape(EmpresaContratista)})(?=[\s\S]*{Regex.Escape(CentroZaragoza)})");
+        await Expect(gestora.Locator("tr[data-ingreso]")).ToContainTextAsync(new[] { filaDelIngreso }, new() { Timeout = EsperaMs });
+    }
+
+    [Fact]
+    public async Task Tras_vencer_un_documento_exigido_la_misma_credencial_da_rojo_en_la_porteria()
+    {
+        var token = await DescargarCarneYLeerTokenAsync();
+
+        // El seguro es de la Empresa contratista y su requisito no admite tolerancia: vencido hace tres días, el Trabajador deja de estar
+        // acreditado. La interfaz no puede fabricar este estado (el rol de la aplicación no actualiza la fecha de una evidencia),
+        // como el paso del tiempo: se pone por SQL con la cadena propietaria de la fixture, y se restaura en el finally.
+        const string vencer =
+            """
+            UPDATE "EvidenciasInbound" SET "FechaVencimiento" = CAST(@fecha AS date)
+             WHERE "TipoDocumentoId" IN (SELECT "Id" FROM "TiposDocumento" WHERE "Nombre" = @tipo)
+               AND "TrabajadorOrigenId" IS NULL
+            """;
+        const string restaurar =
+            """
+            UPDATE "EvidenciasInbound" SET "FechaVencimiento" = CAST(@fecha AS date)
+             WHERE "TipoDocumentoId" IN (SELECT "Id" FROM "TiposDocumento" WHERE "Nombre" = @tipo)
+               AND "TrabajadorOrigenId" IS NULL
+            """;
+        var hoy = Ayudas.HoyDeNegocio();
+        var filas = await fixture.EjecutarSqlAsync(vencer, ("tipo", SeguroResponsabilidadCivil), ("fecha", hoy.AddDays(-3).ToString("yyyy-MM-dd")));
+        Assert.Equal(1, filas);
+        try
+        {
+            await using var contextoPorteria = await fixture.Browser.NewContextAsync();
+            var porteria = await contextoPorteria.NewPageAsync();
+            var resultado = await ComprobarEnLaPorteriaAsync(porteria, token);
+
+            await Expect(resultado).ToHaveAttributeAsync("data-estado", "rojo");
+            await Expect(resultado.Locator("[data-pieza=\"porteria-pendientes\"]")).ToContainTextAsync(SeguroResponsabilidadCivil);
+            await Expect(porteria.Locator("[data-accion=\"registrar-entrada\"]")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await fixture.EjecutarSqlAsync(restaurar, ("tipo", SeguroResponsabilidadCivil), ("fecha", hoy.AddDays(270).ToString("yyyy-MM-dd")));
+        }
+    }
+
+    /// <summary>
+    /// El Usuario del Tenant TEC abre «Credenciales», descarga el carné del Trabajador y se devuelve el código que firma su QR.
+    /// Esperas por estado: la fila del carné solo existe cuando la página ya cargó sus datos en el circuito, y la descarga es el
+    /// evento del navegador, no un plazo.
+    /// </summary>
+    private async Task<string> DescargarCarneYLeerTokenAsync()
+    {
+        await using var contexto = await fixture.Browser.NewContextAsync(new BrowserNewContextOptions { AcceptDownloads = true });
+        var page = await contexto.NewPageAsync();
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, EmailUsuarioMoncayo, Ayudas.ContrasenaUsuariosPrueba);
+        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/credenciales");
+
+        var fila = page.Locator("tr[data-credencial]");
+        await Expect(fila).ToHaveCountAsync(1, new() { Timeout = EsperaMs });
+        await Expect(fila).ToContainTextAsync(Trabajador);
+        var descargar = fila.GetByRole(AriaRole.Button);
+        await Expect(descargar).ToBeEnabledAsync(new() { Timeout = EsperaMs });
+
+        var descarga = await page.RunAndWaitForDownloadAsync(
+            async () => await descargar.ClickAsync(), new PageRunAndWaitForDownloadOptions { Timeout = EsperaMs });
+        var ruta = await descarga.PathAsync() ?? throw new InvalidOperationException("La descarga del carné no dejó fichero.");
+        return LectorQrDeCarnePdf.LeerToken(await File.ReadAllBytesAsync(ruta));
+    }
+
+    /// <summary>
+    /// La portería entra con su cuenta, abre el Centro de Zaragoza, escribe el código y lo envía con Intro, como el lector USB, y
+    /// se devuelve el cuadro del resultado una vez pintado.
+    /// </summary>
+    private async Task<ILocator> ComprobarEnLaPorteriaAsync(IPage page, string token)
+    {
+        await Ayudas.IniciarSesionAsync(page, fixture.BaseUrl, EmailPorteriaTce, Ayudas.ContrasenaUsuariosPrueba);
+        var centroId = await fixture.LeerValorSqlAsync(
+            """SELECT "Id"::text FROM "Centros" WHERE "Nombre" = @nombre""", ("nombre", CentroZaragoza));
+        await Ayudas.NavegarYEsperarAsync(page, $"{fixture.BaseUrl}/inbound/porteria/{centroId}");
+
+        // El bloque de lectura solo se pinta cuando la página terminó de cargar en el circuito: con él, el campo ya recibe eventos.
+        await Expect(page.Locator("[data-pieza=\"porteria-lectura\"]")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var campo = page.Locator("[data-pieza=\"porteria-codigo\"]");
+        await campo.FillAsync(token);
+        await campo.PressAsync("Enter");
+
+        var resultado = page.Locator("[data-pieza=\"porteria-resultado\"]");
+        await Expect(resultado).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        return resultado;
+    }
+}

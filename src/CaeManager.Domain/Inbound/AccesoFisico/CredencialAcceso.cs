@@ -29,8 +29,20 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// portería. Esta entidad no firma ni genera QR (AF-03) ni registra entradas (AF-06).
 /// </para>
 /// </summary>
-public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
+public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
+    CaeManager.Domain.Auditoria.IAccionAuditoriaPropia
 {
+    // Solo campo: sin propiedad, EF no lo mapea y nunca llega a la base de datos (patrón de ContratoAcceso). Regenerar y
+    // Revocar dejan su acción de negocio en la fila de auditoría; emitir es el «Creado» del interceptor.
+    private string? _accionAuditoria;
+
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaPropia.ConsumirAccionAuditoria()
+    {
+        var accion = _accionAuditoria;
+        _accionAuditoria = null;
+        return accion;
+    }
+
     // La instantánea del Trabajador (nombre y documento, de otro Tenant) no llega en claro al historial de auditoría:
     // cae_app_soporte lee RegistrosAuditoria aunque no pueda leer esta tabla. La marca es del Núcleo; el interceptor
     // no nombra este tipo.
@@ -109,6 +121,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         SujetoDocumentoIdentidad = LimpiarDocumento(documentoIdentidad);
         RegeneradaEnUtc = momentoUtc;
         RegeneradaPorUsuarioId = usuarioId;
+        _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada;
     }
 
     public void Revocar(MotivoRevocacionCredencial motivo, Guid usuarioId, DateTime momentoUtc)
@@ -123,6 +136,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         MotivoRevocacion = motivo;
         RevocadaEnUtc = momentoUtc;
         RevocadaPorUsuarioId = usuarioId;
+        _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada;
     }
 
     /// <summary>Paso por vencimiento, sin usuario: lo da una regla de la plataforma, no una persona.</summary>
