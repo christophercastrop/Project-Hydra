@@ -34,6 +34,10 @@ AsistenteIa.Tareas.Queries :: ObtenerTareaAsistenteQueryHandler[AsistenteIa.Tare
 Auditoria.Queries :: ObtenerAccesosDocumentosSensiblesQueryHandler[Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQuery] = 1
 Auditoria.Queries :: ObtenerAuditoriaQueryHandler[Auditoria.Queries.ObtenerAuditoriaQuery] = 1
 Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries.ObtenerRegistroAuditoriaPorIdQuery] = 1
+# Plantilla de credencial del Tenant TCE (AF-16a): configuracion del Tenant entero (una fila por Tenant, que solo dice que
+# campos lleva el carne), no filas de una cartera. Decide la capacidad LeerInbound de IAutorizacionInbound y el lado de gestion;
+# escribirla exige AlcanzaElTenantEnteroAsync (CrearOActualizarPlantillaCredencialCommandHandler).
+Inbound.AccesoFisico.PlantillasCredencial :: ObtenerPlantillaCredencialQueryHandler[Inbound.AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQuery] = 1
 Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura :: ObtenerAutorizacionesLecturaQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQuery] = 1
 # Grupo «Mis Clientes» del menu (Tenant TEC, D6): lee solo si el Tenant activo tiene alguna autorizacion de lectura concedida
 # (vigente y sin revocar) y devuelve un booleano para la interfaz, nunca una fila; la autorizacion no tiene cartera. En lugar de la
