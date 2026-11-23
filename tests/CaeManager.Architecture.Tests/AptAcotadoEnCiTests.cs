@@ -576,6 +576,44 @@ public class AptAcotadoEnCiTests
             .Should().Be(1, "no hay un segundo paso de build: el reintento va dentro del mismo paso");
     }
 
+    /// <summary>
+    /// #2432: el job que construye y firma la imagen de producción tiene un tope de al menos
+    /// 60 min, y el paso «Construir la imagen» no declara uno propio más corto. Con 30, un
+    /// build lento desde las fuentes oficiales de Ubuntu (146 paquetes, unos 100 en 22 min)
+    /// se cancelaba a mitad, sin terminar y sin llegar al segundo intento de su bucle.
+    ///
+    /// <para>
+    /// Lee el texto de deploy.yml; no ejecuta el workflow.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void El_job_de_la_imagen_de_produccion_deja_terminar_un_build_lento()
+    {
+        var lineas = File.ReadAllLines(Path.Combine(RaizDelRepositorio(), ".github", "workflows", "deploy.yml"));
+
+        PasoPorLinea(lineas, "- name: Construir la imagen").paso
+            .Should().NotContain(l => l.StartsWith("timeout-minutes", StringComparison.Ordinal),
+                "un tope propio del paso volvería a cortar el build antes que el del job");
+        var inicioDeJob = new Regex(@"^  [A-Za-z0-9_-]+:\s*$");
+
+        var inicio = Array.FindIndex(lineas, l => l == "  imagen:");
+        inicio.Should().BeGreaterThan(-1, "el test tiene que encontrar el job «imagen»");
+        var fin = Array.FindIndex(lineas, inicio + 1, inicioDeJob.IsMatch);
+        var job = lineas[(inicio + 1)..(fin < 0 ? lineas.Length : fin)];
+
+        job.Should().ContainSingle(l => l == "    name: Construir y firmar la imagen",
+            "el job «imagen» es el que construye y firma la imagen");
+
+        var topes = job
+            .Select(l => Regex.Match(l, @"^    timeout-minutes:\s*(\d+)\s*$"))
+            .Where(m => m.Success)
+            .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            .ToList();
+        topes.Should().ContainSingle("el job declara un solo tope propio");
+        topes[0].Should().BeGreaterThanOrEqualTo(60,
+            "con 30 min un build lento desde las fuentes oficiales se cancela a mitad");
+    }
+
     private static (int indice, List<string> paso) PasoPorLinea(string[] lineas, string linea)
     {
         var indices = Enumerable.Range(0, lineas.Length).Where(i => lineas[i].Trim() == linea).ToList();
