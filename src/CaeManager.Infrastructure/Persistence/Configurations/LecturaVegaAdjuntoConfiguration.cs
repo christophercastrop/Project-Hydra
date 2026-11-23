@@ -6,6 +6,9 @@ namespace CaeManager.Infrastructure.Persistence.Configurations;
 
 public class LecturaVegaAdjuntoConfiguration : IEntityTypeConfiguration<LecturaVegaAdjunto>
 {
+    /// <summary>Índice único de una lectura por adjunto: el repositorio traduce su 23505 a «ya estaba leído».</summary>
+    public const string IndiceUnicoPorAdjunto = "IX_LecturasVegaAdjunto_TenantId_AdjuntoMensajeId";
+
     public void Configure(EntityTypeBuilder<LecturaVegaAdjunto> builder)
     {
         builder.ToTable("LecturasVegaAdjunto");
@@ -19,7 +22,7 @@ public class LecturaVegaAdjuntoConfiguration : IEntityTypeConfiguration<LecturaV
         // Una lectura por adjunto: es lo que hace idempotente la lectura en segundo plano aunque dos réplicas coincidan.
         builder.HasIndex(l => new { l.TenantId, l.AdjuntoMensajeId })
             .IsUnique()
-            .HasDatabaseName("IX_LecturasVegaAdjunto_TenantId_AdjuntoMensajeId");
+            .HasDatabaseName(IndiceUnicoPorAdjunto);
 
         // Sin relación en el modelo a propósito, como RespuestaSugerida: la FK compuesta con el Tenant hacia
         // AdjuntosMensaje la crea en SQL la migración AnadeLecturasVegaAdjunto.
