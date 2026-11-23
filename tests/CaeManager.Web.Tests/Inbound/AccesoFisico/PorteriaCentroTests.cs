@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests.Inbound.AccesoFisico;
 
@@ -479,6 +480,54 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_servidor_rechaza_la_entrada_no_queda_a_la_vista_el_veredicto_que_la_permitia(bool credencialNoValida)
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("verde");
+
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(credencialNoValida
+            ? RegistroAccesoErrores.CredencialNoValida
+            : RegistroAccesoErrores.EntradaNoAutorizada);
+        await cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.FindAll(".alerta-formulario").Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-estado=verde]").Should().BeEmpty("el servidor ha dicho que no puede entrar");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+        (cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value") ?? "").Should().Be(credencialNoValida ? "" : CodigoLeido,
+            "con la entrada rechazada el código vuelve al campo para ver el veredicto actual; con la credencial no válida, no");
+    }
+
+    [Fact]
+    public async Task Un_registro_pedido_con_una_lectura_en_vuelo_no_se_envia_ni_pierde_el_Intro_que_espera()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var enVuelo = Intro(cut, Siguiente);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        cut.Find("[data-accion=registrar-salida]").HasAttribute("disabled").Should().BeTrue(
+            "con otra lectura en vuelo no se registra sobre lo que está a punto de cambiar");
+
+        await Intro(cut, Tercera);
+        // El clic que llega igualmente (el botón se deshabilita en el navegador tras el render): no envía nada.
+        var registrarSalida = typeof(PorteriaCentro).GetMethod("RegistrarSalidaAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        await cut.InvokeAsync(() => (Task)registrarSalida.Invoke(cut.Instance, null)!);
+
+        retenida.SetResult();
+        await enVuelo;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token)
+            .Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado)]
     [InlineData(ResultadoComprobacionCredencial.CredencialNoValida)]
     public async Task Una_lectura_en_cola_no_tapa_un_veredicto_rojo_y_espera_en_el_campo_a_otro_Intro(ResultadoComprobacionCredencial rojo)
@@ -877,7 +926,9 @@ public class PorteriaCentroTests : BunitContext
         cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
         cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2), Plazo);
         await DejarTerminarAsync(cut);
-        Focos().Should().HaveCount(antes, "mientras carga el Centro nuevo no hay campo que enfocar, y la referencia aún es la del anterior");
+        // Lo impide la guarda de generación de la operación en vuelo; CampoPintado y el _enfocar = false del cambio de Centro son
+        // defensa en profundidad que este test no aísla.
+        Focos().Should().HaveCount(antes, "mientras carga el Centro nuevo no se pide foco");
 
         cargaNueva.SetResult();
         cut.WaitForAssertion(() => Focos().Should().HaveCount(antes + 1), Plazo);
@@ -893,6 +944,21 @@ public class PorteriaCentroTests : BunitContext
         await LeerAsync(cut, Siguiente);
         cut.WaitForAssertion(() => Focos().Should().HaveCount(antes + 2), Plazo);
         Focos()[^1].Arguments[0].Should().Be(CampoActual(cut), "tras una operación vigente el foco vuelve al campo");
+    }
+
+    [Fact]
+    public async Task Un_foco_que_falla_en_el_navegador_no_tumba_la_porteria()
+    {
+        JSInterop.SetupVoid(i => i.Identifier.EndsWith("domWrapper.focus", StringComparison.Ordinal))
+            .SetException(new JSException("el campo ya no está en el navegador"));
+        var cut = await AbrirAsync();
+        cut.WaitForAssertion(() => Focos().Should().ContainSingle(), Plazo);
+
+        await LeerAsync(cut);
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(2), Plazo);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("verde");
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-confirmacion]").Should().ContainSingle(), Plazo);
     }
 
     [Fact]

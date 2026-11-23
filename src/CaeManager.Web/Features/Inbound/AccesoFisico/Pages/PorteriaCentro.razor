@@ -133,14 +133,15 @@
                     }
 
                     <div class="porteria-acciones">
+                        @* Con otra lectura en vuelo no se registra: lo pintado está a punto de cambiar. *@
                         @if (PuedeEntrar(c.Resultado))
                         {
                             <Boton Variante="VarianteBoton.Primario" OnClick="RegistrarEntradaAsync" Cargando="_registrando"
-                                   data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                                   Deshabilitado="_comprobando" data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
                         }
                         @* D-4: la salida se admite aunque ya no esté autorizado. *@
                         <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
-                               data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                               Deshabilitado="_comprobando" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
                     </div>
                 }
             </section>
@@ -184,7 +185,10 @@
     // vuelva de una petición lanzada para el anterior se descarta (cada cambio estrena una generación). La regla vale para toda
     // continuación de una petición (éxito, fallo, catch y finally, y lo que se encadena detrás): solo toca el estado si su
     // generación sigue vigente. Por eso las marcas de petición en vuelo también se ponen a cero aquí: la petición del Centro
-    // anterior ya no las apagará, y el Centro nuevo no debe esperar por ella.
+    // anterior ya no las apagará, y la pantalla del Centro nuevo no debe quedarse bloqueada por ella. La petición anterior no se
+    // cancela: sigue hasta el final (el acceso a datos del circuito va de una en una, así que la carga del Centro nuevo puede
+    // esperarla en la base de datos), y un registro lanzado en el Centro anterior escribe su fila aunque su confirmación ya no
+    // se pinte en ninguna parte.
     private Guid? _centroPintado;
     private int _generacion;
 
@@ -390,7 +394,10 @@
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
         var generacion = _generacion;
-        await RegistrarUnaAsync(comando, claveConfirmacion);
+        // Un clic que no llegó a registrar nada (por ejemplo, con una lectura en vuelo) no toca lo pendiente: esa lectura, al
+        // terminar, decide si encadena el Intro que espera.
+        if (!await RegistrarUnaAsync(comando, claveConfirmacion))
+            return;
         // Tras un cambio de Centro, lo pendiente es del Centro nuevo (igual que al encadenar comprobaciones).
         if (generacion != _generacion)
             return;
@@ -407,10 +414,11 @@
             _codigo = token;
     }
 
-    private async Task RegistrarUnaAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
+    // Devuelve si llegó a enviar el registro.
+    private async Task<bool> RegistrarUnaAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
         if (_registrando || _comprobando || _tokenComprobado is not { } token || _comprobacion is not { } comprobada)
-            return;
+            return false;
 
         _registrando = true;
         _error = null;
@@ -420,7 +428,7 @@
         {
             var resultado = await Mediator.Send(comando(token), _ciclo.Token);
             if (generacion != _generacion)
-                return;
+                return true;
             if (resultado.EsFallido)
             {
                 var codigo = resultado.Error.Codigo;
@@ -436,8 +444,19 @@
                     // que volver a leer la credencial, que estrena una comprobación y una clave nuevas.
                     if (codigo == RegistroAccesoErrores.ClaveYaUsada.Codigo)
                         Olvidar();
+                    // El servidor manda sobre lo pintado: si rechaza la entrada, el veredicto de la comprobación ya no vale y no
+                    // puede seguir a la vista «Puede entrar». El código vuelve al campo para que otro Intro muestre el veredicto
+                    // actual (en rojo, con la salida de D-4).
+                    else if (codigo == RegistroAccesoErrores.EntradaNoAutorizada.Codigo)
+                    {
+                        Olvidar();
+                        DevolverAlCampo(token);
+                    }
+                    // La credencial dejó de valer: no hay nada que repetir con ella.
+                    else if (codigo == RegistroAccesoErrores.CredencialNoValida.Codigo)
+                        Olvidar();
                 }
-                return;
+                return true;
             }
 
             _confirmacion = Textos[claveConfirmacion, comprobada.Nombre ?? string.Empty].Value;
@@ -465,6 +484,7 @@
                 _enfocar = !_noAsignado;
             }
         }
+        return true;
     }
 
     private string MensajeDeError(string codigo) =>
