@@ -32,7 +32,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// aquí el firmante es un doble que solo reconoce los tokens que él mismo firmó. Datos ficticios: Logística Delta Sur S.A. (Tenant
 /// TCE) y Montajes Moncayo S.L. (Tenant TEC).
 /// </summary>
-public class ComprobarCredencialTests
+public partial class ComprobarCredencialTests
 {
     // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
     private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
@@ -238,6 +238,23 @@ public class ComprobarCredencialTests
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.EmpresaContratistaId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_No_apto_en_un_contrato_de_otro_Centro_no_bloquea_la_porteria_de_este()
+    {
+        // Simétrico del siguiente: el «No apto» posterior al apto bloquea si es de un contrato de este Centro, no de otro.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var enOtroCentro = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), _contrato.EmpresaContratistaId, new DateOnly(2026, 1, 1), null, null);
+        enOtroCentro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(enOtroCentro);
+        Dar(_aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contrato: enOtroCentro);
+
+        var dto = await ComprobarOk(Token());
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.RequisitosPendientes.Should().BeEmpty();
     }
 
     [Fact]

@@ -1,0 +1,51 @@
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CaeManager.Infrastructure.Inbound.Persistence;
+
+/// <summary>
+/// La bitácora de acceso físico del Tenant TCE activo (filtro de Tenant y RLS). Solo lee y añade: el runtime no tiene
+/// <c>UPDATE</c> ni <c>DELETE</c> sobre <c>RegistrosAcceso</c> y un trigger los rechaza (AF-06a).
+/// </summary>
+public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistroAccesoRepository
+{
+    /// <summary>Nombre exacto del índice único de la clave de idempotencia por Tenant (RegistroAccesoConfiguration).</summary>
+    internal const string IndiceUnicoClave = "IX_RegistrosAcceso_TenantId_ClaveIdempotencia";
+
+    public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
+        dbContext.RegistrosAcceso.AsNoTracking().FirstOrDefaultAsync(r => r.ClaveIdempotencia == claveIdempotencia, cancellationToken);
+
+    public Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
+        Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
+        dbContext.RegistrosAcceso.AsNoTracking()
+            .Where(r => r.CentroId == centroId && r.TenantOrigenId == tenantOrigenId && r.TrabajadorOrigenId == trabajadorOrigenId)
+            .OrderByDescending(r => r.OcurridoEnUtc)
+            .ThenByDescending(r => r.RegistradoEnUtc)
+            .ThenByDescending(r => r.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public void Agregar(RegistroAcceso registro) => dbContext.RegistrosAcceso.Add(registro);
+
+    public async Task<bool> GuardarAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        // Solo el índice único de la clave, no cualquier 23505: otra violación de unicidad es un error real y se propaga
+        // (mismo criterio que SubencargadoRepository.GuardarObjecionAsync).
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: IndiceUnicoClave
+        })
+        {
+            // La base rechazó el lote entero: ni la fila perdedora ni la auditoría que añadió el interceptor pueden
+            // reintentarse en un guardado posterior del circuito.
+            ConcurrenciaContexto.DescartarLoteFallido(dbContext);
+            return false;
+        }
+    }
+}

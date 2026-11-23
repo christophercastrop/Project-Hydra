@@ -1,0 +1,97 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ControlAcceso;
+
+namespace CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+
+/// <summary>
+/// La comprobación de AF-05b antes de proyectarla: quién puede operar el Centro y qué veredicto tiene la credencial. La comparten
+/// <see cref="ComprobarCredencialQuery"/> y el registro de entrada y salida (AF-06b), para que la portería registre con el mismo
+/// cálculo con el que comprobó. Las reglas están descritas en <see cref="ComprobarCredencialQueryHandler"/>.
+/// </summary>
+internal sealed class ComprobadorCredencialEnCentro(
+    IFirmanteCredencialAcceso firmante,
+    ICredencialAccesoRepository credenciales,
+    IUsuarioControlAccesoCentroRepository centrosAsignados,
+    IContratosAccesoQueryContext contratosContext,
+    IEvidenciasInboundQueryContext evidenciasContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
+    ITiposDocumentoQueryContext tiposContext,
+    IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUser,
+    IAutorizacionInbound autorizacionInbound)
+{
+    /// <summary>Muy por encima de un token con el tope de Centros de D-8; más largo no se intenta verificar.</summary>
+    private const int LongitudMaximaToken = 4096;
+
+    /// <summary>
+    /// <c>null</c> sin <see cref="CapacidadInbound.ControlarAcceso"/> o con el Centro fuera de alcance o no asignado. Si puede, si la
+    /// proyección es la completa (con <see cref="CapacidadInbound.ValidarInbound"/>, el Centro en su alcance de cartera) o la de
+    /// portería (el Centro asignado por <see cref="UsuarioControlAccesoCentro"/>).
+    /// </summary>
+    internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken))
+            return null;
+
+        var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
+        return await PuedeOperarElCentroAsync(centroId, completa, cancellationToken) ? completa : null;
+    }
+
+    /// <summary><c>null</c> si la credencial no vale en el Centro hoy; si vale, la credencial y su aptitud evaluada.</summary>
+    internal async Task<CredencialComprobada?> ComprobarAsync(
+        string? token, Guid centroId, bool completa, CancellationToken cancellationToken)
+    {
+        var verificada = token is { Length: > 0 and <= LongitudMaximaToken } t ? firmante.Verificar(t) : null;
+        if (verificada is null)
+            return null;
+
+        var hoy = DiaDeNegocio.Hoy();
+        var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
+        if (credencial is not { Estado: EstadoCredencialAcceso.Emitida } || !verificada.Admite(centroId, hoy, credencial.Serie))
+            return null;
+
+        var fechaMaxima = verificada.Centros.Where(c => c.CentroId == centroId).Max(c => c.FechaMaxima);
+        var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
+        // La portería no tiene cartera (su alcance de datos es ninguno): la acota el Centro asignado, ya comprobado antes.
+        var evaluacion = await evaluador.EvaluarAsync(
+            centroId, credencial.TrabajadorOrigenId, cancellationToken,
+            completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
+        // El Trabajador es el de la credencial solo si el contrato que da su estado es con el mismo Tenant TEC.
+        var aptitud = evaluacion.Trabajadores.SingleOrDefault(a => a.Dto.TrabajadorId == credencial.TrabajadorOrigenId
+            && evaluacion.ContratosPorId.TryGetValue(a.Dto.ContratoAccesoId, out var contrato)
+            && contrato.TenantContratistaId == credencial.TenantOrigenId);
+
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud);
+    }
+
+    private async Task<bool> PuedeOperarElCentroAsync(Guid centroId, bool completa, CancellationToken cancellationToken)
+    {
+        if (completa)
+            return await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken);
+
+        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return false;
+        var asignados = await centrosAsignados.ObtenerDeUsuarioAsync(usuarioId, cancellationToken);
+        return asignados.Any(a => a.CentroId == centroId);
+    }
+}
+
+/// <summary>Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí).</summary>
+internal sealed record CredencialComprobada(CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud)
+{
+    public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
+    {
+        EstadoAptitudInbound.Apto => ResultadoComprobacionCredencial.Autorizado,
+        EstadoAptitudInbound.EnTolerancia => ResultadoComprobacionCredencial.AutorizadoEnTolerancia,
+        _ => ResultadoComprobacionCredencial.NoAutorizado,
+    };
+}

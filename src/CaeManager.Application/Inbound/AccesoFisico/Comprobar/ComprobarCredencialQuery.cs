@@ -145,39 +145,19 @@ public class ComprobarCredencialQueryHandler(
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
-    /// <summary>Muy por encima de un token con el tope de Centros de D-8; más largo no se intenta verificar.</summary>
-    private const int LongitudMaximaToken = 4096;
-
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken))
+        // El mismo cálculo con el que registran entrada y salida (AF-06b).
+        var comprobador = new ComprobadorCredencialEnCentro(
+            firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
+            alcanceDatos, currentUser, autorizacionInbound);
+        if (await comprobador.PuedeOperarAsync(request.CentroId, cancellationToken) is not { } completa)
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
-        if (!await PuedeOperarElCentroAsync(request.CentroId, completa, cancellationToken))
-            return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
-
-        var verificada = request.Token is { Length: > 0 and <= LongitudMaximaToken } token ? firmante.Verificar(token) : null;
-        if (verificada is null)
+        if (await comprobador.ComprobarAsync(request.Token, request.CentroId, completa, cancellationToken) is not { } comprobada)
             return Result.Exito(ComprobacionCredencialDto.NoValida);
 
-        var hoy = DiaDeNegocio.Hoy();
-        var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
-        if (credencial is not { Estado: EstadoCredencialAcceso.Emitida }
-            || !verificada.Admite(request.CentroId, hoy, credencial.Serie))
-            return Result.Exito(ComprobacionCredencialDto.NoValida);
-
-        var fechaMaxima = verificada.Centros.Where(c => c.CentroId == request.CentroId).Max(c => c.FechaMaxima);
-        var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
-        // La portería no tiene cartera (su alcance de datos es ninguno): la acota el Centro asignado, ya comprobado arriba.
-        var evaluacion = await evaluador.EvaluarAsync(
-            request.CentroId, credencial.TrabajadorOrigenId, cancellationToken,
-            completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
-        // El Trabajador es el de la credencial solo si el contrato que da su estado es con el mismo Tenant TEC.
-        var aptitud = evaluacion.Trabajadores.SingleOrDefault(t => t.Dto.TrabajadorId == credencial.TrabajadorOrigenId
-            && evaluacion.ContratosPorId.TryGetValue(t.Dto.ContratoAccesoId, out var contrato)
-            && contrato.TenantContratistaId == credencial.TenantOrigenId);
-
+        var (credencial, fechaMaxima, aptitud) = (comprobada.Credencial, comprobada.FechaMaxima, comprobada.Aptitud);
         var documento = completa ? credencial.SujetoDocumentoIdentidad : DniParcialAptosHoy.Enmascarar(credencial.SujetoDocumentoIdentidad);
         if (aptitud is null)
         {
@@ -194,29 +174,11 @@ public class ComprobarCredencialQueryHandler(
             .FirstOrDefaultAsync(cancellationToken);
 
         return Result.Exito(new ComprobacionCredencialDto(
-            Resultado(aptitud.Dto.Estado), completa, credencial.SujetoNombre, documento, empresaId, empresa, fechaMaxima,
+            comprobada.Resultado, completa, credencial.SujetoNombre, documento, empresaId, empresa, fechaMaxima,
             completa ? Completos(aptitud.Pendientes) : DePorteria(aptitud.Pendientes),
             completa ? credencial.TrabajadorOrigenId : null,
             completa ? aptitud.Dto.ContratoAccesoId : null));
     }
-
-    private async Task<bool> PuedeOperarElCentroAsync(Guid centroId, bool completa, CancellationToken cancellationToken)
-    {
-        if (completa)
-            return await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken);
-
-        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return false;
-        var asignados = await centrosAsignados.ObtenerDeUsuarioAsync(usuarioId, cancellationToken);
-        return asignados.Any(a => a.CentroId == centroId);
-    }
-
-    private static ResultadoComprobacionCredencial Resultado(EstadoAptitudInbound estado) => estado switch
-    {
-        EstadoAptitudInbound.Apto => ResultadoComprobacionCredencial.Autorizado,
-        EstadoAptitudInbound.EnTolerancia => ResultadoComprobacionCredencial.AutorizadoEnTolerancia,
-        _ => ResultadoComprobacionCredencial.NoAutorizado,
-    };
 
     /// <summary>
     /// D-1: los requisitos con su estado; los que revelan salud, en una sola entrada genérica (ni cuántos son, ni cuál, ni su estado),
