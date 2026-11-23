@@ -199,7 +199,13 @@
   <data name="PdfSubtitulo" xml:space="preserve">
     <value>Del {0} al {1} · {2} días laborables · Agrupado por {3}</value>
   </data>
-  <data name="PdfFiltrado" xml:space="preserve">
-    <value>Informe filtrado por Centro o por Empresa contratista: no incluye el resto.</value>
+  <data name="PdfFiltradoCentro" xml:space="preserve">
+    <value>Informe filtrado por el Centro «{0}»: no incluye el resto de Centros.</value>
+  </data>
+  <data name="PdfFiltradoEmpresa" xml:space="preserve">
+    <value>Informe filtrado por la Empresa contratista «{0}»: no incluye el resto de Empresas contratistas.</value>
+  </data>
+  <data name="ResPieMedia" xml:space="preserve">
+    <value>La media por día solo se calcula por Trabajador: en una Empresa contratista o en un Centro sumaría las horas de varios Trabajadores.</value>
   </data>
 </root>

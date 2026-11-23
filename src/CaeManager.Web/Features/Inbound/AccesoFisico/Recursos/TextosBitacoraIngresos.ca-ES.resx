@@ -199,7 +199,13 @@
   <data name="PdfSubtitulo" xml:space="preserve">
     <value>Del {0} al {1} · {2} dies laborables · Agrupat per {3}</value>
   </data>
-  <data name="PdfFiltrado" xml:space="preserve">
-    <value>Informe filtrat per Centre o per Empresa contractista: no inclou la resta.</value>
+  <data name="PdfFiltradoCentro" xml:space="preserve">
+    <value>Informe filtrat pel Centre «{0}»: no inclou la resta de Centres.</value>
+  </data>
+  <data name="PdfFiltradoEmpresa" xml:space="preserve">
+    <value>Informe filtrat per l'Empresa contractista «{0}»: no inclou la resta d'Empreses contractistes.</value>
+  </data>
+  <data name="ResPieMedia" xml:space="preserve">
+    <value>La mitjana per dia només es calcula per Treballador: en una Empresa contractista o en un Centre sumaria les hores de diversos Treballadors.</value>
   </data>
 </root>
