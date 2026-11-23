@@ -309,8 +309,56 @@ public class BitacoraIngresosEndpointsTests
             .Skip(2).Should().Equal("PdfFiltradoCentro|CentroNoDisponible", "PdfFiltradoEmpresa|—");
     }
 
-    // El texto de un PDF no se lee sin abrir el binario: se fija que las notas llegan al dibujado por su efecto en el documento
-    // (ocupan líneas, y con muchas, páginas), y que el endpoint las compone con NotasPdf (probada arriba).
+    // El texto de un PDF no se lee sin abrir el binario: lo que el endpoint le da al generador se fija con ComponerPdf y un generador
+    // que captura sus argumentos; que el generador dibuja las notas, por su efecto en el documento (ocupan líneas y, con muchas, páginas).
+    private sealed record PdfCapturado(string Titulo, string Subtitulo, string[] Cabeceras, IReadOnlyList<string[]> Filas, IReadOnlyList<string> Notas);
+
+    private static PdfCapturado Componer(ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion)
+    {
+        PdfCapturado? capturado = null;
+        BitacoraIngresosEndpoints.ComponerPdf(consulta, informe, agrupacion, new TextosConArgumentos(),
+            (titulo, subtitulo, cabeceras, _, filas, notas) =>
+            {
+                capturado = new PdfCapturado(titulo, subtitulo, cabeceras, filas, notas);
+                return [];
+            });
+        return capturado!;
+    }
+
+    [Fact]
+    public void El_PDF_por_Empresa_contratista_con_filtro_lleva_la_media_en_blanco_las_notas_y_el_nombre_filtrado()
+    {
+        var empresa = Guid.NewGuid();
+        var informe = InformeDePrueba();
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), null, empresa);
+
+        var pdf = Componer(consulta, informe, BitacoraIngresosUi.Agrupacion.Empresa);
+
+        pdf.Cabeceras[0].Should().Be("ColEmpresa");
+        pdf.Filas.Should().ContainSingle().Which.Should().Equal("Montajes Moncayo S.L.", "5", "50 %", "40 h 00", "—", "—");
+        pdf.Notas.Should().Equal("PieHoras", "ResPieFrecuencia", "ResPieMedia", "PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+    }
+
+    [Fact]
+    public void El_PDF_por_Trabajador_lleva_la_media_con_cifra_y_sin_la_nota_de_la_media()
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        var pdf = Componer(consulta, InformeDePrueba(), BitacoraIngresosUi.Agrupacion.Trabajador);
+
+        pdf.Filas[0].Should().Equal("Ana Pérez", "4", "40 %", "32 h 00", "8 h 00", "1");
+        pdf.Notas.Should().Equal("PieHoras", "ResPieFrecuencia");
+    }
+
+    [Fact]
+    public void Un_nombre_largo_se_recorta_sin_partir_un_par_sustituto()
+    {
+        var nombre = new string('a', 20) + "\U0001F600" + "bbbb";
+        var grupo = new ResumenPermanenciaDto(null, nombre, 1, 0.1m, TimeSpan.FromHours(1), 1, 0);
+
+        BitacoraIngresosEndpoints.FilaResumen(grupo, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())[0]
+            .Should().Be(new string('a', 20) + "…");
+    }
     [Fact]
     public void El_generador_del_PDF_dibuja_las_notas_bajo_la_tabla_y_las_pasa_a_otra_pagina_si_no_caben()
     {
@@ -426,7 +474,6 @@ public class BitacoraIngresosEndpointsTests
         }
     }
 
-    /// <summary>Devuelve la clave: fija qué texto de <see cref="TextosBitacoraIngresos"/> elige el endpoint.</summary>
     // Como TextosQueDevuelvenLaClave, pero deja ver los argumentos: «clave|argumento».
     private sealed class TextosConArgumentos : IStringLocalizer<TextosBitacoraIngresos>
     {
@@ -435,6 +482,7 @@ public class BitacoraIngresosEndpointsTests
         public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
     }
 
+    /// <summary>Devuelve la clave: fija qué texto de <see cref="TextosBitacoraIngresos"/> elige el endpoint.</summary>
     private sealed class TextosQueDevuelvenLaClave : IStringLocalizer<TextosBitacoraIngresos>
     {
         public LocalizedString this[string name] => new(name, name);

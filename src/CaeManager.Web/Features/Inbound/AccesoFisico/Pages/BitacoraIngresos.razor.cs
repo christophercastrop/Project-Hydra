@@ -229,7 +229,10 @@ public partial class BitacoraIngresos
     private Task LimpiarFiltrosAsync() =>
         CambiarFiltroAsync(() =>
         {
-            _trabajador = _centro = _empresa = _desde = _hasta = string.Empty;
+            // El Trabajador es del listado: en el resumen no se ve ni tiene chip, y «Limpiar todo» no lo borra a escondidas.
+            if (!EsResumen)
+                _trabajador = string.Empty;
+            _centro = _empresa = _desde = _hasta = string.Empty;
             _desdeNoValido = _hastaNoValido = false;
             _generacionFiltros++;
         });

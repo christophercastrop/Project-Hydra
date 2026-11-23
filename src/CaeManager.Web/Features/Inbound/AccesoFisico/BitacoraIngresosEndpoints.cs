@@ -57,17 +57,10 @@ public static class BitacoraIngresosEndpoints
 
         var informe = await mediator.Send(consulta, cancellationToken);
         var agrupacion = BitacoraIngresosUi.LeerAgrupacion(agrupar);
-        var filas = BitacoraIngresosUi.Resumenes(informe, agrupacion).Select(r => FilaResumen(r, agrupacion, textos)).ToList();
-        var columna = textos[BitacoraIngresosUi.ClaveColumna(agrupacion)].Value;
-        var subtitulo = textos["PdfSubtitulo", BitacoraIngresosUi.DiaLegible(informe.Desde), BitacoraIngresosUi.DiaLegible(informe.Hasta),
-            informe.DiasLaborables, columna].Value;
-        var pdf = GeneradorPdfResumenPermanencia.Generar(
-            textos["PdfTitulo"].Value, subtitulo,
-            [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
-            [125, 100, 65, 70, 75, 80], filas, NotasPdf(consulta, informe, agrupacion, textos));
+        var pdf = ComponerPdf(consulta, informe, agrupacion, textos, GeneradorPdfResumenPermanencia.Generar);
 
         await registroExportacion.RegistrarAsync(
-            nameof(RegistroAcceso), filas.Count,
+            nameof(RegistroAcceso), BitacoraIngresosUi.Resumenes(informe, agrupacion).Count,
             CriteriosExportacion.Desde(
                 ("listado", "informe-permanencia"), ("formato", "pdf"), ("agrupar", agrupacion.ToString().ToLowerInvariant()),
                 ("centro", consulta.CentroId?.ToString()), ("empresa", consulta.EmpresaContratistaId?.ToString()),
@@ -85,6 +78,26 @@ public static class BitacoraIngresosEndpoints
             ? new ObtenerInformePermanenciaQuery(
                 d, h, Guid.TryParse(centro, out var centroId) ? centroId : null, Guid.TryParse(empresa, out var empresaId) ? empresaId : null)
             : null;
+
+    /// <summary>
+    /// Compone el PDF del resumen: título, subtítulo, cabeceras, una fila por grupo (con la media solo por Trabajador) y las notas, y
+    /// se lo pasa a <paramref name="generar"/> (el generador real, o uno de prueba que captura lo que recibe: el texto de un PDF no se
+    /// lee sin abrir el binario). Pública para poder probarla (sin <c>InternalsVisibleTo</c> en CaeManager.Web).
+    /// </summary>
+    public static byte[] ComponerPdf(
+        ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion,
+        IStringLocalizer<TextosBitacoraIngresos> textos,
+        Func<string, string, string[], double[], IReadOnlyList<string[]>, IReadOnlyList<string>, byte[]> generar)
+    {
+        var filas = BitacoraIngresosUi.Resumenes(informe, agrupacion).Select(r => FilaResumen(r, agrupacion, textos)).ToList();
+        var columna = textos[BitacoraIngresosUi.ClaveColumna(agrupacion)].Value;
+        var subtitulo = textos["PdfSubtitulo", BitacoraIngresosUi.DiaLegible(informe.Desde), BitacoraIngresosUi.DiaLegible(informe.Hasta),
+            informe.DiasLaborables, columna].Value;
+        return generar(
+            textos["PdfTitulo"].Value, subtitulo,
+            [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
+            [125, 100, 65, 70, 75, 80], filas, NotasPdf(consulta, informe, agrupacion, textos));
+    }
 
     /// <summary>
     /// Las notas bajo la tabla del PDF: las definiciones de horas y de frecuencia, la de la media (solo cuando la agrupación no es por
@@ -126,7 +139,14 @@ public static class BitacoraIngresosEndpoints
 
     // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 22 caracteres, pensando en
     // la columna de 125 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
-    private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..(maximo - 1)] + "…";
+    // Si el corte cae entre las dos mitades de un par sustituto (un carácter fuera del plano básico), se corta un carácter antes.
+    private static string Recortar(string texto, int maximo)
+    {
+        if (texto.Length <= maximo)
+            return texto;
+        var corte = char.IsHighSurrogate(texto[maximo - 2]) ? maximo - 2 : maximo - 1;
+        return texto[..corte] + "…";
+    }
 
     public static async Task<IResult> ExportarCsvAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,

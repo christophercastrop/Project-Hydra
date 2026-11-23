@@ -631,6 +631,28 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
     }
 
+    // El Trabajador es del listado: en el resumen no se ve, no lleva chip y «Limpiar todo» no lo borra a escondidas.
+    [Fact]
+    public async Task En_el_resumen_el_Trabajador_escrito_no_pinta_chip_y_Limpiar_todo_no_lo_borra()
+    {
+        PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+
+        cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta).Should().NotContain(e => e.Contains("ana"), "el informe no filtra por Trabajador");
+        cut.FindComponents<ChipFiltro>().Should().HaveCount(2, "solo las dos fechas");
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Limpiar todo").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige el rango de fechas"), TimeSpan.FromSeconds(5));
+        cut.Find("button[data-vista=registros]").Click();
+
+        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public async Task Un_resumen_sin_filas_sin_filtro_de_Centro_ni_de_Empresa_dice_sin_resultados_y_no_ofrece_quitar_nada()
     {
