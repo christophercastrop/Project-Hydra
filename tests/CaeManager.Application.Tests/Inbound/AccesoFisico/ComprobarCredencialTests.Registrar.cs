@@ -257,6 +257,9 @@ public partial class ComprobarCredencialTests
     /// Las dos capas juntas, en el orden del pipeline: AutorizacionEscrituraBehavior deja pasar al rol ControlAcceso
     /// (IComandoDeControlAcceso) y el handler acota al Centro asignado. Fuera de él, la denegación es la de siempre
     /// (SinCapacidad, la misma que sin ControlarAcceso), sin mirar el token y sin fila; en su Centro, registra.
+    /// La puerta Inbound de este test es un doble con ControlarAcceso fijado a mano: no prueba que el rol ControlAcceso
+    /// reciba esa capacidad en la matriz real. Eso lo fija AutorizacionInboundTests (las filas de «ControlAcceso»: solo
+    /// ControlarAcceso, sin LeerInbound, GestionarInbound ni ValidarInbound).
     /// </summary>
     [Fact]
     public async Task La_porteria_pasa_el_behavior_y_fuera_de_su_Centro_el_handler_la_deniega_sin_fila()

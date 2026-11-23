@@ -62,6 +62,10 @@ public class AutorizacionEscrituraBehaviorTests
     private record FalsoComandoDeAutoservicio : ICommand, IComandoDeAutoservicio;
     private record FalsoComandoDeAutoservicioConValor : ICommand<Guid>, IComandoDeAutoservicio;
 
+    // Los dos marcadores a la vez: en Application no existe (lo impiden los inventarios de Architecture.Tests), y este doble
+    // fija qué decide el behavior si llegara a existir.
+    private record FalsoComandoDeControlAccesoYAutoservicio : ICommand, IComandoDeControlAcceso, IComandoDeAutoservicio;
+
     [Theory]
     [InlineData("Consulta")]
     [InlineData("Cliente")]
@@ -154,6 +158,31 @@ public class AutorizacionEscrituraBehaviorTests
             if (await PasaConRol(tipo, "ControlAcceso") != "Autorizacion.SoloLectura") pasan.Add(tipo.Name);
 
         pasan.Should().BeEmpty("ControlAcceso solo ejecuta los comandos marcados IComandoDeControlAcceso");
+    }
+
+    /// <summary>
+    /// Un comando con IComandoDeControlAcceso e IComandoDeAutoservicio a la vez decide por el marcador más estrecho: pasan
+    /// los roles con escritura y la portería, y los demás roles reconocidos (que el autoservicio admitiría) siguen
+    /// denegados. Fija el orden del <c>switch</c> de elección de lista del behavior: si el autoservicio fuera primero,
+    /// Consulta y Cliente pasarían.
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador", true)]
+    [InlineData("DireccionCae", true)]
+    [InlineData("CoordinadorCae", true)]
+    [InlineData("GestorCae", true)]
+    [InlineData("ControlAcceso", true)]
+    [InlineData("Consulta", false)]
+    [InlineData("Cliente", false)]
+    [InlineData(null, false)]
+    public async Task Con_los_dos_marcadores_decide_el_de_control_de_acceso(string? rol, bool pasa)
+    {
+        var codigo = await PasaConRol(new FalsoComandoDeControlAccesoYAutoservicio(), rol);
+
+        if (pasa)
+            codigo.Should().BeNull();
+        else
+            codigo.Should().Be("Autorizacion.SoloLectura");
     }
 
     /// <summary><c>null</c> si el behavior llama al siguiente paso; si no, el código del error con el que deniega.</summary>
