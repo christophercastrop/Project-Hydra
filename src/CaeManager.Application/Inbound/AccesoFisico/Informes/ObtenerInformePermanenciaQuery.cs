@@ -24,7 +24,7 @@ public record ObtenerInformePermanenciaQuery(
 /// laborables del rango, o nulo si el rango no tiene ninguno.
 /// </summary>
 public sealed record ResumenPermanenciaDto(
-    Guid? Id, string Nombre, int Dias, decimal? Frecuencia, TimeSpan Permanencia, int Ingresos, int IngresosSinSalida);
+    Guid? Id, string? Nombre, int Dias, decimal? Frecuencia, TimeSpan Permanencia, int Ingresos, int IngresosSinSalida);
 
 /// <param name="Desde">Primer día efectivo del informe: el pedido, salvo que el rango pasara de <see cref="ObtenerInformePermanenciaQueryHandler.DiasMaximos"/>.</param>
 /// <param name="Hasta">Último día efectivo del informe.</param>
@@ -63,13 +63,16 @@ public class ObtenerInformePermanenciaQueryHandler(
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerInformePermanenciaQuery, InformePermanenciaDto>
 {
-    /// <summary>Tope del rango, que acota lo que el informe lee en memoria: un año bisiesto. Si se pasa, se recorta por el inicio.</summary>
+    /// <summary>
+    /// Tope del rango en días (un año bisiesto); si se pasa, se recorta por el inicio. Acota los días, no las filas: el informe
+    /// agrega en memoria los ingresos del rango, y un techo de filas o la agregación en SQL queda como mejora.
+    /// </summary>
     public const int DiasMaximos = 366;
 
     public async Task<InformePermanenciaDto> Handle(ObtenerInformePermanenciaQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
-            return InformePermanenciaDto.Vacio(default, default);
+            return InformePermanenciaDto.Vacio(request.Desde, request.Hasta);
 
         var (desde, hasta) = (request.Desde, request.Hasta);
         if (hasta < desde)
@@ -111,10 +114,13 @@ public class ObtenerInformePermanenciaQueryHandler(
                 var dias = conSalida.Select(i => DiaDeNegocio.De(i.EntradaUtc)).Distinct().Count();
                 var (id, nombre) = quien(grupo.MaxBy(i => i.EntradaUtc)!);
                 return new ResumenPermanenciaDto(
-                    id, nombre ?? string.Empty, dias, laborables > 0 ? (decimal)dias / laborables : null,
+                    id, nombre, dias, laborables > 0 ? (decimal)dias / laborables : null,
                     conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)),
                     conSalida.Count, grupo.Count() - conSalida.Count);
             })
-            .OrderBy(r => r.Nombre, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
+            // Dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
+            .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
+            .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
+            .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)
             .ToList();
 }
