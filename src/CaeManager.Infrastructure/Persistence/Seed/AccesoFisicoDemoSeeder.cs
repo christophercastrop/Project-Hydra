@@ -201,8 +201,8 @@ public static class AccesoFisicoDemoSeeder
             db.ChangeTracker.Clear();
         }
 
-        logger.LogInformation(
-            "Siembra de acceso físico lista: portería {Porteria} y credencial de {Trabajador}.", EmailPorteriaTce, NombreTrabajador);
+        // El log no lleva el correo ni el nombre: son datos personales (aunque sean de demo) y no hacen falta para diagnosticar.
+        logger.LogInformation("Siembra de acceso físico lista: Usuario de portería y una credencial emitida.");
     }
 
     private static (Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento) Original(
