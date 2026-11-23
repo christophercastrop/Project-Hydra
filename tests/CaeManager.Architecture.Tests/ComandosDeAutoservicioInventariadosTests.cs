@@ -93,7 +93,9 @@ public class ComandosDeAutoservicioInventariadosTests
         foreach (var archivo in Directory.EnumerateFiles(directorio, "*.cs", SearchOption.AllDirectories))
         {
             var nombre = Path.GetFileName(archivo);
+            // IComandoDeControlAcceso.cs lo nombra para explicar por qué la portería no lo lleva.
             if (nombre is "IComandoDeAutoservicio.cs" or "AutorizacionEscrituraBehavior.cs" or "GuardaPorServicioBehavior.cs"
+                    or "IComandoDeControlAcceso.cs"
                 || archivo.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                 || archivo.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
                 continue;
