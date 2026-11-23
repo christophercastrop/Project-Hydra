@@ -219,8 +219,10 @@ public class IngestaWebhookWhatsAppService(
         using var flujo = new MemoryStream(descarga.Valor.Contenido);
         var archivoUrl = await almacenamiento.GuardarAsync(flujo, nombreArchivo, cancellationToken);
         _archivosGuardados.Add(archivoUrl);
+        // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha del mensaje de WhatsApp.
         mensajeCreado.AgregarAdjunto(
-            nombreArchivo, mensaje.TipoContenido ?? descarga.Valor.TipoContenido, descarga.Valor.Contenido.LongLength, archivoUrl);
+                nombreArchivo, mensaje.TipoContenido ?? descarga.Valor.TipoContenido, descarga.Valor.Contenido.LongLength, archivoUrl)
+            .RegistrarIngesta(DateTime.UtcNow);
     }
 
     private static string ExtensionPorMime(string mime) => mime switch

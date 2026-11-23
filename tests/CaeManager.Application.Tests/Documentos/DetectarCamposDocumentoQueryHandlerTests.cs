@@ -153,14 +153,14 @@ public class DetectarCamposDocumentoQueryHandlerTests
     private sealed class RouterQueDevuelve(Result<ExtraccionEstructuradaDto> resultado) : IDocumentAIRouterService
     {
         public Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
-            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default) =>
+            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default, bool usarCache = true) =>
             Task.FromResult(resultado);
     }
 
     private sealed class RouterQueLanzaSiSeInvoca : IDocumentAIRouterService
     {
         public Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
-            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default) =>
+            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default, bool usarCache = true) =>
             throw new InvalidOperationException(
                 "El gate de DeteccionPreviaDocumentoOptions.Activa=false / Nivel 0 debía impedir esta llamada.");
     }

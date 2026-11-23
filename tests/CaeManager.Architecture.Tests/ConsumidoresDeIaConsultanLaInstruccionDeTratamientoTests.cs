@@ -92,6 +92,7 @@ public class ConsumidoresDeIaConsultanLaInstruccionDeTratamientoTests
     [
         "AsistenteIa/Queries/PreguntarAlAsistente/PreguntarAlAsistenteQuery.cs",
         "Comunicaciones/Queries/DetectarActualizacionDocumentoDesdeAdjunto/DetectarActualizacionDocumentoDesdeAdjuntoQuery.cs",
+        "Comunicaciones/LecturaVega/LectorVegaAdjunto.cs",
         "Comunicaciones/Deteccion/IRelevanciaCaeService.cs",
         "Comunicaciones/Deteccion/IntencionConversacionService.cs",
         "Comunicaciones/Commands/GenerarRespuestaSugerida/GenerarRespuestaSugeridaCommand.cs",

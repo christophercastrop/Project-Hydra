@@ -268,6 +268,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<Reclamaciones.IPendientesDeReclamacionService, Reclamaciones.PendientesDeReclamacionService>();
         services.AddScoped<Reclamaciones.ReclamacionEmpresaEmpleadoraService>();
         services.AddScoped<Comunicaciones.RellenoMacroRespuesta>();
+        // Lectura de adjuntos por Vega (DN-K): la comparten F-05 y la lectura en segundo plano de los adjuntos de entrada.
+        services.AddScoped<Comunicaciones.LecturaVega.LectorVegaAdjunto>();
+        services.AddScoped<Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService>();
         services.AddScoped<Reclamaciones.DestinoDeReclamacionesEnviadasService>();
         // Estado en las plataformas del Centro y última reclamación de cada documento: lo leen las fichas 360 que fijan un Centro.
         services.AddScoped<

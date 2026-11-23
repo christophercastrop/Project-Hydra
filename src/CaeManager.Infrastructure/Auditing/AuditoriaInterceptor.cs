@@ -113,7 +113,9 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    Ver el comentario de esa entrada.
 /// 15. Lo que una entidad declara por sí misma con <see cref="IPropiedadesSensiblesAuditoria"/>, sin que este
 ///    interceptor nombre su tipo (ADR-013): hoy, la instantánea del Trabajador (nombre y documento, de otro Tenant) en la
-///    credencial de acceso físico de Inbound, que <c>cae_app_soporte</c> no puede leer en su tabla y sí en RegistrosAuditoria.
+///    credencial de acceso físico de Inbound, que <c>cae_app_soporte</c> no puede leer en su tabla y sí en RegistrosAuditoria;
+///    y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
+///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
 /// </summary>
 public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesInterceptor
 {

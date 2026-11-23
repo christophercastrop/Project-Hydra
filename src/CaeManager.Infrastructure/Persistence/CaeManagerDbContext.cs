@@ -486,6 +486,8 @@ public class CaeManagerDbContext(
     IQueryable<PropuestaRecordatorioConversacion> IComunicacionesQueryContext.PropuestasRecordatorioConversacion => PropuestasRecordatorioConversacion;
     public DbSet<RespuestaSugerida> RespuestasSugeridas => Set<RespuestaSugerida>();
     IQueryable<RespuestaSugerida> IComunicacionesQueryContext.RespuestasSugeridas => RespuestasSugeridas;
+    public DbSet<LecturaVegaAdjunto> LecturasVegaAdjunto => Set<LecturaVegaAdjunto>();
+    IQueryable<LecturaVegaAdjunto> IComunicacionesQueryContext.LecturasVegaAdjunto => LecturasVegaAdjunto;
     public DbSet<TareaAsistente> TareasAsistente => Set<TareaAsistente>();
     IQueryable<TareaAsistente> CaeManager.Application.AsistenteIa.Tareas.ITareasAsistenteQueryContext.TareasAsistente => TareasAsistente;
     public DbSet<TurnoTareaAsistente> TurnosTareaAsistente => Set<TurnoTareaAsistente>();
