@@ -135,7 +135,7 @@ public class PlantillasCredencialBajoRuntimeTests : IAsyncLifetime
             (await contexto.PlantillasCredencial.IgnoreQueryFilters().Select(p => p.Id).ToListAsync())
                 .Should().Equal([deY], "el otro Tenant TCE ve solo la suya");
             (await contexto.Database
-                    .ExecuteSqlRawAsync("UPDATE \"PlantillasCredencial\" SET \"TextoLibre\" = NULL, \"CamposOpcionales\" = '{}' WHERE \"Id\" = {0}", deX))
+                    .ExecuteSqlRawAsync("UPDATE \"PlantillasCredencial\" SET \"TextoLibre\" = NULL, \"CamposOpcionales\" = ARRAY[]::text[] WHERE \"Id\" = {0}", deX))
                 .Should().Be(0, "la RLS no deja al Tenant Y tocar la plantilla del X");
         }
     }
