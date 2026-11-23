@@ -98,6 +98,12 @@ public class PaginasClasificadasParaElEncargoTests
             + "ParticipanteTec y el rol Administrador y cuya área AutorizacionesLectura está excluida del encargo no pleno, así que "
             + "quien administra por ese encargo no recibe ningún carné (falla cerrado en la petición). Excluir también la "
             + "página, para que no aparezca, queda pendiente con la de Requerimientos",
+        ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/MisIngresos.razor"] =
+            "ingresos de los Trabajadores del Tenant TEC en los Centros de los Tenants TCE (AF-15b): no puede ir en "
+            + "PaginasExcluidasDelEncargo porque el Núcleo no conoce a Inbound (ADR-013 § 4.1, regla 3); como Credenciales, lee por "
+            + "ObtenerIngresosTecQuery, que pide ParticipanteTec y el rol Administrador y cuya área AutorizacionesLectura está "
+            + "excluida del encargo no pleno, así que quien administra por ese encargo no recibe ningún ingreso (falla cerrado en la "
+            + "petición). Excluir también la página, para que no aparezca, queda pendiente con la de Requerimientos",
     };
 
 

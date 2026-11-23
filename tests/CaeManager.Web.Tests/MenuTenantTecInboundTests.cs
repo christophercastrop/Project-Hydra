@@ -23,7 +23,7 @@ namespace CaeManager.Web.Tests;
 public class MenuTenantTecInboundTests
 {
     private const string GrupoTec = "inbound-tec";
-    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/quien-lee", "inbound/credenciales"];
+    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/quien-lee", "inbound/credenciales", "inbound/mis-ingresos"];
 
     private static ContextoMenuLateral Contexto(bool tenantTec, string rol = Roles.Administrador, bool lineaInbound = false) => new(
         new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba")),
@@ -37,8 +37,8 @@ public class MenuTenantTecInboundTests
     {
         var grupo = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true)).Single(g => g.Grupo.Id == GrupoTec);
 
-        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Quién lee mis documentos y los carnés");
-        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-quien-lee", "inbound-credenciales");
+        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Quién lee mis documentos, los carnés y Mis ingresos");
+        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos");
         grupo.Grupo.ClaveTitulo.Should().Be("MenuGrupoInboundTec", "el título se localiza: no es un literal de varias palabras");
         grupo.Enlaces.Should().OnlyContain(e => e.ClaveRotulo != null && e.RotuloEn(Rotulos) != e.ClaveRotulo,
             "cada rótulo sale de TextosComunes y la clave existe");
@@ -78,12 +78,28 @@ public class MenuTenantTecInboundTests
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.Consulta)]
     [InlineData(Roles.Cliente)]
+    [InlineData(Roles.ControlAcceso)]
     public void Quien_no_es_Administrador_no_ve_el_grupo_ni_el_enlace_a_Requerimientos(string rol)
     {
         var visibles = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true, rol));
 
         visibles.Select(g => g.Grupo.Id).Should().NotContain(GrupoTec, $"el rol {rol} no entra en las páginas del Tenant TEC");
-        visibles.SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().NotContain("inbound/requerimientos").And.NotContain("inbound/quien-lee");
+        visibles.SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().NotContain("inbound/requerimientos").And.NotContain("inbound/quien-lee")
+            .And.NotContain("inbound/mis-ingresos");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Mis_ingresos_es_solo_del_Tenant_TEC_y_no_cuelga_de_la_seccion_del_Tenant_TCE(bool lineaInbound)
+    {
+        // Un Administrador de Tenant TCE (la línea Inbound, sin autorización de lectura concedida) no ve la entrada.
+        var comoTce = CatalogoMenuLateral.Visibles(Contexto(tenantTec: false, lineaInbound: lineaInbound));
+        comoTce.SelectMany(g => g.Enlaces).Select(e => e.Id).Should().NotContain("inbound-mis-ingresos");
+
+        // Y la entrada vive solo en el grupo del Tenant TEC, nunca en la sección «inbound» ni en la de Control de acceso.
+        var comoTec = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true, lineaInbound: lineaInbound));
+        comoTec.Where(g => g.Enlaces.Any(e => e.Id == "inbound-mis-ingresos")).Select(g => g.Grupo.Id).Should().Equal(GrupoTec);
     }
 
     [Fact]
@@ -95,10 +111,10 @@ public class MenuTenantTecInboundTests
     }
 
     [Fact]
-    public void El_menu_y_el_Authorize_de_las_tres_paginas_coinciden_en_el_rol()
+    public void El_menu_y_el_Authorize_de_las_cuatro_paginas_coinciden_en_el_rol()
     {
-        // Los roles del grupo son los de las tres páginas: si una cambiara, el menú ofrecería un destino que la página niega.
-        foreach (var pagina in new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales) })
+        // Los roles del grupo son los de las cuatro páginas: si una cambiara, el menú ofrecería un destino que la página niega.
+        foreach (var pagina in new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) })
         {
             var autorizados = pagina.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>().Single()
                 .Roles!.Split(',', StringSplitOptions.TrimEntries);
@@ -115,7 +131,7 @@ public class MenuTenantTecInboundTests
     [Fact]
     public void Las_rutas_del_grupo_son_las_de_las_paginas()
     {
-        var rutas = new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales) }
+        var rutas = new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) }
             .SelectMany(p => p.GetCustomAttributes(typeof(Microsoft.AspNetCore.Components.RouteAttribute), true)
                 .Cast<Microsoft.AspNetCore.Components.RouteAttribute>().Select(r => r.Template))
             .ToList();

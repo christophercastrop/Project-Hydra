@@ -315,6 +315,66 @@
   <data name="MasTarde" xml:space="preserve">
     <value>Más tarde</value>
   </data>
+  <data name="MiAviso" xml:space="preserve">
+    <value>Entradas y salidas de tus trabajadores en los centros con los que tienes un acceso concedido.</value>
+  </data>
+  <data name="MiColCentro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="MiColEmpresaCentro" xml:space="preserve">
+    <value>Empresa del centro</value>
+  </data>
+  <data name="MiColEntrada" xml:space="preserve">
+    <value>Entrada</value>
+  </data>
+  <data name="MiColSalida" xml:space="preserve">
+    <value>Salida</value>
+  </data>
+  <data name="MiColTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="MiFiltroDesde" xml:space="preserve">
+    <value>Desde</value>
+  </data>
+  <data name="MiFiltroHasta" xml:space="preserve">
+    <value>Hasta</value>
+  </data>
+  <data name="MiMedioLector" xml:space="preserve">
+    <value>Lector de acceso</value>
+  </data>
+  <data name="MiMedioManual" xml:space="preserve">
+    <value>Registro manual</value>
+  </data>
+  <data name="MiMedioOtro" xml:space="preserve">
+    <value>Otro medio</value>
+  </data>
+  <data name="MiMedioPorteria" xml:space="preserve">
+    <value>Portería</value>
+  </data>
+  <data name="MiMedioSinConexion" xml:space="preserve">
+    <value>Portería sin conexión</value>
+  </data>
+  <data name="MiMostrar" xml:space="preserve">
+    <value>Mostrar ingresos</value>
+  </data>
+  <data name="MiNotaHorario" xml:space="preserve">
+    <value>Las horas son las de la Península.</value>
+  </data>
+  <data name="MiRangoInvalido" xml:space="preserve">
+    <value>Indica las dos fechas; «Desde» no puede ser posterior a «Hasta».</value>
+  </data>
+  <data name="MiSinSalida" xml:space="preserve">
+    <value>Sin salida</value>
+  </data>
+  <data name="MiTitulo" xml:space="preserve">
+    <value>Mis ingresos</value>
+  </data>
+  <data name="MiVacioDescripcion" xml:space="preserve">
+    <value>Prueba con otro rango de fechas.</value>
+  </data>
+  <data name="MiVacioTitulo" xml:space="preserve">
+    <value>No hay ingresos en estas fechas</value>
+  </data>
   <data name="NivelCentro" xml:space="preserve">
     <value>Centro</value>
   </data>

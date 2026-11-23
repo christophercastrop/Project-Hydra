@@ -1,3 +1,4 @@
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -60,6 +61,16 @@ public static class PresentacionTenantTec
         EntidadRequerimientoTec.Trabajador => textos["EntidadTrabajador"],
         EntidadRequerimientoTec.Vehiculo => textos["EntidadVehiculo"],
         _ => textos["EntidadEmpresa"],
+    };
+
+    /// <summary>Cómo se registró un ingreso, en el lenguaje de quien lo lee: nunca el nombre del valor.</summary>
+    public static string Medio(IStringLocalizer<TextosInboundTenantTec> textos, MedioRegistroAcceso medio) => medio switch
+    {
+        MedioRegistroAcceso.PorteriaWeb => textos["MiMedioPorteria"],
+        MedioRegistroAcceso.SinConexion => textos["MiMedioSinConexion"],
+        MedioRegistroAcceso.LectorTercero => textos["MiMedioLector"],
+        MedioRegistroAcceso.Manual => textos["MiMedioManual"],
+        _ => textos["MiMedioOtro"],
     };
 
     /// <summary>Un requerimiento que aún admite un documento nuevo (no está a la espera de validación ni validado).</summary>

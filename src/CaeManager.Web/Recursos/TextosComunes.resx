@@ -959,6 +959,9 @@
   <data name="MenuInboundCredenciales" xml:space="preserve">
     <value>Carnés de mis trabajadores</value>
   </data>
+  <data name="MenuInboundMisIngresos" xml:space="preserve">
+    <value>Mis ingresos</value>
+  </data>
   <data name="MenuGrupoInbound" xml:space="preserve">
     <value>Validación de contratistas</value>
   </data>
