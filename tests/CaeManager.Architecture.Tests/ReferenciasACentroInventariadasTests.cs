@@ -48,9 +48,9 @@ public class ReferenciasACentroInventariadasTests
         // un estado falso de otro Centro, porque la clave lleva TenantId y la RLS lo fuerza.
         "EstadoRequisito",
         "EstadoEnPlataforma",
-        // AF-06: RegistroAcceso.Lugar no es una entidad, es el parámetro de la fábrica RegistroAcceso.Registrar; su
-        // CentroId acaba en RegistroAcceso.CentroId, que sí lleva FK compuesta (TenantId, CentroId).
-        "Lugar",
+        // AF-06: RegistroAcceso.LugarRegistroAcceso no es una entidad, es el parámetro de la fábrica RegistroAcceso.Registrar;
+        // su CentroId acaba en RegistroAcceso.CentroId, que sí lleva FK compuesta (TenantId, CentroId).
+        "LugarRegistroAcceso",
     ];
 
     /// <summary>

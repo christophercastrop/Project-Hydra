@@ -10,7 +10,8 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// <b>Solo inserción.</b> No hay ningún método que cambie una fila ya escrita ni borrado lógico: una corrección es otra
 /// fila. La tabla lo impone también en la base (el runtime solo tiene <c>SELECT</c> e <c>INSERT</c> y un trigger rechaza
 /// <c>UPDATE</c> y <c>DELETE</c>). El plazo de conservación y la purga están sin decidir (D-11): esta entidad no los
-/// modela.
+/// modela. Atender una supresión anonimizando <see cref="SujetoNombre"/> (como prevé el plan) exigirá una excepción acotada
+/// a esa columna en el trigger, en su propia migración; hoy nadie puede reescribirla.
 /// </para>
 ///
 /// <para>
@@ -24,8 +25,8 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// <para>
 /// <b>Quién registra.</b> Exactamente uno de <see cref="RegistradoPorUsuarioId"/> (una persona del Tenant TCE en la portería)
 /// o <see cref="PuntoDeAccesoId"/> (un lector de tercero, AF-13a). El cierre automático (<see cref="TipoRegistroAcceso.SalidaAutomatica"/>,
-/// AF-10) no tiene ninguno de los dos, y su Medio y su actor están sin fijar: esta fábrica no lo crea, y la restricción de la
-/// base tampoco lo admite hasta que AF-10 lo decida en su propia migración. La regla «no hay salida sin entrada abierta»
+/// AF-10) no tiene ninguno de los dos, y su Medio y su actor están sin fijar: esta fábrica no lo crea, y la base tampoco
+/// (<c>CK_RegistrosAcceso_TipoValido</c> no incluye el valor) hasta que AF-10 lo decida en su propia migración. La regla «no hay salida sin entrada abierta»
 /// (D-4) necesita leer otras filas y la aplica el comando de AF-06b, no la entidad.
 /// </para>
 /// </summary>
@@ -78,7 +79,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     }
 
     /// <summary>Dónde: el Centro, el contrato de acceso que ampara la entrada y la Empresa contratista, todos del Tenant TCE.</summary>
-    public sealed record Lugar(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId);
+    public sealed record LugarRegistroAcceso(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId);
 
     /// <summary>Quién entra o sale: la credencial leída y la instantánea de su sujeto en el Tenant TEC.</summary>
     public sealed record Sujeto(Guid CredencialId, Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre);
@@ -86,7 +87,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     public static RegistroAcceso Registrar(
         TipoRegistroAcceso tipo,
         MedioRegistroAcceso medio,
-        Lugar lugar,
+        LugarRegistroAcceso lugar,
         Sujeto sujeto,
         VeredictoRegistroAcceso veredictoAlRegistrar,
         DateTime ocurridoEnUtc,

@@ -12,9 +12,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddUniqueConstraint(
-                name: "AK_CredencialesAcceso_TenantId_Id",
+                name: "AK_CredencialesAcceso_TenantId_Id_TenantOrigenId_TrabajadorOri~",
                 table: "CredencialesAcceso",
-                columns: new[] { "TenantId", "Id" });
+                columns: new[] { "TenantId", "Id", "TenantOrigenId", "TrabajadorOrigenId" });
+
+            migrationBuilder.AddUniqueConstraint(
+                name: "AK_ContratosAcceso_TenantId_Id_CentroId_EmpresaContratistaId",
+                table: "ContratosAcceso",
+                columns: new[] { "TenantId", "Id", "CentroId", "EmpresaContratistaId" });
 
             migrationBuilder.CreateTable(
                 name: "RegistrosAcceso",
@@ -46,7 +51,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.CheckConstraint("CK_RegistrosAcceso_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
                     table.CheckConstraint("CK_RegistrosAcceso_QuienRegistraUnoSolo", "num_nonnulls(\"RegistradoPorUsuarioId\", \"PuntoDeAccesoId\") = 1");
                     table.CheckConstraint("CK_RegistrosAcceso_SinConexionConFechaDeDatos", "\"Medio\" <> 'SinConexion' OR \"FechaDatosInstantaneaUtc\" IS NOT NULL");
-                    table.CheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida', 'SalidaAutomatica')");
+                    table.CheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida')");
                     table.CheckConstraint("CK_RegistrosAcceso_VeredictoValido", "\"VeredictoAlRegistrar\" IN ('Autorizado', 'AutorizadoEnTolerancia', 'NoAutorizado')");
                     table.ForeignKey(
                         name: "FK_RegistrosAcceso_Centros_TenantId_CentroId",
@@ -55,16 +60,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         principalColumns: new[] { "TenantId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
-                        name: "FK_RegistrosAcceso_ContratosAcceso_TenantId_ContratoAccesoId",
-                        columns: x => new { x.TenantId, x.ContratoAccesoId },
+                        name: "FK_RegistrosAcceso_ContratosAcceso_TenantId_ContratoAccesoId_C~",
+                        columns: x => new { x.TenantId, x.ContratoAccesoId, x.CentroId, x.EmpresaContratistaId },
                         principalTable: "ContratosAcceso",
-                        principalColumns: new[] { "TenantId", "Id" },
+                        principalColumns: new[] { "TenantId", "Id", "CentroId", "EmpresaContratistaId" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
-                        name: "FK_RegistrosAcceso_CredencialesAcceso_TenantId_CredencialId",
-                        columns: x => new { x.TenantId, x.CredencialId },
+                        name: "FK_RegistrosAcceso_CredencialesAcceso_TenantId_CredencialId_Te~",
+                        columns: x => new { x.TenantId, x.CredencialId, x.TenantOrigenId, x.TrabajadorOrigenId },
                         principalTable: "CredencialesAcceso",
-                        principalColumns: new[] { "TenantId", "Id" },
+                        principalColumns: new[] { "TenantId", "Id", "TenantOrigenId", "TrabajadorOrigenId" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_RegistrosAcceso_Empresas_TenantId_EmpresaContratistaId",
@@ -86,14 +91,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_RegistrosAcceso_TenantId_ContratoAccesoId",
+                name: "IX_RegistrosAcceso_TenantId_ContratoAccesoId_CentroId_EmpresaC~",
                 table: "RegistrosAcceso",
-                columns: new[] { "TenantId", "ContratoAccesoId" });
+                columns: new[] { "TenantId", "ContratoAccesoId", "CentroId", "EmpresaContratistaId" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_RegistrosAcceso_TenantId_CredencialId",
+                name: "IX_RegistrosAcceso_TenantId_CredencialId_TenantOrigenId_Trabaj~",
                 table: "RegistrosAcceso",
-                columns: new[] { "TenantId", "CredencialId" });
+                columns: new[] { "TenantId", "CredencialId", "TenantOrigenId", "TrabajadorOrigenId" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_RegistrosAcceso_TenantId_EmpresaContratistaId",
@@ -106,7 +111,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // El trigger rechaza UPDATE para todos (también para el propietario) y DELETE salvo a un superusuario, que es
             // la identidad de bootstrap con la que RetiradaTenantDemoService borra las filas del Tenant de demo; mismo
             // criterio de exención que app_proteger_es_participante_tec. Sin purga ni retención: el plazo está sin
-            // decidir (D-11). Sin trigger de TRUNCATE: ningún rol de la aplicación tiene ese privilegio.
+            // decidir (D-11). Sin trigger de TRUNCATE: ningún rol de la aplicación tiene ese privilegio. Una supresión que
+            // anonimice SujetoNombre, como prevé el plan, necesitará en su propia migración una excepción acotada a esa columna.
             migrationBuilder.Sql("""
                 ALTER TABLE public."RegistrosAcceso" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."RegistrosAcceso" FORCE ROW LEVEL SECURITY;
@@ -147,8 +153,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.registro_acceso_solo_insercion();");
 
             migrationBuilder.DropUniqueConstraint(
-                name: "AK_CredencialesAcceso_TenantId_Id",
+                name: "AK_CredencialesAcceso_TenantId_Id_TenantOrigenId_TrabajadorOri~",
                 table: "CredencialesAcceso");
+
+            migrationBuilder.DropUniqueConstraint(
+                name: "AK_ContratosAcceso_TenantId_Id_CentroId_EmpresaContratistaId",
+                table: "ContratosAcceso");
         }
     }
 }

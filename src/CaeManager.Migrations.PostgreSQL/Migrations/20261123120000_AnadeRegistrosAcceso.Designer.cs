@@ -8205,14 +8205,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_RegistrosAcceso_TenantId_ClaveIdempotencia");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId");
-
-                    b.HasIndex("TenantId", "CredencialId");
-
                     b.HasIndex("TenantId", "EmpresaContratistaId");
 
                     b.HasIndex("TenantId", "CentroId", "OcurridoEnUtc")
                         .HasDatabaseName("IX_RegistrosAcceso_TenantId_CentroId_OcurridoEnUtc");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "CentroId", "EmpresaContratistaId");
+
+                    b.HasIndex("TenantId", "CredencialId", "TenantOrigenId", "TrabajadorOrigenId");
 
                     b.ToTable("RegistrosAcceso", null, t =>
                         {
@@ -8224,7 +8224,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_RegistrosAcceso_SinConexionConFechaDeDatos", "\"Medio\" <> 'SinConexion' OR \"FechaDatosInstantaneaUtc\" IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida', 'SalidaAutomatica')");
+                            t.HasCheckConstraint("CK_RegistrosAcceso_TipoValido", "\"Tipo\" IN ('Entrada', 'Salida')");
 
                             t.HasCheckConstraint("CK_RegistrosAcceso_VeredictoValido", "\"VeredictoAlRegistrar\" IN ('Autorizado', 'AutorizadoEnTolerancia', 'NoAutorizado')");
                         });
@@ -14010,24 +14010,24 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EmpresaContratistaId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
                         .WithMany()
-                        .HasForeignKey("TenantId", "ContratoAccesoId")
-                        .HasPrincipalKey("TenantId", "Id")
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "CentroId", "EmpresaContratistaId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId", "EmpresaContratistaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso", null)
                         .WithMany()
-                        .HasForeignKey("TenantId", "CredencialId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("CaeManager.Domain.Empresas.Empresa", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "EmpresaContratistaId")
-                        .HasPrincipalKey("TenantId", "Id")
+                        .HasForeignKey("TenantId", "CredencialId", "TenantOrigenId", "TrabajadorOrigenId")
+                        .HasPrincipalKey("TenantId", "Id", "TenantOrigenId", "TrabajadorOrigenId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

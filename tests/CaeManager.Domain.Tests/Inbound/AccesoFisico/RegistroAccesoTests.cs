@@ -18,7 +18,7 @@ public class RegistroAccesoTests
     private static readonly Guid Usuario = Guid.NewGuid();
     private static readonly Guid Punto = Guid.NewGuid();
 
-    private static RegistroAcceso.Lugar Lugar() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+    private static RegistroAcceso.LugarRegistroAcceso Lugar() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
     private static RegistroAcceso.Sujeto Sujeto(string nombre = "Ana Pérez") =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), nombre);
@@ -26,7 +26,7 @@ public class RegistroAccesoTests
     private static RegistroAcceso Registrar(
         TipoRegistroAcceso tipo = TipoRegistroAcceso.Entrada,
         MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb,
-        RegistroAcceso.Lugar? lugar = null,
+        RegistroAcceso.LugarRegistroAcceso? lugar = null,
         RegistroAcceso.Sujeto? sujeto = null,
         VeredictoRegistroAcceso veredicto = VeredictoRegistroAcceso.Autorizado,
         DateTime? ocurrido = null,
@@ -148,6 +148,8 @@ public class RegistroAccesoTests
             .Where(p => p.SetMethod is { IsPublic: true })
             .ToList();
 
+        // DeclaredOnly deja fuera la base: se fija que es EntidadConTenant, sin el borrado lógico de EntidadBase.
+        typeof(RegistroAcceso).BaseType.Should().Be(typeof(CaeManager.Domain.Common.EntidadConTenant));
         metodos.Should().BeEmpty("la bitácora es de solo inserción: una corrección es otra fila");
         setters.Should().BeEmpty();
     }

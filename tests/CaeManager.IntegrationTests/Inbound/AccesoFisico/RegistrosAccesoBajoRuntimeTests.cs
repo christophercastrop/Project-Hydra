@@ -39,8 +39,8 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioX = Guid.NewGuid();
     private readonly Guid _usuarioY = Guid.NewGuid();
     private readonly Guid _trabajador = Guid.NewGuid();
-    private RegistroAcceso.Lugar _lugarX = null!;
-    private RegistroAcceso.Lugar _lugarY = null!;
+    private RegistroAcceso.LugarRegistroAcceso _lugarX = null!;
+    private RegistroAcceso.LugarRegistroAcceso _lugarY = null!;
     private Guid _credencialX;
     private Guid _credencialY;
 
@@ -251,16 +251,71 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
 
         (await Insertar("Entrada", "PorteriaWeb", true, true, false)).Should().Be("CK_RegistrosAcceso_QuienRegistraUnoSolo");
         (await Insertar("Entrada", "PorteriaWeb", false, false, false)).Should().Be("CK_RegistrosAcceso_QuienRegistraUnoSolo",
-            "la salida automática de AF-10 no tiene actor y por eso no cabe todavía");
+            "sin persona ni punto de acceso no hay quien responda del registro");
+        (await Insertar("SalidaAutomatica", "PorteriaWeb", true, false, false)).Should().Be("CK_RegistrosAcceso_TipoValido",
+            "la salida automática espera a que AF-10 fije su Medio y su actor, aunque llegue con un usuario");
         (await Insertar("Entrada", "SinConexion", true, false, false)).Should().Be("CK_RegistrosAcceso_SinConexionConFechaDeDatos");
         (await Insertar("Entrada", "PorteriaWeb", true, false, false, _tceX.Id)).Should().Be("CK_RegistrosAcceso_OrigenEnOtroTenant");
         (await Insertar("Rota", "PorteriaWeb", true, false, false)).Should().Be("CK_RegistrosAcceso_TipoValido");
         (await Insertar("Entrada", "Paloma", true, false, false)).Should().Be("CK_RegistrosAcceso_MedioValido");
     }
 
-    private async Task<(RegistroAcceso.Lugar Lugar, Guid Credencial)> SembrarAsync(Tenant tce, Guid usuario)
+    [Fact]
+    public async Task El_lugar_y_la_procedencia_tienen_que_ser_los_del_contrato_y_los_de_la_credencial()
     {
-        RegistroAcceso.Lugar lugar;
+        // Otra Empresa y otro Centro del mismo Tenant TCE X, para que solo falle la coherencia y no el aislamiento.
+        Guid otroCentro, otraEmpresa;
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            var cliente = Empresa.CrearComoCliente("Otro cliente empresarial", "B10380210", false, null, null);
+            var empresa = new Empresa("Otra contratista S.L.", "B10380202");
+            var centro = new Centro(cliente.Id, cliente.Id, "Otra nave");
+            contexto.Empresas.AddRange(cliente, empresa);
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            (otroCentro, otraEmpresa) = (centro.Id, empresa.Id);
+        }
+
+        await using var propietario = await AbrirPropietarioAsync();
+
+        async Task<string> Insertar(Guid centro, Guid empresa, Guid tenantOrigen, Guid trabajador)
+        {
+            await using var orden = new NpgsqlCommand(
+                """
+                INSERT INTO "RegistrosAcceso"
+                    ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "CredencialId", "TenantOrigenId",
+                     "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar", "OcurridoEnUtc", "RegistradoEnUtc",
+                     "RegistradoPorUsuarioId", "ClaveIdempotencia")
+                VALUES (gen_random_uuid(), @tenant, @centro, @contrato, @empresa, @credencial, @origen, @trabajador, 'Ana',
+                        'Entrada', 'PorteriaWeb', 'Autorizado', now(), now(), @usuario, gen_random_uuid());
+                """, propietario);
+            orden.Parameters.AddWithValue("tenant", _tceX.Id);
+            orden.Parameters.AddWithValue("centro", centro);
+            orden.Parameters.AddWithValue("contrato", _lugarX.ContratoAccesoId);
+            orden.Parameters.AddWithValue("empresa", empresa);
+            orden.Parameters.AddWithValue("credencial", _credencialX);
+            orden.Parameters.AddWithValue("origen", tenantOrigen);
+            orden.Parameters.AddWithValue("trabajador", trabajador);
+            orden.Parameters.AddWithValue("usuario", _usuarioX);
+            var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+            fallo.Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+            return fallo.Which.ConstraintName!;
+        }
+
+        var (centroX, empresaX) = (_lugarX.CentroId, _lugarX.EmpresaContratistaId);
+        (await Insertar(otroCentro, empresaX, _tecT.Id, _trabajador)).Should().Contain("ContratosAcceso",
+            "el Centro tiene que ser el del contrato");
+        (await Insertar(centroX, otraEmpresa, _tecT.Id, _trabajador)).Should().Contain("ContratosAcceso",
+            "la Empresa contratista tiene que ser la del contrato");
+        (await Insertar(centroX, empresaX, _tceY.Id, _trabajador)).Should().Contain("CredencialesAcceso",
+            "el Tenant TEC de origen tiene que ser el de la credencial");
+        (await Insertar(centroX, empresaX, _tecT.Id, Guid.NewGuid())).Should().Contain("CredencialesAcceso",
+            "el Trabajador tiene que ser el de la credencial");
+    }
+
+    private async Task<(RegistroAcceso.LugarRegistroAcceso Lugar, Guid Credencial)> SembrarAsync(Tenant tce, Guid usuario)
+    {
+        RegistroAcceso.LugarRegistroAcceso lugar;
         await using (var contexto = Contexto(tce.Id))
         {
             var cliente = Empresa.CrearComoCliente($"Cliente empresarial de {tce.Nombre}", "B10380186", false, null, null);
@@ -272,7 +327,7 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
             var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
             contexto.ContratosAcceso.Add(contrato);
             await contexto.SaveChangesAsync();
-            lugar = new RegistroAcceso.Lugar(centro.Id, contrato.Id, contratista.Id);
+            lugar = new RegistroAcceso.LugarRegistroAcceso(centro.Id, contrato.Id, contratista.Id);
         }
 
         await using (var contexto = Contexto(tce.Id, usuario))
@@ -285,7 +340,7 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         }
     }
 
-    private async Task<Guid> RegistrarAsync(Tenant tce, Guid usuario, RegistroAcceso.Lugar lugar, Guid credencial, Guid? clave = null)
+    private async Task<Guid> RegistrarAsync(Tenant tce, Guid usuario, RegistroAcceso.LugarRegistroAcceso lugar, Guid credencial, Guid? clave = null)
     {
         await using var contexto = Contexto(tce.Id, usuario);
         var ahora = DateTime.UtcNow;
