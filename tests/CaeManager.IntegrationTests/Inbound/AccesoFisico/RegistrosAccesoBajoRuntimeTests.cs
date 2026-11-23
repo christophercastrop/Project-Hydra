@@ -94,13 +94,28 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
             return (bool)(await orden.ExecuteScalarAsync())!;
         }
 
+        // has_table_privilege no ve los GRANT de columna: un GRANT SELECT ("SujetoNombre") a Soporte pasaría sin esto.
+        async Task<bool> AlgunaColumna(string rol, string privilegio)
+        {
+            await using var orden = new NpgsqlCommand(
+                "SELECT has_any_column_privilege(@rol, 'public.\"RegistrosAcceso\"', @privilegio)", propietario);
+            orden.Parameters.AddWithValue("rol", rol);
+            orden.Parameters.AddWithValue("privilegio", privilegio);
+            return (bool)(await orden.ExecuteScalarAsync())!;
+        }
+
         (await Tabla("cae_app_runtime", "SELECT")).Should().BeTrue();
         (await Tabla("cae_app_runtime", "INSERT")).Should().BeTrue();
         foreach (var privilegio in new[] { "UPDATE", "DELETE", "TRUNCATE" })
             (await Tabla("cae_app_runtime", privilegio)).Should().BeFalse($"{privilegio}: la bitácora es de solo inserción");
+        (await AlgunaColumna("cae_app_runtime", "UPDATE")).Should().BeFalse("tampoco un UPDATE de columna");
         foreach (var rol in new[] { "cae_app_soporte", "cae_app_aprovisionamiento" })
+        {
             foreach (var privilegio in new[] { "SELECT", "INSERT", "UPDATE", "DELETE" })
                 (await Tabla(rol, privilegio)).Should().BeFalse($"{rol}: {privilegio}; nombre de Trabajadores de otro Tenant");
+            foreach (var privilegio in new[] { "SELECT", "INSERT", "UPDATE" })
+                (await AlgunaColumna(rol, privilegio)).Should().BeFalse($"{rol}: {privilegio} de columna; nombre de Trabajadores de otro Tenant");
+        }
 
         // Y de verdad bajo runtime con contexto firmado.
         await RegistrarAsync(_tceX, _usuarioX, _lugarX, _credencialX);
@@ -311,6 +326,42 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
             "el Tenant TEC de origen tiene que ser el de la credencial");
         (await Insertar(centroX, empresaX, _tecT.Id, Guid.NewGuid())).Should().Contain("CredencialesAcceso",
             "el Trabajador tiene que ser el de la credencial");
+    }
+
+    [Fact]
+    public async Task Un_registro_del_Tenant_X_no_apunta_al_contrato_ni_a_la_credencial_del_Tenant_Y()
+    {
+        // Bajo el propietario superusuario la RLS no actúa: solo quedan las FK compuestas con TenantId.
+        await using var propietario = await AbrirPropietarioAsync();
+
+        async Task<string> Insertar(RegistroAcceso.LugarRegistroAcceso lugar, Guid credencial)
+        {
+            await using var orden = new NpgsqlCommand(
+                """
+                INSERT INTO "RegistrosAcceso"
+                    ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "CredencialId", "TenantOrigenId",
+                     "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar", "OcurridoEnUtc", "RegistradoEnUtc",
+                     "RegistradoPorUsuarioId", "ClaveIdempotencia")
+                VALUES (gen_random_uuid(), @tenant, @centro, @contrato, @empresa, @credencial, @origen, @trabajador, 'Ana',
+                        'Entrada', 'PorteriaWeb', 'Autorizado', now(), now(), @usuario, gen_random_uuid());
+                """, propietario);
+            orden.Parameters.AddWithValue("tenant", _tceX.Id);
+            orden.Parameters.AddWithValue("centro", lugar.CentroId);
+            orden.Parameters.AddWithValue("contrato", lugar.ContratoAccesoId);
+            orden.Parameters.AddWithValue("empresa", lugar.EmpresaContratistaId);
+            orden.Parameters.AddWithValue("credencial", credencial);
+            orden.Parameters.AddWithValue("origen", _tecT.Id);
+            orden.Parameters.AddWithValue("trabajador", _trabajador);
+            orden.Parameters.AddWithValue("usuario", _usuarioX);
+            var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+            fallo.Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+            return fallo.Which.ConstraintName!;
+        }
+
+        (await Insertar(_lugarY, _credencialX)).Should().StartWith("FK_RegistrosAcceso_",
+            "el Centro, el contrato y la Empresa contratista del Tenant Y no casan con TenantId del Tenant X");
+        (await Insertar(_lugarX, _credencialY)).Should().Contain("CredencialesAcceso",
+            "la credencial del Tenant Y no casa con TenantId del Tenant X, aunque el Trabajador sea el mismo");
     }
 
     private async Task<(RegistroAcceso.LugarRegistroAcceso Lugar, Guid Credencial)> SembrarAsync(Tenant tce, Guid usuario)
