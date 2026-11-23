@@ -31,7 +31,7 @@ public class PorteriaCentroTests : BunitContext
     private static readonly Guid TrabajadorId = Guid.Parse("eeeeeeee-0000-0000-0000-000000000041");
     private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000041");
     private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
-    private const string Token = "TALVEG-QR-PRUEBA-0001";
+    private const string CodigoLeido = "TALVEG-QR-PRUEBA-0001";
     private const string Salud = "Reconocimiento médico de aptitud";
 
     private sealed class MediadorDePrueba : IMediator
@@ -125,7 +125,7 @@ public class PorteriaCentroTests : BunitContext
         return cut;
     }
 
-    private static async Task LeerAsync(IRenderedComponent<PorteriaCentro> cut, string codigo = Token)
+    private static async Task LeerAsync(IRenderedComponent<PorteriaCentro> cut, string codigo = CodigoLeido)
     {
         cut.Find("[data-pieza=porteria-codigo]").Input(codigo);
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
@@ -211,7 +211,7 @@ public class PorteriaCentroTests : BunitContext
         crudos.Should().Contain(["SinDocumentoValidado", "NoAutorizado", "CredencialNoValida"]);
         foreach (var crudo in crudos)
             markup.Should().NotContain(crudo, "un enum no se enseña en crudo");
-        markup.Should().NotContain(TrabajadorId.ToString()).And.NotContain(ContratoId.ToString()).And.NotContain(Token,
+        markup.Should().NotContain(TrabajadorId.ToString()).And.NotContain(ContratoId.ToString()).And.NotContain(CodigoLeido,
             "el token leído no se repinta");
     }
 
@@ -238,13 +238,13 @@ public class PorteriaCentroTests : BunitContext
         campo.HasAttribute("autofocus").Should().BeTrue();
         cut.WaitForAssertion(() => JSInterop.VerifyFocusAsyncInvoke(), Plazo);
 
-        campo.Input(Token);
+        campo.Input(CodigoLeido);
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "a" });
         Enviadas<ComprobarCredencialQuery>().Should().BeEmpty("solo Intro envía");
 
         await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
-            .Which.Should().Be(new ComprobarCredencialQuery(Token, CentroId)), Plazo);
+            .Which.Should().Be(new ComprobarCredencialQuery(CodigoLeido, CentroId)), Plazo);
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
             "el campo queda limpio para la credencial siguiente"), Plazo);
     }
@@ -253,11 +253,11 @@ public class PorteriaCentroTests : BunitContext
     public async Task El_boton_Comprobar_credencial_comprueba_lo_escrito_a_mano()
     {
         var cut = await AbrirAsync();
-        cut.Find("[data-pieza=porteria-codigo]").Input("  " + Token + " ");
+        cut.Find("[data-pieza=porteria-codigo]").Input("  " + CodigoLeido + " ");
         cut.Find("[data-accion=comprobar]").Click();
 
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
-            .Which.Token.Should().Be(Token), Plazo);
+            .Which.Token.Should().Be(CodigoLeido), Plazo);
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public class PorteriaCentroTests : BunitContext
             .Should().Be("Entrada de Lucía Ferrer Gil registrada."), Plazo);
         var comando = Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which;
         comando.CentroId.Should().Be(CentroId);
-        comando.Token.Should().Be(Token);
+        comando.Token.Should().Be(CodigoLeido);
         comando.ClaveIdempotencia.Should().NotBeEmpty();
         comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
         comando.FechaDatosInstantaneaUtc.Should().BeNull();
@@ -301,7 +301,7 @@ public class PorteriaCentroTests : BunitContext
             .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
         var comando = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
         comando.CentroId.Should().Be(CentroId);
-        comando.Token.Should().Be(Token);
+        comando.Token.Should().Be(CodigoLeido);
         comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
     }
@@ -333,7 +333,7 @@ public class PorteriaCentroTests : BunitContext
         _mediador.RetenerPrimeraComprobacion = retenida;
         var cut = await AbrirAsync();
 
-        cut.Find("[data-pieza=porteria-codigo]").Input(Token);
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
         var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
@@ -346,7 +346,7 @@ public class PorteriaCentroTests : BunitContext
 
         retenida.SetResult();
         await primera;
-        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(Token, Siguiente), Plazo);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
         cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(), Plazo);
 
         cut.Find("[data-accion=registrar-entrada]").Click();
@@ -385,7 +385,7 @@ public class PorteriaCentroTests : BunitContext
         }
         else
         {
-            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(Token, Siguiente), Plazo);
+            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
             cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-resultado]").Should().ContainSingle(), Plazo);
             cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.",
                 "la comprobación encadenada no borra la confirmación del registro anterior");
@@ -479,7 +479,7 @@ public class PorteriaCentroTests : BunitContext
         else
         {
             _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
-            cut.Find("[data-pieza=porteria-codigo]").Input(Token);
+            cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
             await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
         }
 
