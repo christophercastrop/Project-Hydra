@@ -1,0 +1,172 @@
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.CredencialesAcceso;
+
+/// <summary>
+/// El carné del Trabajador del Tenant TEC (AF-04) sin base de datos: qué se firma (credencial, serie y Centros con la fecha
+/// máxima acotada por la ventana de descarga anticipada y por el contrato), que un carné no disponible no lleva QR, que el
+/// nombre sale del Trabajador propio y que sin ParticipanteTec o sin ser Administrador no se lee ni se firma nada. Que la
+/// lectura entre Tenants solo dé credenciales del Tenant TEC del contexto firmado lo mide la integración (solo en CI).
+/// </summary>
+public class ObtenerCarnesTecQueryTests
+{
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private readonly DateTime _fechaDatos = new(2026, 11, 23, 8, 0, 0, DateTimeKind.Utc);
+    private readonly Guid _tce = Guid.NewGuid();
+    private readonly TrabajadoresQueryContextFalso _trabajadores = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
+    private readonly Empresa _propia = new("Montajes Moncayo S.L.");
+    private readonly Trabajador _luis;
+    private readonly FirmanteFalso _firmante = new();
+
+    public ObtenerCarnesTecQueryTests()
+    {
+        _luis = Trabajador.DeEmpresa(_propia.Id, "Luis", "Gómez Ara", "12345678Z");
+        _empresas.ListaEmpresas.Add(_propia);
+        _trabajadores.ListaTrabajadores.Add(_luis);
+    }
+
+    private sealed class LectorFalso(IReadOnlyList<CredencialTecDto> filas) : ILectorCredencialesTec
+    {
+        public int Llamadas { get; private set; }
+
+        public Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default)
+        {
+            Llamadas++;
+            return Task.FromResult(filas);
+        }
+    }
+
+    private sealed class FirmanteFalso : IFirmanteCredencialAcceso
+    {
+        public List<CredencialParaFirmar> Firmadas { get; } = [];
+
+        public IReadOnlyList<string> Firmar(CredencialParaFirmar credencial)
+        {
+            Firmadas.Add(credencial);
+            return [$"token-{credencial.CredencialId:N}-{credencial.Serie}"];
+        }
+
+        public CredencialVerificada? Verificar(string? token) => throw new NotSupportedException();
+
+        public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => throw new NotSupportedException();
+    }
+
+    private sealed class PuertaQueNiega : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private CredencialTecDto Fila(Guid credencial, bool disponible, Guid centro, DateOnly? vigenteHasta, Guid? trabajador = null) =>
+        new(credencial, _tce, "Logística Delta Sur", trabajador ?? _luis.Id, disponible, disponible ? 3 : null, centro,
+            $"Centro {centro.ToString()[..4]}", vigenteHasta, _fechaDatos);
+
+    private ObtenerCarnesTecQueryHandler Handler(
+        LectorFalso lector, string rol = "Administrador", IAutorizacionInbound? puerta = null) =>
+        new(lector, _firmante, _trabajadores, _empresas, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
+            puerta ?? new AutorizacionInboundQuePermite());
+
+    [Fact]
+    public async Task Firma_la_serie_y_cada_Centro_hasta_la_ventana_de_descarga_o_el_fin_del_contrato_si_llega_antes()
+    {
+        var credencial = Guid.NewGuid();
+        var sinFin = Guid.NewGuid();
+        var acabaHoy = Guid.NewGuid();
+        var acabaMasTarde = Guid.NewGuid();
+        var lector = new LectorFalso([
+            Fila(credencial, true, sinFin, null), Fila(credencial, true, acabaHoy, _hoy),
+            Fila(credencial, true, acabaMasTarde, _hoy.AddDays(30)),
+        ]);
+
+        var carnes = await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default);
+
+        var tope = _hoy.AddDays(ObtenerCarnesTecQueryHandler.VentanaDescargaAnticipadaDias);
+        _firmante.Firmadas.Should().ContainSingle().Which.Should().BeEquivalentTo(new CredencialParaFirmar(credencial, 3,
+            [
+                new CentroConFechaMaxima(sinFin, tope), new CentroConFechaMaxima(acabaHoy, _hoy),
+                new CentroConFechaMaxima(acabaMasTarde, tope),
+            ]), "un contrato que acaba después de la ventana no alarga la fecha firmada más allá del tope (D-2)");
+        var carne = carnes.Should().ContainSingle().Subject;
+        carne.Disponible.Should().BeTrue();
+        carne.Tokens.Should().Equal($"token-{credencial:N}-3");
+        carne.ValidoHasta.Should().Be(tope);
+        carne.FechaDatosUtc.Should().Be(_fechaDatos, "el carné enseña la fecha de los datos que leyó (D-2)");
+        carne.TrabajadorNombre.Should().Be("Luis Gómez Ara", "el nombre es el del Trabajador propio, no la instantánea del Tenant TCE");
+        carne.EmpresaNombre.Should().Be("Montajes Moncayo S.L.");
+        carne.ClienteNombre.Should().Be("Logística Delta Sur");
+        carne.Centros.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void La_ventana_de_descarga_anticipada_es_de_un_dia()
+    {
+        ObtenerCarnesTecQueryHandler.VentanaDescargaAnticipadaDias.Should().Be(1, "D-2: 24 horas de antelación, pendiente de confirmar");
+    }
+
+    [Fact]
+    public async Task Un_carne_no_disponible_no_se_firma_ni_lleva_QR_ni_fecha()
+    {
+        var lector = new LectorFalso([Fila(Guid.NewGuid(), false, Guid.NewGuid(), null)]);
+
+        var carne = (await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default)).Should().ContainSingle().Subject;
+
+        carne.Disponible.Should().BeFalse();
+        carne.Tokens.Should().BeEmpty();
+        carne.ValidoHasta.Should().BeNull();
+        _firmante.Firmadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cada_Tenant_TCE_da_su_propio_carne_aunque_sea_el_mismo_Trabajador()
+    {
+        var otroTce = Guid.NewGuid();
+        var primera = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null);
+        var segunda = Fila(Guid.NewGuid(), true, Guid.NewGuid(), null) with { TenantTceId = otroTce, TenantTceNombre = "Frío Industrial Cierzo" };
+
+        var carnes = await Handler(new LectorFalso([primera, segunda])).Handle(new ObtenerCarnesTecQuery(), default);
+
+        carnes.Select(c => c.TenantTceId).Should().Equal(_tce, otroTce);
+        _firmante.Firmadas.Select(f => f.CredencialId).Should().Equal(primera.CredencialId, segunda.CredencialId);
+    }
+
+    [Fact]
+    public async Task Un_Trabajador_eliminado_anonimizado_o_que_no_es_del_Tenant_TEC_no_da_carne()
+    {
+        var eliminado = Trabajador.DeEmpresa(_propia.Id, "Ana", "Pérez", "00000000T");
+        eliminado.MarcarComoEliminado(Guid.NewGuid());
+        var anonimizado = Trabajador.DeEmpresa(_propia.Id, "Eva", "Ruiz", "11111111H");
+        anonimizado.Anonimizar(DateTime.UtcNow);
+        _trabajadores.ListaTrabajadores.Add(eliminado);
+        _trabajadores.ListaTrabajadores.Add(anonimizado);
+        var lector = new LectorFalso([
+            Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, eliminado.Id),
+            Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, anonimizado.Id),
+            Fila(Guid.NewGuid(), true, Guid.NewGuid(), null, Guid.NewGuid()),
+        ]);
+
+        (await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
+        _firmante.Firmadas.Should().BeEmpty("sin Trabajador propio no se firma nada");
+    }
+
+    [Fact]
+    public async Task Sin_ParticipanteTec_o_sin_ser_Administrador_no_se_lee_ni_se_firma_nada()
+    {
+        var lector = new LectorFalso([Fila(Guid.NewGuid(), true, Guid.NewGuid(), null)]);
+
+        (await Handler(lector, puerta: new PuertaQueNiega()).Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
+        (await Handler(lector, rol: "GestorCae").Handle(new ObtenerCarnesTecQuery(), default)).Should().BeEmpty();
+
+        lector.Llamadas.Should().Be(0);
+        _firmante.Firmadas.Should().BeEmpty();
+        (await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default)).Should().ContainSingle("control: el Administrador sí lo ve");
+    }
+}

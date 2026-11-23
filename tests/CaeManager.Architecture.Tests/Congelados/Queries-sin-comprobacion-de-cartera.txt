@@ -44,6 +44,12 @@ Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: Tiene
 # alcance de datos es el Tenant entero; como el resto de AutorizacionesLectura, no recorta por cartera. Si la autoridad se abre a
 # otro rol, la Query tiene que recortar por IAlcanceDatosService y esta línea sale.
 Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequerimientosTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQuery] = 1
+# Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,
+# solo origen el Tenant TEC) y el nombre, el puesto y la Empresa de los Trabajadores propios. Como ObtenerRequerimientosTec, solo
+# para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant
+# entero; no recorta por cartera. Si la autoridad se abre a otro rol, la Query tiene que recortar por IAlcanceDatosService y esta
+# linea sale.
+Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec :: ObtenerCarnesTecQueryHandler[Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQuery] = 1
 Bandeja.Queries.ObtenerBandejaAgrupada :: ObtenerBandejaAgrupadaQueryHandler[Bandeja.Queries.ObtenerBandejaAgrupada.ObtenerBandejaAgrupadaQuery] = 1
 Bandeja.Queries.ObtenerBandejaGestor :: ObtenerBandejaGestorQueryHandler[Bandeja.Queries.ObtenerBandejaGestor.ObtenerBandejaGestorQuery] = 1
 BusquedaGlobal.Queries.ObtenerRecientes :: ObtenerRecientesQueryHandler[BusquedaGlobal.Queries.ObtenerRecientes.ObtenerRecientesQuery] = 1
