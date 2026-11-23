@@ -79,7 +79,14 @@ public class RepartoAdjuntosTests
         _contexto, alcance, mediador, NullLogger<AsignarAdjuntosLoteCommandHandler>.Instance);
 
     private ObtenerRepartoAdjuntosQueryHandler Consulta(AlcanceDatosServiceFalso alcance, bool puedeLeer = true) => new(
-        _contexto, alcance, new PoliticaNotaInternaFalsa(puedeLeer), _documentos, new ProyectosQueryContextFalso());
+        _contexto, alcance, new PoliticaNotaInternaFalsa(puedeLeer), _documentos, new ProyectosQueryContextFalso(), new SesionPrivilegiadaAusenteFalsa());
+
+    private sealed class SesionPrivilegiadaAusenteFalsa : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) => Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) => Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
 
     [Fact]
     public async Task Fijar_destino_guarda_una_Empresa_del_Tenant()

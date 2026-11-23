@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
@@ -28,7 +29,7 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// </summary>
 public class ObtenerRepartoAdjuntosQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna,
-    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext)
+    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, ISesionPrivilegiadaActual sesionPrivilegiadaActual)
     : IRequestHandler<ObtenerRepartoAdjuntosQuery, IReadOnlyList<AdjuntoRepartoDto>>
 {
     public async Task<IReadOnlyList<AdjuntoRepartoDto>> Handle(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken)
@@ -49,9 +50,10 @@ public class ObtenerRepartoAdjuntosQueryHandler(
             .ToListAsync(cancellationToken);
 
         // La lectura que Vega guardó de cada adjunto (DN-K), una sola consulta por hilo y por el filtro del Tenant propietario. Solo
-        // se lee: sin lectura, o con la lectura fallida, la fila sale como siempre (D1).
+        // se lee: sin lectura, o con la lectura fallida, la fila sale como siempre (D1). Soporte TALVEG en una Sesión Privilegiada no la
+        // lee: cae_app_soporte no tiene concesión sobre la tabla y el reparto no puede pasar a dar un 42501 donde antes cargaba (D1).
         var adjuntoIds = filas.Select(f => f.Id).ToList();
-        var lecturas = adjuntoIds.Count == 0
+        var lecturas = adjuntoIds.Count == 0 || await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null
             ? new Dictionary<Guid, LecturaVegaAdjunto>()
             : (await comunicacionesContext.LecturasVegaAdjunto
                 .Where(l => adjuntoIds.Contains(l.AdjuntoMensajeId))
@@ -68,11 +70,14 @@ public class ObtenerRepartoAdjuntosQueryHandler(
         {
             var lectura = DerivacionLecturaVega.Derivar(lecturas.GetValueOrDefault(fila.Id));
             // Como el destino: ver el hilo no da acceso a un Trabajador o a una Empresa fuera de la cartera, y el dueño que Vega
-            // propone no los salta. El estado se queda; el dueño que esta sesión no alcanza sale vacío.
+            // propone no los salta: el dueño que esta sesión no alcanza sale vacío.
             if (lectura is { DuenoTrabajadorId: { } duenoT } && !await alcanceDatos.TrabajadorVisibleAsync(duenoT, cancellationToken))
                 lectura = lectura with { DuenoTrabajadorId = null };
             if (lectura is { DuenoEmpresaId: { } duenoE } && !await alcanceDatos.EmpresaParaGestionVisibleAsync(duenoE, cancellationToken))
                 lectura = lectura with { DuenoEmpresaId = null };
+            // Sin un dueño que esta sesión alcance no hay dueño único (D3): el estado CAE no se sostiene y la fila pide elegir.
+            if (lectura is { Estado: EstadoLecturaVega.Cae, DuenoTrabajadorId: null, DuenoEmpresaId: null })
+                lectura = new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null);
 
             resultado.Add(fila with
             {

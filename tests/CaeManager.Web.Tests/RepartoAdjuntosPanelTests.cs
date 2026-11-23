@@ -1123,6 +1123,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
         Distintivos(cut).Should().Equal("Dudoso");
         NotasVega(cut).Should().Equal("Vega no está segura. Elige el Trabajador.");
+        // La petición de Vega sustituye a la de siempre, no se suma a ella.
+        Texto(cut).Should().NotContain("Elige a quién va para poder asignarlo");
         // Ningún nombre de Trabajador ni de Empresa en lo que dice Vega (los desplegables listan toda la cartera, como siempre, sin marcar candidatos).
         var delSistema = string.Concat(cut.FindAll("[data-vega], [data-vega-nota], [data-vega-origen]").Select(e => e.OuterHtml));
         delSistema.Should().NotContain("Marta").And.NotContain("Pedro").And.NotContain("Obras Norte").And.NotContain("DNI").And.NotContain("Aptitud");
@@ -1139,6 +1141,23 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
         Distintivos(cut).Should().Equal("Dudoso");
+        NotasVega(cut).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, 90)]
+    [InlineData(true, 90)]
+    public void Un_adjunto_ya_asignado_conserva_el_estado_de_Vega_pero_no_su_propuesta_caducada(bool esCae, int confianza)
+    {
+        Preparar(Roles.GestorCae,
+            Adj("a.pdf", trabajador: Marta, tipo: TipoDniTrabajador),
+            Adj("asignado.pdf", trabajador: Pedro, tipo: TipoDniTrabajador, estado: EstadoRepartoAdjunto.Asignado,
+                vega: Vega(esCae, confianza, trabajador: esCae ? Marta : null, tipo: TipoDniTrabajador)));
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        cut.FindAll(".adjb-hc button").Single(b => b.TextContent.Trim().StartsWith("Ver resueltos")).Click();
+
+        Distintivos(cut).Should().Equal(esCae ? "CAE" : "No CAE");
         NotasVega(cut).Should().BeEmpty();
     }
 

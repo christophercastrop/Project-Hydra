@@ -1,10 +1,12 @@
 using CaeManager.Application.Comunicaciones.LecturaVega;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Plataforma;
 using FluentAssertions;
 using Xunit;
 
@@ -104,10 +106,10 @@ public class RepartoAdjuntosLecturaVegaTests
         return adjunto;
     }
 
-    private Task<IReadOnlyList<AdjuntoRepartoDto>> Leer(AlcanceDatosServiceFalso? alcance = null) =>
+    private Task<IReadOnlyList<AdjuntoRepartoDto>> Leer(AlcanceDatosServiceFalso? alcance = null, bool sesionPrivilegiada = false) =>
         new ObtenerRepartoAdjuntosQueryHandler(
             _contexto, alcance ?? new AlcanceDatosServiceFalso(), new PoliticaNotaInternaFalsa(true), new DocumentosQueryContextFalso(),
-            new ProyectosQueryContextFalso())
+            new ProyectosQueryContextFalso(), new SesionFalsa(sesionPrivilegiada))
             .Handle(new ObtenerRepartoAdjuntosQuery(_conversacion.Id), CancellationToken.None);
 
     [Fact]
@@ -135,25 +137,47 @@ public class RepartoAdjuntosLecturaVegaTests
     }
 
     [Fact]
-    public async Task Una_lectura_de_un_adjunto_de_otro_hilo_no_sale_en_este()
-    {
-        Sembrar();
-        _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(Guid.NewGuid(), false, "Factura", null, 80, null, null, null, Ahora));
-
-        (await Leer()).Single().LecturaVega.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task El_dueno_que_Vega_propone_y_la_sesion_no_alcanza_sale_vacio_pero_el_estado_se_queda()
+    public async Task El_dueno_Trabajador_que_la_sesion_no_alcanza_no_sale_y_la_fila_queda_dudosa_sin_propuesta()
     {
         var adjunto = Sembrar();
         _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(adjunto.Id, true, "Aptitud médica", Tipo, 90, Trabajador, null, null, Ahora));
 
         var sinTrabajadores = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [], empresaIdsVisibles: [_empresaConversacionId], empresaIdsParaGestion: [_empresaConversacionId]);
-        var lectura = (await Leer(sinTrabajadores)).Single().LecturaVega!;
 
-        lectura.Estado.Should().Be(EstadoLecturaVega.Cae);
-        lectura.DuenoTrabajadorId.Should().BeNull();
-        (await Leer()).Single().LecturaVega!.DuenoTrabajadorId.Should().Be(Trabajador);
+        (await Leer(sinTrabajadores)).Single().LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null));
+        (await Leer()).Single().LecturaVega!.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Cae, "Aptitud médica", Tipo, Trabajador, null));
+    }
+
+    [Fact]
+    public async Task El_dueno_Empresa_que_la_sesion_no_alcanza_para_gestion_no_sale_y_la_fila_queda_dudosa_sin_propuesta()
+    {
+        var adjunto = Sembrar();
+        _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(adjunto.Id, true, "Seguro", Tipo, 90, null, Empresa, null, Ahora));
+
+        var sinEmpresa = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [], empresaIdsVisibles: [_empresaConversacionId, Empresa], empresaIdsParaGestion: [_empresaConversacionId]);
+
+        (await Leer(sinEmpresa)).Single().LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null));
+        (await Leer()).Single().LecturaVega!.DuenoEmpresaId.Should().Be(Empresa);
+    }
+
+    [Fact]
+    public async Task Soporte_TALVEG_en_Sesion_Privilegiada_recibe_el_reparto_sin_leer_la_tabla_de_lecturas()
+    {
+        var adjunto = Sembrar();
+        _contexto.ListaLecturasVegaAdjunto.Add(LecturaVegaAdjunto.Leida(adjunto.Id, false, "Factura", null, 80, null, null, null, Ahora));
+
+        var filas = await Leer(sesionPrivilegiada: true);
+
+        // Con la lectura guardada y sin leerla: cae_app_soporte no tiene concesión sobre la tabla y leerla daría un 42501.
+        filas.Single().LecturaVega.Should().BeNull();
+        (await Leer()).Single().LecturaVega!.Estado.Should().Be(EstadoLecturaVega.NoCae);
+    }
+
+    private sealed class SesionFalsa(bool activa) : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) => RevalidarAsync(cancellationToken);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) => Task.FromResult<SesionPrivilegiadaActiva?>(
+            activa ? new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null) : null);
     }
 }
