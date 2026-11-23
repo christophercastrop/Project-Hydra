@@ -428,15 +428,28 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         return (long)(await comando.ExecuteScalarAsync())!;
     }
 
+    /// <summary>
+    /// Una fila de la bitácora tal como la deja la base. Las salidas van por <see cref="RegistroAcceso.RegistrarSalida"/> (AF-06b
+    /// prohíbe crearlas con <see cref="RegistroAcceso.Registrar"/>) sobre una entrada plantilla del contrato pedido, que no se
+    /// guarda: así se siembran también las que la portería no produce pero un dispositivo sin conexión o un lector de tercero
+    /// pueden dejar (dos salidas seguidas, una salida por el contrato de otro Tenant TEC principal), que son las que fija la función.
+    /// </summary>
     private RegistroAcceso Registro(
         TipoRegistroAcceso tipo, ContratoAcceso contrato, RegistroAcceso.Sujeto sujeto, DateTime ocurrido,
-        MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb) =>
-        RegistroAcceso.Registrar(tipo, medio,
-            new RegistroAcceso.LugarRegistroAcceso(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId), sujeto,
-            VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido,
-            medio == MedioRegistroAcceso.LectorTercero ? null : _porteroTce,
-            medio == MedioRegistroAcceso.LectorTercero ? Guid.NewGuid() : null,
-            Guid.NewGuid());
+        MedioRegistroAcceso medio = MedioRegistroAcceso.PorteriaWeb)
+    {
+        var porUsuario = medio == MedioRegistroAcceso.LectorTercero ? (Guid?)null : _porteroTce;
+        var porPunto = medio == MedioRegistroAcceso.LectorTercero ? Guid.NewGuid() : (Guid?)null;
+        var lugar = new RegistroAcceso.LugarRegistroAcceso(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
+        if (tipo != TipoRegistroAcceso.Salida)
+            return RegistroAcceso.Registrar(tipo, medio, lugar, sujeto, VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido,
+                porUsuario, porPunto, Guid.NewGuid());
+
+        var plantilla = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar, sujeto,
+            VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido, _porteroTce, null, Guid.NewGuid());
+        return RegistroAcceso.RegistrarSalida(plantilla, medio, sujeto, VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido,
+            porUsuario, porPunto, Guid.NewGuid());
+    }
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador) =>
         CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio", "00000000T"),
