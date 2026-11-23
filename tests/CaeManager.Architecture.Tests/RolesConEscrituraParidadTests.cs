@@ -35,6 +35,7 @@ public class RolesConEscrituraParidadTests
 {
     private record ComandoFalso : ICommand;
     private record ComandoDeAutoservicioFalso : ICommand, IComandoDeAutoservicio;
+    private record ComandoDeControlAccesoFalso : ICommand, IComandoDeControlAcceso;
 
     private static Task<bool> ElBehaviorDejaPasar(string? rol) => ElBehaviorDejaPasar(new ComandoFalso(), rol);
 
@@ -107,6 +108,27 @@ public class RolesConEscrituraParidadTests
         pasan.Should().BeEquivalentTo(Roles.Todos);
         (await ElBehaviorDejaPasar(new ComandoDeAutoservicioFalso(), null)).Should().BeFalse("sin rol no se escribe, ni lo propio");
         (await ElBehaviorDejaPasar(new ComandoDeAutoservicioFalso(), "RolInventado")).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// La excepción de la portería (decisión del 2026-11-23, opción B): un <see cref="IComandoDeControlAcceso"/> pasa con los
+    /// roles de <see cref="Roles.ConEscrituraCsv"/> más <see cref="Roles.ControlAcceso"/>, y con ninguno más. Es lo que la
+    /// pantalla de portería (AF-07) tiene que ofrecer: si el behavior abriera el registro a Consulta o a Cliente, o dejara de
+    /// abrírselo a un rol con escritura, la igualdad se rompe. El test de arriba sigue fijando que ControlAcceso no pasa un
+    /// comando sin marcador: la excepción no lo convierte en rol de escritura.
+    /// </summary>
+    [Fact]
+    public async Task Un_comando_de_porteria_pasa_con_los_roles_con_escritura_y_ControlAcceso_y_con_ninguno_mas()
+    {
+        var pasan = new List<string>();
+        foreach (var rol in Roles.Todos)
+            if (await ElBehaviorDejaPasar(new ComandoDeControlAccesoFalso(), rol)) pasan.Add(rol);
+
+        pasan.Should().BeEquivalentTo([.. Roles.ConEscrituraCsv.Split(','), Roles.ControlAcceso]);
+        pasan.Should().NotContain([Roles.Consulta, Roles.Cliente]);
+        (await ElBehaviorDejaPasar(new ComandoDeControlAccesoFalso(), null)).Should().BeFalse("sin rol no se registra");
+        (await ElBehaviorDejaPasar(new ComandoDeControlAccesoFalso(), "RolInventado")).Should().BeFalse();
+        (await ElBehaviorDejaPasar(Roles.ControlAcceso)).Should().BeFalse("la portería no ejecuta un comando sin el marcador");
     }
 
     private record ConsultaDeSecretoFalsa : MediatR.IRequest<string?>, IConsultaDeSecretosDeTenant;

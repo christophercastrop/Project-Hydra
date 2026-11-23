@@ -25,7 +25,8 @@ public static class Roles
 
     /// <summary>
     /// Control de acceso (AF-01 del plan de control de acceso físico, D-12): la persona de portería del Tenant TCE. No escribe
-    /// (fuera de <see cref="ConEscrituraCsv"/>), no lee contratos, documentos ni validación (sin <c>LeerInbound</c>) y solo
+    /// (fuera de <see cref="ConEscrituraCsv"/>) salvo los comandos marcados <c>IComandoDeControlAcceso</c> —registrar una entrada
+    /// o una salida, decisión del 2026-11-23—, no lee contratos, documentos ni validación (sin <c>LeerInbound</c>) y solo
     /// opera los Centros que el Gestor CAE le asigna (<c>UsuarioControlAccesoCentro</c>). Pasa los comandos de autoservicio
     /// como cualquier rol reconocido. No es un rol de alcance total ni de Operación: su alcance de datos de cartera es ninguno.
     /// </summary>

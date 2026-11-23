@@ -9,7 +9,9 @@ namespace CaeManager.Application.Common;
 /// Pipeline behavior de MediatR: solo los roles con capacidad de escritura
 /// ejecutan Commands (ver Roles.cs en CaeManager.Infrastructure.Identity),
 /// salvo los marcados <see cref="IComandoDeAutoservicio"/>, que admiten
-/// cualquier rol reconocido (ver "Autoservicio" más abajo).
+/// cualquier rol reconocido (ver "Autoservicio" más abajo), y los marcados
+/// <see cref="IComandoDeControlAcceso"/>, que admiten además el rol
+/// ControlAcceso (ver "Portería" más abajo).
 /// Los literales de rol se repiten aquí a propósito: Application no puede
 /// referenciar Infrastructure.Identity.Roles sin invertir la dependencia
 /// entre capas.
@@ -79,7 +81,7 @@ namespace CaeManager.Application.Common;
 /// resuelve, el rol efectivo de un contexto privilegiado es <c>null</c> y se
 /// deniega por lista blanca.
 ///
-/// <b>Autoservicio: la única salida de la lista de escritura, y solo del rol.</b>
+/// <b>Autoservicio: una de las dos salidas de la lista de escritura, y solo del rol.</b>
 /// Un <see cref="IComandoDeAutoservicio"/> escribe solo datos del propio usuario
 /// (aceptar sus términos, sus filtros, sus preferencias, sus notificaciones), y
 /// pasa con cualquier rol reconocido, incluidos Consulta y Cliente. Sin esto, un
@@ -88,6 +90,16 @@ namespace CaeManager.Application.Common;
 /// después de la rama de sesión privilegiada —el soporte de plataforma no
 /// escribe ni lo suyo— y no alcanza a un rol nulo o desconocido: la lista blanca
 /// sigue mandando, lo que cambia es que no exige un rol de escritura.
+///
+/// <b>Portería: la otra salida, más estrecha (decisión del 2026-11-23, opción B).</b>
+/// Un <see cref="IComandoDeControlAcceso"/> (hoy, registrar una entrada o una salida en
+/// un Centro) pasa con los roles con escritura y con ControlAcceso, y con ninguno más:
+/// ni Consulta, ni Cliente, ni un rol nulo o desconocido. El rol ControlAcceso sigue
+/// denegado en cualquier otro comando del Tenant. La exención abre el rol, no el Centro:
+/// el handler acota al Centro asignado al usuario (<c>ComprobadorCredencialEnCentro</c>)
+/// y deniega fuera de él. Va, como el autoservicio, después de la rama de sesión
+/// privilegiada, y decide por el rol efectivo, que es uno solo: no hay combinación de
+/// ControlAcceso con otro rol que pueda abrir más.
 ///
 /// <b>La escritura sí exige inmediatez (REC-067, DEC-44).</b> La resolución de
 /// sesión se memoiza por ámbito de DI —petición en HTTP, circuito entero en
@@ -122,7 +134,8 @@ public class AutorizacionEscrituraBehavior<TRequest, TResponse>(
     where TRequest : notnull
 {
     // Consulta y Cliente quedan fuera por ser de solo lectura; cualquier otro
-    // valor —incluido null— tampoco escribe.
+    // valor —incluido null— tampoco escribe. ControlAcceso, tampoco, salvo un
+    // IComandoDeControlAcceso (RolesConEscrituraYPorteria).
     // internal: lo leen los tests que exigen que quien puede escribir un dato pueda también leerlo.
     internal static readonly string[] RolesConEscritura =
         ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae"];
@@ -131,6 +144,10 @@ public class AutorizacionEscrituraBehavior<TRequest, TResponse>(
     // cualquiera de ellos; null o un valor desconocido siguen sin escribir.
     private static readonly string[] RolesReconocidos =
         [.. RolesConEscritura, "Consulta", "Cliente", "ControlAcceso"];
+
+    // Un IComandoDeControlAcceso: los roles con escritura y la portería, nadie más.
+    private static readonly string[] RolesConEscrituraYPorteria =
+        [.. RolesConEscritura, "ControlAcceso"];
 
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
@@ -241,7 +258,14 @@ public class AutorizacionEscrituraBehavior<TRequest, TResponse>(
 
         var rol = await currentUserService.ObtenerRolEfectivoAsync();
 
-        var rolesAdmitidos = request is IComandoDeAutoservicio ? RolesReconocidos : RolesConEscritura;
+        // Un comando con los dos marcadores no existe (lo impiden los dos inventarios de
+        // Architecture.Tests); si existiera, decide el más estrecho.
+        var rolesAdmitidos = request switch
+        {
+            IComandoDeControlAcceso => RolesConEscrituraYPorteria,
+            IComandoDeAutoservicio => RolesReconocidos,
+            _ => RolesConEscritura,
+        };
 
         if (rol is null || !rolesAdmitidos.Contains(rol))
         {

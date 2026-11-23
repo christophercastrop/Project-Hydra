@@ -95,9 +95,9 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
             "un guardado posterior del contexto perdedor no reintenta nada");
     }
 
-    // Llama al handler directamente, sin el pipeline: AutorizacionEscrituraBehavior deniega hoy estos comandos al rol
-    // ControlAcceso (AutorizacionEscrituraBehaviorTests.La_porteria_no_registra_todavia_una_salida). Lo que fija aquí es la
-    // defensa en profundidad del handler (el Centro asignado) y que el rol de runtime no reescribe la fila.
+    // Llama al handler directamente, sin el pipeline: que AutorizacionEscrituraBehavior deje pasar al rol ControlAcceso
+    // (IComandoDeControlAcceso) lo fija AutorizacionEscrituraBehaviorTests.La_porteria_registra_una_salida. Lo que fija aquí es
+    // el acotado del handler (el Centro asignado) y que el rol de runtime no reescribe la fila.
     [Fact]
     public async Task La_portería_registra_la_salida_en_su_Centro_y_el_runtime_no_reescribe_la_fila()
     {

@@ -97,42 +97,95 @@ public class AutorizacionEscrituraBehaviorTests
         resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
     }
 
-    // AF-06b: la portería (rol ControlAcceso) todavía no registra entradas ni salidas. Abrirle esos comandos es una decisión
-    // pendiente (plan L83 frente al contrato de IComandoDeAutoservicio) y un incremento propio; mientras, el behavior la deniega.
+    // La portería (rol ControlAcceso) registra entradas y salidas: los dos comandos llevan IComandoDeControlAcceso (decisión
+    // del 2026-11-23, opción B). El behavior abre el rol; el Centro lo acota el handler (ComprobarCredencialTests.Registrar).
     [Fact]
-    public async Task La_porteria_no_registra_todavia_una_entrada()
+    public async Task La_porteria_registra_una_entrada()
     {
-        var behavior = new AutorizacionEscrituraBehavior<RegistrarEntradaCommand, Result<RegistroAccesoDto>>(
-            new CurrentUserServiceFalso(Guid.NewGuid(), "ControlAcceso"), SinSesionPrivilegiada, SinTenant);
-        var siguienteFueLlamado = false;
-
-        var resultado = await behavior.Handle(new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid()), _ =>
-        {
-            siguienteFueLlamado = true;
-            return Task.FromResult(Result.Exito<RegistroAccesoDto>(null!));
-        }, CancellationToken.None);
-
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
-        siguienteFueLlamado.Should().BeFalse();
+        (await PasaConRol(new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid()), "ControlAcceso"))
+            .Should().BeNull("el behavior deja pasar al handler");
     }
 
     [Fact]
-    public async Task La_porteria_no_registra_todavia_una_salida()
+    public async Task La_porteria_registra_una_salida()
     {
-        var behavior = new AutorizacionEscrituraBehavior<RegistrarSalidaCommand, Result<RegistroAccesoDto>>(
-            new CurrentUserServiceFalso(Guid.NewGuid(), "ControlAcceso"), SinSesionPrivilegiada, SinTenant);
+        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), "ControlAcceso"))
+            .Should().BeNull("el behavior deja pasar al handler");
+    }
+
+    [Theory]
+    [InlineData("Consulta")]
+    [InlineData("Cliente")]
+    [InlineData(null)]
+    [InlineData("RolInventado")]
+    public async Task Un_rol_de_solo_lectura_distinto_de_ControlAcceso_no_registra(string? rol)
+    {
+        (await PasaConRol(new RegistrarEntradaCommand("token", Guid.NewGuid(), Guid.NewGuid()), rol))
+            .Should().Be("Autorizacion.SoloLectura");
+        (await PasaConRol(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), rol))
+            .Should().Be("Autorizacion.SoloLectura");
+    }
+
+    /// <summary>
+    /// La excepción no convierte a ControlAcceso en rol de escritura: todo comando de Application que no lleve
+    /// <see cref="IComandoDeControlAcceso"/> (ni <see cref="IComandoDeAutoservicio"/>, que pasa con cualquier rol reconocido)
+    /// sigue denegado, del módulo Inbound o de fuera. Recorre el ensamblado entero, no una muestra.
+    /// </summary>
+    [Fact]
+    public async Task La_porteria_no_ejecuta_ningun_otro_comando_de_Application()
+    {
+        var comandos = typeof(ICommandBase).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false }
+                        && typeof(ICommandBase).IsAssignableFrom(t)
+                        && !typeof(IComandoDeControlAcceso).IsAssignableFrom(t)
+                        && !typeof(IComandoDeAutoservicio).IsAssignableFrom(t))
+            .ToList();
+
+        // Control del instrumento: ve un comando de escritura de Inbound (y del propio rol: asignar Centros a la portería) y
+        // uno de fuera de Inbound; y el mismo instrumento deja pasar a un rol con escritura.
+        comandos.Should().Contain([
+            typeof(CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommand),
+            typeof(CrearVisitaCommand),
+        ]);
+        (await PasaConRol(typeof(CrearVisitaCommand), "GestorCae")).Should().BeNull();
+
+        var pasan = new List<string>();
+        foreach (var tipo in comandos)
+            if (await PasaConRol(tipo, "ControlAcceso") != "Autorizacion.SoloLectura") pasan.Add(tipo.Name);
+
+        pasan.Should().BeEmpty("ControlAcceso solo ejecuta los comandos marcados IComandoDeControlAcceso");
+    }
+
+    /// <summary><c>null</c> si el behavior llama al siguiente paso; si no, el código del error con el que deniega.</summary>
+    private static Task<string?> PasaConRol(object comando, string? rol) => PasaConRol(comando.GetType(), rol, comando);
+
+    private static Task<string?> PasaConRol(Type tipo, string? rol, object? comando = null)
+    {
+        var respuesta = tipo.GetInterfaces()
+            .Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>))
+            .GetGenericArguments()[0];
+        var metodo = typeof(AutorizacionEscrituraBehaviorTests)
+            .GetMethod(nameof(PasaConRolGenerico), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .MakeGenericMethod(tipo, respuesta);
+        return (Task<string?>)metodo.Invoke(
+            null, [comando ?? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(tipo), rol])!;
+    }
+
+    private static async Task<string?> PasaConRolGenerico<TComando, TRespuesta>(TComando comando, string? rol)
+        where TComando : notnull
+        where TRespuesta : Result
+    {
+        var behavior = new AutorizacionEscrituraBehavior<TComando, TRespuesta>(
+            new CurrentUserServiceFalso(Guid.NewGuid(), rol), SinSesionPrivilegiada, SinTenant);
         var siguienteFueLlamado = false;
 
-        var resultado = await behavior.Handle(new RegistrarSalidaCommand("token", Guid.NewGuid(), Guid.NewGuid()), _ =>
+        var resultado = await behavior.Handle(comando, _ =>
         {
             siguienteFueLlamado = true;
-            return Task.FromResult(Result.Exito<RegistroAccesoDto>(null!));
+            return Task.FromResult<TRespuesta>(null!);
         }, CancellationToken.None);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Autorizacion.SoloLectura");
-        siguienteFueLlamado.Should().BeFalse();
+        return siguienteFueLlamado ? null : resultado.Error.Codigo;
     }
 
     [Theory]
