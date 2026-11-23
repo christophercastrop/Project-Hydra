@@ -16,7 +16,8 @@ using MediatR;
 namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 
 // Registrar entrada y salida en la portería (AF-06b del plan de control de acceso físico). Escriben en la bitácora
-// RegistrosAcceso, de solo inserción (AF-06a). Sin pantalla (AF-07) y sin purga (D-11 abierta).
+// RegistrosAcceso, de solo inserción (AF-06a). Los usa la pantalla de portería del Centro (AF-07,
+// /inbound/porteria/{CentroId}). Sin purga (D-11 abierta).
 //
 // Autorización, en dos capas. AutorizacionEscrituraBehavior deja pasar estos dos comandos, marcados IComandoDeControlAcceso
 // (decisión del 2026-11-23, opción B), a los roles con escritura y al rol ControlAcceso, y a ningún otro. Después, el handler
