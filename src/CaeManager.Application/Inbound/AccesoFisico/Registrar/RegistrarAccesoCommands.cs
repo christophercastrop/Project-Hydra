@@ -18,11 +18,11 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 // Registrar entrada y salida en la portería (AF-06b del plan de control de acceso físico). Escriben en la bitácora
 // RegistrosAcceso, de solo inserción (AF-06a). Sin pantalla (AF-07) y sin purga (D-11 abierta).
 //
-// Autorización: la de ComprobarCredencialQuery, por el mismo ComprobadorCredencialEnCentro: ControlarAcceso y, para el rol
-// «Control de acceso», solo en un Centro que el Gestor CAE le asignó; para un rol con escritura, el Centro en su alcance.
-// Hoy AutorizacionEscrituraBehavior deniega estos comandos al rol ControlAcceso, que no es de escritura: solo registran los
-// roles con escritura. Abrirlos a la portería es una decisión pendiente y un incremento propio; el acotado por Centro asignado
-// de aquí se queda como defensa en profundidad para entonces.
+// Autorización, en dos capas. AutorizacionEscrituraBehavior deja pasar estos dos comandos, marcados IComandoDeControlAcceso
+// (decisión del 2026-11-23, opción B), a los roles con escritura y al rol ControlAcceso, y a ningún otro. Después, el handler
+// aplica la de ComprobarCredencialQuery, por el mismo ComprobadorCredencialEnCentro: ControlarAcceso y, para el rol
+// ControlAcceso, solo en un Centro que el Gestor CAE le asignó; para un rol con escritura, el Centro en su alcance. El marcador
+// abre el rol, no el Centro: fuera del Centro asignado, la denegación es la de sin capacidad y no se escribe nada.
 
 /// <summary>Lo que piden los dos comandos de registro.</summary>
 /// <param name="Token">El QR leído; no se guarda.</param>
@@ -45,7 +45,7 @@ public interface ISolicitudRegistroAcceso
 public record RegistrarEntradaCommand(
     string? Token, Guid CentroId, Guid ClaveIdempotencia, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
     DateTime? FechaDatosInstantaneaUtc = null)
-    : ICommand<RegistroAccesoDto>, IComandoInbound, ISolicitudRegistroAcceso;
+    : ICommand<RegistroAccesoDto>, IComandoInbound, IComandoDeControlAcceso, ISolicitudRegistroAcceso;
 
 /// <summary>
 /// Se admite aunque el Trabajador ya no esté autorizado (D-4), con el veredicto del momento, pero no sin una entrada abierta
@@ -55,7 +55,7 @@ public record RegistrarEntradaCommand(
 public record RegistrarSalidaCommand(
     string? Token, Guid CentroId, Guid ClaveIdempotencia, MedioRegistroAcceso Medio = MedioRegistroAcceso.PorteriaWeb,
     DateTime? FechaDatosInstantaneaUtc = null)
-    : ICommand<RegistroAccesoDto>, IComandoInbound, ISolicitudRegistroAcceso;
+    : ICommand<RegistroAccesoDto>, IComandoInbound, IComandoDeControlAcceso, ISolicitudRegistroAcceso;
 
 /// <param name="YaRegistrado">La clave ya había registrado este evento: no se escribió otra fila.</param>
 public record RegistroAccesoDto(

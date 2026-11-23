@@ -1,6 +1,8 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Common;
@@ -249,6 +251,55 @@ public partial class ComprobarCredencialTests
         (await Salir(Token(otroCentro), clave, centro: otroCentro)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad,
             "la clave no da acceso a lo ya registrado fuera del Centro asignado");
         _registros.Filas.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Las dos capas juntas, en el orden del pipeline: AutorizacionEscrituraBehavior deja pasar al rol ControlAcceso
+    /// (IComandoDeControlAcceso) y el handler acota al Centro asignado. Fuera de él, la denegación es la de siempre
+    /// (SinCapacidad, la misma que sin ControlarAcceso), sin mirar el token y sin fila; en su Centro, registra.
+    /// La puerta Inbound de este test es un doble con ControlarAcceso fijado a mano: no prueba que el rol ControlAcceso
+    /// reciba esa capacidad en la matriz real. Eso lo fija AutorizacionInboundTests (las filas de «ControlAcceso»: solo
+    /// ControlarAcceso, sin LeerInbound, GestionarInbound ni ValidarInbound).
+    /// </summary>
+    [Fact]
+    public async Task La_porteria_pasa_el_behavior_y_fuera_de_su_Centro_el_handler_la_deniega_sin_fila()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otroCentro = Guid.NewGuid();
+
+        (await TrasElBehavior(new RegistrarEntradaCommand(Token(otroCentro), otroCentro, Guid.NewGuid())))
+            .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await TrasElBehavior(new RegistrarSalidaCommand(Token(otroCentro), otroCentro, Guid.NewGuid())))
+            .Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _firmante.Verificaciones.Should().Be(0, "fuera del Centro asignado no se llega a mirar el token");
+        _registros.Filas.Should().BeEmpty();
+
+        // Control positivo: la misma composición registra en el Centro asignado.
+        (await TrasElBehavior(new RegistrarEntradaCommand(Token(), _centro, Guid.NewGuid()))).EsExitoso.Should().BeTrue();
+        _registros.Filas.Should().ContainSingle();
+    }
+
+    private Task<Result<RegistroAccesoDto>> TrasElBehavior<TComando>(TComando comando) where TComando : notnull, ICommand<RegistroAccesoDto>
+    {
+        // UsuarioActual resuelve el rol efectivo ControlAcceso.
+        var behavior = new AutorizacionEscrituraBehavior<TComando, Result<RegistroAccesoDto>>(
+            new UsuarioActual(_portero), new SinSesionPrivilegiadaFalsa(), new SinTenantFalso());
+        return behavior.Handle(comando, _ => Registrar(comando, null, null, null), CancellationToken.None);
+    }
+
+    private sealed class SinSesionPrivilegiadaFalsa : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+
+    private sealed class SinTenantFalso : ITenantActual
+    {
+        public Guid? TenantId => null;
     }
 
     [Fact]
