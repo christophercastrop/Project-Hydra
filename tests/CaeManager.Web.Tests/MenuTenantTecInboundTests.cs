@@ -33,7 +33,7 @@ public class MenuTenantTecInboundTests
     // ------------------------------------------------------------ catálogo
 
     [Fact]
-    public void Con_una_autorizacion_concedida_el_Administrador_ve_el_grupo_con_sus_tres_enlaces()
+    public void Con_una_autorizacion_concedida_el_Administrador_ve_el_grupo_con_sus_cuatro_enlaces()
     {
         var grupo = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true)).Single(g => g.Grupo.Id == GrupoTec);
 

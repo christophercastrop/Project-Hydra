@@ -261,7 +261,7 @@ public static class CatalogoMenuLateral
         // (ContextoMenuLateral.EsTenantTecInbound: al menos una autorización de lectura documental concedida como Tenant propietario, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
         // Administrador, el rol que autorizan sus cuatro
-        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos y en los carnés). Sin línea de producto
+        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
             c => c.EsTenantTecInbound && c.TieneAlgunRol(Roles.Administrador), ClaveTitulo: "MenuGrupoInboundTec"),
