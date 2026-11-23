@@ -2,9 +2,12 @@ using System.Security.Claims;
 using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
+using CaeManager.Web.Reportes;
+using PdfSharp.Fonts;
 using ClosedXML.Excel;
 using FluentAssertions;
 using MediatR;
@@ -30,7 +33,7 @@ public class BitacoraIngresosEndpointsTests
     [InlineData(Roles.GestorCae, true)]
     [InlineData(Roles.Consulta, true)]
     [InlineData(Roles.Administrador, true)]
-    public async Task Las_dos_descargas_exigen_los_roles_de_los_listados(string rol, bool admitido)
+    public async Task Las_tres_descargas_exigen_los_roles_de_los_listados(string rol, bool admitido)
     {
         var builder = WebApplication.CreateBuilder();
         // Con los servicios registrados, como en la aplicación: sin ellos, el enlace de parámetros los tomaría por el cuerpo.
@@ -45,7 +48,8 @@ public class BitacoraIngresosEndpointsTests
             .GetRequiredService<IAuthorizationService>();
         var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "Prueba"));
 
-        endpoints.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo([BitacoraIngresosEndpoints.RutaCsv, BitacoraIngresosEndpoints.RutaExcel]);
+        endpoints.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo(
+            [BitacoraIngresosEndpoints.RutaCsv, BitacoraIngresosEndpoints.RutaExcel, BitacoraIngresosEndpoints.RutaResumenPdf]);
         foreach (var endpoint in endpoints)
         {
             var politica = endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().Should().ContainSingle(endpoint.DisplayName).Subject;
@@ -178,6 +182,243 @@ public class BitacoraIngresosEndpointsTests
         registro.Criterios!.Should().ContainKey("formato").WhoseValue.Should().Be("xlsx");
     }
 
+    // ── Informe de permanencia en PDF (AF-11b) ────────────────────────────
+
+    private static InformePermanenciaDto InformeDePrueba() => new(
+        new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), 10,
+        [new(null, "Ana Pérez", 4, 0.4m, TimeSpan.FromHours(32), 4, 1), new(null, "Luis Gil", 0, 0m, TimeSpan.Zero, 0, 2)],
+        [new(Guid.NewGuid(), "Montajes Moncayo S.L.", 5, 0.5m, TimeSpan.FromHours(40), 5, 0)],
+        []);
+
+    [Fact]
+    public async Task El_PDF_del_resumen_es_un_PDF_con_una_fila_por_grupo_y_el_rastro_cuenta_las_filas_sin_nombres()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var mediador = new MediadorDeInforme(InformeDePrueba());
+        var registro = new RegistroCapturador();
+        var centro = Guid.NewGuid();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None,
+            centro: centro.ToString(), desde: "2026-11-02", hasta: "2026-11-13", agrupar: "trabajador");
+
+        var fichero = resultado.Should().BeOfType<FileContentHttpResult>().Subject;
+        fichero.ContentType.Should().Be("application/pdf");
+        fichero.FileDownloadName.Should().Be("informe-permanencia.pdf");
+        Encoding.ASCII.GetString(fichero.FileContents.Span[..5]).Should().Be("%PDF-");
+        mediador.Consulta.Should().Be(new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro));
+        registro.Filas.Should().Be(2, "una fila por Trabajador del informe");
+        registro.Criterios!["agrupar"].Should().Be("trabajador");
+        registro.Criterios["formato"].Should().Be("pdf");
+        registro.Criterios.Values.Should().NotContain(v => v.Contains("Ana") || v.Contains("Luis"), "un nombre de persona no llega al rastro");
+    }
+
+    [Theory]
+    [InlineData("empresa", 1)]
+    [InlineData("centro", 0)]
+    [InlineData("algo-raro", 2)]
+    public async Task El_PDF_agrupa_como_pide_el_criterio_y_lo_desconocido_es_por_Trabajador(string agrupar, int filasEsperadas)
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var registro = new RegistroCapturador();
+
+        await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            new MediadorDeInforme(InformeDePrueba()), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None,
+            desde: "2026-11-02", hasta: "2026-11-13", agrupar: agrupar);
+
+        registro.Filas.Should().Be(filasEsperadas);
+    }
+
+    [Fact]
+    public void La_media_es_por_dia_con_presencia_y_no_por_ingreso()
+    {
+        // Un día con dos ingresos de 4 h: la media por día es 8 h (por ingreso saldría 4 h).
+        var dosIngresosUnDia = new ResumenPermanenciaDto(null, "Ana", 1, 0.1m, TimeSpan.FromHours(8), 2, 0);
+        var sinSalidas = dosIngresosUnDia with { Permanencia = TimeSpan.Zero, Ingresos = 0, IngresosSinSalida = 2 };
+
+        BitacoraIngresosUi.MediaPorDia(dosIngresosUnDia, BitacoraIngresosUi.Agrupacion.Trabajador).Should().Be(BitacoraIngresosUi.Duracion(TimeSpan.FromHours(8)));
+        BitacoraIngresosUi.MediaPorDia(sinSalidas, BitacoraIngresosUi.Agrupacion.Trabajador).Should().Be("—");
+    }
+
+    // Decisión del módulo: 240 h en 1 día es la suma de 30 Trabajadores, no la media de nadie; solo por Trabajador hay cifra.
+    [Theory]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Trabajador, "8 h 00")]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Empresa, "—")]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Centro, "—")]
+    public void La_media_solo_tiene_cifra_por_Trabajador_en_la_pantalla_y_en_la_celda_del_PDF(BitacoraIngresosUi.Agrupacion agrupacion, string media)
+    {
+        var grupo = new ResumenPermanenciaDto(null, "Grupo", 5, 0.5m, TimeSpan.FromHours(40), 5, 0);
+
+        BitacoraIngresosUi.MediaPorDia(grupo, agrupacion).Should().Be(media);
+        var fila = BitacoraIngresosEndpoints.FilaResumen(grupo, agrupacion, new TextosQueDevuelvenLaClave());
+        fila.Should().Equal("Grupo", "5", "50 %", "40 h 00", media, "—");
+    }
+
+    [Theory]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Trabajador, false)]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Empresa, true)]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Centro, true)]
+    public void Las_notas_del_PDF_llevan_las_definiciones_y_la_de_la_media_solo_si_no_es_por_Trabajador(BitacoraIngresosUi.Agrupacion agrupacion, bool conNotaDeMedia)
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        var notas = BitacoraIngresosEndpoints.NotasPdf(consulta, InformeDePrueba(), agrupacion, new TextosConArgumentos());
+
+        notas.Should().StartWith(["PieHoras", "ResPieFrecuencia"]);
+        notas.Contains("ResPieMedia").Should().Be(conNotaDeMedia);
+        notas.Should().HaveCount(conNotaDeMedia ? 3 : 2, "sin filtro de Centro ni de Empresa no hay nota de filtrado");
+    }
+
+    [Fact]
+    public void La_nota_de_filtrado_del_PDF_nombra_el_Centro_y_la_Empresa_filtrados()
+    {
+        var centro = Guid.NewGuid();
+        var empresa = Guid.NewGuid();
+        var informe = InformeDePrueba() with
+        {
+            PorCentro = [new(centro, "Planta Zaragoza Norte", 6, 0.6m, TimeSpan.FromHours(48), 6, 0)],
+            PorEmpresaContratista = [new(empresa, "Montajes Moncayo S.L.", 5, 0.5m, TimeSpan.FromHours(40), 5, 0)],
+        };
+
+        var soloCentro = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+        var soloEmpresa = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), null, empresa), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+        var ambas = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro, empresa), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+
+        soloCentro.Skip(2).Should().Equal("PdfFiltradoCentro|Planta Zaragoza Norte");
+        soloEmpresa.Skip(2).Should().Equal("PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+        ambas.Skip(2).Should().Equal("PdfFiltradoCentro|Planta Zaragoza Norte", "PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+    }
+
+    [Fact]
+    public void La_nota_de_filtrado_sin_filas_o_sin_nombre_no_inventa_el_nombre()
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), Guid.NewGuid(), Guid.NewGuid());
+        var sinNombre = InformeDePrueba() with
+        {
+            PorCentro = [new(Guid.NewGuid(), null, 1, 0.1m, TimeSpan.FromHours(1), 1, 0)],
+            PorEmpresaContratista = [],
+        };
+
+        BitacoraIngresosEndpoints.NotasPdf(consulta, sinNombre, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos())
+            .Skip(2).Should().Equal("PdfFiltradoCentro|CentroNoDisponible", "PdfFiltradoEmpresa|—");
+    }
+
+    // El texto de un PDF no se lee sin abrir el binario: lo que el endpoint le da al generador se fija con ComponerPdf y un generador
+    // que captura sus argumentos; que el generador dibuja las notas, por su efecto en el documento (ocupan líneas y, con muchas, páginas).
+    private sealed record PdfCapturado(string Titulo, string Subtitulo, string[] Cabeceras, IReadOnlyList<string[]> Filas, IReadOnlyList<string> Notas);
+
+    private static PdfCapturado Componer(ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion)
+    {
+        PdfCapturado? capturado = null;
+        BitacoraIngresosEndpoints.ComponerPdf(consulta, informe, agrupacion, new TextosConArgumentos(),
+            (titulo, subtitulo, cabeceras, _, filas, notas) =>
+            {
+                capturado = new PdfCapturado(titulo, subtitulo, cabeceras, filas, notas);
+                return [];
+            });
+        return capturado!;
+    }
+
+    [Fact]
+    public void El_PDF_por_Empresa_contratista_con_filtro_lleva_la_media_en_blanco_las_notas_y_el_nombre_filtrado()
+    {
+        var empresa = Guid.NewGuid();
+        var informe = InformeDePrueba();
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), null, empresa);
+
+        var pdf = Componer(consulta, informe, BitacoraIngresosUi.Agrupacion.Empresa);
+
+        pdf.Cabeceras[0].Should().Be("ColEmpresa");
+        pdf.Filas.Should().ContainSingle().Which.Should().Equal("Montajes Moncayo S.L.", "5", "50 %", "40 h 00", "—", "—");
+        pdf.Notas.Should().Equal("PieHoras", "ResPieFrecuencia", "ResPieMedia", "PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+    }
+
+    [Fact]
+    public void El_PDF_por_Trabajador_lleva_la_media_con_cifra_y_sin_la_nota_de_la_media()
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        var pdf = Componer(consulta, InformeDePrueba(), BitacoraIngresosUi.Agrupacion.Trabajador);
+
+        pdf.Filas[0].Should().Equal("Ana Pérez", "4", "40 %", "32 h 00", "8 h 00", "1");
+        pdf.Notas.Should().Equal("PieHoras", "ResPieFrecuencia");
+    }
+
+    [Fact]
+    public void Un_nombre_largo_se_recorta_sin_partir_un_par_sustituto()
+    {
+        var nombre = new string('a', 20) + "\U0001F600" + "bbbb";
+        var grupo = new ResumenPermanenciaDto(null, nombre, 1, 0.1m, TimeSpan.FromHours(1), 1, 0);
+
+        BitacoraIngresosEndpoints.FilaResumen(grupo, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())[0]
+            .Should().Be(new string('a', 20) + "…");
+    }
+    [Fact]
+    public void El_generador_del_PDF_dibuja_las_notas_bajo_la_tabla_y_las_pasa_a_otra_pagina_si_no_caben()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        string[] cabeceras = ["A", "B"];
+        double[] anchos = [100, 100];
+        IReadOnlyList<string[]> filas = [["x", "1"]];
+
+        var sinNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas);
+        var conNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas, ["Una nota breve.", "Otra nota breve."]);
+        var conMuchasNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas, Enumerable.Range(0, 120).Select(i => $"Nota {i}").ToList());
+
+        Paginas(sinNotas).Should().Be(1);
+        conNotas.Length.Should().BeGreaterThan(sinNotas.Length, "las notas añaden texto al documento");
+        Paginas(conMuchasNotas).Should().BeGreaterThan(1, "las notas largas continúan en otra página");
+    }
+
+    private static int Paginas(byte[] pdf)
+    {
+        using var flujo = new MemoryStream(pdf);
+        using var documento = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        return documento.PageCount;
+    }
+
+    [Theory]
+    [InlineData(null, "2026-11-13")]
+    [InlineData("2026-11-02", null)]
+    [InlineData("02/11/2026", "2026-11-13")]
+    [InlineData("2026-11-13", "2026-11-02")]
+    public async Task El_PDF_sin_las_dos_fechas_validas_es_una_peticion_incorrecta_y_no_consulta_ni_deja_rastro(string? desde, string? hasta)
+    {
+        var mediador = new MediadorDeInforme(InformeDePrueba());
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, desde: desde, hasta: hasta);
+
+        resultado.Should().BeOfType<BadRequest>();
+        mediador.Consulta.Should().BeNull();
+        registro.Filas.Should().BeNull();
+    }
+
+    private sealed class MediadorDeInforme(InformePermanenciaDto informe) : IMediator
+    {
+        public ObtenerInformePermanenciaQuery? Consulta { get; private set; }
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Consulta = (ObtenerInformePermanenciaQuery)(object)request;
+            return Task.FromResult((TResponse)(object)informe);
+        }
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => throw new NotSupportedException();
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────
 
     private static readonly DateTimeOffset Ahora = new(2026, 11, 23, 9, 30, 0, TimeSpan.Zero);
@@ -231,6 +472,14 @@ public class BitacoraIngresosEndpointsTests
             Filas = filas;
             return Task.CompletedTask;
         }
+    }
+
+    // Como TextosQueDevuelvenLaClave, pero deja ver los argumentos: «clave|argumento».
+    private sealed class TextosConArgumentos : IStringLocalizer<TextosBitacoraIngresos>
+    {
+        public LocalizedString this[string name] => new(name, name);
+        public LocalizedString this[string name, params object[] arguments] => new(name, $"{name}|{string.Join("|", arguments)}");
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
     }
 
     /// <summary>Devuelve la clave: fija qué texto de <see cref="TextosBitacoraIngresos"/> elige el endpoint.</summary>

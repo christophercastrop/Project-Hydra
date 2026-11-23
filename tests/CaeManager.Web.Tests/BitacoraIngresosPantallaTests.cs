@@ -6,6 +6,7 @@ using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -69,6 +70,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         public bool FallaLaBitacora { get; set; }
 
+        public InformePermanenciaDto Informe { get; set; } = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
         /// <summary>Retiene la respuesta de una consulta hasta que el test la suelta.</summary>
         public Func<ObtenerBitacoraIngresosQuery, Task>? Compuerta { get; set; }
 
@@ -91,6 +94,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
                 ObtenerBitacoraIngresosQuery when FallaLaBitacora => throw new InvalidOperationException("sin bitácora"),
                 ObtenerBitacoraIngresosQuery q => new BitacoraIngresosDto(
                     new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
+                ObtenerInformePermanenciaQuery => Informe,
                 ObtenerContratosAccesoQuery => (object)(IReadOnlyList<ContratoAccesoDto>)[Contrato()],
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
@@ -476,6 +480,205 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var criterios = QueryHelpers.ParseQuery(new Uri("http://x" + enlace).Query);
         string? De(string clave) => criterios.TryGetValue(clave, out var v) ? v.ToString() : null;
         return BitacoraIngresosEndpoints.Consulta(De("centro"), De("empresa"), De("trabajador"), De("desde"), De("hasta"));
+    }
+
+    // ------------------------------------------------------------ Resumen de permanencia (AF-11b)
+
+    private static ResumenPermanenciaDto Resumen(string nombre, int dias, decimal frecuencia, int horas, int ingresos, int sinSalida) =>
+        new(null, nombre, dias, frecuencia, TimeSpan.FromHours(horas), ingresos, sinSalida);
+
+    private MediadorDePrueba PrepararInforme()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        mediador.Informe = new InformePermanenciaDto(
+            new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), 10,
+            [Resumen("Ana Pérez", 4, 0.4m, 32, 4, 1), Resumen("Luis Gil", 0, 0m, 0, 0, 2)],
+            [Resumen("Montajes Moncayo S.L.", 5, 0.5m, 40, 5, 0)],
+            [Resumen("Planta Zaragoza Norte", 6, 0.6m, 48, 6, 0)]);
+        return mediador;
+    }
+
+    private async Task<IRenderedComponent<BitacoraIngresos>> ResumenConFechasAsync()
+    {
+        var cut = Cargada();
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        return cut;
+    }
+
+    [Fact]
+    public async Task El_resumen_enseña_las_columnas_de_la_maqueta_y_las_cifras_del_informe()
+    {
+        var mediador = PrepararInforme();
+
+        var cut = await ResumenConFechasAsync();
+
+        cut.FindAll("table[data-tabla=resumen] thead th").Select(c => c.TextContent.Trim())
+            .Should().Equal("Trabajador", "Días con presencia", "Frecuencia", "Horas totales", "Media por día", "Sin salida");
+        var ana = cut.Find("tr[data-resumen='Ana Pérez']").TextContent;
+        ana.Should().Contain("4").And.Contain("de 10").And.Contain("40 %").And.Contain("32 h 00").And.Contain("8 h 00").And.Contain("1 entrada");
+        var luis = cut.Find("tr[data-resumen='Luis Gil']").TextContent;
+        luis.Should().Contain("0 %").And.Contain("—").And.Contain("2 entradas");
+        luis.Should().NotContain("0 h", "los «Sin salida» no suman horas: sin ningún ingreso con salida no hay horas ni media");
+        cut.Find("[data-pieza=rango-resumen]").TextContent.Should().Contain("02/11/2026").And.Contain("13/11/2026").And.Contain("10");
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)));
+    }
+
+    [Fact]
+    public async Task La_agrupacion_por_Empresa_o_por_Centro_cambia_las_filas_sin_volver_a_consultar()
+    {
+        var mediador = PrepararInforme();
+        var cut = await ResumenConFechasAsync();
+        var consultas = mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Count();
+
+        cut.Find("button[data-agrupar=empresa]").Click();
+
+        cut.FindAll("table[data-tabla=resumen] thead th")[0].TextContent.Trim().Should().Be("Empresa contratista");
+        cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-resumen")).Should().Equal("Montajes Moncayo S.L.");
+
+        cut.Find("button[data-agrupar=centro]").Click();
+
+        cut.FindAll("table[data-tabla=resumen] thead th")[0].TextContent.Trim().Should().Be("Centro");
+        cut.FindAll("tbody tr").Select(f => f.GetAttribute("data-resumen")).Should().Equal("Planta Zaragoza Norte");
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Count().Should().Be(consultas, "el informe ya trae las tres agrupaciones");
+    }
+
+    [Fact]
+    public async Task El_resumen_se_descarga_en_PDF_con_los_mismos_filtros_y_la_agrupacion_elegida()
+    {
+        PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+        await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
+
+        cut.Find("button[data-agrupar=empresa]").Click();
+
+        var enlace = cut.Find("a[download]");
+        enlace.GetAttribute("aria-label").Should().Be("Descargar resumen en PDF");
+        var uri = new Uri("http://x" + enlace.GetAttribute("href"));
+        uri.AbsolutePath.Should().Be(BitacoraIngresosEndpoints.RutaResumenPdf);
+        var criterios = QueryHelpers.ParseQuery(uri.Query);
+        criterios["agrupar"].ToString().Should().Be("empresa");
+        criterios["centro"].ToString().Should().Be(CentroId.ToString());
+        criterios["desde"].ToString().Should().Be("2026-11-02");
+        criterios["hasta"].ToString().Should().Be("2026-11-13");
+        criterios.Should().NotContainKey("trabajador", "el informe no filtra por Trabajador aunque el listado tuviera uno escrito");
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("el resumen no ofrece el CSV del listado");
+    }
+
+    [Fact]
+    public void Sin_las_dos_fechas_el_resumen_pide_el_rango_y_no_consulta_ni_ofrece_descarga()
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+
+        cut.Find("button[data-vista=resumen]").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige el rango de fechas"), TimeSpan.FromSeconds(5));
+        cut.FindAll("table[data-tabla=resumen]").Should().BeEmpty();
+        cut.FindAll("a[download]").Should().BeEmpty("sin informe no hay PDF que descargar");
+        mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Should().BeEmpty();
+    }
+
+    // La decisión del módulo: la media por día solo existe por Trabajador. En la Empresa contratista y en el Centro el informe
+    // trae 40 h en 5 días y 48 h en 6, que dividirían a 8 h: un número que parece una media y suma Trabajadores distintos.
+    [Theory]
+    [InlineData("trabajador", "Ana Pérez", "8 h 00", false)]
+    [InlineData("empresa", "Montajes Moncayo S.L.", "—", true)]
+    [InlineData("centro", "Planta Zaragoza Norte", "—", true)]
+    public async Task La_media_por_dia_del_resumen_solo_tiene_cifra_por_Trabajador(string agrupar, string fila, string media, bool conNotaDeMedia)
+    {
+        PrepararInforme();
+        var cut = await ResumenConFechasAsync();
+        cut.Find($"button[data-agrupar={agrupar}]").Click();
+
+        cut.FindAll("table[data-tabla=resumen] thead th")[4].TextContent.Trim().Should().Be("Media por día");
+        cut.Find($"tr[data-resumen='{fila}'] td:nth-child(5)").TextContent.Trim().Should().Be(media);
+        cut.FindAll("[data-pieza=pie-media]").Should().HaveCount(conNotaDeMedia ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Un_resumen_sin_filas_por_un_filtro_de_Centro_ofrece_quitar_solo_ese_filtro_y_conserva_fechas_y_Trabajador()
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
+        mediador.Informe = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        cut.Find("button[data-vista=resumen]").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
+        var quitar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().ContainSingle().Subject;
+
+        quitar.Click();
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)), "solo se quitó el Centro"), TimeSpan.FromSeconds(5));
+        Pastilla(cut, "Centro").Instance.Valor.Should().BeEmpty();
+        Campo(cut, "Desde").Instance.Valor.Should().Be("2026-11-02");
+        Campo(cut, "Hasta").Instance.Valor.Should().Be("2026-11-13");
+        cut.Find("button[data-vista=registros]").Click();
+        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+    }
+
+    // El Trabajador es del listado: en el resumen no se ve, no lleva chip y «Limpiar todo» no lo borra a escondidas.
+    [Fact]
+    public async Task En_el_resumen_el_Trabajador_escrito_no_pinta_chip_y_Limpiar_todo_no_lo_borra()
+    {
+        PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        cut.Find("button[data-vista=resumen]").Click();
+        cut.WaitForAssertion(() => cut.Find("table[data-tabla=resumen]"), TimeSpan.FromSeconds(5));
+
+        cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta).Should().NotContain(e => e.Contains("ana"), "el informe no filtra por Trabajador");
+        cut.FindComponents<ChipFiltro>().Should().HaveCount(2, "solo las dos fechas");
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Limpiar todo").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Elige el rango de fechas"), TimeSpan.FromSeconds(5));
+        cut.Find("button[data-vista=registros]").Click();
+
+        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Un_resumen_sin_filas_sin_filtro_de_Centro_ni_de_Empresa_dice_sin_resultados_y_no_ofrece_quitar_nada()
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        mediador.Informe = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        cut.Find("button[data-vista=resumen]").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().BeEmpty("solo las fechas no se quitan: son el rango del informe");
+    }
+
+    [Fact]
+    public async Task En_el_resumen_el_buscador_de_Trabajador_no_se_pinta_y_al_volver_al_listado_reaparece()
+    {
+        PrepararInforme();
+        var cut = await ResumenConFechasAsync();
+
+        cut.FindComponents<CampoTexto>().Should().NotContain(c => c.Instance.Placeholder == "Filtrar por Trabajador");
+
+        cut.Find("button[data-vista=registros]").Click();
+        cut.WaitForAssertion(() => Buscador(cut), TimeSpan.FromSeconds(5));
+        cut.Find("button[data-vista=registros]").GetAttribute("aria-pressed").Should().Be("true");
     }
 
     // ------------------------------------------------------------ Autorización

@@ -1,5 +1,6 @@
 using System.Globalization;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Domain.Common;
 
 namespace CaeManager.Web.Features.Inbound.AccesoFisico;
@@ -27,6 +28,44 @@ public static class BitacoraIngresosUi
 
     /// <summary>Un día de los filtros tal como se lee en pantalla (<c>dd/MM/yyyy</c>), el mismo formato que la columna Fecha.</summary>
     public static string DiaLegible(DateOnly dia) => dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>Frecuencia del informe de permanencia (días entre laborables) como porcentaje entero; puede pasar de 100 %.</summary>
+    public static string Frecuencia(decimal? frecuencia) =>
+        frecuencia is { } f ? string.Create(CultureInfo.InvariantCulture, $"{Math.Round(f * 100, MidpointRounding.AwayFromZero):0} %") : "—";
+
+    /// <summary>Horas totales de un resumen; sin ningún ingreso con salida no hay horas.</summary>
+    public static string HorasTotales(ResumenPermanenciaDto resumen) => resumen.Ingresos > 0 ? Duracion(resumen.Permanencia) : "—";
+
+    /// <summary>
+    /// Media de horas por día con presencia (la «Media por día» de la maqueta). Solo existe por Trabajador: en una Empresa contratista
+    /// o en un Centro, <c>Permanencia / Dias</c> con los días en que hubo presencia de alguien sumaría las horas de varios
+    /// Trabajadores el mismo día (decisión del módulo: 240 h por día en un Centro con 30 Trabajadores no es la media de nadie), así
+    /// que ahí es «—». Sin ingresos con salida tampoco hay media.
+    /// </summary>
+    public static string MediaPorDia(ResumenPermanenciaDto resumen, Agrupacion agrupacion) =>
+        agrupacion == Agrupacion.Trabajador && resumen.Ingresos > 0 && resumen.Dias > 0 ? Duracion(resumen.Permanencia / resumen.Dias) : "—";
+
+    /// <summary>Cómo se agrupa el resumen de permanencia: por Trabajador, por Empresa contratista o por Centro.</summary>
+    public enum Agrupacion { Trabajador, Empresa, Centro }
+
+    /// <summary>La agrupación de un criterio en texto (<c>trabajador</c>, <c>empresa</c>, <c>centro</c>); lo desconocido es Trabajador.</summary>
+    public static Agrupacion LeerAgrupacion(string? valor) =>
+        Enum.TryParse<Agrupacion>(valor, ignoreCase: true, out var agrupacion) && Enum.IsDefined(agrupacion) ? agrupacion : Agrupacion.Trabajador;
+
+    /// <summary>La clave de texto de la columna que nombra a cada fila del resumen (la misma que la de la bitácora).</summary>
+    public static string ClaveColumna(Agrupacion agrupacion) => agrupacion switch
+    {
+        Agrupacion.Empresa => "ColEmpresa",
+        Agrupacion.Centro => "ColCentro",
+        _ => "ColTrabajador",
+    };
+
+    public static IReadOnlyList<ResumenPermanenciaDto> Resumenes(InformePermanenciaDto informe, Agrupacion agrupacion) => agrupacion switch
+    {
+        Agrupacion.Empresa => informe.PorEmpresaContratista,
+        Agrupacion.Centro => informe.PorCentro,
+        _ => informe.PorTrabajador,
+    };
 
     public static DateOnly? LeerDia(string? valor) =>
         DateOnly.TryParseExact(valor, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dia) ? dia : null;

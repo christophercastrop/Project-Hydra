@@ -1,6 +1,7 @@
 using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Exportacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
@@ -11,7 +12,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 
 /// <summary>
-/// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla. Lee con la misma consulta que la
+/// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla, y del informe de permanencia en PDF
+/// (AF-11b, <see cref="ExportarResumenPdfAsync"/>). Lee con la misma consulta que la
 /// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
 /// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Todas las páginas
 /// llevan el mismo corte <see cref="ObtenerBitacoraIngresosQuery.RegistradoHastaUtc"/>, tomado al empezar: lo que la portería
@@ -29,11 +31,121 @@ public static class BitacoraIngresosEndpoints
     public const string RutaCsv = "/inbound/bitacora/exportar.csv";
     public const string RutaExcel = "/inbound/bitacora/exportar.xlsx";
 
+    public const string RutaResumenPdf = "/inbound/bitacora/resumen.pdf";
+
     public static IEndpointRouteBuilder MapBitacoraIngresosEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet(RutaCsv, ExportarCsvAsync).SoloRolesDelListado();
         endpoints.MapGet(RutaExcel, ExportarExcelAsync).SoloRolesDelListado();
+        endpoints.MapGet(RutaResumenPdf, ExportarResumenPdfAsync).SoloRolesDelListado();
         return endpoints;
+    }
+
+    /// <summary>
+    /// Informe de permanencia en PDF (AF-11b): el resumen de la pantalla con sus filtros y su agrupación. Lee con
+    /// <see cref="ObtenerInformePermanenciaQuery"/>, la misma consulta que la pantalla, así que la cifra del PDF es la de la tabla;
+    /// la autorización es la de esa consulta (<c>LeerInbound</c> y Asignación de Cartera; sin ella el informe sale vacío) y los roles
+    /// son los de la página. Sin las dos fechas no hay informe (400). El rastro de exportación anota los filtros.
+    /// </summary>
+    public static async Task<IResult> ExportarResumenPdfAsync(
+        IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
+        CancellationToken cancellationToken,
+        string? centro = null, string? empresa = null, string? desde = null, string? hasta = null, string? agrupar = null)
+    {
+        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta || consulta.Desde > consulta.Hasta)
+            return Results.BadRequest();
+
+        var informe = await mediator.Send(consulta, cancellationToken);
+        var agrupacion = BitacoraIngresosUi.LeerAgrupacion(agrupar);
+        var pdf = ComponerPdf(consulta, informe, agrupacion, textos, GeneradorPdfResumenPermanencia.Generar);
+
+        await registroExportacion.RegistrarAsync(
+            nameof(RegistroAcceso), BitacoraIngresosUi.Resumenes(informe, agrupacion).Count,
+            CriteriosExportacion.Desde(
+                ("listado", "informe-permanencia"), ("formato", "pdf"), ("agrupar", agrupacion.ToString().ToLowerInvariant()),
+                ("centro", consulta.CentroId?.ToString()), ("empresa", consulta.EmpresaContratistaId?.ToString()),
+                ("desde", BitacoraIngresosUi.Dia(informe.Desde)), ("hasta", BitacoraIngresosUi.Dia(informe.Hasta))),
+            cancellationToken);
+        return Results.File(pdf, "application/pdf", "informe-permanencia.pdf");
+    }
+
+    /// <summary>
+    /// La consulta del informe de unos filtros en texto: la usan la pantalla y el PDF. El informe necesita las dos fechas; sin ellas
+    /// (o con un texto que no es una fecha) no hay consulta y devuelve nulo. El filtro de Trabajador no existe en el informe.
+    /// </summary>
+    public static ObtenerInformePermanenciaQuery? ConsultaInforme(string? centro, string? empresa, string? desde, string? hasta) =>
+        BitacoraIngresosUi.LeerDia(desde) is { } d && BitacoraIngresosUi.LeerDia(hasta) is { } h
+            ? new ObtenerInformePermanenciaQuery(
+                d, h, Guid.TryParse(centro, out var centroId) ? centroId : null, Guid.TryParse(empresa, out var empresaId) ? empresaId : null)
+            : null;
+
+    /// <summary>
+    /// Compone el PDF del resumen: título, subtítulo, cabeceras, una fila por grupo (con la media solo por Trabajador) y las notas, y
+    /// se lo pasa a <paramref name="generar"/> (el generador real, o uno de prueba que captura lo que recibe: el texto de un PDF no se
+    /// lee sin abrir el binario). Pública para poder probarla (sin <c>InternalsVisibleTo</c> en CaeManager.Web).
+    /// </summary>
+    public static byte[] ComponerPdf(
+        ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion,
+        IStringLocalizer<TextosBitacoraIngresos> textos,
+        Func<string, string, string[], double[], IReadOnlyList<string[]>, IReadOnlyList<string>, byte[]> generar)
+    {
+        var filas = BitacoraIngresosUi.Resumenes(informe, agrupacion).Select(r => FilaResumen(r, agrupacion, textos)).ToList();
+        var columna = textos[BitacoraIngresosUi.ClaveColumna(agrupacion)].Value;
+        var subtitulo = textos["PdfSubtitulo", BitacoraIngresosUi.DiaLegible(informe.Desde), BitacoraIngresosUi.DiaLegible(informe.Hasta),
+            informe.DiasLaborables, columna].Value;
+        return generar(
+            textos["PdfTitulo"].Value, subtitulo,
+            [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
+            [125, 100, 65, 70, 75, 80], filas, NotasPdf(consulta, informe, agrupacion, textos));
+    }
+
+    /// <summary>
+    /// Las notas bajo la tabla del PDF: las definiciones de horas y de frecuencia, la de la media (solo cuando la agrupación no es por
+    /// Trabajador, donde la columna es «—») y, si el informe está filtrado, qué Centro o qué Empresa contratista se filtró, por su
+    /// nombre. El nombre sale del propio informe: con un filtro de Centro la agrupación por Centro tiene a lo sumo ese Centro, y con
+    /// uno de Empresa contratista, a lo sumo esa Empresa. Si el filtro no deja ninguna fila no hay nombre que dar y va «—». Pública
+    /// para poder probarla (sin <c>InternalsVisibleTo</c> en CaeManager.Web).
+    /// </summary>
+    public static IReadOnlyList<string> NotasPdf(
+        ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion,
+        IStringLocalizer<TextosBitacoraIngresos> textos)
+    {
+        var notas = new List<string> { textos["PieHoras"].Value, textos["ResPieFrecuencia"].Value };
+        if (agrupacion != BitacoraIngresosUi.Agrupacion.Trabajador)
+            notas.Add(textos["ResPieMedia"].Value);
+        if (consulta.CentroId is not null)
+            notas.Add(textos["PdfFiltradoCentro", NombreFiltrado(informe.PorCentro, textos["CentroNoDisponible"].Value)].Value);
+        if (consulta.EmpresaContratistaId is not null)
+            notas.Add(textos["PdfFiltradoEmpresa", NombreFiltrado(informe.PorEmpresaContratista, textos["EmpresaNoDisponible"].Value)].Value);
+        return notas;
+    }
+
+    private static string NombreFiltrado(IReadOnlyList<ResumenPermanenciaDto> grupos, string noDisponible) =>
+        grupos.Count == 0 ? "—" : grupos[0].Nombre ?? noDisponible;
+
+    /// <summary>Una fila del PDF: el valor de cada celda, en el orden de las cabeceras. Pública para probar las celdas sin abrir el binario.</summary>
+    public static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
+    [
+        Recortar(r.Nombre ?? agrupacion switch
+        {
+            BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
+            BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
+            _ => "—",
+        }, 22),
+        r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
+        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r, agrupacion),
+        r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
+    ];
+
+    // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 22 caracteres, pensando en
+    // la columna de 125 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
+    // Si el corte cae entre las dos mitades de un par sustituto (un carácter fuera del plano básico), se corta un carácter antes.
+    private static string Recortar(string texto, int maximo)
+    {
+        if (texto.Length <= maximo)
+            return texto;
+        var corte = char.IsHighSurrogate(texto[maximo - 2]) ? maximo - 2 : maximo - 1;
+        return texto[..corte] + "…";
     }
 
     public static async Task<IResult> ExportarCsvAsync(

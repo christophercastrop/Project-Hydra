@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Exportacion;
@@ -61,7 +62,7 @@ public partial class BitacoraIngresos
     private bool SinExportar => SinConsulta || _errorCarga;
 
     private bool HayFiltrosActivos =>
-        !string.IsNullOrWhiteSpace(_trabajador) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
+        (!EsResumen && !string.IsNullOrWhiteSpace(_trabajador)) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
 
     // Los criterios de la exportación son los de la tabla, sin página ni tamaño de página. Viajan como el texto de los filtros, sin
     // normalizar: la tabla y el endpoint los convierten con la misma BitacoraIngresosEndpoints.Consulta, que es el único sitio que
@@ -76,6 +77,45 @@ public partial class BitacoraIngresos
     };
 
     private string EnlaceCsv => EnlaceDeExportacion.ConCriterios(BitacoraIngresosEndpoints.RutaCsv, CriteriosExportar);
+
+    // Vista de resumen (AF-11b, informe de permanencia): las dos agrupaciones y el PDF salen de ObtenerInformePermanenciaQuery,
+    // que ya trae las tres; cambiar de agrupación no vuelve a consultar. Sin las dos fechas no hay informe (_informe nulo).
+    private static readonly (BitacoraIngresosUi.Agrupacion Valor, string Clave)[] Agrupaciones =
+    [
+        (BitacoraIngresosUi.Agrupacion.Trabajador, "ColTrabajador"),
+        (BitacoraIngresosUi.Agrupacion.Empresa, "ColEmpresa"),
+        (BitacoraIngresosUi.Agrupacion.Centro, "ColCentro"),
+    ];
+
+    private InformePermanenciaDto? _informe;
+    private bool EsResumen { get; set; }
+    private BitacoraIngresosUi.Agrupacion _agrupar = BitacoraIngresosUi.Agrupacion.Trabajador;
+
+    // El PDF se descarga con lo que la tabla enseña: sin informe (faltan fechas o falló la carga) no hay nada que descargar.
+    private string? RutaDescarga => SinExportar ? null : EsResumen ? (_informe is null ? null : BitacoraIngresosEndpoints.RutaResumenPdf) : BitacoraIngresosEndpoints.RutaExcel;
+
+    private IReadOnlyDictionary<string, string?> CriteriosDescarga => EsResumen
+        ? new Dictionary<string, string?>(CriteriosExportar.Where(c => c.Key != "trabajador")) { ["agrupar"] = _agrupar.ToString().ToLowerInvariant() }
+        : CriteriosExportar;
+
+    private string NombreNoDisponible => _agrupar switch
+    {
+        BitacoraIngresosUi.Agrupacion.Empresa => Textos["EmpresaNoDisponible"].Value,
+        BitacoraIngresosUi.Agrupacion.Centro => Textos["CentroNoDisponible"].Value,
+        _ => SinDato,
+    };
+
+    private Task CambiarVistaAsync(bool resumen)
+    {
+        if (resumen == EsResumen)
+            return Task.CompletedTask;
+        EsResumen = resumen;
+        _informe = null;
+        _pagina = 1;
+        return CargarAsync();
+    }
+
+    private void CambiarAgrupacion(BitacoraIngresosUi.Agrupacion agrupacion) => _agrupar = agrupacion;
 
     protected override async Task OnInitializedAsync()
     {
@@ -120,6 +160,7 @@ public partial class BitacoraIngresos
         {
             // Sin consulta: el mensaje de la fecha o del rango ocupa su lugar.
             _ingresos = [];
+            _informe = null;
             _total = _sinSalida = 0;
             _cargando = false;
             return;
@@ -127,6 +168,16 @@ public partial class BitacoraIngresos
 
         try
         {
+            if (EsResumen)
+            {
+                // Sin las dos fechas no hay informe: la pantalla pide el rango (el finally apaga la carga).
+                var consultaInforme = BitacoraIngresosEndpoints.ConsultaInforme(_centro, _empresa, _desde, _hasta);
+                var informe = consultaInforme is null ? null : await Mediator.Send(consultaInforme);
+                if (solicitud == _solicitud)
+                    _informe = informe;
+                return;
+            }
+
             var consulta = BitacoraIngresosEndpoints.Consulta(_centro, _empresa, _trabajador, _desde, _hasta)
                 with
             { Pagina = _pagina, TamanoPagina = _tamanoPagina, ConRecuentos = true };
@@ -178,10 +229,17 @@ public partial class BitacoraIngresos
     private Task LimpiarFiltrosAsync() =>
         CambiarFiltroAsync(() =>
         {
-            _trabajador = _centro = _empresa = _desde = _hasta = string.Empty;
+            // El Trabajador es del listado: en el resumen no se ve ni tiene chip, y «Limpiar todo» no lo borra a escondidas.
+            if (!EsResumen)
+                _trabajador = string.Empty;
+            _centro = _empresa = _desde = _hasta = string.Empty;
             _desdeNoValido = _hastaNoValido = false;
             _generacionFiltros++;
         });
+
+    // «Quitar los filtros» del resumen vacío: solo los que vacían el resultado. Las fechas son el rango del informe (sin ellas ya no
+    // hay informe) y el Trabajador es del listado, oculto aquí: borrarlos cambiaría la consulta del listado al volver a Registros.
+    private Task QuitarFiltrosResumenAsync() => CambiarFiltroAsync(() => _centro = _empresa = string.Empty);
 
     private Task CambiarFiltroAsync(Action cambio)
     {
