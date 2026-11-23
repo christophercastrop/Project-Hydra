@@ -20,8 +20,26 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 /// <param name="ContratoOrigenAjenoId">El contrato cuyo «No apto» ajeno provoca el estado de la fila; nulo si procede de lo propio.</param>
 /// <param name="ContratoMasReciente">El contrato más reciente que cuenta y donde sale el Trabajador (cita de la proyección restringida).</param>
 /// <param name="IdentidadMasReciente">La evidencia más reciente de ese contrato, de donde salen nombre y documento.</param>
+/// <param name="Pendientes">
+/// Todos los requisitos que bloquean y no están en Apto en la evaluación que da el estado de la fila (la del contrato escogido), en
+/// el orden de la evaluación: primero los de la Empresa contratista. Los que revelan salud ya van con la causa
+/// <see cref="CausaNoAptitudInbound.NoAcreditado"/> y sin fecha, como el requisito citado en <paramref name="Dto"/>.
+/// </param>
 internal sealed record AptitudTrabajadorEvaluada(
-    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente);
+    AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, ContratoAcceso ContratoMasReciente, EvidenciaInbound IdentidadMasReciente,
+    IReadOnlyList<RequisitoPendienteEvaluado> Pendientes);
+
+/// <summary>
+/// Un requisito que bloquea y no está en Apto (AF-05b, decisión D-1). Sin contenido clínico: en uno que revela salud la causa es
+/// siempre <see cref="CausaNoAptitudInbound.NoAcreditado"/> y <paramref name="Vencimiento"/> es nulo.
+/// </summary>
+/// <param name="HayRechazada">
+/// Con <see cref="CausaNoAptitudInbound.SinDocumentoValidado"/>, si el sujeto tiene alguna evidencia de ese tipo rechazada en el
+/// Tenant TCE. Falso en uno que revela salud.
+/// </param>
+internal sealed record RequisitoPendienteEvaluado(
+    string Nombre, SujetoDelRequisitoInbound Sujeto, EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa,
+    DateOnly? Vencimiento, bool RevelaSalud, bool HayRechazada);
 
 /// <summary>El resultado de evaluar el Centro: un Trabajador por entrada y lo necesario para citar su contrato.</summary>
 internal sealed record EvaluacionAptitudCentro(
@@ -33,16 +51,36 @@ internal sealed record EvaluacionAptitudCentro(
         [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>());
 }
 
+/// <summary>Qué alcance acota los contratos que entran en la evaluación.</summary>
+internal enum AlcanceEvaluacionAptitud
+{
+    /// <summary>
+    /// El del actor: Centro visible y contratos cuyo Cliente empresarial deja ver su Asignación de Cartera («Aptos hoy» y la
+    /// proyección completa de la comprobación de credencial).
+    /// </summary>
+    CarteraDelActor = 0,
+
+    /// <summary>
+    /// El Centro asignado a la portería (AF-01: el rol Control de acceso solo opera en los Centros que le asigna el Gestor CAE y su
+    /// alcance de cartera es ninguno). Entran todos los contratos del Centro en el Tenant actual, sin filtro de cartera. Solo lo
+    /// usa la comprobación de credencial después de comprobar <see cref="CapacidadInbound.ControlarAcceso"/> y que el Centro está
+    /// asignado al usuario; la proyección de portería no lleva contrato, documento ni Cliente empresarial.
+    /// </summary>
+    CentroAsignadoALaPorteria = 1
+}
+
 /// <summary>
 /// La evaluación de aptitud de los Trabajadores de un Centro hoy, extraída de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>
 /// (refactor sin cambio de reglas ni de DTO) para que la comprobación de credencial use exactamente el mismo cálculo. La regla, los
 /// huecos declarados y la proyección por rol están documentados en el handler; aquí no se decide nada nuevo.
 ///
 /// <para>
-/// <b>No autoriza la capacidad.</b> Quien lo llama exige antes <see cref="CapacidadInbound.LeerInbound"/> y decide la
-/// proyección (la completa pide <see cref="CapacidadInbound.ValidarInbound"/>): este servicio devuelve datos completos,
-/// con requisito, causa y fecha, que no deben salir tal cual a un rol sin esa capacidad. Sí aplica el alcance del actor (lado de
-/// gestión, Centro visible y contratos que su Asignación de Cartera deja ver) y da vacío sin decir cuál falla.
+/// <b>No autoriza la capacidad.</b> Quien lo llama exige antes su capacidad y decide la proyección: «Aptos hoy» pide
+/// <see cref="CapacidadInbound.LeerInbound"/>, y la comprobación de credencial (AF-05b) <see cref="CapacidadInbound.ControlarAcceso"/>
+/// con el Centro asignado a la portería; la proyección completa pide en los dos <see cref="CapacidadInbound.ValidarInbound"/>. Este servicio devuelve datos completos,
+/// con requisito, causa y fecha, que no deben salir tal cual a un rol sin esa capacidad. Por defecto aplica el alcance del actor (lado de
+/// gestión, Centro visible y contratos que su Asignación de Cartera deja ver) y da vacío sin decir cuál falla; con
+/// <see cref="AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria"/> solo el lado de gestión, porque el Centro asignado lo comprobó el llamador.
 /// Es <c>internal</c> y no se registra en DI a propósito: ningún componente de la capa web debe poder inyectarlo y saltarse la puerta de un handler.
 /// Quien lo use desde otra feature lee plantillas, tipos, contratos y evidencias de ContratosAcceso: debe declarar esa dependencia entre
 /// features como lo hace el ratchet de fronteras para los handlers.
@@ -60,16 +98,26 @@ internal sealed class EvaluadorAptitudInbound(
     /// Si se indica, solo se evalúa a ese Trabajador (el de <c>TrabajadorOrigenId</c> de sus evidencias); su resultado es el mismo
     /// que con toda la lista. Si no tiene evidencia en un contrato que cuenta del Centro, no sale (hueco 1 del handler).
     /// </param>
-    public async Task<EvaluacionAptitudCentro> EvaluarAsync(Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    /// <param name="alcance">Qué acota los contratos; por defecto, la cartera del actor.</param>
+    public async Task<EvaluacionAptitudCentro> EvaluarAsync(
+        Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
+        AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor)
     {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return EvaluacionAptitudCentro.Vacia;
-        var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
-            return EvaluacionAptitudCentro.Vacia;
+        var porCartera = alcance == AlcanceEvaluacionAptitud.CarteraDelActor;
+        if (porCartera)
+        {
+            var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+            if (centrosVisibles is not null && !centrosVisibles.Contains(centroId))
+                return EvaluacionAptitudCentro.Vacia;
+        }
 
+        // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
+        // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
+        // veredicto se recalcula en cada lectura, también en la portería).
         var hoy = DiaDeNegocio.Hoy();
-        var candidatos = await contratosContext.ContratosAcceso
+        var candidatos = await contratosContext.ContratosAcceso.AsNoTracking()
             .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
@@ -78,7 +126,7 @@ internal sealed class EvaluadorAptitudInbound(
         var contratos = new List<ContratoAcceso>();
         foreach (var contrato in candidatos)
         {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            if (!porCartera || await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
                 contratos.Add(contrato);
         }
 
@@ -88,7 +136,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound
+        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId)
             .ToListAsync(cancellationToken);
@@ -97,19 +145,19 @@ internal sealed class EvaluadorAptitudInbound(
         // Centro que no cuentan (Suspendido, Finalizado, Cancelado, no vigente hoy...), con el mismo contexto, el mismo Tenant y
         // la misma RLS, y solo de los que el actor ve. De ellos no sale ninguna fila ni ninguna acreditación positiva.
         var candidatoIds = candidatos.Select(c => c.Id).ToList();
-        var noCuentan = await contratosContext.ContratosAcceso
+        var noCuentan = await contratosContext.ContratosAcceso.AsNoTracking()
             .Where(c => c.CentroId == centroId && !candidatoIds.Contains(c.Id))
             .ToListAsync(cancellationToken);
         var otrosIds = new List<Guid>();
         foreach (var contrato in noCuentan)
         {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            if (!porCartera || await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
                 otrosIds.Add(contrato.Id);
         }
 
         var evidenciasDeOtros = otrosIds.Count == 0
             ? []
-            : await evidenciasContext.EvidenciasInbound
+            : await evidenciasContext.EvidenciasInbound.AsNoTracking()
                 .Where(e => otrosIds.Contains(e.ContratoAccesoId) && e.SoloConclusionAptitud && e.TrabajadorOrigenId != null
                     && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
                 .ToListAsync(cancellationToken);
@@ -125,7 +173,7 @@ internal sealed class EvaluadorAptitudInbound(
         var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
-            : await tiposContext.TiposDocumento.Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
+            : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
 
         var exigidos = requisitos
             .Select(r =>
@@ -186,7 +234,8 @@ internal sealed class EvaluadorAptitudInbound(
                 par.Value.Dto with { EmpresasContratistaIds = empresasPorTrabajador[par.Key] },
                 par.Value.ContratoOrigenAjenoId,
                 masRecientePorTrabajador[par.Key].Contrato,
-                masRecientePorTrabajador[par.Key].Identidad))
+                masRecientePorTrabajador[par.Key].Identidad,
+                par.Value.Pendientes))
             .ToList();
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades);
     }
@@ -227,7 +276,8 @@ internal sealed class EvaluadorAptitudInbound(
                 return new Evaluado(
                     x.Nombre, sujeto,
                     MejorDe(exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy),
-                    revelaSalud);
+                    revelaSalud,
+                    !revelaSalud && delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
             })
             .ToList();
 
@@ -258,12 +308,23 @@ internal sealed class EvaluadorAptitudInbound(
             ? peor.Resultado.ContratoAjenoId
             : null;
 
+        // D-1 (AF-05b): todos los que no están en Apto, con la misma regla del art. 9 que el citado: en uno que revela salud, una
+        // sola causa y sin fecha.
+        var pendientes = evaluadas
+            .Where(e => e.Resultado.Estado != EstadoAptitudInbound.Apto)
+            .Select(e => new RequisitoPendienteEvaluado(
+                e.Nombre, e.Sujeto, e.Resultado.Estado,
+                e.RevelaSalud ? CausaNoAptitudInbound.NoAcreditado : e.Resultado.Causa,
+                e.RevelaSalud ? null : e.Resultado.Vencimiento,
+                e.RevelaSalud, e.HayRechazada))
+            .ToList();
+
         return new FilaInterna(
             new AptoHoyDto(
                 trabajadorId, identidad.SujetoNombre, identidad.SujetoDocumentoIdentidad, contrato.Id, contrato.EmpresaContratistaId,
                 contrato.Tipo, estado,
                 peor?.Nombre, peor?.Sujeto, causa, fecha),
-            origenAjeno);
+            origenAjeno, pendientes);
     }
 
     /// <summary>
@@ -390,7 +451,9 @@ internal sealed class EvaluadorAptitudInbound(
     /// La fila de un contrato, antes de escoger la del Trabajador. <paramref name="ContratoOrigenAjenoId"/> (dato privado de la
     /// query, no sale en el DTO) es el contrato cuyo «No apto» ajeno provoca el estado de la fila; nulo si procede de lo propio.
     /// </summary>
-    private sealed record FilaInterna(AptoHoyDto Dto, Guid? ContratoOrigenAjenoId);
+    private sealed record FilaInterna(
+        AptoHoyDto Dto, Guid? ContratoOrigenAjenoId, IReadOnlyList<RequisitoPendienteEvaluado> Pendientes);
 
-    private sealed record Evaluado(string Nombre, SujetoDelRequisitoInbound Sujeto, Resultado Resultado, bool RevelaSalud);
+    private sealed record Evaluado(
+        string Nombre, SujetoDelRequisitoInbound Sujeto, Resultado Resultado, bool RevelaSalud, bool HayRechazada);
 }

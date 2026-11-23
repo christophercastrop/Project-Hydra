@@ -154,6 +154,48 @@ public class CredencialesAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_id_del_token_de_una_credencial_del_Tenant_X_leido_desde_el_Tenant_Y_no_encuentra_fila()
+    {
+        // Es la lectura que hace ComprobarCredencialQuery (AF-05b) tras verificar la firma: por el id del token, con el
+        // repositorio de verdad. Una firma válida no abre nada en otro Tenant TCE: la fila no existe para él.
+        var deX = await EmitirAsync(_tceX, _usuarioX);
+
+        await using (var contexto = Contexto(_tceY.Id, _usuarioY))
+        {
+            (await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(contexto).ObtenerParaComprobarAsync(deX))
+                .Should().BeNull("con el filtro de EF y la RLS, el Tenant Y no encuentra la credencial del X");
+            (await contexto.CredencialesAcceso.IgnoreQueryFilters().AnyAsync(c => c.Id == deX))
+                .Should().BeFalse("sin el filtro de EF, la RLS sigue sin devolverla");
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+            (await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(contexto).ObtenerParaComprobarAsync(deX))
+                .Should().NotBeNull("control: en su Tenant sí se encuentra");
+    }
+
+    [Fact]
+    public async Task La_lectura_de_comprobar_ve_la_revocacion_hecha_desde_otra_sesion_aunque_su_contexto_ya_la_tuviera_rastreada()
+    {
+        // Un circuito de portería vive lo que la pestaña: su contexto ya leyó la credencial Emitida. La Gestora CAE la revoca
+        // desde su sesión. La comprobación siguiente tiene que leer la base, no la copia rastreada.
+        var id = await EmitirAsync(_tceX, _usuarioX);
+        await using var porteria = Contexto(_tceX.Id, _usuarioX);
+        var repositorio = new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(porteria);
+        (await repositorio.ObtenerPorIdAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
+
+        await using (var gestion = Contexto(_tceX.Id, _usuarioX))
+        {
+            var credencial = await gestion.CredencialesAcceso.SingleAsync(c => c.Id == id);
+            credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _usuarioX, DateTime.UtcNow);
+            await gestion.SaveChangesAsync();
+        }
+
+        (await repositorio.ObtenerParaComprobarAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        (await repositorio.ObtenerPorIdAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Emitida,
+            "control del instrumento: la lectura con seguimiento devuelve la copia rastreada, que es lo que se evita");
+    }
+
+    [Fact]
     public async Task Una_segunda_Emitida_del_mismo_Trabajador_en_el_mismo_Tenant_choca_con_el_indice_unico_parcial()
     {
         await EmitirAsync(_tceX, _usuarioX);

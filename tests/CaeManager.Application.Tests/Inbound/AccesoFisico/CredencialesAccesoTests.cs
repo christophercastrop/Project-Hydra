@@ -380,6 +380,9 @@ public class CredencialesAccesoTests
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Credenciales.FirstOrDefault(c => c.Id == id));
 
+        public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La emisión, la regeneración y la revocación modifican la credencial: leen con seguimiento.");
+
         public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
             Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Credenciales.FirstOrDefault(c =>

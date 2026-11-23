@@ -13,6 +13,9 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
     public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.CredencialesAcceso.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.CredencialesAcceso.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+
     public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
         dbContext.CredencialesAcceso.FirstOrDefaultAsync(
