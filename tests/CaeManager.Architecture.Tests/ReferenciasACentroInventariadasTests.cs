@@ -48,6 +48,9 @@ public class ReferenciasACentroInventariadasTests
         // un estado falso de otro Centro, porque la clave lleva TenantId y la RLS lo fuerza.
         "EstadoRequisito",
         "EstadoEnPlataforma",
+        // AF-06: RegistroAcceso.LugarRegistroAcceso no es una entidad, es el parámetro de la fábrica RegistroAcceso.Registrar;
+        // su CentroId acaba en RegistroAcceso.CentroId, que sí lleva FK compuesta (TenantId, CentroId).
+        "LugarRegistroAcceso",
     ];
 
     /// <summary>
@@ -65,6 +68,8 @@ public class ReferenciasACentroInventariadasTests
         "ContratoAcceso",
         // AF-01: los Centros de portería de una persona con el rol «Control de acceso», con FK compuesta (TenantId, CentroId) en RESTRICT.
         "UsuarioControlAccesoCentro",
+        // AF-06: la bitácora de acceso físico, con FK compuesta (TenantId, CentroId) en RESTRICT.
+        "RegistroAcceso",
         // B-14: la plantilla de requisitos de un Centro, con FK compuesta (TenantId, CentroId) en RESTRICT.
         "PlantillaRequisitos",
         "TipoDocumentoCentro",
