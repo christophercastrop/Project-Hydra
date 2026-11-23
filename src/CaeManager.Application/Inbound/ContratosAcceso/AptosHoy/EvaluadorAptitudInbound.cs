@@ -113,8 +113,11 @@ internal sealed class EvaluadorAptitudInbound(
                 return EvaluacionAptitudCentro.Vacia;
         }
 
+        // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
+        // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
+        // veredicto se recalcula en cada lectura, también en la portería).
         var hoy = DiaDeNegocio.Hoy();
-        var candidatos = await contratosContext.ContratosAcceso
+        var candidatos = await contratosContext.ContratosAcceso.AsNoTracking()
             .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
@@ -133,7 +136,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Con filtro, solo las evidencias de ese Trabajador y las de la Empresa contratista (sin Trabajador): las de otros
         // Trabajadores no entran en su evaluación, así que el resultado es el de la lista completa.
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound
+        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .Where(e => trabajadorId == null || e.TrabajadorOrigenId == null || e.TrabajadorOrigenId == trabajadorId)
             .ToListAsync(cancellationToken);
@@ -142,7 +145,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Centro que no cuentan (Suspendido, Finalizado, Cancelado, no vigente hoy...), con el mismo contexto, el mismo Tenant y
         // la misma RLS, y solo de los que el actor ve. De ellos no sale ninguna fila ni ninguna acreditación positiva.
         var candidatoIds = candidatos.Select(c => c.Id).ToList();
-        var noCuentan = await contratosContext.ContratosAcceso
+        var noCuentan = await contratosContext.ContratosAcceso.AsNoTracking()
             .Where(c => c.CentroId == centroId && !candidatoIds.Contains(c.Id))
             .ToListAsync(cancellationToken);
         var otrosIds = new List<Guid>();
@@ -154,7 +157,7 @@ internal sealed class EvaluadorAptitudInbound(
 
         var evidenciasDeOtros = otrosIds.Count == 0
             ? []
-            : await evidenciasContext.EvidenciasInbound
+            : await evidenciasContext.EvidenciasInbound.AsNoTracking()
                 .Where(e => otrosIds.Contains(e.ContratoAccesoId) && e.SoloConclusionAptitud && e.TrabajadorOrigenId != null
                     && (trabajadorId == null || e.TrabajadorOrigenId == trabajadorId))
                 .ToListAsync(cancellationToken);
@@ -170,7 +173,7 @@ internal sealed class EvaluadorAptitudInbound(
         var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
-            : await tiposContext.TiposDocumento.Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
+            : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
 
         var exigidos = requisitos
             .Select(r =>

@@ -365,7 +365,8 @@ public class ComprobarCredencialTests
         var parametros = typeof(ComprobarCredencialQueryHandler).GetConstructors().Single().GetParameters().Select(p => p.ParameterType);
 
         parametros.Should().NotContain(t => typeof(IUnitOfWork).IsAssignableFrom(t) || typeof(IDescarteCambiosPendientes).IsAssignableFrom(t),
-            "comprobar no guarda nada (O6): sin unidad de trabajo no hay SaveChanges posible");
+            "comprobar no confirma nada (O6): sin unidad de trabajo el handler no puede llamar a SaveChanges; que tampoco deje "
+            + "altas ni cambios pendientes en los repositorios que recibe lo fija Comprobar_cien_veces_no_anade_ni_cambia_nada");
     }
 
     [Fact]

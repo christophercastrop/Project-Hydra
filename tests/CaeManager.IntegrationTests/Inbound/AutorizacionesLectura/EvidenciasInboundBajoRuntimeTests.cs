@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
@@ -12,6 +13,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
@@ -462,6 +464,53 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
             (await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia)).Estado.Should().Be(EstadoAcreditacion.Aceptada);
+    }
+
+    // AF-05b (ronda 2 del revisor-puente, hallazgo 1): el DbContext de la portería es el del circuito y vive mucho. El evaluador
+    // de aptitud (el de «Aptos hoy» y ComprobarCredencial) lee sin seguimiento: no deja entidades rastreadas y un rechazo hecho
+    // desde otra sesión se ve en la evaluación siguiente con el mismo contexto.
+    [Fact]
+    public async Task El_evaluador_de_aptitud_no_rastrea_nada_y_ve_un_rechazo_hecho_desde_otra_sesion_con_el_mismo_contexto()
+    {
+        var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            var plantilla = PlantillaRequisitos.ParaCentro(_contrato.CentroId);
+            plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            contexto.PlantillasRequisitos.Add(plantilla);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var porteria = Contexto(_lector.Id, _usuarioLector);
+        var evaluador = new EvaluadorAptitudInbound(porteria, porteria, porteria, porteria, Alcance());
+        var antes = await evaluador.EvaluarAsync(
+            _contrato.CentroId, null, CancellationToken.None, AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
+        antes.Trabajadores.Should().ContainSingle(t => t.Dto.Estado == EstadoAptitudInbound.Apto,
+            "control: la evidencia Aceptada cumple el requisito del Centro");
+        porteria.ChangeTracker.Entries().Should().BeEmpty("el evaluador lee contratos, evidencias y tipos sin seguimiento");
+
+        // Control del instrumento: la misma lectura con seguimiento sí deja la evidencia rastreada en otro contexto.
+        await using (var conSeguimiento = Contexto(_lector.Id, _usuarioLector))
+        {
+            await conSeguimiento.EvidenciasInbound.Where(e => e.Id == evidencia).ToListAsync();
+            conSeguimiento.ChangeTracker.Entries().Should().NotBeEmpty("control: el ChangeTracker ve una lectura con seguimiento");
+        }
+
+        await using (var gestion = Contexto(_lector.Id, _usuarioLector))
+        {
+            (await new RechazarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(gestion), gestion, Alcance(), Usuario(), gestion, TimeProvider.System, new AutorizacionInboundQuePermite())
+                    .Handle(new(evidencia, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide"), CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        var despues = await evaluador.EvaluarAsync(
+            _contrato.CentroId, null, CancellationToken.None, AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
+        despues.Trabajadores.Should().NotContain(t => t.Dto.Estado == EstadoAptitudInbound.Apto,
+            "el rechazo hecho desde otra sesión se ve aunque el contexto de la portería ya hubiera leído la evidencia");
+        porteria.ChangeTracker.Entries().Should().BeEmpty();
     }
 
     [Fact]
