@@ -871,6 +871,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
+        // Bitácora de ingresos (AF-08a): solo lectura. La Asignación de Cartera se resuelve por el Cliente empresarial del
+        // contrato de acceso de la entrada, y el Centro y la Empresa contratista se nombran desde sus propios contextos.
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),

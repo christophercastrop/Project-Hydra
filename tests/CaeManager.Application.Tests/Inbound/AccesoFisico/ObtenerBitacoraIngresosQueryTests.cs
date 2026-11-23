@@ -1,0 +1,271 @@
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Bitácora de ingresos del Tenant TCE (AF-08a): emparejado de entrada y salida, «Sin salida», alcance de la Asignación de
+/// Cartera por el Cliente empresarial del contrato de acceso de la entrada, <c>LeerInbound</c>, filtros y paginación. La
+/// traducción a SQL de las subconsultas la prueba <c>BitacoraIngresosBajoRuntimeTests</c>; aquí, la regla.
+/// </summary>
+public class ObtenerBitacoraIngresosQueryTests
+{
+    private static readonly DateOnly Dia = new(2026, 11, 10);
+
+    private readonly Guid _tenantTec = Guid.NewGuid();
+    private readonly Guid _ana = Guid.NewGuid();
+    private readonly Guid _luis = Guid.NewGuid();
+    private readonly Empresa _clienteA = Empresa.CrearComoCliente("Cliente empresarial A", "B10380186", false, null, null);
+    private readonly Empresa _clienteB = Empresa.CrearComoCliente("Cliente empresarial B", "B10380210", false, null, null);
+    private readonly Empresa _contratista = new("Montajes Moncayo S.L.", "B10380194");
+    private readonly Empresa _otraContratista = new("Otra contratista S.L.", "B10380202");
+    private readonly Centro _centroA;
+    private readonly Centro _centroB;
+    private readonly ContratoAcceso _contratoA;
+    private readonly ContratoAcceso _contratoAOtra;
+    private readonly ContratoAcceso _contratoB;
+
+    private readonly BitacoraAccesoQueryContextFalso _bitacora = new();
+    private readonly ContratosAccesoQueryContextFalso _contratos = new();
+    private readonly CentrosQueryContextFalso _centros = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
+
+    public ObtenerBitacoraIngresosQueryTests()
+    {
+        _centroA = new Centro(_clienteA.Id, _clienteA.Id, "Nave logística norte");
+        _centroB = new Centro(_clienteB.Id, _clienteB.Id, "Planta sur");
+        _contratoA = ContratoAcceso.Crear(_clienteA.Id, _centroA.Id, _contratista.Id, Dia.AddDays(-30), null, null);
+        _contratoAOtra = ContratoAcceso.Crear(_clienteA.Id, _centroA.Id, _otraContratista.Id, Dia.AddDays(-30), null, null);
+        _contratoB = ContratoAcceso.Crear(_clienteB.Id, _centroB.Id, _contratista.Id, Dia.AddDays(-30), null, null);
+        _contratos.ListaContratos.AddRange([_contratoA, _contratoAOtra, _contratoB]);
+        _centros.ListaCentros.AddRange([_centroA, _centroB]);
+        _empresas.ListaEmpresas.AddRange([_clienteA, _clienteB, _contratista, _otraContratista]);
+    }
+
+    [Fact]
+    public async Task Empareja_cada_entrada_con_su_primera_salida_y_marca_sin_salida_la_que_no_la_tiene()
+    {
+        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 16, 5));
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 17));
+        var abierta = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia.AddDays(1), 8));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.TotalElementos.Should().Be(2, "una fila por entrada; las salidas no tienen fila propia");
+        bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
+            (abierta.Id, (DateTime?)null), (entrada.Id, A(Dia, 16, 5)));
+        bitacora.EntradasSinSalida.Should().Be(1);
+        var cerrada = bitacora.Ingresos.Elementos[1];
+        cerrada.Trabajador.Should().Be("Ana Pérez");
+        cerrada.Centro.Should().Be("Nave logística norte");
+        cerrada.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
+        cerrada.CentroId.Should().Be(_centroA.Id);
+        cerrada.EmpresaContratistaId.Should().Be(_contratista.Id);
+    }
+
+    [Fact]
+    public async Task Una_segunda_entrada_antes_de_la_salida_deja_sin_salida_a_la_primera()
+    {
+        var primera = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var segunda = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 10));
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 12));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
+            (segunda.Id, (DateTime?)A(Dia, 12)), (primera.Id, (DateTime?)null));
+        bitacora.EntradasSinSalida.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_salida_de_otro_Trabajador_de_otro_Centro_o_anterior_a_la_entrada_no_la_cierra()
+    {
+        // Otro Trabajador en el mismo Centro, el mismo Trabajador en otro Centro y una salida previa a la entrada.
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 7));
+        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _luis, A(Dia, 9), "Luis Gil");
+        Registrar(TipoRegistroAcceso.Salida, _contratoB, _ana, A(Dia, 10));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Should().ContainSingle("una salida sin entrada no tiene fila")
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entrada.Id && i.SalidaUtc == null);
+    }
+
+    [Fact]
+    public async Task El_mismo_Trabajador_de_otro_Tenant_TEC_no_cierra_la_entrada()
+    {
+        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        _bitacora.Lista.Add(RegistroAcceso.Registrar(
+            TipoRegistroAcceso.Salida, MedioRegistroAcceso.PorteriaWeb, Lugar(_contratoA),
+            new RegistroAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), _ana, "Ana Pérez"),
+            VeredictoRegistroAcceso.Autorizado, A(Dia, 9), A(Dia, 9), Guid.NewGuid(), null, Guid.NewGuid()));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Should().ContainSingle()
+            .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entrada.Id && i.SalidaUtc == null);
+    }
+
+    [Fact]
+    public async Task Un_Gestor_CAE_sin_Asignacion_de_Cartera_sobre_un_Cliente_empresarial_no_ve_sus_registros()
+    {
+        var deA = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var deB = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _luis, A(Dia, 9), "Luis Gil");
+        Registrar(TipoRegistroAcceso.Salida, _contratoB, _luis, A(Dia, 15), "Luis Gil");
+
+        var conCarteraA = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]))
+            .Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+        var sinCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
+            .Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+        var todoElTenant = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        conCarteraA.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([deA.Id], "el Cliente empresarial B no está en su cartera");
+        conCarteraA.Ingresos.TotalElementos.Should().Be(1);
+        conCarteraA.EntradasSinSalida.Should().Be(1);
+        sinCartera.Ingresos.TotalElementos.Should().Be(0, "una cartera vacía no ve nada");
+        sinCartera.EntradasSinSalida.Should().Be(0);
+        todoElTenant.Ingresos.Elementos.Select(i => i.EntradaId).Should().BeEquivalentTo([deA.Id, deB.Id]);
+    }
+
+    [Fact]
+    public async Task Un_contrato_eliminado_oculta_sus_registros_a_quien_filtra_por_cartera_y_no_a_quien_ve_todo_el_Tenant()
+    {
+        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        // El dominio solo elimina un contrato Cancelado o que no ha empezado: la baja se da antes de su inicio.
+        _contratoA.Eliminar(_contratoA.FechaInicio.AddDays(-1), Guid.NewGuid());
+
+        var conCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]))
+            .Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+        var todoElTenant = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        conCartera.Ingresos.TotalElementos.Should().Be(0, "atajo declarado: la cartera se resuelve por el contrato vivo");
+        todoElTenant.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entrada.Id]);
+    }
+
+    [Fact]
+    public async Task Sin_LeerInbound_la_bitacora_sale_vacia()
+    {
+        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+
+        var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
+                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new ObtenerBitacoraIngresosQuery(Pagina: 3, TamanoPagina: 10), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Should().BeEmpty();
+        bitacora.Ingresos.TotalElementos.Should().Be(0);
+        bitacora.EntradasSinSalida.Should().Be(0);
+        bitacora.Ingresos.Pagina.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Los_filtros_de_Centro_Empresa_contratista_y_Trabajador_acotan_y_se_combinan()
+    {
+        var anaA = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        var luisAOtra = Registrar(TipoRegistroAcceso.Entrada, _contratoAOtra, _luis, A(Dia, 9), "Luis Gil");
+        var anaB = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _ana, A(Dia, 10));
+
+        async Task<IEnumerable<Guid>> Ids(ObtenerBitacoraIngresosQuery consulta) =>
+            (await Handler().Handle(consulta, CancellationToken.None)).Ingresos.Elementos.Select(i => i.EntradaId);
+
+        (await Ids(new(CentroId: _centroA.Id))).Should().BeEquivalentTo([anaA.Id, luisAOtra.Id]);
+        (await Ids(new(EmpresaContratistaId: _contratista.Id))).Should().BeEquivalentTo([anaA.Id, anaB.Id]);
+        (await Ids(new(Trabajador: "  pérez "))).Should().BeEquivalentTo([anaA.Id, anaB.Id], "sin distinguir mayúsculas y sin espacios de sobra");
+        (await Ids(new(CentroId: _centroA.Id, EmpresaContratistaId: _contratista.Id, Trabajador: "ANA"))).Should().Equal([anaA.Id]);
+        (await Ids(new(Trabajador: "   "))).Should().HaveCount(3, "un texto en blanco no filtra");
+    }
+
+    [Fact]
+    public async Task Desde_y_Hasta_son_dias_de_negocio_incluidos_en_hora_peninsular()
+    {
+        var antes = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia).AddMinutes(-1));
+        var primera = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia));
+        var ultima = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)).AddMinutes(-1));
+        var despues = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, DiaDeNegocio.InicioEnUtc(Dia.AddDays(2)));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Desde: Dia, Hasta: Dia.AddDays(1)), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([ultima.Id, primera.Id], "el último minuto de «Hasta» cuenta");
+        (await Handler().Handle(new ObtenerBitacoraIngresosQuery(Hasta: Dia.AddDays(-1)), CancellationToken.None))
+            .Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([antes.Id]);
+        (await Handler().Handle(new ObtenerBitacoraIngresosQuery(Desde: Dia.AddDays(2)), CancellationToken.None))
+            .Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([despues.Id]);
+    }
+
+    [Fact]
+    public async Task Pagina_en_orden_de_entrada_descendente_con_el_total_y_las_sin_salida_del_universo()
+    {
+        var entradas = Enumerable.Range(0, 7)
+            .Select(h => Registrar(TipoRegistroAcceso.Entrada, _contratoA, Guid.NewGuid(), A(Dia, 8 + h)))
+            .ToList();
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, entradas[0].TrabajadorOrigenId, A(Dia, 20));
+
+        var segunda = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 3), CancellationToken.None);
+        var ultima = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 3, TamanoPagina: 3), CancellationToken.None);
+
+        segunda.Ingresos.TotalElementos.Should().Be(7);
+        segunda.EntradasSinSalida.Should().Be(6, "las sin salida cuentan todo el universo, no la página");
+        segunda.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal(entradas[3].Id, entradas[2].Id, entradas[1].Id);
+        ultima.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entradas[0].Id]);
+    }
+
+    [Fact]
+    public async Task El_tamano_de_pagina_se_acota_a_500_y_la_pagina_minima_es_la_primera()
+    {
+        for (var i = 0; i < ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo + 1; i++)
+            Registrar(TipoRegistroAcceso.Entrada, _contratoA, Guid.NewGuid(), A(Dia, 8).AddSeconds(i));
+
+        var bitacora = await Handler().Handle(new ObtenerBitacoraIngresosQuery(Pagina: 0, TamanoPagina: 10_000), CancellationToken.None);
+        var sinRecuentos = await Handler().Handle(new ObtenerBitacoraIngresosQuery(TamanoPagina: 0, ConRecuentos: false), CancellationToken.None);
+
+        bitacora.Ingresos.Pagina.Should().Be(1);
+        bitacora.Ingresos.TamanoPagina.Should().Be(500);
+        bitacora.Ingresos.Elementos.Should().HaveCount(500);
+        bitacora.Ingresos.TotalElementos.Should().Be(501);
+        sinRecuentos.Ingresos.Elementos.Should().ContainSingle("un tamaño de 0 se lleva a 1");
+        sinRecuentos.EntradasSinSalida.Should().Be(0, "la exportación no pide el recuento");
+    }
+
+    private ObtenerBitacoraIngresosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
+        new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+
+    private static DateTime A(DateOnly dia, int hora, int minuto = 0) =>
+        DiaDeNegocio.InicioEnUtc(dia).AddHours(hora).AddMinutes(minuto);
+
+    private static RegistroAcceso.LugarRegistroAcceso Lugar(ContratoAcceso contrato) =>
+        new(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
+
+    private RegistroAcceso Registrar(TipoRegistroAcceso tipo, ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez")
+    {
+        var registro = RegistroAcceso.Registrar(
+            tipo, MedioRegistroAcceso.PorteriaWeb, Lugar(contrato),
+            new RegistroAcceso.Sujeto(Guid.NewGuid(), _tenantTec, trabajador, nombre),
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
+        _bitacora.Lista.Add(registro);
+        return registro;
+    }
+
+    private sealed class BitacoraAccesoQueryContextFalso : IBitacoraAccesoQueryContext
+    {
+        public List<RegistroAcceso> Lista { get; } = [];
+        public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(Lista.AsQueryable());
+    }
+
+    private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(capacidad == concedida);
+    }
+}

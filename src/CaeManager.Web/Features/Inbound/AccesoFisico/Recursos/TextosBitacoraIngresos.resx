@@ -15,56 +15,8 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Bitácora de ingresos</value>
   </data>
-  <data name="Subtitulo" xml:space="preserve">
-    <value>Entradas y salidas registradas en portería al leer el QR del Trabajador</value>
-  </data>
-  <data name="Resumen" xml:space="preserve">
-    <value>{0} registros · {1} entradas sin salida</value>
-  </data>
-  <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Filtrar por Trabajador</value>
-  </data>
-  <data name="FiltroCentro" xml:space="preserve">
-    <value>Centro</value>
-  </data>
-  <data name="FiltroEmpresa" xml:space="preserve">
-    <value>Empresa contratista</value>
-  </data>
-  <data name="FiltroTodos" xml:space="preserve">
-    <value>Todos</value>
-  </data>
-  <data name="FiltroDesde" xml:space="preserve">
-    <value>Desde</value>
-  </data>
-  <data name="FiltroHasta" xml:space="preserve">
-    <value>Hasta</value>
-  </data>
-  <data name="ErrorRango" xml:space="preserve">
-    <value>Desde no puede ser posterior a Hasta.</value>
-  </data>
-  <data name="QuitarFiltros" xml:space="preserve">
-    <value>Quitar los filtros</value>
-  </data>
-  <data name="BotonDescargar" xml:space="preserve">
-    <value>Descargar bitácora</value>
-  </data>
-  <data name="MenuFormato" xml:space="preserve">
-    <value>Formato de descarga</value>
-  </data>
-  <data name="FormatoCsv" xml:space="preserve">
-    <value>CSV</value>
-  </data>
-  <data name="FormatoExcel" xml:space="preserve">
-    <value>Excel</value>
-  </data>
   <data name="ColFecha" xml:space="preserve">
     <value>Fecha</value>
-  </data>
-  <data name="ColEntrada" xml:space="preserve">
-    <value>Entrada</value>
-  </data>
-  <data name="ColSalida" xml:space="preserve">
-    <value>Salida</value>
   </data>
   <data name="ColHoras" xml:space="preserve">
     <value>Horas</value>
@@ -92,27 +44,6 @@
   </data>
   <data name="EmpresaNoDisponible" xml:space="preserve">
     <value>Empresa no disponible</value>
-  </data>
-  <data name="VacioTitulo" xml:space="preserve">
-    <value>Sin resultados</value>
-  </data>
-  <data name="VacioDescripcion" xml:space="preserve">
-    <value>Ningún registro coincide con los filtros.</value>
-  </data>
-  <data name="ErrorCargaTitulo" xml:space="preserve">
-    <value>La bitácora no está disponible</value>
-  </data>
-  <data name="ErrorCargaDetalle" xml:space="preserve">
-    <value>No se ha podido cargar la bitácora. Vuelve a intentarlo.</value>
-  </data>
-  <data name="BotonReintentar" xml:space="preserve">
-    <value>Volver a cargar</value>
-  </data>
-  <data name="PieHoras" xml:space="preserve">
-    <value>Las horas solo cuentan los registros con entrada y salida. Una entrada sin salida no suma horas hasta que se registre la salida en portería.</value>
-  </data>
-  <data name="PaginadorEtiqueta" xml:space="preserve">
-    <value>Páginas de la bitácora</value>
   </data>
   
 </root>

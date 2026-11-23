@@ -84,6 +84,7 @@ public class EndpointsQueSirvenBinariosEstanCatalogadosTests
         ["src/CaeManager.Web/Features/Tenants/LogoTenantEndpoints.cs"] = (1, "por Id: logo del Tenant"),
         ["src/CaeManager.Web/Features/Extension/EntregaArchivoExtensionEndpoints.cs"] = (1, "por Id: archivo de una Acreditación pendiente, con ticket"),
         ["src/CaeManager.Web/Features/Inbound/Validacion/ArchivoValidacionInboundEndpoints.cs"] = (1, "por Id: original del Tenant TEC desde la validación Inbound (contrato y Documento en la ruta)"),
+        ["src/CaeManager.Web/Features/Inbound/AccesoFisico/BitacoraIngresosEndpoints.cs"] = (2, "sin Id de ruta: exportación CSV y Excel de la bitácora de ingresos; reciben centro y empresa por query como filtros de ObtenerBitacoraIngresosQuery, acotada por el Tenant, LeerInbound y la Asignación de Cartera (BitacoraIngresosBajoRuntimeTests)"),
         ["src/CaeManager.Web/Features/Asignaciones/AsignacionesEndpoints.cs"] = (1, "sin Id: exportación"),
         ["src/CaeManager.Web/Features/Centros/CentrosEndpoints.cs"] = (1, "sin Id: exportación"),
         ["src/CaeManager.Web/Features/Clientes/ClientesEndpoints.cs"] = (3, "sin Id: exportación y dos plantillas"),

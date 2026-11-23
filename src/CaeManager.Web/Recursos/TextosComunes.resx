@@ -926,9 +926,6 @@
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documentos por validar</value>
   </data>
-  <data name="MenuInboundBitacora" xml:space="preserve">
-    <value>Bitácora de ingresos</value>
-  </data>
   <data name="MenuInboundCentros" xml:space="preserve">
     <value>Mis centros</value>
   </data>

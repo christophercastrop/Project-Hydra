@@ -91,6 +91,8 @@ public static class BitacoraIngresosEndpoints
         CancellationToken cancellationToken)
     {
         var sinSalida = textos["SinSalida"].Value;
+        var empresaNoDisponible = textos["EmpresaNoDisponible"].Value;
+        var centroNoDisponible = textos["CentroNoDisponible"].Value;
         var filas = new List<string[]>();
         await foreach (var ingreso in PaginadorExportacion.PaginarAsync(async (pagina, tamano) =>
                            (await mediator.Send(consulta with { Pagina = pagina, TamanoPagina = tamano }, cancellationToken)).Ingresos))
@@ -100,7 +102,7 @@ public static class BitacoraIngresosEndpoints
                 BitacoraIngresosUi.Fecha(ingreso.EntradaUtc), BitacoraIngresosUi.Hora(ingreso.EntradaUtc),
                 ingreso.SalidaUtc is { } salida ? BitacoraIngresosUi.Hora(salida) : sinSalida,
                 BitacoraIngresosUi.Horas(ingreso) ?? string.Empty, ingreso.Trabajador,
-                ingreso.EmpresaContratista ?? string.Empty, ingreso.Centro ?? string.Empty,
+                ingreso.EmpresaContratista ?? empresaNoDisponible, ingreso.Centro ?? centroNoDisponible,
             ]);
         }
 

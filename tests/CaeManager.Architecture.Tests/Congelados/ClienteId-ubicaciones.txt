@@ -616,6 +616,8 @@ src/CaeManager.Application/Comunicaciones/Queries/ObtenerIntencionConversacion/O
 # Vista unificada de Comunicaciones (D-6 b, R-3, 2026-11-20): proyecta la columna Conversacion.ClienteId; el DTO ya
 # expone ClienteEmpresarialId.
 src/CaeManager.Application/Comunicaciones/VistaUnificada/ObtenerConversacionesUnificadasQuery.cs :: ClienteId = 2
+src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresosQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
+src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresosQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Infrastructure/Dashboard/CierreMensualCuadroDireccionHostedService.cs :: ClienteId = 1
 
 # Contrato de acceso (Inbound M1, 2026-10-23): la tabla nueva usa ClienteEmpresarialId; quedan el join con la

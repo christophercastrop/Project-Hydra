@@ -15,56 +15,8 @@
   <data name="TituloPagina" xml:space="preserve">
     <value>Bitàcola d&apos;ingressos</value>
   </data>
-  <data name="Subtitulo" xml:space="preserve">
-    <value>Entrades i sortides registrades a la porteria en llegir el QR del Treballador</value>
-  </data>
-  <data name="Resumen" xml:space="preserve">
-    <value>{0} registres · {1} entrades sense sortida</value>
-  </data>
-  <data name="BuscadorPlaceholder" xml:space="preserve">
-    <value>Filtra per Treballador</value>
-  </data>
-  <data name="FiltroCentro" xml:space="preserve">
-    <value>Centre</value>
-  </data>
-  <data name="FiltroEmpresa" xml:space="preserve">
-    <value>Empresa contractista</value>
-  </data>
-  <data name="FiltroTodos" xml:space="preserve">
-    <value>Tots</value>
-  </data>
-  <data name="FiltroDesde" xml:space="preserve">
-    <value>Des de</value>
-  </data>
-  <data name="FiltroHasta" xml:space="preserve">
-    <value>Fins a</value>
-  </data>
-  <data name="ErrorRango" xml:space="preserve">
-    <value>Des de no pot ser posterior a Fins a.</value>
-  </data>
-  <data name="QuitarFiltros" xml:space="preserve">
-    <value>Treu els filtres</value>
-  </data>
-  <data name="BotonDescargar" xml:space="preserve">
-    <value>Descarrega la bitàcola</value>
-  </data>
-  <data name="MenuFormato" xml:space="preserve">
-    <value>Format de descàrrega</value>
-  </data>
-  <data name="FormatoCsv" xml:space="preserve">
-    <value>CSV</value>
-  </data>
-  <data name="FormatoExcel" xml:space="preserve">
-    <value>Excel</value>
-  </data>
   <data name="ColFecha" xml:space="preserve">
     <value>Data</value>
-  </data>
-  <data name="ColEntrada" xml:space="preserve">
-    <value>Entrada</value>
-  </data>
-  <data name="ColSalida" xml:space="preserve">
-    <value>Sortida</value>
   </data>
   <data name="ColHoras" xml:space="preserve">
     <value>Hores</value>
@@ -92,27 +44,6 @@
   </data>
   <data name="EmpresaNoDisponible" xml:space="preserve">
     <value>Empresa no disponible</value>
-  </data>
-  <data name="VacioTitulo" xml:space="preserve">
-    <value>Sense resultats</value>
-  </data>
-  <data name="VacioDescripcion" xml:space="preserve">
-    <value>Cap registre coincideix amb els filtres.</value>
-  </data>
-  <data name="ErrorCargaTitulo" xml:space="preserve">
-    <value>La bitàcola no està disponible</value>
-  </data>
-  <data name="ErrorCargaDetalle" xml:space="preserve">
-    <value>No s&apos;ha pogut carregar la bitàcola. Torna-ho a provar.</value>
-  </data>
-  <data name="BotonReintentar" xml:space="preserve">
-    <value>Torna a carregar</value>
-  </data>
-  <data name="PieHoras" xml:space="preserve">
-    <value>Les hores només compten els registres amb entrada i sortida. Una entrada sense sortida no suma hores fins que es registri la sortida a la porteria.</value>
-  </data>
-  <data name="PaginadorEtiqueta" xml:space="preserve">
-    <value>Pàgines de la bitàcola</value>
   </data>
   
 </root>
