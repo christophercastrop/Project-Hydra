@@ -364,6 +364,10 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundCentros"),
         new("inbound-validacion", "inbound", "inbound/validacion", "seleccion", "MenuInboundValidacion",
             ClaveRotulo: "MenuInboundValidacion"),
+        // Bitácora de ingresos (AF-08, tarjeta 43): las entradas y salidas de portería. Cuelga del grupo del Tenant TCE, no del grupo
+        // del rol «Control de acceso»: ese rol no tiene LeerInbound y la consulta no le devolvería nada.
+        new("inbound-bitacora", "inbound", "inbound/bitacora", "reloj", "MenuInboundBitacora",
+            ClaveRotulo: "MenuInboundBitacora"),
         new("inbound-informacion-centro", "inbound", "inbound/informacion-centro", "tipos-documento", "MenuInboundInformacionCentro",
             ClaveRotulo: "MenuInboundInformacionCentro"),
         // Mis Centros (AF-01): los Centros en los que la persona de portería opera. La portería (AF-07) cuelga de aquí.
