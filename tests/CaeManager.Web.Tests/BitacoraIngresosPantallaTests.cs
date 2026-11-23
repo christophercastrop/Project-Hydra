@@ -1,6 +1,8 @@
 using System.Reflection;
+using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
@@ -14,6 +16,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -282,7 +285,15 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var cut = Cargada();
 
         cut.Markup.Should().Contain("La bitácora no está disponible").And.NotContain("Todavía no hay registros");
-        cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Volver a cargar");
+        cut.FindAll("a[download]").Should().BeEmpty("sin tabla no se ofrece un fichero que la pantalla no enseña");
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().BeNull("tampoco el CSV");
+
+        mediador.FallaLaBitacora = false;
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Volver a cargar").Click();
+
+        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Be(BitacoraIngresosEndpoints.RutaExcel),
+            TimeSpan.FromSeconds(5));
+        cut.FindComponent<CabeceraListado>().Instance.Menu.Should().NotBeNull("al volver a cargar, la exportación vuelve");
     }
 
     // ------------------------------------------------------------ Filtros
@@ -346,6 +357,50 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
     }
 
+    [Fact]
+    public async Task Quitar_un_chip_quita_solo_su_filtro_y_vuelve_a_la_primera_pagina()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 75);
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-01"));
+        await Cambiar(cut, () => cut.FindComponent<PaginadorSimple>().Instance.PaginaActualChanged.InvokeAsync(3));
+        var etiquetas = cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta ?? string.Empty).ToList();
+        etiquetas.Should().HaveCount(3);
+        etiquetas.Should().ContainSingle(e => e.Contains("Planta Zaragoza Norte"), "el chip del Centro enseña su nombre, no su identificador");
+        etiquetas.Should().ContainSingle(e => e.Contains("01/11/2026"), "el chip de la fecha enseña el día como la columna Fecha");
+
+        var chipCentro = cut.FindComponents<ChipFiltro>().Single(c => (c.Instance.Etiqueta ?? string.Empty).Contains("Planta Zaragoza Norte"));
+        await Cambiar(cut, () => chipCentro.Instance.OnQuitar.InvokeAsync());
+
+        mediador.UltimaConsulta.Should().Be(new ObtenerBitacoraIngresosQuery(
+            Trabajador: "ana", Desde: new DateOnly(2026, 11, 1), Pagina: 1, TamanoPagina: 20, ConRecuentos: true));
+        cut.FindComponents<ChipFiltro>().Select(c => c.Instance.Etiqueta ?? string.Empty).Should().HaveCount(2)
+            .And.NotContain(e => e.Contains("Planta Zaragoza Norte"));
+    }
+
+    // La tabla y la exportación convierten el texto de los filtros con la misma BitacoraIngresosEndpoints.Consulta: el Trabajador
+    // con espacios alrededor filtra por el texto recortado en las dos, y uno en blanco no filtra en ninguna.
+    [Fact]
+    public async Task El_texto_del_Trabajador_se_recorta_igual_en_la_tabla_y_en_la_exportacion()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var cut = Cargada();
+
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("  ana  "));
+
+        mediador.UltimaConsulta.Trabajador.Should().Be("ana", "la tabla filtra por el texto recortado");
+        var enlace = cut.Find("a[download]").GetAttribute("href")!;
+        ConsultaDelEnlace(enlace).Should().Be(mediador.UltimaConsulta with { Pagina = 1, TamanoPagina = 25, ConRecuentos = false },
+            "el fichero filtra por el mismo texto que la tabla");
+
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("   "));
+
+        mediador.UltimaConsulta.Trabajador.Should().BeNull("un texto en blanco no filtra la tabla");
+        ConsultaDelEnlace(cut.Find("a[download]").GetAttribute("href")!).Trabajador.Should().BeNull("ni el fichero");
+    }
+
     // Un texto a medias en «Desde» llega a la página como «» con la marca de no válido; «Limpiar todo» deja ambas en su valor
     // vacío. Sin recrear el campo, el texto seguiría a la vista mientras la tabla y la exportación van sin fecha.
     [Fact]
@@ -385,7 +440,9 @@ public class BitacoraIngresosPantallaTests : BunitContext
         var enlace = cut.Find("a[download]").GetAttribute("href")!;
 
         enlace.Should().StartWith(BitacoraIngresosEndpoints.RutaExcel + "?");
-        // La consulta que el endpoint construye con el enlace es la de la tabla, salvo la paginación y el recuento: mismas filas, mismo total.
+        // La consulta que el endpoint construye con el enlace es la de la tabla, salvo la paginación y el recuento: mismas filas, mismo
+        // total. Pagina = 1 y TamanoPagina = 25 son solo los valores por omisión del record antes de paginar: el endpoint lee todas las
+        // páginas con el lote de PaginadorExportacion hasta su techo (BitacoraIngresosEndpointsTests, 1.234 filas en tres lotes).
         ConsultaDelEnlace(enlace).Should().Be(mediador.UltimaConsulta with { Pagina = 1, TamanoPagina = 25, ConRecuentos = false });
     }
 
@@ -432,5 +489,59 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         roles.Should().BeEquivalentTo(Roles.Administrador, Roles.DireccionCae, Roles.CoordinadorCae, Roles.GestorCae, Roles.Consulta);
         typeof(BitacoraIngresos).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template).Should().Equal("/inbound/bitacora");
+    }
+
+    // La evaluación que hace AuthorizeRouteView al navegar a la página: la política combinada de sus [Authorize], con la ruta como
+    // recurso y los dos handlers de papel de Program.cs. Un rol fuera de la lista no la pasa, y Routes.razor lo lleva entonces a
+    // «Acceso denegado» sin pintar la página ni consultar nada. Con papel Inbound (Operador CAE externo) la página no se cierra,
+    // porque es del espacio de nombres de Inbound; quien decide sigue siendo el rol.
+    [Theory]
+    [InlineData(Roles.Administrador, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.DireccionCae, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.GestorCae, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.Consulta, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.GestorCae, PapelActivo.Inbound, true)]
+    [InlineData(Roles.ControlAcceso, PapelActivo.TenantDeOrigen, false)]
+    [InlineData(Roles.Cliente, PapelActivo.TenantDeOrigen, false)]
+    [InlineData(Roles.ControlAcceso, PapelActivo.Inbound, false)]
+    public async Task Al_navegar_la_autorizacion_admite_los_roles_del_listado_y_niega_los_demas(string rol, PapelActivo papel, bool admitido)
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddAuthorizationCore();
+        servicios.AddSingleton<ICurrentUserService>(new UsuarioConPapel(rol, papel));
+        servicios.AddSingleton<ITenantActual>(new SeleccionEmpresaGestionadaDePrueba());
+        servicios.AddSingleton<ITenantSoloInbound>(new NoSoloInbound());
+        servicios.AddScoped<ICriterioDeOutbound, CriterioDeOutbound>();
+        servicios.AddScoped<IAuthorizationHandler, PaginaDeOutboundPorPapelAuthorizationHandler>();
+        servicios.AddScoped<IAuthorizationHandler, NucleoCerradoConPapelInboundAuthorizationHandler>();
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var politica = await AuthorizationPolicy.CombineAsync(
+            ambito.ServiceProvider.GetRequiredService<IAuthorizationPolicyProvider>(),
+            typeof(BitacoraIngresos).GetCustomAttributes(true).OfType<IAuthorizeData>());
+        var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba"));
+
+        var resultado = await ambito.ServiceProvider.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(usuario, new RouteData(typeof(BitacoraIngresos), new Dictionary<string, object?>()), politica!);
+
+        politica.Should().NotBeNull("la página declara [Authorize]");
+        resultado.Succeeded.Should().Be(admitido, $"{rol} con papel {papel}");
+    }
+
+    private sealed class UsuarioConPapel(string rol, PapelActivo papel) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+
+    private sealed class NoSoloInbound : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

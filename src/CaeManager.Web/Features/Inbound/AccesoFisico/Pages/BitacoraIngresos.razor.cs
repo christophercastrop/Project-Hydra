@@ -57,15 +57,20 @@ public partial class BitacoraIngresos
 
     private bool SinConsulta => FechaIncompleta || RangoInvalido;
 
+    // Con la carga fallida no hay tabla: exportar daría un fichero que la pantalla no enseña. Reintentar vuelve a ofrecerlo.
+    private bool SinExportar => SinConsulta || _errorCarga;
+
     private bool HayFiltrosActivos =>
         !string.IsNullOrWhiteSpace(_trabajador) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
 
-    // Los criterios de la exportación son los de la tabla, sin página ni tamaño de página.
+    // Los criterios de la exportación son los de la tabla, sin página ni tamaño de página. Viajan como el texto de los filtros, sin
+    // normalizar: la tabla y el endpoint los convierten con la misma BitacoraIngresosEndpoints.Consulta, que es el único sitio que
+    // recorta el texto del Trabajador. Recortarlo aquí también abriría una segunda regla que podría divergir de la de la tabla.
     private IReadOnlyDictionary<string, string?> CriteriosExportar => new Dictionary<string, string?>
     {
         ["centro"] = _centro,
         ["empresa"] = _empresa,
-        ["trabajador"] = _trabajador.Trim(),
+        ["trabajador"] = _trabajador,
         ["desde"] = _desde,
         ["hasta"] = _hasta,
     };

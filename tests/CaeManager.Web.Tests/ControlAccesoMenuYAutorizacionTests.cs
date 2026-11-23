@@ -120,6 +120,40 @@ public class ControlAccesoMenuYAutorizacionTests
         enlace.ClaveRotulo.Should().Be("MenuInboundBitacora");
     }
 
+    // El menú y la página dicen lo mismo: con la línea Inbound vigente, el enlace se ofrece a un rol si y solo si la página lo
+    // admite. Recorre todos los roles, también los que no deben verla (control de acceso y Cliente).
+    [Fact]
+    public void El_menu_ofrece_la_bitacora_exactamente_a_los_roles_que_la_pagina_admite()
+    {
+        var admitidos = RolesDe(typeof(BitacoraIngresos));
+        admitidos.Should().NotBeEmpty();
+
+        foreach (var rol in Roles.Todos)
+        {
+            var ofrecida = CatalogoMenuLateral.Visibles(Contexto(rol)).SelectMany(g => g.Enlaces).Any(e => e.Ruta == RutaBitacora);
+            ofrecida.Should().Be(admitidos.Contains(rol), $"el menú y la página de la bitácora coinciden para {rol}");
+        }
+    }
+
+    // La bitácora es del Tenant TCE (la línea Inbound del Producto Contratado). Un Tenant TEC participante sin esa línea solo tiene
+    // «Mis Clientes» y no la ve; un Tenant que es a la vez TCE y TEC la ve en el grupo del Tenant TCE, no en el del Tenant TEC.
+    [Fact]
+    public void La_bitacora_no_se_ofrece_al_Tenant_TEC_sin_la_linea_Inbound_y_cuelga_solo_del_grupo_del_Tenant_TCE()
+    {
+        static ContextoMenuLateral TenantTec(bool lineaInbound) => new(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Administrador)], "prueba")),
+            null, true, false, PerfilVocabularioTenant.Consultora, false,
+            LineaInboundVigente: lineaInbound, EsTenantTecInbound: true);
+
+        var soloTec = CatalogoMenuLateral.Visibles(TenantTec(lineaInbound: false));
+        soloTec.Select(g => g.Grupo.Id).Should().Contain("inbound-tec", "el contexto es de verdad el de un Tenant TEC participante");
+        soloTec.SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().NotContain(RutaBitacora);
+
+        CatalogoMenuLateral.Visibles(TenantTec(lineaInbound: true))
+            .Where(g => g.Enlaces.Any(e => e.Ruta == RutaBitacora)).Select(g => g.Grupo.Id)
+            .Should().Equal(["inbound"], "la bitácora cuelga del grupo del Tenant TCE");
+    }
+
     [Theory]
     [InlineData(Roles.Administrador)]
     [InlineData(Roles.DireccionCae)]

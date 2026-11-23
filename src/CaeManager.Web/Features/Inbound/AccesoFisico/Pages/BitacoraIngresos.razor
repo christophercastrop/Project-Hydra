@@ -1,7 +1,10 @@
 @page "/inbound/bitacora"
 @* Tarjeta 43 · Bitácora de ingresos del control de acceso físico (AF-08b). Sin prerender, como el resto de listados interactivos:
-   carga en el ciclo de vida y no persiste su estado. Los roles son los de la exportación (RolesDeListados): el rol de control de
-   acceso y el rol Cliente no entran, y la consulta pide además LeerInbound y la Asignación de Cartera. *@
+   carga en el ciclo de vida y no persiste su estado. Los roles son los de la exportación (RolesDeListados) y los de las páginas
+   Inbound de lectura vecinas (ContratosAccesoLista, CentrosInbound): el rol de control de acceso y el rol Cliente no entran, y
+   Routes.razor los lleva a «Acceso denegado» sin cargar nada. El Tenant es el de la sesión (RLS y filtro de Tenant), y la consulta
+   pide además LeerInbound y la Asignación de Cartera; sin LeerInbound devuelve la bitácora vacía, no un error. La línea Inbound
+   vigente decide el menú y la paleta (AdmisionDeDestinos), como en el resto de páginas Inbound. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -17,10 +20,11 @@
 
 <div class="contenedor-pagina lista-design">
     @* La exportación es la del listado: mismos filtros que la tabla, sin página ni tamaño de página (BitacoraIngresosEndpoints).
-       Con un rango imposible no hay nada que exportar y el icono no se pinta. *@
+       Con un rango imposible no hay nada que exportar, y con la carga fallida no hay una tabla que el fichero repita: el icono
+       y el menú no se pintan. *@
     <CabeceraListado Titulo="@Textos["TituloPagina"]"
-                     RutaExportar="@(SinConsulta ? null : BitacoraIngresosEndpoints.RutaExcel)" EtiquetaExportar="@Textos["ExportarExcel"]"
-                     CriteriosExportar="CriteriosExportar" Menu="@(SinConsulta ? null : ItemCsv)" />
+                     RutaExportar="@(SinExportar ? null : BitacoraIngresosEndpoints.RutaExcel)" EtiquetaExportar="@Textos["ExportarExcel"]"
+                     CriteriosExportar="CriteriosExportar" Menu="@(SinExportar ? null : ItemCsv)" />
     <p class="inbound-secundario" data-pieza="subtitulo-bitacora">@Textos["Subtitulo"]</p>
 
     @if (!_errorCarga)
