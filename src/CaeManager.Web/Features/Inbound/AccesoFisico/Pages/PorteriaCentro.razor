@@ -1,0 +1,382 @@
+@page "/inbound/porteria/{CentroId:guid}"
+@* AF-07 · Portería con conexión de un Centro (tarjeta 41). La persona con el rol «Control de acceso» lee la credencial con un lector
+   USB (que escribe el código como un teclado y termina con Intro) o escribe el código a mano, ve verde, ámbar o rojo y registra
+   la entrada o la salida. Sin cámara (D-5, opción c): la página no pide el permiso y Permissions-Policy sigue con camera=().
+   Se abre desde «Mis Centros»: un Centro que no le asignaron no se ofrece y, si se abre por URL, la página muestra el estado de
+   Centro no asignado. La denegación real está en el backend (ComprobarCredencialQuery y los comandos de registro, por
+   ComprobadorCredencialEnCentro); la página solo la refleja. Lo que se ve es la proyección de portería (D-1): nombre, DNI
+   parcial, Empresa contratista, fecha máxima y los requisitos pendientes con su estado; un requisito que revela salud sale como
+   una línea genérica, sin nombre, estado ni fecha. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
+@using System.Globalization
+@using CaeManager.Application.Inbound.AccesoFisico.Comprobar
+@using CaeManager.Application.Inbound.AccesoFisico.Registrar
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
+@using MediatR
+@implements IDisposable
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosPorteria> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["Titulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["Titulo"].Value} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design icn porteria">
+    <CabeceraListado Grupo="@Textos["Grupo"].Value" Titulo="@(_centro?.Nombre ?? Textos["Titulo"].Value)" />
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="2" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"].Value" Descripcion="@Textos["ErrorCargaDescripcion"].Value">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["Reintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_noAsignado)
+    {
+        <div data-pieza="porteria-no-asignado">
+            <EstadoVacio Titulo="@Textos["NoAsignadoTitulo"].Value" Descripcion="@Textos["NoAsignadoDescripcion"].Value">
+                <Accion><Boton Variante="VarianteBoton.Secundario" Href="@RutaMisCentros">@Textos["VolverAMisCentros"]</Boton></Accion>
+            </EstadoVacio>
+        </div>
+    }
+    else
+    {
+        <section class="porteria-lectura" data-pieza="porteria-lectura">
+            <label class="porteria-etiqueta" for="porteria-codigo">@Textos["CodigoEtiqueta"]</label>
+            <div class="porteria-fila">
+                @* Sin disabled mientras se comprueba: un campo deshabilitado pierde el foco y el lector siguiente escribiría fuera. *@
+                <input @ref="_campo"
+                       id="porteria-codigo"
+                       class="campo-input porteria-codigo"
+                       type="text"
+                       autocomplete="off"
+                       autocapitalize="off"
+                       spellcheck="false"
+                       autofocus
+                       aria-describedby="porteria-codigo-ayuda"
+                       data-pieza="porteria-codigo"
+                       @bind="_codigo"
+                       @bind:event="oninput"
+                       @onkeydown="TeclaAsync" />
+                <Boton Variante="VarianteBoton.Secundario" OnClick="ComprobarAsync" Cargando="_comprobando"
+                       data-accion="comprobar">@Textos["Comprobar"]</Boton>
+            </div>
+            <p id="porteria-codigo-ayuda" class="texto-ayuda-campo">@Textos["CodigoAyuda"]</p>
+        </section>
+
+        <AvisoFormulario Mensaje="@_error" />
+
+        @if (_confirmacion is not null)
+        {
+            <p class="porteria-confirmacion" role="status" data-pieza="porteria-confirmacion">@_confirmacion</p>
+        }
+
+        @if (_comprobacion is { } c)
+        {
+            <section class="porteria-resultado porteria-@Color(c.Resultado)" role="status" aria-live="polite"
+                     data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)">
+                <h2 class="porteria-veredicto">@Veredicto(c.Resultado)</h2>
+
+                @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
+                {
+                    <p>@Textos["NoValidaDescripcion"]</p>
+                }
+                else
+                {
+                    <dl class="porteria-datos">
+                        <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
+                        <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
+                        @if (c.EmpresaContratista is not null)
+                        {
+                            <div><dt>@Textos["DatoEmpresa"]</dt><dd data-dato="empresa">@c.EmpresaContratista</dd></div>
+                        }
+                        @if (c.FechaMaxima is { } fechaMaxima)
+                        {
+                            <div><dt>@Textos["DatoFechaMaxima"]</dt><dd data-dato="fecha-maxima">@Fecha(fechaMaxima)</dd></div>
+                        }
+                    </dl>
+
+                    @if (c.RequisitosPendientes.Count > 0)
+                    {
+                        <h3 class="porteria-pendientes-titulo">@Textos["PendientesTitulo"]</h3>
+                        <ul class="porteria-pendientes" data-pieza="porteria-pendientes">
+                            @foreach (var pendiente in c.RequisitosPendientes)
+                            {
+                                @if (pendiente.ConsulteACoordinacion)
+                                {
+                                    <li data-pendiente="coordinacion">@Textos["PendienteConsulteACoordinacion"]</li>
+                                }
+                                else
+                                {
+                                    <li data-pendiente="requisito">
+                                        <span class="porteria-pendiente-nombre">@pendiente.Requisito</span>
+                                        @if (pendiente.Estado is { } estado)
+                                        {
+                                            <span class="porteria-pendiente-estado">@Estado(estado)</span>
+                                        }
+                                        @if (pendiente.FechaVencimiento is { } vencimiento)
+                                        {
+                                            <span class="porteria-pendiente-fecha">@Fecha(vencimiento)</span>
+                                        }
+                                    </li>
+                                }
+                            }
+                        </ul>
+                    }
+
+                    <div class="porteria-acciones">
+                        @if (PuedeEntrar(c.Resultado))
+                        {
+                            <Boton Variante="VarianteBoton.Primario" OnClick="RegistrarEntradaAsync" Cargando="_registrando"
+                                   data-accion="registrar-entrada">@Textos["RegistrarEntrada"]</Boton>
+                        }
+                        @* D-4: la salida se admite aunque ya no esté autorizado. *@
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
+                               data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                    </div>
+                }
+            </section>
+        }
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private const string RutaMisCentros = "/inbound/control-acceso";
+
+    [Parameter] public Guid CentroId { get; set; }
+
+    [Inject] private IMediator Mediator { get; set; } = default!;
+
+    private readonly CancellationTokenSource _ciclo = new();
+    private ElementReference _campo;
+    private CentroDeControlAccesoDto? _centro;
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private bool _noAsignado;
+    private bool _enfocar;
+
+    private string _codigo = string.Empty;
+    private bool _comprobando;
+    private bool _registrando;
+    private string? _error;
+    private string? _confirmacion;
+
+    // Lo comprobado: el token se guarda solo en memoria del circuito, hasta registrar o leer otra credencial.
+    private ComprobacionCredencialDto? _comprobacion;
+    private string? _tokenComprobado;
+
+    // Una clave por comprobación y tipo: un reintento tras un corte repite la misma y el backend devuelve lo ya registrado. Se
+    // guarda en RegistrosAcceso con índice único por Tenant: v7 por la fuente única, como los Id persistidos (no es un secreto).
+    private Guid _claveEntrada;
+    private Guid _claveSalida;
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _errorCarga = false;
+        try
+        {
+            var centros = await Mediator.Send(new ObtenerMisCentrosDeControlAccesoQuery(), _ciclo.Token);
+            _centro = centros.FirstOrDefault(c => c.CentroId == CentroId);
+            _noAsignado = _centro is null;
+            _enfocar = !_noAsignado;
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception)
+        {
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Sin Id, el campo no está pintado (cargando o Centro no asignado).
+        if (!_enfocar || string.IsNullOrEmpty(_campo.Id))
+            return;
+        _enfocar = false;
+        try
+        {
+            await _campo.FocusAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito se cerró entre el render y el foco.
+        }
+    }
+
+    private async Task TeclaAsync(KeyboardEventArgs e)
+    {
+        // El lector USB teclea el código y termina con Intro, como una persona que lo escribe a mano.
+        if (e.Key is "Enter" || e.Code is "NumpadEnter")
+            await ComprobarAsync();
+    }
+
+    private async Task ComprobarAsync()
+    {
+        if (_comprobando || _registrando)
+            return;
+
+        var token = _codigo.Trim();
+        _error = null;
+        _confirmacion = null;
+        if (token.Length == 0)
+        {
+            _error = Textos["CodigoVacio"].Value;
+            _enfocar = true;
+            return;
+        }
+
+        _comprobando = true;
+        try
+        {
+            var resultado = await Mediator.Send(new ComprobarCredencialQuery(token, CentroId), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                Olvidar();
+                if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+                    _noAsignado = true;
+                else
+                    _error = Textos["ErrorGenerico"].Value;
+                return;
+            }
+
+            _comprobacion = resultado.Valor;
+            _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida ? null : token;
+            _claveEntrada = IdentificadorEntidad.Nuevo();
+            _claveSalida = IdentificadorEntidad.Nuevo();
+            // El campo queda limpio para la credencial siguiente; lo comprobado sigue en pantalla hasta registrar.
+            _codigo = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception)
+        {
+            Olvidar();
+            _error = Textos["ErrorGenerico"].Value;
+        }
+        finally
+        {
+            _comprobando = false;
+            _enfocar = !_noAsignado;
+        }
+    }
+
+    private Task RegistrarEntradaAsync() =>
+        RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada");
+
+    private Task RegistrarSalidaAsync() =>
+        RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
+
+    private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
+    {
+        if (_registrando || _comprobando || _tokenComprobado is not { } token || _comprobacion is not { } comprobada)
+            return;
+
+        _registrando = true;
+        _error = null;
+        _confirmacion = null;
+        try
+        {
+            var resultado = await Mediator.Send(comando(token), _ciclo.Token);
+            if (resultado.EsFallido)
+            {
+                var codigo = resultado.Error.Codigo;
+                if (codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+                {
+                    Olvidar();
+                    _noAsignado = true;
+                }
+                else
+                {
+                    _error = MensajeDeError(codigo);
+                }
+                return;
+            }
+
+            _confirmacion = Textos[claveConfirmacion, comprobada.Nombre ?? string.Empty].Value;
+            Olvidar();
+        }
+        catch (OperationCanceledException)
+        {
+            // La pantalla ya no está.
+        }
+        catch (Exception)
+        {
+            // Lo comprobado y la clave se conservan: repetir el registro no duplica la fila.
+            _error = Textos["ErrorGenerico"].Value;
+        }
+        finally
+        {
+            _registrando = false;
+            _enfocar = !_noAsignado;
+        }
+    }
+
+    private string MensajeDeError(string codigo) =>
+        codigo == RegistroAccesoErrores.CredencialNoValida.Codigo ? Textos["ErrorCredencialNoValida"].Value
+        : codigo == RegistroAccesoErrores.EntradaNoAutorizada.Codigo ? Textos["ErrorEntradaNoAutorizada"].Value
+        : codigo == RegistroAccesoErrores.SinEntradaAbierta.Codigo ? Textos["ErrorSinEntradaAbierta"].Value
+        : codigo == RegistroAccesoErrores.ClaveYaUsada.Codigo ? Textos["ErrorClaveYaUsada"].Value
+        : Textos["ErrorGenerico"].Value;
+
+    private void Olvidar()
+    {
+        _comprobacion = null;
+        _tokenComprobado = null;
+    }
+
+    private static bool PuedeEntrar(ResultadoComprobacionCredencial resultado) =>
+        resultado is ResultadoComprobacionCredencial.Autorizado or ResultadoComprobacionCredencial.AutorizadoEnTolerancia;
+
+    private static string Color(ResultadoComprobacionCredencial resultado) => resultado switch
+    {
+        ResultadoComprobacionCredencial.Autorizado => "verde",
+        ResultadoComprobacionCredencial.AutorizadoEnTolerancia => "ambar",
+        _ => "rojo",
+    };
+
+    private string Veredicto(ResultadoComprobacionCredencial resultado) => resultado switch
+    {
+        ResultadoComprobacionCredencial.Autorizado => Textos["ResultadoAutorizado"].Value,
+        ResultadoComprobacionCredencial.AutorizadoEnTolerancia => Textos["ResultadoTolerancia"].Value,
+        ResultadoComprobacionCredencial.NoAutorizado => Textos["ResultadoNoAutorizado"].Value,
+        _ => Textos["ResultadoNoValida"].Value,
+    };
+
+    private string Estado(EstadoRequisitoPendiente estado) => estado switch
+    {
+        EstadoRequisitoPendiente.SinDocumentoValidado => Textos["EstadoSinDocumentoValidado"].Value,
+        EstadoRequisitoPendiente.Rechazado => Textos["EstadoRechazado"].Value,
+        EstadoRequisitoPendiente.Vencido => Textos["EstadoVencido"].Value,
+        EstadoRequisitoPendiente.SinFechaDeVencimiento => Textos["EstadoSinFechaDeVencimiento"].Value,
+        EstadoRequisitoPendiente.EnTolerancia => Textos["EstadoEnTolerancia"].Value,
+        _ => Textos["EstadoNoAcreditado"].Value,
+    };
+
+    private static string Fecha(DateOnly fecha) => fecha.ToString("d", CultureInfo.CurrentCulture);
+
+    public void Dispose()
+    {
+        _ciclo.Cancel();
+        _ciclo.Dispose();
+    }
+}

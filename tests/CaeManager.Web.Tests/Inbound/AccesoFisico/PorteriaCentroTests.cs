@@ -1,0 +1,391 @@
+using Bunit;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
+using CaeManager.Web.Services;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CaeManager.Web.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// AF-07 · La portería de un Centro (tarjeta 41), con el patrón de <c>CentroInboundPantallasTests</c>: verde, ámbar y rojo; la
+/// proyección de portería sin nada de un requisito que revela salud ni de la proyección completa; el lector USB (campo con foco que
+/// comprueba al pulsar Intro); los comandos de registro con el Centro de la ruta; el Centro no asignado; y que la ruta no gana la
+/// cámara. La denegación real está en el backend: aquí solo se prueba lo que la página hace con su respuesta.
+/// </summary>
+public class PorteriaCentroTests : BunitContext
+{
+    private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000041");
+    private static readonly Guid OtroCentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000042");
+    private static readonly Guid TrabajadorId = Guid.Parse("eeeeeeee-0000-0000-0000-000000000041");
+    private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000041");
+    private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
+    private const string Token = "TALVEG-QR-PRUEBA-0001";
+    private const string Salud = "Reconocimiento médico de aptitud";
+
+    private sealed class MediadorDePrueba : IMediator
+    {
+        public IReadOnlyList<CentroDeControlAccesoDto> MisCentros { get; set; } = [new(CentroId, "Planta Zaragoza Norte")];
+        public Result<ComprobacionCredencialDto> Comprobacion { get; set; } = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
+        public Result<RegistroAccesoDto>? Registro { get; set; }
+        public int FallosDeRedPendientes { get; set; }
+        public List<object> Peticiones { get; } = [];
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            Peticiones.Add(request);
+            if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && FallosDeRedPendientes > 0)
+            {
+                FallosDeRedPendientes--;
+                throw new HttpRequestException("corte de red simulado");
+            }
+
+            return (TResponse)(request switch
+            {
+                ObtenerMisCentrosDeControlAccesoQuery => (object)MisCentros,
+                ComprobarCredencialQuery => Comprobacion,
+                RegistrarEntradaCommand => Registro ?? Result.Exito(
+                    new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Entrada, VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, false)),
+                RegistrarSalidaCommand => Registro ?? Result.Exito(
+                    new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida, VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, false)),
+                _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
+            });
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => Task.CompletedTask;
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult<object?>(null);
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
+    }
+
+    private sealed class AntiforgeryFalso : Microsoft.AspNetCore.Components.Forms.AntiforgeryStateProvider
+    {
+        public override Microsoft.AspNetCore.Components.Forms.AntiforgeryRequestToken? GetAntiforgeryToken() => null;
+    }
+
+    private readonly MediadorDePrueba _mediador = new();
+
+    public PorteriaCentroTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura(Roles.ControlAcceso);
+        Services.AddScoped<IMediator>(_ => _mediador);
+        Services.AddSingleton<Microsoft.AspNetCore.Components.Forms.AntiforgeryStateProvider>(new AntiforgeryFalso());
+        Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
+        Services.AddScoped<CaeManager.Application.Common.ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
+    }
+
+    /// <summary>La proyección de portería tal como la arma <c>ComprobarCredencialQueryHandler</c> para el rol «Control de acceso».</summary>
+    private static ComprobacionCredencialDto Dto(
+        ResultadoComprobacionCredencial resultado, IReadOnlyList<RequisitoPendienteDto>? pendientes = null,
+        Guid? trabajadorId = null, Guid? contratoId = null) =>
+        new(resultado, false, "Lucía Ferrer Gil", "***4567**", Guid.NewGuid(), "Montajes Moncayo S.L.", new DateOnly(2026, 12, 31),
+            pendientes ?? [], trabajadorId, contratoId);
+
+    private static RequisitoPendienteDto Pendiente(string nombre, EstadoRequisitoPendiente estado, DateOnly? fecha = null) =>
+        new(nombre, SujetoDelRequisitoInbound.Trabajador, estado, fecha, false);
+
+    private static readonly RequisitoPendienteDto PendienteDeSalud = new(null, null, null, null, ConsulteACoordinacion: true);
+
+    private async Task<IRenderedComponent<PorteriaCentro>> AbrirAsync(Guid? centroId = null)
+    {
+        var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, centroId ?? CentroId));
+        await cut.WaitForStateAsync(() => !cut.Markup.Contains("esqueleto"), Plazo);
+        return cut;
+    }
+
+    private static async Task LeerAsync(IRenderedComponent<PorteriaCentro> cut, string codigo = Token)
+    {
+        cut.Find("[data-pieza=porteria-codigo]").Input(codigo);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-resultado], .alerta-formulario").Should().NotBeEmpty(), Plazo);
+    }
+
+    private List<T> Enviadas<T>() => _mediador.Peticiones.OfType<T>().ToList();
+
+    [Fact]
+    public async Task Verde_muestra_puede_entrar_con_los_datos_de_porteria_y_ofrece_entrada_y_salida()
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-estado").Should().Be("verde");
+        resultado.ClassList.Should().Contain("porteria-verde");
+        resultado.TextContent.Should().Contain("Puede entrar").And.Contain("Lucía Ferrer Gil").And.Contain("***4567**")
+            .And.Contain("Montajes Moncayo S.L.");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
+        cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Ambar_muestra_que_puede_entrar_en_tolerancia_con_el_requisito_y_su_estado()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.AutorizadoEnTolerancia,
+            [Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.EnTolerancia, new DateOnly(2026, 11, 20))]));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-estado").Should().Be("ambar");
+        resultado.TextContent.Should().Contain("Puede entrar, con documentación en tolerancia");
+        var requisito = cut.Find("[data-pendiente=requisito]").TextContent;
+        requisito.Should().Contain("Formación en trabajos en altura").And.Contain("En tolerancia");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Rojo_no_ofrece_la_entrada_y_del_requisito_de_salud_solo_dice_que_consulte_a_coordinacion()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
+            [Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Vencido, new DateOnly(2026, 10, 1)), PendienteDeSalud]));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-estado").Should().Be("rojo");
+        resultado.TextContent.Should().Contain("No puede entrar");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty("sin autorización no se registra una entrada");
+        cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle("D-4: la salida se admite aunque ya no esté autorizado");
+
+        // El requisito de salud: una línea genérica, sin nombre, estado ni fecha.
+        cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be("Requisito pendiente: consulta a coordinación");
+        cut.Find("[data-pendiente=coordinacion]").Children.Should().BeEmpty();
+        cut.Markup.Should().NotContain(Salud).And.NotContain("médic");
+    }
+
+    [Fact]
+    public async Task Ningun_estado_ni_resultado_sale_en_crudo_y_nada_de_la_proyeccion_completa_llega_al_DOM()
+    {
+        // Aunque el backend mandase campos de la proyección completa, la página no los pinta.
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
+            [Pendiente("Seguro de responsabilidad civil", EstadoRequisitoPendiente.SinDocumentoValidado),
+             Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Rechazado),
+             Pendiente("Carné de carretillero", EstadoRequisitoPendiente.SinFechaDeVencimiento),
+             Pendiente(Salud, EstadoRequisitoPendiente.NoAcreditado) with { Requisito = null, Estado = null, ConsulteACoordinacion = true }],
+            trabajadorId: TrabajadorId, contratoId: ContratoId));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var markup = cut.Markup;
+        markup.Should().Contain("Sin documento validado").And.Contain("Rechazado").And.Contain("Sin fecha de vencimiento");
+        // Los nombres de una sola palabra (Rechazado, Vencido, Trabajador…) coinciden con su rótulo: se miran los compuestos.
+        var crudos = Enum.GetNames<EstadoRequisitoPendiente>().Concat(Enum.GetNames<ResultadoComprobacionCredencial>())
+            .Concat(Enum.GetNames<SujetoDelRequisitoInbound>())
+            .Where(n => n.Skip(1).Any(char.IsUpper))
+            .ToList();
+        crudos.Should().Contain(["SinDocumentoValidado", "NoAutorizado", "CredencialNoValida"]);
+        foreach (var crudo in crudos)
+            markup.Should().NotContain(crudo, "un enum no se enseña en crudo");
+        markup.Should().NotContain(TrabajadorId.ToString()).And.NotContain(ContratoId.ToString()).And.NotContain(Token,
+            "el token leído no se repinta");
+    }
+
+    [Fact]
+    public async Task Credencial_no_valida_es_rojo_sin_datos_ni_registro()
+    {
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.NoValida);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-estado").Should().Be("rojo");
+        resultado.TextContent.Should().Contain("Credencial no válida");
+        cut.FindAll("[data-dato]").Should().BeEmpty();
+        cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_lector_USB_escribe_en_el_campo_con_foco_y_al_pulsar_Intro_comprueba_en_el_Centro_de_la_ruta()
+    {
+        var cut = await AbrirAsync();
+
+        var campo = cut.Find("[data-pieza=porteria-codigo]");
+        campo.HasAttribute("autofocus").Should().BeTrue();
+        cut.WaitForAssertion(() => JSInterop.VerifyFocusAsyncInvoke(), Plazo);
+
+        campo.Input(Token);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "a" });
+        Enviadas<ComprobarCredencialQuery>().Should().BeEmpty("solo Intro envía");
+
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
+            .Which.Should().Be(new ComprobarCredencialQuery(Token, CentroId)), Plazo);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
+            "el campo queda limpio para la credencial siguiente"), Plazo);
+    }
+
+    [Fact]
+    public async Task El_boton_Comprobar_credencial_comprueba_lo_escrito_a_mano()
+    {
+        var cut = await AbrirAsync();
+        cut.Find("[data-pieza=porteria-codigo]").Input("  " + Token + " ");
+        cut.Find("[data-accion=comprobar]").Click();
+
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle()
+            .Which.Token.Should().Be(Token), Plazo);
+    }
+
+    [Fact]
+    public async Task Sin_codigo_no_comprueba_y_lo_dice()
+    {
+        var cut = await AbrirAsync();
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("Lee una credencial"), Plazo);
+        Enviadas<ComprobarCredencialQuery>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Registrar_entrada_envia_RegistrarEntradaCommand_con_el_Centro_de_la_ruta_y_el_token_comprobado()
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
+            .Should().Be("Entrada de Lucía Ferrer Gil registrada."), Plazo);
+        var comando = Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which;
+        comando.CentroId.Should().Be(CentroId);
+        comando.Token.Should().Be(Token);
+        comando.ClaveIdempotencia.Should().NotBeEmpty();
+        comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
+        comando.FechaDatosInstantaneaUtc.Should().BeNull();
+        Enviadas<RegistrarSalidaCommand>().Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("tras registrar, la pantalla espera la credencial siguiente");
+    }
+
+    [Fact]
+    public async Task Registrar_salida_envia_RegistrarSalidaCommand_con_el_Centro_de_la_ruta_aunque_no_pueda_entrar()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
+            .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
+        var comando = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
+        comando.CentroId.Should().Be(CentroId);
+        comando.Token.Should().Be(Token);
+        comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_reintento_tras_un_corte_repite_la_misma_clave_y_una_comprobacion_nueva_estrena_otra()
+    {
+        _mediador.FallosDeRedPendientes = 1;
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-confirmacion]").Should().ContainSingle(), Plazo);
+
+        var claves = Enviadas<RegistrarEntradaCommand>().Select(c => c.ClaveIdempotencia).ToList();
+        claves.Should().HaveCount(2);
+        claves.Distinct().Should().ContainSingle("el backend devuelve lo ya registrado si el primero llegó a escribir");
+
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(3), Plazo);
+        Enviadas<RegistrarEntradaCommand>().Last().ClaveIdempotencia.Should().NotBe(claves[0]);
+    }
+
+    [Theory]
+    [InlineData("RegistroAcceso.EntradaNoAutorizada", "No puede entrar: no se ha registrado la entrada.")]
+    [InlineData("RegistroAcceso.CredencialNoValida", "La credencial no es válida: no se ha registrado nada.")]
+    [InlineData("RegistroAcceso.ClaveYaUsada", "Vuelve a leer la credencial y repite el registro.")]
+    [InlineData("Otro.Codigo", "No se pudo completar. Inténtalo de nuevo.")]
+    public async Task Un_rechazo_del_registro_se_explica_con_el_texto_de_la_porteria_y_no_con_el_del_backend(string codigo, string texto)
+    {
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(Error.Crear(codigo, "Mensaje interno del backend"));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain(texto), Plazo);
+        cut.Markup.Should().NotContain("Mensaje interno del backend");
+    }
+
+    [Fact]
+    public async Task Sin_entrada_abierta_la_salida_lo_explica()
+    {
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent
+            .Should().Contain("No consta una entrada abierta en este Centro"), Plazo);
+    }
+
+    [Fact]
+    public async Task Un_Centro_que_no_le_asignaron_no_se_ofrece_y_muestra_el_estado_de_no_asignado()
+    {
+        var cut = await AbrirAsync(OtroCentroId);
+
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle();
+        cut.Markup.Should().Contain("Este Centro no está entre tus Centros");
+        cut.FindAll("[data-pieza=porteria-codigo]").Should().BeEmpty("sin Centro asignado no hay lectura");
+        Enviadas<ComprobarCredencialQuery>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_backend_deniega_el_Centro_la_pagina_muestra_el_error_controlado(bool alRegistrar)
+    {
+        var cut = await AbrirAsync();
+        if (alRegistrar)
+        {
+            await LeerAsync(cut);
+            _mediador.Registro = Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+            cut.Find("[data-accion=registrar-entrada]").Click();
+        }
+        else
+        {
+            _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
+            cut.Find("[data-pieza=porteria-codigo]").Input(Token);
+            await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        }
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty();
+        cut.Markup.Should().NotContain(AutorizacionInboundErrores.SinCapacidad.Mensaje);
+    }
+
+    [Fact]
+    public async Task La_ruta_de_la_porteria_no_concede_la_camara()
+    {
+        // D-5, opción c: en el piloto, lector USB y código manual. La portería sale con la misma Permissions-Policy que el resto.
+        var servicios = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var app = new ApplicationBuilder(servicios);
+        app.UseCabecerasSeguridad();
+        app.Run(contexto => contexto.Response.WriteAsync("portería"));
+        var contexto = new DefaultHttpContext { RequestServices = servicios };
+        contexto.Request.Path = $"/inbound/porteria/{CentroId}";
+        contexto.Response.Body = new MemoryStream();
+
+        await app.Build()(contexto);
+
+        contexto.Response.Headers["Permissions-Policy"].ToString().Should().Be("camera=(), microphone=(), geolocation=(), payment=()");
+    }
+}

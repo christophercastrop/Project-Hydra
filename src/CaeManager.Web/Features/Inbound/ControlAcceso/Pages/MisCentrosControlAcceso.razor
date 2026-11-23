@@ -1,7 +1,7 @@
 @page "/inbound/control-acceso"
 @* AF-01 · Mis Centros: los Centros en los que la persona con el rol «Control de acceso» opera la portería. Solo nombres: sin contratos,
-   requisitos ni Trabajadores. La portería (AF-07) abrirá desde aquí cada Centro. Un Centro del mismo Tenant que no le asignaron no
-   aparece; sin asignaciones, la lista sale vacía. *@
+   requisitos ni Trabajadores. Cada Centro abre su portería (AF-07, /inbound/porteria/{CentroId}); es la única entrada a ella, no
+   hay enlace en el menú lateral. Un Centro del mismo Tenant que no le asignaron no aparece; sin asignaciones, la lista sale vacía. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -34,10 +34,11 @@
     }
     else
     {
+        <p class="texto-ayuda-campo">@Textos["MisCentrosAyuda"]</p>
         <ul class="lista-simple" data-pieza="mis-centros">
             @foreach (var centro in _centros)
             {
-                <li data-centro="@centro.CentroId">@centro.Nombre</li>
+                <li data-centro="@centro.CentroId"><a href="@($"/inbound/porteria/{centro.CentroId}")">@centro.Nombre</a></li>
             }
         </ul>
     }
