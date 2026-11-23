@@ -500,4 +500,3 @@ src/CaeManager.Web/Features/VisionCartera/Recursos/TextosVisionCartera.resx :: V
 src/CaeManager.Web/Features/Visitas/Recursos/TextosVisitas.resx :: AriaSeleccionarVisita = 1
 src/CaeManager.Web/Features/Visitas/Recursos/TextosVisitas.resx :: DrawerTituloEditar = 1
 src/CaeManager.Web/Features/Visitas/Recursos/TextosVisitas.resx :: ToastReactivada = 1
-src/CaeManager.Web/Recursos/TextosComunes.resx :: LimiteErroresCompacto = 1
