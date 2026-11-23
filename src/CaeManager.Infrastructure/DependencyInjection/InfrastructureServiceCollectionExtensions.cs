@@ -795,6 +795,9 @@ public static class InfrastructureServiceCollectionExtensions
         // Carné del Trabajador (AF-04): las credenciales que los Tenants TCE emitieron a los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerCarnesTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.CredencialesAcceso.ILectorCredencialesTec, LectorCredencialesTecEnBase>();
+        // Mis ingresos (AF-15): las entradas y salidas que los Tenants TCE registraron de los Trabajadores del Tenant TEC del
+        // contexto firmado. Lo pide ObtenerIngresosTecQuery.
+        services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();
         services.AddScoped<CaeManager.Application.Tenants.Logo.IAutorizacionLogoTenant,
             CaeManager.Application.Tenants.Logo.AutorizacionLogoTenant>();
         // Encargo de administración (D-8): el perfil de Propiedad de la cuenta en su Tenant de

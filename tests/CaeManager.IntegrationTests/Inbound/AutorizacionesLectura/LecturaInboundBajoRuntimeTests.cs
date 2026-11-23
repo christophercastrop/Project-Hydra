@@ -539,6 +539,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_veredictos"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
+            // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
+            ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
         };
         var auxiliares = new[]
         {
@@ -630,6 +632,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
+    [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
