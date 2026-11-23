@@ -36,11 +36,12 @@
                                 ValorChanged="CambiarCentroAsync" Opciones="_opcionesCentro" />
                 <PastillaFiltro Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
                                 ValorChanged="CambiarEmpresaAsync" Opciones="_opcionesEmpresa" />
+                @{ var claves = new ClavesDeHermanos(); }
                 @* @key: «Limpiar todo» recrea los dos campos. Un texto a medias ya llegó aquí como «», y vaciarlo otra vez
                    sería el mismo valor: sin recrearlos, lo escrito seguiría en pantalla mientras la página consulta sin fecha. *@
-                <CampoTexto @key="@($"desde-{_generacionFiltros}")" Type="date" Etiqueta="@Textos["FiltroDesde"]" Valor="@_desde" ValorChanged="CambiarDesdeAsync" data-filtro="desde"
+                <CampoTexto @key="claves.De(_generacionFiltros)" Type="date" Etiqueta="@Textos["FiltroDesde"]" Valor="@_desde" ValorChanged="CambiarDesdeAsync" data-filtro="desde"
                             FechaNoValida="_desdeNoValido" FechaNoValidaChanged="CambiarDesdeNoValidoAsync" />
-                <CampoTexto @key="@($"hasta-{_generacionFiltros}")" Type="date" Etiqueta="@Textos["FiltroHasta"]" Valor="@_hasta" ValorChanged="CambiarHastaAsync" data-filtro="hasta"
+                <CampoTexto @key="claves.De(_generacionFiltros)" Type="date" Etiqueta="@Textos["FiltroHasta"]" Valor="@_hasta" ValorChanged="CambiarHastaAsync" data-filtro="hasta"
                             FechaNoValida="_hastaNoValido" FechaNoValidaChanged="CambiarHastaNoValidoAsync" />
             </div>
 
