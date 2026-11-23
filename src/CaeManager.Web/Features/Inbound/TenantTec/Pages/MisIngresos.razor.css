@@ -1,0 +1,29 @@
+/* Mis ingresos del Tenant TEC (AF-15b). Las reglas son propias de la página: el CSS aislado no viaja entre componentes. */
+.mi-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.mi-filtros label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.req-sub {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+}
+
+.det-sub {
+    color: var(--color-text-muted);
+    font-size: 13px;
+}
+
+.det-motivo {
+    color: var(--color-danger-700);
+}

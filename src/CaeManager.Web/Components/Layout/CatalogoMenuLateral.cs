@@ -260,8 +260,8 @@ public static class CatalogoMenuLateral
         // contratista que autoriza la lectura de sus documentos. Gate propio e independiente de la línea Inbound
         // (ContextoMenuLateral.EsTenantTecInbound: al menos una autorización de lectura documental concedida como Tenant propietario, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
-        // Administrador, el rol que autorizan sus tres
-        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos y en los carnés). Sin línea de producto
+        // Administrador, el rol que autorizan sus cuatro
+        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
             c => c.EsTenantTecInbound && c.TieneAlgunRol(Roles.Administrador), ClaveTitulo: "MenuGrupoInboundTec"),
@@ -364,6 +364,10 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundCentros"),
         new("inbound-validacion", "inbound", "inbound/validacion", "seleccion", "MenuInboundValidacion",
             ClaveRotulo: "MenuInboundValidacion"),
+        // Bitácora de ingresos (AF-08, tarjeta 43): las entradas y salidas de portería. Cuelga del grupo del Tenant TCE, no del grupo
+        // del rol «Control de acceso»: ese rol no tiene LeerInbound y la consulta no le devolvería nada.
+        new("inbound-bitacora", "inbound", "inbound/bitacora", "reloj", "MenuInboundBitacora",
+            ClaveRotulo: "MenuInboundBitacora"),
         new("inbound-informacion-centro", "inbound", "inbound/informacion-centro", "tipos-documento", "MenuInboundInformacionCentro",
             ClaveRotulo: "MenuInboundInformacionCentro"),
         // Mis Centros (AF-01): los Centros en los que la persona de portería opera. La portería (AF-07) cuelga de aquí.
@@ -381,16 +385,19 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(Roles.Administrador)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario), ClaveRotulo: "MenuInboundGobierno"),
 
-        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las tres páginas
+        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cuatro páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la
         // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, QuienLeeMisDocumentos.razor y, del
-        // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores).
+        // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
             ClaveRotulo: "MenuInboundQuienLee"),
         new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "descargar", "MenuInboundCredenciales",
             ClaveRotulo: "MenuInboundCredenciales"),
+        // Mis ingresos (AF-15b): las entradas y salidas de sus Trabajadores en los Centros de los Tenants TCE; MisIngresos.razor.
+        new("inbound-mis-ingresos", "inbound-tec", "inbound/mis-ingresos", "agenda", "MenuInboundMisIngresos",
+            ClaveRotulo: "MenuInboundMisIngresos"),
 
         // Alertas NO es una segunda cola de "qué hacer ahora": desde DEC-4 es la vista agregada de
         // documentación a reclamar, que conserva a propósito EstadoDocumento.Proximo.

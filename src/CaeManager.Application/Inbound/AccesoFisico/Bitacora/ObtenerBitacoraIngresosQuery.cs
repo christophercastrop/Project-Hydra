@@ -39,6 +39,9 @@ public sealed record IngresoBitacoraDto
     public DateTime EntradaUtc { get; init; }
     public DateTime? SalidaUtc { get; init; }
     public string Trabajador { get; init; } = string.Empty;
+    /// <summary>Identidad del Trabajador (Tenant TEC y Trabajador de origen) para agrupar sin fiarse del nombre; no sale de Application (minimización).</summary>
+    internal Guid TenantOrigenId { get; init; }
+    internal Guid TrabajadorOrigenId { get; init; }
     public Guid EmpresaContratistaId { get; init; }
     public string? EmpresaContratista { get; init; }
     public Guid CentroId { get; init; }
@@ -79,7 +82,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0);
 
-        var universo = Universo(request, await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken));
+        var universo = await UniversoVisibleAsync(bitacora, contratos, centros, empresas, alcanceDatos, request, cancellationToken);
 
         var total = await universo.CountAsync(cancellationToken);
         var elementos = await universo
@@ -91,7 +94,20 @@ public class ObtenerBitacoraIngresosQueryHandler(
         return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>(elementos, total, pagina, tamano), sinSalida);
     }
 
-    private IQueryable<IngresoBitacoraDto> Universo(ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
+    /// <summary>
+    /// El universo de la bitácora acotado por la Asignación de Cartera. Lo comparten la bitácora y el informe de permanencia
+    /// (AF-11): una sola definición de qué es un ingreso, cómo se empareja con su salida y a quién se le muestra. La capacidad
+    /// la comprueba cada handler antes de llegar aquí.
+    /// </summary>
+    internal static async Task<IQueryable<IngresoBitacoraDto>> UniversoVisibleAsync(
+        IBitacoraAccesoQueryContext bitacora, IContratosAccesoQueryContext contratos, ICentrosQueryContext centros,
+        IEmpresasQueryContext empresas, IAlcanceDatosService alcanceDatos, ObtenerBitacoraIngresosQuery request,
+        CancellationToken cancellationToken) =>
+        Universo(bitacora, contratos, centros, empresas, request, await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken));
+
+    private static IQueryable<IngresoBitacoraDto> Universo(
+        IBitacoraAccesoQueryContext bitacora, IContratosAccesoQueryContext contratos, ICentrosQueryContext centros,
+        IEmpresasQueryContext empresas, ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
     {
         var registros = bitacora.RegistrosAcceso;
         // El corte vale para las entradas y para las salidas y entradas intermedias del emparejado: el mismo corte en todas.
@@ -139,6 +155,8 @@ public class ObtenerBitacoraIngresosQueryHandler(
                                                    && x.OcurridoEnUtc > e.OcurridoEnUtc && x.OcurridoEnUtc <= s.OcurridoEnUtc))
                 .Min(s => (DateTime?)s.OcurridoEnUtc),
             Trabajador = e.SujetoNombre,
+            TenantOrigenId = e.TenantOrigenId,
+            TrabajadorOrigenId = e.TrabajadorOrigenId,
             EmpresaContratistaId = e.EmpresaContratistaId,
             EmpresaContratista = empresas.Empresas.Where(x => x.Id == e.EmpresaContratistaId).Select(x => x.RazonSocial).FirstOrDefault(),
             CentroId = e.CentroId,

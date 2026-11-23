@@ -880,6 +880,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IEmpresasQueryContext"),
+        // Informe de permanencia (AF-11): resume el universo de la bitácora con su misma consulta, así que lee lo mismo que ella.
+        ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IEmpresasQueryContext"),
         // Registrar entrada y salida (AF-06b): reevalúan con el mismo ComprobadorCredencialEnCentro que la comprobación, así que
         // leen lo mismo que ella salvo la razón social. Escriben solo en su propia feature (RegistrosAcceso).
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IUsuarioControlAccesoCentroRepository"),

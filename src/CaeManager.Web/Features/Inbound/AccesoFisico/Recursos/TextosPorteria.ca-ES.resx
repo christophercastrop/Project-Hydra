@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Porteria</value>
+  </data>
+  <data name="Grupo" xml:space="preserve">
+    <value>Control d'accés</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No s'ha pogut obrir la porteria</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Tornar-ho a provar</value>
+  </data>
+  <data name="NoAsignadoTitulo" xml:space="preserve">
+    <value>Aquest Centre no és entre els teus Centres</value>
+  </data>
+  <data name="NoAsignadoDescripcion" xml:space="preserve">
+    <value>Només pots obrir la porteria dels Centres que t'han assignat.</value>
+  </data>
+  <data name="VolverAMisCentros" xml:space="preserve">
+    <value>Tornar als meus Centres</value>
+  </data>
+  <data name="CodigoEtiqueta" xml:space="preserve">
+    <value>Codi de la credencial</value>
+  </data>
+  <data name="CodigoAyuda" xml:space="preserve">
+    <value>Llegeix la credencial amb el lector o escriu el codi i prem Retorn.</value>
+  </data>
+  <data name="CodigoVacio" xml:space="preserve">
+    <value>Llegeix una credencial o escriu-ne el codi.</value>
+  </data>
+  <data name="Comprobar" xml:space="preserve">
+    <value>Comprovar la credencial</value>
+  </data>
+  <data name="RegistrarEntrada" xml:space="preserve">
+    <value>Registrar l'entrada</value>
+  </data>
+  <data name="RegistrarSalida" xml:space="preserve">
+    <value>Registrar la sortida</value>
+  </data>
+  <data name="ResultadoAutorizado" xml:space="preserve">
+    <value>Pot entrar</value>
+  </data>
+  <data name="ResultadoTolerancia" xml:space="preserve">
+    <value>Pot entrar, amb documentació en tolerància</value>
+  </data>
+  <data name="ResultadoNoAutorizado" xml:space="preserve">
+    <value>No pot entrar</value>
+  </data>
+  <data name="ResultadoNoValida" xml:space="preserve">
+    <value>Credencial no vàlida</value>
+  </data>
+  <data name="NoValidaDescripcion" xml:space="preserve">
+    <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
+  </data>
+  <data name="DatoNombre" xml:space="preserve">
+    <value>Nom</value>
+  </data>
+  <data name="DatoDocumento" xml:space="preserve">
+    <value>Document d'identitat</value>
+  </data>
+  <data name="DatoEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="DatoFechaMaxima" xml:space="preserve">
+    <value>Accés fins a</value>
+  </data>
+  <data name="PendientesTitulo" xml:space="preserve">
+    <value>Requisits pendents</value>
+  </data>
+  <data name="PendienteConsulteACoordinacionDenegado" xml:space="preserve">
+    <value>Accés denegat, consulteu coordinació</value>
+  </data>
+  <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
+    <value>Requisit pendent, consulteu coordinació</value>
+  </data>
+  <data name="EstadoSinDocumentoValidado" xml:space="preserve">
+    <value>Sense document validat</value>
+  </data>
+  <data name="EstadoRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="EstadoVencido" xml:space="preserve">
+    <value>Vençut</value>
+  </data>
+  <data name="EstadoSinFechaDeVencimiento" xml:space="preserve">
+    <value>Sense data de venciment</value>
+  </data>
+  <data name="EstadoEnTolerancia" xml:space="preserve">
+    <value>En tolerància</value>
+  </data>
+  <data name="EstadoNoAcreditado" xml:space="preserve">
+    <value>No acreditat</value>
+  </data>
+  <data name="EntradaRegistrada" xml:space="preserve">
+    <value>S'ha registrat l'entrada de {0}.</value>
+  </data>
+  <data name="SalidaRegistrada" xml:space="preserve">
+    <value>S'ha registrat la sortida de {0}.</value>
+  </data>
+  <data name="ErrorCredencialNoValida" xml:space="preserve">
+    <value>La credencial no és vàlida: no s'ha registrat res.</value>
+  </data>
+  <data name="ErrorEntradaNoAutorizada" xml:space="preserve">
+    <value>No pot entrar: no s'ha registrat l'entrada.</value>
+  </data>
+  <data name="ErrorSinEntradaAbierta" xml:space="preserve">
+    <value>No consta cap entrada oberta en aquest Centre: no s'ha registrat la sortida.</value>
+  </data>
+  <data name="ErrorClaveYaUsada" xml:space="preserve">
+    <value>Torna a llegir la credencial i repeteix el registre.</value>
+  </data>
+  <data name="ErrorGenerico" xml:space="preserve">
+    <value>No s'ha pogut completar. Torna-ho a provar.</value>
+  </data>
+</root>

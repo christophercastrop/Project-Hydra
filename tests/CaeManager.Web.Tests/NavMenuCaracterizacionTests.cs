@@ -690,10 +690,10 @@ public class NavMenuCaracterizacionTests
     }
 
     [Theory]
-    [InlineData("es-ES", "Mis Clientes", "Requerimientos", "Quién lee mis documentos", "Carnés de mis trabajadores")]
-    [InlineData("ca-ES", "Els meus Clients", "Requeriments", "Qui llegeix els meus documents", "Carnets dels meus treballadors")]
+    [InlineData("es-ES", "Mis Clientes", "Requerimientos", "Quién lee mis documentos", "Carnés de mis trabajadores", "Mis ingresos")]
+    [InlineData("ca-ES", "Els meus Clients", "Requeriments", "Qui llegeix els meus documents", "Carnets dels meus treballadors", "Els meus ingressos")]
     public void El_grupo_del_Tenant_TEC_pinta_titulo_y_enlaces_en_cada_idioma(
-        string cultura, string titulo, string requerimientos, string quienLee, string credenciales)
+        string cultura, string titulo, string requerimientos, string quienLee, string credenciales, string misIngresos)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
@@ -706,7 +706,7 @@ public class NavMenuCaracterizacionTests
             grupo.QuerySelector("summary .nav-grupo-rotulo")!.TextContent.Trim().Should().Be(titulo);
             grupo.QuerySelectorAll("a").Select(a => (Href: a.GetAttribute("href"), Texto: Regex.Replace(a.TextContent, @"\s+", " ").Trim()))
                 .Should().Equal(("inbound/requerimientos", requerimientos), ("inbound/quien-lee", quienLee),
-                    ("inbound/credenciales", credenciales));
+                    ("inbound/credenciales", credenciales), ("inbound/mis-ingresos", misIngresos));
             grupo.HasAttribute("open").Should().BeTrue("nace abierto");
             JergaInternaVisible.Matches(TextoYAtributosVisibles(cut)).Select(m => m.Value).Should().BeEmpty("el menú no nombra el producto ni el modelo interno");
         }
@@ -728,6 +728,7 @@ public class NavMenuCaracterizacionTests
         recurso!.GetString("MenuGrupoInboundTec").Should().Be("Els meus Clients");
         recurso.GetString("MenuInboundRequerimientos").Should().Be("Requeriments");
         recurso.GetString("MenuInboundQuienLee").Should().Be("Qui llegeix els meus documents");
+        recurso.GetString("MenuInboundMisIngresos").Should().Be("Els meus ingressos");
     }
 
     private sealed class TenantTecDePrueba(string estado) : IEsTenantTecInbound

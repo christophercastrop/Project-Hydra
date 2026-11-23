@@ -1,0 +1,170 @@
+@page "/inbound/mis-ingresos"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@implements IDisposable
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@using CaeManager.Application.Inbound.AccesoFisico.IngresosTec
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject IIngresosTenantTec Ingresos
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ILogger<MisIngresos> Registro
+@inject TimeProvider Reloj
+
+@* Tarjeta 44 (AF-15b): las entradas y salidas de los Trabajadores propios en los Centros de las empresas con las que hay acceso
+   concedido. Solo se pinta lo que la consulta devuelve: nunca quién registró el ingreso ni el veredicto. El rango abarca como
+   mucho ObtenerIngresosTecQuery.DiasMaximos días (la lectura no pagina); uno más amplio se avisa sin consultar, y la consulta
+   también lo rechaza. Como Requerimientos, Quién lee y Credenciales, la página solo exige el rol Administrador: a un
+   Administrador de un Tenant que no es TEC (sin ParticipanteTec) la consulta le devuelve la lista vacía sin leer. *@
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["MiTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["MiTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["MiTitulo"]" Contador="@(_ingresos?.Count)" />
+    <p class="det-sub">@Textos["MiAviso"]</p>
+
+    <div class="mi-filtros">
+        <label>
+            <span>@Textos["MiFiltroDesde"]</span>
+            <input type="date" class="campo-input" @bind="_desde" />
+        </label>
+        <label>
+            <span>@Textos["MiFiltroHasta"]</span>
+            <input type="date" class="campo-input" @bind="_hasta" />
+        </label>
+        <Boton Variante="VarianteBoton.Primario" Cargando="_cargando" OnClick="BuscarAsync">@Textos["MiMostrar"]</Boton>
+    </div>
+
+    @if (_rangoInvalido)
+    {
+        <p role="alert" class="det-motivo">@Textos["MiRangoInvalido"]</p>
+    }
+    else if (_rangoDemasiadoAmplio)
+    {
+        <p role="alert" class="det-motivo">@Textos["MiRangoDemasiadoAmplio", ObtenerIngresosTecQuery.DiasMaximos]</p>
+    }
+    else if (_cargando)
+    {
+        <EstadoCargando Filas="3" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]" />
+    }
+    else if (_ingresos is { Count: 0 })
+    {
+        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["MiVacioTitulo"]" Descripcion="@Textos["MiVacioDescripcion"]" />
+    }
+    else if (_ingresos is not null)
+    {
+        <table class="tabla-datos">
+            <thead>
+                <tr>
+                    <th scope="col">@Textos["MiColTrabajador"]</th>
+                    <th scope="col">@Textos["MiColCentro"]</th>
+                    <th scope="col">@Textos["MiColEmpresaCentro"]</th>
+                    <th scope="col">@Textos["MiColEntrada"]</th>
+                    <th scope="col">@Textos["MiColSalida"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @{ var claves = new ClavesDeHermanos(); }
+                @foreach (var i in _ingresos)
+                {
+                    <tr @key="claves.De((i.TrabajadorId, i.CentroId, i.EntradaUtc))" data-ingreso>
+                        <td>@i.TrabajadorNombre</td>
+                        <td>@i.CentroNombre</td>
+                        <td>@i.TenantTceNombre</td>
+                        <td>
+                            @Hora(i.EntradaUtc)
+                            <div class="req-sub">@PresentacionTenantTec.Medio(Textos, i.MedioEntrada)</div>
+                        </td>
+                        <td>
+                            @if (i.SalidaUtc is { } salida)
+                            {
+                                @Hora(salida)
+                                @if (i.MedioSalida is { } medioSalida)
+                                {
+                                    <div class="req-sub">@PresentacionTenantTec.Medio(Textos, medioSalida)</div>
+                                }
+                            }
+                            else
+                            {
+                                <span class="det-sub">@Textos["MiSinSalida"]</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="det-sub">@Textos["MiNotaHorario"]</p>
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private const int DiasPorDefecto = 30;
+
+    private IReadOnlyList<IngresoTecDto>? _ingresos;
+    private DateOnly? _desde;
+    private DateOnly? _hasta;
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private bool _rangoInvalido;
+    private bool _rangoDemasiadoAmplio;
+    private readonly CancellationTokenSource _ciclo = new();
+
+    protected override Task OnInitializedAsync()
+    {
+        var hoy = DiaDeNegocio.Hoy(Reloj);
+        _hasta = hoy;
+        _desde = hoy.AddDays(1 - DiasPorDefecto);
+        return CargarAsync();
+    }
+
+    private static string Hora(DateTime instanteUtc) => PresentacionTenantTec.FechaHoraPeninsular(instanteUtc);
+
+    private Task BuscarAsync() => _cargando ? Task.CompletedTask : CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _rangoInvalido = _desde is not { } d || _hasta is not { } h || h < d;
+        _rangoDemasiadoAmplio = !_rangoInvalido
+                                && ObtenerIngresosTecQuery.DiasDelRango(_desde!.Value, _hasta!.Value) > ObtenerIngresosTecQuery.DiasMaximos;
+        if (_rangoInvalido || _rangoDemasiadoAmplio)
+        {
+            _ingresos = null;
+            _errorCarga = false;
+            _cargando = false;
+            return;
+        }
+
+        _cargando = true;
+        _ingresos = null;
+        _errorCarga = false;
+        try
+        {
+            _ingresos = await Ingresos.ListarAsync(_desde!.Value, _hasta!.Value, _ciclo.Token);
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se han podido cargar los ingresos de los Trabajadores del Tenant TEC.");
+            _ingresos = null;
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _ciclo.Cancel();
+        _ciclo.Dispose();
+    }
+}

@@ -35,6 +35,8 @@ public class RutaTrasCambioDeTenantTests
     [InlineData("/inbound/validacion/" + Id, "/inbound/validacion")]
     [InlineData("/inbound/contratos/" + Id, "/inbound/contratos")]
     [InlineData("/inbound/requerimientos/" + Id + "/subir", "/inbound/requerimientos")]
+    [InlineData("/inbound/porteria/" + Id, "/inbound/control-acceso")]
+    [InlineData("/inbound/control-acceso/asignar/" + Id, "/inbound/control-acceso")]
     [InlineData("/trabajadores/" + Id + "?ctx=Trabajador:" + Id + ":resumen&q=x", "/trabajadores")]
     [InlineData("/TRABAJADORES/" + "11111111-2222-3333-4444-55555555AAAA", "/TRABAJADORES")]
     public void Desde_una_ficha_por_Id_vuelve_a_la_lista_de_ese_arbol(string camino, string lista) =>

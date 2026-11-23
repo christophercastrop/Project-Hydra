@@ -27,6 +27,9 @@
   <data name="MisCentrosReintentar" xml:space="preserve">
     <value>Reintentar</value>
   </data>
+  <data name="MisCentrosAyuda" xml:space="preserve">
+    <value>Elige un Centro para abrir su portería.</value>
+  </data>
   <data name="MisCentrosVacioTitulo" xml:space="preserve">
     <value>Todavía no tienes ningún Centro asignado</value>
   </data>

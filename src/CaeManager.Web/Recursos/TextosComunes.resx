@@ -926,6 +926,9 @@
   <data name="MenuInboundValidacion" xml:space="preserve">
     <value>Documentos por validar</value>
   </data>
+  <data name="MenuInboundBitacora" xml:space="preserve">
+    <value>Bitácora de ingresos</value>
+  </data>
   <data name="MenuInboundCentros" xml:space="preserve">
     <value>Mis centros</value>
   </data>
@@ -958,6 +961,9 @@
   </data>
   <data name="MenuInboundCredenciales" xml:space="preserve">
     <value>Carnés de mis trabajadores</value>
+  </data>
+  <data name="MenuInboundMisIngresos" xml:space="preserve">
+    <value>Mis ingresos</value>
   </data>
   <data name="MenuGrupoInbound" xml:space="preserve">
     <value>Validación de contratistas</value>

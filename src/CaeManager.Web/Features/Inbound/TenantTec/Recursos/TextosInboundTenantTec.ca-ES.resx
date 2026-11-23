@@ -315,6 +315,69 @@
   <data name="MasTarde" xml:space="preserve">
     <value>Més tard</value>
   </data>
+  <data name="MiAviso" xml:space="preserve">
+    <value>Entrades i sortides dels teus treballadors als centres amb els quals tens un accés concedit.</value>
+  </data>
+  <data name="MiColCentro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="MiColEmpresaCentro" xml:space="preserve">
+    <value>Empresa del centre</value>
+  </data>
+  <data name="MiColEntrada" xml:space="preserve">
+    <value>Entrada</value>
+  </data>
+  <data name="MiColSalida" xml:space="preserve">
+    <value>Sortida</value>
+  </data>
+  <data name="MiColTrabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="MiFiltroDesde" xml:space="preserve">
+    <value>Des de</value>
+  </data>
+  <data name="MiFiltroHasta" xml:space="preserve">
+    <value>Fins a</value>
+  </data>
+  <data name="MiMedioLector" xml:space="preserve">
+    <value>Lector d&apos;accés</value>
+  </data>
+  <data name="MiMedioManual" xml:space="preserve">
+    <value>Registre manual</value>
+  </data>
+  <data name="MiMedioOtro" xml:space="preserve">
+    <value>Un altre mitjà</value>
+  </data>
+  <data name="MiMedioPorteria" xml:space="preserve">
+    <value>Porteria</value>
+  </data>
+  <data name="MiMedioSinConexion" xml:space="preserve">
+    <value>Porteria sense connexió</value>
+  </data>
+  <data name="MiMostrar" xml:space="preserve">
+    <value>Mostrar ingressos</value>
+  </data>
+  <data name="MiNotaHorario" xml:space="preserve">
+    <value>Les hores són les de la Península.</value>
+  </data>
+  <data name="MiRangoInvalido" xml:space="preserve">
+    <value>Indica les dues dates; «Des de» no pot ser posterior a «Fins a».</value>
+  </data>
+  <data name="MiRangoDemasiadoAmplio" xml:space="preserve">
+    <value>Tria com a màxim {0} dies entre «Des de» i «Fins a», uns tres mesos.</value>
+  </data>
+  <data name="MiSinSalida" xml:space="preserve">
+    <value>Sense sortida</value>
+  </data>
+  <data name="MiTitulo" xml:space="preserve">
+    <value>Els meus ingressos</value>
+  </data>
+  <data name="MiVacioDescripcion" xml:space="preserve">
+    <value>Prova amb un altre rang de dates.</value>
+  </data>
+  <data name="MiVacioTitulo" xml:space="preserve">
+    <value>No hi ha ingressos en aquestes dates</value>
+  </data>
   <data name="NivelCentro" xml:space="preserve">
     <value>Centre</value>
   </data>

@@ -1,0 +1,96 @@
+.porteria-lectura {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: 640px;
+    margin-bottom: var(--space-5);
+}
+
+.porteria-etiqueta {
+    font-weight: 600;
+}
+
+.porteria-fila {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+}
+
+.porteria-codigo {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.porteria-confirmacion {
+    margin: var(--space-4) 0;
+    font-weight: 600;
+}
+
+.porteria-resultado {
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.porteria-verde {
+    background-color: var(--color-success-50);
+    color: var(--color-success-700);
+    border-color: color-mix(in srgb, var(--color-success-700) 35%, transparent);
+}
+
+.porteria-ambar {
+    background-color: var(--color-tolerancia-50);
+    color: var(--color-tolerancia-700);
+    border-color: color-mix(in srgb, var(--color-tolerancia-700) 35%, transparent);
+}
+
+.porteria-rojo {
+    background-color: var(--color-danger-50);
+    color: var(--color-danger-700);
+    border-color: color-mix(in srgb, var(--color-danger-700) 35%, transparent);
+}
+
+.porteria-veredicto {
+    margin: 0;
+    font: var(--font-heading-lg);
+}
+
+.porteria-datos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+}
+
+.porteria-datos dt {
+    font-weight: 600;
+}
+
+.porteria-datos dd {
+    margin: 0;
+}
+
+.porteria-pendientes-titulo {
+    margin: 0;
+    font: var(--font-heading-sm);
+}
+
+.porteria-pendientes {
+    margin: 0;
+    padding-left: var(--space-5);
+}
+
+.porteria-pendiente-estado,
+.porteria-pendiente-fecha {
+    margin-left: var(--space-2);
+}
+
+.porteria-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}

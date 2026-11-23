@@ -25,6 +25,9 @@ public static class BitacoraIngresosUi
     /// <summary>Un día de los filtros en la URL de la exportación (<c>yyyy-MM-dd</c>).</summary>
     public static string Dia(DateOnly dia) => dia.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>Un día de los filtros tal como se lee en pantalla (<c>dd/MM/yyyy</c>), el mismo formato que la columna Fecha.</summary>
+    public static string DiaLegible(DateOnly dia) => dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
     public static DateOnly? LeerDia(string? valor) =>
         DateOnly.TryParseExact(valor, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dia) ? dia : null;
 }

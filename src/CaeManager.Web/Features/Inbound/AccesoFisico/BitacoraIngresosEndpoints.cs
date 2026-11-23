@@ -76,11 +76,16 @@ public static class BitacoraIngresosEndpoints
         return Results.File(libro, LibroDeListado.TipoContenido, "bitacora-ingresos.xlsx");
     }
 
+    /// <summary>
+    /// La consulta de unos filtros en texto: la usan la pantalla y las dos descargas, así que es el único punto que normaliza los
+    /// filtros (el texto del Trabajador sale recortado, y en blanco no filtra). La página y el tamaño de página son los valores por
+    /// omisión de la consulta: la pantalla pone los suyos y la descarga los del lote de <see cref="PaginadorExportacion"/>.
+    /// </summary>
     public static ObtenerBitacoraIngresosQuery Consulta(string? centro, string? empresa, string? trabajador, string? desde, string? hasta) =>
         new(
             CentroId: Guid.TryParse(centro, out var centroId) ? centroId : null,
             EmpresaContratistaId: Guid.TryParse(empresa, out var empresaId) ? empresaId : null,
-            Trabajador: string.IsNullOrWhiteSpace(trabajador) ? null : trabajador,
+            Trabajador: string.IsNullOrWhiteSpace(trabajador) ? null : trabajador.Trim(),
             Desde: BitacoraIngresosUi.LeerDia(desde),
             Hasta: BitacoraIngresosUi.LeerDia(hasta),
             ConRecuentos: false);
