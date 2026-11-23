@@ -37,6 +37,7 @@ public class BitacoraIngresosEndpointsTests
         builder.Services.AddSingleton<IMediator>(new MediadorFalso(0));
         builder.Services.AddSingleton<IRegistroExportacionService>(new RegistroCapturador());
         builder.Services.AddSingleton<IStringLocalizer<TextosBitacoraIngresos>>(new TextosQueDevuelvenLaClave());
+        builder.Services.AddSingleton<TimeProvider>(Reloj);
         await using var app = builder.Build();
         app.MapBitacoraIngresosEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
@@ -60,7 +61,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         var resultado = await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None,
+            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None,
             centro: Guid.Empty.ToString(), trabajador: "Ana", desde: "2026-11-01", hasta: "2026-11-30");
 
         var fichero = resultado.Should().BeOfType<FileContentHttpResult>().Subject;
@@ -69,7 +70,9 @@ public class BitacoraIngresosEndpointsTests
         lineas.Should().HaveCount(1 + 1_234, "la cabecera y una línea por ingreso");
         lineas[0].Should().Be("ColFecha;ExportColEntrada;ExportColSalida;ColHoras;ColTrabajador;ColEmpresa;ColCentro");
         registro.Filas.Should().Be(1_234, "la cifra del rastro es la del fichero");
-        mediador.Consultas.Should().HaveCount(3).And.OnlyContain(c => !c.ConRecuentos && c.TamanoPagina == 500);
+        mediador.Consultas.Should().HaveCount(3).And.OnlyContain(c => !c.ConRecuentos
+            && c.TamanoPagina == ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo
+            && c.RegistradoHastaUtc == Ahora.UtcDateTime, "todas las páginas leen la misma instantánea");
         mediador.Consultas[0].Trabajador.Should().Be("Ana");
         mediador.Consultas[0].Desde.Should().Be(new DateOnly(2026, 11, 1));
         mediador.Consultas[0].Hasta.Should().Be(new DateOnly(2026, 11, 30));
@@ -92,7 +95,7 @@ public class BitacoraIngresosEndpointsTests
         ]);
 
         var resultado = await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), CancellationToken.None);
+            mediador, new RegistroCapturador(), new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None);
 
         var lineas = Encoding.UTF8.GetString(((FileContentHttpResult)resultado).FileContents.ToArray()).TrimStart('﻿')
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -139,7 +142,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
-            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, trabajador: "Marta López");
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "Marta López");
         await ((FileStreamHttpResult)resultado).FileStream.DisposeAsync();
 
         registro.Criterios!["trabajador"].Should().Be("true");
@@ -152,7 +155,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         await BitacoraIngresosEndpoints.ExportarCsvAsync(
-            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, trabajador: "   ");
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, trabajador: "   ");
 
         registro.Criterios!.Should().NotContainKey("trabajador");
     }
@@ -164,7 +167,7 @@ public class BitacoraIngresosEndpointsTests
         var registro = new RegistroCapturador();
 
         var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
-            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, empresa: "no-es-un-guid");
+            mediador, registro, new TextosQueDevuelvenLaClave(), Reloj, CancellationToken.None, empresa: "no-es-un-guid");
 
         var fichero = resultado.Should().BeOfType<FileStreamHttpResult>().Subject;
         using var libro = new XLWorkbook(fichero.FileStream);
@@ -176,6 +179,14 @@ public class BitacoraIngresosEndpointsTests
     }
 
     // ── Andamiaje ─────────────────────────────────────────────────────────
+
+    private static readonly DateTimeOffset Ahora = new(2026, 11, 23, 9, 30, 0, TimeSpan.Zero);
+    private static readonly TimeProvider Reloj = new RelojFijo(Ahora);
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
 
     /// <summary>Hace de handler: un universo de <paramref name="total"/> ingresos (o los dados), servido por páginas.</summary>
     private sealed class MediadorFalso(int total, IReadOnlyList<IngresoBitacoraDto>? ingresos = null) : IMediator

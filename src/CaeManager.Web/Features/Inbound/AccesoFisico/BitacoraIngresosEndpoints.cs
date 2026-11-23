@@ -13,7 +13,9 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// <summary>
 /// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla. Lee con la misma consulta que la
 /// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
-/// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Los roles son los
+/// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Todas las páginas
+/// llevan el mismo corte <see cref="ObtenerBitacoraIngresosQuery.RegistradoHastaUtc"/>, tomado al empezar: lo que la portería
+/// registre durante la descarga no duplica ni desplaza filas. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
 /// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo
@@ -34,10 +36,10 @@ public static class BitacoraIngresosEndpoints
 
     public static async Task<IResult> ExportarCsvAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
-        CancellationToken cancellationToken,
+        TimeProvider reloj, CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
-        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var texto = new StringBuilder();
@@ -51,10 +53,10 @@ public static class BitacoraIngresosEndpoints
 
     public static async Task<IResult> ExportarExcelAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
-        CancellationToken cancellationToken,
+        TimeProvider reloj, CancellationToken cancellationToken,
         string? centro = null, string? empresa = null, string? trabajador = null, string? desde = null, string? hasta = null)
     {
-        var consulta = Consulta(centro, empresa, trabajador, desde, hasta);
+        var consulta = Consulta(centro, empresa, trabajador, desde, hasta) with { RegistradoHastaUtc = reloj.GetUtcNow().UtcDateTime };
         var filas = await FilasAsync(mediator, consulta, textos, cancellationToken);
 
         var (libro, escritas) = await LibroDeListado.EscribirAsync(
@@ -96,7 +98,10 @@ public static class BitacoraIngresosEndpoints
         var centroNoDisponible = textos["CentroNoDisponible"].Value;
         var filas = new List<string[]>();
         await foreach (var ingreso in PaginadorExportacion.PaginarAsync(async (pagina, tamano) =>
-                           (await mediator.Send(consulta with { Pagina = pagina, TamanoPagina = tamano }, cancellationToken)).Ingresos))
+                           (await mediator.Send(consulta with { Pagina = pagina, TamanoPagina = tamano }, cancellationToken)).Ingresos,
+                           // El lote es el techo de página del handler: uno mayor se recortaría y el paginador pararía tras
+                           // la primera página, con un fichero truncado sin error.
+                           tamanoLote: ObtenerBitacoraIngresosQueryHandler.TamanoPaginaMaximo))
         {
             filas.Add(
             [

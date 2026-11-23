@@ -239,6 +239,52 @@ public class ObtenerBitacoraIngresosQueryTests
         sinRecuentos.EntradasSinSalida.Should().Be(0, "la exportación no pide el recuento");
     }
 
+    [Fact]
+    public async Task El_corte_de_registro_deja_fuera_las_entradas_y_las_salidas_guardadas_despues()
+    {
+        var corte = A(Dia, 12);
+        var antes = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+        // Una salida que el servidor guardó después del corte no cierra la entrada en la instantánea.
+        Registrar(TipoRegistroAcceso.Salida, _contratoA, _ana, A(Dia, 11), registradoEnUtc: A(Dia, 13));
+        // Una entrada sincronizada tarde, ocurrida antes del corte pero guardada después, no aparece.
+        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _luis, A(Dia, 9), "Luis Gil", registradoEnUtc: A(Dia, 12, 1));
+        var justo = Registrar(TipoRegistroAcceso.Entrada, _contratoB, _luis, A(Dia, 10), "Luis Gil", registradoEnUtc: corte);
+
+        var conCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(RegistradoHastaUtc: corte), CancellationToken.None);
+        var sinCorte = await Handler().Handle(new ObtenerBitacoraIngresosQuery(), CancellationToken.None);
+
+        conCorte.Ingresos.Elementos.Select(i => (i.EntradaId, i.SalidaUtc)).Should().Equal(
+            (justo.Id, (DateTime?)null), (antes.Id, (DateTime?)null));
+        conCorte.Ingresos.TotalElementos.Should().Be(2);
+        conCorte.EntradasSinSalida.Should().Be(2);
+        sinCorte.Ingresos.TotalElementos.Should().Be(3);
+        sinCorte.Ingresos.Elementos.Single(i => i.EntradaId == antes.Id).SalidaUtc.Should().Be(A(Dia, 11));
+    }
+
+    [Fact]
+    public async Task Los_extremos_del_calendario_no_acotan_ni_fallan()
+    {
+        var entrada = Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+
+        var bitacora = await Handler().Handle(
+            new ObtenerBitacoraIngresosQuery(Desde: DateOnly.MinValue, Hasta: DateOnly.MaxValue), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entrada.Id]);
+    }
+
+    [Fact]
+    public async Task Una_pagina_enorme_no_desborda_el_desplazamiento()
+    {
+        Registrar(TipoRegistroAcceso.Entrada, _contratoA, _ana, A(Dia, 8));
+
+        var bitacora = await Handler().Handle(
+            new ObtenerBitacoraIngresosQuery(Pagina: int.MaxValue, TamanoPagina: 500), CancellationToken.None);
+
+        bitacora.Ingresos.Elementos.Should().BeEmpty();
+        bitacora.Ingresos.TotalElementos.Should().Be(1);
+        bitacora.Ingresos.Pagina.Should().Be(int.MaxValue / 500);
+    }
+
     private ObtenerBitacoraIngresosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
         new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
 
@@ -248,12 +294,14 @@ public class ObtenerBitacoraIngresosQueryTests
     private static RegistroAcceso.LugarRegistroAcceso Lugar(ContratoAcceso contrato) =>
         new(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
 
-    private RegistroAcceso Registrar(TipoRegistroAcceso tipo, ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez")
+    private RegistroAcceso Registrar(
+        TipoRegistroAcceso tipo, ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez",
+        DateTime? registradoEnUtc = null)
     {
         var registro = RegistroAcceso.Registrar(
             tipo, MedioRegistroAcceso.PorteriaWeb, Lugar(contrato),
             new RegistroAcceso.Sujeto(Guid.NewGuid(), _tenantTec, trabajador, nombre),
-            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
+            VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, registradoEnUtc ?? ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
         _bitacora.Lista.Add(registro);
         return registro;
     }

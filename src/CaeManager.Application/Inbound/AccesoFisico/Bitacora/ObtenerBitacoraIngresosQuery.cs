@@ -15,10 +15,16 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 /// <param name="Desde">Primer día de negocio (hora peninsular) de la entrada, incluido.</param>
 /// <param name="Hasta">Último día de negocio de la entrada, incluido.</param>
 /// <param name="ConRecuentos">Calcula las entradas sin salida del universo; la exportación no lo necesita.</param>
+/// <param name="RegistradoHastaUtc">
+/// Corte de la instantánea: solo cuentan los registros que el servidor guardó hasta ese instante (<c>RegistradoEnUtc</c>, que
+/// la tabla de solo inserción no cambia). La exportación lo fija al empezar y lo repite en cada página, para que una entrada
+/// registrada en portería entre dos páginas no duplique ni desplace filas del fichero.
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerBitacoraIngresosQuery(
     Guid? CentroId = null, Guid? EmpresaContratistaId = null, string? Trabajador = null,
-    DateOnly? Desde = null, DateOnly? Hasta = null, int Pagina = 1, int TamanoPagina = 25, bool ConRecuentos = true)
+    DateOnly? Desde = null, DateOnly? Hasta = null, int Pagina = 1, int TamanoPagina = 25, bool ConRecuentos = true,
+    DateTime? RegistradoHastaUtc = null)
     : IRequest<BitacoraIngresosDto>;
 
 /// <summary>
@@ -64,8 +70,9 @@ public class ObtenerBitacoraIngresosQueryHandler(
 
     public async Task<BitacoraIngresosDto> Handle(ObtenerBitacoraIngresosQuery request, CancellationToken cancellationToken)
     {
-        var pagina = Math.Max(1, request.Pagina);
         var tamano = Math.Clamp(request.TamanoPagina, 1, TamanoPaginaMaximo);
+        // Con el techo, el desplazamiento (pagina - 1) * tamano no desborda un int.
+        var pagina = Math.Clamp(request.Pagina, 1, int.MaxValue / tamano);
 
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0);
@@ -82,14 +89,17 @@ public class ObtenerBitacoraIngresosQueryHandler(
         return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>(elementos, total, pagina, tamano), sinSalida);
     }
 
-    private IQueryable<IngresoBitacoraDto> Universo(ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clienteIdsVisibles)
+    private IQueryable<IngresoBitacoraDto> Universo(ObtenerBitacoraIngresosQuery request, IReadOnlyList<Guid>? clientesEmpresarialesVisibles)
     {
         var registros = bitacora.RegistrosAcceso;
+        // El corte vale para las entradas y para las salidas y entradas intermedias del emparejado: la misma instantánea.
+        if (request.RegistradoHastaUtc is { } corte)
+            registros = registros.Where(r => r.RegistradoEnUtc <= corte);
         var entradas = registros.Where(r => r.Tipo == TipoRegistroAcceso.Entrada);
 
-        if (clienteIdsVisibles is not null)
+        if (clientesEmpresarialesVisibles is not null)
             entradas = entradas.Where(r => contratos.ContratosAcceso
-                .Any(c => c.Id == r.ContratoAccesoId && clienteIdsVisibles.Contains(c.ClienteEmpresarialId)));
+                .Any(c => c.Id == r.ContratoAccesoId && clientesEmpresarialesVisibles.Contains(c.ClienteEmpresarialId)));
 
         if (request.CentroId is { } centroId)
             entradas = entradas.Where(r => r.CentroId == centroId);
@@ -100,12 +110,14 @@ public class ObtenerBitacoraIngresosQueryHandler(
             var texto = request.Trabajador.Trim().ToUpper();
             entradas = entradas.Where(r => r.SujetoNombre.ToUpper().Contains(texto));
         }
-        if (request.Desde is { } desde)
+        // Los extremos del calendario no acotan nada: sin ellos, 0001-01-01 o 9999-12-31 por query string darían un 500 al
+        // convertir a UTC o al sumar el día siguiente.
+        if (request.Desde is { } desde && desde > DateOnly.MinValue)
         {
             var inicio = DiaDeNegocio.InicioEnUtc(desde);
             entradas = entradas.Where(r => r.OcurridoEnUtc >= inicio);
         }
-        if (request.Hasta is { } hasta)
+        if (request.Hasta is { } hasta && hasta < DateOnly.MaxValue)
         {
             var fin = DiaDeNegocio.InicioEnUtc(hasta.AddDays(1));
             entradas = entradas.Where(r => r.OcurridoEnUtc < fin);

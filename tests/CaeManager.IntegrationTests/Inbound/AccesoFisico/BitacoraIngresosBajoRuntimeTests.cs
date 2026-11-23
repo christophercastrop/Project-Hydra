@@ -25,7 +25,9 @@ namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
 /// mismo Trabajador del Tenant TEC T. Lo que prueba la base, y no el doble de Application: que <see cref="ObtenerBitacoraIngresosQuery"/>
 /// traduce a SQL la subconsulta de la salida emparejada, las de los nombres de Centro y Empresa contratista, el filtro de
 /// cartera por contrato, el de Trabajador sin distinguir mayúsculas y los días de «Desde» y «Hasta»; y que bajo la RLS un
-/// Tenant TCE no ve ni empareja los registros del otro aunque el Trabajador sea el mismo.
+/// Tenant TCE no ve los registros del otro aunque el Trabajador sea el mismo. Que no los empareje no lo fija este test: el
+/// Centro de Y es otro, y la condición de mismo Centro ya descarta su salida (los Id de Centro son únicos); el aislamiento
+/// del emparejado lo dan el filtro de Tenant y la RLS del DbSet.
 /// </summary>
 public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
 {
@@ -109,6 +111,9 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         (await Ids(new(Trabajador: "luis"))).Should().BeEmpty();
         (await Ids(new(Desde: Dia, Hasta: Dia))).Should().BeEquivalentTo([entradaA, entradaB], "«Hasta» incluye su día y no el siguiente");
         (await Ids(new(Desde: Dia.AddDays(1)))).Should().Equal([otroDia]);
+        // El corte de la instantánea de la exportación, dentro de las subconsultas del emparejado, también se traduce.
+        (await Ids(new(RegistradoHastaUtc: DateTime.UtcNow.AddYears(1)))).Should().HaveCount(3);
+        (await Ids(new(RegistradoHastaUtc: new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)))).Should().BeEmpty();
 
         var pagina = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 2));
         pagina.Ingresos.TotalElementos.Should().Be(3);

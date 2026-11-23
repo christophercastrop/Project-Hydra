@@ -616,14 +616,15 @@ src/CaeManager.Application/Comunicaciones/Queries/ObtenerIntencionConversacion/O
 # Vista unificada de Comunicaciones (D-6 b, R-3, 2026-11-20): proyecta la columna Conversacion.ClienteId; el DTO ya
 # expone ClienteEmpresarialId.
 src/CaeManager.Application/Comunicaciones/VistaUnificada/ObtenerConversacionesUnificadasQuery.cs :: ClienteId = 2
-src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresosQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
-src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresosQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Infrastructure/Dashboard/CierreMensualCuadroDireccionHostedService.cs :: ClienteId = 1
 
 # Contrato de acceso (Inbound M1, 2026-10-23): la tabla nueva usa ClienteEmpresarialId; quedan el join con la
 # columna legacy Centro.ClienteId (alta y FK compuesta contra la clave alternativa de Centro) y el alcance de
 # Clientes visibles (ObtenerClienteIdsVisiblesAsync), el mismo criterio de autorización que Proyecto. En el alta, el
 # tercer uso comprueba si el actor ve al titular del Centro antes de decir que el Centro no pertenece al Cliente.
+# La bitácora de ingresos (AF-08a, 2026-11-23) aplica ese mismo alcance por el Cliente empresarial del contrato de
+# acceso de cada entrada; su variable local ya se llama clientesEmpresarialesVisibles.
+src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresosQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CrearContratoAcceso/CrearContratoAccesoCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: clienteIdsVisibles = 3
