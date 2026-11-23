@@ -173,7 +173,56 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(2);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().HaveCount(2);
-        _logger.Avisos.Should().ContainSingle().Which.Should().Contain(_tenant.ToString()).And.Contain("2");
+        var aviso = _logger.Avisos.Should().ContainSingle().Subject;
+        aviso["TenantId"].Should().Be(_tenant);
+        aviso["TopeDiario"].Should().Be(2);
+        aviso["DiaUtc"].Should().Be(DateOnly.FromDateTime(_ahora));
+    }
+
+    [Fact]
+    public async Task Con_el_tope_a_medio_consumir_lee_solo_lo_que_queda()
+    {
+        _tope = 3;
+        LecturaYaGuardada(_ahora.Date.AddMinutes(1));
+        for (var i = 0; i < 5; i++)
+            await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+
+        _router.Llamadas.Should().Be(2);
+        _logger.Avisos.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Hallazgo 1 de la revisión puente: un guardado que falla siempre (no un 23505) no deja fila, así que el recuento
+    /// de filas no lo ve y el adjunto volvería a Vega cada minuto. La segunda cota, las llamadas de hoy en memoria, lo
+    /// para en el tope.
+    /// </summary>
+    [Fact]
+    public async Task Un_guardado_que_falla_siempre_no_deja_pasar_del_tope_de_llamadas()
+    {
+        _tope = 2;
+        _repositorio.FallaSiempre = true;
+        await AdjuntoAsync();
+
+        var fallos = 0;
+        for (var ciclo = 0; ciclo < 4; ciclo++)
+        {
+            try
+            {
+                await Crear().LeerPendientesAsync(default);
+            }
+            catch (InvalidOperationException)
+            {
+                // El hosted service registra el fallo del Tenant y sigue; aquí basta con absorberlo.
+                fallos++;
+            }
+        }
+
+        fallos.Should().Be(2);
+
+        _router.Llamadas.Should().Be(2, "cada ciclo vuelve a leer el mismo adjunto, pero solo hasta el tope");
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
     }
 
     [Fact]
@@ -511,9 +560,14 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         public HashSet<Guid> YaExistentes { get; } = [];
         public int VecesGuardado { get; private set; }
 
+        /// <summary>Un guardado que falla siempre con algo que no es el 23505 (sin GRANT, una política que rechaza la fila).</summary>
+        public bool FallaSiempre { get; set; }
+
         public Task<bool> GuardarSiNoExisteAsync(LecturaVegaAdjunto lectura, CancellationToken cancellationToken = default)
         {
             VecesGuardado++;
+            if (FallaSiempre)
+                throw new InvalidOperationException("42501 simulado");
             if (YaExistentes.Contains(lectura.AdjuntoMensajeId))
                 return Task.FromResult(false);
             contexto.ListaLecturasVegaAdjunto.Add(lectura);
@@ -527,10 +581,10 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         public override DateTimeOffset GetUtcNow() => new(Ahora, TimeSpan.Zero);
     }
 
-    /// <summary>Guarda el texto de los avisos (Warning) que emite el servicio.</summary>
+    /// <summary>Guarda las propiedades estructuradas de los avisos (Warning sin excepción) que emite el servicio.</summary>
     private sealed class LoggerCaptura : ILogger<LecturaVegaAdjuntosEntrantesService>
     {
-        public List<string> Avisos { get; } = [];
+        public List<Dictionary<string, object?>> Avisos { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -538,8 +592,8 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == LogLevel.Warning && exception is null)
-                Avisos.Add(formatter(state, exception));
+            if (logLevel == LogLevel.Warning && exception is null && state is IReadOnlyList<KeyValuePair<string, object?>> propiedades)
+                Avisos.Add(propiedades.ToDictionary(p => p.Key, p => p.Value));
         }
     }
 

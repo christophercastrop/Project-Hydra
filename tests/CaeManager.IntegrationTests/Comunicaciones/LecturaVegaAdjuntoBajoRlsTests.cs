@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -142,8 +143,9 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// BAJA 5.1 de la revisión de la PR #2423: el repositorio traduce ese 23505 a <c>false</c> y retira la lectura del
-    /// change tracker, así que el mismo contexto guarda después la lectura de otro adjunto (el lote no se corta).
+    /// BAJA 5.1 de la revisión de la PR #2423: el repositorio traduce ese 23505 a <c>false</c> y retira del change
+    /// tracker la lectura y el registro de auditoría que <c>AuditoriaInterceptor</c> le añadió, así que el mismo contexto
+    /// guarda después la lectura de otro adjunto sin arrastrar la auditoría de una lectura que nunca existió.
     /// </summary>
     [Fact]
     public async Task El_repositorio_traduce_la_unicidad_a_false_y_el_contexto_guarda_la_siguiente()
@@ -155,14 +157,14 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
         }
         var otroAdjunto = await SembrarAdjuntoAsync(_tenantSesion);
 
-        await using var segundo = CrearRuntime();
+        await using var segundo = CrearRuntime(conAuditoria: true);
         var repositorio = new LecturaVegaAdjuntoRepository(segundo);
+        var rechazada = LecturaVegaAdjunto.Fallida(_adjuntoPropio, "Dos", DateTime.UtcNow);
+        var siguiente = LecturaVegaAdjunto.Fallida(otroAdjunto, "Tres", DateTime.UtcNow);
 
-        (await repositorio.GuardarSiNoExisteAsync(LecturaVegaAdjunto.Fallida(_adjuntoPropio, "Dos", DateTime.UtcNow)))
-            .Should().BeFalse();
+        (await repositorio.GuardarSiNoExisteAsync(rechazada)).Should().BeFalse();
         segundo.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added);
-        (await repositorio.GuardarSiNoExisteAsync(LecturaVegaAdjunto.Fallida(otroAdjunto, "Tres", DateTime.UtcNow)))
-            .Should().BeTrue();
+        (await repositorio.GuardarSiNoExisteAsync(siguiente)).Should().BeTrue();
 
         await using var propietario = CrearPropietarioLimpio();
         (await propietario.LecturasVegaAdjunto.IgnoreQueryFilters()
@@ -170,6 +172,11 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
                 .Select(l => l.MotivoFallo)
                 .ToListAsync())
             .Should().BeEquivalentTo(new[] { "Uno", "Tres" });
+        var auditadas = await propietario.RegistrosAuditoria.IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.EntidadId == rechazada.Id || r.EntidadId == siguiente.Id)
+            .Select(r => r.EntidadId)
+            .ToListAsync();
+        auditadas.Should().Equal(new[] { siguiente.Id }, "la auditoría de la lectura rechazada se retira con ella");
     }
 
     [Theory]
@@ -210,15 +217,27 @@ public class LecturaVegaAdjuntoBajoRlsTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime()
+    private CaeManagerDbContext CrearRuntime(bool conAuditoria = false)
     {
+        List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> interceptores =
+        [
+            new TenantSelladoInterceptor(_tenantDeLaPeticion),
+            new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), Usuario(), BaseDatosPostgresDePruebas.FirmanteContextoRls),
+        ];
+        if (conAuditoria)
+            interceptores.Add(new AuditoriaInterceptor(new ActorAuditoriaFijo(ActorAuditoria.Normal(_usuarioId))));
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
-            .AddInterceptors(
-                new TenantSelladoInterceptor(_tenantDeLaPeticion),
-                new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), Usuario(), BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .AddInterceptors(interceptores)
             .Options;
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), _tenantDeLaPeticion);
+    }
+
+    private sealed class ActorAuditoriaFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
     }
 
     private sealed class TenantActualPorAmbito : ITenantActual

@@ -27,7 +27,13 @@ public class LecturaVegaAdjuntoOptions
     /// <summary>
     /// Lecturas guardadas (leídas o fallidas, porque las dos consumen IA) que el camino en segundo plano hace como mucho
     /// por Tenant propietario y día UTC. Sin configurar, cero o negativo: no se lee nada aunque <see cref="Activa"/> esté
-    /// encendida. No afecta a F-05 (a demanda).
+    /// encendida. No afecta a F-05 (a demanda). Además de las filas guardadas, cada réplica cuenta en memoria sus llamadas
+    /// a Vega del día, guardaran fila o no.
+    /// <para>
+    /// Límite conocido: en una conmutación de líder, dos réplicas pueden coincidir un ciclo, calcular el mismo cupo y leer
+    /// los mismos adjuntos. Las filas nunca pasan del tope (unicidad por adjunto), pero ese ciclo puede costar hasta el
+    /// doble de llamadas que su cupo, con 20 (el lote) como máximo por réplica.
+    /// </para>
     /// </summary>
     public int? TopeDiarioPorTenant { get; set; }
 

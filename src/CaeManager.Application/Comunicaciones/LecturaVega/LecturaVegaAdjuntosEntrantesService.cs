@@ -84,9 +84,12 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         // Sin cota superior a propósito: una fila con la hora adelantada de otra réplica cuenta, no se escapa del tope.
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var inicioDelDia = ahora.Date;
+        var dia = DateOnly.FromDateTime(inicioDelDia);
         var hechasHoy = await comunicacionesContext.LecturasVegaAdjunto
             .CountAsync(l => l.LeidaEnUtc >= inicioDelDia, cancellationToken);
-        var cupo = Math.Max(tope - hechasHoy, 0);
+        // Segunda cota: las llamadas a Vega de hoy en esta réplica, guardaran fila o no (un guardado que falla siempre
+        // no deja fila y el adjunto se volvería a leer cada minuto).
+        var cupo = Math.Max(tope - Math.Max(hechasHoy, avisosTope.LlamadasDe(tenantId, dia)), 0);
 
         // La ventana se mide con la hora de ingesta, no con la de envío del mensaje (un correo enviado hace días y
         // recibido ahora se lee; uno ingerido antes de que existiera la columna, no). Solo los adjuntos aún por repartir:
@@ -108,11 +111,11 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             .ToListAsync(cancellationToken);
 
         var pendientes = candidatos.Take(cupo).ToList();
-        if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, DateOnly.FromDateTime(inicioDelDia)))
+        if (candidatos.Count > cupo && avisosTope.PrimeraVez(tenantId, dia))
         {
             logger.LogWarning(
                 "La lectura por Vega en segundo plano del tenant {TenantId} alcanzó su tope diario de {TopeDiario} lecturas el {DiaUtc}; los adjuntos pendientes no se leen hasta el día siguiente (UTC).",
-                tenantId, tope, DateOnly.FromDateTime(inicioDelDia));
+                tenantId, tope, dia);
         }
 
         var guardadas = 0;
@@ -128,6 +131,7 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                     adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoSinPresuponer, usarCache: false, cancellationToken);
                 if (resultado.EsFallido)
                 {
+                    avisosTope.RegistrarLlamada(tenantId, dia);
                     lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, resultado.Error.Codigo, reloj.GetUtcNow().UtcDateTime);
                 }
                 else if (resultado.Valor is not { } leida)
@@ -137,27 +141,33 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                 }
                 else
                 {
+                    avisosTope.RegistrarLlamada(tenantId, dia);
                     lectura = Construir(adjunto.Id, leida);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                // La llamada pudo llegar a Vega: cuenta para el tope aunque no deje fila.
+                avisosTope.RegistrarLlamada(tenantId, dia);
                 throw;
             }
             catch (PresupuestoMemoriaAgotadoException)
             {
-                // Sin hueco en el presupuesto de memoria: el adjunto sigue pendiente para la próxima pasada.
+                // Sin hueco en el presupuesto de memoria: el adjunto sigue pendiente para la próxima pasada. No llegó a
+                // Vega, así que no cuenta para el tope.
                 break;
             }
             catch (Exception ex)
             {
+                avisosTope.RegistrarLlamada(tenantId, dia);
                 logger.LogWarning(ex, "Vega no pudo leer el adjunto {AdjuntoId}; se guarda como lectura fallida.", adjunto.Id);
                 lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, reloj.GetUtcNow().UtcDateTime);
             }
 
             // Cada lectura se guarda sola (BAJA 5.1 de la revisión de la PR #2423): si otra réplica guardó antes la del
             // mismo adjunto, en una conmutación de líder, esta se descarta y el lote sigue con el adjunto siguiente.
-            if (!await repositorio.GuardarSiNoExisteAsync(lectura, cancellationToken))
+            // Sin el token de parada: la lectura ya está pagada, y perderla por un apagado haría releer el adjunto.
+            if (!await repositorio.GuardarSiNoExisteAsync(lectura, CancellationToken.None))
             {
                 logger.LogInformation(
                     "El adjunto {AdjuntoId} ya tenía una lectura de Vega guardada por otra ejecución; se descarta esta.", adjunto.Id);
