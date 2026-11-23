@@ -17,19 +17,25 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class LecturaVegaAdjuntosHostedServiceTests
 {
+    /// <summary>
+    /// El líder falso ejecuta el trabajo, así que un ámbito creado prueba que se llegó a enumerar Tenants: con el paso
+    /// encendido se crea uno (y la fábrica lanza, lo que el ciclo registra y absorbe); apagado o sin tope, ninguno.
+    /// </summary>
     [Theory]
-    [InlineData(false, true, 0)]
-    [InlineData(true, false, 0)]
-    [InlineData(false, false, 0)]
-    [InlineData(true, true, 1)]
-    public async Task Solo_pide_el_liderazgo_con_el_interruptor_propio_y_la_puerta_de_F05_encendidos(
-        bool interruptorPropio, bool puertaF05, int llamadasEsperadas)
+    [InlineData(false, true, 10, 0)]
+    [InlineData(true, false, 10, 0)]
+    [InlineData(false, false, 10, 0)]
+    [InlineData(true, true, null, 0)]
+    [InlineData(true, true, 0, 0)]
+    [InlineData(true, true, 10, 1)]
+    public async Task Solo_pide_el_liderazgo_con_el_interruptor_propio_su_tope_y_la_puerta_de_F05(
+        bool interruptorPropio, bool puertaF05, int? tope, int llamadasEsperadas)
     {
-        var lider = new LiderContado();
+        var lider = new LiderQueEjecuta();
         var ambitos = new FabricaDeAmbitosQueNoSeUsa();
         var servicio = new HostedServiceExpuesto(
             ambitos, lider,
-            Options.Create(new LecturaVegaAdjuntoOptions { Activa = interruptorPropio }),
+            Options.Create(new LecturaVegaAdjuntoOptions { Activa = interruptorPropio, TopeDiarioPorTenant = tope }),
             Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = puertaF05 }));
 
         using var cancelacion = new CancellationTokenSource();
@@ -38,13 +44,17 @@ public class LecturaVegaAdjuntosHostedServiceTests
         await FluentActions.Awaiting(() => ejecucion).Should().ThrowAsync<OperationCanceledException>();
 
         lider.Llamadas.Should().Be(llamadasEsperadas);
-        ambitos.Creados.Should().Be(0, "el líder falso no ejecuta el trabajo y, apagado, ni siquiera se le llama");
+        ambitos.Creados.Should().Be(llamadasEsperadas, "solo con todo encendido y un tope válido se enumeran Tenants");
     }
 
     [Fact]
-    public void Por_defecto_el_interruptor_propio_esta_apagado()
+    public void Por_defecto_el_interruptor_propio_esta_apagado_y_sin_tope()
     {
-        new LecturaVegaAdjuntoOptions().Activa.Should().BeFalse();
+        var porDefecto = new LecturaVegaAdjuntoOptions();
+        porDefecto.Activa.Should().BeFalse();
+        porDefecto.TopeDiarioPorTenant.Should().BeNull("la cifra la fija Chris antes del encendido");
+        new LecturaVegaAdjuntoOptions { Activa = true }.PuedeLeer.Should().BeFalse("sin tope falla cerrado");
+        new LecturaVegaAdjuntoOptions { Activa = true, TopeDiarioPorTenant = 1 }.PuedeLeer.Should().BeTrue();
         LecturaVegaAdjuntoOptions.SeccionConfiguracion.Should().Be("LecturaVegaAdjunto");
     }
 
@@ -57,19 +67,21 @@ public class LecturaVegaAdjuntosHostedServiceTests
         public Task Ejecutar(CancellationToken cancellationToken) => ExecuteAsync(cancellationToken);
     }
 
-    /// <summary>Cuenta las peticiones de liderazgo y no ejecuta el trabajo: aquí solo importa si se llega a pedir.</summary>
-    private sealed class LiderContado : IEleccionLiderService
+    /// <summary>Cuenta las peticiones de liderazgo y ejecuta el trabajo, como si esta réplica fuera la líder.</summary>
+    private sealed class LiderQueEjecuta : IEleccionLiderService
     {
         public int Llamadas { get; private set; }
 
-        public Task<bool> IntentarEjecutarComoLiderAsync(
+        public async Task<bool> IntentarEjecutarComoLiderAsync(
             string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken)
         {
             Llamadas++;
-            return Task.FromResult(false);
+            await trabajo(cancellationToken);
+            return true;
         }
     }
 
+    /// <summary>Cuenta los ámbitos pedidos y lanza: la prueba no llega a enumerar Tenants reales.</summary>
     private sealed class FabricaDeAmbitosQueNoSeUsa : IServiceScopeFactory
     {
         public int Creados { get; private set; }
@@ -77,7 +89,7 @@ public class LecturaVegaAdjuntosHostedServiceTests
         public IServiceScope CreateScope()
         {
             Creados++;
-            throw new InvalidOperationException("Con el paso apagado no se abre ningún ámbito.");
+            throw new InvalidOperationException("La prueba no abre ámbitos reales.");
         }
     }
 }

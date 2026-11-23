@@ -271,6 +271,8 @@ public static class ApplicationServiceCollectionExtensions
         // Lectura de adjuntos por Vega (DN-K): la comparten F-05 y la lectura en segundo plano de los adjuntos de entrada.
         services.AddScoped<Comunicaciones.LecturaVega.LectorVegaAdjunto>();
         services.AddScoped<Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService>();
+        // Singleton: el aviso del tope diario sale una vez por Tenant y día, no en cada ciclo de un minuto.
+        services.AddSingleton<Comunicaciones.LecturaVega.AvisosTopeLecturaVegaAdjunto>();
         services.AddScoped<Reclamaciones.DestinoDeReclamacionesEnviadasService>();
         // Estado en las plataformas del Centro y última reclamación de cada documento: lo leen las fichas 360 que fijan un Centro.
         services.AddScoped<
