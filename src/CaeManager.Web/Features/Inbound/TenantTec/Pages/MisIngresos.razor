@@ -126,11 +126,13 @@
         _rangoInvalido = _desde is not { } d || _hasta is not { } h || h < d;
         if (_rangoInvalido)
         {
+            _ingresos = null;
             _cargando = false;
             return;
         }
 
         _cargando = true;
+        _ingresos = null;
         _errorCarga = false;
         try
         {

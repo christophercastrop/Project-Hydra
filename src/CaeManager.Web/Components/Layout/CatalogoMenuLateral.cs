@@ -260,7 +260,7 @@ public static class CatalogoMenuLateral
         // contratista que autoriza la lectura de sus documentos. Gate propio e independiente de la línea Inbound
         // (ContextoMenuLateral.EsTenantTecInbound: al menos una autorización de lectura documental concedida como Tenant propietario, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
-        // Administrador, el rol que autorizan sus tres
+        // Administrador, el rol que autorizan sus cuatro
         // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos y en los carnés). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
@@ -381,10 +381,10 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(Roles.Administrador)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario), ClaveRotulo: "MenuInboundGobierno"),
 
-        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las tres páginas
+        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cuatro páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la
         // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, QuienLeeMisDocumentos.razor y, del
-        // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores).
+        // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
