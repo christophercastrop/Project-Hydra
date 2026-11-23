@@ -19,6 +19,7 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -343,6 +344,29 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("button.limpiar-filtros-barra").Click();
 
         cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
+    }
+
+    // Un texto a medias en «Desde» llega a la página como «» con la marca de no válido; «Limpiar todo» deja ambas en su valor
+    // vacío. Sin recrear el campo, el texto seguiría a la vista mientras la tabla y la exportación van sin fecha.
+    [Fact]
+    public async Task Limpiar_todo_vacia_tambien_la_fecha_a_medias_que_el_campo_sigue_enseñando()
+    {
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await cut.Find("input[data-campo-fecha]").InputAsync(new ChangeEventArgs { Value = "15/1" });
+        await cut.Find("input[data-campo-fecha]").BlurAsync(new FocusEventArgs());
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=error-fecha-incompleta]"), TimeSpan.FromSeconds(5));
+        cut.FindAll("a[download]").Should().BeEmpty();
+        // El texto tecleado vive en el navegador, no en el marcado: lo que el campo deja ver de él es su propio aviso.
+        cut.FindAll(".campo-mensaje-error").Should().Contain(e => e.TextContent.Contains("dd/mm/aaaa"));
+
+        cut.Find("button.limpiar-filtros-barra").Click();
+
+        cut.WaitForAssertion(() => mediador.UltimaConsulta.Trabajador.Should().BeNull(), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=error-fecha-incompleta]").Should().BeEmpty(), TimeSpan.FromSeconds(5));
+        cut.FindAll(".campo-mensaje-error").Should().BeEmpty("el campo recreado ya no enseña el texto a medias, que es lo que la tabla y la exportación usan");
+        cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().NotContain("desde="), TimeSpan.FromSeconds(5));
     }
 
     // ------------------------------------------------------------ Exportación

@@ -43,6 +43,7 @@ public partial class BitacoraIngresos
     private string _hasta = string.Empty;
     private bool _desdeNoValido;
     private bool _hastaNoValido;
+    private int _generacionFiltros;
 
     private DateOnly? DiaDesde => BitacoraIngresosUi.LeerDia(_desde);
 
@@ -174,6 +175,7 @@ public partial class BitacoraIngresos
         {
             _trabajador = _centro = _empresa = _desde = _hasta = string.Empty;
             _desdeNoValido = _hastaNoValido = false;
+            _generacionFiltros++;
         });
 
     private Task CambiarFiltroAsync(Action cambio)
