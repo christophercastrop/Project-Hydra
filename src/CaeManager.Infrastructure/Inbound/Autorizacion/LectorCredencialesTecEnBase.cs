@@ -1,0 +1,44 @@
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Infrastructure.Inbound.Autorizacion;
+
+/// <inheritdoc cref="ILectorCredencialesTec" />
+/// <remarks>
+/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_credenciales()</c> y no por EF: las credenciales viven en los
+/// Tenants TCE y la RLS <c>aislamiento_tenant</c> las oculta, como debe, a la conexión del Tenant TEC. No pasa ningún
+/// parámetro: el Tenant TEC y el usuario los toma la función del contexto firmado. Mismo patrón que
+/// <see cref="LectorVeredictosTecEnBase"/>. Una fila incoherente (disponible sin serie) lanza en vez de leerse como otra.
+/// </remarks>
+public class LectorCredencialesTecEnBase(CaeManagerDbContext dbContext) : ILectorCredencialesTec
+{
+    public async Task<IReadOnlyList<CredencialTecDto>> CredencialesAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);
+
+        return filas
+            .Select(f => new CredencialTecDto(
+                f.CredencialId, f.TenantTceId, f.TenantTceNombre, f.TrabajadorOrigenId, f.Disponible,
+                f.Disponible
+                    ? f.Serie ?? throw new InvalidOperationException("app_inbound_tec_credenciales devolvió una credencial disponible sin serie.")
+                    : null,
+                f.CentroId, f.CentroNombre, f.Disponible ? f.VigenteHasta : null, f.FechaDatosUtc))
+            .ToList();
+    }
+
+    // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
+    private sealed class FilaCredencial
+    {
+        public Guid CredencialId { get; init; }
+        public Guid TenantTceId { get; init; }
+        public string TenantTceNombre { get; init; } = string.Empty;
+        public Guid TrabajadorOrigenId { get; init; }
+        public bool Disponible { get; init; }
+        public int? Serie { get; init; }
+        public Guid CentroId { get; init; }
+        public string CentroNombre { get; init; } = string.Empty;
+        public DateOnly? VigenteHasta { get; init; }
+        public DateTime FechaDatosUtc { get; init; }
+    }
+}
