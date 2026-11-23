@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
@@ -48,10 +49,21 @@ public class PorteriaCentroTests : BunitContext
         /// <summary>Igual, para el primer registro de entrada o salida.</summary>
         public TaskCompletionSource? RetenerPrimerRegistro { get; set; }
 
+        /// <summary>
+        /// Si se fija, la primera petición que cumpla el predicado lanza un tiempo de espera agotado: una cancelación que no viene
+        /// del circuito de la página.
+        /// </summary>
+        public Func<object, bool>? TiempoDeEsperaEn { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Peticiones.Add(request);
+            if (TiempoDeEsperaEn is { } agota && agota(request))
+            {
+                TiempoDeEsperaEn = null;
+                throw new TaskCanceledException("tiempo de espera agotado simulado");
+            }
             if (request is ComprobarCredencialQuery && RetenerPrimeraComprobacion is { } retenida)
             {
                 RetenerPrimeraComprobacion = null;
@@ -118,6 +130,11 @@ public class PorteriaCentroTests : BunitContext
 
     private static readonly RequisitoPendienteDto PendienteDeSalud = new(null, null, null, null, ConsulteACoordinacion: true);
 
+    // El requisito de salud con nombre, estado y fecha reales: aunque el backend los mandase, la página no pinta ninguno.
+    private static readonly DateOnly VencimientoSalud = new(2026, 9, 15);
+    private static readonly RequisitoPendienteDto PendienteDeSaludConDatos =
+        new(Salud, SujetoDelRequisitoInbound.Trabajador, EstadoRequisitoPendiente.NoAcreditado, VencimientoSalud, ConsulteACoordinacion: true);
+
     private async Task<IRenderedComponent<PorteriaCentro>> AbrirAsync(Guid? centroId = null)
     {
         var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, centroId ?? CentroId));
@@ -180,9 +197,37 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-salida]").Should().ContainSingle("D-4: la salida se admite aunque ya no esté autorizado");
 
         // El requisito de salud: una línea genérica, sin nombre, estado ni fecha.
-        cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be("Requisito pendiente: consulta a coordinación");
+        cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be("Acceso denegado, consulte a coordinación");
         cut.Find("[data-pendiente=coordinacion]").Children.Should().BeEmpty();
         cut.Markup.Should().NotContain(Salud).And.NotContain("médic");
+    }
+
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.NoAutorizado, "rojo", "Acceso denegado, consulte a coordinación")]
+    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, "ambar", "Requisito pendiente, consulte a coordinación")]
+    public async Task El_requisito_de_salud_lleva_el_rotulo_de_D1_segun_el_veredicto_sin_nombre_estado_ni_fecha(
+        ResultadoComprobacionCredencial resultado, string color, string rotulo)
+    {
+        // D-1: en rojo, el rótulo decidido; en ámbar, otro que no contradiga «Puede entrar». El DTO trae nombre, estado y fecha
+        // reales del requisito de salud para que el test mida el filtrado de la página y no lo que ya filtra el backend.
+        _mediador.Comprobacion = Result.Exito(Dto(resultado,
+            [Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Rechazado, new DateOnly(2026, 10, 1)),
+             PendienteDeSaludConDatos]));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be(color);
+        var linea = cut.Find("[data-pendiente=coordinacion]");
+        linea.TextContent.Trim().Should().Be(rotulo);
+        linea.Children.Should().BeEmpty();
+        // El otro requisito sí sale con su estado y su fecha: la ausencia de los del requisito de salud no es porque no se pinten.
+        cut.Find("[data-pendiente=requisito]").TextContent.Should().Contain("Rechazado")
+            .And.Contain(new DateOnly(2026, 10, 1).ToString("d", System.Globalization.CultureInfo.CurrentCulture));
+
+        var markup = cut.Markup;
+        markup.Should().NotContain(Salud).And.NotContain("médic").And.NotContain("No acreditado")
+            .And.NotContain(VencimientoSalud.ToString("d", System.Globalization.CultureInfo.CurrentCulture))
+            .And.NotContain(VencimientoSalud.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -390,6 +435,162 @@ public class PorteriaCentroTests : BunitContext
             cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.",
                 "la comprobación encadenada no borra la confirmación del registro anterior");
         }
+    }
+
+    [Theory]
+    [InlineData(ResultadoComprobacionCredencial.NoAutorizado)]
+    [InlineData(ResultadoComprobacionCredencial.CredencialNoValida)]
+    public async Task Una_lectura_en_cola_no_tapa_un_veredicto_rojo_y_espera_en_el_campo_a_otro_Intro(ResultadoComprobacionCredencial rojo)
+    {
+        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
+        _mediador.Comprobacion = Result.Exito(rojo == ResultadoComprobacionCredencial.CredencialNoValida
+            ? ComprobacionCredencialDto.NoValida
+            : Dto(rojo));
+        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        retenida.SetResult();
+        await primera;
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo"), Plazo);
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("tras un veredicto rojo no se encadena la lectura siguiente");
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(Siguiente);
+
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente), Plazo);
+    }
+
+    [Fact]
+    public async Task Registrar_entrada_no_envia_nada_si_lo_comprobado_no_deja_entrar_aunque_el_clic_llegue_al_manejador()
+    {
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+
+        // Un clic que salió del navegador cuando el botón aún estaba pintado llega al manejador con lo comprobado ya en rojo.
+        var manejador = typeof(PorteriaCentro).GetMethod("RegistrarEntradaAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+        manejador.Should().NotBeNull();
+        await cut.InvokeAsync(() => (Task)manejador!.Invoke(cut.Instance, null)!);
+
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty("la guarda de la entrada está también en el manejador");
+        cut.FindAll("[data-pieza=porteria-confirmacion]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_Blazor_reutiliza_la_pagina_con_otro_Centro_recarga_y_no_arrastra_lo_del_anterior()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte"), new(OtroCentroId, "Planta Huesca Sur")];
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        cut.Find("[data-pieza=porteria-codigo]").Input("TALVEG-QR-PRUEBA-0002");
+
+        cut.Render(p => p.Add(c => c.CentroId, CentroId));
+        Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle("con el mismo Centro no se recarga");
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().ContainSingle();
+
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur").And.NotContain("Planta Zaragoza Norte"), Plazo);
+        Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2);
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("lo comprobado en el Centro anterior no se queda en pantalla");
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty();
+
+        await LeerAsync(cut);
+        Enviadas<ComprobarCredencialQuery>().Last().CentroId.Should().Be(OtroCentroId);
+    }
+
+    [Fact]
+    public async Task Si_Blazor_reutiliza_la_pagina_con_un_Centro_no_asignado_muestra_el_estado_de_no_asignado()
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-pieza=porteria-resultado], [data-pieza=porteria-codigo]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lo_que_vuelve_de_una_comprobacion_del_Centro_anterior_no_se_pinta_en_el_nuevo()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte"), new(OtroCentroId, "Planta Huesca Sur")];
+        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur"), Plazo);
+
+        retenida.SetResult();
+        await primera;
+
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("la respuesta era del Centro anterior");
+        cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("cargar")]
+    [InlineData("comprobar")]
+    [InlineData("registrar")]
+    public async Task Un_tiempo_de_espera_agotado_es_un_fallo_visible_y_no_un_cierre_de_la_pantalla(string donde)
+    {
+        _mediador.TiempoDeEsperaEn = donde switch
+        {
+            "cargar" => r => r is ObtenerMisCentrosDeControlAccesoQuery,
+            "comprobar" => r => r is ComprobarCredencialQuery,
+            _ => r => r is RegistrarEntradaCommand,
+        };
+        var cut = await AbrirAsync();
+        if (donde == "cargar")
+        {
+            cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudo abrir la portería"), Plazo);
+            return;
+        }
+
+        await LeerAsync(cut);
+        if (donde == "registrar")
+            cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
+        if (donde == "comprobar")
+            cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(CodigoLeido, "el código vuelve al campo");
+        else
+            cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle("lo comprobado se conserva para repetir el registro");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_la_comprobacion_falla_el_codigo_vuelve_al_campo_salvo_que_ya_se_haya_leido_otro(bool otraLectura)
+    {
+        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
+        _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(Error.Crear("Otro.Codigo", "Mensaje interno del backend"));
+        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        if (otraLectura)
+            cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        retenida.SetResult();
+        await primera;
+
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().Be(otraLectura ? Siguiente : CodigoLeido,
+            otraLectura ? "si mientras tanto se leyó otra credencial, manda la nueva" : "el código vuelve al campo para repetir");
+        cut.Markup.Should().NotContain("Mensaje interno del backend");
     }
 
     [Fact]

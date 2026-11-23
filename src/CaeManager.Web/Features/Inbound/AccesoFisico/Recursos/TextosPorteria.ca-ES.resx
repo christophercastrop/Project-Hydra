@@ -84,8 +84,11 @@
   <data name="PendientesTitulo" xml:space="preserve">
     <value>Requisits pendents</value>
   </data>
-  <data name="PendienteConsulteACoordinacion" xml:space="preserve">
-    <value>Requisit pendent: consulta-ho a coordinació</value>
+  <data name="PendienteConsulteACoordinacionDenegado" xml:space="preserve">
+    <value>Accés denegat, consulteu coordinació</value>
+  </data>
+  <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
+    <value>Requisit pendent, consulteu coordinació</value>
   </data>
   <data name="EstadoSinDocumentoValidado" xml:space="preserve">
     <value>Sense document validat</value>

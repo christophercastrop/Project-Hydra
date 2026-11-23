@@ -6,7 +6,8 @@
    Centro no asignado. La denegación real está en el backend (ComprobarCredencialQuery y los comandos de registro, por
    ComprobadorCredencialEnCentro); la página solo la refleja. Lo que se ve es la proyección de portería (D-1): nombre, DNI
    parcial, Empresa contratista, fecha máxima y los requisitos pendientes con su estado; un requisito que revela salud sale como
-   una línea genérica, sin nombre, estado ni fecha. *@
+   una línea genérica, sin nombre, estado ni fecha: «Acceso denegado, consulte a coordinación» en rojo (rótulo de D-1) y
+   «Requisito pendiente, consulte a coordinación» cuando el veredicto deja entrar (ámbar), para no contradecirlo. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.ControlAcceso)]
@@ -111,7 +112,7 @@
                             {
                                 @if (pendiente.ConsulteACoordinacion)
                                 {
-                                    <li data-pendiente="coordinacion">@Textos["PendienteConsulteACoordinacion"]</li>
+                                    <li data-pendiente="coordinacion">@ConsulteACoordinacion(c.Resultado)</li>
                                 }
                                 else
                                 {
@@ -178,30 +179,57 @@
     private Guid _claveEntrada;
     private Guid _claveSalida;
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    // El Centro para el que se pintó la página. Si Blazor reutiliza la instancia con otro CentroId (navegar de una portería a
+    // otra), se empieza de cero: nada de lo comprobado, leído o confirmado en el Centro anterior se queda en pantalla, y lo que
+    // vuelva de una petición lanzada para el anterior se descarta (cada cambio estrena una generación).
+    private Guid? _centroPintado;
+    private int _generacion;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_centroPintado == CentroId)
+            return Task.CompletedTask;
+
+        _centroPintado = CentroId;
+        _generacion++;
+        _centro = null;
+        _noAsignado = false;
+        _codigo = string.Empty;
+        _error = null;
+        _confirmacion = null;
+        _comprobarAlTerminar = false;
+        Olvidar();
+        return CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
+        var generacion = _generacion;
+        var centroId = CentroId;
         _cargando = true;
         _errorCarga = false;
         try
         {
             var centros = await Mediator.Send(new ObtenerMisCentrosDeControlAccesoQuery(), _ciclo.Token);
-            _centro = centros.FirstOrDefault(c => c.CentroId == CentroId);
+            if (generacion != _generacion)
+                return;
+            _centro = centros.FirstOrDefault(c => c.CentroId == centroId);
             _noAsignado = _centro is null;
             _enfocar = !_noAsignado;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
             // La pantalla ya no está.
         }
         catch (Exception)
         {
-            _errorCarga = true;
+            if (generacion == _generacion)
+                _errorCarga = true;
         }
         finally
         {
-            _cargando = false;
+            if (generacion == _generacion)
+                _cargando = false;
         }
     }
 
@@ -230,7 +258,8 @@
 
     // Un Intro con otra comprobación o un registro en vuelo no se pierde: queda pendiente y, al terminar, se comprueba lo que
     // haya en el campo (con cola en el torno, la credencial siguiente llega antes de la respuesta de la anterior). Si lo anterior
-    // terminó en error, no se encadena: el aviso se queda a la vista y la lectura siguiente sigue en el campo para repetir Intro.
+    // terminó en error o en rojo (no puede entrar o credencial no válida), no se encadena: el aviso o el veredicto se quedan a la
+    // vista y la lectura siguiente sigue en el campo para repetir Intro.
     private bool _comprobarAlTerminar;
 
     private Task ComprobarAsync() => ComprobarDesdeAsync(encadenada: false);
@@ -254,7 +283,8 @@
     }
 
     private bool PuedeEncadenar() =>
-        _comprobarAlTerminar && _error is null && !_noAsignado && !_ciclo.IsCancellationRequested && _codigo.Trim().Length > 0;
+        _comprobarAlTerminar && _error is null && !_noAsignado && !_ciclo.IsCancellationRequested && _codigo.Trim().Length > 0
+        && (_comprobacion is null || PuedeEntrar(_comprobacion.Resultado));
 
     // Encadenada tras otra comprobación o tras un registro, conserva la confirmación del registro anterior.
     private async Task ComprobarUnaAsync(bool encadenada)
@@ -274,9 +304,12 @@
         // siguiente tiene que empezar en un campo vacío. Si la comprobación falla, el código vuelve al campo para repetirla.
         _codigo = string.Empty;
         _comprobando = true;
+        var generacion = _generacion;
         try
         {
             var resultado = await Mediator.Send(new ComprobarCredencialQuery(token, CentroId), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
             if (resultado.EsFallido)
             {
                 Olvidar();
@@ -298,15 +331,20 @@
             _claveEntrada = IdentificadorEntidad.Nuevo();
             _claveSalida = IdentificadorEntidad.Nuevo();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
             // La pantalla ya no está.
         }
-        catch (Exception)
+        catch (Exception) when (generacion == _generacion)
         {
+            // Incluye una cancelación que no es del circuito (un tiempo de espera agotado): es un fallo, no un cierre.
             Olvidar();
             _error = Textos["ErrorGenerico"].Value;
             DevolverAlCampo(token);
+        }
+        catch (Exception)
+        {
+            // Fallo de una petición del Centro anterior: ya no hay nada suyo en pantalla.
         }
         finally
         {
@@ -315,8 +353,10 @@
         }
     }
 
-    private Task RegistrarEntradaAsync() =>
-        RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada");
+    // La guarda también aquí, no solo en el marcado: un clic que llega cuando lo comprobado ya es otro (o rojo) no envía la entrada.
+    private Task RegistrarEntradaAsync() => _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
+        ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
+        : Task.CompletedTask;
 
     private Task RegistrarSalidaAsync() =>
         RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
@@ -345,9 +385,12 @@
         _registrando = true;
         _error = null;
         _confirmacion = null;
+        var generacion = _generacion;
         try
         {
             var resultado = await Mediator.Send(comando(token), _ciclo.Token);
+            if (generacion != _generacion)
+                return;
             if (resultado.EsFallido)
             {
                 var codigo = resultado.Error.Codigo;
@@ -366,14 +409,18 @@
             _confirmacion = Textos[claveConfirmacion, comprobada.Nombre ?? string.Empty].Value;
             Olvidar();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
         {
             // La pantalla ya no está.
         }
+        catch (Exception) when (generacion == _generacion)
+        {
+            // Incluye un tiempo de espera agotado. Lo comprobado y la clave se conservan: repetir el registro no duplica la fila.
+            _error = Textos["ErrorGenerico"].Value;
+        }
         catch (Exception)
         {
-            // Lo comprobado y la clave se conservan: repetir el registro no duplica la fila.
-            _error = Textos["ErrorGenerico"].Value;
+            // Fallo de un registro del Centro anterior: ya no hay nada suyo en pantalla.
         }
         finally
         {
@@ -412,6 +459,12 @@
         ResultadoComprobacionCredencial.NoAutorizado => Textos["ResultadoNoAutorizado"].Value,
         _ => Textos["ResultadoNoValida"].Value,
     };
+
+    // D-1: el rótulo decidido en rojo; si el veredicto deja entrar (requisito en tolerancia), otro que no lo contradiga. Ninguno
+    // de los dos lleva nombre, estado ni fecha del requisito.
+    private string ConsulteACoordinacion(ResultadoComprobacionCredencial resultado) => PuedeEntrar(resultado)
+        ? Textos["PendienteConsulteACoordinacionTolerancia"].Value
+        : Textos["PendienteConsulteACoordinacionDenegado"].Value;
 
     private string Estado(EstadoRequisitoPendiente estado) => estado switch
     {
