@@ -497,6 +497,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.BootstrapOSiembra, "4 llamadas — el Tenant del Operador CAE externo de la cobertura (asignar a su equipo a la operación y vincular a sus Gestores CAE con su Coordinador CAE) y cada Tenant propietario (Alfa y Beta), todos aprovisionados o localizados por nombre por la propia siembra (DelegacionDemoSeeder.AprovisionarTenantAsync); inerte salvo DatosPrueba:Cobertura:Activo y rechazada fuera de Development"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"] =
             new(Categoria.BootstrapOSiembra, "3 llamadas — el Tenant de cada cuenta sembrada al completar una cuenta cortada sin rol y darle el segundo factor de siembra, el Tenant TCE (su cartera, sus contratos de acceso y sus plantillas) y cada Tenant TEC (su documentación y sus autorizaciones de lectura), todos aprovisionados o localizados por nombre por la propia siembra (DelegacionDemoSeeder.AprovisionarTenantAsync); inerte salvo DatosPrueba:Inbound:Activo y rechazada fuera de Development; su núcleo, SembrarLoteInboundAsync, lo alcanza además la vía administrativa, solo desde su modo de CLI (ver InboundDemoSoloDesdeElModoCliTests)"),
+        ["src/CaeManager.Infrastructure/Persistence/Seed/AccesoFisicoDemoSeeder.cs"] =
+            new(Categoria.BootstrapOSiembra, "3 llamadas — el Tenant TCE de la siembra Inbound (primero su credencial y su contrato de Montajes Moncayo, y después la portería, las evidencias y la credencial) y el Tenant TEC de Montajes Moncayo (la autorización de lectura y los Documentos originales que la evidencia cita), los dos localizados por su nombre exigido su marcador de demo; inerte salvo DatosPrueba:Inbound:AccesoFisico (con la siembra Inbound) y rechazada fuera de Development"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] =
             new(Categoria.BootstrapOSiembra, "4 llamadas — cada Tenant del lote Inbound, localizado por su nombre, para la negativa de datos de otra versión (tipos de salud o una Empresa propia con otro CIF), para saber si le queda algo por sembrar y para la autoverificación (sus recuentos y sus cuentas, bajo la RLS de AspNetUsers); solo lectura, y solo se alcanza desde el modo de CLI (ver InboundDemoSoloDesdeElModoCliTests)"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/LineaInboundDemoSeeder.cs"] =
@@ -674,6 +676,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/LineaInboundDemoSeeder.cs"] = 1,
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] = 4,
+            ["src/CaeManager.Infrastructure/Persistence/Seed/AccesoFisicoDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs"] = 8,
             ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundAutoverificacion.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] = 2,

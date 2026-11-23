@@ -1433,6 +1433,11 @@ using (var scope = app.Services.CreateScope())
         // ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
         await LineaInboundDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El control de acceso físico de esa siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
+        // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
+        // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).
+        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
         // producción: un Tenant sin el marcador de TEC participante y sin P es «Outbound heredado». Después de la cobertura, que crea ese Tenant; inerte fuera de

@@ -127,6 +127,17 @@ public class RegistroAuditoria : EntidadConTenant
     /// </summary>
     public const string AccionHuecoReconocido = "HuecoReconocido";
 
+    /// <summary>
+    /// Acciones de negocio de una <c>CredencialAcceso</c> de Inbound (plan de control de acceso físico, AF-09): la emisión
+    /// queda como «Creado»; regenerar (la serie anterior deja de valer) y revocar, con su acción propia, escrita por el
+    /// interceptor a petición de la credencial vía <see cref="IAccionAuditoriaPropia"/>. Comprobar no escribe nada y el
+    /// registro de una entrada es una fila de la bitácora de ingresos, no una modificación de la credencial.
+    /// </summary>
+    public const string AccionCredencialRegenerada = "CredencialRegenerada";
+
+    /// <inheritdoc cref="AccionCredencialRegenerada"/>
+    public const string AccionCredencialRevocada = "CredencialRevocada";
+
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
     public string Accion { get; private set; } = string.Empty;

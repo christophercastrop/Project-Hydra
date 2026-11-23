@@ -1,0 +1,200 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ControlAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Aprovisionamiento = CaeManager.Infrastructure.Persistence.Seed.DelegacionDemoSeeder;
+
+namespace CaeManager.Infrastructure.Persistence.Seed;
+
+/// <summary>
+/// Siembra de <b>Development</b> del control de acceso físico de Inbound (plan de control de acceso físico, AF-09), encima de
+/// la de <see cref="InboundDemoSeeder"/>: deja listo, para el primer recorrido E2E, el estado que en el producto produce el
+/// Gestor CAE del Tenant TCE. Es un lote aparte porque la siembra Inbound deja a propósito sin evidencias, credenciales ni
+/// portería a quien la revisa pantalla a pantalla.
+///
+/// <list type="bullet">
+/// <item>Un Usuario del Tenant TCE con el rol «Control de acceso» y el Centro de Zaragoza asignado: la portería.</item>
+/// <item>Las evidencias validadas de los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
+/// Trabajador del Tenant TEC Montajes Moncayo, y el seguro y la Seguridad Social de su Empresa contratista), con la procedencia
+/// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, autorización de lectura y Documento original.</item>
+/// <item>La credencial de ese Trabajador, emitida por la Gestora CAE.</item>
+/// </list>
+///
+/// <para>
+/// <b>Inerte por defecto.</b> Corre solo con <see cref="ClaveConfiguracion"/> además de <see cref="InboundDemoSeeder.ClaveConfiguracion"/>
+/// y únicamente en Development: comparte la contraseña pública de la demo. Idempotente: si el Tenant TCE ya tiene la credencial
+/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de los Documentos
+/// originales, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
+/// </para>
+/// </summary>
+public static class AccesoFisicoDemoSeeder
+{
+    public const string ClaveConfiguracion = "DatosPrueba:Inbound:AccesoFisico";
+
+    public const string EmailPorteriaTce = "porteria.deltasur.inbound@caemanager.local";
+
+    /// <summary>El Trabajador de la credencial: el primero del Tenant TEC Montajes Moncayo.</summary>
+    public const string NombreTrabajador = "Laura Gimeno Royo";
+
+    private const string AptitudMedica = "Certificado de aptitud médica";
+    private const string FormacionArt19 = "Formación PRL del puesto";
+    private const string CorrienteSeguridadSocial = "Certificado de estar al corriente con la Seguridad Social";
+    private const string SeguroResponsabilidadCivil = "Seguro de Responsabilidad Civil";
+
+    /// <summary>El tipo de la evidencia que el recorrido hace vencer: sin tolerancia, así que el Trabajador pasa a rojo.</summary>
+    public const string TipoQueVence = SeguroResponsabilidadCivil;
+
+    public static bool EstaActiva(IConfiguration configuration) =>
+        InboundDemoSeeder.EstaActiva(configuration) && configuration.GetValue<bool>(ClaveConfiguracion);
+
+    public static async Task SeedAsync(
+        CaeManagerDbContext db,
+        UserManager<ApplicationUser> userManager,
+        IConfiguration configuration,
+        IHostEnvironment entorno,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (!EstaActiva(configuration))
+            return;
+
+        if (!entorno.IsDevelopment())
+            throw new InvalidOperationException(
+                $"{ClaveConfiguracion} solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
+                "siembra una portería con la contraseña pública de la demo local (CredencialesDemo).");
+
+        var tenants = await db.Tenants
+            .Where(t => (t.Nombre == InboundDemoSeeder.NombreTenantTce || t.Nombre == InboundDemoSeeder.NombreTenantMoncayo)
+                        && t.DatosDemoCompletadosEnUtc != null)
+            .ToDictionaryAsync(t => t.Nombre, t => t.Id, cancellationToken);
+        if (!tenants.TryGetValue(InboundDemoSeeder.NombreTenantTce, out var tceId)
+            || !tenants.TryGetValue(InboundDemoSeeder.NombreTenantMoncayo, out var tecId))
+        {
+            logger.LogWarning("La siembra de acceso físico no encuentra los Tenants de la siembra Inbound: no escribe nada.");
+            return;
+        }
+
+        var dni = DatosPruebaSeeder.GenerarDniValido(63_100_000);
+        var hoy = DiaDeNegocio.Hoy();
+
+        // ── Tenant TCE: ya sembrado, el contrato de Moncayo y los tipos de documento de sus plantillas ──────────────
+        Guid contratoId;
+        Dictionary<string, Guid> tiposTce;
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            if (await db.CredencialesAcceso.AnyAsync(c => c.TenantOrigenId == tecId, cancellationToken))
+                return;
+
+            contratoId = await db.ContratosAcceso
+                .Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo && c.TenantContratistaId == tecId)
+                .Select(c => c.Id)
+                .SingleAsync(cancellationToken);
+            tiposTce = await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, t => t.Id, cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+
+        // ── Tenant TEC: la autorización de lectura al Tenant TCE y los Documentos originales ─────────────────────────
+        Guid autorizacionId;
+        Guid trabajadorId;
+        List<(string Tipo, Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento, bool DeTrabajador)> originales;
+        using (AmbitoTenantExplicito.Establecer(tecId))
+        {
+            autorizacionId = await db.AutorizacionesLecturaDocumental
+                .Where(a => a.TenantDestinatarioId == tceId && a.ContratoAccesoId == contratoId)
+                .Select(a => a.Id)
+                .SingleAsync(cancellationToken);
+            trabajadorId = await db.Trabajadores.Where(t => t.Dni == dni).Select(t => t.Id).SingleAsync(cancellationToken);
+            var tiposTec = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+            var documentos = await db.Documentos
+                .Where(d => d.TrabajadorId == trabajadorId || d.EmpresaId != null)
+                .ToListAsync(cancellationToken);
+            originales = documentos
+                .Select(d => (Tipo: tiposTec[d.TipoDocumentoId], DocumentoId: d.Id, d.FechaEmision, d.FechaVencimiento,
+                    DeTrabajador: d.TrabajadorId != null))
+                .ToList();
+            db.ChangeTracker.Clear();
+        }
+
+        // ── Tenant TCE: la cuenta de portería (como UsuarioAsync del lote Inbound), las evidencias y la credencial ───
+        var gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
+                      ?? throw new InvalidOperationException("La siembra de acceso físico no encuentra a la Gestora CAE de la siembra Inbound.");
+        var credenciales = CredencialesDemo.Resolver(configuration, entorno);
+        var porteria = await Aprovisionamiento.CrearUsuarioConsultoraAsync(
+                           db, userManager, credenciales, logger, tceId, EmailPorteriaTce,
+                           "Portería Logística Delta Sur (Inbound demo)", Roles.ControlAcceso, cancellationToken)
+                       ?? throw new InvalidOperationException($"No se pudo sembrar el usuario de portería {EmailPorteriaTce}.");
+
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            if ((await userManager.GetRolesAsync(porteria)).Count == 0)
+            {
+                var conRol = await userManager.AddToRoleAsync(porteria, Roles.ControlAcceso);
+                if (!conRol.Succeeded)
+                    throw new InvalidOperationException(
+                        $"No se pudo asignar el rol de control de acceso a {EmailPorteriaTce}: " +
+                        string.Join(", ", conRol.Errors.Select(e => e.Description)));
+                if (!await db.AceptacionesTerminos.AnyAsync(a => a.UsuarioId == porteria.Id, cancellationToken))
+                    await AceptacionTerminosSeedHelper.AceptarParaUsuarioDeSemillaAsync(db, porteria.Id, cancellationToken);
+            }
+
+            var zaragoza = await db.Centros.SingleAsync(c => c.Nombre == InboundDemoSeeder.CentroZaragoza, cancellationToken);
+            if (!await db.UsuariosControlAccesoCentro.AnyAsync(a => a.UsuarioId == porteria.Id && a.CentroId == zaragoza.Id, cancellationToken))
+                db.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(porteria.Id, zaragoza.Id));
+
+            var ahora = DateTime.UtcNow;
+            EvidenciaInbound.Procedencia Procedencia(Guid documentoId) => new(contratoId, tecId, documentoId, autorizacionId);
+            var trabajador = new EvidenciaInbound.Sujeto(trabajadorId, NombreTrabajador, dni);
+            var empresa = new EvidenciaInbound.Sujeto(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0));
+            var archivo = new EvidenciaInbound.ArchivoCopiado(
+                "inbound-demo/acceso-fisico/copia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256));
+
+            var aptitud = Original(originales, AptitudMedica, deTrabajador: true);
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                Procedencia(aptitud.DocumentoId), tiposTce[AptitudMedica], trabajador, aptitud.Emision, aptitud.Vencimiento,
+                soloConclusionAptitud: true, ConclusionAptitud.Apto, archivo: null, gestora.Id, ahora));
+
+            var formacion = Original(originales, FormacionArt19, deTrabajador: true);
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                Procedencia(formacion.DocumentoId), tiposTce[FormacionArt19], trabajador, formacion.Emision, formacion.Vencimiento,
+                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
+
+            var seguro = Original(originales, SeguroResponsabilidadCivil, deTrabajador: false);
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                Procedencia(seguro.DocumentoId), tiposTce[SeguroResponsabilidadCivil], empresa, seguro.Emision, seguro.Vencimiento,
+                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
+
+            // El certificado de la Seguridad Social que el Tenant TEC siembra venció hace cinco días (dentro de la tolerancia, en
+            // ámbar). Aquí se valida con una emisión reciente: «Fija 1 mes» desde ella da vigencia de sobra y el Trabajador
+            // sale en verde, que es el estado del que parte el recorrido.
+            var seguridadSocial = Original(originales, CorrienteSeguridadSocial, deTrabajador: false);
+            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                Procedencia(seguridadSocial.DocumentoId), tiposTce[CorrienteSeguridadSocial], empresa, hoy.AddDays(-5), fechaVencimiento: null,
+                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
+
+            db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora));
+
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+
+        logger.LogInformation(
+            "Siembra de acceso físico lista: portería {Porteria} y credencial de {Trabajador}.", EmailPorteriaTce, NombreTrabajador);
+    }
+
+    private static (Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento) Original(
+        IEnumerable<(string Tipo, Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento, bool DeTrabajador)> originales,
+        string tipo, bool deTrabajador)
+    {
+        var o = originales.Single(d => d.Tipo == tipo && d.DeTrabajador == deTrabajador);
+        return (o.DocumentoId, o.Emision, o.Vencimiento);
+    }
+}

@@ -19,6 +19,44 @@ public class CredencialAccesoTests
 
     private static CredencialAcceso Emitida() => CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora);
 
+    private static string? Consumir(CredencialAcceso credencial) =>
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria();
+
+    [Fact]
+    public void Emitir_no_pide_accion_propia_porque_su_fila_de_auditoria_es_la_de_creacion()
+    {
+        Consumir(Emitida()).Should().BeNull();
+    }
+
+    [Fact]
+    public void Regenerar_pide_su_accion_de_auditoria_una_sola_vez()
+    {
+        var credencial = Emitida();
+
+        credencial.Regenerar("Ana Pérez", "12345678Z", Usuario, Ahora.AddHours(1));
+
+        Consumir(credencial).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada);
+        Consumir(credencial).Should().BeNull("la marca es de un solo uso");
+    }
+
+    [Fact]
+    public void Revocar_pide_su_accion_de_auditoria_una_sola_vez()
+    {
+        var credencial = Emitida();
+
+        credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Usuario, Ahora.AddHours(1));
+
+        Consumir(credencial).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
+        Consumir(credencial).Should().BeNull("la marca es de un solo uso");
+    }
+
+    [Fact]
+    public void Las_acciones_de_la_credencial_caben_en_la_columna_de_accion()
+    {
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada.Length.Should().BeLessThanOrEqualTo(20);
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada.Length.Should().BeLessThanOrEqualTo(20);
+    }
+
     [Fact]
     public void Emitir_deja_la_credencial_emitida_en_la_serie_uno_con_la_instantanea_del_sujeto()
     {

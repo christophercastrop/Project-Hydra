@@ -541,7 +541,7 @@ public class TerminologiaCanonicaTests
         // de la interfaz repite el de la entidad legacy DelegacionTenant, deuda terminológica, para no esconder qué lee).
         // 404 → 410 (2026-11-19, D3, revisión puente ronda 1, hallazgo 6): la interfaz se llama IComandoSobreDelegacionTenant y
         // su propiedad DelegacionTenantId, el nombre de la entidad legacy que lee, para no presentarla como Asignación de Operación.
-        ["Delegacion"] = 410,
+        ["Delegacion"] = 411,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un
