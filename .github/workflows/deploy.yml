@@ -478,6 +478,20 @@ jobs:
         # `despliegue` saca la imagen de la poda de liberar-disco.sh (la
         # retiene imagenes-retenidas.sh) y `migraciones-ef` es el inventario
         # que volver-atras.sh compara con __EFMigrationsHistory.
+        #
+        # Reintento acotado (#2432): el Dockerfile no reintenta descargas de
+        # apt (Acquire::Retries=0) y un corte transitorio del runner hacia
+        # archive o security.ubuntu.com tumbaba el job hasta un rerun manual.
+        # Este primer intento no corta el job (continue-on-error); si falla,
+        # el paso siguiente espera 30 s y construye una sola vez más con el
+        # MISMO comando y las mismas fuentes oficiales de la base: la imagen de
+        # producción nunca usa un espejo de reserva (decisión del 2026-11-11,
+        # ver el Dockerfile). El guion del comando tiene que ser idéntico en los
+        # dos pasos (AptAcotadoEnCiTests lo fija). Exportar, firmar y publicar
+        # van después de la guarda y se hacen una sola vez, sobre la imagen del
+        # intento que terminó bien: un `docker build` fallido no etiqueta nada.
+        id: construir-imagen
+        continue-on-error: true
         run: |
           set -euo pipefail
           MIGRACIONES_EF="$(bash deploy/listar-migraciones-ef.sh .)"
@@ -487,6 +501,32 @@ jobs:
             --label "es.talveg.despliegue=caemanager" \
             --label "es.talveg.migraciones-ef=$MIGRACIONES_EF" \
             -t "caemanager:$SHA_DESPLEGADO" .
+
+      - name: Esperar antes del segundo intento del build
+        if: steps.construir-imagen.outcome == 'failure'
+        run: |
+          echo "::warning::El primer intento del build de la imagen falló; se reintenta una vez, con las mismas fuentes oficiales, dentro de 30 s."
+          sleep 30
+
+      - name: Construir la imagen (segundo intento, mismas fuentes oficiales)
+        id: construir-imagen-reintento
+        if: steps.construir-imagen.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          MIGRACIONES_EF="$(bash deploy/listar-migraciones-ef.sh .)"
+          docker build \
+            --build-arg "REVISION=$SHA_DESPLEGADO" \
+            --label "org.opencontainers.image.revision=$SHA_DESPLEGADO" \
+            --label "es.talveg.despliegue=caemanager" \
+            --label "es.talveg.migraciones-ef=$MIGRACIONES_EF" \
+            -t "caemanager:$SHA_DESPLEGADO" .
+
+      - name: Fallar si los dos intentos del build fallaron
+        if: steps.construir-imagen.outcome == 'failure' && steps.construir-imagen-reintento.outcome != 'success'
+        run: |
+          echo "::error::El build de la imagen de producción falló en los dos intentos. La causa está en el log de los dos pasos de build: su continue-on-error no los marca en rojo."
+          exit 1
 
       - name: Exportar la imagen y escribir el manifiesto
         run: |

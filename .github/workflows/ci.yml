@@ -1292,6 +1292,9 @@ jobs:
           base_final="$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+final[[:space:]]*$/\1/p' Dockerfile)"
           [ -n "$base_final" ] || { echo "::error::No encuentro la etapa «final» del Dockerfile."; exit 1; }
           codename="$(docker run --rm --entrypoint sh "$base_final" -c '. /etc/os-release && echo "$VERSION_CODENAME"')"
+          # El segundo intento del build (más abajo) vuelve a pedir un espejo de
+          # reserva para el mismo codename.
+          echo "codename=${codename}" >> "$GITHUB_OUTPUT"
           # Solo vale un 200 final con la descarga completa: sin -L curl no sigue
           # un 3xx, y con -f lo daría por bueno sin haber alcanzado el InRelease. El
           # código de salida de curl también cuenta (un 200 cortado no vale).
@@ -1319,7 +1322,21 @@ jobs:
       # load: true (además de push: false) mete la imagen en el daemon local
       # de este runner — sin esto, Trivy no tendría qué escanear en el paso
       # siguiente.
+      #
+      # Reintento acotado (#2432). Que la sonda de arriba responda no garantiza
+      # que archive o security sigan respondiendo minutos después: en el run
+      # 45144846147 la sonda pasó y apt perdió luego la conexión con los dos
+      # (91.189.91.81/.82:80). El Dockerfile no reintenta descargas
+      # (Acquire::Retries=0), así que un corte transitorio tumbaba el job. El
+      # primer intento no corta el job (continue-on-error); si falla, se pide
+      # un espejo de reserva fuera de ubuntu.com y se construye una sola vez
+      # más con él. Si fallan los dos, el paso de guarda falla el job y los
+      # pasos que usan la imagen no se ejecutan. El espejo solo sirve los
+      # ficheros: apt sigue verificando cada InRelease con las claves de la
+      # base, y la lista blanca del Dockerfile solo admite esas reservas.
       - name: Construir imagen Docker
+        id: construir-imagen
+        continue-on-error: true
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -1328,6 +1345,41 @@ jobs:
           load: true
           tags: caemanager:ci
           build-args: ${{ steps.espejo-ubuntu.outputs.build-args }}
+
+      - name: Elegir el espejo de reserva para el segundo intento
+        id: espejo-reserva
+        if: steps.construir-imagen.outcome == 'failure'
+        env:
+          CODENAME: ${{ steps.espejo-ubuntu.outputs.codename }}
+        run: |
+          set -euo pipefail
+          [ -n "$CODENAME" ] || { echo "::error::La sonda de la imagen no dejó el codename de la base."; exit 1; }
+          if base="$(bash .github/actions/apt-acotado/elegir-espejo.sh "$CODENAME" solo-reserva)"; then
+            echo "::warning::El primer intento del build falló: el segundo se construye con el espejo de reserva ${base}"
+            echo "build-args=ESPEJO_UBUNTU=${base}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::El primer intento del build falló y ningún espejo de reserva responde para ${CODENAME}: el segundo se construye con las fuentes de la base."
+            echo "build-args=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Construir imagen Docker (segundo intento, espejo de reserva)
+        id: construir-imagen-reintento
+        if: steps.construir-imagen.outcome == 'failure'
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: caemanager:ci
+          build-args: ${{ steps.espejo-reserva.outputs.build-args }}
+
+      - name: Fallar si los dos intentos del build fallaron
+        if: steps.construir-imagen.outcome == 'failure' && steps.construir-imagen-reintento.outcome != 'success'
+        run: |
+          echo "::error::El build de la imagen falló en los dos intentos (fuentes de la sonda y espejo de reserva). La causa está en el log de los dos pasos de build: su continue-on-error no los marca en rojo."
+          exit 1
 
       # El publish sin blazor.web.js termina bien y deja la interactividad
       # rota en silencio (ver el comentario del publish en el Dockerfile).
