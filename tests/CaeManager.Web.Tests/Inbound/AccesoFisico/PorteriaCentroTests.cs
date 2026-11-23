@@ -42,10 +42,18 @@ public class PorteriaCentroTests : BunitContext
         public int FallosDeRedPendientes { get; set; }
         public List<object> Peticiones { get; } = [];
 
+        /// <summary>Si se fija, la primera comprobación espera a que el test la suelte: una comprobación en vuelo.</summary>
+        public TaskCompletionSource? RetenerPrimeraComprobacion { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Peticiones.Add(request);
+            if (request is ComprobarCredencialQuery && RetenerPrimeraComprobacion is { } retenida)
+            {
+                RetenerPrimeraComprobacion = null;
+                await retenida.Task;
+            }
             if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && FallosDeRedPendientes > 0)
             {
                 FallosDeRedPendientes--;
@@ -172,7 +180,10 @@ public class PorteriaCentroTests : BunitContext
     [Fact]
     public async Task Ningun_estado_ni_resultado_sale_en_crudo_y_nada_de_la_proyeccion_completa_llega_al_DOM()
     {
-        // Aunque el backend mandase campos de la proyección completa, la página no los pinta.
+        // Mide la proyección de portería tal como llega del backend: los Id del sujeto que trae (Trabajador, Contrato) no se pintan,
+        // ningún enum sale en crudo y el requisito de salud llega ya sin nombre ni estado. Que llegue así lo fija
+        // ComprobarCredencialTests en Application; esta página no recibe la proyección completa (el rol «Control de acceso» no
+        // tiene ValidarInbound) y este test no prueba qué haría con ella.
         _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
             [Pendiente("Seguro de responsabilidad civil", EstadoRequisitoPendiente.SinDocumentoValidado),
              Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Rechazado),
@@ -285,6 +296,63 @@ public class PorteriaCentroTests : BunitContext
         comando.Token.Should().Be(Token);
         comando.Medio.Should().Be(MedioRegistroAcceso.PorteriaWeb);
         Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task En_una_misma_comprobacion_la_entrada_y_la_salida_llevan_claves_distintas()
+    {
+        // Una entrada que llegó a escribirse pero volvió con un corte, seguida de «Registrar salida»: con la misma clave, el
+        // backend respondería ClaveYaUsada a la salida para siempre, porque el tipo es distinto.
+        _mediador.FallosDeRedPendientes = 1;
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => cut.Find(".alerta-formulario").TextContent.Should().Contain("No se pudo completar"), Plazo);
+        cut.Find("[data-accion=registrar-salida]").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-confirmacion]").Should().ContainSingle(), Plazo);
+
+        var entrada = Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which;
+        var salida = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
+        salida.ClaveIdempotencia.Should().NotBe(entrada.ClaveIdempotencia);
+    }
+
+    [Fact]
+    public async Task Una_lectura_con_otra_comprobacion_en_vuelo_no_se_pierde_y_se_comprueba_al_terminar()
+    {
+        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
+        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerPrimeraComprobacion = retenida;
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(Token);
+        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+
+        // Cola en el torno: la credencial siguiente se lee antes de que vuelva la respuesta de la primera.
+        cut.Find("[data-pieza=porteria-codigo]").Input(Siguiente);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle("la segunda espera a que termine la primera");
+
+        retenida.SetResult();
+        await primera;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(Token, Siguiente), Plazo);
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(), Plazo);
+
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle()
+            .Which.Token.Should().Be(Siguiente, "lo que se registra es la última credencial leída"), Plazo);
+    }
+
+    [Fact]
+    public void Mis_Centros_enlaza_cada_Centro_con_su_porteria()
+    {
+        var cut = Render<CaeManager.Web.Features.Inbound.ControlAcceso.Pages.MisCentrosControlAcceso>();
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=mis-centros]").Should().ContainSingle(), Plazo);
+
+        var enlace = cut.Find($"[data-centro='{CentroId}'] a");
+        enlace.GetAttribute("href").Should().Be($"/inbound/porteria/{CentroId}");
+        enlace.TextContent.Should().Be("Planta Zaragoza Norte");
     }
 
     [Fact]

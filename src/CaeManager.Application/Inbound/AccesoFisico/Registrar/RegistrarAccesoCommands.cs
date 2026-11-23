@@ -27,7 +27,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 
 /// <summary>Lo que piden los dos comandos de registro.</summary>
 /// <param name="Token">El QR leído; no se guarda.</param>
-/// <param name="ClaveIdempotencia">La pone la portería por cada intento de registro; repetirla devuelve lo ya registrado.</param>
+/// <param name="ClaveIdempotencia">La pone la portería, una por comprobación de la credencial y tipo de registro; un reintento
+/// repite la misma, y repetirla devuelve lo ya registrado.</param>
 /// <param name="FechaDatosInstantaneaUtc">Solo con <see cref="MedioRegistroAcceso.SinConexion"/>, y obligatoria con él.</param>
 public interface ISolicitudRegistroAcceso
 {

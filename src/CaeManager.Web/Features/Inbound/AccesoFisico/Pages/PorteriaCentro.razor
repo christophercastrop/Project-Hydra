@@ -228,11 +228,31 @@
             await ComprobarAsync();
     }
 
+    // Un Intro con otra comprobación o un registro en vuelo no se pierde: queda pendiente y, al terminar, se comprueba lo que
+    // haya en el campo (con cola en el torno, la credencial siguiente llega antes de la respuesta de la anterior).
+    private bool _comprobarAlTerminar;
+
     private async Task ComprobarAsync()
     {
         if (_comprobando || _registrando)
+        {
+            _comprobarAlTerminar = true;
             return;
+        }
 
+        do
+        {
+            _comprobarAlTerminar = false;
+            await ComprobarUnaAsync();
+        }
+        while (_comprobarAlTerminar && HayLecturaPendiente());
+        _comprobarAlTerminar = false;
+    }
+
+    private bool HayLecturaPendiente() => !_noAsignado && !_ciclo.IsCancellationRequested && _codigo.Trim().Length > 0;
+
+    private async Task ComprobarUnaAsync()
+    {
         var token = _codigo.Trim();
         _error = null;
         _confirmacion = null;
@@ -261,8 +281,10 @@
             _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida ? null : token;
             _claveEntrada = IdentificadorEntidad.Nuevo();
             _claveSalida = IdentificadorEntidad.Nuevo();
-            // El campo queda limpio para la credencial siguiente; lo comprobado sigue en pantalla hasta registrar.
-            _codigo = string.Empty;
+            // El campo queda limpio para la credencial siguiente; lo comprobado sigue en pantalla hasta registrar. Si mientras
+            // tanto se leyó otra, se conserva para comprobarla después.
+            if (_codigo.Trim() == token)
+                _codigo = string.Empty;
         }
         catch (OperationCanceledException)
         {
@@ -287,6 +309,18 @@
         RegistrarAsync(token => new RegistrarSalidaCommand(token, CentroId, _claveSalida), "SalidaRegistrada");
 
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
+    {
+        await RegistrarUnaAsync(comando, claveConfirmacion);
+        if (_comprobarAlTerminar && !_registrando && !_comprobando)
+        {
+            if (HayLecturaPendiente())
+                await ComprobarAsync();
+            else
+                _comprobarAlTerminar = false;
+        }
+    }
+
+    private async Task RegistrarUnaAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
         if (_registrando || _comprobando || _tokenComprobado is not { } token || _comprobacion is not { } comprobada)
             return;
