@@ -13,6 +13,7 @@ using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,6 +59,24 @@ public class PorteriaCentroTests : BunitContext
         /// </summary>
         public Func<object, bool>? TiempoDeEsperaEn { get; set; }
 
+        /// <summary>
+        /// Retenciones en orden de llegada, para tener varias peticiones del mismo tipo en vuelo (la del Centro anterior y la del
+        /// nuevo): cada petición de ese tipo toma la siguiente y espera a que el test la suelte (o la haga fallar con
+        /// <see cref="TaskCompletionSource.SetException(Exception)"/>). Sin ninguna en la cola, la petición responde enseguida.
+        /// </summary>
+        public Queue<TaskCompletionSource> CargasRetenidas { get; } = new();
+        public Queue<TaskCompletionSource> ComprobacionesRetenidas { get; } = new();
+        public Queue<TaskCompletionSource> RegistrosRetenidos { get; } = new();
+
+        /// <summary>
+        /// Si se fija, la primera carga de «Mis Centros» responde con esta lista (tomada al llegar la petición, no al soltarla) y
+        /// las siguientes con <see cref="MisCentros"/>: la respuesta tardía del Centro anterior es distinta de la del nuevo.
+        /// </summary>
+        public IReadOnlyList<CentroDeControlAccesoDto>? MisCentrosDeLaPrimeraCarga { get; set; }
+
+        /// <summary>La respuesta de la comprobación según el Centro de la petición; sin entrada, <see cref="Comprobacion"/>.</summary>
+        public Dictionary<Guid, Result<ComprobacionCredencialDto>> ComprobacionEnCentro { get; } = [];
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
@@ -67,20 +86,38 @@ public class PorteriaCentroTests : BunitContext
                 TiempoDeEsperaEn = null;
                 throw new TaskCanceledException("tiempo de espera agotado simulado");
             }
+            var misCentros = MisCentros;
+            if (request is ObtenerMisCentrosDeControlAccesoQuery && MisCentrosDeLaPrimeraCarga is { } primeraLista)
+            {
+                MisCentrosDeLaPrimeraCarga = null;
+                misCentros = primeraLista;
+            }
             if (request is ObtenerMisCentrosDeControlAccesoQuery && RetenerPrimeraCarga is { } cargaRetenida)
             {
                 RetenerPrimeraCarga = null;
                 await cargaRetenida.Task;
+            }
+            else if (request is ObtenerMisCentrosDeControlAccesoQuery && CargasRetenidas.TryDequeue(out var enColaCarga))
+            {
+                await enColaCarga.Task;
             }
             if (request is ComprobarCredencialQuery && RetenerPrimeraComprobacion is { } retenida)
             {
                 RetenerPrimeraComprobacion = null;
                 await retenida.Task;
             }
+            else if (request is ComprobarCredencialQuery && ComprobacionesRetenidas.TryDequeue(out var enColaComprobacion))
+            {
+                await enColaComprobacion.Task;
+            }
             if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && RetenerPrimerRegistro is { } registroRetenido)
             {
                 RetenerPrimerRegistro = null;
                 await registroRetenido.Task;
+            }
+            else if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && RegistrosRetenidos.TryDequeue(out var enColaRegistro))
+            {
+                await enColaRegistro.Task;
             }
             if (request is RegistrarEntradaCommand or RegistrarSalidaCommand && FallosDeRedPendientes > 0)
             {
@@ -90,8 +127,8 @@ public class PorteriaCentroTests : BunitContext
 
             return (TResponse)(request switch
             {
-                ObtenerMisCentrosDeControlAccesoQuery => (object)MisCentros,
-                ComprobarCredencialQuery => Comprobacion,
+                ObtenerMisCentrosDeControlAccesoQuery => (object)misCentros,
+                ComprobarCredencialQuery q => ComprobacionEnCentro.TryGetValue(q.CentroId, out var enCentro) ? enCentro : Comprobacion,
                 RegistrarEntradaCommand => Registro ?? Result.Exito(
                     new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Entrada, VeredictoRegistroAcceso.Autorizado, DateTime.UtcNow, false)),
                 RegistrarSalidaCommand => Registro ?? Result.Exito(
@@ -211,7 +248,7 @@ public class PorteriaCentroTests : BunitContext
     [Theory]
     [InlineData(ResultadoComprobacionCredencial.NoAutorizado, "rojo", "Acceso denegado, consulte a coordinación")]
     [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, "ambar", "Requisito pendiente, consulte a coordinación")]
-    public async Task El_requisito_de_salud_lleva_el_rotulo_de_D1_segun_el_veredicto_sin_nombre_estado_ni_fecha(
+    public async Task El_requisito_de_salud_se_rotula_segun_el_veredicto_sin_nombre_estado_ni_fecha(
         ResultadoComprobacionCredencial resultado, string color, string rotulo)
     {
         // D-1: en rojo, el rótulo decidido; en ámbar, otro que no contradiga «Puede entrar». El DTO trae nombre, estado y fecha
@@ -379,7 +416,6 @@ public class PorteriaCentroTests : BunitContext
     [Fact]
     public async Task Una_lectura_con_otra_comprobacion_en_vuelo_no_se_pierde_y_se_comprueba_al_terminar()
     {
-        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
         var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.RetenerPrimeraComprobacion = retenida;
         var cut = await AbrirAsync();
@@ -410,7 +446,6 @@ public class PorteriaCentroTests : BunitContext
     [InlineData(true)]
     public async Task Una_lectura_con_un_registro_en_vuelo_no_tapa_el_resultado_del_registro(bool registroFalla)
     {
-        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
@@ -448,7 +483,6 @@ public class PorteriaCentroTests : BunitContext
     [InlineData(ResultadoComprobacionCredencial.CredencialNoValida)]
     public async Task Una_lectura_en_cola_no_tapa_un_veredicto_rojo_y_espera_en_el_campo_a_otro_Intro(ResultadoComprobacionCredencial rojo)
     {
-        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
         _mediador.Comprobacion = Result.Exito(rojo == ResultadoComprobacionCredencial.CredencialNoValida
             ? ComprobacionCredencialDto.NoValida
             : Dto(rojo));
@@ -523,72 +557,342 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-pieza=porteria-resultado], [data-pieza=porteria-codigo]").Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Lo_que_vuelve_de_una_comprobacion_del_Centro_anterior_no_se_pinta_en_el_nuevo()
-    {
+    // Las pruebas de cambio de Centro con una petición del anterior en vuelo cubren cada continuación de la página (éxito, fallo,
+    // catch y finally de la carga, la comprobación y el registro, y lo que se encadena detrás): cada una falla si su continuación
+    // tocase el estado sin comprobar la generación.
+    private const string Siguiente = "TALVEG-QR-PRUEBA-0002";
+    private const string Tercera = "TALVEG-QR-PRUEBA-0003";
+
+    private static TaskCompletionSource Retencion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void DosCentros() =>
         _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte"), new(OtroCentroId, "Planta Huesca Sur")];
-        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static void CambiarAlOtroCentro(IRenderedComponent<PorteriaCentro> cut)
+    {
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle(), Plazo);
+        cut.Markup.Should().Contain("Planta Huesca Sur");
+    }
+
+    /// <summary>Escribe el código y pulsa Intro; devuelve el manejador en curso (termina cuando termina lo que dispara).</summary>
+    private static Task Intro(IRenderedComponent<PorteriaCentro> cut, string codigo)
+    {
+        cut.Find("[data-pieza=porteria-codigo]").Input(codigo);
+        return cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+    }
+
+    private static void Soltar(TaskCompletionSource retenida, bool conExcepcion)
+    {
+        if (conExcepcion)
+            retenida.SetException(new HttpRequestException("corte de red simulado"));
+        else
+            retenida.SetResult();
+    }
+
+    [Theory]
+    [InlineData("exito")]
+    [InlineData("sin-capacidad")]
+    [InlineData("error")]
+    [InlineData("excepcion")]
+    public async Task Lo_que_vuelve_de_una_comprobacion_del_Centro_anterior_no_se_pinta_en_el_nuevo(string respuesta)
+    {
+        DosCentros();
+        _mediador.ComprobacionEnCentro[CentroId] = respuesta switch
+        {
+            "sin-capacidad" => Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad),
+            "error" => Result.Fallo<ComprobacionCredencialDto>(Error.Crear("Otro.Codigo", "Mensaje interno del backend")),
+            _ => Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado)),
+        };
+        var retenida = Retencion();
         _mediador.RetenerPrimeraComprobacion = retenida;
         var cut = await AbrirAsync();
 
-        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
-        var primera = cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var primera = Intro(cut, CodigoLeido);
         cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
-        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur"), Plazo);
+        CambiarAlOtroCentro(cut);
 
-        retenida.SetResult();
+        Soltar(retenida, conExcepcion: respuesta == "excepcion");
         await primera;
+        await DejarTerminarAsync(cut);
 
         cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("la respuesta era del Centro anterior");
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Una_carga_del_Centro_anterior_que_vuelve_tarde_no_pisa_el_Centro_nuevo()
-    {
-        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte"), new(OtroCentroId, "Planta Huesca Sur")];
-        var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _mediador.RetenerPrimeraCarga = retenida;
-        var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, CentroId));
-        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle(), Plazo);
-
-        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur"), Plazo);
-        retenida.SetResult();
-        await DejarTerminarAsync(cut);
-
-        cut.Markup.Should().Contain("Planta Huesca Sur").And.NotContain("Planta Zaragoza Norte",
-            "la carga del Centro anterior se descarta");
-        await LeerAsync(cut);
-        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle().Which.CentroId.Should().Be(OtroCentroId);
+        cut.FindAll(".alerta-formulario").Should().BeEmpty("el fallo era de la comprobación del Centro anterior");
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().BeEmpty("el Centro nuevo sí está asignado");
+        cut.Find("[data-pieza=porteria-codigo]").GetAttribute("value").Should().BeEmpty(
+            "el código leído en el Centro anterior no vuelve al campo del nuevo");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Un_registro_del_Centro_anterior_que_vuelve_tarde_no_se_pinta_en_el_nuevo(bool sinCapacidad)
+    public async Task Una_carga_del_Centro_anterior_que_vuelve_tarde_no_pisa_el_Centro_nuevo(bool cargaFalla)
     {
-        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte"), new(OtroCentroId, "Planta Huesca Sur")];
+        // La carga del Centro anterior responde con otra lista, sin el Centro nuevo: si su respuesta tardía se aplicase, el Centro
+        // nuevo saldría como no asignado o con el nombre del anterior, según con qué Centro se buscase en ella.
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte")];
+        DosCentros();
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraCarga = retenida;
+        var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, CentroId));
+        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle(), Plazo);
+
+        CambiarAlOtroCentro(cut);
+        Soltar(retenida, conExcepcion: cargaFalla);
+        await DejarTerminarAsync(cut);
+
+        cut.Markup.Should().Contain("Planta Huesca Sur").And.NotContain("Planta Zaragoza Norte",
+            "la carga del Centro anterior se descarta");
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().BeEmpty("el Centro nuevo sí está asignado");
+        cut.Markup.Should().NotContain("No se pudo abrir la portería", "el fallo era de la carga del Centro anterior");
+        await LeerAsync(cut);
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle().Which.CentroId.Should().Be(OtroCentroId);
+    }
+
+    [Fact]
+    public async Task Una_carga_del_Centro_anterior_que_termina_no_da_por_cargado_el_Centro_nuevo()
+    {
+        DosCentros();
+        var anterior = Retencion();
+        var nueva = Retencion();
+        _mediador.CargasRetenidas.Enqueue(anterior);
+        _mediador.CargasRetenidas.Enqueue(nueva);
+        var cut = Render<PorteriaCentro>(p => p.Add(c => c.CentroId, CentroId));
+        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().ContainSingle(), Plazo);
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2), Plazo);
+
+        anterior.SetResult();
+        await DejarTerminarAsync(cut);
+
+        cut.Markup.Should().Contain("esqueleto", "la carga del Centro nuevo sigue en vuelo");
+        cut.FindAll("[data-pieza=porteria-codigo]").Should().BeEmpty();
+
+        nueva.SetResult();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur").And.NotContain("esqueleto"), Plazo);
+    }
+
+    [Fact]
+    public async Task Una_comprobacion_del_Centro_anterior_que_termina_no_apaga_la_del_Centro_nuevo()
+    {
+        DosCentros();
+        var anterior = Retencion();
+        var nueva = Retencion();
+        _mediador.ComprobacionesRetenidas.Enqueue(anterior);
+        _mediador.ComprobacionesRetenidas.Enqueue(nueva);
+        var cut = await AbrirAsync();
+        var primera = Intro(cut, CodigoLeido);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        CambiarAlOtroCentro(cut);
+
+        // El Centro nuevo no espera a la comprobación del anterior: la suya sale enseguida.
+        var segunda = Intro(cut, Siguiente);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        anterior.SetResult();
+        await primera;
+        await DejarTerminarAsync(cut);
+
+        cut.Find("[data-accion=comprobar]").HasAttribute("disabled").Should().BeTrue("la comprobación del Centro nuevo sigue en vuelo");
+        await Intro(cut, Tercera);
+        Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2, "con una comprobación en vuelo, la lectura siguiente espera su turno");
+
+        nueva.SetResult();
+        await segunda;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        Enviadas<ComprobarCredencialQuery>().Skip(1).Should().OnlyContain(q => q.CentroId == OtroCentroId);
+    }
+
+    [Fact]
+    public async Task Una_comprobacion_del_Centro_anterior_que_termina_no_encadena_ni_borra_la_lectura_pendiente_del_nuevo()
+    {
+        DosCentros();
+        var anterior = Retencion();
+        var nueva = Retencion();
+        _mediador.ComprobacionesRetenidas.Enqueue(anterior);
+        _mediador.ComprobacionesRetenidas.Enqueue(nueva);
+        var cut = await AbrirAsync();
+        var primera = Intro(cut, CodigoLeido);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        CambiarAlOtroCentro(cut);
+
+        // Cola en el torno del Centro nuevo: la tercera lectura queda pendiente de la comprobación que sigue en vuelo.
+        var segunda = Intro(cut, Siguiente);
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2), Plazo);
+        await Intro(cut, Tercera);
+        anterior.SetResult();
+        await primera;
+        await DejarTerminarAsync(cut);
+
+        Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2,
+            "la comprobación del Centro anterior no encadena la lectura pendiente del nuevo en paralelo con la que sigue en vuelo");
+
+        nueva.SetResult();
+        await segunda;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
+            "la lectura pendiente del Centro nuevo no se pierde"), Plazo);
+    }
+
+    [Theory]
+    [InlineData("exito")]
+    [InlineData("sin-capacidad")]
+    [InlineData("entrada-no-autorizada")]
+    [InlineData("clave-ya-usada")]
+    [InlineData("excepcion")]
+    public async Task Un_registro_del_Centro_anterior_que_vuelve_tarde_no_se_pinta_en_el_nuevo(string respuesta)
+    {
+        DosCentros();
         var cut = await AbrirAsync();
         await LeerAsync(cut);
-        var retenido = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retenido = Retencion();
         _mediador.RetenerPrimerRegistro = retenido;
-        if (sinCapacidad)
-            _mediador.Registro = Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+        _mediador.Registro = respuesta switch
+        {
+            "sin-capacidad" => Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad),
+            "entrada-no-autorizada" => Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada),
+            "clave-ya-usada" => Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada),
+            _ => null,
+        };
         var registro = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
 
-        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Planta Huesca Sur"), Plazo);
-        retenido.SetResult();
+        // En el Centro nuevo se lee otra credencial (ámbar) mientras el registro del anterior sigue en vuelo.
+        CambiarAlOtroCentro(cut);
+        _mediador.ComprobacionEnCentro[OtroCentroId] = Result.Exito(Dto(ResultadoComprobacionCredencial.AutorizadoEnTolerancia));
+        await LeerAsync(cut, Siguiente);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("ambar");
+
+        Soltar(retenido, conExcepcion: respuesta == "excepcion");
         await registro;
         await DejarTerminarAsync(cut);
 
         cut.FindAll("[data-pieza=porteria-no-asignado]").Should().BeEmpty("el Centro nuevo sí está asignado");
         cut.FindAll("[data-pieza=porteria-confirmacion]").Should().BeEmpty("la confirmación era del Centro anterior");
-        cut.Markup.Should().NotContain("Lucía Ferrer Gil");
-        cut.FindAll("[data-pieza=porteria-codigo]").Should().ContainSingle();
+        cut.FindAll(".alerta-formulario").Should().BeEmpty("el rechazo o el fallo eran del registro del Centro anterior");
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("ambar",
+            "lo comprobado en el Centro nuevo sigue a la vista: el registro del anterior no lo olvida");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_registro_del_Centro_anterior_que_termina_no_apaga_el_del_Centro_nuevo()
+    {
+        DosCentros();
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        var anterior = Retencion();
+        var nuevo = Retencion();
+        _mediador.RegistrosRetenidos.Enqueue(anterior);
+        _mediador.RegistrosRetenidos.Enqueue(nuevo);
+        var registroAnterior = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+
+        CambiarAlOtroCentro(cut);
+        await LeerAsync(cut, Siguiente);
+        var registroNuevo = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().HaveCount(2), Plazo);
+        anterior.SetResult();
+        await registroAnterior;
+        await DejarTerminarAsync(cut);
+
+        cut.Find("[data-accion=registrar-entrada]").HasAttribute("disabled").Should().BeTrue("el registro del Centro nuevo sigue en vuelo");
+        await Intro(cut, Tercera);
+        Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2, "con un registro en vuelo, la lectura siguiente espera su turno");
+
+        nuevo.SetResult();
+        await registroNuevo;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(CodigoLeido, Siguiente, Tercera), Plazo);
+        cut.Find("[data-pieza=porteria-confirmacion]").TextContent.Should().Be("Entrada de Lucía Ferrer Gil registrada.");
+        Enviadas<RegistrarEntradaCommand>().Last().CentroId.Should().Be(OtroCentroId);
+    }
+
+    [Fact]
+    public async Task Un_registro_del_Centro_anterior_que_termina_no_borra_la_lectura_pendiente_del_nuevo()
+    {
+        DosCentros();
+        // En el Centro nuevo, rojo: solo se ofrece la salida, y tras un rojo no se encadena; tras registrar la salida, sí.
+        _mediador.ComprobacionEnCentro[OtroCentroId] = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        var anterior = Retencion();
+        var nuevo = Retencion();
+        _mediador.RegistrosRetenidos.Enqueue(anterior);
+        _mediador.RegistrosRetenidos.Enqueue(nuevo);
+        var registroAnterior = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+
+        CambiarAlOtroCentro(cut);
+        await LeerAsync(cut, Siguiente);
+        cut.Find("[data-pieza=porteria-resultado]").GetAttribute("data-estado").Should().Be("rojo");
+        var salida = cut.Find("[data-accion=registrar-salida]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle(), Plazo);
+        await Intro(cut, Tercera);
+        anterior.SetResult();
+        await registroAnterior;
+        await DejarTerminarAsync(cut);
+        Enviadas<ComprobarCredencialQuery>().Should().HaveCount(2, "la lectura espera a que termine el registro de salida");
+
+        nuevo.SetResult();
+        await salida;
+        cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Select(q => q.Token).Should().Equal(new[] { CodigoLeido, Siguiente, Tercera },
+            "el registro del Centro anterior no borra la lectura que esperaba en el nuevo"), Plazo);
+    }
+
+    private ElementReference CampoActual(IRenderedComponent<PorteriaCentro> cut) =>
+        (ElementReference)typeof(PorteriaCentro).GetField("_campo", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance)!;
+
+    private List<JSRuntimeInvocation> Focos() =>
+        JSInterop.Invocations.Where(i => i.Identifier.EndsWith("domWrapper.focus", StringComparison.Ordinal)).ToList();
+
+    [Theory]
+    [InlineData("comprobar")]
+    [InlineData("registrar")]
+    public async Task El_foco_va_al_campo_del_Centro_vigente_y_una_operacion_del_anterior_no_lo_pide(string operacion)
+    {
+        DosCentros();
+        var cut = await AbrirAsync();
+        cut.WaitForAssertion(() => Focos().Should().ContainSingle(), Plazo);
+        var campoAnterior = CampoActual(cut);
+        Focos()[0].Arguments[0].Should().Be(campoAnterior);
+
+        var retenida = Retencion();
+        Task enVuelo;
+        if (operacion == "comprobar")
+        {
+            _mediador.RetenerPrimeraComprobacion = retenida;
+            enVuelo = Intro(cut, CodigoLeido);
+            cut.WaitForAssertion(() => Enviadas<ComprobarCredencialQuery>().Should().ContainSingle(), Plazo);
+        }
+        else
+        {
+            await LeerAsync(cut);
+            _mediador.RetenerPrimerRegistro = retenida;
+            enVuelo = cut.Find("[data-accion=registrar-entrada]").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        }
+        var antes = Focos().Count;
+
+        var cargaNueva = Retencion();
+        _mediador.CargasRetenidas.Enqueue(cargaNueva);
+        cut.Render(p => p.Add(c => c.CentroId, OtroCentroId));
+        cut.WaitForAssertion(() => Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2), Plazo);
+        await DejarTerminarAsync(cut);
+        Focos().Should().HaveCount(antes, "mientras carga el Centro nuevo no hay campo que enfocar, y la referencia aún es la del anterior");
+
+        cargaNueva.SetResult();
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(antes + 1), Plazo);
+        var campoNuevo = CampoActual(cut);
+        campoNuevo.Id.Should().NotBe(campoAnterior.Id, "el Centro nuevo pinta su propio campo");
+        Focos()[^1].Arguments[0].Should().Be(campoNuevo);
+
+        retenida.SetResult();
+        await enVuelo;
+        await DejarTerminarAsync(cut);
+        Focos().Should().HaveCount(antes + 1, "la operación del Centro anterior no pide foco en el nuevo");
+
+        await LeerAsync(cut, Siguiente);
+        cut.WaitForAssertion(() => Focos().Should().HaveCount(antes + 2), Plazo);
+        Focos()[^1].Arguments[0].Should().Be(CampoActual(cut), "tras una operación vigente el foco vuelve al campo");
     }
 
     [Fact]
@@ -605,21 +909,33 @@ public class PorteriaCentroTests : BunitContext
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
     }
 
+    // Verde, ámbar y rojo en los dos idiomas: el color, el veredicto y el rótulo del requisito de salud. En verde el backend no
+    // manda requisitos pendientes; aquí se le pasa uno para medir que la página tampoco contradiría «Puede entrar» con él.
     [Theory]
-    [InlineData(ResultadoComprobacionCredencial.NoAutorizado, "Accés denegat, consulteu coordinació")]
-    [InlineData(ResultadoComprobacionCredencial.AutorizadoEnTolerancia, "Requisit pendent, consulteu coordinació")]
-    public async Task En_catalan_el_requisito_de_salud_lleva_el_rotulo_de_D1_segun_el_veredicto(
-        ResultadoComprobacionCredencial resultado, string rotulo)
+    [InlineData("es-ES", ResultadoComprobacionCredencial.Autorizado, "verde", "Puede entrar", "Requisito pendiente, consulte a coordinación")]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.AutorizadoEnTolerancia, "ambar", "Puede entrar, con documentación en tolerancia", "Requisito pendiente, consulte a coordinación")]
+    [InlineData("es-ES", ResultadoComprobacionCredencial.NoAutorizado, "rojo", "No puede entrar", "Acceso denegado, consulte a coordinación")]
+    [InlineData("ca-ES", ResultadoComprobacionCredencial.Autorizado, "verde", "Pot entrar", "Requisit pendent, consulteu coordinació")]
+    [InlineData("ca-ES", ResultadoComprobacionCredencial.AutorizadoEnTolerancia, "ambar", "Pot entrar, amb documentació en tolerància", "Requisit pendent, consulteu coordinació")]
+    [InlineData("ca-ES", ResultadoComprobacionCredencial.NoAutorizado, "rojo", "No pot entrar", "Accés denegat, consulteu coordinació")]
+    public async Task En_cada_idioma_el_color_el_veredicto_y_el_rotulo_del_requisito_de_salud_siguen_al_resultado(
+        string cultura, ResultadoComprobacionCredencial resultado, string color, string veredicto, string rotulo)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         try
         {
-            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
             _mediador.Comprobacion = Result.Exito(Dto(resultado, [PendienteDeSaludConDatos]));
             var cut = await AbrirAsync();
             await LeerAsync(cut);
 
-            cut.Find("[data-pendiente=coordinacion]").TextContent.Trim().Should().Be(rotulo);
+            var seccion = cut.Find("[data-pieza=porteria-resultado]");
+            seccion.GetAttribute("data-estado").Should().Be(color);
+            seccion.ClassList.Should().Contain($"porteria-{color}");
+            cut.Find(".porteria-veredicto").TextContent.Trim().Should().Be(veredicto);
+            var linea = cut.Find("[data-pendiente=coordinacion]");
+            linea.TextContent.Trim().Should().Be(rotulo);
+            linea.Children.Should().BeEmpty();
             cut.Markup.Should().NotContain(Salud);
         }
         finally
@@ -673,7 +989,6 @@ public class PorteriaCentroTests : BunitContext
     [InlineData(true)]
     public async Task Si_la_comprobacion_falla_el_codigo_vuelve_al_campo_salvo_que_ya_se_haya_leido_otro(bool otraLectura)
     {
-        const string Siguiente = "TALVEG-QR-PRUEBA-0002";
         _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(Error.Crear("Otro.Codigo", "Mensaje interno del backend"));
         var retenida = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.RetenerPrimeraComprobacion = retenida;

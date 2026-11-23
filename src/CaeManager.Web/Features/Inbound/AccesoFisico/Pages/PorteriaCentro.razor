@@ -181,7 +181,10 @@
 
     // El Centro para el que se pintó la página. Si Blazor reutiliza la instancia con otro CentroId (navegar de una portería a
     // otra), se empieza de cero: nada de lo comprobado, leído o confirmado en el Centro anterior se queda en pantalla, y lo que
-    // vuelva de una petición lanzada para el anterior se descarta (cada cambio estrena una generación).
+    // vuelva de una petición lanzada para el anterior se descarta (cada cambio estrena una generación). La regla vale para toda
+    // continuación de una petición (éxito, fallo, catch y finally, y lo que se encadena detrás): solo toca el estado si su
+    // generación sigue vigente. Por eso las marcas de petición en vuelo también se ponen a cero aquí: la petición del Centro
+    // anterior ya no las apagará, y el Centro nuevo no debe esperar por ella.
     private Guid? _centroPintado;
     private int _generacion;
 
@@ -197,10 +200,16 @@
         _codigo = string.Empty;
         _error = null;
         _confirmacion = null;
+        _comprobando = false;
+        _registrando = false;
         _comprobarAlTerminar = false;
+        _enfocar = false;
         Olvidar();
         return CargarAsync();
     }
+
+    // El campo de lectura solo está pintado fuera de la carga, del error de carga y del Centro no asignado (ver el marcado).
+    private bool CampoPintado => !_cargando && !_errorCarga && !_noAsignado;
 
     private async Task CargarAsync()
     {
@@ -235,8 +244,10 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Sin Id, el campo no está pintado (cargando o Centro no asignado).
-        if (!_enfocar || string.IsNullOrEmpty(_campo.Id))
+        // El foco pedido espera a un render con el campo pintado: una ElementReference no se vacía al retirarse el elemento, así
+        // que mientras carga el Centro nuevo todavía apunta al campo del anterior, y enfocarla perdería el foco del Centro vigente.
+        // Solo piden foco la carga y las operaciones de la generación vigente; un cambio de Centro anula lo pedido antes.
+        if (!_enfocar || !CampoPintado || string.IsNullOrEmpty(_campo.Id))
             return;
         _enfocar = false;
         try
@@ -249,8 +260,9 @@
         }
         catch (JSException)
         {
-            // El campo dejó de estar pintado entre el render y el foco (una ElementReference no se vacía al retirarse el
-            // elemento): sin foco no se pierde nada, y la página no debe caer al aviso de error por ello.
+            // Carrera estrecha que el estado no puede evitar: un render posterior retiró el campo en el navegador antes de que
+            // llegara la llamada de foco (por ejemplo, un cambio de Centro justo después de este render). El render que vuelva a
+            // pintar el campo pide su propio foco; la página no debe caer al aviso de error por esto.
         }
     }
 
@@ -277,10 +289,15 @@
             return;
         }
 
+        var generacion = _generacion;
         do
         {
             _comprobarAlTerminar = false;
             await ComprobarUnaAsync(encadenada);
+            // Si mientras tanto se cambió de Centro, lo que haya pendiente es del Centro nuevo: ni se encadena ni se borra
+            // desde aquí (se comprobaría en paralelo con la petición en vuelo del Centro nuevo, o se perdería su lectura).
+            if (generacion != _generacion)
+                return;
             encadenada = true;
         }
         while (PuedeEncadenar());
@@ -353,9 +370,12 @@
         }
         finally
         {
-            _comprobando = false;
+            // La marca del Centro anterior ya se puso a cero al cambiar; apagarla ahora apagaría la del Centro nuevo.
             if (generacion == _generacion)
+            {
+                _comprobando = false;
                 _enfocar = !_noAsignado;
+            }
         }
     }
 
@@ -369,7 +389,11 @@
 
     private async Task RegistrarAsync(Func<string, IRequest<Result<RegistroAccesoDto>>> comando, string claveConfirmacion)
     {
+        var generacion = _generacion;
         await RegistrarUnaAsync(comando, claveConfirmacion);
+        // Tras un cambio de Centro, lo pendiente es del Centro nuevo (igual que al encadenar comprobaciones).
+        if (generacion != _generacion)
+            return;
         if (PuedeEncadenar())
             await ComprobarDesdeAsync(encadenada: true);
         else
@@ -434,9 +458,12 @@
         }
         finally
         {
-            _registrando = false;
+            // Como al comprobar: la marca del Centro anterior ya se puso a cero al cambiar.
             if (generacion == _generacion)
+            {
+                _registrando = false;
                 _enfocar = !_noAsignado;
+            }
         }
     }
 
