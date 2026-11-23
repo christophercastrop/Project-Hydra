@@ -156,6 +156,66 @@
   <data name="Continuar" xml:space="preserve">
     <value>Continua</value>
   </data>
+  <data name="CrAvisoPresencia" xml:space="preserve">
+    <value>Descarregar el carnet no registra l&apos;entrada al centre: l&apos;entrada es registra a la porteria.</value>
+  </data>
+  <data name="CrColAccion" xml:space="preserve">
+    <value>Acció</value>
+  </data>
+  <data name="CrColCentros" xml:space="preserve">
+    <value>Centres</value>
+  </data>
+  <data name="CrColCliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="CrColEstado" xml:space="preserve">
+    <value>Estat</value>
+  </data>
+  <data name="CrColFechaDatos" xml:space="preserve">
+    <value>Data de les dades</value>
+  </data>
+  <data name="CrColTrabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="CrDescargar" xml:space="preserve">
+    <value>Descarregar carnet</value>
+  </data>
+  <data name="CrErrorDescarga" xml:space="preserve">
+    <value>No s&apos;ha pogut descarregar el carnet. Torna-ho a provar.</value>
+  </data>
+  <data name="CrNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="CrNombreArchivo" xml:space="preserve">
+    <value>carnet-d-acces.pdf</value>
+  </data>
+  <data name="CrNotaDatosCambian" xml:space="preserve">
+    <value>Si les dades canvien, descarrega el carnet de nou.</value>
+  </data>
+  <data name="CrPdfEmpresa" xml:space="preserve">
+    <value>Empresa</value>
+  </data>
+  <data name="CrPdfFechaDatos" xml:space="preserve">
+    <value>Data de les dades: {0}</value>
+  </data>
+  <data name="CrPdfPuesto" xml:space="preserve">
+    <value>Lloc de treball</value>
+  </data>
+  <data name="CrPdfTitulo" xml:space="preserve">
+    <value>Carnet d&apos;accés · {0}</value>
+  </data>
+  <data name="CrTitulo" xml:space="preserve">
+    <value>Carnets dels meus treballadors</value>
+  </data>
+  <data name="CrVacioDescripcion" xml:space="preserve">
+    <value>Apareixen quan un client emet la credencial d&apos;accés d&apos;algun dels teus treballadors.</value>
+  </data>
+  <data name="CrVacioTitulo" xml:space="preserve">
+    <value>Encara no hi ha carnets</value>
+  </data>
+  <data name="CrValidoHasta" xml:space="preserve">
+    <value>Vàlid fins al {0}</value>
+  </data>
   <data name="DetALaVista" xml:space="preserve">
     <value>A la vista</value>
   </data>
