@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Components;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// AF-01: el rol «Control de acceso» (portería del Tenant TCE) solo entra en «Mis Centros». Las páginas de Inbound lo deniegan
+/// AF-01 y AF-07: el rol «Control de acceso» (portería del Tenant TCE) solo entra en «Mis Centros» y en la portería de un Centro,
+/// que se abre desde «Mis Centros» y no desde el menú. Las demás páginas de Inbound lo deniegan
 /// (403 por <c>[Authorize(Roles)]</c>: contratos, validación y todo lo demás bajo <c>/inbound</c>), y su menú es un único grupo con
 /// un único enlace.
 /// </summary>
@@ -43,13 +44,13 @@ public class ControlAccesoMenuYAutorizacionTests
     }
 
     [Fact]
-    public void Ninguna_pagina_de_Inbound_salvo_Mis_Centros_admite_al_rol_de_control_de_acceso()
+    public void Ninguna_pagina_de_Inbound_salvo_Mis_Centros_y_la_porteria_admite_al_rol_de_control_de_acceso()
     {
         var paginas = typeof(MisCentrosControlAcceso).Assembly.GetTypes()
             .Where(t => typeof(IComponent).IsAssignableFrom(t)
                         && t.Namespace is { } ns && ns.StartsWith("CaeManager.Web.Features.Inbound", StringComparison.Ordinal)
                         && t.GetCustomAttributes<RouteAttribute>(true).Any(r => r.Template.StartsWith("/inbound/", StringComparison.Ordinal))
-                        && t != typeof(MisCentrosControlAcceso))
+                        && t != typeof(MisCentrosControlAcceso) && t != typeof(PorteriaCentro))
             .ToList();
 
         paginas.Should().NotBeEmpty();
@@ -70,6 +71,14 @@ public class ControlAccesoMenuYAutorizacionTests
         RolesDe(typeof(MisCentrosControlAcceso)).Should().Equal(Roles.ControlAcceso);
         typeof(MisCentrosControlAcceso).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template)
             .Should().Contain("/" + Ruta, "el enlace del menú lleva a una página que existe");
+    }
+
+    [Fact]
+    public void La_porteria_solo_admite_al_rol_de_control_de_acceso_y_cuelga_de_un_Centro()
+    {
+        RolesDe(typeof(PorteriaCentro)).Should().Equal(Roles.ControlAcceso);
+        typeof(PorteriaCentro).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template)
+            .Should().Equal("/inbound/porteria/{CentroId:guid}");
     }
 
     [Fact]

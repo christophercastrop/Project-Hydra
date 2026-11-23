@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Portería</value>
+  </data>
+  <data name="Grupo" xml:space="preserve">
+    <value>Control de acceso</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se pudo abrir la portería</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="NoAsignadoTitulo" xml:space="preserve">
+    <value>Este Centro no está entre tus Centros</value>
+  </data>
+  <data name="NoAsignadoDescripcion" xml:space="preserve">
+    <value>Solo puedes abrir la portería de los Centros que te han asignado.</value>
+  </data>
+  <data name="VolverAMisCentros" xml:space="preserve">
+    <value>Volver a Mis Centros</value>
+  </data>
+  <data name="CodigoEtiqueta" xml:space="preserve">
+    <value>Código de la credencial</value>
+  </data>
+  <data name="CodigoAyuda" xml:space="preserve">
+    <value>Lee la credencial con el lector o escribe el código y pulsa Intro.</value>
+  </data>
+  <data name="CodigoVacio" xml:space="preserve">
+    <value>Lee una credencial o escribe su código.</value>
+  </data>
+  <data name="Comprobar" xml:space="preserve">
+    <value>Comprobar credencial</value>
+  </data>
+  <data name="RegistrarEntrada" xml:space="preserve">
+    <value>Registrar entrada</value>
+  </data>
+  <data name="RegistrarSalida" xml:space="preserve">
+    <value>Registrar salida</value>
+  </data>
+  <data name="ResultadoAutorizado" xml:space="preserve">
+    <value>Puede entrar</value>
+  </data>
+  <data name="ResultadoTolerancia" xml:space="preserve">
+    <value>Puede entrar, con documentación en tolerancia</value>
+  </data>
+  <data name="ResultadoNoAutorizado" xml:space="preserve">
+    <value>No puede entrar</value>
+  </data>
+  <data name="ResultadoNoValida" xml:space="preserve">
+    <value>Credencial no válida</value>
+  </data>
+  <data name="NoValidaDescripcion" xml:space="preserve">
+    <value>Vuelve a leerla. Si se repite, consulta a coordinación.</value>
+  </data>
+  <data name="DatoNombre" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="DatoDocumento" xml:space="preserve">
+    <value>Documento de identidad</value>
+  </data>
+  <data name="DatoEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="DatoFechaMaxima" xml:space="preserve">
+    <value>Acceso hasta</value>
+  </data>
+  <data name="PendientesTitulo" xml:space="preserve">
+    <value>Requisitos pendientes</value>
+  </data>
+  <data name="PendienteConsulteACoordinacionDenegado" xml:space="preserve">
+    <value>Acceso denegado, consulte a coordinación</value>
+  </data>
+  <data name="PendienteConsulteACoordinacionTolerancia" xml:space="preserve">
+    <value>Requisito pendiente, consulte a coordinación</value>
+  </data>
+  <data name="EstadoSinDocumentoValidado" xml:space="preserve">
+    <value>Sin documento validado</value>
+  </data>
+  <data name="EstadoRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="EstadoVencido" xml:space="preserve">
+    <value>Vencido</value>
+  </data>
+  <data name="EstadoSinFechaDeVencimiento" xml:space="preserve">
+    <value>Sin fecha de vencimiento</value>
+  </data>
+  <data name="EstadoEnTolerancia" xml:space="preserve">
+    <value>En tolerancia</value>
+  </data>
+  <data name="EstadoNoAcreditado" xml:space="preserve">
+    <value>No acreditado</value>
+  </data>
+  <data name="EntradaRegistrada" xml:space="preserve">
+    <value>Entrada de {0} registrada.</value>
+  </data>
+  <data name="SalidaRegistrada" xml:space="preserve">
+    <value>Salida de {0} registrada.</value>
+  </data>
+  <data name="ErrorCredencialNoValida" xml:space="preserve">
+    <value>La credencial no es válida: no se ha registrado nada.</value>
+  </data>
+  <data name="ErrorEntradaNoAutorizada" xml:space="preserve">
+    <value>No puede entrar: no se ha registrado la entrada.</value>
+  </data>
+  <data name="ErrorSinEntradaAbierta" xml:space="preserve">
+    <value>No consta una entrada abierta en este Centro: no se ha registrado la salida.</value>
+  </data>
+  <data name="ErrorClaveYaUsada" xml:space="preserve">
+    <value>Vuelve a leer la credencial y repite el registro.</value>
+  </data>
+  <data name="ErrorGenerico" xml:space="preserve">
+    <value>No se pudo completar. Inténtalo de nuevo.</value>
+  </data>
+</root>

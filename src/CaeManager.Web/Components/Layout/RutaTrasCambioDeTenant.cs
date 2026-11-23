@@ -48,9 +48,15 @@ public static class RutaTrasCambioDeTenant
         // El árbol /inbound/… no tiene página en /inbound: agrupa varias listas (/inbound/contratos,
         // /inbound/requerimientos, /inbound/quien-lee) que cuelgan del segundo segmento. La ficha de una de ellas
         // (/inbound/contratos/{id}, /inbound/requerimientos/{id}/subir) vuelve a su lista; /inbound/{guid} o /inbound
-        // a secas vuelven al inicio, porque /inbound no es una página.
+        // a secas vuelven al inicio, porque /inbound no es una página. La portería de un Centro (/inbound/porteria/{id},
+        // AF-07) no cuelga de una lista /inbound/porteria: su única entrada es «Mis Centros» (/inbound/control-acceso),
+        // y a ella vuelve.
         if (segmentos[0].Equals(ArbolInbound, StringComparison.OrdinalIgnoreCase))
+        {
+            if (segmentos.Length > 1 && segmentos[1].Equals(RamaPorteria, StringComparison.OrdinalIgnoreCase))
+                return ListaDeLaPorteria;
             return segmentos.Length > 1 && !Guid.TryParse(segmentos[1], out _) ? "/" + segmentos[0] + "/" + segmentos[1] : "/";
+        }
 
         return "/" + segmentos[0];
     }
@@ -91,4 +97,6 @@ public static class RutaTrasCambioDeTenant
 
     private const string ArbolPlataforma = "plataforma";
     private const string ArbolInbound = "inbound";
+    private const string RamaPorteria = "porteria";
+    private const string ListaDeLaPorteria = "/inbound/control-acceso";
 }

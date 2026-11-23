@@ -16,7 +16,8 @@ using MediatR;
 namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 
 // Registrar entrada y salida en la portería (AF-06b del plan de control de acceso físico). Escriben en la bitácora
-// RegistrosAcceso, de solo inserción (AF-06a). Sin pantalla (AF-07) y sin purga (D-11 abierta).
+// RegistrosAcceso, de solo inserción (AF-06a). Los usa la pantalla de portería del Centro (AF-07,
+// /inbound/porteria/{CentroId}). Sin purga (D-11 abierta).
 //
 // Autorización, en dos capas. AutorizacionEscrituraBehavior deja pasar estos dos comandos, marcados IComandoDeControlAcceso
 // (decisión del 2026-11-23, opción B), a los roles con escritura y al rol ControlAcceso, y a ningún otro. Después, el handler
@@ -26,7 +27,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Registrar;
 
 /// <summary>Lo que piden los dos comandos de registro.</summary>
 /// <param name="Token">El QR leído; no se guarda.</param>
-/// <param name="ClaveIdempotencia">La pone la portería por cada intento de registro; repetirla devuelve lo ya registrado.</param>
+/// <param name="ClaveIdempotencia">La pone la portería, una por comprobación de la credencial y tipo de registro; un reintento
+/// repite la misma, y repetirla devuelve lo ya registrado.</param>
 /// <param name="FechaDatosInstantaneaUtc">Solo con <see cref="MedioRegistroAcceso.SinConexion"/>, y obligatoria con él.</param>
 public interface ISolicitudRegistroAcceso
 {
