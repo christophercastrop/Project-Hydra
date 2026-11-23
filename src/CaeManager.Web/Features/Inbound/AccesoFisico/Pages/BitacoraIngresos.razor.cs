@@ -234,6 +234,10 @@ public partial class BitacoraIngresos
             _generacionFiltros++;
         });
 
+    // «Quitar los filtros» del resumen vacío: solo los que vacían el resultado. Las fechas son el rango del informe (sin ellas ya no
+    // hay informe) y el Trabajador es del listado, oculto aquí: borrarlos cambiaría la consulta del listado al volver a Registros.
+    private Task QuitarFiltrosResumenAsync() => CambiarFiltroAsync(() => _centro = _empresa = string.Empty);
+
     private Task CambiarFiltroAsync(Action cambio)
     {
         cambio();

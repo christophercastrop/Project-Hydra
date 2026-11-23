@@ -146,9 +146,19 @@
         <p class="inbound-secundario" data-pieza="rango-resumen">@Textos["ResRango", BitacoraIngresosUi.DiaLegible(informe.Desde), BitacoraIngresosUi.DiaLegible(informe.Hasta), informe.DiasLaborables]</p>
         @if (filas.Count == 0)
         {
-            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
-                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltrosAsync">@Textos["QuitarFiltros"]</Boton></Accion>
-            </EstadoVacio>
+            @* Quitar los filtros del resumen es quitar los que vacían el resultado (Centro y Empresa contratista): las fechas son el
+               rango del informe y el Trabajador del listado no se ve aquí, así que ninguno de los dos se borra. Sin filtro de Centro
+               ni de Empresa no hay nada que quitar y no se ofrece el botón. *@
+            @if (_centro.Length > 0 || _empresa.Length > 0)
+            {
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
+                    <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="QuitarFiltrosResumenAsync">@Textos["QuitarFiltros"]</Boton></Accion>
+                </EstadoVacio>
+            }
+            else
+            {
+                <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]" />
+            }
         }
         else
         {
@@ -171,7 +181,7 @@
                                 <td>@fila.Dias <span class="inbound-secundario">@Textos["ResDeLaborables", informe.DiasLaborables]</span></td>
                                 <td>@BitacoraIngresosUi.Frecuencia(fila.Frecuencia)</td>
                                 <td>@BitacoraIngresosUi.HorasTotales(fila)</td>
-                                <td>@BitacoraIngresosUi.MediaPorDia(fila)</td>
+                                <td>@BitacoraIngresosUi.MediaPorDia(fila, _agrupar)</td>
                                 <td>
                                     @if (fila.IngresosSinSalida > 0)
                                     {
@@ -190,6 +200,10 @@
             </TarjetaListado>
             <p class="inbound-secundario" data-pieza="pie-horas">@Textos["PieHoras"]</p>
             <p class="inbound-secundario" data-pieza="pie-frecuencia">@Textos["ResPieFrecuencia"]</p>
+            @if (_agrupar != BitacoraIngresosUi.Agrupacion.Trabajador)
+            {
+                <p class="inbound-secundario" data-pieza="pie-media">@Textos["ResPieMedia"]</p>
+            }
         }
     }
     else if (_ingresos.Count > 0)

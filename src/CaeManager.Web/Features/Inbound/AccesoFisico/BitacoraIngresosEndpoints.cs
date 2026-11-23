@@ -64,8 +64,7 @@ public static class BitacoraIngresosEndpoints
         var pdf = GeneradorPdfResumenPermanencia.Generar(
             textos["PdfTitulo"].Value, subtitulo,
             [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
-            [125, 100, 65, 70, 75, 80], filas,
-            [textos["PieHoras"].Value, textos["ResPieFrecuencia"].Value, .. consulta.CentroId is null && consulta.EmpresaContratistaId is null ? Array.Empty<string>() : [textos["PdfFiltrado"].Value]]);
+            [125, 100, 65, 70, 75, 80], filas, NotasPdf(consulta, informe, agrupacion, textos));
 
         await registroExportacion.RegistrarAsync(
             nameof(RegistroAcceso), filas.Count,
@@ -87,7 +86,32 @@ public static class BitacoraIngresosEndpoints
                 d, h, Guid.TryParse(centro, out var centroId) ? centroId : null, Guid.TryParse(empresa, out var empresaId) ? empresaId : null)
             : null;
 
-    private static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
+    /// <summary>
+    /// Las notas bajo la tabla del PDF: las definiciones de horas y de frecuencia, la de la media (solo cuando la agrupación no es por
+    /// Trabajador, donde la columna es «—») y, si el informe está filtrado, qué Centro o qué Empresa contratista se filtró, por su
+    /// nombre. El nombre sale del propio informe: con un filtro de Centro la agrupación por Centro tiene a lo sumo ese Centro, y con
+    /// uno de Empresa contratista, a lo sumo esa Empresa. Si el filtro no deja ninguna fila no hay nombre que dar y va «—». Pública
+    /// para poder probarla (sin <c>InternalsVisibleTo</c> en CaeManager.Web).
+    /// </summary>
+    public static IReadOnlyList<string> NotasPdf(
+        ObtenerInformePermanenciaQuery consulta, InformePermanenciaDto informe, BitacoraIngresosUi.Agrupacion agrupacion,
+        IStringLocalizer<TextosBitacoraIngresos> textos)
+    {
+        var notas = new List<string> { textos["PieHoras"].Value, textos["ResPieFrecuencia"].Value };
+        if (agrupacion != BitacoraIngresosUi.Agrupacion.Trabajador)
+            notas.Add(textos["ResPieMedia"].Value);
+        if (consulta.CentroId is not null)
+            notas.Add(textos["PdfFiltradoCentro", NombreFiltrado(informe.PorCentro, textos["CentroNoDisponible"].Value)].Value);
+        if (consulta.EmpresaContratistaId is not null)
+            notas.Add(textos["PdfFiltradoEmpresa", NombreFiltrado(informe.PorEmpresaContratista, textos["EmpresaNoDisponible"].Value)].Value);
+        return notas;
+    }
+
+    private static string NombreFiltrado(IReadOnlyList<ResumenPermanenciaDto> grupos, string noDisponible) =>
+        grupos.Count == 0 ? "—" : grupos[0].Nombre ?? noDisponible;
+
+    /// <summary>Una fila del PDF: el valor de cada celda, en el orden de las cabeceras. Pública para probar las celdas sin abrir el binario.</summary>
+    public static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
     [
         Recortar(r.Nombre ?? agrupacion switch
         {
@@ -96,7 +120,7 @@ public static class BitacoraIngresosEndpoints
             _ => "—",
         }, 22),
         r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
-        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r),
+        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r, agrupacion),
         r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
     ];
 

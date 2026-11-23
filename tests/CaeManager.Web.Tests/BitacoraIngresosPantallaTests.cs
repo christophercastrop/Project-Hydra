@@ -587,8 +587,52 @@ public class BitacoraIngresosPantallaTests : BunitContext
         mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Should().BeEmpty();
     }
 
+    // La decisión del módulo: la media por día solo existe por Trabajador. En la Empresa contratista y en el Centro el informe
+    // trae 40 h en 5 días y 48 h en 6, que dividirían a 8 h: un número que parece una media y suma Trabajadores distintos.
+    [Theory]
+    [InlineData("trabajador", "Ana Pérez", "8 h 00", false)]
+    [InlineData("empresa", "Montajes Moncayo S.L.", "—", true)]
+    [InlineData("centro", "Planta Zaragoza Norte", "—", true)]
+    public async Task La_media_por_dia_del_resumen_solo_tiene_cifra_por_Trabajador(string agrupar, string fila, string media, bool conNotaDeMedia)
+    {
+        PrepararInforme();
+        var cut = await ResumenConFechasAsync();
+        cut.Find($"button[data-agrupar={agrupar}]").Click();
+
+        cut.FindAll("table[data-tabla=resumen] thead th")[4].TextContent.Trim().Should().Be("Media por día");
+        cut.Find($"tr[data-resumen='{fila}'] td:nth-child(5)").TextContent.Trim().Should().Be(media);
+        cut.FindAll("[data-pieza=pie-media]").Should().HaveCount(conNotaDeMedia ? 1 : 0);
+    }
+
     [Fact]
-    public async Task Un_resumen_sin_filas_dice_sin_resultados_y_ofrece_quitar_los_filtros()
+    public async Task Un_resumen_sin_filas_por_un_filtro_de_Centro_ofrece_quitar_solo_ese_filtro_y_conserva_fechas_y_Trabajador()
+    {
+        var mediador = PrepararInforme();
+        var cut = Cargada();
+        await Cambiar(cut, () => Buscador(cut).Instance.ValorChanged.InvokeAsync("ana"));
+        await Cambiar(cut, () => Campo(cut, "Desde").Instance.ValorChanged.InvokeAsync("2026-11-02"));
+        await Cambiar(cut, () => Campo(cut, "Hasta").Instance.ValorChanged.InvokeAsync("2026-11-13"));
+        await Cambiar(cut, () => Pastilla(cut, "Centro").Instance.ValorChanged.InvokeAsync(CentroId.ToString()));
+        mediador.Informe = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        cut.Find("button[data-vista=resumen]").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
+        var quitar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().ContainSingle().Subject;
+
+        quitar.Click();
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerInformePermanenciaQuery>().Last().Should().Be(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13)), "solo se quitó el Centro"), TimeSpan.FromSeconds(5));
+        Pastilla(cut, "Centro").Instance.Valor.Should().BeEmpty();
+        Campo(cut, "Desde").Instance.Valor.Should().Be("2026-11-02");
+        Campo(cut, "Hasta").Instance.Valor.Should().Be("2026-11-13");
+        cut.Find("button[data-vista=registros]").Click();
+        cut.WaitForAssertion(() => Buscador(cut).Instance.Valor.Should().Be("ana"), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Un_resumen_sin_filas_sin_filtro_de_Centro_ni_de_Empresa_dice_sin_resultados_y_no_ofrece_quitar_nada()
     {
         var mediador = PrepararInforme();
         var cut = Cargada();
@@ -599,7 +643,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.Find("button[data-vista=resumen]").Click();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sin resultados").And.Contain("Ningún registro coincide con los filtros."), TimeSpan.FromSeconds(5));
-        cut.FindAll("button").Count(b => b.TextContent.Trim() == "Quitar los filtros").Should().Be(1);
+        cut.FindAll("button").Where(b => b.TextContent.Trim() == "Quitar los filtros").Should().BeEmpty("solo las fechas no se quitan: son el rango del informe");
     }
 
     [Fact]

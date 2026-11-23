@@ -236,8 +236,103 @@ public class BitacoraIngresosEndpointsTests
         var dosIngresosUnDia = new ResumenPermanenciaDto(null, "Ana", 1, 0.1m, TimeSpan.FromHours(8), 2, 0);
         var sinSalidas = dosIngresosUnDia with { Permanencia = TimeSpan.Zero, Ingresos = 0, IngresosSinSalida = 2 };
 
-        BitacoraIngresosUi.MediaPorDia(dosIngresosUnDia).Should().Be(BitacoraIngresosUi.Duracion(TimeSpan.FromHours(8)));
-        BitacoraIngresosUi.MediaPorDia(sinSalidas).Should().Be("—");
+        BitacoraIngresosUi.MediaPorDia(dosIngresosUnDia, BitacoraIngresosUi.Agrupacion.Trabajador).Should().Be(BitacoraIngresosUi.Duracion(TimeSpan.FromHours(8)));
+        BitacoraIngresosUi.MediaPorDia(sinSalidas, BitacoraIngresosUi.Agrupacion.Trabajador).Should().Be("—");
+    }
+
+    // Decisión del módulo: 240 h en 1 día es la suma de 30 Trabajadores, no la media de nadie; solo por Trabajador hay cifra.
+    [Theory]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Trabajador, "8 h 00")]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Empresa, "—")]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Centro, "—")]
+    public void La_media_solo_tiene_cifra_por_Trabajador_en_la_pantalla_y_en_la_celda_del_PDF(BitacoraIngresosUi.Agrupacion agrupacion, string media)
+    {
+        var grupo = new ResumenPermanenciaDto(null, "Grupo", 5, 0.5m, TimeSpan.FromHours(40), 5, 0);
+
+        BitacoraIngresosUi.MediaPorDia(grupo, agrupacion).Should().Be(media);
+        var fila = BitacoraIngresosEndpoints.FilaResumen(grupo, agrupacion, new TextosQueDevuelvenLaClave());
+        fila.Should().Equal("Grupo", "5", "50 %", "40 h 00", media, "—");
+    }
+
+    [Theory]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Trabajador, false)]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Empresa, true)]
+    [InlineData(BitacoraIngresosUi.Agrupacion.Centro, true)]
+    public void Las_notas_del_PDF_llevan_las_definiciones_y_la_de_la_media_solo_si_no_es_por_Trabajador(BitacoraIngresosUi.Agrupacion agrupacion, bool conNotaDeMedia)
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
+
+        var notas = BitacoraIngresosEndpoints.NotasPdf(consulta, InformeDePrueba(), agrupacion, new TextosConArgumentos());
+
+        notas.Should().StartWith(["PieHoras", "ResPieFrecuencia"]);
+        notas.Contains("ResPieMedia").Should().Be(conNotaDeMedia);
+        notas.Should().HaveCount(conNotaDeMedia ? 3 : 2, "sin filtro de Centro ni de Empresa no hay nota de filtrado");
+    }
+
+    [Fact]
+    public void La_nota_de_filtrado_del_PDF_nombra_el_Centro_y_la_Empresa_filtrados()
+    {
+        var centro = Guid.NewGuid();
+        var empresa = Guid.NewGuid();
+        var informe = InformeDePrueba() with
+        {
+            PorCentro = [new(centro, "Planta Zaragoza Norte", 6, 0.6m, TimeSpan.FromHours(48), 6, 0)],
+            PorEmpresaContratista = [new(empresa, "Montajes Moncayo S.L.", 5, 0.5m, TimeSpan.FromHours(40), 5, 0)],
+        };
+
+        var soloCentro = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+        var soloEmpresa = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), null, empresa), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+        var ambas = BitacoraIngresosEndpoints.NotasPdf(
+            new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro, empresa), informe,
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos());
+
+        soloCentro.Skip(2).Should().Equal("PdfFiltradoCentro|Planta Zaragoza Norte");
+        soloEmpresa.Skip(2).Should().Equal("PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+        ambas.Skip(2).Should().Equal("PdfFiltradoCentro|Planta Zaragoza Norte", "PdfFiltradoEmpresa|Montajes Moncayo S.L.");
+    }
+
+    [Fact]
+    public void La_nota_de_filtrado_sin_filas_o_sin_nombre_no_inventa_el_nombre()
+    {
+        var consulta = new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), Guid.NewGuid(), Guid.NewGuid());
+        var sinNombre = InformeDePrueba() with
+        {
+            PorCentro = [new(Guid.NewGuid(), null, 1, 0.1m, TimeSpan.FromHours(1), 1, 0)],
+            PorEmpresaContratista = [],
+        };
+
+        BitacoraIngresosEndpoints.NotasPdf(consulta, sinNombre, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosConArgumentos())
+            .Skip(2).Should().Equal("PdfFiltradoCentro|CentroNoDisponible", "PdfFiltradoEmpresa|—");
+    }
+
+    // El texto de un PDF no se lee sin abrir el binario: se fija que las notas llegan al dibujado por su efecto en el documento
+    // (ocupan líneas, y con muchas, páginas), y que el endpoint las compone con NotasPdf (probada arriba).
+    [Fact]
+    public void El_generador_del_PDF_dibuja_las_notas_bajo_la_tabla_y_las_pasa_a_otra_pagina_si_no_caben()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        string[] cabeceras = ["A", "B"];
+        double[] anchos = [100, 100];
+        IReadOnlyList<string[]> filas = [["x", "1"]];
+
+        var sinNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas);
+        var conNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas, ["Una nota breve.", "Otra nota breve."]);
+        var conMuchasNotas = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas, Enumerable.Range(0, 120).Select(i => $"Nota {i}").ToList());
+
+        Paginas(sinNotas).Should().Be(1);
+        conNotas.Length.Should().BeGreaterThan(sinNotas.Length, "las notas añaden texto al documento");
+        Paginas(conMuchasNotas).Should().BeGreaterThan(1, "las notas largas continúan en otra página");
+    }
+
+    private static int Paginas(byte[] pdf)
+    {
+        using var flujo = new MemoryStream(pdf);
+        using var documento = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        return documento.PageCount;
     }
 
     [Theory]
@@ -332,6 +427,14 @@ public class BitacoraIngresosEndpointsTests
     }
 
     /// <summary>Devuelve la clave: fija qué texto de <see cref="TextosBitacoraIngresos"/> elige el endpoint.</summary>
+    // Como TextosQueDevuelvenLaClave, pero deja ver los argumentos: «clave|argumento».
+    private sealed class TextosConArgumentos : IStringLocalizer<TextosBitacoraIngresos>
+    {
+        public LocalizedString this[string name] => new(name, name);
+        public LocalizedString this[string name, params object[] arguments] => new(name, $"{name}|{string.Join("|", arguments)}");
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
+
     private sealed class TextosQueDevuelvenLaClave : IStringLocalizer<TextosBitacoraIngresos>
     {
         public LocalizedString this[string name] => new(name, name);
