@@ -382,10 +382,10 @@ jobs:
       && github.event.workflow_run.conclusion == 'success')
     name: Construir y firmar la imagen
     runs-on: ubuntu-latest
-    # 60 y no 30 (#2432): con las fuentes oficiales de Ubuntu lentas, el primer
-    # intento del build puede comerse 30 min y el job se cancelaba antes de que
-    # empezara el segundo intento del paso «Construir la imagen». Lo fija
-    # AptAcotadoEnCiTests; no lo bajes de 60.
+    # 60 y no 30 (#2432): con las fuentes oficiales de Ubuntu lentas, solo el apt
+    # del build se come unos 30 min y el job se cancelaba a mitad del paso
+    # «Construir la imagen», sin dejarle terminar ni llegar a su segundo intento.
+    # Lo fija AptAcotadoEnCiTests; no lo bajes de 60.
     timeout-minutes: 60
     # Único permiso del GITHUB_TOKEN en este workflow: el token OIDC que
     # certifica la firma. Ver "Permisos del GITHUB_TOKEN" en la cabecera.

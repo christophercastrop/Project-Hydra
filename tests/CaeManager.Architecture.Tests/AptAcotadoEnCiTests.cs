@@ -578,18 +578,22 @@ public class AptAcotadoEnCiTests
 
     /// <summary>
     /// #2432: el job que construye y firma la imagen de producción tiene un tope de al menos
-    /// 60 min. Con 30, un primer intento lento desde las fuentes oficiales de Ubuntu (146
-    /// paquetes, unos 100 en 22 min) agotaba el job antes de que empezara el segundo intento
-    /// del bucle de «Construir la imagen», y el reintento no servía de nada.
+    /// 60 min, y el paso «Construir la imagen» no declara uno propio más corto. Con 30, un
+    /// build lento desde las fuentes oficiales de Ubuntu (146 paquetes, unos 100 en 22 min)
+    /// se cancelaba a mitad, sin terminar y sin llegar al segundo intento de su bucle.
     ///
     /// <para>
     /// Lee el texto de deploy.yml; no ejecuta el workflow.
     /// </para>
     /// </summary>
     [Fact]
-    public void El_job_de_la_imagen_de_produccion_deja_tiempo_al_segundo_intento_del_build()
+    public void El_job_de_la_imagen_de_produccion_deja_terminar_un_build_lento()
     {
         var lineas = File.ReadAllLines(Path.Combine(RaizDelRepositorio(), ".github", "workflows", "deploy.yml"));
+
+        PasoPorLinea(lineas, "- name: Construir la imagen").paso
+            .Should().NotContain(l => l.StartsWith("timeout-minutes", StringComparison.Ordinal),
+                "un tope propio del paso volvería a cortar el build antes que el del job");
         var inicioDeJob = new Regex(@"^  [A-Za-z0-9_-]+:\s*$");
 
         var inicio = Array.FindIndex(lineas, l => l == "  imagen:");
@@ -607,7 +611,7 @@ public class AptAcotadoEnCiTests
             .ToList();
         topes.Should().ContainSingle("el job declara un solo tope propio");
         topes[0].Should().BeGreaterThanOrEqualTo(60,
-            "con 30 min un primer intento lento agota el job antes de que empiece el segundo");
+            "con 30 min un build lento desde las fuentes oficiales se cancela a mitad");
     }
 
     private static (int indice, List<string> paso) PasoPorLinea(string[] lineas, string linea)
