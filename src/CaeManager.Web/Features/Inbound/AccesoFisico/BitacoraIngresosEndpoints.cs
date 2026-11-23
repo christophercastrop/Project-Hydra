@@ -1,6 +1,7 @@
 using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Exportacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
@@ -11,7 +12,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 
 /// <summary>
-/// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla. Lee con la misma consulta que la
+/// Descarga de la bitácora de ingresos (AF-08) en CSV o Excel, con los filtros de la pantalla, y del informe de permanencia en PDF
+/// (AF-11b, <see cref="ExportarResumenPdfAsync"/>). Lee con la misma consulta que la
 /// pantalla, <see cref="ObtenerBitacoraIngresosQuery"/>, página a página y sin el recuento de entradas sin salida, hasta el techo
 /// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Todas las páginas
 /// llevan el mismo corte <see cref="ObtenerBitacoraIngresosQuery.RegistradoHastaUtc"/>, tomado al empezar: lo que la portería
@@ -29,12 +31,77 @@ public static class BitacoraIngresosEndpoints
     public const string RutaCsv = "/inbound/bitacora/exportar.csv";
     public const string RutaExcel = "/inbound/bitacora/exportar.xlsx";
 
+    public const string RutaResumenPdf = "/inbound/bitacora/resumen.pdf";
+
     public static IEndpointRouteBuilder MapBitacoraIngresosEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet(RutaCsv, ExportarCsvAsync).SoloRolesDelListado();
         endpoints.MapGet(RutaExcel, ExportarExcelAsync).SoloRolesDelListado();
+        endpoints.MapGet(RutaResumenPdf, ExportarResumenPdfAsync).SoloRolesDelListado();
         return endpoints;
     }
+
+    /// <summary>
+    /// Informe de permanencia en PDF (AF-11b): el resumen de la pantalla con sus filtros y su agrupación. Lee con
+    /// <see cref="ObtenerInformePermanenciaQuery"/>, la misma consulta que la pantalla, así que la cifra del PDF es la de la tabla;
+    /// la autorización es la de esa consulta (<c>LeerInbound</c> y Asignación de Cartera; sin ella el informe sale vacío) y los roles
+    /// son los de la página. Sin las dos fechas no hay informe (400). El rastro de exportación anota los filtros.
+    /// </summary>
+    public static async Task<IResult> ExportarResumenPdfAsync(
+        IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,
+        CancellationToken cancellationToken,
+        string? centro = null, string? empresa = null, string? desde = null, string? hasta = null, string? agrupar = null)
+    {
+        if (ConsultaInforme(centro, empresa, desde, hasta) is not { } consulta)
+            return Results.BadRequest();
+
+        var informe = await mediator.Send(consulta, cancellationToken);
+        var agrupacion = BitacoraIngresosUi.LeerAgrupacion(agrupar);
+        var filas = BitacoraIngresosUi.Resumenes(informe, agrupacion).Select(r => FilaResumen(r, agrupacion, textos)).ToList();
+        var columna = textos[BitacoraIngresosUi.ClaveColumna(agrupacion)].Value;
+        var subtitulo = textos["PdfSubtitulo", BitacoraIngresosUi.DiaLegible(informe.Desde), BitacoraIngresosUi.DiaLegible(informe.Hasta),
+            informe.DiasLaborables, columna].Value;
+        var pdf = GeneradorPdfResumenPermanencia.Generar(
+            textos["PdfTitulo"].Value, subtitulo,
+            [columna, textos["ResColDias"].Value, textos["ResColFrecuencia"].Value, textos["ResColHoras"].Value, textos["ResColMedia"].Value, textos["SinSalida"].Value],
+            [160, 55, 65, 75, 75, 85], filas);
+
+        await registroExportacion.RegistrarAsync(
+            nameof(RegistroAcceso), filas.Count,
+            CriteriosExportacion.Desde(
+                ("listado", "informe-permanencia"), ("formato", "pdf"), ("agrupar", agrupacion.ToString().ToLowerInvariant()),
+                ("centro", consulta.CentroId?.ToString()), ("empresa", consulta.EmpresaContratistaId?.ToString()),
+                ("desde", BitacoraIngresosUi.Dia(informe.Desde)), ("hasta", BitacoraIngresosUi.Dia(informe.Hasta))),
+            cancellationToken);
+        return Results.File(pdf, "application/pdf", "informe-permanencia.pdf");
+    }
+
+    /// <summary>
+    /// La consulta del informe de unos filtros en texto: la usan la pantalla y el PDF. El informe necesita las dos fechas; sin ellas
+    /// (o con un texto que no es una fecha) no hay consulta y devuelve nulo. El filtro de Trabajador no existe en el informe.
+    /// </summary>
+    public static ObtenerInformePermanenciaQuery? ConsultaInforme(string? centro, string? empresa, string? desde, string? hasta) =>
+        BitacoraIngresosUi.LeerDia(desde) is { } d && BitacoraIngresosUi.LeerDia(hasta) is { } h
+            ? new ObtenerInformePermanenciaQuery(
+                d, h, Guid.TryParse(centro, out var centroId) ? centroId : null, Guid.TryParse(empresa, out var empresaId) ? empresaId : null)
+            : null;
+
+    private static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
+    [
+        Recortar(r.Nombre ?? agrupacion switch
+        {
+            BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
+            BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
+            _ => "—",
+        }, 30),
+        r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
+        BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorIngreso(r),
+        r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
+    ];
+
+    // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 30 caracteres, pensando en
+    // la columna de 160 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
+    private static string Recortar(string texto, int maximo) => texto.Length <= maximo ? texto : texto[..(maximo - 1)] + "…";
 
     public static async Task<IResult> ExportarCsvAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,

@@ -139,4 +139,64 @@
   <data name="ErrorFechaIncompleta" xml:space="preserve">
     <value>Escribe la fecha completa (día, mes y año) o vacía el campo.</value>
   </data>
+  <data name="VistaRegistros" xml:space="preserve">
+    <value>Registros</value>
+  </data>
+  <data name="VistaResumen" xml:space="preserve">
+    <value>Resumen</value>
+  </data>
+  <data name="EtiquetaVista" xml:space="preserve">
+    <value>Vista de la bitácora</value>
+  </data>
+  <data name="AgruparPor" xml:space="preserve">
+    <value>Agrupar por</value>
+  </data>
+  <data name="EtiquetaAgrupar" xml:space="preserve">
+    <value>Agrupar el resumen por</value>
+  </data>
+  <data name="ResColDias" xml:space="preserve">
+    <value>Días con presencia</value>
+  </data>
+  <data name="ResColFrecuencia" xml:space="preserve">
+    <value>Frecuencia</value>
+  </data>
+  <data name="ResColHoras" xml:space="preserve">
+    <value>Horas totales</value>
+  </data>
+  <data name="ResColMedia" xml:space="preserve">
+    <value>Media por día</value>
+  </data>
+  <data name="ResDeLaborables" xml:space="preserve">
+    <value>de {0}</value>
+  </data>
+  <data name="ResSinSalidaUna" xml:space="preserve">
+    <value>1 entrada</value>
+  </data>
+  <data name="ResSinSalidaVarias" xml:space="preserve">
+    <value>{0} entradas</value>
+  </data>
+  <data name="ResCaption" xml:space="preserve">
+    <value>Resumen de presencia</value>
+  </data>
+  <data name="ResRango" xml:space="preserve">
+    <value>Del {0} al {1} · Días laborables: {2}</value>
+  </data>
+  <data name="ResPieFrecuencia" xml:space="preserve">
+    <value>La frecuencia son los días con presencia entre los días laborables del rango (de lunes a viernes, sin descontar festivos).</value>
+  </data>
+  <data name="ResPedirRangoTitulo" xml:space="preserve">
+    <value>Elige el rango de fechas</value>
+  </data>
+  <data name="ResPedirRangoDescripcion" xml:space="preserve">
+    <value>El resumen necesita las fechas Desde y Hasta.</value>
+  </data>
+  <data name="ExportarResumenPdf" xml:space="preserve">
+    <value>Descargar resumen en PDF</value>
+  </data>
+  <data name="PdfTitulo" xml:space="preserve">
+    <value>Informe de permanencia</value>
+  </data>
+  <data name="PdfSubtitulo" xml:space="preserve">
+    <value>Del {0} al {1} · {2} días laborables · Agrupado por {3}</value>
+  </data>
 </root>

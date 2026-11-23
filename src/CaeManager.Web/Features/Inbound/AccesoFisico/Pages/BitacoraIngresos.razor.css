@@ -1,0 +1,15 @@
+/* Vistas de la bitácora (Registros y Resumen) y agrupación del resumen: dos grupos de botones en una fila. */
+.bitacora-vistas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.bitacora-grupo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}

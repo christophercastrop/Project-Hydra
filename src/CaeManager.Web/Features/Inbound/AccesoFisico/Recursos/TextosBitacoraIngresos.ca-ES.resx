@@ -139,4 +139,64 @@
   <data name="ErrorFechaIncompleta" xml:space="preserve">
     <value>Escriu la data completa (dia, mes i any) o buida el camp.</value>
   </data>
+  <data name="VistaRegistros" xml:space="preserve">
+    <value>Registres</value>
+  </data>
+  <data name="VistaResumen" xml:space="preserve">
+    <value>Resum</value>
+  </data>
+  <data name="EtiquetaVista" xml:space="preserve">
+    <value>Vista de la bitàcola</value>
+  </data>
+  <data name="AgruparPor" xml:space="preserve">
+    <value>Agrupa per</value>
+  </data>
+  <data name="EtiquetaAgrupar" xml:space="preserve">
+    <value>Agrupa el resum per</value>
+  </data>
+  <data name="ResColDias" xml:space="preserve">
+    <value>Dies amb presència</value>
+  </data>
+  <data name="ResColFrecuencia" xml:space="preserve">
+    <value>Freqüència</value>
+  </data>
+  <data name="ResColHoras" xml:space="preserve">
+    <value>Hores totals</value>
+  </data>
+  <data name="ResColMedia" xml:space="preserve">
+    <value>Mitjana per dia</value>
+  </data>
+  <data name="ResDeLaborables" xml:space="preserve">
+    <value>de {0}</value>
+  </data>
+  <data name="ResSinSalidaUna" xml:space="preserve">
+    <value>1 entrada</value>
+  </data>
+  <data name="ResSinSalidaVarias" xml:space="preserve">
+    <value>{0} entrades</value>
+  </data>
+  <data name="ResCaption" xml:space="preserve">
+    <value>Resum de presència</value>
+  </data>
+  <data name="ResRango" xml:space="preserve">
+    <value>Del {0} al {1} · Dies laborables: {2}</value>
+  </data>
+  <data name="ResPieFrecuencia" xml:space="preserve">
+    <value>La freqüència són els dies amb presència entre els dies laborables del rang (de dilluns a divendres, sense descomptar festius).</value>
+  </data>
+  <data name="ResPedirRangoTitulo" xml:space="preserve">
+    <value>Tria el rang de dates</value>
+  </data>
+  <data name="ResPedirRangoDescripcion" xml:space="preserve">
+    <value>El resum necessita les dates Des de i Fins a.</value>
+  </data>
+  <data name="ExportarResumenPdf" xml:space="preserve">
+    <value>Descarrega el resum en PDF</value>
+  </data>
+  <data name="PdfTitulo" xml:space="preserve">
+    <value>Informe de permanència</value>
+  </data>
+  <data name="PdfSubtitulo" xml:space="preserve">
+    <value>Del {0} al {1} · {2} dies laborables · Agrupat per {3}</value>
+  </data>
 </root>

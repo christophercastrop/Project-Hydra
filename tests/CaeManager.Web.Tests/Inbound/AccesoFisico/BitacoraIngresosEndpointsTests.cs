@@ -2,9 +2,12 @@ using System.Security.Claims;
 using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
+using CaeManager.Web.Reportes;
+using PdfSharp.Fonts;
 using ClosedXML.Excel;
 using FluentAssertions;
 using MediatR;
@@ -30,7 +33,7 @@ public class BitacoraIngresosEndpointsTests
     [InlineData(Roles.GestorCae, true)]
     [InlineData(Roles.Consulta, true)]
     [InlineData(Roles.Administrador, true)]
-    public async Task Las_dos_descargas_exigen_los_roles_de_los_listados(string rol, bool admitido)
+    public async Task Las_tres_descargas_exigen_los_roles_de_los_listados(string rol, bool admitido)
     {
         var builder = WebApplication.CreateBuilder();
         // Con los servicios registrados, como en la aplicación: sin ellos, el enlace de parámetros los tomaría por el cuerpo.
@@ -45,7 +48,8 @@ public class BitacoraIngresosEndpointsTests
             .GetRequiredService<IAuthorizationService>();
         var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "Prueba"));
 
-        endpoints.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo([BitacoraIngresosEndpoints.RutaCsv, BitacoraIngresosEndpoints.RutaExcel]);
+        endpoints.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo(
+            [BitacoraIngresosEndpoints.RutaCsv, BitacoraIngresosEndpoints.RutaExcel, BitacoraIngresosEndpoints.RutaResumenPdf]);
         foreach (var endpoint in endpoints)
         {
             var politica = endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().Should().ContainSingle(endpoint.DisplayName).Subject;
@@ -176,6 +180,88 @@ public class BitacoraIngresosEndpointsTests
         mediador.Consultas.Should().HaveCount(2);
         mediador.Consultas[0].EmpresaContratistaId.Should().BeNull("un identificador que no es Guid no filtra");
         registro.Criterios!.Should().ContainKey("formato").WhoseValue.Should().Be("xlsx");
+    }
+
+    // ── Informe de permanencia en PDF (AF-11b) ────────────────────────────
+
+    private static InformePermanenciaDto InformeDePrueba() => new(
+        new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), 10,
+        [new(null, "Ana Pérez", 4, 0.4m, TimeSpan.FromHours(32), 4, 1), new(null, "Luis Gil", 0, 0m, TimeSpan.Zero, 0, 2)],
+        [new(Guid.NewGuid(), "Montajes Moncayo S.L.", 5, 0.5m, TimeSpan.FromHours(40), 5, 0)],
+        []);
+
+    [Fact]
+    public async Task El_PDF_del_resumen_es_un_PDF_con_una_fila_por_grupo_y_el_rastro_cuenta_las_filas_sin_nombres()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var mediador = new MediadorDeInforme(InformeDePrueba());
+        var registro = new RegistroCapturador();
+        var centro = Guid.NewGuid();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None,
+            centro: centro.ToString(), desde: "2026-11-02", hasta: "2026-11-13", agrupar: "trabajador");
+
+        var fichero = resultado.Should().BeOfType<FileContentHttpResult>().Subject;
+        fichero.ContentType.Should().Be("application/pdf");
+        fichero.FileDownloadName.Should().Be("informe-permanencia.pdf");
+        Encoding.ASCII.GetString(fichero.FileContents.Span[..5]).Should().Be("%PDF-");
+        mediador.Consulta.Should().Be(new ObtenerInformePermanenciaQuery(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13), centro));
+        registro.Filas.Should().Be(2, "una fila por Trabajador del informe");
+        registro.Criterios!["agrupar"].Should().Be("trabajador");
+        registro.Criterios["formato"].Should().Be("pdf");
+        registro.Criterios.Values.Should().NotContain(v => v.Contains("Ana") || v.Contains("Luis"), "un nombre de persona no llega al rastro");
+    }
+
+    [Theory]
+    [InlineData("empresa", 1)]
+    [InlineData("centro", 0)]
+    [InlineData("algo-raro", 2)]
+    public async Task El_PDF_agrupa_como_pide_el_criterio_y_lo_desconocido_es_por_Trabajador(string agrupar, int filasEsperadas)
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var registro = new RegistroCapturador();
+
+        await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            new MediadorDeInforme(InformeDePrueba()), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None,
+            desde: "2026-11-02", hasta: "2026-11-13", agrupar: agrupar);
+
+        registro.Filas.Should().Be(filasEsperadas);
+    }
+
+    [Theory]
+    [InlineData(null, "2026-11-13")]
+    [InlineData("2026-11-02", null)]
+    [InlineData("02/11/2026", "2026-11-13")]
+    public async Task El_PDF_sin_las_dos_fechas_validas_es_una_peticion_incorrecta_y_no_consulta_ni_deja_rastro(string? desde, string? hasta)
+    {
+        var mediador = new MediadorDeInforme(InformeDePrueba());
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
+            mediador, registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, desde: desde, hasta: hasta);
+
+        resultado.Should().BeOfType<BadRequest>();
+        mediador.Consulta.Should().BeNull();
+        registro.Filas.Should().BeNull();
+    }
+
+    private sealed class MediadorDeInforme(InformePermanenciaDto informe) : IMediator
+    {
+        public ObtenerInformePermanenciaQuery? Consulta { get; private set; }
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Consulta = (ObtenerInformePermanenciaQuery)(object)request;
+            return Task.FromResult((TResponse)(object)informe);
+        }
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => throw new NotSupportedException();
     }
 
     // ── Andamiaje ─────────────────────────────────────────────────────────
