@@ -1096,16 +1096,21 @@ public class RepartoAdjuntosPanelTests : BunitContext
     }
 
     [Fact]
-    public void CAE_cuyo_dueno_no_esta_entre_los_que_la_pantalla_puede_nombrar_no_inventa_ni_enseña_identificadores()
+    public void CAE_cuyo_dueno_no_esta_entre_los_que_la_pantalla_puede_nombrar_es_dudoso_pide_elegir_y_no_enseña_identificadores()
     {
+        // D3: «CAE» solo con un dueño único visible para el usuario. Un dueño que la pantalla no puede nombrar no es visible: la fila
+        // pasa a «Dudoso» con «Elige el Trabajador», sin tipo propuesto, sin un «CAE» huérfano y sin el identificador.
         var desconocido = Guid.NewGuid();
-        Preparar(Roles.GestorCae, Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipoDetectado: "")));
+        Preparar(Roles.GestorCae,
+            Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)),
+            Adj("seguro.pdf", vega: Vega(esCae: true, confianza: 90, empresa: desconocido, tipoDetectado: "Seguro RC")));
 
         var cut = Pintar();
 
         cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
-        Distintivos(cut).Should().Equal("CAE");
-        NotasVega(cut).Should().BeEmpty();
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+        NotasVega(cut).Should().Equal("Vega no está segura. Elige el Trabajador.", "Vega no está segura. Elige el Trabajador.");
+        Texto(cut).Should().NotContain("Vega propone").And.NotContain("Seguro RC").And.NotContain("Elige a quién va para poder asignarlo");
         cut.Markup.Should().NotContain(desconocido.ToString());
     }
 

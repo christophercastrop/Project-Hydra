@@ -65,31 +65,55 @@ public class ObtenerRepartoAdjuntosQueryHandler(
             filas.Where(f => f.DocumentoId is not null).Select(f => f.DocumentoId!.Value).Distinct().ToList(),
             documentosContext, proyectosContext, cancellationToken);
 
+        // Cada Id se comprueba una sola vez por consulta, aunque salga en varias filas o como destino y como dueño a la vez: sin esto,
+        // un hilo con muchos adjuntos repetía la misma comprobación por fila.
+        var trabajadoresVisibles = new Dictionary<Guid, bool>();
+        var empresasVisibles = new Dictionary<Guid, bool>();
+        async Task<bool> TrabajadorVisibleAsync(Guid id)
+        {
+            if (!trabajadoresVisibles.TryGetValue(id, out var visible))
+                trabajadoresVisibles[id] = visible = await alcanceDatos.TrabajadorVisibleAsync(id, cancellationToken);
+            return visible;
+        }
+        async Task<bool> EmpresaVisibleAsync(Guid id)
+        {
+            if (!empresasVisibles.TryGetValue(id, out var visible))
+                empresasVisibles[id] = visible = await alcanceDatos.EmpresaParaGestionVisibleAsync(id, cancellationToken);
+            return visible;
+        }
+
         var resultado = new List<AdjuntoRepartoDto>(filas.Count);
         foreach (var fila in filas)
         {
-            var lectura = DerivacionLecturaVega.Derivar(lecturas.GetValueOrDefault(fila.Id));
-            // Como el destino: ver el hilo no da acceso a un Trabajador o a una Empresa fuera de la cartera, y el dueño que Vega
-            // propone no los salta: el dueño que esta sesión no alcanza sale vacío.
-            if (lectura is { DuenoTrabajadorId: { } duenoT } && !await alcanceDatos.TrabajadorVisibleAsync(duenoT, cancellationToken))
-                lectura = lectura with { DuenoTrabajadorId = null };
-            if (lectura is { DuenoEmpresaId: { } duenoE } && !await alcanceDatos.EmpresaParaGestionVisibleAsync(duenoE, cancellationToken))
-                lectura = lectura with { DuenoEmpresaId = null };
-            // Sin un dueño que esta sesión alcance no hay dueño único (D3): el estado CAE no se sostiene y la fila pide elegir.
-            if (lectura is { Estado: EstadoLecturaVega.Cae, DuenoTrabajadorId: null, DuenoEmpresaId: null })
-                lectura = new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null);
-
             resultado.Add(fila with
             {
-                LecturaVega = lectura,
-                DestinoTrabajadorId = fila.DestinoTrabajadorId is { } trabajadorId && await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
+                LecturaVega = await LecturaAlcanzableAsync(DerivacionLecturaVega.Derivar(lecturas.GetValueOrDefault(fila.Id)), TrabajadorVisibleAsync, EmpresaVisibleAsync),
+                DestinoTrabajadorId = fila.DestinoTrabajadorId is { } trabajadorId && await TrabajadorVisibleAsync(trabajadorId)
                     ? fila.DestinoTrabajadorId : null,
-                DestinoEmpresaId = fila.DestinoEmpresaId is { } empresaId && await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken)
+                DestinoEmpresaId = fila.DestinoEmpresaId is { } empresaId && await EmpresaVisibleAsync(empresaId)
                     ? fila.DestinoEmpresaId : null,
                 DocumentoId = fila.DocumentoId is { } documentoId && documentosLegibles.Contains(documentoId) ? fila.DocumentoId : null
             });
         }
 
         return resultado;
+    }
+
+    /// <summary>
+    /// Como el destino: ver el hilo no da acceso a un Trabajador o a una Empresa fuera de la cartera, y el dueño que Vega propone no
+    /// los salta. Si esta sesión no alcanza alguno de los dueños que la lectura traía, no hay para ella un dueño único (D3): la fila es
+    /// dudosa, sin tipo ni dueño, nunca un «CAE» que proponga al dueño que sí alcanza. El dominio no deja guardar los dos dueños a la
+    /// vez, pero la tabla no lo impide: se degrada por cualquiera de ellos, no solo cuando se queda sin ninguno, y con los dos no hay
+    /// dueño único aunque los alcance.
+    /// </summary>
+    private static async Task<LecturaVegaRepartoDto?> LecturaAlcanzableAsync(
+        LecturaVegaRepartoDto? lectura, Func<Guid, Task<bool>> trabajadorVisible, Func<Guid, Task<bool>> empresaVisible)
+    {
+        if (lectura is null) return null;
+        var sinDuenoUnicoAlcanzable =
+            lectura is { DuenoTrabajadorId: not null, DuenoEmpresaId: not null }
+            || (lectura.DuenoTrabajadorId is { } trabajadorId && !await trabajadorVisible(trabajadorId))
+            || (lectura.DuenoEmpresaId is { } empresaId && !await empresaVisible(empresaId));
+        return sinDuenoUnicoAlcanzable ? new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null) : lectura;
     }
 }

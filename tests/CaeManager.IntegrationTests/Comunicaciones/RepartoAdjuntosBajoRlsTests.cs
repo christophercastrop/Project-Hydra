@@ -527,12 +527,23 @@ public class RepartoAdjuntosBajoRlsTests : IAsyncLifetime
             await _propietario.SaveChangesAsync();
         }
 
+        // Control positivo: la lectura del Tenant ajeno está escrita. Sin él, el «0» de abajo pasaría también si no existiera.
+        await using (var propietario = CrearPropietarioLimpio())
+            (await propietario.LecturasVegaAdjunto.IgnoreQueryFilters().CountAsync(l => l.AdjuntoMensajeId == _adjuntoAjeno)).Should().Be(1);
+
         await using var runtime = CrearRuntime();
 
+        // Esto es lo que depende de la RLS de LecturasVegaAdjunto: la consulta del reparto no llega a pedir la lectura ajena (antes la
+        // RLS de AdjuntosMensaje ya deja su hilo sin filas), así que el aislamiento de la tabla se prueba leyéndola directamente bajo
+        // cae_app_runtime, sin el filtro global de EF, por el Id del adjunto ajeno y sin filtrar.
         (await runtime.LecturasVegaAdjunto.IgnoreQueryFilters().CountAsync(l => l.AdjuntoMensajeId == _adjuntoAjeno)).Should().Be(0,
             "sin filtro global de EF, solo RLS puede ocultar la lectura del Tenant ajeno");
+        (await runtime.LecturasVegaAdjunto.IgnoreQueryFilters().Select(l => l.AdjuntoMensajeId).ToListAsync())
+            .Should().Contain(_adjuntoPropio, "control positivo: la lectura del Tenant de la sesión sí se ve")
+            .And.NotContain(_adjuntoAjeno, "sin filtrar por Id tampoco sale la lectura del Tenant ajeno");
         var fila = (await Consulta(runtime).Handle(new ObtenerRepartoAdjuntosQuery(_conversacionPropia), CancellationToken.None)).Should().ContainSingle().Subject;
         fila.LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Cae, "Seguro", null, null, _empresaPropia));
+        // De extremo a extremo: el hilo ajeno no sale. No prueba por sí solo la RLS de las lecturas (ver arriba).
         (await Consulta(runtime).Handle(new ObtenerRepartoAdjuntosQuery(_conversacionAjena), CancellationToken.None)).Should().BeEmpty();
     }
 

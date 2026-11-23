@@ -160,6 +160,79 @@ public class RepartoAdjuntosLecturaVegaTests
         (await Leer()).Single().LecturaVega!.DuenoEmpresaId.Should().Be(Empresa);
     }
 
+    // El dominio no deja guardar los dos dueños, pero la tabla no lo impide (no hay CHECK): la fila se escribe por reflexión, como
+    // llegaría de una escritura que no pasara por el dominio.
+    private static LecturaVegaAdjunto LeidaConLosDosDuenos(Guid adjuntoId)
+    {
+        var lectura = LecturaVegaAdjunto.Leida(adjuntoId, true, "Aptitud médica", Tipo, 90, Trabajador, null, null, Ahora);
+        typeof(LecturaVegaAdjunto).GetProperty(nameof(LecturaVegaAdjunto.DuenoEmpresaId))!.SetValue(lectura, Empresa);
+        return lectura;
+    }
+
+    [Fact]
+    public async Task Si_la_sesion_no_alcanza_uno_de_los_duenos_que_traia_la_lectura_la_fila_es_dudosa_y_no_propone_el_otro()
+    {
+        var adjunto = Sembrar();
+        _contexto.ListaLecturasVegaAdjunto.Add(LeidaConLosDosDuenos(adjunto.Id));
+
+        // Alcanza la Empresa y no el Trabajador: nunca un «CAE» que proponga a la Empresa por el documento de un Trabajador que no ve.
+        var sinTrabajadores = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [], empresaIdsVisibles: [_empresaConversacionId, Empresa], empresaIdsParaGestion: [_empresaConversacionId, Empresa]);
+        // Y al revés.
+        var sinEmpresa = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [Trabajador], empresaIdsVisibles: [_empresaConversacionId], empresaIdsParaGestion: [_empresaConversacionId]);
+
+        var dudoso = new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null);
+        (await Leer(sinTrabajadores)).Single().LecturaVega.Should().Be(dudoso);
+        (await Leer(sinEmpresa)).Single().LecturaVega.Should().Be(dudoso);
+    }
+
+    [Fact]
+    public async Task Con_los_dos_duenos_no_hay_dueno_unico_y_la_fila_es_dudosa_aunque_la_sesion_alcance_a_los_dos()
+    {
+        var adjunto = Sembrar();
+        _contexto.ListaLecturasVegaAdjunto.Add(LeidaConLosDosDuenos(adjunto.Id));
+
+        (await Leer()).Single().LecturaVega.Should().Be(new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null));
+    }
+
+    [Fact]
+    public async Task Cada_Trabajador_y_cada_Empresa_se_comprueban_una_sola_vez_por_consulta_aunque_salgan_en_varias_filas()
+    {
+        var adjuntos = Enumerable.Range(0, 6).Select(_ => Sembrar()).ToList();
+        // Lo que pide la consulta sin lecturas (la visibilidad del hilo), para contar solo lo que añaden los dueños.
+        var sinLecturas = new AlcanceQueCuenta();
+        await Leer(sinLecturas);
+        for (var i = 0; i < adjuntos.Count; i++)
+            _contexto.ListaLecturasVegaAdjunto.Add(i % 2 == 0
+                ? LecturaVegaAdjunto.Leida(adjuntos[i].Id, true, "Aptitud médica", Tipo, 90, Trabajador, null, null, Ahora)
+                : LecturaVegaAdjunto.Leida(adjuntos[i].Id, true, "Seguro", Tipo, 90, null, Empresa, null, Ahora));
+        var alcance = new AlcanceQueCuenta();
+
+        var filas = await Leer(alcance);
+
+        filas.Should().HaveCount(6).And.OnlyContain(f => f.LecturaVega!.Estado == EstadoLecturaVega.Cae);
+        (alcance.LecturasTrabajadores - sinLecturas.LecturasTrabajadores).Should().Be(1);
+        (alcance.LecturasEmpresasParaGestion - sinLecturas.LecturasEmpresasParaGestion).Should().Be(1);
+    }
+
+    // Vuelve a implementar la interfaz para contar cuántas veces se pide cada lista de alcance; lo demás, como el falso de siempre.
+    private sealed class AlcanceQueCuenta : AlcanceDatosServiceFalso, CaeManager.Application.Common.IAlcanceDatosService
+    {
+        public int LecturasTrabajadores { get; private set; }
+        public int LecturasEmpresasParaGestion { get; private set; }
+
+        public new Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default)
+        {
+            LecturasTrabajadores++;
+            return base.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        }
+
+        public new Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsParaGestionAsync(CancellationToken cancellationToken = default)
+        {
+            LecturasEmpresasParaGestion++;
+            return base.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task Soporte_TALVEG_en_Sesion_Privilegiada_recibe_el_reparto_sin_leer_la_tabla_de_lecturas()
     {
