@@ -43,7 +43,24 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     /// <summary>El Documento que salió de este adjunto, si se asignó.</summary>
     public Guid? DocumentoId { get; private set; }
 
+    /// <summary>
+    /// Cuándo lo guardó la ingesta de correo o de WhatsApp (DN-K, 2026-11-22). Solo lo fijan esos dos puntos de entrada,
+    /// con <see cref="RegistrarIngesta"/>; es null en los adjuntos que se envían, en los sembrados y en los ingeridos antes
+    /// de que existiera. La lectura en segundo plano por Vega mide su ventana con esta fecha, no con la de envío del
+    /// mensaje, y no lee los adjuntos que la tienen null.
+    /// </summary>
+    public DateTime? FechaIngestaUtc { get; private set; }
+
     public bool EstaPendiente => EstadoReparto == EstadoRepartoAdjunto.Pendiente;
+
+    /// <summary>Sella la hora de ingesta. Una sola vez: un adjunto no se ingiere dos veces.</summary>
+    public void RegistrarIngesta(DateTime ahoraUtc)
+    {
+        if (FechaIngestaUtc is not null)
+            throw new InvalidOperationException("La hora de ingesta de un adjunto se fija una sola vez.");
+
+        FechaIngestaUtc = ahoraUtc;
+    }
 
     private AdjuntoMensaje()
     {

@@ -261,7 +261,9 @@ public class IngestaWebhookWhatsAppServiceTests
 
         var mensaje = _conversaciones.Conversaciones.Single().Mensajes.Single();
         mensaje.CuerpoHtml.Should().Be("[Imagen]");
-        mensaje.Adjuntos.Should().ContainSingle().Which.TipoContenido.Should().Be("image/jpeg");
+        var adjunto = mensaje.Adjuntos.Should().ContainSingle().Subject;
+        adjunto.TipoContenido.Should().Be("image/jpeg");
+        adjunto.FechaIngestaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la ventana de la lectura por Vega se mide con la hora de ingesta (DN-K)");
     }
 
     [Fact]

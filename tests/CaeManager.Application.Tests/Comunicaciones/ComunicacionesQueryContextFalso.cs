@@ -49,6 +49,8 @@ public class ComunicacionesQueryContextFalso : IComunicacionesQueryContext
     public List<PropuestaRecordatorioConversacion> ListaPropuestasRecordatorioConversacion { get; } = [];
     public IQueryable<PropuestaRecordatorioConversacion> PropuestasRecordatorioConversacion => new TestAsyncQueryable<PropuestaRecordatorioConversacion>(ListaPropuestasRecordatorioConversacion.AsQueryable());
     public List<RespuestaSugerida> ListaRespuestasSugeridas { get; } = [];
+    public List<LecturaVegaAdjunto> ListaLecturasVegaAdjunto { get; } = [];
+    public IQueryable<LecturaVegaAdjunto> LecturasVegaAdjunto => new TestAsyncQueryable<LecturaVegaAdjunto>(ListaLecturasVegaAdjunto.AsQueryable());
 
     /// <summary>Instantáneas de lectura abiertas (<see cref="EnInstantaneaDeLecturaAsync{T}"/>).</summary>
     public int InstantaneasAbiertas { get; private set; }

@@ -44,7 +44,7 @@ public class AnthropicDocumentAIProvider(
         adicional, sin explicaciones, sin bloques de código markdown — solo
         el objeto JSON, con exactamente estos campos:
 
-        {"tipoDetectado": "...", "campos": {"fechaEmision": "YYYY-MM-DD" o ausente, "fechaVencimiento": "YYYY-MM-DD" o ausente, "tieneFirma": "true"/"false" o ausente, "nombreDocumento": "..." o ausente, "nombreEmpresa": "..." o ausente, "cifEmpresa": "..." o ausente, "rolEmpresa": "principal"/"subcontratada" o ausente, "nombreTrabajador": "..." o ausente, "documentoIdentidadTrabajador": "..." o ausente, "tipoCertificacion": "..." o ausente, "articuloLey": "..." o ausente, "especificoPuestoTrabajo": "true"/"false" o ausente, "nombreDeCampo": "valor", ...}, "confianzaGeneral": 0-100, "notasValidacion": "..." o null}
+        {"tipoDetectado": "...", "campos": {"fechaEmision": "YYYY-MM-DD" o ausente, "fechaVencimiento": "YYYY-MM-DD" o ausente, "tieneFirma": "true"/"false" o ausente, "nombreDocumento": "..." o ausente, "nombreEmpresa": "..." o ausente, "cifEmpresa": "..." o ausente, "rolEmpresa": "principal"/"subcontratada" o ausente, "nombreTrabajador": "..." o ausente, "documentoIdentidadTrabajador": "..." o ausente, "tipoCertificacion": "..." o ausente, "articuloLey": "..." o ausente, "especificoPuestoTrabajo": "true"/"false" o ausente, "nombreDeCampo": "valor", ...}, "esDocumentoCae": true/false, "confianzaGeneral": 0-100, "notasValidacion": "..." o null}
 
         Reglas:
         - "fechaEmision"/"fechaVencimiento" (si aparecen explícitas, formato
@@ -94,6 +94,13 @@ public class AnthropicDocumentAIProvider(
         - No inventes información. Si un dato no puede extraerse con
           certeza, no lo incluyas en "campos" y explica el motivo en
           "notasValidacion".
+        - "esDocumentoCae": true si el documento es documentación de
+          coordinación de actividades empresariales o de prevención de
+          riesgos laborales de una empresa, un trabajador, un vehículo o una
+          máquina; false si no lo es (por ejemplo, una imagen de la firma de
+          un correo, publicidad o un documento sin relación con la
+          coordinación). Decide por el contenido, aunque el tipo esperado
+          diga otra cosa.
         - confianzaGeneral: tu nivel de confianza global en esta extracción, 0-100.
         - Responde únicamente con el objeto JSON.
         """;
@@ -270,7 +277,8 @@ public class AnthropicDocumentAIProvider(
             var campos = (extraido.Campos ?? new Dictionary<string, string?>()) as IReadOnlyDictionary<string, string?>;
 
             return Result.Exito(new ExtraccionEstructuradaDto(
-                extraido.TipoDetectado, campos, confianza, extraido.NotasValidacion, costeEstimado, modeloExacto, requestId));
+                extraido.TipoDetectado, campos, confianza, extraido.NotasValidacion, costeEstimado, modeloExacto, requestId,
+                EsDocumentoCae: LeerBooleano(extraido.EsDocumentoCae)));
         }
         catch (JsonException ex)
         {
@@ -291,8 +299,21 @@ public class AnthropicDocumentAIProvider(
 
     private static readonly JsonSerializerOptions JsonOpciones = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// La indicación «es CAE» es nueva en el contrato: un valor con otra forma (texto, número) no debe tumbar la
+    /// extracción entera de los demás consumidores, así que se lee como elemento y lo que no sea un booleano claro es null.
+    /// </summary>
+    private static bool? LeerBooleano(JsonElement? valor) => valor?.ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.String when bool.TryParse(valor.Value.GetString(), out var leido) => leido,
+        _ => null,
+    };
+
     private sealed record ExtraccionEstructuradaJson(
-        string? TipoDetectado, Dictionary<string, string?>? Campos, int ConfianzaGeneral, string? NotasValidacion);
+        string? TipoDetectado, Dictionary<string, string?>? Campos, int ConfianzaGeneral, string? NotasValidacion,
+        JsonElement? EsDocumentoCae = null);
 
     private sealed record SolicitudAnthropic(
         [property: JsonPropertyName("model")] string Model,

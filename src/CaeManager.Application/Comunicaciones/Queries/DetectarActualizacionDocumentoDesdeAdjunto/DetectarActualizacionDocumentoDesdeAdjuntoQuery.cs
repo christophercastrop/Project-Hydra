@@ -1,5 +1,6 @@
 ﻿using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
+using CaeManager.Application.Comunicaciones.LecturaVega;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.Empresas;
@@ -49,9 +50,6 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
     private const string TipoEsperadoDesconocido =
         "documento CAE recibido por correo o WhatsApp (tipo todavía no seleccionado por el gestor, infiérelo libremente del contenido)";
 
-    /// <summary>Mismo umbral que DetectarCamposDocumentoQuery.</summary>
-    private const int UmbralConfianzaSugerencia = 70;
-
     public async Task<Result<DeteccionActualizacionDocumentoDto>> Handle(
         DetectarActualizacionDocumentoDesdeAdjuntoQuery request, CancellationToken cancellationToken)
     {
@@ -79,117 +77,30 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
         if (!opciones.Value.Activa)
             return Result.Exito(SinDeteccion(adjunto.Id));
 
-        // El flujo del almacenamiento solo retiene su reserva mientras está abierto, y el análisis trabaja con
-        // una copia suya: la reserva del análisis se toma antes de copiar y dura hasta que acaba la
-        // extracción (OWASP API4:2023, ASVS 4.0.3 V12.1.1). Sin hueco falla cerrado con la saturación
-        // transitoria, igual que abrir el archivo (PresupuestoMemoriaAgotadoException), sin copiarlo.
-        Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
-        using (var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(almacenamiento, presupuestoMemoria, adjunto.ArchivoUrl, cancellationToken))
-        {
-            resultado = await router.ProcesarAsync(lectura.Contenido, adjunto.NombreArchivo, TipoEsperadoDesconocido, cancellationToken: cancellationToken);
-        }
+        // La lectura en sí (router, umbral y dueño por DNI o CIF) la comparte con la lectura en segundo plano de los
+        // adjuntos de entrada (DN-K). Vuelve a comprobar las dos puertas de arriba: con el mismo resultado.
+        var lector = new LectorVegaAdjunto(
+            almacenamiento, presupuestoMemoria, router, opciones, instruccionTratamientoIa, tenantActual,
+            tiposDocumentoContext, trabajadoresContext, empresasContext);
+        // F-05 a demanda sigue sirviéndose de la caché documental, como antes de DN-K.
+        var resultado = await lector.LeerAsync(
+            adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoDesconocido, usarCache: true, cancellationToken);
 
         if (resultado.EsFallido)
             return Result.Fallo<DeteccionActualizacionDocumentoDto>(resultado.Error);
 
-        var extraccion = resultado.Valor;
-        if (extraccion.ConfianzaGeneral < UmbralConfianzaSugerencia)
-            return Result.Exito(SinDeteccion(adjunto.Id) with { ConfianzaGeneral = extraccion.ConfianzaGeneral });
+        if (resultado.Valor is not { } lectura)
+            return Result.Exito(SinDeteccion(adjunto.Id));
 
-        var tipoDocumento = await DetectarTipoDocumentoAsync(extraccion.TipoDetectado, cancellationToken);
-
-        (Guid? trabajadorId, string? trabajadorNombre) = (null, null);
-        (Guid? empresaId, string? empresaNombre) = (null, null);
-
-        if (tipoDocumento?.Ambito == AmbitoAplicacion.Trabajador)
-            (trabajadorId, trabajadorNombre) = await DetectarTrabajadorAsync(extraccion.Campos, cancellationToken);
-        else if (tipoDocumento?.Ambito == AmbitoAplicacion.Empresa)
-            (empresaId, empresaNombre) = await DetectarEmpresaAsync(extraccion.Campos, cancellationToken);
-
-        var fechaEmision = ParsearFecha(extraccion.Campos.GetValueOrDefault("fechaEmision"));
-        var fechaVencimiento = ParsearFecha(extraccion.Campos.GetValueOrDefault("fechaVencimiento"));
+        if (lectura.Confianza < LectorVegaAdjunto.UmbralConfianzaSugerencia)
+            return Result.Exito(SinDeteccion(adjunto.Id) with { ConfianzaGeneral = lectura.Confianza });
 
         return Result.Exito(new DeteccionActualizacionDocumentoDto(
-            adjunto.Id, tipoDocumento?.Id, tipoDocumento?.Nombre, tipoDocumento?.Ambito,
-            trabajadorId, trabajadorNombre, empresaId, empresaNombre,
-            fechaEmision, fechaVencimiento, extraccion.ConfianzaGeneral));
+            adjunto.Id, lectura.TipoDocumentoId, lectura.TipoDocumentoNombre, lectura.Ambito,
+            lectura.TrabajadorId, lectura.TrabajadorNombre, lectura.EmpresaId, lectura.EmpresaNombre,
+            lectura.FechaEmision, lectura.FechaVencimiento, lectura.Confianza));
     }
 
     private static DeteccionActualizacionDocumentoDto SinDeteccion(Guid adjuntoId) =>
         new(adjuntoId, null, null, null, null, null, null, null, null, null, 0);
-
-    /// <summary>Solo sugiere ante una única coincidencia razonable — mismo criterio que DetectarCamposDocumentoQueryHandler.</summary>
-    private async Task<TipoDocumentoDetectado?> DetectarTipoDocumentoAsync(string? tipoDetectado, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(tipoDetectado))
-            return null;
-
-        var tipos = await tiposDocumentoContext.TiposDocumento
-            .Where(t => t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Empresa)
-            .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion })
-            .ToListAsync(cancellationToken);
-
-        var coincidencias = tipos
-            .Where(t => t.Nombre.Contains(tipoDetectado, StringComparison.OrdinalIgnoreCase)
-                || tipoDetectado.Contains(t.Nombre, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        return coincidencias.Count == 1
-            ? new TipoDocumentoDetectado(coincidencias[0].Id, coincidencias[0].Nombre, coincidencias[0].AmbitoAplicacion)
-            : null;
-    }
-
-    /// <summary>La identidad se confirma por DNI, nunca por el nombre — mismo criterio que DetectarCamposDocumentoQueryHandler.</summary>
-    private async Task<(Guid? Id, string? Nombre)> DetectarTrabajadorAsync(
-        IReadOnlyDictionary<string, string?> campos, CancellationToken cancellationToken)
-    {
-        var dniDetectado = campos.GetValueOrDefault("documentoIdentidadTrabajador");
-        if (string.IsNullOrWhiteSpace(dniDetectado))
-            return (null, null);
-
-        var dniNormalizado = NormalizarIdentificador(dniDetectado);
-        var trabajadores = await trabajadoresContext.Trabajadores
-            .Select(t => new { t.Id, t.Dni, t.Nombre, t.Apellidos })
-            .ToListAsync(cancellationToken);
-
-        var trabajador = trabajadores.FirstOrDefault(t => NormalizarIdentificador(t.Dni) == dniNormalizado);
-        return trabajador is null ? (null, null) : (trabajador.Id, $"{trabajador.Nombre} {trabajador.Apellidos}");
-    }
-
-    /// <summary>
-    /// Análogo a DetectarTrabajadorAsync pero por la identificación fiscal de
-    /// la Empresa emisora o afectada. Los dos ámbitos pueden coincidir en el
-    /// tipo de documento y no por eso son lo mismo: la identificación fiscal
-    /// de una Empresa es su CIF, o el DNI o NIE si es un autónomo, mientras
-    /// que la de un Trabajador admite además pasaporte o número de soporte de
-    /// TIE. La comparación es por valor normalizado, así que sirve igual para
-    /// los tres documentos.
-    /// </summary>
-    private async Task<(Guid? Id, string? Nombre)> DetectarEmpresaAsync(
-        IReadOnlyDictionary<string, string?> campos, CancellationToken cancellationToken)
-    {
-        var cifDetectado = campos.GetValueOrDefault("cifEmpresa");
-        if (string.IsNullOrWhiteSpace(cifDetectado))
-            return (null, null);
-
-        var cifNormalizado = NormalizarIdentificador(cifDetectado);
-        var empresas = await empresasContext.Empresas
-            .Where(e => e.Cif != null)
-            .Select(e => new { e.Id, e.Cif, e.RazonSocial })
-            .ToListAsync(cancellationToken);
-
-        var empresa = empresas.FirstOrDefault(e => NormalizarIdentificador(e.Cif!) == cifNormalizado);
-        return empresa is null ? (null, null) : (empresa.Id, empresa.RazonSocial);
-    }
-
-    // string? — un trabajador anonimizado (Dni null) nunca debe casar con un
-    // identificador detectado por IA: normaliza a "", que ninguna detección
-    // real produce.
-    private static string NormalizarIdentificador(string? valor) =>
-        valor is null ? string.Empty : new string(valor.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-
-    private static DateOnly? ParsearFecha(string? valor) =>
-        !string.IsNullOrWhiteSpace(valor) && DateOnly.TryParse(valor, out var fecha) ? fecha : null;
-
-    private record TipoDocumentoDetectado(Guid Id, string Nombre, AmbitoAplicacion Ambito);
 }

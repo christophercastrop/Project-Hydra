@@ -95,7 +95,8 @@ public class ResponderConversacionCommandHandlerTests
 
         resultado.EsExitoso.Should().BeTrue();
         var mensaje = conversacion.Mensajes.Should().ContainSingle().Which;
-        mensaje.Adjuntos.Should().ContainSingle(a => a.NombreArchivo == "formato-centro.pdf" && a.TamanoBytes == 3);
+        mensaje.Adjuntos.Should().ContainSingle(a => a.NombreArchivo == "formato-centro.pdf" && a.TamanoBytes == 3)
+            .Which.FechaIngestaUtc.Should().BeNull("un adjunto que se envía no se ingiere: la lectura por Vega no lo lee (DN-K)");
     }
 
     [Fact]

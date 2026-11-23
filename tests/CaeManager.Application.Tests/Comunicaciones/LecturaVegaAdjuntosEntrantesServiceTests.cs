@@ -1,0 +1,394 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.LecturaVega;
+using CaeManager.Application.Cumplimiento;
+using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.DocumentosIa.Common;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace CaeManager.Application.Tests.Comunicaciones;
+
+/// <summary>
+/// Lectura en segundo plano de los adjuntos de entrada (DN-K, PR 1): las tres puertas antes de la IA (interruptor propio
+/// <c>LecturaVegaAdjunto:Activa</c>, <c>ExtraccionDocumentoAdjunto:Activa</c> compartida con F-05 y Nivel 0), lo que se guarda,
+/// la idempotencia y que un fallo de Vega no se propague. El Tenant de la fila lo sella el interceptor desde el Tenant
+/// ambiente y lo fija RLS: aquí se prueba que el paso decide con ese Tenant; la fila bajo RLS la prueba
+/// <c>LecturaVegaAdjuntoBajoRlsTests</c> (integración, solo CI).
+/// </summary>
+public class LecturaVegaAdjuntosEntrantesServiceTests
+{
+    private readonly Guid _tenant = Guid.NewGuid();
+    private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
+    private readonly TiposDocumentoQueryContextFalso _tipos = new();
+    private readonly TrabajadoresQueryContextFalso _trabajadores = new();
+    private readonly FileStorageServiceFalso _almacen = new();
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly Instruccion _instruccion = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
+    private readonly RouterContado _router = new();
+    private bool _activa = true;
+    private bool _lecturaActiva = true;
+    private long _presupuestoBytes = 1L << 34;
+
+    private LecturaVegaAdjuntosEntrantesService Crear()
+    {
+        var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
+        var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva });
+        var tenant = new Tenant(_tenant);
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
+            TimeProvider.System);
+        var lector = new LectorVegaAdjunto(
+            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
+        return new LecturaVegaAdjuntosEntrantesService(
+            _comunicaciones, lector, new Repositorio(_comunicaciones), _unitOfWork, opcionesLectura, opciones, _instruccion,
+            tenant, NullLogger<LecturaVegaAdjuntosEntrantesService>.Instance);
+    }
+
+    /// <summary>
+    /// Por defecto, un adjunto de entrada ingerido ahora. <paramref name="sinIngesta"/> deja la hora de ingesta sin fijar,
+    /// como en un adjunto anterior a la columna; <paramref name="haceEnvio"/> mueve solo la fecha del mensaje.
+    /// </summary>
+    private async Task<AdjuntoMensaje> AdjuntoAsync(
+        DireccionMensaje direccion = DireccionMensaje.Entrante, TimeSpan? haceIngesta = null, TimeSpan haceEnvio = default,
+        bool sinIngesta = false)
+    {
+        var mensaje = new Mensaje(
+            Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", DateTime.UtcNow - haceEnvio);
+        var url = await _almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "reconocimiento.pdf");
+        var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url);
+        if (!sinIngesta)
+            adjunto.RegistrarIngesta(DateTime.UtcNow - (haceIngesta ?? TimeSpan.Zero));
+        _comunicaciones.ListaMensajes.Add(mensaje);
+        _comunicaciones.ListaAdjuntosMensaje.Add(adjunto);
+        return adjunto;
+    }
+
+    [Fact]
+    public async Task Con_Activa_apagada_no_llama_al_router_ni_escribe()
+    {
+        _activa = false;
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+        _instruccion.Consultas.Should().BeEmpty("Activa se mira antes que Nivel 0 y antes de consultar nada");
+    }
+
+    /// <summary>
+    /// D1 (a) de DN-K: la lectura en segundo plano se fusiona inactiva. Aunque la puerta compartida con F-05 esté
+    /// encendida (por ejemplo, porque un servidor la tenga en true para F-05) y Nivel 0 del Tenant propietario esté
+    /// habilitado, sin el interruptor propio no se llama a la IA ni se guarda ninguna lectura.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_puerta_de_F05_encendida_y_el_interruptor_propio_apagado_no_llama_al_router_ni_escribe()
+    {
+        _activa = true;
+        _instruccion.Habilitada = true;
+        _lecturaActiva = false;
+        _router.Resultado = Result.Exito(Extraccion(90, esCae: true, dni: "12345678-z"));
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _instruccion.Consultas.Should().BeEmpty("el interruptor propio se mira antes que Nivel 0 y antes de consultar nada");
+    }
+
+    [Fact]
+    public async Task Con_Nivel_0_deshabilitado_no_llama_al_router_ni_escribe()
+    {
+        _instruccion.Habilitada = false;
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_todo_encendido_guarda_la_lectura_con_EsCae_confianza_y_dueno_unico_por_DNI()
+    {
+        var tipo = new TipoDocumento("Reconocimiento médico", 12, true, 0, AmbitoAplicacion.Trabajador);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Pérez", "12345678Z");
+        _trabajadores.ListaTrabajadores.Add(trabajador);
+        _router.Resultado = Result.Exito(Extraccion(90, esCae: true, dni: "12345678-z"));
+        var adjunto = await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.AdjuntoMensajeId.Should().Be(adjunto.Id);
+        lectura.Resultado.Should().Be(ResultadoLecturaVegaAdjunto.Leida);
+        lectura.EsCae.Should().BeTrue();
+        lectura.Confianza.Should().Be(90);
+        lectura.TipoDocumentoPropuestoId.Should().Be(tipo.Id);
+        lectura.DuenoTrabajadorId.Should().Be(trabajador.Id);
+        lectura.DuenoEmpresaId.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Dos_trabajadores_con_el_mismo_DNI_dejan_la_lectura_sin_dueno()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento("Reconocimiento médico", 12, true, 0, AmbitoAplicacion.Trabajador));
+        _trabajadores.ListaTrabajadores.Add(Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Pérez", "12345678Z"));
+        _trabajadores.ListaTrabajadores.Add(Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Pérez", "12345678Z"));
+        _router.Resultado = Result.Exito(Extraccion(90, esCae: true, dni: "12345678Z"));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.DuenoTrabajadorId.Should().BeNull();
+        lectura.TieneDuenoUnico.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Por_debajo_de_70_guarda_EsCae_y_confianza_sin_tipo_ni_dueno()
+    {
+        _router.Resultado = Result.Exito(Extraccion(40, esCae: false, dni: "12345678Z"));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.EsCae.Should().BeFalse();
+        lectura.Confianza.Should().Be(40);
+        lectura.TipoDocumentoPropuestoId.Should().BeNull();
+        lectura.TieneDuenoUnico.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_segunda_pasada_no_vuelve_a_leer_ni_a_escribir()
+    {
+        await AdjuntoAsync();
+        var servicio = Crear();
+
+        (await servicio.LeerPendientesAsync(default)).Should().Be(1);
+        (await servicio.LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Un_fallo_del_router_se_guarda_como_lectura_fallida_sin_propagarse()
+    {
+        _router.Resultado = Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear("DocumentAI.SinProveedor", "Sin proveedor."));
+        var conFallo = await AdjuntoAsync();
+        var servicio = Crear();
+
+        await servicio.Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.AdjuntoMensajeId.Should().Be(conFallo.Id);
+        lectura.Resultado.Should().Be(ResultadoLecturaVegaAdjunto.Fallida);
+        lectura.MotivoFallo.Should().Be("DocumentAI.SinProveedor");
+    }
+
+    [Fact]
+    public async Task Una_excepcion_del_router_se_guarda_como_lectura_fallida()
+    {
+        _router.Excepcion = new HttpRequestException("caído");
+        await AdjuntoAsync();
+
+        await Crear().Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
+            .Which.MotivoFallo.Should().Be(LecturaVegaAdjuntosEntrantesService.MotivoExcepcion);
+    }
+
+    /// <summary>
+    /// La cancelación llega durante la llamada al router, con el token aún vivo al entrar en el bucle: así la prueba
+    /// pasa por el <c>catch (OperationCanceledException)</c>. Sin él, el <c>catch</c> general la guardaría como lectura
+    /// fallida y la tragaría.
+    /// </summary>
+    [Fact]
+    public async Task Una_cancelacion_durante_la_lectura_se_propaga_sin_guardar_nada()
+    {
+        await AdjuntoAsync();
+        using var cancelado = new CancellationTokenSource();
+        _router.AlLlamar = () =>
+        {
+            cancelado.Cancel();
+            throw new OperationCanceledException(cancelado.Token);
+        };
+
+        await Crear().Invoking(s => s.LeerPendientesAsync(cancelado.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_ventana_se_mide_con_la_hora_de_ingesta_y_no_con_la_de_envio()
+    {
+        var enviadoHaceDiasIngeridoAhora = await AdjuntoAsync(haceEnvio: TimeSpan.FromDays(5));
+        await AdjuntoAsync(haceIngesta: LecturaVegaAdjuntosEntrantesService.VentanaDeLectura + TimeSpan.FromMinutes(1));
+        await AdjuntoAsync(sinIngesta: true);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
+            .Which.AdjuntoMensajeId.Should().Be(enviadoHaceDiasIngeridoAhora.Id,
+                "uno ingerido fuera de la ventana o sin hora de ingesta (anterior a la columna) no se lee");
+    }
+
+    [Fact]
+    public async Task No_lee_los_adjuntos_que_ya_no_estan_pendientes_de_reparto()
+    {
+        var rechazado = await AdjuntoAsync();
+        rechazado.Rechazar("No es documentación", Guid.NewGuid(), DateTime.UtcNow);
+        var descartado = await AdjuntoAsync();
+        descartado.Descartar(Guid.NewGuid(), DateTime.UtcNow);
+        var asignado = await AdjuntoAsync();
+        asignado.MarcarAsignado(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_hueco_en_el_presupuesto_de_memoria_para_sin_escribir_y_el_adjunto_sigue_pendiente()
+    {
+        _presupuestoBytes = 1;
+        await AdjuntoAsync();
+        await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _router.Llamadas.Should().Be(0, "el archivo no se copió: la reserva falló antes");
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty("se reintenta en la siguiente pasada");
+
+        _presupuestoBytes = 1L << 34;
+        (await Crear().LeerPendientesAsync(default)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_documento_de_Empresa_fija_el_dueno_por_CIF_unico()
+    {
+        var tipo = new TipoDocumento("Certificado de la Seguridad Social", 1, true, 0, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var empresa = new Empresa("Contratista de prueba", "B12345674");
+        _empresas.ListaEmpresas.Add(empresa);
+        _empresas.ListaEmpresas.Add(new Empresa("Otra empresa", "B87654323"));
+        _router.Resultado = Result.Exito(new ExtraccionEstructuradaDto(
+            "Certificado de la Seguridad Social", new Dictionary<string, string?> { ["cifEmpresa"] = "b-12345674" }, 85, null,
+            EsDocumentoCae: true));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        var lectura = _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Subject;
+        lectura.TipoDocumentoPropuestoId.Should().Be(tipo.Id);
+        lectura.DuenoEmpresaId.Should().Be(empresa.Id);
+        lectura.DuenoTrabajadorId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_empresas_con_el_mismo_CIF_dejan_la_lectura_sin_dueno()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento("Certificado de la Seguridad Social", 1, true, 0, AmbitoAplicacion.Empresa));
+        _empresas.ListaEmpresas.Add(new Empresa("Contratista de prueba", "B12345674"));
+        _empresas.ListaEmpresas.Add(new Empresa("Contratista duplicada", "B12345674"));
+        _router.Resultado = Result.Exito(new ExtraccionEstructuradaDto(
+            "Certificado de la Seguridad Social", new Dictionary<string, string?> { ["cifEmpresa"] = "B12345674" }, 85, null,
+            EsDocumentoCae: true));
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.TieneDuenoUnico.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_lectura_en_segundo_plano_no_usa_la_cache_documental()
+    {
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        _router.UsosDeCache.Should().Equal(false);
+    }
+
+    [Fact]
+    public async Task Decide_con_el_Tenant_ambiente_y_no_lee_los_adjuntos_que_se_envian()
+    {
+        await AdjuntoAsync(DireccionMensaje.Saliente);
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(0);
+
+        _instruccion.Consultas.Should().AllBeEquivalentTo(_tenant).And.NotBeEmpty();
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    private static ExtraccionEstructuradaDto Extraccion(int confianza, bool? esCae, string? dni) =>
+        new("Reconocimiento médico", new Dictionary<string, string?> { ["documentoIdentidadTrabajador"] = dni },
+            confianza, null, EsDocumentoCae: esCae);
+
+    private sealed class Instruccion : IInstruccionTratamientoIaService
+    {
+        public bool Habilitada { get; set; } = true;
+        public List<Guid> Consultas { get; } = [];
+
+        public Task<bool> EstaHabilitadaAsync(Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            Consultas.Add(tenantId);
+            return Task.FromResult(Habilitada);
+        }
+    }
+
+    private sealed class Tenant(Guid id) : ITenantActual
+    {
+        public Guid? TenantId => id;
+    }
+
+    private sealed class Repositorio(ComunicacionesQueryContextFalso contexto) : ILecturaVegaAdjuntoRepository
+    {
+        public void Agregar(LecturaVegaAdjunto lectura) => contexto.ListaLecturasVegaAdjunto.Add(lectura);
+    }
+
+    private sealed class RouterContado : IDocumentAIRouterService
+    {
+        public Result<ExtraccionEstructuradaDto> Resultado { get; set; } =
+            Result.Exito(new ExtraccionEstructuradaDto(null, new Dictionary<string, string?>(), 80, null, EsDocumentoCae: true));
+
+        public Exception? Excepcion { get; set; }
+        public Action? AlLlamar { get; set; }
+        public int Llamadas { get; private set; }
+        public List<bool> UsosDeCache { get; } = [];
+
+        public Task<Result<ExtraccionEstructuradaDto>> ProcesarAsync(
+            byte[] contenido, string nombreArchivo, string tipoEsperado, Guid? documentoId = null, CancellationToken cancellationToken = default, bool usarCache = true)
+        {
+            Llamadas++;
+            UsosDeCache.Add(usarCache);
+            AlLlamar?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Excepcion is not null)
+                throw Excepcion;
+            return Task.FromResult(Resultado);
+        }
+    }
+}
