@@ -86,6 +86,7 @@ public abstract class SolicitudRegistroAccesoValidator<T> : AbstractValidator<T>
 {
     protected SolicitudRegistroAccesoValidator()
     {
+        RuleFor(c => c.Token).NotEmpty();
         RuleFor(c => c.CentroId).NotEmpty();
         RuleFor(c => c.ClaveIdempotencia).NotEmpty();
         RuleFor(c => c.Medio).IsInEnum();
@@ -218,12 +219,15 @@ internal sealed class RegistradorAcceso(
     }
 
     /// <summary>
-    /// Lo ya registrado con la clave, solo si es el mismo evento: mismo tipo, mismo Centro y la misma persona. Si no, un error que
-    /// no dice nada de la otra fila (la portería no lee la bitácora, AF-08).
+    /// Lo ya registrado con la clave, solo si es el mismo evento: mismo tipo, mismo Centro, la misma persona que registra y la
+    /// misma credencial (la firma del token, sin volver a evaluarla: un reintento vale aunque el token haya caducado entre medias).
+    /// Sin la credencial, la clave de A reutilizada con el token de B confirmaría la entrada de B sin evaluarla y sin fila. Si no
+    /// es el mismo evento, un error que no dice nada de la otra fila (la portería no lee la bitácora, AF-08).
     /// </summary>
-    private static Result<RegistroAccesoDto> Repetido(
+    private Result<RegistroAccesoDto> Repetido(
         RegistroAcceso registro, ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId) =>
         registro.Tipo == tipo && registro.CentroId == solicitud.CentroId && registro.RegistradoPorUsuarioId == usuarioId
+        && comprobador.CredencialDelToken(solicitud.Token) == registro.CredencialId
             ? Result.Exito(Dto(registro, yaRegistrado: true))
             : Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.ClaveYaUsada);
 

@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Common;
@@ -96,6 +97,24 @@ public partial class ComprobarCredencialTests
         (salida.ContratoAccesoId, salida.EmpresaContratistaId).Should().Be((_contrato.Id, _contrato.EmpresaContratistaId));
     }
 
+    // Hueco declarado en la PR de AF-06b, no regla de producto: la salida pasa por la misma credencial válida que la entrada,
+    // así que con el token caducado (fecha máxima pasada: el contrato o la ventana del carné vencen durante la estancia), con
+    // otra serie o con la credencial revocada no queda fila de salida, aunque D-4 pide registrar la salida siempre. Este test
+    // fija el comportamiento de hoy para que cambiarlo sea visible.
+    [Fact]
+    public async Task Hoy_la_salida_con_el_token_caducado_no_se_registra()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+
+        // El día de negocio de los tests es el de Ahora; la fecha máxima del token, la víspera.
+        var resultado = await Salir(Token(fechaMaxima: DateOnly.FromDateTime(Ahora.UtcDateTime).AddDays(-1)));
+
+        resultado.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
     [Fact]
     public async Task No_hay_salida_sin_entrada_abierta()
     {
@@ -123,15 +142,31 @@ public partial class ComprobarCredencialTests
 
         var repetido = await Entrar(Token(), clave);
 
-        repetido.Valor.Should().Be(primero with { YaRegistrado = true });
+        repetido.Valor.Should().Be(primero with { YaRegistrado = true },
+            "lo ya registrado no se vuelve a evaluar: sin evidencias ya no sería apto, y devuelve la entrada autorizada");
         _registros.Filas.Should().ContainSingle();
-        _firmante.Verificaciones.Should().Be(verificaciones, "lo ya registrado no se vuelve a evaluar");
+        _firmante.Verificaciones.Should().Be(verificaciones + 1, "solo se lee la firma, para saber que es la misma credencial");
+    }
+
+    [Fact]
+    public async Task Repetir_la_clave_con_el_token_ya_caducado_devuelve_lo_ya_registrado()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var clave = Guid.NewGuid();
+        var primero = (await Entrar(Token(), clave)).Valor;
+
+        var repetido = await Entrar(Token(fechaMaxima: DateOnly.FromDateTime(Ahora.UtcDateTime).AddDays(-1)), clave);
+
+        repetido.Valor.Should().Be(primero with { YaRegistrado = true }, "la misma credencial firmada: es el mismo intento");
     }
 
     [Theory]
     [InlineData("otro tipo")]
     [InlineData("otro Centro")]
     [InlineData("otra persona")]
+    [InlineData("otra credencial")]
+    [InlineData("sin token")]
     public async Task La_clave_de_otro_evento_se_rechaza_sin_decir_nada_de_su_fila(string caso)
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
@@ -147,7 +182,12 @@ public partial class ComprobarCredencialTests
         {
             "otro tipo" => await Salir(Token(), clave),
             "otro Centro" => await Entrar(Token(otroCentro), clave, centro: otroCentro),
-            _ => await Entrar(Token(), clave, usuario: otraPersona),
+            "otra persona" => await Entrar(Token(), clave, usuario: otraPersona),
+            // El mismo usuario de portería reutiliza la clave con la credencial de otro Trabajador: no se le confirma la entrada
+            // de la primera fila sin evaluar la suya.
+            "otra credencial" => await Entrar(_firmante.Firmar(new CredencialParaFirmar(
+                Guid.NewGuid(), _credencial.Serie, [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single(), clave),
+            _ => await Entrar(null!, clave),
         };
 
         resultado.Error.Should().Be(RegistroAccesoErrores.ClaveYaUsada);
@@ -166,6 +206,22 @@ public partial class ComprobarCredencialTests
 
         resultado.Valor.YaRegistrado.Should().BeTrue("el 23505 del índice único es idempotente, no un error para el cliente");
         resultado.Valor.RegistroId.Should().Be(_registros.Filas.Single().Id);
+    }
+
+    [Fact]
+    public async Task Si_otra_salida_con_la_misma_clave_gana_la_carrera_se_devuelve_su_fila()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var clave = Guid.NewGuid();
+        _registros.GanaOtraLlamada = true;
+
+        var resultado = await Salir(Token(), clave);
+
+        resultado.Valor.YaRegistrado.Should().BeTrue();
+        resultado.Valor.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        resultado.Valor.RegistroId.Should().Be(_registros.Filas.Single(f => f.ClaveIdempotencia == clave).Id);
     }
 
     // ---------------------------------------------------------------- Autorización
@@ -220,6 +276,8 @@ public partial class ComprobarCredencialTests
         validador.Validate(new RegistrarEntradaCommand("t", _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, fecha)).IsValid.Should().BeTrue();
         foreach (var invalido in new[]
                  {
+                     new RegistrarEntradaCommand(null, _centro, Guid.NewGuid()),
+                     new RegistrarEntradaCommand("", _centro, Guid.NewGuid()),
                      new RegistrarEntradaCommand("t", Guid.Empty, Guid.NewGuid()),
                      new RegistrarEntradaCommand("t", _centro, Guid.Empty),
                      new RegistrarEntradaCommand("t", _centro, Guid.NewGuid(), (MedioRegistroAcceso)99),
@@ -291,11 +349,17 @@ public partial class ComprobarCredencialTests
             if (GanaOtraLlamada)
             {
                 // La fila de la otra llamada: misma clave, mismo evento, otro id.
-                Filas.Add(RegistroAcceso.Registrar(pendiente.Tipo, pendiente.Medio,
-                    new RegistroAcceso.LugarRegistroAcceso(pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.EmpresaContratistaId),
-                    new RegistroAcceso.Sujeto(pendiente.CredencialId, pendiente.TenantOrigenId, pendiente.TrabajadorOrigenId, pendiente.SujetoNombre),
-                    pendiente.VeredictoAlRegistrar, pendiente.OcurridoEnUtc, pendiente.RegistradoEnUtc, pendiente.RegistradoPorUsuarioId,
-                    null, pendiente.ClaveIdempotencia));
+                var sujeto = new RegistroAcceso.Sujeto(
+                    pendiente.CredencialId, pendiente.TenantOrigenId, pendiente.TrabajadorOrigenId, pendiente.SujetoNombre);
+                Filas.Add(pendiente.Tipo == TipoRegistroAcceso.Salida
+                    ? RegistroAcceso.RegistrarSalida(
+                        Filas.Last(f => f.CentroId == pendiente.CentroId && f.TrabajadorOrigenId == pendiente.TrabajadorOrigenId),
+                        pendiente.Medio, sujeto, pendiente.VeredictoAlRegistrar, pendiente.OcurridoEnUtc, pendiente.RegistradoEnUtc,
+                        pendiente.RegistradoPorUsuarioId, null, pendiente.ClaveIdempotencia)
+                    : RegistroAcceso.Registrar(pendiente.Tipo, pendiente.Medio,
+                        new RegistroAcceso.LugarRegistroAcceso(pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.EmpresaContratistaId),
+                        sujeto, pendiente.VeredictoAlRegistrar, pendiente.OcurridoEnUtc, pendiente.RegistradoEnUtc,
+                        pendiente.RegistradoPorUsuarioId, null, pendiente.ClaveIdempotencia));
                 return Task.FromResult(false);
             }
 

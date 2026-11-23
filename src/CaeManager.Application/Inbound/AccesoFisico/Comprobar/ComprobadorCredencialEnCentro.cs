@@ -46,11 +46,20 @@ internal sealed class ComprobadorCredencialEnCentro(
         return await PuedeOperarElCentroAsync(centroId, completa, cancellationToken) ? completa : null;
     }
 
+    /// <summary>
+    /// La credencial que firma el token, sin mirar la base, la fecha ni el Centro; <c>null</c> si no es un token firmado. Basta
+    /// para saber si un reintento con la misma clave es de la misma credencial, también si el token caducó entre medias.
+    /// </summary>
+    internal Guid? CredencialDelToken(string? token) => Verificar(token)?.CredencialId;
+
+    private CredencialVerificada? Verificar(string? token) =>
+        token is { Length: > 0 and <= LongitudMaximaToken } t ? firmante.Verificar(t) : null;
+
     /// <summary><c>null</c> si la credencial no vale en el Centro hoy; si vale, la credencial y su aptitud evaluada.</summary>
     internal async Task<CredencialComprobada?> ComprobarAsync(
         string? token, Guid centroId, bool completa, CancellationToken cancellationToken)
     {
-        var verificada = token is { Length: > 0 and <= LongitudMaximaToken } t ? firmante.Verificar(t) : null;
+        var verificada = Verificar(token);
         if (verificada is null)
             return null;
 

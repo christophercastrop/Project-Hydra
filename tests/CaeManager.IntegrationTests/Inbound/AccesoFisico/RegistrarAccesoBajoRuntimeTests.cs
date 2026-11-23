@@ -82,10 +82,22 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         guardados.Should().BeEquivalentTo([true, false], "el índice único deja pasar uno; el otro recibe 23505 y no es un error");
         await using var control = Contexto(_tceX.Id);
         (await control.RegistrosAcceso.CountAsync(r => r.ClaveIdempotencia == clave)).Should().Be(1);
-        (await repositorios[1].ObtenerPorClaveAsync(clave, CancellationToken.None)).Should().NotBeNull(
+
+        // El perdedor es el que devolvió false, gane cual gane la carrera.
+        var perdedor = Array.IndexOf(guardados, false);
+        var contextoPerdedor = perdedor == 0 ? primero : segundo;
+        contextoPerdedor.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added,
+            "la base rechazó el lote: si la fila perdedora siguiera Added, el siguiente guardado del circuito la reintentaría");
+        (await repositorios[perdedor].ObtenerPorClaveAsync(clave, CancellationToken.None)).Should().NotBeNull(
             "tras descartar el lote fallido, el mismo contexto lee la fila ganadora");
+        await contextoPerdedor.SaveChangesAsync();
+        (await control.RegistrosAcceso.CountAsync(r => r.ClaveIdempotencia == clave)).Should().Be(1,
+            "un guardado posterior del contexto perdedor no reintenta nada");
     }
 
+    // Llama al handler directamente, sin el pipeline: AutorizacionEscrituraBehavior deniega hoy estos comandos al rol
+    // ControlAcceso (AutorizacionEscrituraBehaviorTests.La_porteria_no_registra_todavia_una_salida). Lo que fija aquí es la
+    // defensa en profundidad del handler (el Centro asignado) y que el rol de runtime no reescribe la fila.
     [Fact]
     public async Task La_portería_registra_la_salida_en_su_Centro_y_el_runtime_no_reescribe_la_fila()
     {
