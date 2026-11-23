@@ -130,7 +130,8 @@ public class AptAcotadoEnCiTests
 
     /// <summary>
     /// La imagen que se despliega usa las fuentes de su base: ESPEJO_UBUNTU va vacío por
-    /// defecto y solo el job de imagen del CI lo rellena, a partir de su sonda.
+    /// defecto y solo el job de imagen del CI lo rellena, a partir de su sonda o, si el primer
+    /// build falla, en su segundo intento (#2432).
     /// </summary>
     [Fact]
     public void El_espejo_de_la_imagen_va_vacio_por_defecto_y_solo_lo_pasa_la_sonda_del_ci()
@@ -451,6 +452,140 @@ public class AptAcotadoEnCiTests
                 $"{nombre}: con || bastaría una de las dos sondas");
         }
     }
+
+    private const string SiFallaElPrimerIntento = "if: steps.construir-imagen.outcome == 'failure'";
+
+    private const string GuardaDeLosDosIntentos =
+        "if: steps.construir-imagen.outcome == 'failure' && steps.construir-imagen-reintento.outcome != 'success'";
+
+    /// <summary>
+    /// #2432 (run 45144846147): la sonda del job de imagen vio responder archive y security,
+    /// y minutos después apt perdió la conexión con los dos dentro del build. Con
+    /// Acquire::Retries=0 en el Dockerfile, el corte tumbaba el job. El build del CI tiene un
+    /// segundo intento, uno solo, con un espejo de reserva fuera de ubuntu.com pedido con
+    /// <c>solo-reserva</c> (la lista blanca del Dockerfile rechaza archive.ubuntu.com), y una
+    /// guarda que falla el job si fallan los dos, antes de cualquier paso que use la imagen.
+    ///
+    /// <para>
+    /// Lee el texto de ci.yml; no ejecuta el workflow.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void El_build_de_la_imagen_del_ci_reintenta_una_vez_con_el_espejo_de_reserva()
+    {
+        var lineas = File.ReadAllLines(Path.Combine(RaizDelRepositorio(), ".github", "workflows", "ci.yml"));
+
+        var primero = PasoPorLinea(lineas, "id: construir-imagen");
+        var reserva = PasoPorLinea(lineas, "id: espejo-reserva");
+        var segundo = PasoPorLinea(lineas, "id: construir-imagen-reintento");
+        var guarda = PasoPorLinea(lineas, GuardaDeLosDosIntentos);
+        var assets = PasoPorLinea(lineas, "- name: Comprobar los assets de Blazor en la imagen");
+
+        new[] { primero.indice, reserva.indice, segundo.indice, guarda.indice, assets.indice }
+            .Should().BeInAscendingOrder("primer intento, espejo de reserva, segundo intento y guarda van antes de usar la imagen");
+
+        primero.paso.Should().Contain("continue-on-error: true", "el primer intento no puede cortar el job");
+        primero.paso.Should().Contain("build-args: ${{ steps.espejo-ubuntu.outputs.build-args }}",
+            "el primer intento usa lo que eligió la sonda");
+        primero.paso.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
+            "el primer intento corre siempre");
+
+        reserva.paso.Should().Contain(SiFallaElPrimerIntento, "solo se busca otro espejo si el primer intento falló");
+        reserva.paso.Should().Contain(
+            l => l.Contains("bash .github/actions/apt-acotado/elegir-espejo.sh \"$CODENAME\" solo-reserva", StringComparison.Ordinal),
+            "el segundo intento solo puede recibir un espejo de fuera de ubuntu.com");
+        reserva.paso.Should().Contain("CODENAME: ${{ steps.espejo-ubuntu.outputs.codename }}",
+            "el codename llega por env desde la sonda, no interpolado en el guion");
+
+        segundo.paso.Should().Contain(SiFallaElPrimerIntento, "el segundo intento solo corre si el primero falló");
+        segundo.paso.Should().Contain("build-args: ${{ steps.espejo-reserva.outputs.build-args }}",
+            "el segundo intento usa el espejo de reserva");
+        foreach (var igual in new[] { "context: .", "file: Dockerfile", "push: false", "load: true", "tags: caemanager:ci" })
+            segundo.paso.Should().Contain(igual, "el segundo intento construye la misma imagen que el primero");
+        segundo.paso.Should().Contain(primero.paso.Single(l => l.StartsWith("uses: docker/build-push-action@", StringComparison.Ordinal)),
+            "los dos intentos usan la misma acción fijada por hash");
+
+        guarda.paso.Should().Contain("exit 1", "si fallan los dos intentos, el job falla");
+        guarda.paso.Should().NotContain(l => l.StartsWith("continue-on-error", StringComparison.Ordinal),
+            "la guarda tiene que poder fallar el job");
+
+        lineas.Count(l => l.Trim().StartsWith("uses: docker/build-push-action@", StringComparison.Ordinal))
+            .Should().Be(2, "hay un solo reintento: dos intentos en total");
+    }
+
+    /// <summary>
+    /// #2432: la imagen de producción también reintenta el build una vez, tras 30 s, pero con
+    /// el mismo comando y las mismas fuentes oficiales de la base: deploy.yml no pasa
+    /// ESPEJO_UBUNTU (decisión del 2026-11-11). El reintento es un bucle de dos vueltas dentro
+    /// del mismo paso, así el comando y sus etiquetas existen una sola vez (los cuenta
+    /// deploy/volver-atras.tests.sh). Si fallan los dos intentos el paso falla; exportar,
+    /// firmar y publicar van después, sin condición propia, y una sola vez.
+    ///
+    /// <para>
+    /// Lee el texto de deploy.yml; no ejecuta el workflow.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void La_imagen_de_produccion_reintenta_el_build_una_vez_con_las_mismas_fuentes_oficiales()
+    {
+        var ruta = Path.Combine(RaizDelRepositorio(), ".github", "workflows", "deploy.yml");
+        var lineas = File.ReadAllLines(ruta);
+
+        var build = PasoPorLinea(lineas, "- name: Construir la imagen");
+        var exportar = PasoPorLinea(lineas, "- name: Exportar la imagen y escribir el manifiesto");
+        var firmar = PasoPorLinea(lineas, "- name: Firmar el manifiesto");
+
+        new[] { build.indice, exportar.indice, firmar.indice }
+            .Should().BeInAscendingOrder("el build, con su reintento, va antes de exportar y firmar la imagen");
+
+        File.ReadAllText(ruta).Should().NotContain("ESPEJO_UBUNTU",
+            "la imagen de producción solo se construye con las fuentes oficiales de su base, también al reintentar");
+
+        var guion = GuionDe(build.paso);
+        IndiceDeSecuencia(guion,
+        [
+            "set -euo pipefail",
+            "MIGRACIONES_EF=\"$(bash deploy/listar-migraciones-ef.sh .)\"",
+            "for intento in 1 2; do",
+            "if docker build \\",
+            "--build-arg \"REVISION=$SHA_DESPLEGADO\" \\",
+            "--label \"org.opencontainers.image.revision=$SHA_DESPLEGADO\" \\",
+            "--label \"es.talveg.despliegue=caemanager\" \\",
+            "--label \"es.talveg.migraciones-ef=$MIGRACIONES_EF\" \\",
+            "-t \"caemanager:$SHA_DESPLEGADO\" .; then",
+            "exit 0",
+            "fi",
+            "if [ \"$intento\" = 2 ]; then",
+        ]).Should().Be(0, "dos vueltas como mucho, y la que construye bien termina el paso");
+        IndiceDeSecuencia(guion,
+        [
+            "exit 1",
+            "fi",
+        ]).Should().BeGreaterThan(-1, "si falla el segundo intento, el paso falla y no se exporta nada");
+        guion.TakeLast(2).Should().Equal(["sleep 30", "done"], "entre los dos intentos se espera a que pase el corte transitorio");
+        guion.Count(l => l.Contains("docker build", StringComparison.Ordinal))
+            .Should().Be(1, "un solo comando de build: el reintento no puede divergir del primer intento");
+        guion.Count(l => l.Contains("--build-arg", StringComparison.Ordinal))
+            .Should().Be(1, "el único build-arg es la revisión");
+
+        build.paso.Should().NotContain(l => l.StartsWith("continue-on-error", StringComparison.Ordinal),
+            "si fallan los dos intentos, el job tiene que fallar");
+        exportar.paso.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
+            "se exporta una sola vez, tras el build, la imagen del intento que terminó bien");
+        lineas.Count(l => l.TrimStart().StartsWith("- name: Construir la imagen", StringComparison.Ordinal))
+            .Should().Be(1, "no hay un segundo paso de build: el reintento va dentro del mismo paso");
+    }
+
+    private static (int indice, List<string> paso) PasoPorLinea(string[] lineas, string linea)
+    {
+        var indices = Enumerable.Range(0, lineas.Length).Where(i => lineas[i].Trim() == linea).ToList();
+        indices.Should().ContainSingle($"el test tiene que encontrar una sola vez «{linea}»");
+
+        return (indices[0], PasoDe(lineas, indices[0]).Select(l => l.Trim()).Where(l => !l.StartsWith('#')).ToList());
+    }
+
+    private static List<string> GuionDe(List<string> paso) =>
+        paso.SkipWhile(l => l != "run: |").Skip(1).Where(l => l.Length > 0).ToList();
 
 
     private static int IndiceDeSecuencia(List<string> lineas, string[] secuencia)

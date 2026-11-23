@@ -478,15 +478,39 @@ jobs:
         # `despliegue` saca la imagen de la poda de liberar-disco.sh (la
         # retiene imagenes-retenidas.sh) y `migraciones-ef` es el inventario
         # que volver-atras.sh compara con __EFMigrationsHistory.
+        #
+        # Reintento acotado (#2432): el Dockerfile no reintenta descargas de
+        # apt (Acquire::Retries=0) y un corte transitorio del runner hacia
+        # archive o security.ubuntu.com tumbaba el job hasta un rerun manual.
+        # Si el build falla, se espera 30 s y se construye una sola vez más con
+        # el MISMO comando y las mismas fuentes oficiales de la base: la imagen
+        # de producción nunca usa un espejo de reserva (decisión del 2026-11-11,
+        # ver el Dockerfile). El bucle va dentro de este paso, y no en un paso
+        # duplicado con continue-on-error, para que el comando y sus etiquetas
+        # existan una sola vez (deploy/volver-atras.tests.sh las cuenta).
+        # Exportar, firmar y publicar siguen después y se hacen una sola vez,
+        # sobre la imagen del intento que terminó bien: un `docker build`
+        # fallido no etiqueta nada, y si fallan los dos intentos este paso
+        # falla y no se exporta ni se firma nada.
         run: |
           set -euo pipefail
           MIGRACIONES_EF="$(bash deploy/listar-migraciones-ef.sh .)"
-          docker build \
-            --build-arg "REVISION=$SHA_DESPLEGADO" \
-            --label "org.opencontainers.image.revision=$SHA_DESPLEGADO" \
-            --label "es.talveg.despliegue=caemanager" \
-            --label "es.talveg.migraciones-ef=$MIGRACIONES_EF" \
-            -t "caemanager:$SHA_DESPLEGADO" .
+          for intento in 1 2; do
+            if docker build \
+              --build-arg "REVISION=$SHA_DESPLEGADO" \
+              --label "org.opencontainers.image.revision=$SHA_DESPLEGADO" \
+              --label "es.talveg.despliegue=caemanager" \
+              --label "es.talveg.migraciones-ef=$MIGRACIONES_EF" \
+              -t "caemanager:$SHA_DESPLEGADO" .; then
+              exit 0
+            fi
+            if [ "$intento" = 2 ]; then
+              echo "::error::El build de la imagen de producción falló en los dos intentos; la causa está en el log de cada uno, más arriba."
+              exit 1
+            fi
+            echo "::warning::El primer intento del build de la imagen falló; se reintenta una vez, con las mismas fuentes oficiales, dentro de 30 s."
+            sleep 30
+          done
 
       - name: Exportar la imagen y escribir el manifiesto
         run: |
