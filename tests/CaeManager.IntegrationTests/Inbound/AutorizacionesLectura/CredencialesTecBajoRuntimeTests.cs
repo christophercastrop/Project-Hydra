@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
