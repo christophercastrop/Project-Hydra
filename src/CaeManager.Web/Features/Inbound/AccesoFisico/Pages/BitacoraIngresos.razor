@@ -1,0 +1,163 @@
+@page "/inbound/bitacora"
+@* Tarjeta 43 · Bitácora de ingresos del control de acceso físico (AF-08b). Sin prerender, como el resto de listados interactivos:
+   carga en el ciclo de vida y no persiste su estado. Los roles son los de la exportación (RolesDeListados): el rol de control de
+   acceso y el rol Cliente no entran, y la consulta pide además LeerInbound y la Asignación de Cartera. *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
+@using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos
+@using CaeManager.Web.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosBitacoraIngresos> Textos
+@inject IStringLocalizer<TextosComunes> Comunes
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    @* La exportación es la del listado: mismos filtros que la tabla, sin página ni tamaño de página (BitacoraIngresosEndpoints).
+       Con un rango imposible no hay nada que exportar y el icono no se pinta. *@
+    <CabeceraListado Titulo="@Textos["TituloPagina"]"
+                     RutaExportar="@(RangoInvalido ? null : BitacoraIngresosEndpoints.RutaExcel)" EtiquetaExportar="@Textos["ExportarExcel"]"
+                     CriteriosExportar="CriteriosExportar">
+        <Menu>
+            @if (!RangoInvalido)
+            {
+                <ItemMenuAccion Href="@EnlaceCsv">@Textos["ExportarCsv"]</ItemMenuAccion>
+            }
+        </Menu>
+    </CabeceraListado>
+    <p class="inbound-secundario" data-pieza="subtitulo-bitacora">@Textos["Subtitulo"]</p>
+
+    @if (!_errorCarga)
+    {
+        <section class="barra-filtros-pastillas" aria-label="@Comunes["FiltrarEstaPantalla"]">
+            <div class="barra-filtros-pastillas-fila">
+                <div class="barra-filtros-buscador-pantalla">
+                    <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
+                    <CampoTexto Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_trabajador" ValorChanged="CambiarTrabajadorAsync"
+                                aria-label="@Textos["BuscadorPlaceholder"]" data-filtro-pantalla="" />
+                </div>
+                <PastillaFiltro Etiqueta="@Textos["FiltroCentro"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_centro"
+                                ValorChanged="CambiarCentroAsync" Opciones="_opcionesCentro" />
+                <PastillaFiltro Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodos"]" Valor="@_empresa"
+                                ValorChanged="CambiarEmpresaAsync" Opciones="_opcionesEmpresa" />
+                <CampoTexto Type="date" Etiqueta="@Textos["FiltroDesde"]" Valor="@_desde" ValorChanged="CambiarDesdeAsync" data-filtro="desde" />
+                <CampoTexto Type="date" Etiqueta="@Textos["FiltroHasta"]" Valor="@_hasta" ValorChanged="CambiarHastaAsync" data-filtro="hasta" />
+            </div>
+
+            @if (RangoInvalido)
+            {
+                <p class="campo-mensaje-error" role="alert" data-pieza="error-rango">@Textos["ErrorRango"]</p>
+            }
+
+            @if (HayFiltrosActivos)
+            {
+                <div class="chips-filtros barra-filtros-lista-chips">
+                    <span class="chips-filtros-indicador" aria-hidden="true"><Icono Nombre="filtro" Tamano="TamanoIcono.Pequeno" /></span>
+                    @if (!string.IsNullOrWhiteSpace(_trabajador))
+                    {
+                        var chip = Textos["ChipTrabajador", _trabajador.Trim()].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarTrabajadorAsync(string.Empty)" />
+                    }
+                    @if (_centro.Length > 0)
+                    {
+                        var chip = Textos["ChipCentro", NombreDe(_opcionesCentro, _centro)].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarCentroAsync(string.Empty)" />
+                    }
+                    @if (_empresa.Length > 0)
+                    {
+                        var chip = Textos["ChipEmpresa", NombreDe(_opcionesEmpresa, _empresa)].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarEmpresaAsync(string.Empty)" />
+                    }
+                    @if (DiaDesde is { } desde)
+                    {
+                        var chip = Textos["ChipDesde", BitacoraIngresosUi.DiaLegible(desde)].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarDesdeAsync(string.Empty)" />
+                    }
+                    @if (DiaHasta is { } hasta)
+                    {
+                        var chip = Textos["ChipHasta", BitacoraIngresosUi.DiaLegible(hasta)].Value;
+                        <ChipFiltro Etiqueta="@chip" EtiquetaAccesible="@Textos["QuitarFiltro", chip]" OnQuitar="() => CambiarHastaAsync(string.Empty)" />
+                    }
+                    <button type="button" class="limpiar-filtros-barra" @onclick="LimpiarFiltrosAsync">@Comunes["LimpiarTodo"]</button>
+                </div>
+            }
+        </section>
+    }
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="5" />
+    }
+    else if (_errorCarga)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (RangoInvalido)
+    {
+        @* El mensaje del rango ya está sobre la tabla: no se consulta ni se pinta una lista que no corresponde a ningún filtro. *@
+    }
+    else if (_ingresos.Count > 0)
+    {
+        <p class="inbound-secundario" data-pieza="resumen-bitacora">@Textos["Resumen", _total, _sinSalida]</p>
+        <TarjetaListado>
+            <Contenido>
+                <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">
+                    <thead><tr>
+                        <th scope="col">@Textos["ColFecha"]</th>
+                        <th scope="col">@Textos["ColEntrada"]</th>
+                        <th scope="col">@Textos["ColSalida"]</th>
+                        <th scope="col">@Textos["ColHoras"]</th>
+                        <th scope="col">@Textos["ColTrabajador"]</th>
+                        <th scope="col">@Textos["ColEmpresa"]</th>
+                        <th scope="col">@Textos["ColCentro"]</th>
+                    </tr></thead>
+                    <tbody>
+                    @foreach (var ingreso in _ingresos)
+                    {
+                        <tr @key="ingreso.EntradaId" data-ingreso="@ingreso.EntradaId">
+                            <td>@BitacoraIngresosUi.Fecha(ingreso.EntradaUtc)</td>
+                            <td>@BitacoraIngresosUi.Hora(ingreso.EntradaUtc)</td>
+                            <td>
+                                @if (ingreso.SalidaUtc is { } salida)
+                                {
+                                    @BitacoraIngresosUi.Hora(salida)
+                                }
+                                else
+                                {
+                                    <Badge Tono="TonoBadge.Advertencia" Tamano="TamanoBadge.Pequeno">@Textos["SinSalida"]</Badge>
+                                }
+                            </td>
+                            <td>@(BitacoraIngresosUi.Horas(ingreso) ?? SinDato)</td>
+                            <td>@ingreso.Trabajador</td>
+                            <td>@(ingreso.EmpresaContratista ?? Textos["EmpresaNoDisponible"].Value)</td>
+                            <td>@(ingreso.Centro ?? Textos["CentroNoDisponible"].Value)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </Contenido>
+            <Pie>
+                <PaginadorSimple PresentacionMaqueta="false" PaginaActual="_pagina" TotalPaginas="_totalPaginas" TotalElementos="_total"
+                                 Etiqueta="@Textos["PaginadorEtiqueta"]" PaginaActualChanged="CambiarPaginaAsync"
+                                 TamanoPagina="_tamanoPagina" TamanoPaginaChanged="CambiarTamanoAsync" ElementosEnPagina="_ingresos.Count" />
+            </Pie>
+        </TarjetaListado>
+        <p class="inbound-secundario" data-pieza="pie-horas">@Textos["PieHoras"]</p>
+    }
+    else if (HayFiltrosActivos)
+    {
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarFiltrosAsync">@Textos["QuitarFiltros"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else
+    {
+        <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioSinRegistrosTitulo"]" Descripcion="@Textos["VacioSinRegistrosDescripcion"]" />
+    }
+</div>
+</LimiteDeErrores>

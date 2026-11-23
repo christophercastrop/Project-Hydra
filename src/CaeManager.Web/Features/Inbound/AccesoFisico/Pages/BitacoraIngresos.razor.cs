@@ -1,0 +1,175 @@
+using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Exportacion;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
+using MediatR;
+using Microsoft.AspNetCore.Components;
+
+
+namespace CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
+
+/// <summary>
+/// Bitácora de ingresos del control de acceso físico (AF-08b, tarjeta 43): una fila por entrada de portería, con su salida si la
+/// hay o «Sin salida». La lectura es <see cref="ObtenerBitacoraIngresosQuery"/>, paginada en el servidor; la pantalla no filtra ni
+/// pagina en cliente, y la autoridad es la de la consulta (LeerInbound y Asignación de Cartera). Los filtros se guardan como el
+/// texto con el que viajan a la exportación y se convierten con <see cref="BitacoraIngresosEndpoints.Consulta"/>: la tabla y el
+/// fichero parten de la misma consulta, así que la cifra de la pantalla es la del fichero.
+/// </summary>
+public partial class BitacoraIngresos
+{
+    private const string SinDato = "—";
+
+    [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
+
+    private IReadOnlyList<IngresoBitacoraDto> _ingresos = [];
+    private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
+    private IReadOnlyList<OpcionEstado> _opcionesEmpresa = [];
+
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private int _total;
+    private int _totalPaginas = 1;
+    private int _sinSalida;
+    private int _pagina = 1;
+    private int _tamanoPagina = 20;
+    private int _solicitud;
+
+    private string _trabajador = string.Empty;
+    private string _centro = string.Empty;
+    private string _empresa = string.Empty;
+    private string _desde = string.Empty;
+    private string _hasta = string.Empty;
+
+    private DateOnly? DiaDesde => BitacoraIngresosUi.LeerDia(_desde);
+
+    private DateOnly? DiaHasta => BitacoraIngresosUi.LeerDia(_hasta);
+
+    // «Desde» posterior a «Hasta» no es una consulta: la consulta devolvería siempre cero filas sin decir por qué.
+    private bool RangoInvalido => DiaDesde is { } desde && DiaHasta is { } hasta && desde > hasta;
+
+    private bool HayFiltrosActivos =>
+        !string.IsNullOrWhiteSpace(_trabajador) || _centro.Length > 0 || _empresa.Length > 0 || _desde.Length > 0 || _hasta.Length > 0;
+
+    // Los criterios de la exportación son los de la tabla, sin página ni tamaño de página.
+    private IReadOnlyDictionary<string, string?> CriteriosExportar => new Dictionary<string, string?>
+    {
+        ["centro"] = _centro,
+        ["empresa"] = _empresa,
+        ["trabajador"] = _trabajador.Trim(),
+        ["desde"] = _desde,
+        ["hasta"] = _hasta,
+    };
+
+    private string EnlaceCsv => EnlaceDeExportacion.ConCriterios(BitacoraIngresosEndpoints.RutaCsv, CriteriosExportar);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarOpcionesAsync();
+        await CargarAsync();
+    }
+
+    // shortcut: las opciones de Centro y de Empresa contratista salen de los contratos de acceso que el usuario ve, no de los
+    // ingresos; un Centro o una Empresa sin contrato de acceso no se puede filtrar. Mejorar con una lectura propia de la bitácora.
+    // Si la lectura falla, los filtros de Centro y Empresa quedan vacíos y el resto de la pantalla sigue funcionando.
+    private async Task CargarOpcionesAsync()
+    {
+        try
+        {
+            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
+            var filas = await Resolutor.ResolverAsync(contratos);
+            _opcionesCentro = Opciones(filas.Where(f => f.CentroNombre is not null).Select(f => (f.Contrato.CentroId, f.CentroNombre!)));
+            _opcionesEmpresa = Opciones(filas.Where(f => f.EmpresaNombre is not null).Select(f => (f.Contrato.EmpresaContratistaId, f.EmpresaNombre!)));
+        }
+        catch (Exception)
+        {
+            _opcionesCentro = [];
+            _opcionesEmpresa = [];
+        }
+    }
+
+    private static IReadOnlyList<OpcionEstado> Opciones(IEnumerable<(Guid Id, string Nombre)> origen) =>
+        origen.GroupBy(o => o.Id)
+            .Select(g => new OpcionEstado(g.Key.ToString(), g.First().Nombre))
+            .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+    private static string NombreDe(IReadOnlyList<OpcionEstado> opciones, string valor) =>
+        opciones.FirstOrDefault(o => o.Valor == valor)?.Texto ?? valor;
+
+    private async Task CargarAsync()
+    {
+        var solicitud = ++_solicitud;
+        _cargando = true;
+        _errorCarga = false;
+        if (RangoInvalido)
+        {
+            // Sin consulta: el mensaje del rango ocupa su lugar.
+            _ingresos = [];
+            _total = _sinSalida = 0;
+            _cargando = false;
+            return;
+        }
+
+        try
+        {
+            var consulta = BitacoraIngresosEndpoints.Consulta(_centro, _empresa, _trabajador, _desde, _hasta)
+                with
+            { Pagina = _pagina, TamanoPagina = _tamanoPagina, ConRecuentos = true };
+            var resultado = await Mediator.Send(consulta);
+            // Una respuesta de un filtro anterior que llega tarde no pisa la del filtro actual.
+            if (solicitud != _solicitud)
+                return;
+
+            _ingresos = resultado.Ingresos.Elementos;
+            _total = resultado.Ingresos.TotalElementos;
+            _totalPaginas = Math.Max(1, resultado.Ingresos.TotalPaginas);
+            _pagina = resultado.Ingresos.Pagina;
+            _sinSalida = resultado.EntradasSinSalida;
+        }
+        catch (Exception)
+        {
+            if (solicitud == _solicitud)
+                _errorCarga = true;
+        }
+        finally
+        {
+            if (solicitud == _solicitud)
+                _cargando = false;
+        }
+    }
+
+    private Task CambiarTrabajadorAsync(string valor) => CambiarFiltroAsync(() => _trabajador = valor ?? string.Empty);
+
+    private Task CambiarCentroAsync(string valor) => CambiarFiltroAsync(() => _centro = valor ?? string.Empty);
+
+    private Task CambiarEmpresaAsync(string valor) => CambiarFiltroAsync(() => _empresa = valor ?? string.Empty);
+
+    private Task CambiarDesdeAsync(string valor) => CambiarFiltroAsync(() => _desde = valor ?? string.Empty);
+
+    private Task CambiarHastaAsync(string valor) => CambiarFiltroAsync(() => _hasta = valor ?? string.Empty);
+
+    private Task LimpiarFiltrosAsync() =>
+        CambiarFiltroAsync(() => _trabajador = _centro = _empresa = _desde = _hasta = string.Empty);
+
+    private Task CambiarFiltroAsync(Action cambio)
+    {
+        cambio();
+        _pagina = 1;
+        return CargarAsync();
+    }
+
+    private Task CambiarPaginaAsync(int pagina)
+    {
+        _pagina = Math.Max(1, pagina);
+        return CargarAsync();
+    }
+
+    private Task CambiarTamanoAsync(int tamano)
+    {
+        _tamanoPagina = tamano;
+        _pagina = 1;
+        return CargarAsync();
+    }
+}

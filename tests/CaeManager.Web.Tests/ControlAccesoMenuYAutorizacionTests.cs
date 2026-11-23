@@ -3,6 +3,7 @@ using System.Security.Claims;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
+using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ControlAcceso.Pages;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
@@ -85,6 +86,38 @@ public class ControlAccesoMenuYAutorizacionTests
     public void Sin_la_linea_Inbound_vigente_el_rol_no_ve_ningun_grupo()
     {
         CatalogoMenuLateral.Visibles(Contexto(Roles.ControlAcceso, lineaInbound: false)).Should().BeEmpty();
+    }
+
+    private const string RutaBitacora = "inbound/bitacora";
+
+    // AF-08b: la bitácora de ingresos es del Tenant TCE con LeerInbound (roles de gestión y Consulta) y con la línea Inbound vigente.
+    [Theory]
+    [InlineData(Roles.Administrador)]
+    [InlineData(Roles.DireccionCae)]
+    [InlineData(Roles.CoordinadorCae)]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.Consulta)]
+    public void La_bitacora_de_ingresos_se_ofrece_a_los_roles_con_LeerInbound_cuando_la_linea_Inbound_esta_vigente(string rol)
+    {
+        CatalogoMenuLateral.Visibles(Contexto(rol)).Single(g => g.Grupo.Id == "inbound").Enlaces.Select(e => e.Ruta).Should().Contain(RutaBitacora);
+        CatalogoMenuLateral.Visibles(Contexto(rol, lineaInbound: false)).SelectMany(g => g.Enlaces).Select(e => e.Ruta)
+            .Should().NotContain(RutaBitacora, "sin la línea Inbound vigente no hay grupo");
+    }
+
+    [Theory]
+    [InlineData(Roles.ControlAcceso)]
+    [InlineData(Roles.Cliente)]
+    public void La_bitacora_de_ingresos_no_se_ofrece_al_rol_de_control_de_acceso_ni_al_de_Cliente(string rol)
+    {
+        CatalogoMenuLateral.Visibles(Contexto(rol)).SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().NotContain(RutaBitacora);
+    }
+
+    [Fact]
+    public void La_bitacora_de_ingresos_es_una_pagina_que_existe_y_la_sirve_el_menu_del_Tenant_TCE()
+    {
+        typeof(BitacoraIngresos).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template).Should().Contain("/" + RutaBitacora);
+        var enlace = CatalogoMenuLateral.Visibles(Contexto(Roles.GestorCae)).SelectMany(g => g.Enlaces).Single(e => e.Ruta == RutaBitacora);
+        enlace.ClaveRotulo.Should().Be("MenuInboundBitacora");
     }
 
     [Theory]
