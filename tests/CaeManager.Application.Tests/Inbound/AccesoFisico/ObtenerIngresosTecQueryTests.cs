@@ -14,7 +14,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// Mis ingresos del Tenant TEC (AF-15) sin base de datos: el rango llega tal cual al lector, el nombre sale del Trabajador
 /// propio, un Trabajador eliminado, anonimizado o ajeno no da filas, y sin ParticipanteTec, sin ser Administrador o con el
 /// rango al revés no se lee nada. Que la lectura entre Tenants solo dé ingresos del Tenant TEC del contexto firmado, sin
-/// subcontratas y con el emparejado de la bitácora, lo mide la integración (solo en CI).
+/// subcontratas y con el emparejado acotado al contrato de acceso de la entrada, lo mide la integración (solo en CI).
 /// </summary>
 public class ObtenerIngresosTecQueryTests
 {

@@ -17,7 +17,8 @@ public interface ILectorIngresosTec
 /// <summary>
 /// Una entrada y, si la hay, su salida (P-4: sin quién registró, sin punto de acceso, sin veredicto ni instantánea del
 /// sujeto). <see cref="TrabajadorOrigenId"/> es el Trabajador del propio Tenant TEC. <see cref="SalidaUtc"/> y
-/// <see cref="MedioSalida"/> son nulos a la vez cuando la entrada no tiene salida.
+/// <see cref="MedioSalida"/> son nulos a la vez cuando la entrada no tiene salida por el mismo contrato de acceso (una salida
+/// registrada por el contrato de otro Tenant TEC principal no se empareja, X-9).
 /// </summary>
 public sealed record IngresoTecFilaDto(
     Guid TenantTceId,

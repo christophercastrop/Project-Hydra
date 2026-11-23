@@ -23,7 +23,9 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// Mis ingresos del Tenant TEC (AF-15): <c>app_inbound_tec_ingresos(p_desde, p_hasta)</c> bajo <c>cae_app_runtime</c> con el
 /// contexto firmado. El Tenant TEC lee las entradas, con su salida, que el Tenant TCE registró de sus Trabajadores (origen el
 /// Tenant TEC del contexto) por contratos de acceso que pasan el gate D10. Los Trabajadores de una subcontrata, que es otro
-/// Tenant TEC, quedan fuera (X-9). Sin quién registró, ni punto de acceso, ni veredicto (P-4).
+/// Tenant TEC, quedan fuera (X-9), y el emparejado solo mira registros del mismo contrato de acceso que la entrada: ni una
+/// salida ni una entrada por el contrato de otro Tenant TEC principal cuentan (X-9). Sin quién registró, ni punto de acceso,
+/// ni veredicto (P-4).
 /// </summary>
 public class IngresosTecBajoRuntimeTests : IAsyncLifetime
 {
@@ -62,6 +64,17 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
     private DateTime _antesDelRango;
     private DateTime _despuesDelRango;
 
+    // X-9 en el emparejado: dos Centros, cada uno con un contrato del Tenant TEC (A) y otro de otro Tenant TEC principal (B),
+    // en un día fuera del rango de los demás tests para no tocar sus recuentos.
+    private DateOnly DiaCompartido => _hoy.AddDays(-7);
+    private Guid _centroSalidaAjena;
+    private Guid _centroEntradaAjena;
+    private DateTime _entradaConSalidaAjena;
+    private DateTime _salidaAjena;
+    private DateTime _entradaConIntermediaAjena;
+    private DateTime _intermediaAjena;
+    private DateTime _salidaPropiaTrasIntermedia;
+
     public async Task InitializeAsync()
     {
         await using var contexto = Contexto(_tce.Id);
@@ -76,12 +89,16 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         var sur = new Centro(cliente.Id, cliente.Id, "Nave logística sur");
         var finalizado = new Centro(cliente.Id, cliente.Id, "Almacén cerrado");
         var delOtroTec = new Centro(cliente.Id, cliente.Id, "Muelle del otro contratista");
-        contexto.Centros.AddRange(norte, sur, finalizado, delOtroTec);
+        var salidaAjena = new Centro(cliente.Id, cliente.Id, "Muelle compartido");
+        var entradaAjena = new Centro(cliente.Id, cliente.Id, "Patio compartido");
+        contexto.Centros.AddRange(norte, sur, finalizado, delOtroTec, salidaAjena, entradaAjena);
         await contexto.SaveChangesAsync();
         _centroNorte = norte.Id;
         _centroSur = sur.Id;
         _centroFinalizado = finalizado.Id;
         _centroOtroTec = delOtroTec.Id;
+        _centroSalidaAjena = salidaAjena.Id;
+        _centroEntradaAjena = entradaAjena.Id;
 
         ContratoAcceso Contrato(Guid centro, Empresa empresa, Guid tenantContratista)
         {
@@ -96,6 +113,10 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         var contratoFinalizado = Contrato(finalizado.Id, contratista, _tec.Id);
         contratoFinalizado.Finalizar(_hoy.AddDays(-1));
         var contratoOtroTec = Contrato(delOtroTec.Id, otroContratista, _otroTec.Id);
+        var contratoSalidaAjenaA = Contrato(salidaAjena.Id, contratista, _tec.Id);
+        var contratoSalidaAjenaB = Contrato(salidaAjena.Id, otroContratista, _otroTec.Id);
+        var contratoEntradaAjenaA = Contrato(entradaAjena.Id, contratista, _tec.Id);
+        var contratoEntradaAjenaB = Contrato(entradaAjena.Id, otroContratista, _otroTec.Id);
         contexto.ProductosContratados.Add(LineaInbound());
 
         var credencialLuis = Emitir(_tec.Id, _luis);
@@ -113,6 +134,11 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         _primerInstanteDelRango = DiaDeNegocio.InicioEnUtc(Desde);
         _antesDelRango = _primerInstanteDelRango.AddMinutes(-30);
         _despuesDelRango = DiaDeNegocio.InicioEnUtc(Hasta.AddDays(1));
+        _entradaConSalidaAjena = DiaDeNegocio.InicioEnUtc(DiaCompartido).AddHours(7);
+        _salidaAjena = _entradaConSalidaAjena.AddHours(4);
+        _entradaConIntermediaAjena = DiaDeNegocio.InicioEnUtc(DiaCompartido).AddHours(8);
+        _intermediaAjena = _entradaConIntermediaAjena.AddHours(1);
+        _salidaPropiaTrasIntermedia = _entradaConIntermediaAjena.AddHours(3);
 
         var luis = new RegistroAcceso.Sujeto(credencialLuis.Id, _tec.Id, _luis, "Instantánea que no debe salir");
         contexto.RegistrosAcceso.AddRange(
@@ -135,14 +161,21 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
                 _entradaConSalida),
             Registro(TipoRegistroAcceso.Entrada, contratoOtroTec,
                 new RegistroAcceso.Sujeto(credencialOtroTec.Id, _otroTec.Id, _deOtroTec, "Trabajador del otro Tenant TEC"),
-                _entradaConSalida));
+                _entradaConSalida),
+            // X-9: Luis entra por el contrato del Tenant TEC (A) y sale por el de otro Tenant TEC principal (B).
+            Registro(TipoRegistroAcceso.Entrada, contratoSalidaAjenaA, luis, _entradaConSalidaAjena),
+            Registro(TipoRegistroAcceso.Salida, contratoSalidaAjenaB, luis, _salidaAjena, MedioRegistroAcceso.LectorTercero),
+            // X-9: una entrada por B entre la entrada y la salida por A no corta el emparejado de A.
+            Registro(TipoRegistroAcceso.Entrada, contratoEntradaAjenaA, luis, _entradaConIntermediaAjena),
+            Registro(TipoRegistroAcceso.Entrada, contratoEntradaAjenaB, luis, _intermediaAjena, MedioRegistroAcceso.Manual),
+            Registro(TipoRegistroAcceso.Salida, contratoEntradaAjenaA, luis, _salidaPropiaTrasIntermedia, MedioRegistroAcceso.Manual));
         await contexto.SaveChangesAsync();
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
-    public async Task Cada_entrada_lleva_su_salida_con_el_mismo_emparejado_que_la_bitacora()
+    public async Task Cada_entrada_lleva_su_primera_salida_sin_otra_entrada_entre_las_dos()
     {
         var filas = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta)).Where(f => f.CentroId == _centroNorte).ToList();
 
@@ -150,6 +183,33 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
             new Fila(_tce.Id, _tce.Nombre, _centroNorte, "Nave logística norte", _luis, _entradaRepetida, "Manual", _salidaRepetida, "PorteriaWeb"),
             new Fila(_tce.Id, _tce.Nombre, _centroNorte, "Nave logística norte", _luis, _entradaSinSalida, "PorteriaWeb", null, null),
             new Fila(_tce.Id, _tce.Nombre, _centroNorte, "Nave logística norte", _luis, _entradaConSalida, "PorteriaWeb", _salida, "LectorTercero"));
+    }
+
+    [Fact]
+    public async Task Una_salida_por_el_contrato_de_otro_Tenant_TEC_principal_no_se_empareja_y_la_entrada_queda_sin_salida()
+    {
+        var filas = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, DiaCompartido, DiaCompartido))
+            .Where(f => f.CentroId == _centroSalidaAjena).ToList();
+
+        filas.Should().Equal(
+            [new Fila(_tce.Id, _tce.Nombre, _centroSalidaAjena, "Muelle compartido", _luis, _entradaConSalidaAjena, "PorteriaWeb", null, null)],
+            "X-9: ni la hora ni el medio de una salida registrada por el contrato de otro Tenant TEC principal");
+        (await RegistrosAsync(_centroSalidaAjena, "Salida")).Should().Be(1,
+            "control: la salida por el otro contrato existe, en el mismo Centro, del mismo Trabajador y después de la entrada");
+    }
+
+    [Fact]
+    public async Task Una_entrada_por_el_contrato_de_otro_Tenant_TEC_principal_no_corta_el_emparejado()
+    {
+        var filas = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, DiaCompartido, DiaCompartido))
+            .Where(f => f.CentroId == _centroEntradaAjena).ToList();
+
+        filas.Should().Equal(
+            [new Fila(_tce.Id, _tce.Nombre, _centroEntradaAjena, "Patio compartido", _luis, _entradaConIntermediaAjena, "PorteriaWeb",
+                _salidaPropiaTrasIntermedia, "Manual")],
+            "X-9: la entrada por el otro contrato ni sale ni corta el emparejado del contrato del Tenant TEC");
+        (await RegistrosAsync(_centroEntradaAjena, "Entrada")).Should().Be(2,
+            "control: la entrada intermedia por el otro contrato existe, entre la entrada y la salida por el contrato propio");
     }
 
     [Fact]
@@ -339,6 +399,23 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
 
     private Task<long> EntradasDeOrigenAsync(Guid origen, Guid centro) => ContarAsync(
         """SELECT count(*) FROM public."RegistrosAcceso" WHERE "CentroId" = @centro AND "TenantOrigenId" = @origen;""", centro, origen);
+
+    private async Task<long> RegistrosAsync(Guid centro, string tipo)
+    {
+        // Identidad propietaria: ve las filas sin la RLS. Del Trabajador del Tenant TEC, por cualquier contrato.
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM public."RegistrosAcceso"
+             WHERE "CentroId" = @centro AND "TenantOrigenId" = @origen AND "TrabajadorOrigenId" = @trabajador AND "Tipo" = @tipo;
+            """, conexion);
+        comando.Parameters.AddWithValue("centro", centro);
+        comando.Parameters.AddWithValue("origen", _tec.Id);
+        comando.Parameters.AddWithValue("trabajador", _luis);
+        comando.Parameters.AddWithValue("tipo", tipo);
+        return (long)(await comando.ExecuteScalarAsync())!;
+    }
 
     private async Task<long> ContarAsync(string sql, Guid centro, Guid origen)
     {

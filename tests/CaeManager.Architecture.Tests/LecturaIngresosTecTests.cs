@@ -11,7 +11,7 @@ namespace CaeManager.Architecture.Tests;
 /// <summary>
 /// La lectura entre Tenants de Mis ingresos (AF-15, <c>app_inbound_tec_ingresos(p_desde, p_hasta)</c>) sin base de datos: el
 /// texto de la migración que una revisión podría romper sin ponerla en rojo en local, el DTO del puerto y quién lo pide. Qué
-/// devuelve bajo <c>cae_app_runtime</c> (otro Tenant TEC no ve nada, sin contexto firmado 42501, subcontratas fuera, emparejado)
+/// devuelve bajo <c>cae_app_runtime</c> (otro Tenant TEC no ve nada, sin contexto firmado 42501, subcontratas fuera, emparejado por contrato)
 /// lo mide la suite de integración, solo en CI.
 /// </summary>
 public class LecturaIngresosTecTests
@@ -93,13 +93,20 @@ public class LecturaIngresosTecTests
     }
 
     [Fact]
-    public void La_salida_es_la_primera_del_mismo_sujeto_y_Centro_sin_otra_entrada_entre_las_dos()
+    public void La_salida_es_la_primera_del_mismo_sujeto_Centro_y_contrato_sin_otra_entrada_del_contrato_entre_las_dos()
     {
         Normalizado.Should().Contain(
-                "WHERE sa.\"TenantId\" = e.\"TenantId\" AND sa.\"CentroId\" = e.\"CentroId\" AND sa.\"TenantOrigenId\" = e.\"TenantOrigenId\" AND sa.\"TrabajadorOrigenId\" = e.\"TrabajadorOrigenId\" AND sa.\"Tipo\" <> 'Entrada' AND sa.\"OcurridoEnUtc\" >= e.\"OcurridoEnUtc\"",
-                "el mismo criterio que la bitácora del Tenant TCE (AF-08)")
+                "WHERE sa.\"TenantId\" = e.\"TenantId\" AND sa.\"CentroId\" = e.\"CentroId\" AND sa.\"ContratoAccesoId\" = e.\"ContratoAccesoId\" AND sa.\"TenantOrigenId\" = e.\"TenantOrigenId\" AND sa.\"TrabajadorOrigenId\" = e.\"TrabajadorOrigenId\" AND sa.\"Tipo\" <> 'Entrada' AND sa.\"OcurridoEnUtc\" >= e.\"OcurridoEnUtc\"",
+                "X-9: la salida es del mismo contrato que la entrada, que ya pasa el gate D10 para el Tenant TEC")
+            .And.Contain(
+                "WHERE x.\"TenantId\" = e.\"TenantId\" AND x.\"CentroId\" = e.\"CentroId\" AND x.\"ContratoAccesoId\" = e.\"ContratoAccesoId\" AND x.\"TenantOrigenId\" = e.\"TenantOrigenId\" AND x.\"TrabajadorOrigenId\" = e.\"TrabajadorOrigenId\" AND x.\"Tipo\" = 'Entrada'",
+                "X-9: solo una entrada del mismo contrato corta el emparejado")
             .And.Contain("AND x.\"OcurridoEnUtc\" > e.\"OcurridoEnUtc\" AND x.\"OcurridoEnUtc\" <= sa.\"OcurridoEnUtc\")")
             .And.Contain("ORDER BY sa.\"OcurridoEnUtc\", sa.\"Id\" LIMIT 1) s ON true");
+        Regex.Matches(Normalizado, "\"ContratoAccesoId\" = e\\.\"ContratoAccesoId\"").Should().HaveCount(2,
+            "la salida y las entradas intermedias; la entrada lo lleva por el JOIN con el contrato que pasa el gate D10");
+        Regex.Matches(Normalizado, "FROM public\\.\"RegistrosAcceso\"").Should().HaveCount(3,
+            "tres lecturas de la bitácora: la entrada, la salida y las intermedias, y las tres acotadas al contrato");
     }
 
     [Fact]

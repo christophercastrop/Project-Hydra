@@ -17,10 +17,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <c>app_inbound_tec_requerimientos()</c> (texto idéntico, vinculado al Tenant TEC del contexto).
     /// </para>
     /// <para>
-    /// Emparejado, el mismo criterio que la bitácora del Tenant TCE (AF-08): la salida de una entrada es la primera salida del
-    /// mismo Trabajador y origen en el mismo Centro y el mismo Tenant TCE, no anterior a la entrada y sin otra entrada entre
-    /// las dos. Sin ella, salida y medio de salida nulos. Como en AF-08, el emparejado no mira el contrato de acceso de la
-    /// salida ni de las entradas intermedias, y dos entradas en el mismo instante reciben la misma salida.
+    /// Emparejado: la salida de una entrada es la primera salida del mismo Trabajador y origen en el mismo Centro, el mismo
+    /// Tenant TCE y el mismo contrato de acceso que la entrada, no anterior a ella y sin otra entrada del mismo contrato entre
+    /// las dos. Sin ella, salida y medio de salida nulos. Dos entradas en el mismo instante reciben la misma salida. La entrada
+    /// ya está acotada a un contrato que pasa el gate D10 para el Tenant TEC del contexto, así que la salida elegida y las
+    /// entradas que cortan el emparejado también: el Tenant TEC nunca ve la hora ni el medio de una salida registrada por el
+    /// contrato de otro Tenant TEC principal (X-9), ni una entrada de ese contrato le corta el emparejado. Es fail-closed: una
+    /// salida por otro contrato deja la entrada sin salida. <c>"ContratoAccesoId"</c> es <c>NOT NULL</c> en
+    /// <c>RegistrosAcceso</c> (AF-06a) y la igualdad con un nulo no se cumple, así que un nulo tampoco abre el filtro.
+    /// Difiere a propósito del emparejado de la bitácora del Tenant TCE (AF-08), que no mira el contrato porque allí todo es
+    /// del Tenant TCE: aquí solo se muestra menos. Igualar AF-08 es un seguimiento aparte.
     /// </para>
     /// <para>
     /// Qué columnas (P-4): ninguna identifica a una persona del Tenant TCE. Ni quién registró (<c>"RegistradoPorUsuarioId"</c>),
@@ -75,10 +81,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                           SELECT sa."OcurridoEnUtc", sa."Medio"
                             FROM public."RegistrosAcceso" sa
                            WHERE sa."TenantId" = e."TenantId" AND sa."CentroId" = e."CentroId"
+                             AND sa."ContratoAccesoId" = e."ContratoAccesoId"
                              AND sa."TenantOrigenId" = e."TenantOrigenId" AND sa."TrabajadorOrigenId" = e."TrabajadorOrigenId"
                              AND sa."Tipo" <> 'Entrada' AND sa."OcurridoEnUtc" >= e."OcurridoEnUtc"
                              AND NOT EXISTS (SELECT 1 FROM public."RegistrosAcceso" x
                                               WHERE x."TenantId" = e."TenantId" AND x."CentroId" = e."CentroId"
+                                                AND x."ContratoAccesoId" = e."ContratoAccesoId"
                                                 AND x."TenantOrigenId" = e."TenantOrigenId" AND x."TrabajadorOrigenId" = e."TrabajadorOrigenId"
                                                 AND x."Tipo" = 'Entrada'
                                                 AND x."OcurridoEnUtc" > e."OcurridoEnUtc" AND x."OcurridoEnUtc" <= sa."OcurridoEnUtc")
