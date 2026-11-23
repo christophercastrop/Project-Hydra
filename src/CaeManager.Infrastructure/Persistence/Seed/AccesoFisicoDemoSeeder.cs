@@ -34,8 +34,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Inerte por defecto.</b> Corre solo con <see cref="ClaveConfiguracion"/> además de <see cref="InboundDemoSeeder.ClaveConfiguracion"/>
 /// y únicamente en Development: comparte la contraseña pública de la demo. Idempotente: si el Tenant TCE ya tiene la credencial
-/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de los Documentos
-/// originales, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
+/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de la autorización y de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
 /// </para>
 /// </summary>
 public static class AccesoFisicoDemoSeeder
@@ -95,7 +94,10 @@ public static class AccesoFisicoDemoSeeder
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             if (await db.CredencialesAcceso.AnyAsync(c => c.TenantOrigenId == tecId, cancellationToken))
-                return;
+                {
+                    logger.LogInformation("La siembra de acceso físico no escribe nada: el Tenant TCE ya tiene credenciales del Tenant TEC.");
+                    return;
+                }
 
             // La búsqueda por correo va dentro del ámbito: la política de lectura de las cuentas exige un Tenant en la sesión.
             gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
@@ -128,11 +130,10 @@ public static class AccesoFisicoDemoSeeder
 
             // El certificado de la Seguridad Social que el Tenant TEC siembra venció hace cinco días (en ámbar, dentro de la
             // tolerancia). El producto copia a la evidencia las fechas del original, así que para partir de verde se corrige el
-            // propio original del Tenant TEC: emitido hace cinco días y sin vencimiento («Fija 1 mes» desde la emisión da vigencia
-            // de sobra). Es dato de demo de su Tenant propietario, escrito en su ámbito.
+            // propio original del Tenant TEC: emitido hace cinco días y con el vencimiento mensual automático de ese tipo (un mes desde la emisión, el que calcularía el producto; «Fija 1 mes» da la misma fecha). Es dato de demo de su Tenant propietario, escrito en su ámbito.
             var tipoSeguridadSocial = tiposTec.Single(t => t.Value == CorrienteSeguridadSocial).Key;
             var originalSeguridadSocial = documentos.Single(d => d.TipoDocumentoId == tipoSeguridadSocial && d.TrabajadorId == null);
-            originalSeguridadSocial.CorregirVigencia(hoy.AddDays(-5), VigenciaDocumento.NoCaduca);
+            originalSeguridadSocial.CorregirVigencia(hoy.AddDays(-5), VigenciaDocumento.VenceEl(hoy.AddDays(-5).AddMonths(1)));
             await db.SaveChangesAsync(cancellationToken);
 
             originales = documentos
