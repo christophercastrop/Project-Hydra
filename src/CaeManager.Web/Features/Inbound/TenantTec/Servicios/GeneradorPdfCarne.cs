@@ -12,7 +12,7 @@ public sealed record TextosCarnePdf(string Titulo, string Empresa, string Puesto
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8)
 /// con el nombre, el puesto, la Empresa, los Centros, la fecha de los datos y el último día que vale, y el aviso de que
-/// descargarlo no registra la entrada. Se genera en el propio proceso (QRCoder en PNG, PDFsharp), sin servicio externo: el
+/// descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
 /// token no sale de TALVEG más que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
 /// </summary>
 public static class GeneradorPdfCarne
@@ -54,8 +54,7 @@ public static class GeneradorPdfCarne
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
             Linea($"{textos.Centros}: {string.Join(", ", carne.Centros)}", fuenteDato, XBrushes.Black, 24);
 
-            using (var imagen = XImage.FromStream(new MemoryStream(Qr(token), writable: false)))
-                graficos.DrawImage(imagen, Margen, y, LadoQr, LadoQr);
+            DibujarQr(graficos, token, Margen, y);
             y += LadoQr + 28;
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
@@ -68,11 +67,32 @@ public static class GeneradorPdfCarne
         return flujo.ToArray();
     }
 
-    // Corrección M: el token cabe de sobra y el QR resiste algo de desgaste del papel.
-    private static byte[] Qr(string token)
+    // El QR va en vectores, un rectángulo por cada tramo de módulos negros de una fila: nítido al imprimir y sin pasar por
+    // ningún decodificador de imagen (el PNG paletizado de QRCoder no lo lee PDFsharp). La matriz ya trae la zona de
+    // silencio. Corrección M: el token cabe de sobra y el QR resiste algo de desgaste del papel.
+    private static void DibujarQr(XGraphics graficos, string token, double x, double y)
     {
         using var generador = new QRCodeGenerator();
         using var datos = generador.CreateQrCode(token, QRCodeGenerator.ECCLevel.M);
-        return new PngByteQRCode(datos).GetGraphic(10);
+        var matriz = datos.ModuleMatrix;
+        var lado = LadoQr / matriz.Count;
+        for (var fila = 0; fila < matriz.Count; fila++)
+        {
+            var modulos = matriz[fila];
+            var columna = 0;
+            while (columna < modulos.Count)
+            {
+                if (!modulos[columna])
+                {
+                    columna++;
+                    continue;
+                }
+
+                var inicio = columna;
+                while (columna < modulos.Count && modulos[columna])
+                    columna++;
+                graficos.DrawRectangle(XBrushes.Black, x + (inicio * lado), y + (fila * lado), (columna - inicio) * lado, lado);
+            }
+        }
     }
 }

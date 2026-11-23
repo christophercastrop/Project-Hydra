@@ -389,7 +389,7 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundRequerimientos"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
             ClaveRotulo: "MenuInboundQuienLee"),
-        new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "check", "MenuInboundCredenciales",
+        new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "descargar", "MenuInboundCredenciales",
             ClaveRotulo: "MenuInboundCredenciales"),
 
         // Alertas NO es una segunda cola de "qué hacer ahora": desde DEC-4 es la vista agregada de
