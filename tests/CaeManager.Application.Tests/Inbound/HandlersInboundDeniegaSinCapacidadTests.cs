@@ -26,6 +26,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         ["AccesoFisico.Bitacora.ObtenerBitacoraIngresosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["AccesoFisico.Informes.ObtenerInformePermanenciaQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RevocarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -171,6 +172,10 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida: todo a cero.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
             return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0;
+        // El informe de permanencia: sin ninguna de sus tres listas.
+        if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Informes.InformePermanenciaDto informe)
+            return informe.DiasLaborables == 0 && informe.PorTrabajador.Count == 0
+                   && informe.PorEmpresaContratista.Count == 0 && informe.PorCentro.Count == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;

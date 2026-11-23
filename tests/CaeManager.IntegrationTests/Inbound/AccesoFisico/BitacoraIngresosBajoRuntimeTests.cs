@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
+using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -119,6 +120,38 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var pagina = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 2));
         pagina.Ingresos.TotalElementos.Should().Be(3);
         pagina.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entradaA], "orden por entrada descendente");
+    }
+
+    [Fact]
+    public async Task El_informe_de_permanencia_resume_el_mismo_universo_con_su_emparejado_y_su_cartera()
+    {
+        var cerrada = await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await SalirAsync(_tceX, _usuarioX, cerrada, A(12));
+        await EntrarAsync(_tceX, _usuarioX, _b, A(9));
+        var deY = await EntrarAsync(_tceY, _usuarioY, _y, A(7));
+        await SalirAsync(_tceY, _usuarioY, deY, A(8));
+
+        var todo = await InformarAsync(_tceX, _usuarioX, new ObtenerInformePermanenciaQuery(Dia, Dia));
+        var conCarteraA = await InformarAsync(_tceX, _usuarioX, new ObtenerInformePermanenciaQuery(Dia, Dia), [_a.ClienteEmpresarialId]);
+        var sinCartera = await InformarAsync(_tceX, _usuarioX, new ObtenerInformePermanenciaQuery(Dia, Dia), []);
+
+        var ana = todo.PorTrabajador.Should().ContainSingle().Subject;
+        (ana.Nombre, ana.Dias, ana.Frecuencia, ana.Permanencia, ana.Ingresos, ana.IngresosSinSalida)
+            .Should().Be(("Ana Pérez", 1, (decimal?)1m, TimeSpan.FromHours(4), 1, 1));
+        todo.PorCentro.Select(c => (c.Nombre, c.Dias, c.IngresosSinSalida)).Should().BeEquivalentTo(
+            [("Nave logística norte", 1, 0), ("Planta sur", 0, 1)]);
+        todo.PorEmpresaContratista.Select(e => e.Nombre).Should().BeEquivalentTo("Montajes Moncayo S.L.", "Otra contratista S.L.");
+        conCarteraA.PorCentro.Should().ContainSingle().Which.Nombre.Should().Be("Nave logística norte");
+        sinCartera.PorTrabajador.Should().BeEmpty("cartera vacía");
+    }
+
+    private async Task<InformePermanenciaDto> InformarAsync(
+        Tenant tce, Guid usuario, ObtenerInformePermanenciaQuery consulta, IReadOnlyList<Guid>? cartera = null)
+    {
+        await using var contexto = Contexto(tce.Id, usuario);
+        return await new ObtenerInformePermanenciaQueryHandler(
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+            .Handle(consulta, CancellationToken.None);
     }
 
     private async Task<BitacoraIngresosDto> ConsultarAsync(
