@@ -100,6 +100,63 @@ public class BitacoraIngresosEndpointsTests
         lineas[2].Should().Be("10/11/2026;08:00;SinSalida;;Ana Pérez;Montajes;CentroNoDisponible");
     }
 
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("+34 600", "'+34 600")]
+    [InlineData("-2", "'-2")]
+    [InlineData("@SUMA(A1)", "'@SUMA(A1)")]
+    [InlineData("\tAna", "'\tAna")]
+    [InlineData("\rAna", "\"'\rAna\"")]
+    [InlineData("Ana=Pérez", "Ana=Pérez")]
+    [InlineData("", "")]
+    [InlineData("Montajes; S.L.", "\"Montajes; S.L.\"")]
+    [InlineData("Nave \"norte\"", "\"Nave \"\"norte\"\"\"")]
+    [InlineData("Línea\nsegunda", "\"Línea\nsegunda\"")]
+    [InlineData("Montajes, S.L.", "Montajes, S.L.")]
+    public void Una_celda_del_CSV_neutraliza_formulas_y_entrecomilla_con_el_separador_propio(string valor, string esperado)
+    {
+        BitacoraIngresosEndpoints.SeparadorCsv.Should().Be(';');
+        BitacoraIngresosEndpoints.TextoCsv(valor).Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("=HYPERLINK(\"x\")")]
+    [InlineData("+1")]
+    [InlineData("-1")]
+    [InlineData("@x")]
+    [InlineData("\tx")]
+    [InlineData("\rx")]
+    [InlineData("a;b")]
+    [InlineData("a\"b")]
+    [InlineData("a\r\nb")]
+    [InlineData("Ana Pérez")]
+    public void La_celda_del_CSV_escapa_igual_que_la_liquidacion_del_Operador_CAE_externo(string valor) =>
+        BitacoraIngresosEndpoints.TextoCsv(valor).Should().Be(CaeManager.Web.Features.Facturacion.LiquidacionOperadorCsv.Texto(valor));
+
+    [Fact]
+    public async Task El_rastro_de_la_descarga_Excel_tampoco_lleva_el_texto_del_filtro_de_Trabajador()
+    {
+        var registro = new RegistroCapturador();
+
+        var resultado = await BitacoraIngresosEndpoints.ExportarExcelAsync(
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, trabajador: "Marta López");
+        await ((FileStreamHttpResult)resultado).FileStream.DisposeAsync();
+
+        registro.Criterios!["trabajador"].Should().Be("true");
+        registro.Criterios.Values.Should().NotContain(v => v.Contains("Marta", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sin_filtro_de_Trabajador_el_rastro_no_anota_la_clave()
+    {
+        var registro = new RegistroCapturador();
+
+        await BitacoraIngresosEndpoints.ExportarCsvAsync(
+            new MediadorFalso(1), registro, new TextosQueDevuelvenLaClave(), CancellationToken.None, trabajador: "   ");
+
+        registro.Criterios!.Should().NotContainKey("trabajador");
+    }
+
     [Fact]
     public async Task El_Excel_lleva_todas_las_filas_del_universo_y_el_rastro_las_cuenta()
     {

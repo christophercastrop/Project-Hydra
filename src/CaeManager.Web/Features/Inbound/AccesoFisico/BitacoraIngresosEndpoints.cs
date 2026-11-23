@@ -16,7 +16,9 @@ namespace CaeManager.Web.Features.Inbound.AccesoFisico;
 /// de <see cref="PaginadorExportacion"/>; así el número de filas del fichero es el total que enseña la pantalla. Los roles son los
 /// de la página (<see cref="RolesDeListados"/>): el rol de control de acceso y el rol Cliente no descargan, y la consulta pide
 /// además <c>LeerInbound</c> y la Asignación de Cartera. Columnas: las de la maqueta salvo «Portería», que la bitácora todavía no
-/// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo.
+/// guarda (los puntos de acceso son de AF-13a). El CSV escapa fórmulas como la liquidación del Operador CAE externo
+/// (<see cref="TextoCsv"/>), con su propio separador y sin depender de Facturación. El rastro de exportación anota los filtros,
+/// salvo el texto del filtro de Trabajador, que es un dato personal: de él solo queda que lo hubo.
 /// </summary>
 public static class BitacoraIngresosEndpoints
 {
@@ -126,12 +128,16 @@ public static class BitacoraIngresosEndpoints
             ("desde", consulta.Desde is { } d ? BitacoraIngresosUi.Dia(d) : null),
             ("hasta", consulta.Hasta is { } h ? BitacoraIngresosUi.Dia(h) : null));
 
-    private const char SeparadorCsv = ';';
+    public const char SeparadorCsv = ';';
     private const string TipoContenidoCsv = "text/csv; charset=utf-8";
 
-    // La misma regla que el CSV de la liquidación del Operador CAE externo: neutraliza fórmulas (CWE-1236) y entrecomilla si el
-    // texto lleva separador, comillas o saltos de línea. Copia local para que Inbound no dependa del módulo de Facturación.
-    private static string TextoCsv(string valor)
+    /// <summary>
+    /// Una celda del CSV: la misma regla que el CSV de la liquidación del Operador CAE externo. Neutraliza fórmulas (CWE-1236)
+    /// anteponiendo un apóstrofo si el texto empieza por <c>=</c>, <c>+</c>, <c>-</c>, <c>@</c>, tabulador o retorno de carro, y
+    /// entrecomilla si lleva separador, comillas o saltos de línea. Copia local para que Inbound no dependa del módulo de
+    /// Facturación. Pública para poder probarla (sin <c>InternalsVisibleTo</c> en CaeManager.Web).
+    /// </summary>
+    public static string TextoCsv(string valor)
     {
         if (valor.Length > 0 && valor[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
             valor = "'" + valor;
