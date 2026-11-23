@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
@@ -11,7 +12,7 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerRepartoAdjuntos;
 public record AdjuntoRepartoDto(
     Guid Id, Guid MensajeId, string NombreArchivo, string TipoContenido, long TamanoBytes, EstadoRepartoAdjunto Estado,
     Guid? DestinoTrabajadorId, Guid? DestinoEmpresaId, Guid? TipoDocumentoId, string? MotivoRechazo,
-    Guid? ResueltoPorUsuarioId, DateTime? ResueltoEnUtc, Guid? DocumentoId);
+    Guid? ResueltoPorUsuarioId, DateTime? ResueltoEnUtc, Guid? DocumentoId, LecturaVegaRepartoDto? LecturaVega = null);
 
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadOnlyList<AdjuntoRepartoDto>>;
@@ -28,7 +29,7 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// </summary>
 public class ObtenerRepartoAdjuntosQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna,
-    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext)
+    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, ISesionPrivilegiadaActual sesionPrivilegiadaActual)
     : IRequestHandler<ObtenerRepartoAdjuntosQuery, IReadOnlyList<AdjuntoRepartoDto>>
 {
     public async Task<IReadOnlyList<AdjuntoRepartoDto>> Handle(ObtenerRepartoAdjuntosQuery request, CancellationToken cancellationToken)
@@ -45,26 +46,65 @@ public class ObtenerRepartoAdjuntosQueryHandler(
             select new AdjuntoRepartoDto(
                 a.Id, a.MensajeId, a.NombreArchivo, a.TipoContenido, a.TamanoBytes, a.EstadoReparto,
                 a.DestinoTrabajadorId, a.DestinoEmpresaId, a.TipoDocumentoPropuestoId, a.MotivoRechazo,
-                a.ResueltoPorUsuarioId, a.ResueltoEnUtc, a.DocumentoId))
+                a.ResueltoPorUsuarioId, a.ResueltoEnUtc, a.DocumentoId, null))
             .ToListAsync(cancellationToken);
+
+        // La lectura que Vega guardó de cada adjunto (DN-K), una sola consulta por hilo y por el filtro del Tenant propietario. Solo
+        // se lee: sin lectura, o con la lectura fallida, la fila sale como siempre (D1). Soporte TALVEG en una Sesión Privilegiada no la
+        // lee: cae_app_soporte no tiene concesión sobre la tabla y el reparto no puede pasar a dar un 42501 donde antes cargaba (D1).
+        var adjuntoIds = filas.Select(f => f.Id).ToList();
+        var lecturas = adjuntoIds.Count == 0 || await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken) is not null
+            ? new Dictionary<Guid, LecturaVegaAdjunto>()
+            : (await comunicacionesContext.LecturasVegaAdjunto
+                .Where(l => adjuntoIds.Contains(l.AdjuntoMensajeId))
+                .ToListAsync(cancellationToken))
+                .GroupBy(l => l.AdjuntoMensajeId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(l => l.LeidaEnUtc).First());
 
         var documentosLegibles = await alcanceDatos.DocumentosLegiblesAsync(
             filas.Where(f => f.DocumentoId is not null).Select(f => f.DocumentoId!.Value).Distinct().ToList(),
             documentosContext, proyectosContext, cancellationToken);
+
+        // Cada lista de alcance se lee una vez por consulta y se busca en un conjunto (CarteraEnMemoria), para el destino y para el
+        // dueño de Vega: sin esto, un hilo con muchos adjuntos repetía por fila la petición y el recorrido de la lista.
+        var cartera = new CarteraEnMemoria(alcanceDatos);
+        Task<bool> TrabajadorVisibleAsync(Guid id) => cartera.TrabajadorVisibleAsync(id, cancellationToken);
+        Task<bool> EmpresaVisibleAsync(Guid id) => cartera.EmpresaParaGestionVisibleAsync(id, cancellationToken);
 
         var resultado = new List<AdjuntoRepartoDto>(filas.Count);
         foreach (var fila in filas)
         {
             resultado.Add(fila with
             {
-                DestinoTrabajadorId = fila.DestinoTrabajadorId is { } trabajadorId && await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
+                LecturaVega = await LecturaAlcanzableAsync(DerivacionLecturaVega.Derivar(lecturas.GetValueOrDefault(fila.Id)), TrabajadorVisibleAsync, EmpresaVisibleAsync),
+                DestinoTrabajadorId = fila.DestinoTrabajadorId is { } trabajadorId && await TrabajadorVisibleAsync(trabajadorId)
                     ? fila.DestinoTrabajadorId : null,
-                DestinoEmpresaId = fila.DestinoEmpresaId is { } empresaId && await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken)
+                DestinoEmpresaId = fila.DestinoEmpresaId is { } empresaId && await EmpresaVisibleAsync(empresaId)
                     ? fila.DestinoEmpresaId : null,
                 DocumentoId = fila.DocumentoId is { } documentoId && documentosLegibles.Contains(documentoId) ? fila.DocumentoId : null
             });
         }
 
         return resultado;
+    }
+
+    /// <summary>
+    /// Como el destino: ver el hilo no da acceso a un Trabajador o a una Empresa fuera de la cartera, y el dueño que Vega propone no
+    /// los salta. Si esta sesión no alcanza alguno de los dueños que la lectura traía, no hay para ella un dueño único (D3): la fila es
+    /// dudosa, sin tipo ni dueño, nunca un «CAE» que proponga al dueño que sí alcanza. El dominio no deja guardar los dos dueños a la
+    /// vez, pero la tabla no lo impide: se degrada por cualquiera de ellos, no solo cuando se queda sin ninguno, y con los dos no hay
+    /// dueño único aunque los alcance. Un «CAE» sin ninguno de los dos tampoco sale: <see cref="DerivacionLecturaVega.Derivar"/> ya no
+    /// lo produce (exige <c>TieneDuenoUnico</c>), pero D3 se cumple aquí, en la salida de la consulta, sin depender de ello.
+    /// </summary>
+    internal static async Task<LecturaVegaRepartoDto?> LecturaAlcanzableAsync(
+        LecturaVegaRepartoDto? lectura, Func<Guid, Task<bool>> trabajadorVisible, Func<Guid, Task<bool>> empresaVisible)
+    {
+        if (lectura is null) return null;
+        var sinDuenoUnicoAlcanzable =
+            lectura is { Estado: EstadoLecturaVega.Cae, DuenoTrabajadorId: null, DuenoEmpresaId: null }
+            || lectura is { DuenoTrabajadorId: not null, DuenoEmpresaId: not null }
+            || (lectura.DuenoTrabajadorId is { } trabajadorId && !await trabajadorVisible(trabajadorId))
+            || (lectura.DuenoEmpresaId is { } empresaId && !await empresaVisible(empresaId));
+        return sinDuenoUnicoAlcanzable ? new LecturaVegaRepartoDto(EstadoLecturaVega.Dudoso, null, null, null, null) : lectura;
     }
 }

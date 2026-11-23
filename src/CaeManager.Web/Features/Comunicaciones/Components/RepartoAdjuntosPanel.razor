@@ -208,6 +208,8 @@ else if (_errorCarga is not null)
     private Dictionary<Guid, string> _nombresEmpresas = [];
     private Dictionary<Guid, string> _nombresTipos = [];
     private bool _selectoresCargados;
+    // Los dueños de Vega ausentes de los selectores por los que ya se releyeron en esta conversación (una vez por dueño).
+    private readonly HashSet<Guid> _duenosVegaReleidos = [];
     private bool _selectorFallo;
     private IReadOnlyList<EtiquetaTrabajador> _etiquetasTrabajadores = [];
     private bool _filaSinAsignar;
@@ -251,6 +253,7 @@ else if (_errorCarga is not null)
         _filas = [];
         _ediciones.Clear();
         _selectoresCargados = false;
+        _duenosVegaReleidos.Clear();
         _selectorFallo = false;
         _plegado = _verResueltos = _agruparPorTrabajador = _enFoco = false;
         // El visor es de la conversación que se dejó: no sigue abierto sobre otra.
@@ -282,7 +285,16 @@ else if (_errorCarga is not null)
             _filas = adjuntos.Select(a => new FilaReparto(a, EdicionDe(a.Id), NombresConocidos(a))).ToList();
             // Un destino o un tipo que no está en los selectores pudo crearse o proponerse después de leerlos: se releen en la
             // próxima carga (la de después de una acción, la de «Reintentar» o la recarga del hilo) en vez de esperar a cambiar de hilo.
-            if (_filas.Any(f => f.Pendiente && !f.NombresConocidos)) _selectoresCargados = false;
+            // Igual con el dueño que Vega propone: un Trabajador dado de alta después de leerlos dejaría la fila «Dudoso» hasta cambiar de hilo.
+            // Pero cada dueño ausente solo provoca una relectura por conversación: el que nunca estará en los selectores (fuera de la
+            // cartera, o una Empresa contraparte) no hace releerlos en cada carga.
+            var duenoAusenteNuevo = false;
+            foreach (var f in _filas)
+                if (f.Pendiente && f.Adjunto.LecturaVega is { Estado: EstadoLecturaVega.Cae } vega && DuenoVega(vega) is null
+                    && (vega.DuenoTrabajadorId ?? vega.DuenoEmpresaId) is { } duenoId && _duenosVegaReleidos.Add(duenoId))
+                    duenoAusenteNuevo = true;
+            if (duenoAusenteNuevo || _filas.Any(f => f.Pendiente && !f.NombresConocidos))
+                _selectoresCargados = false;
             _errorCarga = null;
             // Sin filas pendientes, o con el adjunto en foco ya fuera de la lista, no hay nada que mostrar «uno a uno»: se vuelve a la lista.
             if (_enFoco && (!_filas.Any(f => f.Pendiente) || FilaEnFoco is null)) _enFoco = false;
@@ -483,7 +495,7 @@ else if (_errorCarga is not null)
     private string? NotaDeFila(FilaReparto f)
     {
         if (!f.Pendiente || f.Situacion == SituacionAdjunto.Listo) return null;
-        if (!f.TieneDestino) return Textos["FaltaDestino"].Value;
+        if (!f.TieneDestino) return VegaPideElegir(f) ? null : Textos["FaltaDestino"].Value;
         if (!f.NombresConocidos) return (_selectorFallo ? Textos["NombresSinCargar"] : Textos["NombresNoIdentificados"]).Value;
         if (f.Adjunto.TipoDocumentoId is null) return Textos["FaltaTipo"].Value;
         return f.Edicion.FechasContradictorias ? Textos["FechaNoValida"].Value : Textos["FaltaFecha"].Value;
@@ -532,6 +544,7 @@ else if (_errorCarga is not null)
                     <a class="link adjb-nm" href="@UrlArchivo(f)" target="_blank" rel="noopener"
                        title="@Textos["Abrir", f.Adjunto.NombreArchivo]">@f.Adjunto.NombreArchivo</a>
                     <span class="m-d adjb-tp" title="@NombreTipo(f.Adjunto)">@NombreTipo(f.Adjunto)</span>
+                    @VegaChips(f)
                 </div>
                 <div class="adjb-2">
                     @if (f.Pendiente)
@@ -592,8 +605,91 @@ else if (_errorCarga is not null)
         {
             <div class="adjb-m"><span class="m-d adjb-nota-fila">@notaFila</span></div>
         }
+        @VegaNota(f)
         @MotivoYAviso(f)
     </div>;
+
+    // ---------- Lectura de Vega (DN-K) ----------
+
+    // Lo que Vega leyó del adjunto al ingerirlo (el estado se deriva en la consulta: CAE, No CAE o Dudoso). Es una lectura de sistema, no
+    // una decisión: no cambia la situación del adjunto ni lo que se puede asignar, y solo se pinta si hay lectura (sin ella, o con la
+    // lectura fallida, la fila es la de siempre). El distintivo va en cian de sistema (DDL-009), el estado en un Badge corriente.
+    private RenderFragment<FilaReparto> VegaChips => f => @<text>
+        @if (f.Adjunto.LecturaVega is { } vega)
+        {
+            <span class="badge-sistema" data-vega-origen><Icono Nombre="ia" Tamano="TamanoIcono.Pequeno" />@Textos["Vega_Distintivo"]</span>
+            var estado = EstadoVega(vega);
+            <Badge Tono="TonoVega(estado)" Tamano="TamanoBadge.Pequeno" data-vega="@ClaveVega(estado)">@TextoVega(estado)</Badge>
+        }
+    </text>;
+
+    // «CAE» exige un dueño único visible para el usuario (D3). Si la pantalla no puede nombrar al dueño que llega (no está entre los
+    // Trabajadores ni las Empresas de sus selectores), para el usuario no hay dueño: la fila es dudosa y pide elegir el Trabajador, nunca
+    // un «CAE» sin dueño ni un identificador.
+    private EstadoLecturaVega EstadoVega(LecturaVegaRepartoDto vega) =>
+        vega.Estado == EstadoLecturaVega.Cae && DuenoVega(vega) is null ? EstadoLecturaVega.Dudoso : vega.Estado;
+
+    private string? DuenoVega(LecturaVegaRepartoDto vega) =>
+        vega.DuenoTrabajadorId is { } t && _nombresTrabajadores.TryGetValue(t, out var trabajador) ? Textos["Vega_DuenoTrabajador", trabajador].Value
+        : vega.DuenoEmpresaId is { } e && _nombresEmpresas.TryGetValue(e, out var empresa) ? Textos["Vega_DuenoEmpresa", empresa].Value
+        : null;
+
+    // Nunca candidatos por nombre (D3): en el dudoso solo se pide elegir; en CAE solo sale lo que Vega fijó por DNI o CIF, y el nombre sale
+    // de los selectores de la pantalla (si no está en ellos, la fila es dudosa: ver EstadoVega).
+    private RenderFragment<FilaReparto> VegaNota => f => @<text>
+        @if (f.Adjunto.LecturaVega is { } vega && NotaVega(f, vega) is { } nota)
+        {
+            <div class="adjb-m"><span class="m-d adjb-nota-fila" data-vega-nota>@nota</span></div>
+        }
+    </text>;
+
+    // Una lectura dudosa en un adjunto pendiente y sin destino: la fila pide elegir el Trabajador y esa petición sustituye a la de siempre.
+    private bool VegaPideElegir(FilaReparto f) =>
+        f.Pendiente && !f.TieneDestino && f.Adjunto.LecturaVega is { } vega && EstadoVega(vega) == EstadoLecturaVega.Dudoso;
+
+    // La nota es una petición o una propuesta, no un dato: con el adjunto ya resuelto por una persona queda el estado y no la nota.
+    private string? NotaVega(FilaReparto f, LecturaVegaRepartoDto vega)
+    {
+        if (!f.Pendiente) return null;
+        switch (EstadoVega(vega))
+        {
+            case EstadoLecturaVega.NoCae:
+                return Textos["Vega_NoCaeNota"].Value;
+            case EstadoLecturaVega.Dudoso:
+                // Con un destino ya elegido por una persona, la duda está resuelta: queda el estado, no la petición.
+                return VegaPideElegir(f) ? Textos["Vega_DudosoNota"].Value : null;
+            default:
+                var partes = new List<string>();
+                if (vega.TipoDocumentoPropuestoId is { } tipoId && _nombresTipos.TryGetValue(tipoId, out var tipo))
+                    partes.Add(Textos["Vega_Tipo", tipo].Value);
+                else if (vega.TipoDetectado is { Length: > 0 } detectado)
+                    partes.Add(Textos["Vega_TipoSugerido", detectado].Value);
+                // EstadoVega solo deja «CAE» con un dueño que la pantalla nombra: la propuesta siempre lo lleva.
+                partes.Add(DuenoVega(vega)!);
+                return Textos["Vega_Propuesta", string.Join(" · ", partes)].Value;
+        }
+    }
+
+    private static string ClaveVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => "cae",
+        EstadoLecturaVega.NoCae => "no-cae",
+        _ => "dudoso"
+    };
+
+    private string TextoVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => Textos["Vega_Cae"].Value,
+        EstadoLecturaVega.NoCae => Textos["Vega_NoCae"].Value,
+        _ => Textos["Vega_Dudoso"].Value
+    };
+
+    private static TonoBadge TonoVega(EstadoLecturaVega e) => e switch
+    {
+        EstadoLecturaVega.Cae => TonoBadge.Exito,
+        EstadoLecturaVega.NoCae => TonoBadge.Neutro,
+        _ => TonoBadge.Advertencia
+    };
 
     private RenderFragment<FilaReparto> MotivoYAviso => f => @<text>
         @if (f.Pendiente && f.Edicion.PideMotivo)
@@ -700,6 +796,11 @@ else if (_errorCarga is not null)
         </div>
         <div class="adjb-uno-cuerpo">
             <a class="link" href="@UrlArchivo(f)" target="_blank" rel="noopener">@Textos["AbrirEnVisor"]</a>
+            @if (f.Adjunto.LecturaVega is not null)
+            {
+                <div class="adjb-1">@VegaChips(f)</div>
+            }
+            @VegaNota(f)
             @if (f.Pendiente)
             {
                 <div class="adjb-2">@Campos(f)</div>

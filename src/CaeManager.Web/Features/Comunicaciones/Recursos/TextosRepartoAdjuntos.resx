@@ -339,4 +339,37 @@
   <data name="Visor_DetalleTrabajador" xml:space="preserve">
     <value>Trabajador de {0}</value>
   </data>
+  <data name="Vega_Distintivo" xml:space="preserve">
+    <value>Clasificado por Vega</value>
+  </data>
+  <data name="Vega_Cae" xml:space="preserve">
+    <value>CAE</value>
+  </data>
+  <data name="Vega_NoCae" xml:space="preserve">
+    <value>No CAE</value>
+  </data>
+  <data name="Vega_Dudoso" xml:space="preserve">
+    <value>Dudoso</value>
+  </data>
+  <data name="Vega_NoCaeNota" xml:space="preserve">
+    <value>Vega cree que no es documentación CAE.</value>
+  </data>
+  <data name="Vega_DudosoNota" xml:space="preserve">
+    <value>Vega no está segura. Elige el Trabajador.</value>
+  </data>
+  <data name="Vega_Propuesta" xml:space="preserve">
+    <value>Vega propone: {0}</value>
+  </data>
+  <data name="Vega_Tipo" xml:space="preserve">
+    <value>tipo {0}</value>
+  </data>
+  <data name="Vega_TipoSugerido" xml:space="preserve">
+    <value>tipo sugerido «{0}»</value>
+  </data>
+  <data name="Vega_DuenoTrabajador" xml:space="preserve">
+    <value>Trabajador {0}</value>
+  </data>
+  <data name="Vega_DuenoEmpresa" xml:space="preserve">
+    <value>Empresa {0}</value>
+  </data>
 </root>

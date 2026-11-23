@@ -160,8 +160,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
             .Add(x => x.OnCambiado, EventCallback.Factory.Create(this, () => alCambiar?.Invoke())));
 
     private static AdjuntoRepartoDto Adj(string nombre, Guid? trabajador = null, Guid? empresa = null, Guid? tipo = null,
-        EstadoRepartoAdjunto estado = EstadoRepartoAdjunto.Pendiente, string? motivo = null) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), nombre, "application/pdf", 1234, estado, trabajador, empresa, tipo, motivo, null, null, null);
+        EstadoRepartoAdjunto estado = EstadoRepartoAdjunto.Pendiente, string? motivo = null, LecturaVegaRepartoDto? vega = null) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), nombre, "application/pdf", 1234, estado, trabajador, empresa, tipo, motivo, null, null, null, vega);
 
     private static string Texto(IRenderedComponent<RepartoAdjuntosPanel> cut) => cut.Find(".adjb").TextContent;
 
@@ -995,6 +995,233 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.Find("input[aria-label='Motivo del rechazo de seguro.pdf']").Should().NotBeNull();
         mediador.De<ResolverAdjuntoCommand>().Should().BeEmpty("rechazar pide el motivo antes de enviar nada");
+    }
+
+    // ---------- Lectura de Vega (DN-K, D1 a D3) ----------
+
+    // La lectura llega derivada de la guardada, con la misma derivación que usa la consulta: así la frontera del 70 de la lectura se ve
+    // también en lo que pinta la pantalla.
+    private static LecturaVegaRepartoDto? Vega(bool? esCae, int confianza, Guid? trabajador = null, Guid? empresa = null, Guid? tipo = null,
+        string tipoDetectado = "Aptitud médica") =>
+        DerivacionLecturaVega.Derivar(LecturaVegaAdjunto.Leida(Guid.NewGuid(), esCae, tipoDetectado, tipo, confianza, trabajador, empresa, "modelo", DateTime.UtcNow));
+
+    private static string[] Distintivos(IRenderedComponent<RepartoAdjuntosPanel> cut) =>
+        cut.FindAll("[data-vega]").Select(e => e.TextContent.Trim()).ToArray();
+
+    private static string[] NotasVega(IRenderedComponent<RepartoAdjuntosPanel> cut) =>
+        cut.FindAll("[data-vega-nota]").Select(e => e.TextContent.Trim()).ToArray();
+
+    [Theory]
+    [InlineData(Roles.GestorCae)]
+    [InlineData(Roles.Consulta)]
+    public void Sin_lectura_o_con_la_lectura_fallida_el_bloque_es_el_de_antes_de_la_lectura(string rol)
+    {
+        // Lo que tenía main: rótulos de la maqueta, estados «Revisar» / «Sin destino», una sola acción de fila («Elegir destino») más «Más
+        // acciones», conmutadores de agrupación, «Revisar todos los adjuntos» y, para Consulta, todo desactivado. La lectura fallida
+        // se deriva a «sin lectura» (Application): aquí llega como null, igual que si no existiera.
+        Preparar(rol,
+            Adj("dni-marta.pdf", trabajador: Marta, tipo: TipoDniTrabajador),
+            Adj("sin-tipo.pdf", trabajador: Pedro, vega: DerivacionLecturaVega.Derivar(LecturaVegaAdjunto.Fallida(Guid.NewGuid(), "vega_error", DateTime.UtcNow))),
+            Adj("suelto.pdf"));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Texto(cut).Should().Contain("3 adjuntos: 2 por revisar, 1 sin destino").And.Contain("Requieren decisión · 3");
+        cut.FindAll(".adjb-e").Select(e => e.TextContent.Trim()).Should().BeEquivalentTo("Revisar", "Revisar", "Sin destino");
+        Botones(cut).Should().Contain(["Plegar los adjuntos", "Por revisar primero", "Por Trabajador", "Revisar todos los adjuntos", "Elegir destino"]);
+        cut.FindAll(".badge-sistema, [data-vega], [data-vega-nota], [data-vega-origen]").Should().BeEmpty();
+        Texto(cut).Should().NotContain("Vega").And.NotContain("CAE").And.NotContain("Dudoso");
+        if (rol == Roles.Consulta)
+            foreach (var boton in cut.FindAll(".adjb-a button, .adjb-p button"))
+                boton.HasAttribute("disabled").Should().BeTrue($"«{boton.TextContent.Trim()}» no se ofrece a Consulta");
+    }
+
+    [Fact]
+    public void No_CAE_con_confianza_de_70_se_marca_clasificado_por_Vega_sin_ofrecer_ninguna_accion_nueva()
+    {
+        Preparar(Roles.GestorCae, Adj("factura.pdf", vega: Vega(esCae: false, confianza: 70)));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("No CAE");
+        cut.Find("[data-vega='no-cae']").ClassList.Should().NotContain("badge-sistema");
+        cut.Find(".badge-sistema[data-vega-origen]").TextContent.Trim().Should().Be("Clasificado por Vega");
+        NotasVega(cut).Should().Equal("Vega cree que no es documentación CAE.");
+        // Sigue siendo lo que era: sin destino, con «Elegir destino» y sin un botón nuevo.
+        cut.Find(".adjb-e").TextContent.Trim().Should().Be("Sin destino");
+        cut.FindAll(".adjb-a button").Select(b => b.TextContent.Trim()).Should().Equal("Elegir destino", string.Empty);
+    }
+
+    [Fact]
+    public void Con_confianza_de_69_el_mismo_adjunto_ya_no_es_No_CAE_sino_dudoso()
+    {
+        Preparar(Roles.GestorCae, Adj("factura.pdf", vega: Vega(esCae: false, confianza: 69)));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("Dudoso");
+        NotasVega(cut).Should().Equal("Vega no está segura. Elige el Trabajador.");
+        Texto(cut).Should().NotContain("No CAE");
+    }
+
+    [Fact]
+    public void CAE_con_dueno_Trabajador_muestra_la_propuesta_con_el_tipo_del_catalogo_y_el_nombre_del_Trabajador()
+    {
+        Preparar(Roles.GestorCae, Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: Marta, tipo: TipoDniTrabajador)));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("CAE");
+        cut.Find(".badge-sistema[data-vega-origen]").TextContent.Trim().Should().Be("Clasificado por Vega");
+        NotasVega(cut).Should().Equal("Vega propone: tipo DNI · Trabajador Marta Ruiz");
+        // Es una propuesta: no se asigna ni se fija nada por sí sola, y no hay acción nueva.
+        cut.Find(".adjb-e").TextContent.Trim().Should().Be("Sin destino");
+        cut.FindAll(".adjb-a button").Select(b => b.TextContent.Trim()).Should().Equal("Elegir destino", string.Empty);
+    }
+
+    [Fact]
+    public void CAE_con_dueno_Empresa_y_tipo_libre_de_la_IA_lo_muestra_como_sugerencia_y_no_como_dato_verificado()
+    {
+        Preparar(Roles.GestorCae, Adj("seguro.pdf", vega: Vega(esCae: true, confianza: 80, empresa: EmpresaPropia, tipoDetectado: "Seguro RC")));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("CAE");
+        NotasVega(cut).Should().Equal("Vega propone: tipo sugerido «Seguro RC» · Empresa Obras Norte");
+    }
+
+    [Fact]
+    public void CAE_cuyo_dueno_no_esta_entre_los_que_la_pantalla_puede_nombrar_es_dudoso_pide_elegir_y_no_enseña_identificadores()
+    {
+        // D3: «CAE» solo con un dueño único visible para el usuario. Un dueño que la pantalla no puede nombrar no es visible: la fila
+        // pasa a «Dudoso» con «Elige el Trabajador», sin tipo propuesto, sin un «CAE» huérfano y sin el identificador.
+        var desconocido = Guid.NewGuid();
+        Preparar(Roles.GestorCae,
+            Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)),
+            Adj("seguro.pdf", vega: Vega(esCae: true, confianza: 90, empresa: desconocido, tipoDetectado: "Seguro RC")));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+        NotasVega(cut).Should().Equal("Vega no está segura. Elige el Trabajador.", "Vega no está segura. Elige el Trabajador.");
+        Texto(cut).Should().NotContain("Vega propone").And.NotContain("Seguro RC").And.NotContain("Elige a quién va para poder asignarlo");
+        cut.Markup.Should().NotContain(desconocido.ToString());
+    }
+
+    [Fact]
+    public void Un_dueno_de_Vega_ausente_de_los_selectores_los_hace_releer_una_sola_vez_por_conversacion()
+    {
+        // El dueño que puede llegar a los selectores (un Trabajador dado de alta después de leerlos) se nombra tras una relectura; el que
+        // nunca estará en ellos (aquí, una Empresa que no es de la cartera) no hace releerlos en cada carga del hilo.
+        var nuevo = Guid.NewGuid();
+        var ajena = Guid.NewGuid();
+        var mediador = Preparar(Roles.GestorCae,
+            Adj("dni.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: nuevo, tipo: TipoDniTrabajador)),
+            Adj("seguro.pdf", vega: Vega(esCae: true, confianza: 90, empresa: ajena, tipo: TipoSeguroEmpresa)));
+        var cut = Pintar();
+        int LecturasSelectores() => mediador.De<ObtenerTrabajadoresParaSelectorQuery>().Count();
+        int CargasReparto() => mediador.De<ObtenerRepartoAdjuntosQuery>().Count();
+        void Recargar() => cut.Render(p => p.Add(x => x.Recarga, new object()));
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        LecturasSelectores().Should().Be(1);
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+
+        mediador.Trabajadores.Add(new(nuevo, "Lucía Mora", null, null));
+        Recargar();
+        cut.WaitForAssertion(() => Distintivos(cut).Should().BeEquivalentTo("CAE", "Dudoso"));
+        LecturasSelectores().Should().Be(2, "los dueños ausentes en la primera carga hacen releer los selectores una vez");
+
+        Recargar();
+        Recargar();
+        Recargar();
+        cut.WaitForAssertion(() => CargasReparto().Should().Be(5));
+        LecturasSelectores().Should().Be(2, "la Empresa que nunca estará en los selectores no los hace releer en cada carga");
+
+        // Un dueño ausente que el hilo no traía antes da una relectura más, y solo una.
+        mediador.Reparto.Add(Adj("aptitud.pdf", vega: Vega(esCae: true, confianza: 90, trabajador: Guid.NewGuid(), tipo: TipoDniTrabajador)));
+        Recargar();
+        Recargar();
+        Recargar();
+        cut.WaitForAssertion(() => CargasReparto().Should().Be(8));
+        LecturasSelectores().Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(true, 40, true)]
+    [InlineData(true, 95, false)]
+    [InlineData(null, 95, false)]
+    public void Dudoso_por_confianza_baja_o_sin_dueno_unico_pide_elegir_el_Trabajador_y_no_ofrece_candidatos_por_nombre(
+        bool? esCae, int confianza, bool conDuenoGuardado)
+    {
+        Preparar(Roles.GestorCae, Adj("aptitud.pdf", vega: Vega(esCae, confianza, trabajador: conDuenoGuardado ? Pedro : null, tipo: TipoDniTrabajador)));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("Dudoso");
+        NotasVega(cut).Should().Equal("Vega no está segura. Elige el Trabajador.");
+        // La petición de Vega sustituye a la de siempre, no se suma a ella.
+        Texto(cut).Should().NotContain("Elige a quién va para poder asignarlo");
+        // Ningún nombre de Trabajador ni de Empresa en lo que dice Vega (los desplegables listan toda la cartera, como siempre, sin marcar candidatos).
+        var delSistema = string.Concat(cut.FindAll("[data-vega], [data-vega-nota], [data-vega-origen]").Select(e => e.OuterHtml));
+        delSistema.Should().NotContain("Marta").And.NotContain("Pedro").And.NotContain("Obras Norte").And.NotContain("DNI").And.NotContain("Aptitud");
+        cut.Markup.Should().NotContain("candidato");
+        cut.FindAll(".adjb select option[selected]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Dudoso_con_destino_ya_elegido_por_una_persona_conserva_el_distintivo_y_deja_de_pedir_elegir()
+    {
+        Preparar(Roles.GestorCae, Adj("aptitud.pdf", trabajador: Marta, vega: Vega(esCae: true, confianza: 40)));
+
+        var cut = Pintar();
+
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        Distintivos(cut).Should().Equal("Dudoso");
+        NotasVega(cut).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, 90)]
+    [InlineData(true, 90)]
+    public void Un_adjunto_ya_asignado_conserva_el_estado_de_Vega_pero_no_su_propuesta_caducada(bool esCae, int confianza)
+    {
+        Preparar(Roles.GestorCae,
+            Adj("a.pdf", trabajador: Marta, tipo: TipoDniTrabajador),
+            Adj("asignado.pdf", trabajador: Pedro, tipo: TipoDniTrabajador, estado: EstadoRepartoAdjunto.Asignado,
+                vega: Vega(esCae, confianza, trabajador: esCae ? Marta : null, tipo: TipoDniTrabajador)));
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        cut.FindAll(".adjb-hc button").Single(b => b.TextContent.Trim().StartsWith("Ver resueltos")).Click();
+
+        Distintivos(cut).Should().Equal(esCae ? "CAE" : "No CAE");
+        NotasVega(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_CAE_con_dueno_que_la_pantalla_no_puede_nombrar_es_dudoso_tambien_con_destino_o_ya_asignado_y_sin_pedir_elegir()
+    {
+        // La degradación de D3 no depende de que la fila esté pendiente: con destino ya elegido o ya asignada queda «Dudoso», sin la
+        // petición (una persona ya eligió) y sin el identificador del dueño.
+        var desconocido = Guid.NewGuid();
+        Preparar(Roles.GestorCae,
+            Adj("con-destino.pdf", trabajador: Marta, vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)),
+            Adj("asignado.pdf", trabajador: Pedro, tipo: TipoDniTrabajador, estado: EstadoRepartoAdjunto.Asignado,
+                vega: Vega(esCae: true, confianza: 90, trabajador: desconocido, tipo: TipoDniTrabajador)));
+        var cut = Pintar();
+        cut.WaitForAssertion(() => cut.FindAll(".adjb").Should().HaveCount(1));
+        cut.FindAll(".adjb-hc button").Single(b => b.TextContent.Trim().StartsWith("Ver resueltos")).Click();
+
+        Distintivos(cut).Should().Equal("Dudoso", "Dudoso");
+        NotasVega(cut).Should().BeEmpty();
+        cut.Markup.Should().NotContain(desconocido.ToString());
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
