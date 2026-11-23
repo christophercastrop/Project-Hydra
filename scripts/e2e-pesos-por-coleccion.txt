@@ -32,3 +32,4 @@ AppCollectionVega 55
 AppCollectionBajoRuntime 140
 AppCollectionRetencion 53
 AppCollectionCuentaAMedioActivar 50
+AppCollectionAccesoFisico 60

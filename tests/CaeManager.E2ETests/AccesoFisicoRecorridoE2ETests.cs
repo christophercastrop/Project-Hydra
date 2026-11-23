@@ -82,7 +82,7 @@ public class AccesoFisicoRecorridoE2ETests(WebAppFixtureAccesoFisico fixture)
     {
         var token = await DescargarCarneYLeerTokenAsync();
 
-        // El seguro es de la Empresa contratista y su requisito no admite tolerancia: vencido ayer, el Trabajador deja de estar
+        // El seguro es de la Empresa contratista y su requisito no admite tolerancia: vencido hace tres días, el Trabajador deja de estar
         // acreditado. La interfaz no puede fabricar este estado (el rol de la aplicación no actualiza la fecha de una evidencia),
         // como el paso del tiempo: se pone por SQL con la cadena propietaria de la fixture, y se restaura en el finally.
         const string vencer =

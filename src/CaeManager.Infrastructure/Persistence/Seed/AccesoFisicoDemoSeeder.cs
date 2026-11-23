@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -24,7 +25,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <item>Un Usuario del Tenant TCE con el rol «Control de acceso» y el Centro de Zaragoza asignado: la portería.</item>
 /// <item>Las evidencias validadas de los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
 /// Trabajador del Tenant TEC Montajes Moncayo, y el seguro y la Seguridad Social de su Empresa contratista), con la procedencia
-/// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, autorización de lectura y Documento original.</item>
+/// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, autorización de lectura, Documento original y sus fechas.
+/// Dos huecos de demo conocidos: la copia del archivo es una ruta de relleno (no hay binario) y el original de la Seguridad
+/// Social del Tenant TEC se corrige a emisión reciente para que el recorrido parta de verde.</item>
 /// <item>La credencial de ese Trabajador, emitida por la Gestora CAE.</item>
 /// </list>
 ///
@@ -88,10 +91,15 @@ public static class AccesoFisicoDemoSeeder
         // ── Tenant TCE: ya sembrado, el contrato de Moncayo y los tipos de documento de sus plantillas ──────────────
         Guid contratoId;
         Dictionary<string, Guid> tiposTce;
+        ApplicationUser gestora;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             if (await db.CredencialesAcceso.AnyAsync(c => c.TenantOrigenId == tecId, cancellationToken))
                 return;
+
+            // La búsqueda por correo va dentro del ámbito: la política de lectura de las cuentas exige un Tenant en la sesión.
+            gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
+                      ?? throw new InvalidOperationException("La siembra de acceso físico no encuentra a la Gestora CAE de la siembra Inbound.");
 
             contratoId = await db.ContratosAcceso
                 .Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo && c.TenantContratistaId == tecId)
@@ -114,8 +122,19 @@ public static class AccesoFisicoDemoSeeder
             trabajadorId = await db.Trabajadores.Where(t => t.Dni == dni).Select(t => t.Id).SingleAsync(cancellationToken);
             var tiposTec = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = await db.Documentos
+                .Operativos()
                 .Where(d => d.TrabajadorId == trabajadorId || d.EmpresaId != null)
                 .ToListAsync(cancellationToken);
+
+            // El certificado de la Seguridad Social que el Tenant TEC siembra venció hace cinco días (en ámbar, dentro de la
+            // tolerancia). El producto copia a la evidencia las fechas del original, así que para partir de verde se corrige el
+            // propio original del Tenant TEC: emitido hace cinco días y sin vencimiento («Fija 1 mes» desde la emisión da vigencia
+            // de sobra). Es dato de demo de su Tenant propietario, escrito en su ámbito.
+            var tipoSeguridadSocial = tiposTec.Single(t => t.Value == CorrienteSeguridadSocial).Key;
+            var originalSeguridadSocial = documentos.Single(d => d.TipoDocumentoId == tipoSeguridadSocial && d.TrabajadorId == null);
+            originalSeguridadSocial.CorregirVigencia(hoy.AddDays(-5), VigenciaDocumento.NoCaduca);
+            await db.SaveChangesAsync(cancellationToken);
+
             originales = documentos
                 .Select(d => (Tipo: tiposTec[d.TipoDocumentoId], DocumentoId: d.Id, d.FechaEmision, d.FechaVencimiento,
                     DeTrabajador: d.TrabajadorId != null))
@@ -124,8 +143,6 @@ public static class AccesoFisicoDemoSeeder
         }
 
         // ── Tenant TCE: la cuenta de portería (como UsuarioAsync del lote Inbound), las evidencias y la credencial ───
-        var gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
-                      ?? throw new InvalidOperationException("La siembra de acceso físico no encuentra a la Gestora CAE de la siembra Inbound.");
         var credenciales = CredencialesDemo.Resolver(configuration, entorno);
         var porteria = await Aprovisionamiento.CrearUsuarioConsultoraAsync(
                            db, userManager, credenciales, logger, tceId, EmailPorteriaTce,
@@ -171,12 +188,9 @@ public static class AccesoFisicoDemoSeeder
                 Procedencia(seguro.DocumentoId), tiposTce[SeguroResponsabilidadCivil], empresa, seguro.Emision, seguro.Vencimiento,
                 soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
 
-            // El certificado de la Seguridad Social que el Tenant TEC siembra venció hace cinco días (dentro de la tolerancia, en
-            // ámbar). Aquí se valida con una emisión reciente: «Fija 1 mes» desde ella da vigencia de sobra y el Trabajador
-            // sale en verde, que es el estado del que parte el recorrido.
             var seguridadSocial = Original(originales, CorrienteSeguridadSocial, deTrabajador: false);
             db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
-                Procedencia(seguridadSocial.DocumentoId), tiposTce[CorrienteSeguridadSocial], empresa, hoy.AddDays(-5), fechaVencimiento: null,
+                Procedencia(seguridadSocial.DocumentoId), tiposTce[CorrienteSeguridadSocial], empresa, seguridadSocial.Emision, seguridadSocial.Vencimiento,
                 soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
 
             db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
