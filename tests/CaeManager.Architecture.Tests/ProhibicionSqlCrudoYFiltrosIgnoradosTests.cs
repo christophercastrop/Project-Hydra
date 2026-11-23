@@ -235,7 +235,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
 
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del
-        // contexto firmado, exige el gate D10 y no devuelve ninguna identidad ni motivo del Tenant TCE. Sin parámetros.
+        // contexto firmado, exige el gate D10 y no devuelve ninguna identidad de persona del Tenant TCE ni el motivo de la revocación. Sin
+        // parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorCredencialesTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaCredencial>($"SELECT * FROM app_inbound_tec_credenciales()").ToListAsync(cancellationToken);""")] = 1,
 

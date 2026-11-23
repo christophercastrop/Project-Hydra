@@ -103,7 +103,7 @@ public class LecturaCredencialesTecTests
     }
 
     [Fact]
-    public void El_DTO_del_puerto_tiene_las_mismas_columnas_y_ninguna_identidad_del_Tenant_TCE()
+    public void El_DTO_del_puerto_tiene_las_mismas_columnas_y_ninguna_identidad_de_persona_del_Tenant_TCE()
     {
         typeof(CredencialTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(Columnas);
         typeof(CarneTecDto).GetProperties().Should().NotContain(
