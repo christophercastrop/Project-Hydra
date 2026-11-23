@@ -871,6 +871,18 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
+        // Registrar entrada y salida (AF-06b): reevalúan con el mismo ComprobadorCredencialEnCentro que la comprobación, así que
+        // leen lo mismo que ella salvo la razón social. Escriben solo en su propia feature (RegistrosAcceso).
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "IUsuarioControlAccesoCentroRepository"),
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "IUsuarioControlAccesoCentroRepository"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
