@@ -8131,6 +8131,60 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ActualizadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ActualizadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EliminadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EliminadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EstaEliminado")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TextoLibre")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<List<string>>("_camposOpcionales")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("CamposOpcionales");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_PlantillasCredencial_TenantId");
+
+                    b.ToTable("PlantillasCredencial", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlantillasCredencial_SoloCamposPermitidos", "\"CamposOpcionales\" <@ ARRAY['Foto', 'EmpresaContratista', 'CentrosAutorizados', 'FechaValidez', 'DocumentoIdentidadParcial', 'LogotipoCliente', 'TelefonoEmergenciasCentro', 'TextoLibre']::text[]");
+
+                            t.HasCheckConstraint("CK_PlantillasCredencial_TextoLibreCoherente", "CASE WHEN 'TextoLibre' = ANY (\"CamposOpcionales\") THEN \"TextoLibre\" IS NOT NULL AND btrim(\"TextoLibre\") <> '' ELSE \"TextoLibre\" IS NULL END");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.AccesoFisico.RegistroAcceso", b =>
                 {
                     b.Property<Guid>("Id")

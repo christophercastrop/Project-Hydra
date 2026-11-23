@@ -31,6 +31,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RevocarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.IngresosTec.ObtenerIngresosTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["AccesoFisico.PlantillasCredencial.CrearOActualizarPlantillaCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Registrar.RegistrarEntradaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Registrar.RegistrarSalidaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion.AsignarTrabajadoresAutorizacionCommandHandler"] = CapacidadInbound.ParticipanteTec,
