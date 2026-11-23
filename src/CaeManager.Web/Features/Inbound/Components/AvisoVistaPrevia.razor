@@ -1,0 +1,12 @@
+@using CaeManager.Web.Features.Inbound.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundVistaPrevia> Textos
+@*
+    Aviso de «vista previa» de las pantallas de Inbound que se fusionaron sin backend (Gobierno, Reglas de aviso e Información del
+    Centro): lo que se cambia ahí no se guarda, y la pantalla lo dice en su cabecera. Se marca, no se oculta (decisión del módulo
+    Inbound): la lectura y la navegación siguen. Es la BandaAccion neutra del design system, sin estilo propio. El mismo texto es el
+    motivo (title) de las acciones que cada pantalla deja deshabilitadas.
+
+    shortcut: se borra pantalla a pantalla cuando entre su backend (B-29 Información del Centro, B-31 Reglas de aviso, B-36 Gobierno).
+*@
+<BandaAccion Tono="TonoBanda.Neutro"><span data-pieza="aviso-vista-previa">@Textos["AvisoVistaPrevia"]</span></BandaAccion>
