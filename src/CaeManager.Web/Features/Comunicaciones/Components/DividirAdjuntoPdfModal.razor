@@ -310,8 +310,9 @@
             if (_paso == PasoEmpresa && _empresaId is null) return Textos["MotivoElegirEmpresa"].Value;
             if (_division is not { } division) return _paso == PasoEmpresa && _lecturaReintentable ? Textos["MotivoLeerEmpresaElegida"].Value : MotivoSinLectura;
             // Con otra Empresa gestionada elegida y aún sin leer, lo que hay en pantalla es la lectura de la anterior: «Guardar y terminar»
-            // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos).
-            if (_paso == PasoEmpresa && _empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
+            // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos). El selector
+            // solo está en el paso Empresa, pero la condición no depende del paso: en ningún paso se crea con una lectura de otra.
+            if (_empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
             // Un tramo a medias no se descarta en silencio: con un solo Documento creado el adjunto queda Dividido y esas páginas ya no se
             // pueden volver a dividir. La persona lo completa o marca «No crear este documento». Una fecha que no es válida va antes: el
             // campo la deja vacía y, si no, se diría «sin completar» de lo que la persona sí escribió.
@@ -369,11 +370,11 @@
 
     private async Task DividirAsync()
     {
-        // Se envía la Empresa gestionada con la que se leyó el adjunto, no la del selector: son la misma salvo que se haya elegido otra
-        // sin volver a leer, y entonces el botón ya está deshabilitado (MotivoCrear). Defensa en profundidad, como no enviar mientras se lee
-        // el adjunto ni con un tramo a medias.
-        if (_creando || _leyendo || _division is not { } division || _empresaLeidaId is not { } empresaId || HayFechaNoValida(division)
-            || HayTramosIncompletos(division)) return;
+        // Se envía la Empresa gestionada con la que se leyó el adjunto. Si el selector dice otra (elegida sin volver a leer), no se envía
+        // nada: la pantalla nombra una Empresa gestionada y se crearía en otra. El botón ya está deshabilitado (MotivoCrear); esto es
+        // defensa en profundidad para OnGuardar sin el botón, como no enviar mientras se lee el adjunto ni con un tramo a medias.
+        if (_creando || _leyendo || _division is not { } division || _empresaLeidaId is not { } empresaId || _empresaId != empresaId
+            || HayFechaNoValida(division) || HayTramosIncompletos(division)) return;
         var tramos = division.TramosACrear();
         if (tramos.Count == 0) return;
 

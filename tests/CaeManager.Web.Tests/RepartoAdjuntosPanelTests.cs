@@ -784,7 +784,7 @@ public class RepartoAdjuntosPanelTests : BunitContext
     }
 
     [Fact]
-    public async Task Con_otra_Empresa_gestionada_elegida_y_sin_leer_el_envio_lleva_la_Empresa_gestionada_con_la_que_se_leyo()
+    public async Task Con_otra_Empresa_gestionada_elegida_y_sin_leer_Guardar_sin_el_boton_no_envia_nada_al_Command()
     {
         var otra = Guid.NewGuid();
         var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
@@ -797,8 +797,34 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         await GuardarSinElBoton(cut);
 
+        mediador.De<DividirAdjuntoPdfCommand>().Should().BeEmpty(
+            "la pantalla nombra Montajes Sur y los tramos se revisaron con el catálogo de Obras Norte: no se crea en ninguna de las dos");
+
+        // Control: de vuelta a la Empresa gestionada leída, el mismo disparo sí envía, y con ella.
+        cut.Find("[role='dialog'] select").Change(EmpresaPropia.ToString());
+        await GuardarSinElBoton(cut);
         cut.WaitForAssertion(() => mediador.De<DividirAdjuntoPdfCommand>().Should().ContainSingle()
-            .Which.EmpresaGestionadaId.Should().Be(EmpresaPropia, "los tramos se revisaron con el catálogo de Obras Norte, no con el del selector"));
+            .Which.EmpresaGestionadaId.Should().Be(EmpresaPropia));
+    }
+
+    [Fact]
+    public async Task Si_el_selector_difiere_de_la_Empresa_gestionada_leida_en_otro_paso_tampoco_se_crea()
+    {
+        var otra = Guid.NewGuid();
+        var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
+        mediador.EmpresasGestionadas = [new(EmpresaPropia, "Obras Norte"), new(otra, "Montajes Sur")];
+        var cut = LeerParaYCompletar(mediador, EmpresaPropia);
+        // Ningún recorrido de la pantalla deja el selector en otra Empresa gestionada fuera del paso Empresa (salir de él lee otra vez o
+        // la devuelve a la leída): se fija a mano en el paso Documentos para probar que la guarda no depende del paso.
+        var asistente = cut.FindComponent<DividirAdjuntoPdfModal>().Instance;
+        typeof(DividirAdjuntoPdfModal).GetField("_empresaId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(asistente, otra);
+        cut.Find("[data-tramo='1-2'] input[data-campo-fecha]").Input("01/10/2026"); // repinta el asistente
+
+        var crear = BotonDelAsistente(cut, "Crear 1 documento");
+        crear.HasAttribute("disabled").Should().BeTrue();
+        crear.GetAttribute("title").Should().Be("Lee el adjunto para la Empresa gestionada elegida antes de crear los documentos.");
+        await GuardarSinElBoton(cut);
+        mediador.De<DividirAdjuntoPdfCommand>().Should().BeEmpty();
     }
 
     [Fact]
@@ -836,13 +862,17 @@ public class RepartoAdjuntosPanelTests : BunitContext
             .Should().Be("Los tramos se solapan. Falta la fecha de emisión.", "todos los motivos, sin repetir ninguno"));
     }
 
-    [Fact]
-    public void Empresa_a_la_que_pertenece_ofrece_una_opcion_vacia_como_los_selectores_vecinos()
+    // El selector «Empresa a la que pertenece» es el mismo para Trabajador y Vehículo (las dos ramas del switch lo comparten): se prueban
+    // las dos clases de titular que lo muestran, para que una opción vacía que solo valga para una no pase.
+    [Theory]
+    [InlineData("Trabajador")]
+    [InlineData("Vehículo")]
+    public void Empresa_a_la_que_pertenece_ofrece_una_opcion_vacia_como_los_selectores_vecinos(string clase)
     {
         var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
         var cut = AbrirDivision(mediador, "escaneado.pdf");
         IrADocumentos(cut);
-        cut.FindAll("[data-tramo='1-2'] fieldset label").Single(l => l.TextContent.Trim() == "Trabajador").QuerySelector("input")!.Change(true);
+        cut.FindAll("[data-tramo='1-2'] fieldset label").Single(l => l.TextContent.Trim() == clase).QuerySelector("input")!.Change(true);
 
         var selector = cut.FindAll("[data-tramo='1-2'] select").First(s => s.QuerySelector("option[value='']")?.TextContent.Trim() == "Elige la empresa a la que pertenece");
         selector.QuerySelectorAll("option").Select(o => o.GetAttribute("value")).Should().Equal(
