@@ -242,9 +242,14 @@ public class DarDeAltaEmpresaContratistaCommandTests
             subcontrataIdsVisibles: [SubcontrataA.Id]);
 
         // Una Asignación de Cartera universal: listas explícitas (que no traen las bajas) y el Tenant entero, sin acceso total.
-        public AlcanceDatosServiceFalso AlcanceUniversal() => new(
-            tieneAccesoTotal: false, clienteIdsVisibles: [ClienteA.Id], empresaIdsVisibles: [], subcontrataIdsVisibles: [],
-            alcanzaElTenantEntero: true);
+        public AlcanceDatosServiceFalso AlcanceUniversal() => new CarteraUniversal([ClienteA.Id]);
+    }
+
+    private sealed class CarteraUniversal(IReadOnlyList<Guid> clientes)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: clientes, empresaIdsVisibles: [], subcontrataIdsVisibles: []),
+          IAlcanceDatosService
+    {
+        public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 
     private EscenarioCartera SembrarCartera(EmpresasQueryContextFalso contexto)
