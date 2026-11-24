@@ -75,6 +75,9 @@
   <data name="MotivoElegirEmpresa" xml:space="preserve">
     <value>Tria l&apos;Empresa gestionada per poder llegir l&apos;adjunt.</value>
   </data>
+  <data name="MotivoLeerEmpresaElegida" xml:space="preserve">
+    <value>Llegeix l&apos;adjunt per a l&apos;Empresa gestionada triada abans de crear els documents.</value>
+  </data>
   <data name="MotivoSinLeer" xml:space="preserve">
     <value>L&apos;adjunt encara no s&apos;ha llegit: torna a llegir-lo abans de continuar.</value>
   </data>
@@ -256,7 +259,7 @@
     <value>Corregeix-los al pas Documents.</value>
   </data>
   <data name="CorregirEnCortes" xml:space="preserve">
-    <value>Afegeix talls al pas Cortes perquè cap document superi els {0} MB.</value>
+    <value>Afegeix talls al pas Talls perquè cap document superi els {0} MB.</value>
   </data>
   <data name="MotivoTramoDemasiadoGrande" xml:space="preserve">
     <value>Supera els {0} MB per document</value>

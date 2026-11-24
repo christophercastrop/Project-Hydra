@@ -307,6 +307,9 @@
         {
             if (Empresas.Count == 0) return Textos["MotivoSinEmpresas"].Value;
             if (_division is not { } division) return _paso == PasoEmpresa ? Textos["MotivoElegirEmpresa"].Value : MotivoSinLectura;
+            // Con otra Empresa gestionada elegida y aún sin leer, lo que hay en pantalla es la lectura de la anterior: «Guardar y terminar»
+            // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos).
+            if (_paso == PasoEmpresa && _empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
             if (division.TramosACrear().Count == 0) return Textos["MotivoNadaQueCrear"].Value;
             return HayFechaNoValida(division) ? Textos["MotivoFechaNoValida"].Value : null;
         }
@@ -359,7 +362,9 @@
 
     private async Task DividirAsync()
     {
-        if (_creando || _division is not { } division || _empresaId is not { } empresaId || HayFechaNoValida(division)) return;
+        // Se envía la Empresa gestionada con la que se leyó el adjunto, no la del selector: son la misma salvo que se haya elegido otra
+        // sin volver a leer, y entonces el botón ya está deshabilitado (MotivoCrear). Defensa en profundidad.
+        if (_creando || _division is not { } division || _empresaLeidaId is not { } empresaId || HayFechaNoValida(division)) return;
         var tramos = division.TramosACrear();
         if (tramos.Count == 0) return;
 
@@ -379,7 +384,6 @@
             if (!resultado.Valor.Any(r => r.Estado is EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar))
             {
                 var rangos = division.Rangos.ToList();
-                _error = Textos["NingunDocumentoCreado"].Value;
                 _sinCrear = resultado.Valor
                     .Select(r => (Numero: rangos.FindIndex(x => x.Inicial == r.PaginaInicial && x.Final == r.PaginaFinal) + 1, Resultado: r))
                     .OrderBy(t => t.Numero)
@@ -396,6 +400,8 @@
                     : sobrantes > 0
                         ? Textos["CorregirEnDocumentos"].Value + " " + Textos["CorregirEnCortes", LimitesArchivoSubido.TamanoMaximoMb].Value
                         : Textos["CorregirEnDocumentos"].Value;
+                // Adónde ir a corregir va en el mensaje de error del kit, que se anuncia (role="alert"); la lista de tramos queda debajo.
+                _error = Textos["NingunDocumentoCreado"].Value + " " + _cierreSinCrear;
                 _paso = aCortes ? PasoCortes : PasoDocumentos;
                 return;
             }
@@ -523,7 +529,6 @@
                     <li>@Textos["LineaSinCrear", documento, paginas, motivo]</li>
                 }
             </ul>
-            <p>@_cierreSinCrear</p>
         </div>;
     }
 

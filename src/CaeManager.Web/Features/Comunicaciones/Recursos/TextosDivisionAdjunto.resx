@@ -75,6 +75,9 @@
   <data name="MotivoElegirEmpresa" xml:space="preserve">
     <value>Elige la Empresa gestionada para poder leer el adjunto.</value>
   </data>
+  <data name="MotivoLeerEmpresaElegida" xml:space="preserve">
+    <value>Lee el adjunto para la Empresa gestionada elegida antes de crear los documentos.</value>
+  </data>
   <data name="MotivoSinLeer" xml:space="preserve">
     <value>El adjunto no se ha leído todavía: léelo de nuevo antes de seguir.</value>
   </data>
