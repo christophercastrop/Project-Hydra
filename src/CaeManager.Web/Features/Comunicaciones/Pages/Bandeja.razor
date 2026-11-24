@@ -30,6 +30,7 @@
 @inject IStringLocalizer<TextosEstadosConversacion> TextosEstados
 @inject IStringLocalizer<TextosCompanerosGestorCae> TextosCompaneros
 @inject IStringLocalizer<TextosHistorialReclamaciones> TextosReclamaciones
+@inject IStringLocalizer<TextosPanelContexto> TextosPanel
 @inject IMediator Mediator
 @inject ToastService ToastService
 
@@ -665,10 +666,10 @@
                             <dl class="bandeja-cliente-datos">
                                 <dt>Gestor CAE</dt>
                                 <dd>@(_ejecutivosDisponibles.FirstOrDefault(e => e.Id == _clienteActivo.EjecutivoUsuarioId)?.NombreCompleto ?? "Sin asignar")</dd>
-                                @if (!string.IsNullOrWhiteSpace(_detalle?.TelefonoContacto))
+                                @if (_detalle?.TelefonoContacto is { } telefonoContacto && !string.IsNullOrWhiteSpace(telefonoContacto))
                                 {
-                                    <dt>Teléfono</dt>
-                                    <dd>@_detalle!.TelefonoContacto</dd>
+                                    <dt>@TextosPanel["Telefono"]</dt>
+                                    <dd>@telefonoContacto</dd>
                                 }
                             </dl>
 
@@ -703,11 +704,11 @@
                         }
                     </Ahora>
                     <MasDatos>
-                        @if (contextoVigente && !string.IsNullOrWhiteSpace(_clienteActivo?.Notas))
+                        @if (contextoVigente && _clienteActivo?.Notas is { } notasCliente && !string.IsNullOrWhiteSpace(notasCliente))
                         {
                             <div class="bandeja-cliente-notas">
                                 <span class="bandeja-cliente-notas-titulo">Notas del Cliente empresarial</span>
-                                <p>@_clienteActivo!.Notas</p>
+                                <p>@notasCliente</p>
                             </div>
                         }
                     </MasDatos>

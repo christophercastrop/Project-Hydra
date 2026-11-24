@@ -21,6 +21,9 @@
   <data name="MasDatos" xml:space="preserve">
     <value>Más datos</value>
   </data>
+  <data name="Telefono" xml:space="preserve">
+    <value>Teléfono</value>
+  </data>
   <data name="MasDatosVacio" xml:space="preserve">
     <value>Esta conversación no tiene más datos que mostrar.</value>
   </data>
