@@ -73,6 +73,8 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
         var tolerancia = nameof(RequisitoPlantilla.ToleranciaDias);
         var modo = nameof(RequisitoPlantilla.ModoVigencia);
         var contratacion = nameof(RequisitoPlantilla.TiposContratacion);
+        var origen = nameof(RequisitoPlantilla.Origen);
+        var nivel = nameof(RequisitoPlantilla.NivelOrigen);
 
         builder.ToTable("RequisitosPlantilla", t =>
         {
@@ -102,6 +104,18 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
             t.HasCheckConstraint(
                 "CK_RequisitosPlantilla_Equivalencias",
                 $"cardinality(\"{nameof(RequisitoPlantilla.Equivalencias)}\") <= {AtributosRequisito.MaximoEquivalencias}");
+            // IN-05: el nivel sale del origen y de la base (RequisitoPlantilla.NivelDe). La base repite lo que puede ver sin
+            // cruzar tablas: legal es N1, convenio no baja de N2, y sin origen legal ni de convenio, N1 o N2 exigen una base.
+            t.HasCheckConstraint("CK_RequisitosPlantilla_NivelOrigen", ContratoAccesoConfiguration.EnValoresDe<NivelExigencia>(nivel));
+            t.HasCheckConstraint(
+                "CK_RequisitosPlantilla_NivelSegunOrigen",
+                $"(\"{origen}\" <> '{nameof(OrigenRequisito.LegalN1)}' OR \"{nivel}\" = '{nameof(NivelExigencia.N1)}') " +
+                $"AND (\"{origen}\" <> '{nameof(OrigenRequisito.Convenio)}' OR \"{nivel}\" <> '{nameof(NivelExigencia.N3)}') " +
+                $"AND (\"{nivel}\" = '{nameof(NivelExigencia.N3)}' OR \"{origen}\" IN ('{nameof(OrigenRequisito.LegalN1)}', " +
+                $"'{nameof(OrigenRequisito.Convenio)}') OR \"{nameof(RequisitoPlantilla.RequisitoBaseId)}\" IS NOT NULL)");
+            t.HasCheckConstraint(
+                "CK_RequisitosPlantilla_ReferenciaConBase",
+                $"\"{nameof(RequisitoPlantilla.ReferenciaNormativa)}\" IS NULL OR \"{nameof(RequisitoPlantilla.BaseNormativa)}\" IS NOT NULL");
         });
         builder.HasKey(r => r.Id);
 
@@ -113,6 +127,10 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
         builder.Property(r => r.AmbitoDocumento).HasConversion<string>().HasMaxLength(30);
         // Máscara de bits, entera como TipoDocumento.TiposContratacionDeSerie.
         builder.Property(r => r.TiposContratacion).HasConversion<int>().IsRequired();
+        builder.Property(r => r.NivelOrigen).HasConversion<string>().HasMaxLength(10);
+        builder.Property(r => r.BaseNormativa).HasMaxLength(AtributosRequisito.LongitudMaximaBaseNormativa);
+        builder.Property(r => r.ReferenciaNormativa).HasMaxLength(AtributosRequisito.LongitudMaximaReferenciaNormativa);
+        builder.Ignore(r => r.Efecto);
         builder.Property(r => r.Criterio).HasMaxLength(AtributosRequisito.LongitudMaximaCriterio);
         builder.Property<List<string>>("_equivalencias")
             .HasColumnName(nameof(RequisitoPlantilla.Equivalencias))

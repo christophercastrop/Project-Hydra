@@ -1,0 +1,213 @@
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Domain.Tests.Inbound.Requisitos;
+
+/// <summary>
+/// Ola 1 de requisitos Inbound: nivel de origen y base normativa (IN-05), efecto combinable (IN-06), «No aplica» nunca en N1
+/// con motivo, autorizador, respaldo y vigencia coherente (B-16, Q-9, D-23) y equivalencias entre documentos (IN-07). Los
+/// tipos de documento y requisitos de base son inventados.
+/// </summary>
+public class RequisitosOla1Tests
+{
+    private static readonly DateOnly Hoy = new(2026, 11, 24);
+
+    private static readonly AtributosRequisito Basicos = new(
+        OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
+        BloqueaAcceso: true, Criterio: null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+        AmbitoDocumentoRequisito.GeneralTec);
+
+    private static TipoDocumento Tipo(AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador) =>
+        new("Tipo de prueba", null, false, 0, ambito, sensibilidad: SensibilidadDocumental.DatosPersonales);
+
+    private static RequisitoBase Base(NivelExigencia nivel) => new($"base-{nivel}", "Requisito de base", "Fundamento", nivel);
+
+    private static RequisitoPlantilla Requisito(
+        OrigenRequisito origen = OrigenRequisito.PropioTenant, NivelExigencia? nivelBase = null, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador) =>
+        PlantillaRequisitos.ParaCentro(Guid.NewGuid())
+            .AnadirRequisito(Tipo(ambito), nivelBase is { } nivel ? Base(nivel) : null, Basicos with { Origen = origen });
+
+    private static ExcepcionRequisito NoAplica(
+        RequisitoPlantilla requisito, string motivo = "Trabajo puntual sin exposición", DateOnly? hasta = null, Guid? respaldo = null) =>
+        ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, motivo, "Ana Ruiz", "Directora de PRL",
+            respaldo ?? Guid.NewGuid(), Guid.NewGuid(), Hoy, hasta, Hoy);
+
+    [Theory]
+    [InlineData(OrigenRequisito.PropioTenant, null, NivelExigencia.N3)]
+    [InlineData(OrigenRequisito.ExigenciaN3, null, NivelExigencia.N3)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N3, NivelExigencia.N3)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N2, NivelExigencia.N2)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N1, NivelExigencia.N1)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N2, NivelExigencia.N2)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N1, NivelExigencia.N1)]
+    [InlineData(OrigenRequisito.LegalN1, NivelExigencia.N1, NivelExigencia.N1)]
+    public void El_nivel_de_origen_es_el_mas_exigente_del_origen_y_de_la_base(
+        OrigenRequisito origen, NivelExigencia? nivelBase, NivelExigencia esperado)
+    {
+        Requisito(origen, nivelBase).NivelOrigen.Should().Be(esperado);
+    }
+
+    [Fact]
+    public void Editar_el_origen_recalcula_el_nivel()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var tipo = Tipo();
+        var baseN2 = Base(NivelExigencia.N2);
+        var requisito = plantilla.AnadirRequisito(tipo, baseN2, Basicos with { Origen = OrigenRequisito.Convenio });
+
+        plantilla.EditarRequisito(requisito.Id, tipo, baseN2, Basicos with { Origen = OrigenRequisito.Actividad });
+
+        requisito.NivelOrigen.Should().Be(NivelExigencia.N2, "rotularlo de Actividad no le quita el nivel de su base");
+    }
+
+    [Fact]
+    public void La_base_normativa_se_limpia_y_la_referencia_exige_la_cita()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+
+        var requisito = plantilla.AnadirRequisito(Tipo(), null,
+            Basicos with { BaseNormativa = "  RD 171/2004, art. 4  ", ReferenciaNormativa = " BOE-A-2004-1848 " });
+
+        requisito.BaseNormativa.Should().Be("RD 171/2004, art. 4");
+        requisito.ReferenciaNormativa.Should().Be("BOE-A-2004-1848");
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null, Basicos with { ReferenciaNormativa = "BOE-A-2004-1848" }))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null,
+                Basicos with { BaseNormativa = new string('x', AtributosRequisito.LongitudMaximaBaseNormativa + 1) }))
+            .Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(false, false, EfectoRequisito.SoloAviso)]
+    [InlineData(true, false, EfectoRequisito.BloqueaAcceso)]
+    [InlineData(false, true, EfectoRequisito.BloqueaPago)]
+    [InlineData(true, true, EfectoRequisito.BloqueaAcceso | EfectoRequisito.BloqueaPago)]
+    public void El_efecto_combina_los_bloqueos_y_sin_ninguno_solo_avisa(bool acceso, bool pago, EfectoRequisito esperado)
+    {
+        var requisito = PlantillaRequisitos.ParaCentro(Guid.NewGuid())
+            .AnadirRequisito(Tipo(), null, Basicos with { BloqueaAcceso = acceso, BloqueaPago = pago });
+
+        requisito.Efecto.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData(OrigenRequisito.LegalN1, NivelExigencia.N1)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N1)]
+    public void No_aplica_nunca_sobre_un_requisito_N1(OrigenRequisito origen, NivelExigencia nivelBase)
+    {
+        FluentActions.Invoking(() => NoAplica(Requisito(origen, nivelBase)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*N1*");
+    }
+
+    [Theory]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N2)]
+    [InlineData(OrigenRequisito.ExigenciaN3, null)]
+    public void No_aplica_sobre_N2_o_N3_copia_el_nivel_y_guarda_lo_autorizado(OrigenRequisito origen, NivelExigencia? nivelBase)
+    {
+        var requisito = Requisito(origen, nivelBase);
+        var respaldo = Guid.NewGuid();
+
+        var excepcion = NoAplica(requisito, motivo: "  Visita sin trabajos  ", respaldo: respaldo);
+
+        excepcion.NivelOrigenRequisito.Should().Be(requisito.NivelOrigen);
+        excepcion.RequisitoId.Should().Be(requisito.Id);
+        excepcion.Motivo.Should().Be("Visita sin trabajos");
+        excepcion.AutorizadoPorCargo.Should().Be("Directora de PRL");
+        excepcion.DocumentoRespaldoId.Should().Be(respaldo);
+        excepcion.VigenteHasta.Should().BeNull("sin fecha de fin es permanente");
+        excepcion.EstaVigente(Hoy.AddYears(5)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void No_aplica_exige_motivo(string? motivo)
+    {
+        FluentActions.Invoking(() => NoAplica(Requisito(), motivo: motivo!)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void No_aplica_exige_quien_autoriza_su_cargo_y_el_respaldo()
+    {
+        var requisito = Requisito();
+
+        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, "Motivo", " ", "Cargo",
+            Guid.NewGuid(), Guid.NewGuid(), Hoy, null, Hoy)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, "Motivo", "Ana Ruiz", "",
+            Guid.NewGuid(), Guid.NewGuid(), Hoy, null, Hoy)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => NoAplica(requisito, respaldo: Guid.Empty))
+            .Should().Throw<ArgumentException>().WithMessage("*respaldo*");
+    }
+
+    [Fact]
+    public void La_vigencia_no_acaba_antes_de_empezar_ni_antes_de_hoy()
+    {
+        var requisito = Requisito();
+
+        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, "Motivo", "Ana Ruiz", "Cargo",
+            Guid.NewGuid(), Guid.NewGuid(), Hoy.AddDays(10), Hoy.AddDays(5), Hoy)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => NoAplica(requisito, hasta: Hoy.AddDays(-1))).Should().Throw<ArgumentException>();
+
+        var temporal = NoAplica(requisito, hasta: Hoy.AddDays(30));
+        temporal.EstaVigente(Hoy.AddDays(30)).Should().BeTrue();
+        temporal.EstaVigente(Hoy.AddDays(31)).Should().BeFalse();
+        temporal.EstaVigente(Hoy.AddDays(-1)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Retirar_es_editar_con_fin_hoy_y_lo_vencido_no_se_edita()
+    {
+        var excepcion = NoAplica(Requisito());
+
+        excepcion.Editar(excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo,
+            excepcion.DocumentoRespaldoId, excepcion.VigenteDesde, Hoy, Hoy);
+
+        excepcion.VigenteHasta.Should().Be(Hoy);
+        excepcion.EstaVigente(Hoy.AddDays(1)).Should().BeFalse();
+        FluentActions.Invoking(() => excepcion.Editar("Otro", "Ana Ruiz", "Cargo", Guid.NewGuid(), Hoy, null, Hoy.AddDays(1)))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void No_aplica_rechaza_un_requisito_retirado_y_un_sujeto_en_un_requisito_de_Empresa()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var retirado = plantilla.AnadirRequisito(Tipo(), null, Basicos);
+        plantilla.RetirarRequisito(retirado.Id);
+        var deEmpresa = Requisito(ambito: AmbitoAplicacion.Empresa);
+
+        FluentActions.Invoking(() => NoAplica(retirado)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), deEmpresa, Guid.NewGuid(), "Motivo", "Ana Ruiz",
+            "Cargo", Guid.NewGuid(), Guid.NewGuid(), Hoy, null, Hoy)).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Una_equivalencia_cubre_un_requisito_del_mismo_sujeto_con_otro_tipo()
+    {
+        var requisito = Requisito();
+        var certificado = Tipo();
+
+        var equivalencia = EquivalenciaDocumental.Crear(certificado, requisito);
+
+        equivalencia.Should().Match<EquivalenciaDocumental>(e => e.TipoDocumentoId == certificado.Id && e.RequisitoId == requisito.Id && e.Activa);
+        FluentActions.Invoking(() => EquivalenciaDocumental.Crear(Tipo(AmbitoAplicacion.Empresa), requisito))
+            .Should().Throw<ArgumentException>();
+        equivalencia.Retirar();
+        equivalencia.Activa.Should().BeFalse();
+    }
+
+    [Fact]
+    public void El_tipo_del_propio_requisito_no_es_una_equivalencia()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos);
+
+        FluentActions.Invoking(() => EquivalenciaDocumental.Crear(tipo, requisito)).Should().Throw<ArgumentException>();
+    }
+}
