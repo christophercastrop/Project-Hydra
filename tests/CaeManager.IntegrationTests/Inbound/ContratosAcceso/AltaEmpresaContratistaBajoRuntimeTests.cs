@@ -131,6 +131,12 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
 
         var resultado = await AltaAsync(_tceX.Id, _usuarioX, CifClienteA, new AlcanceDatosServiceFalso(), PapelActivo.Inbound);
         resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
+
+        // El filtro por Cliente empresarial visible sobre los contratos de acceso, traducido a SQL: el único contrato es del
+        // Cliente empresarial B, así que quien solo ve A no recibe a su Empresa contratista.
+        var soloA = new AlcanceDatosServiceFalso(clienteIds: [e.A], empresaIds: [], subcontrataIds: []);
+        (await SelectorAsync(_tceX.Id, _usuarioX, soloA, PapelActivo.Inbound)).Select(o => o.Id)
+            .Should().Equal([e.SinRol], "el contrato de B no cuenta para quien solo ve A");
     }
 
     private async Task<EmpresaContratistaDadaDeAlta> DarDeAltaAsync(Guid tenantId, Guid usuario, string razonSocial)
