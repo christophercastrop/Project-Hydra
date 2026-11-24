@@ -161,12 +161,64 @@ public class CrearContratoAccesoAlcanceContratistaTests
         DebeGuardarse(await CrearAsync(_subcontrataB, new AlcanceDatosServiceFalso(), PapelActivo.Inbound), _subcontrataB);
     }
 
-    [Fact]
-    public async Task Con_papel_Inbound_y_cartera_solo_sobre_A_no_cuenta_la_contratista_de_un_contrato_de_B()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_papel_Inbound_y_cartera_solo_sobre_A_cuenta_la_contratista_de_un_contrato_de_A_y_no_la_de_uno_de_B(bool contratoDeA)
     {
-        _contratos.ListaContratos.Add(ContratoAcceso.Crear(_clienteB.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio.AddYears(-1), null, null));
+        // La misma Empresa, SB (Subcontrata de B, así que no entra como contraparte sin rol), es Empresa contratista de un
+        // contrato de A (en su alcance) o de uno de B (fuera): solo el Cliente empresarial del contrato decide. Sin el contrato
+        // de A, el caso positivo fallaría; si contara el de B, el negativo.
+        var clienteDelContrato = contratoDeA ? _clienteA : _clienteB;
+        _contratos.ListaContratos.Add(ContratoAcceso.Crear(
+            clienteDelContrato.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio.AddYears(-1), null, null));
 
-        DebeRechazarseSinNombrarla(await CrearAsync(_subcontrataB, CarteraSoloA(), PapelActivo.Inbound), _subcontrataB);
+        var resultado = await CrearAsync(_subcontrataB, CarteraSoloA(), PapelActivo.Inbound);
+
+        if (contratoDeA)
+            DebeGuardarse(resultado, _subcontrataB);
+        else
+            DebeRechazarseSinNombrarla(resultado, _subcontrataB);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_papel_Inbound_un_contrato_de_acceso_eliminado_no_habilita_a_su_contratista(bool eliminado)
+    {
+        // Lo excluye el filtro global de soft delete de ContratoAcceso (CaeManagerDbContext.AplicarFiltroTenantConSoftDelete), que
+        // el doble reproduce; AlcanceEmpresasContratistas no ignora ese filtro.
+        var contrato = ContratoAcceso.Crear(_clienteA.Id, _centroDeA.Id, _subcontrataB.Id, Inicio.AddYears(-1), null, null);
+        if (eliminado)
+            contrato.MarcarComoEliminado(Guid.NewGuid());
+        _contratos.ListaContratos.Add(contrato);
+
+        var resultado = await CrearAsync(_subcontrataB, new AlcanceDatosServiceFalso(), PapelActivo.Inbound);
+
+        if (eliminado)
+            DebeRechazarseSinNombrarla(resultado, _subcontrataB);
+        else
+            DebeGuardarse(resultado, _subcontrataB);
+    }
+
+    // ── Otro papel con una cartera acotada cuyas listas vienen null ─────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(nameof(_sinRol), true)]
+    [InlineData(nameof(_subcontrataA), false)]
+    [InlineData(nameof(_subcontrataB), false)]
+    [InlineData(nameof(_clienteB), false)]
+    public async Task Con_cartera_acotada_y_listas_null_sin_el_Tenant_entero_solo_se_acepta_una_contraparte_sin_rol(string nombre, bool aceptada)
+    {
+        // Falla cerrado: una lista null sin el Tenant entero cuenta como vacía, no como «sin recorte».
+        var contratista = Por(nombre);
+
+        var resultado = await CrearAsync(contratista, new CarteraAcotadaConListasNull());
+
+        if (aceptada)
+            DebeGuardarse(resultado, contratista);
+        else
+            DebeRechazarseSinNombrarla(resultado, contratista);
     }
 
     // ── La Empresa contratista igual al Cliente empresarial, aunque sea elegible ─────────────────────────────────────────

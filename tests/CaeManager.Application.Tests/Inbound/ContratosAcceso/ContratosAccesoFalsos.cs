@@ -33,6 +33,23 @@ public sealed class PoliticaNotaInternaFalsa(bool puedeLeer) : IPoliticaNotaInte
     public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 }
 
+/// <summary>
+/// Una cartera acotada (sin acceso total ni el Tenant entero) cuyas listas de Clientes empresariales, Empresas y Subcontratas
+/// visibles vienen <c>null</c>: lo que <c>AlcanceEmpresasContratistas</c> tiene que tratar como vacío (falla cerrado).
+/// </summary>
+public sealed class CarteraAcotadaConListasNull()
+    : CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso(tieneAccesoTotal: false), IAlcanceDatosService
+{
+    public new Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>(null);
+
+    public new Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>(null);
+
+    public new Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>?>(null);
+}
+
 public static class TenantDeEntidad
 {
     /// <summary>Lo que estampa el interceptor de sellado al guardar: el doble no lo hace.</summary>

@@ -25,11 +25,13 @@ public record ObtenerEmpresasContratistasQuery : IRequest<IReadOnlyList<EmpresaC
 /// contraparte sin Relación Empresarial y las Empresas contratistas de sus contratos de acceso; con otro papel y una Asignación de
 /// Cartera acotada, solo las Empresas de su cartera y las contraparte sin Relación Empresarial
 /// (<see cref="AlcanceEmpresasContratistas"/>): un Cliente empresarial o una Subcontrata fuera de ese conjunto no se nombran aquí.
-/// El Tenant lo deciden el filtro global de EF y la RLS de <c>Empresas</c>; aquí no se ignora ningún filtro.
+/// El Tenant lo deciden el filtro global de EF y la RLS de <c>Empresas</c>, y además se comprueba aquí contra
+/// <see cref="ITenantActual"/>, igual que en el alta (<c>CrearContratoAccesoCommand</c>): sin Tenant resuelto, la lista sale
+/// vacía. Aquí no se ignora ningún filtro.
 /// </summary>
 public class ObtenerEmpresasContratistasQueryHandler(
     IEmpresasQueryContext empresasContext, IContratosAccesoQueryContext contratosContext, IAutorizacionInbound autorizacionInbound,
-    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService)
+    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, ITenantActual tenantActual)
     : IRequestHandler<ObtenerEmpresasContratistasQuery, IReadOnlyList<EmpresaContratistaOpcionDto>>
 {
     public async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> Handle(
@@ -38,11 +40,16 @@ public class ObtenerEmpresasContratistasQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return [];
 
+        // Defensa en profundidad sobre el filtro global y la RLS, como en el alta: sin Tenant resuelto, falla cerrado.
+        if (tenantActual.TenantId is not { } tenantId)
+            return [];
+
         var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
 
         return await AlcanceEmpresasContratistas
             .Elegibles(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsElegibles)
+            .Where(e => e.TenantId == tenantId)
             .OrderBy(e => e.RazonSocial).ThenBy(e => e.Id)
             .Select(e => new EmpresaContratistaOpcionDto(e.Id, e.RazonSocial, e.Cif))
             .ToListAsync(cancellationToken);
