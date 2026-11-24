@@ -309,9 +309,11 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.FindAll("[role='dialog']").Should().BeEmpty();
         cut.Find(".adjb").TextContent.Should().Contain("1 dividido");
         mediador.De<ObtenerRepartoAdjuntosQuery>().Count().Should().BeGreaterThan(1, "tras dividir se relee el reparto");
+        cut.FindAll(".adjb-mas").Should().BeEmpty("un adjunto dividido ya no tiene «Más acciones»");
         // Un adjunto dividido ya no tiene «Más acciones»: el foco, que se devuelve sobre el reparto releído, cae en el nombre del archivo de su fila.
         cut.WaitForAssertion(() => modulo.Invocations["enfocarSelector"].Select(i => (string)i.Arguments[0]!)
-            .Should().Contain(s => s.EndsWith(".adjb-mas")).And.Contain(s => s.EndsWith(" .adjb-nm")));    }
+            .Should().Contain(s => s.EndsWith(".adjb-mas")).And.Contain(s => s.EndsWith(" .adjb-nm")));
+    }
 
     [Fact]
     public void Si_ningun_tramo_se_crea_no_se_anuncia_dividido_se_dice_por_que_y_se_vuelve_a_los_documentos()
@@ -643,6 +645,9 @@ public class RepartoAdjuntosPanelTests : BunitContext
         mediador.De<PrepararDivisionAdjuntoQuery>().Should().BeEmpty("hasta elegir Empresa gestionada no se lee nada");
 
         cut.Find("[role='dialog'] select").Change(otra.ToString());
+        cut.FindAll("[role='dialog'] button").Select(b => b.GetAttribute("title")).Should().Contain(
+            "Lee el adjunto para la Empresa gestionada elegida antes de crear los documentos.",
+            "con una Empresa gestionada ya elegida, «Guardar y terminar» no pide elegirla: pide leer");
         BotonDelAsistente(cut, "Leer el adjunto").Click();
 
         cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull());
