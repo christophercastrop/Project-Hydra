@@ -217,7 +217,10 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         var almacen = ambito.ServiceProvider.GetRequiredService<IFileStorageService>();
         var tceId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce).Select(t => t.Id).SingleAsync();
         var tecId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
-        var hoy = DiaDeNegocio.Hoy();
+        // El lote fija sus fechas con el día de la demostración (InboundDemoAdministrativa: FechaDemostracion, que el arnés pone a
+        // hoy + 5), no con el día en que corre el test: los colores del recorrido se miden contra ese día. Con el día de ejecución,
+        // el certificado de la Seguridad Social («día de la demostración − 5») vence justo hoy y no es anterior a hoy.
+        var diaDemostracion = ArnesPilotoOutbound.FechaDemostracion();
 
         static async Task<string> HuellaAsync(IFileStorageService almacen, string ruta)
         {
@@ -265,10 +268,18 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         {
             var tipos = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre);
             var alturaJavier = evidencias.Single(e => tipos[e.TipoDocumentoId] == InboundDemoSeeder.TipoTrabajosEnAltura && e.SujetoNombre == "Javier Lasheras Pina");
-            alturaJavier.FechaVencimiento.Should().BeBefore(hoy.AddDays(-InboundDemoSeeder.ToleranciaDias), "la de Javier está vencida fuera de cualquier tolerancia: rojo");
+            alturaJavier.FechaVencimiento.Should().BeBefore(diaDemostracion.AddDays(-InboundDemoSeeder.ToleranciaDias),
+                "el día de la demostración, la de Javier está vencida fuera de cualquier tolerancia: rojo");
             var seguridadSocial = evidencias.Single(e => tipos[e.TipoDocumentoId] == "Certificado de estar al corriente con la Seguridad Social");
             seguridadSocial.TrabajadorOrigenId.Should().BeNull();
-            seguridadSocial.FechaVencimiento.Should().BeBefore(hoy, "el original no se corrige: venció dentro de la tolerancia");
+            // La ventana de ámbar de EvaluadorAptitudInbound.Valorar: vencida (día > vencimiento) y dentro de la tolerancia
+            // (día <= vencimiento + tolerancia). Los dos extremos, para que el ámbar de Laura no dependa del día en que corre.
+            seguridadSocial.FechaVencimiento.Should().NotBeNull();
+            var vencimientoSeguridadSocial = seguridadSocial.FechaVencimiento!.Value;
+            vencimientoSeguridadSocial.Should().BeBefore(diaDemostracion,
+                "el original no se corrige: el día de la demostración ya ha vencido");
+            vencimientoSeguridadSocial.Should().BeOnOrAfter(diaDemostracion.AddDays(-InboundDemoSeeder.ToleranciaDias),
+                "y sigue dentro de la tolerancia del requisito: Laura da ámbar, no rojo");
 
             var credenciales = await db.CredencialesAcceso.ToListAsync();
             credenciales.Select(c => c.SujetoNombre).Should().BeEquivalentTo(["Laura Gimeno Royo", "Javier Lasheras Pina"]);
