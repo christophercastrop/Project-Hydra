@@ -16,7 +16,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// <item><b>Papel Inbound</b> (<see cref="PapelActivo.Inbound"/>, opción 2): el papel Inbound no abre los lectores de Outbound
 /// del Tenant TCE (la regla de B-03 que sigue <c>AlcanceDatosService</c>), así que su cartera, aunque sea la del Tenant entero
 /// (CHECK D-7), no se usa para listar Clientes empresariales ni Subcontratas de Outbound. Solo se añaden las Empresas que ya son
-/// Empresa contratista de algún contrato de acceso vivo del Tenant cuyo Cliente empresarial está en su alcance
+/// Empresa contratista de algún contrato de acceso no eliminado del Tenant, en cualquier estado (también cerrado o
+/// cancelado: sigue siendo una Empresa contratista conocida del Tenant), cuyo Cliente empresarial está en su alcance
 /// (<see cref="ContratoAccesoAutorizacion"/>, el mismo criterio con el que ve esos contratos). Una Empresa que es a la vez
 /// Subcontrata de Outbound y Empresa contratista de un contrato entra por esto último.</item>
 /// <item><b>Otro papel con el Tenant entero</b> (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>: acceso total
