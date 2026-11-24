@@ -7,6 +7,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -175,7 +176,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public void Mientras_un_buzon_se_reconecta_la_accion_queda_bloqueada_y_un_segundo_clic_no_reenvia_el_comando()
+    public async Task Mientras_un_buzon_se_reconecta_la_accion_queda_bloqueada_y_un_segundo_clic_no_reenvia_el_comando()
     {
         this.ConRolDeEscritura(Roles.Administrador);
         var escenario = new Escenario();
@@ -189,17 +190,38 @@ public partial class ComunicacionesGen2Tests
             return respuesta.Task;
         };
         var (cut, _) = Renderizar(escenario);
-        var boton = cut.Find("[data-testid=reconectar-buzon-banda]");
 
-        boton.Click();
+        var primerClic = cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeTrue());
-        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
-        respuesta.SetResult(Result.Exito());
+        await cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => respuesta.SetResult(Result.Exito()));
+        await primerClic;
 
         cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeFalse());
         envios.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Si_la_pagina_se_retira_con_Reconectar_en_vuelo_al_volver_el_comando_no_falla_ni_vuelve_a_leer_el_estado()
+    {
+        this.ConRolDeEscritura(Roles.Administrador);
+        var escenario = new Escenario();
+        escenario.ConexionesBuzon.Add(BuzonEnError("Oficina Reus"));
+        var respuesta = new TaskCompletionSource<object?>();
+        escenario.Interceptar = p => p is ReactivarConexionCommand ? respuesta.Task : null;
+        var (cut, mediador) = Renderizar(escenario);
+        var lecturasAntes = mediador.Enviados.OfType<ObtenerConexionesIntegracionQuery>().Count();
+        var clic = cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediador.Enviados.OfType<ReactivarConexionCommand>().Should().HaveCount(1));
+
+        DisposeComponents();
+        respuesta.SetResult(Result.Exito());
+        var esperar = async () => await clic;
+
+        await esperar.Should().NotThrowAsync("el ciclo de vida ya liberó el token de la página: no se vuelve a pedir");
+        mediador.Enviados.OfType<ObtenerConexionesIntegracionQuery>().Count().Should().Be(lecturasAntes,
+            "una página retirada no relee el estado de los buzones");
+    }
     [Theory]
     [InlineData(Roles.GestorCae)]
     [InlineData(Roles.CoordinadorCae)]
