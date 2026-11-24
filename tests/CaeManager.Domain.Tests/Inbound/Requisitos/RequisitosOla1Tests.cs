@@ -24,7 +24,7 @@ public class RequisitosOla1Tests
     private static TipoDocumento Tipo(AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador) =>
         new("Tipo de prueba", null, false, 0, ambito, sensibilidad: SensibilidadDocumental.DatosPersonales);
 
-    private static RequisitoBase Base(NivelExigencia nivel) => new($"base-{nivel}", "Requisito de base", "Fundamento", nivel);
+    private static RequisitoBase Base(NivelExigencia nivel) => new($"base-{nivel}".ToLowerInvariant(), "Requisito de base", "Fundamento", nivel);
 
     private static RequisitoPlantilla Requisito(
         OrigenRequisito origen = OrigenRequisito.PropioTenant, NivelExigencia? nivelBase = null, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador) =>
