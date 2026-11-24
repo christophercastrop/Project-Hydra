@@ -201,8 +201,7 @@ public partial class ComunicacionesGen2Tests
     public async Task Descartar_la_propuesta_desde_el_hilo_recarga_la_lista_para_que_la_fila_y_la_cifra_no_sigan_diciendo_lo_contrario()
     {
         var escenario = new Escenario();
-        var conversacion = Conversacion("Certificado sin respuesta", ClienteRefrielectric)
-            with { RecordatorioPropuesto = true, RecordatorioPropuestoDestinatario = Destinatario };
+        var conversacion = Conversacion("Certificado sin respuesta", ClienteRefrielectric) with { RecordatorioPropuesto = true, RecordatorioPropuestoDestinatario = Destinatario };
         escenario.Conversaciones.Add(conversacion);
         escenario.Detalle = _ => DetalleDe(conversacion);
         escenario.Interceptar = p => p switch
