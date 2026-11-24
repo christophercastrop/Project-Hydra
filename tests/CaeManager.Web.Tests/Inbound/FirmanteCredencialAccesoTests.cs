@@ -41,8 +41,33 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     private readonly RelojFijo _reloj = new(new DateTimeOffset(2026, 11, 18, 0, 0, 0, TimeSpan.Zero));
 
     private FirmanteCredencialAcceso Crear(string? fichero = null, IDataProtectionProvider? proteccion = null, int tope = 8) =>
-        new(new LlaveroCredencialAcceso(fichero ?? Fichero, proteccion ?? _proteccion),
+        new(new LlaveroCredencialAcceso(fichero ?? Fichero, proteccion ?? _proteccion, reloj: _reloj),
             Options.Create(new OpcionesFirmaCredencialAcceso { MaxCentrosPorToken = tope }), _reloj);
+
+    /// <summary>H-6: la fecha de creación de cada clave sale del <see cref="TimeProvider"/> inyectado, no del reloj del sistema.</summary>
+    [Fact]
+    public void La_fecha_de_creacion_de_cada_clave_sale_del_reloj_inyectado()
+    {
+        var f = Crear();
+        UnToken(f);
+        CreadaUtcDeLaActiva().Should().Be(new DateTime(2026, 11, 18, 0, 0, 0, DateTimeKind.Utc));
+
+        _reloj.Ahora = new DateTimeOffset(2027, 3, 5, 9, 30, 0, TimeSpan.Zero);
+        f.Rotar();
+        CreadaUtcDeLaActiva().Should().Be(new DateTime(2027, 3, 5, 9, 30, 0, DateTimeKind.Utc));
+
+        _reloj.Ahora = new DateTimeOffset(2027, 4, 1, 12, 0, 0, TimeSpan.Zero);
+        f.RotarDeEmergencia();
+        CreadaUtcDeLaActiva().Should().Be(new DateTime(2027, 4, 1, 12, 0, 0, DateTimeKind.Utc));
+    }
+
+    private DateTime CreadaUtcDeLaActiva()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Fichero));
+        return json.RootElement.GetProperty("Claves").EnumerateArray()
+            .Single(c => c.GetProperty("Activa").GetBoolean())
+            .GetProperty("CreadaUtc").GetDateTime().ToUniversalTime();
+    }
 
     private static CredencialParaFirmar Credencial(int serie = 3, params Guid[] centros) =>
         new(CredencialId, serie,

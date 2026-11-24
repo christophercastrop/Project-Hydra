@@ -957,7 +957,8 @@ public static class InfrastructureServiceCollectionExtensions
             Path.Combine(CaeManager.Infrastructure.DataProtection.RegistroDataProtection.RutaAbsolutaDelLlavero(configuration, entorno),
                 "llavero-credencial-acceso.json"),
             sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("CaeManager.Inbound.LlaveroCredencialAcceso")));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("CaeManager.Inbound.LlaveroCredencialAcceso"),
+            sp.GetService<TimeProvider>()));
         services.AddSingleton(sp => new CaeManager.Infrastructure.Inbound.FirmanteCredencialAcceso(
             sp.GetRequiredService<CaeManager.Infrastructure.Inbound.LlaveroCredencialAcceso>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<CaeManager.Infrastructure.Inbound.OpcionesFirmaCredencialAcceso>>(),
