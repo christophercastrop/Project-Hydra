@@ -1152,6 +1152,38 @@ if (args.Contains(InboundDemoAdministrativa.ArgumentoSembrar))
     return;
 }
 
+// Lo que le falta al lote de staging de --sembrar-demo-inbound para el recorrido de portería: el
+// Usuario de portería del Tenant TCE (contraseña aleatoria solo en un fichero del directorio de
+// credenciales, tmpfs) con su Centro, las evidencias Aceptadas de Laura Gimeno y Javier Lasheras y
+// de su Empresa contratista, y sus credenciales. Solo añade: no actualiza ni borra nada, y una
+// segunda ejecución no escribe. Exige InboundCredencialesDemo:ConfirmarEntorno igual al entorno, el
+// dominio del lote y DatosPrueba apagado. No envía correo. Sale con 1 si se niega, si falla o si la
+// autoverificación no cuadra.
+if (args.Contains(CredencialesDemoInboundAdministrativa.ArgumentoEmitir))
+{
+    using var scopeCredencialesInbound = app.Services.CreateScope();
+    var serviciosCredencialesInbound = scopeCredencialesInbound.ServiceProvider;
+
+    try
+    {
+        var resultadoCredencialesInbound = await CredencialesDemoInboundAdministrativa.EmitirAsync(
+            serviciosCredencialesInbound, app.Configuration, app.Environment,
+            CredencialesDemoInboundAdministrativa.LeerOpciones(app.Configuration),
+            serviciosCredencialesInbound.GetRequiredService<ILogger<Program>>());
+
+        Environment.ExitCode = CredencialesDemoInboundAdministrativa.Informar(
+            resultadoCredencialesInbound, app.Environment.EnvironmentName, Console.Out, Console.Error);
+    }
+    // Cualquier excepción, con su tipo y su mensaje y sin la traza, como en la siembra Inbound.
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(CredencialesDemoInboundAdministrativa.MensajeDeInterrupcion(ex));
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
+
 // Retirada completa de la siembra del piloto Outbound (sus Tenants, con marcador de
 // demo, y los ficheros que sus filas nombran en el almacén): mismo patrón de dos pasos que --retirar-demo-direccion,
 // más la misma confirmación de entorno que su siembra. Cada Tenant se anuncia en cuanto se
