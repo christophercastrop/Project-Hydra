@@ -405,14 +405,11 @@
   <data name="AltaEmpresaElegir" xml:space="preserve">
     <value>Elige una Empresa contratista</value>
   </data>
-  <data name="AltaAvisoCotejo" xml:space="preserve">
-    <value>El cotejo por CIF y el alta de una Empresa contratista nueva llegarán más adelante. Por ahora se elige una que ya exista.</value>
-  </data>
   <data name="AltaSinEmpresasTitulo" xml:space="preserve">
     <value>No hay Empresas contratistas para elegir</value>
   </data>
   <data name="AltaSinEmpresasDescripcion" xml:space="preserve">
-    <value>Cuando haya una Empresa contratista dada de alta podrás elegirla aquí.</value>
+    <value>Da de alta la primera aquí debajo con su CIF o NIF y su razón social.</value>
   </data>
   <data name="AltaCentro" xml:space="preserve">
     <value>Centro</value>
@@ -521,5 +518,32 @@
   </data>
   <data name="AptosRequisitoDeLaEmpresa" xml:space="preserve">
     <value>Requisito de la Empresa contratista · {0}</value>
+  </data>
+  <data name="AltaEmpresaOpcion" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="AltaEmpresaNuevaTitulo" xml:space="preserve">
+    <value>¿No está en la lista?</value>
+  </data>
+  <data name="AltaEmpresaNuevaAyuda" xml:space="preserve">
+    <value>Dala de alta con su CIF o NIF y su razón social. Si ese CIF ya está dado de alta, se elige esa Empresa contratista y no se crea otra.</value>
+  </data>
+  <data name="AltaEmpresaCif" xml:space="preserve">
+    <value>CIF o NIF</value>
+  </data>
+  <data name="AltaEmpresaRazonSocial" xml:space="preserve">
+    <value>Razón social</value>
+  </data>
+  <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
+    <value>Dar de alta Empresa contratista</value>
+  </data>
+  <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
+    <value>Dar de alta contrato</value>
+  </data>
+  <data name="AltaEmpresaCreada" xml:space="preserve">
+    <value>Empresa contratista «{0}» dada de alta.</value>
+  </data>
+  <data name="AltaEmpresaReutilizada" xml:space="preserve">
+    <value>Ese CIF ya era de «{0}»: queda elegida.</value>
   </data>
 </root>

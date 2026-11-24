@@ -4,13 +4,15 @@
 @using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas
 @using CaeManager.Domain.Inbound.ContratosAcceso
-@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
 @using FluentValidation
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
-@inject ISelectorEmpresasContratistas SelectorEmpresas
+@inject ToastService Toasts
 @inject IStringLocalizer<TextosContratosAcceso> Textos
 
 <DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["AltaTitulo"]" Ancho="AnchoDrawer.Ancho"
@@ -18,7 +20,7 @@
                   OnPasoSeleccionado="IrAPaso" OnSiguiente="SiguienteAsync" OnAtras="Atras"
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
                   TextoSiguiente="@Textos["BotonContinuar"]" TextoAtras="@Textos["BotonAtras"]" TextoCancelar="@Textos["BotonCancelar"]"
-                  TextoGuardar="@Textos["BotonDarDeAlta"]" TextoGuardarYTerminar="@Textos["BotonDarDeAlta"]"
+                  TextoGuardar="@Textos["AltaBotonDarDeAltaContrato"]" TextoGuardarYTerminar="@Textos["AltaBotonDarDeAltaContrato"]"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeError"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
     @if (_cargandoOpciones)
@@ -27,26 +29,29 @@
     }
     else if (_paso == PasoEmpresa)
     {
-        @* shortcut: sin backend, cablear cuando entren B-07 (cotejo de CIF y autorrelleno) y B-06 (alta de una Empresa nueva, país y
-           contacto obligatorio). Hoy solo se puede elegir una Empresa contratista que ya exista. *@
-        <div>
-            <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { _empresaId = v; _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)); }">
-                <option value="">@Textos["AltaEmpresaElegir"]</option>
-                @foreach (var empresa in _empresas)
-                {
-                    <option value="@empresa.Id">@empresa.RazonSocial</option>
-                }
-            </CampoSelect>
-            @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.EmpresaContratistaId), out var errorEmpresa))
-            {
-                <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
-            }
-        </div>
-        <p class="inbound-aviso" data-pieza="aviso-cotejo"><InsigniaProximamente /> @Textos["AltaAvisoCotejo"]</p>
+        @* shortcut: alta mínima (B-06: CIF y razón social); cablear cuando entren B-07 (cotejo de CIF con datos registrales y
+           autorrelleno de razón social y domicilio fiscal) y el resto de B-06 (país y contacto obligatorio). *@
         @if (_empresas.Count == 0)
         {
             <EstadoVacio NombreIcono="empresas" Titulo="@Textos["AltaSinEmpresasTitulo"]" Descripcion="@Textos["AltaSinEmpresasDescripcion"]" />
         }
+        else
+        {
+            <div>
+                <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { _empresaId = v; _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)); }">
+                    <option value="">@Textos["AltaEmpresaElegir"]</option>
+                    @foreach (var empresa in _empresas)
+                    {
+                        <option value="@empresa.Id">@Textos["AltaEmpresaOpcion", empresa.RazonSocial, empresa.Cif ?? "—"]</option>
+                    }
+                </CampoSelect>
+                @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.EmpresaContratistaId), out var errorEmpresa))
+                {
+                    <p class="campo-mensaje-error" aria-live="polite">@errorEmpresa</p>
+                }
+            </div>
+        }
+        <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" />
     }
     else if (_paso == PasoContrato)
     {
@@ -167,7 +172,8 @@
     [Parameter] public EventCallback<Guid> OnCreado { get; set; }
 
     private IReadOnlyList<PasoDefinicion> _pasos = [];
-    private IReadOnlyList<EmpresaContratistaOpcion> _empresas = [];
+    private IReadOnlyList<EmpresaContratistaOpcionDto> _empresas = [];
+    private AltaEmpresaContratistaFormulario? _altaEmpresa;
     private IReadOnlyList<CentroSelectorDto> _centros = [];
     private readonly HashSet<string> _completados = [];
     private readonly Dictionary<string, string> _errores = [];
@@ -228,13 +234,14 @@
         _tipo = _propiaActividad = _nivel = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
         _inicio = _fin = null;
         _inicioNoValido = _finNoValido = false;
+        _altaEmpresa?.Limpiar();
 
         _cargandoOpciones = true;
         try
         {
-            // Empresas contratistas: las Empresas contraparte que ya existen en el Tenant, tras un puerto sin backend hoy (ver
-            // ISelectorEmpresasContratistas). El alta de una Empresa contratista nueva y su cotejo por CIF son B-06 y B-07.
-            _empresas = await SelectorEmpresas.ListarAsync();
+            // Empresas contratistas: las Empresas contraparte del Tenant actual (B-06). Una que no esté se da de alta en el
+            // mismo paso (AltaEmpresaContratistaFormulario); su cotejo con datos registrales es B-07.
+            _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
             _centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
         }
         catch (Exception)
@@ -253,6 +260,7 @@
         !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || !string.IsNullOrEmpty(_nivel)
         || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratas) || !string.IsNullOrEmpty(_motivoCupo)
         || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null
+        || (_altaEmpresa?.HayDatosEscritos ?? false)
         || (Origen is null ? !string.IsNullOrEmpty(_empresaId) || !string.IsNullOrEmpty(_centroId)
             : _empresaId != Origen.Contrato.EmpresaContratistaId.ToString() || _centroId != Origen.Contrato.CentroId.ToString());
 
@@ -292,6 +300,19 @@
     }
 
     private void Atras() => _paso = _paso == PasoRequisitos ? PasoContrato : PasoEmpresa;
+
+    // La Empresa contratista dada de alta (o la que ya tenía ese CIF) entra en la lista, queda elegida y se continúa al paso 2.
+    private async Task EmpresaDadaDeAltaAsync(EmpresaContratistaDadaDeAlta empresa)
+    {
+        if (_empresas.All(e => e.Id != empresa.Id))
+            _empresas = [.. _empresas.Append(new EmpresaContratistaOpcionDto(empresa.Id, empresa.RazonSocial, empresa.Cif))
+                .OrderBy(e => e.RazonSocial, StringComparer.CurrentCulture)];
+
+        _empresaId = empresa.Id.ToString();
+        _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId));
+        Toasts.Mostrar(Textos[empresa.Reutilizada ? "AltaEmpresaReutilizada" : "AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);
+        await SiguienteAsync();
+    }
 
     private async Task GuardarAsync()
     {

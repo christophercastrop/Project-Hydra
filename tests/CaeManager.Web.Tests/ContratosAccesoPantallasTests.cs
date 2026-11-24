@@ -4,8 +4,10 @@ using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -36,6 +38,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid EmpresaId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
+    private static readonly Guid EmpresaNuevaId = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
     private static readonly Guid ClienteId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
     private static readonly Guid VersionContrato = Guid.Parse("eeeeeeee-0000-0000-0000-000000000001");
 
@@ -57,6 +60,14 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         public bool FallaLaLista { get; init; }
 
+        /// <summary>Lo que devuelve el selector del paso 1 del alta: por defecto, una Empresa contratista.</summary>
+        public IReadOnlyList<EmpresaContratistaOpcionDto> EmpresasContratistas { get; init; } =
+            [new EmpresaContratistaOpcionDto(EmpresaId, "Montajes Moncayo S.L.", "B12345674")];
+
+        /// <summary>Lo que responde el alta de una Empresa contratista: por defecto, una Empresa nueva.</summary>
+        public Result<EmpresaContratistaDadaDeAlta> RespuestaAltaEmpresa { get; init; } =
+            Result.Exito(new EmpresaContratistaDadaDeAlta(EmpresaNuevaId, "Andamios Aragón S.L.", "B10380186", Reutilizada: false));
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -72,6 +83,8 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
+                ObtenerEmpresasContratistasQuery => EmpresasContratistas,
+                DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -93,17 +106,13 @@ public class ContratosAccesoPantallasTests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    private sealed class SelectorDePrueba(Guid empresaId) : ISelectorEmpresasContratistas
-    {
-        public Task<IReadOnlyList<EmpresaContratistaOpcion>> ListarAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<EmpresaContratistaOpcion>>([new EmpresaContratistaOpcion(empresaId, "Montajes Moncayo S.L.")]);
-    }
-
     private MediadorDePrueba Preparar(params ContratoAccesoDto[] contratos) => Preparar(falla: false, contratos);
 
-    private MediadorDePrueba Preparar(bool falla, params ContratoAccesoDto[] contratos)
+    private MediadorDePrueba Preparar(bool falla, params ContratoAccesoDto[] contratos) =>
+        Preparar(new MediadorDePrueba { Contratos = contratos, FallaLaLista = falla });
+
+    private MediadorDePrueba Preparar(MediadorDePrueba mediador)
     {
-        var mediador = new MediadorDePrueba { Contratos = contratos, FallaLaLista = falla };
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
@@ -112,8 +121,6 @@ public class ContratosAccesoPantallasTests : BunitContext
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
         // La implementación vacía que se registra en Program: sin backend de actividad, la pantalla enseña «—».
         Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
-        // Hay un selector de Empresas contratistas con una Empresa, para recorrer el alta; el de Program es el vacío.
-        Services.AddScoped<ISelectorEmpresasContratistas>(_ => new SelectorDePrueba(EmpresaId));
         return mediador;
     }
 
@@ -357,7 +364,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.Markup.Should().Contain("Dar de alta un contrato de acceso");
         cut.Markup.Should().Contain("Empresa contratista").And.Contain("Requisitos y control");
-        cut.Find("[data-pieza=aviso-cotejo]").TextContent.Should().Contain("Próximamente");
+        cut.FindAll("[data-pieza=aviso-cotejo]").Should().BeEmpty("el alta de una Empresa contratista ya existe (B-06)");
 
         var botonContinuar = cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar");
         botonContinuar.HasAttribute("disabled").Should().BeTrue("sin Empresa contratista no se continúa");
@@ -369,6 +376,86 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[data-pieza=aviso-alta-agrupada]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-que-entra]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");
+    }
+
+    private IRenderedComponent<ContratosAccesoLista> AbrirAlta(MediadorDePrueba? mediador = null)
+    {
+        Preparar(mediador ?? new MediadorDePrueba());
+        var cut = Cargada(Render<ContratosAccesoLista>());
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").Click();
+        return Cargada(cut);
+    }
+
+    private static AngleSharp.Dom.IElement BotonAltaEmpresa(IRenderedComponent<ContratosAccesoLista> cut) =>
+        cut.FindAll("[data-pieza=alta-empresa-contratista] button").Single();
+
+    [Fact]
+    public void El_paso_1_lista_las_Empresas_contratistas_del_Tenant_y_ofrece_darlas_de_alta_sin_Proximamente()
+    {
+        var cut = AbrirAlta();
+
+        cut.FindAll("select option").Select(o => o.TextContent.Trim())
+            .Should().Equal("Elige una Empresa contratista", "Montajes Moncayo S.L. (B12345674)");
+        var alta = cut.Find("[data-pieza=alta-empresa-contratista]");
+        alta.TextContent.Should().Contain("CIF o NIF").And.Contain("Razón social");
+        alta.TextContent.Should().NotContain("Próximamente");
+        BotonAltaEmpresa(cut).TextContent.Trim().Should().Be("Dar de alta Empresa contratista");
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Dar de alta contrato",
+            "en el cajón, cada «Dar de alta» dice qué da de alta");
+    }
+
+    [Fact]
+    public void Sin_Empresas_contratistas_el_paso_1_lo_dice_y_deja_dar_de_alta_la_primera()
+    {
+        var cut = AbrirAlta(new MediadorDePrueba { EmpresasContratistas = [] });
+
+        cut.FindAll("select").Should().BeEmpty("no hay nada que elegir");
+        cut.Markup.Should().Contain("No hay Empresas contratistas para elegir");
+        cut.Find("[data-pieza=alta-empresa-contratista]").Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Dar_de_alta_una_Empresa_contratista_la_deja_elegida_y_continua_al_paso_2()
+    {
+        var mediador = new MediadorDePrueba();
+        var cut = AbrirAlta(mediador);
+
+        BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeTrue("CIF y razón social son obligatorios");
+        var campos = cut.FindAll("[data-pieza=alta-empresa-contratista] input");
+        campos[0].Input(" B10380186 ");
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[1].Input("Andamios Aragón S.L.");
+        BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse();
+        BotonAltaEmpresa(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
+            .Which.Should().Be(new DarDeAltaEmpresaContratistaCommand("B10380186", "Andamios Aragón S.L."));
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Atrás").Click();
+        cut.Find("select").GetAttribute("value").Should().Be(EmpresaNuevaId.ToString());
+        cut.FindAll("select option").Select(o => o.TextContent.Trim()).Should().Equal(
+            "Elige una Empresa contratista", "Andamios Aragón S.L. (B10380186)", "Montajes Moncayo S.L. (B12345674)");
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input").Should().OnlyContain(i => string.IsNullOrEmpty(i.GetAttribute("value")),
+            "tras el alta el formulario queda vacío");
+    }
+
+    [Fact]
+    public void Si_el_alta_de_la_Empresa_contratista_falla_el_error_va_al_campo_y_no_se_continua()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaAltaEmpresa = Result.Fallo<EmpresaContratistaDadaDeAlta>(
+                Error.Crear("Empresa.CifDeBaja", "Ya existe una empresa dada de baja con este CIF.")),
+        };
+        var cut = AbrirAlta(mediador);
+
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[0].Input("B10380186");
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[1].Input("Andamios Aragón S.L.");
+        BotonAltaEmpresa(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ya existe una empresa dada de baja con este CIF."), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("Tipo de contrato", "sin Empresa contratista no se pasa al paso 2");
+        cut.Find("select").GetAttribute("value").Should().BeNullOrEmpty();
     }
 
     // ------------------------------------------------------------ Menú

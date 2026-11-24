@@ -405,14 +405,11 @@
   <data name="AltaEmpresaElegir" xml:space="preserve">
     <value>Tria una Empresa contractista</value>
   </data>
-  <data name="AltaAvisoCotejo" xml:space="preserve">
-    <value>El cotejament per CIF i l&apos;alta d&apos;una Empresa contractista nova arribaran més endavant. Per ara se&apos;n tria una que ja existeixi.</value>
-  </data>
   <data name="AltaSinEmpresasTitulo" xml:space="preserve">
     <value>No hi ha Empreses contractistes per triar</value>
   </data>
   <data name="AltaSinEmpresasDescripcion" xml:space="preserve">
-    <value>Quan hi hagi una Empresa contractista donada d&apos;alta podràs triar-la aquí.</value>
+    <value>Dona d&apos;alta la primera aquí sota amb el seu CIF o NIF i la seva raó social.</value>
   </data>
   <data name="AltaCentro" xml:space="preserve">
     <value>Centre</value>
@@ -521,5 +518,32 @@
   </data>
   <data name="AptosRequisitoDeLaEmpresa" xml:space="preserve">
     <value>Requisit de l&apos;Empresa contractista · {0}</value>
+  </data>
+  <data name="AltaEmpresaOpcion" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="AltaEmpresaNuevaTitulo" xml:space="preserve">
+    <value>No és a la llista?</value>
+  </data>
+  <data name="AltaEmpresaNuevaAyuda" xml:space="preserve">
+    <value>Dona-la d&apos;alta amb el seu CIF o NIF i la seva raó social. Si aquest CIF ja està donat d&apos;alta, es tria aquesta Empresa contractista i no se&apos;n crea cap altra.</value>
+  </data>
+  <data name="AltaEmpresaCif" xml:space="preserve">
+    <value>CIF o NIF</value>
+  </data>
+  <data name="AltaEmpresaRazonSocial" xml:space="preserve">
+    <value>Raó social</value>
+  </data>
+  <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
+    <value>Donar d&apos;alta Empresa contractista</value>
+  </data>
+  <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
+    <value>Donar d&apos;alta contracte</value>
+  </data>
+  <data name="AltaEmpresaCreada" xml:space="preserve">
+    <value>Empresa contractista «{0}» donada d&apos;alta.</value>
+  </data>
+  <data name="AltaEmpresaReutilizada" xml:space="preserve">
+    <value>Aquest CIF ja era de «{0}»: queda triada.</value>
   </data>
 </root>
