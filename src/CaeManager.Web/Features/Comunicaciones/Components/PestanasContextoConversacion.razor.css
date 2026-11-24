@@ -1,0 +1,17 @@
+/* Cada hoja conserva el flujo de la columna de contexto: apiladas con el espacio entre bloques que tenían como hijos directos. */
+.panel-contexto-hoja {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+/* `display: flex` anula el [hidden] del navegador: sin esta regla, la hoja inactiva seguiría a la vista. */
+.panel-contexto-hoja[hidden] {
+    display: none;
+}
+
+.panel-contexto-vacio {
+    margin: 0;
+    color: var(--color-text-muted);
+    font: var(--font-body-sm);
+}
