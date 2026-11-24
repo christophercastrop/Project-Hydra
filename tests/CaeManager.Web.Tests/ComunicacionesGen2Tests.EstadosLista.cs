@@ -21,7 +21,12 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public partial class ComunicacionesGen2Tests
 {
-    private static int ConsultasDeConexiones(MediadorControlado mediador) => mediador.Enviados.OfType<ObtenerConexionesIntegracionQuery>().Count();
+    /// <summary>
+    /// Las lecturas de conexiones de la página, sin la de la banda de error de buzón (L-3): la carga inicial la hace siempre, una vez, al
+    /// final, y es la misma consulta que la comprobación de «Sin buzones conectados»; estos casos cuentan solo esta última.
+    /// </summary>
+    private static int ConsultasDeConexiones(MediadorControlado mediador) =>
+        mediador.Enviados.OfType<ObtenerConexionesIntegracionQuery>().Count() - 1;
 
     private static string TituloDelVacio(IRenderedComponent<Bandeja> cut) => cut.Find(".bandeja-lista .estado-vacio h3").TextContent.Trim();
 

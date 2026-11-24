@@ -30,6 +30,7 @@
 @inject IStringLocalizer<TextosEstadosConversacion> TextosEstados
 @inject IStringLocalizer<TextosCompanerosGestorCae> TextosCompaneros
 @inject IStringLocalizer<TextosHistorialReclamaciones> TextosReclamaciones
+@inject IStringLocalizer<TextosPanelContexto> TextosPanel
 @inject IMediator Mediator
 @inject ToastService ToastService
 
@@ -60,6 +61,24 @@
         <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="AbrirRedactarAsync" aria-label="@TextosLista["RedactarCorreo"]" title="@TextosLista["RedactarCorreo"]"><Icono Nombre="editar" Tamano="TamanoIcono.Pequeno" />@TextosLista["RedactarCorreo"]</Boton></SoloConEscritura>
         }
     </header>
+
+    @* Banda de error de buzón (lienzo «Pulida: bandeja de la cartera», L-3, PR-C4: línea 546 del tablero): panel de error del formulario (AvisoFormulario, con sus mismas medidas; su CSS es aislado y no viaja) sobre la
+       lista, una por buzón compartido del Tenant activo en error, con «Reconectar buzón» solo para el Administrador (la misma acción y la misma
+       guarda que «Reconectar» de Buzones: ReactivarConexionCommand). Quien no administra los buzones ve el texto sin la acción. *@
+    @if (MuestraBandaBuzon)
+    {
+        foreach (var buzon in _buzonesConError)
+        {
+            <div class="alerta-formulario banda-buzon-error" role="alert" data-testid="banda-error-buzon"><svg class="icono" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><line x1="9" y1="9" x2="15" y2="15" /><line x1="15" y1="9" x2="9" y2="15" /></svg><span>@TextosLista["BandaBuzonError", buzon.Nombre]</span>
+                <AuthorizeView Roles="@RolAdministrador" Context="autorizacionReconectar">
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                           Deshabilitado="@(_reconectandoBuzonId is not null)" Cargando="@(_reconectandoBuzonId == buzon.Id)"
+                           aria-label="@TextosLista["BandaBuzonReconectarAria", buzon.Nombre]"
+                           OnClick="() => ReconectarBuzonAsync(buzon)" data-testid="reconectar-buzon-banda">@TextosLista["BandaBuzonReconectar"]</Boton>
+                </AuthorizeView>
+            </div>
+        }
+    }
 
     @{
         // Vacíos de la lista por vista (lienzo «Pulida: bandeja de la cartera», L-15): «Sin resultados» con búsqueda, «Sin buzones
@@ -620,86 +639,98 @@
         @if (_vista == "clientes" && PanelContextoVisible && !EnVistaUnificada)
         {
             <aside class="bandeja-columna bandeja-cliente">
-                @if (contextoVigente)
-                {
-                    <AccionCenter SugerenciasVisita="SugerenciasVisitaPendientes" SugerenciasGestion="SugerenciasGestionPendientes"
-                                  SugerenciaVinculacion="_detalle?.SugerenciaVinculacion"
-                                  CentrosDisponibles="_centrosClienteActivo" TrabajadoresDisponibles="_trabajadoresSelector" TiposDocumentoDisponibles="_tiposDocumentoSelector"
-                                  OnCrearVisitaDesdeSugerencia="args => IrACrearVisitaDesdeSugerencia(args.SugerenciaId, args.CentroId, args.FechaInicio, args.FechaFin)"
-                                  OnDescartarSugerenciaVisita="DescartarSugerenciaVisitaAsync"
-                                  OnGenerarGestionesDesdeSugerencia="args => GenerarGestionesDesdeSugerenciaAsync(args.SugerenciaId, args.TrabajadorId, args.TipoDocumentoId)"
-                                  OnDescartarSugerenciaGestion="DescartarSugerenciaGestionAsync"
-                                  OnVincularConversacion="VincularConversacionAsync" />
-                }
-
-                @* Nota fija del contacto y notas del equipo (E21), como en la maqueta: lo primero del contexto. *@
-                @if (InterlocutorNotaFijaActual is { } interlocutor)
-                {
-                    <NotaFijaContacto @ref="_notaFija" OnTextoCambiado="AlCambiarNotaInterna" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
-                                      Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" />
-                }
-                @if (contextoVigente)
-                {
-                    <NotasEquipoConversacion Notas="_notasInternas" Autores="_autoresNotas" />
-                }
-
-                @if (contextoVigente && _clienteActivo is not null)
-                {
-                    <div class="bandeja-cliente-titulo">
-                        <Icono Nombre="clientes" Tamano="TamanoIcono.Pequeno" /> Contexto del Cliente empresarial
-                    </div>
-                    <div class="bandeja-cliente-cabecera">
-                        <span class="bandeja-cliente-avatar" aria-hidden="true">@ObtenerInicialesCliente(_clienteActivo.RazonSocial)</span>
-                        <div class="bandeja-cliente-identidad">
-                            <h3>@_clienteActivo.RazonSocial</h3>
-                            <span class="bandeja-cliente-cif">CIF @_clienteActivo.Cif</span>
-                        </div>
-                        @if (_clienteActivo.EsCritico)
+                <PestanasContextoConversacion ConversacionId="_detalle?.Id"
+                                              MasDatosVacio="@(contextoVigente && string.IsNullOrWhiteSpace(_clienteActivo?.Notas))">
+                    <Ahora>
+                        @if (contextoVigente)
                         {
-                            <Badge Tono="TonoBadge.Peligro" Tamano="TamanoBadge.Pequeno">Crítico</Badge>
+                            <AccionCenter SugerenciasVisita="SugerenciasVisitaPendientes" SugerenciasGestion="SugerenciasGestionPendientes"
+                                          SugerenciaVinculacion="_detalle?.SugerenciaVinculacion"
+                                          CentrosDisponibles="_centrosClienteActivo" TrabajadoresDisponibles="_trabajadoresSelector" TiposDocumentoDisponibles="_tiposDocumentoSelector"
+                                          OnCrearVisitaDesdeSugerencia="args => IrACrearVisitaDesdeSugerencia(args.SugerenciaId, args.CentroId, args.FechaInicio, args.FechaFin)"
+                                          OnDescartarSugerenciaVisita="DescartarSugerenciaVisitaAsync"
+                                          OnGenerarGestionesDesdeSugerencia="args => GenerarGestionesDesdeSugerenciaAsync(args.SugerenciaId, args.TrabajadorId, args.TipoDocumentoId)"
+                                          OnDescartarSugerenciaGestion="DescartarSugerenciaGestionAsync"
+                                          OnVincularConversacion="VincularConversacionAsync" />
                         }
-                    </div>
-                    <dl class="bandeja-cliente-datos">
-                        <dt>Gestor CAE</dt>
-                        <dd>@(_ejecutivosDisponibles.FirstOrDefault(e => e.Id == _clienteActivo.EjecutivoUsuarioId)?.NombreCompleto ?? "Sin asignar")</dd>
-                    </dl>
-                    @if (!string.IsNullOrWhiteSpace(_clienteActivo.Notas))
-                    {
-                        <div class="bandeja-cliente-notas">
-                            <span class="bandeja-cliente-notas-titulo">Notas del Cliente empresarial</span>
-                            <p>@_clienteActivo.Notas</p>
-                        </div>
-                    }
 
-                    @if (_detalle?.DocumentosCitados.Count > 0)
-                    {
-                        <div class="bandeja-documentos-citados">
-                            <span class="bandeja-cliente-notas-titulo">Documentos citados</span>
-                            <ul class="bandeja-documentos-citados-lista">
-                                @foreach (var documento in _detalle.DocumentosCitados)
+                        @* Nota fija del contacto y notas del equipo (E21), como en la maqueta: lo primero del contexto. *@
+                        @if (InterlocutorNotaFijaActual is { } interlocutor)
+                        {
+                            <NotaFijaContacto @ref="_notaFija" OnTextoCambiado="AlCambiarNotaInterna" Tipo="interlocutor.Tipo" PropietarioId="interlocutor.PropietarioId"
+                                              Email="@interlocutor.Email" ResolverAutores="ResolverNombresAutoresAsync" />
+                        }
+                        @if (contextoVigente)
+                        {
+                            <NotasEquipoConversacion Notas="_notasInternas" Autores="_autoresNotas" />
+                        }
+
+                        @if (contextoVigente && _clienteActivo is not null)
+                        {
+                            <div class="bandeja-cliente-titulo">
+                                <Icono Nombre="clientes" Tamano="TamanoIcono.Pequeno" /> Contexto del Cliente empresarial
+                            </div>
+                            <div class="bandeja-cliente-cabecera">
+                                <span class="bandeja-cliente-avatar" aria-hidden="true">@ObtenerInicialesCliente(_clienteActivo.RazonSocial)</span>
+                                <div class="bandeja-cliente-identidad">
+                                    <h3>@_clienteActivo.RazonSocial</h3>
+                                    <span class="bandeja-cliente-cif">CIF @_clienteActivo.Cif</span>
+                                </div>
+                                @if (_clienteActivo.EsCritico)
                                 {
-                                    <li class="bandeja-documento-citado">
-                                        @if (documento.DocumentoId is { } documentoId)
-                                        {
-                                            <a class="bandeja-documento-citado-nombre" href="@($"/documentos?documentoId={documentoId}")">@documento.TipoDocumentoNombre</a>
-                                        }
-                                        else
-                                        {
-                                            <span class="bandeja-documento-citado-nombre">@documento.TipoDocumentoNombre</span>
-                                        }
-                                        <span class="bandeja-documento-citado-meta">
-                                            @if (documento.PropietarioNombre is not null)
-                                            {
-                                                <span class="bandeja-documento-citado-propietario">@documento.PropietarioNombre</span>
-                                            }
-                                            <Badge Tono="@NivelBadgeTono(documento.Nivel)" Tamano="TamanoBadge.Pequeno">@NivelBadgeEtiqueta(documento.Nivel)</Badge>
-                                        </span>
-                                    </li>
+                                    <Badge Tono="TonoBadge.Peligro" Tamano="TamanoBadge.Pequeno">Crítico</Badge>
                                 }
-                            </ul>
-                        </div>
-                    }
-                }
+                            </div>
+                            <dl class="bandeja-cliente-datos">
+                                <dt>Gestor CAE</dt>
+                                <dd>@(_ejecutivosDisponibles.FirstOrDefault(e => e.Id == _clienteActivo.EjecutivoUsuarioId)?.NombreCompleto ?? "Sin asignar")</dd>
+                                @if (_detalle?.TelefonoContacto is { } telefonoContacto && !string.IsNullOrWhiteSpace(telefonoContacto))
+                                {
+                                    <dt>@TextosPanel["Telefono"]</dt>
+                                    <dd>@telefonoContacto</dd>
+                                }
+                            </dl>
+
+                            @if (_detalle?.DocumentosCitados.Count > 0)
+                            {
+                                <div class="bandeja-documentos-citados">
+                                    <span class="bandeja-cliente-notas-titulo">Documentos citados</span>
+                                    <ul class="bandeja-documentos-citados-lista">
+                                        @foreach (var documento in _detalle.DocumentosCitados)
+                                        {
+                                            <li class="bandeja-documento-citado">
+                                                @if (documento.DocumentoId is { } documentoId)
+                                                {
+                                                    <a class="bandeja-documento-citado-nombre" href="@($"/documentos?documentoId={documentoId}")">@documento.TipoDocumentoNombre</a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="bandeja-documento-citado-nombre">@documento.TipoDocumentoNombre</span>
+                                                }
+                                                <span class="bandeja-documento-citado-meta">
+                                                    @if (documento.PropietarioNombre is not null)
+                                                    {
+                                                        <span class="bandeja-documento-citado-propietario">@documento.PropietarioNombre</span>
+                                                    }
+                                                    <Badge Tono="@NivelBadgeTono(documento.Nivel)" Tamano="TamanoBadge.Pequeno">@NivelBadgeEtiqueta(documento.Nivel)</Badge>
+                                                </span>
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        }
+                    </Ahora>
+                    <MasDatos>
+                        @if (contextoVigente && _clienteActivo?.Notas is { } notasCliente && !string.IsNullOrWhiteSpace(notasCliente))
+                        {
+                            <div class="bandeja-cliente-notas">
+                                <span class="bandeja-cliente-notas-titulo">Notas del Cliente empresarial</span>
+                                <p>@notasCliente</p>
+                            </div>
+                        }
+                    </MasDatos>
+                </PestanasContextoConversacion>
             </aside>
         }
     </div>

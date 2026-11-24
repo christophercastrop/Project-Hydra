@@ -1,0 +1,60 @@
+@*
+    Pestañas «Ahora» / «Más datos» del panel de contexto de la conversación abierta (lienzo multi-buzón, L-32 a L-34).
+    Reutiliza el componente de pestañas del design system (Pestanas) para la lista y la navegación con teclado.
+
+    Las dos hojas se pintan siempre y la inactiva va con `hidden`, en vez de montar solo la activa: dentro de «Ahora» viven
+    componentes con estado propio (la nota fija del contacto con su borrador sin guardar, las tarjetas de Acciones sugeridas
+    con su modal de revisión). Desmontarlos al cambiar de pestaña destruiría ese estado sin pedir confirmación, y la página
+    guarda una referencia a la nota fija para saber si hay texto sin guardar antes de abandonar.
+
+    El contenido de cada hoja lo escribe la página (RenderFragment), para que conserve sus estilos aislados.
+*@
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosPanelContexto> Textos
+
+<Pestanas Definiciones="_definiciones" PestanaActiva="@_activa" PestanaActivaChanged="Activar" EtiquetaGrupo="@Textos["EtiquetaGrupo"].Value">
+    <div class="panel-contexto-hoja" data-hoja="@IdAhora" hidden="@(_activa != IdAhora)">
+        @Ahora
+    </div>
+    <div class="panel-contexto-hoja" data-hoja="@IdMasDatos" hidden="@(_activa != IdMasDatos)">
+        @MasDatos
+        @if (MasDatosVacio)
+        {
+            <p class="panel-contexto-vacio">@Textos["MasDatosVacio"]</p>
+        }
+    </div>
+</Pestanas>
+
+@code {
+    internal const string IdAhora = "ahora";
+    internal const string IdMasDatos = "mas-datos";
+
+    private IReadOnlyList<PestanaDefinicion> _definiciones = [];
+    private string _activa = IdAhora;
+    private Guid? _conversacionPintada;
+
+    /// <summary>La conversación abierta: al cambiar a otra, el panel vuelve a «Ahora», que es la pestaña por defecto.</summary>
+    [Parameter] public Guid? ConversacionId { get; set; }
+
+    /// <summary>Contenido de «Ahora».</summary>
+    [Parameter] public RenderFragment? Ahora { get; set; }
+
+    /// <summary>Contenido de «Más datos».</summary>
+    [Parameter] public RenderFragment? MasDatos { get; set; }
+
+    /// <summary>«Más datos» no tiene ningún dato que mostrar: la pestaña lo dice en vez de quedar en blanco.</summary>
+    [Parameter] public bool MasDatosVacio { get; set; }
+
+    protected override void OnInitialized() =>
+        _definiciones = [new(IdAhora, Textos["Ahora"].Value), new(IdMasDatos, Textos["MasDatos"].Value)];
+
+    protected override void OnParametersSet()
+    {
+        if (ConversacionId == _conversacionPintada) return;
+        _conversacionPintada = ConversacionId;
+        _activa = IdAhora;
+    }
+
+    private void Activar(string id) => _activa = id;
+}

@@ -122,4 +122,9 @@
   <data name="NingunBuzonCoincide" xml:space="preserve"><value>Ningún buzón coincide con «{0}»</value></data>
   <data name="SinConversacionesIncompleta" xml:space="preserve"><value>Lista incompleta</value></data>
   <data name="SinConversacionesIncompletaAyuda" xml:space="preserve"><value>No hay conversaciones abiertas en lo que pudimos leer, pero faltan Empresas gestionadas por leer.</value></data>
+  <data name="BandaBuzonError" xml:space="preserve"><value>El buzón {0} no se está leyendo.</value></data>
+  <data name="BandaBuzonReconectar" xml:space="preserve"><value>Reconectar buzón</value></data>
+  <data name="BandaBuzonReconectarAria" xml:space="preserve"><value>Reconectar el buzón {0}</value></data>
+  <data name="BandaBuzonReconectado" xml:space="preserve"><value>Buzón {0} reconectado.</value></data>
+  <data name="BandaBuzonErrorReconectar" xml:space="preserve"><value>No pudimos reconectar el buzón. Inténtalo de nuevo.</value></data>
 </root>
