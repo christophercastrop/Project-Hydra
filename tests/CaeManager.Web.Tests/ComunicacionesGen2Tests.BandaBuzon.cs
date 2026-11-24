@@ -214,7 +214,7 @@ public partial class ComunicacionesGen2Tests
         var clic = cut.Find("[data-testid=reconectar-buzon-banda]").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => mediador.Enviados.OfType<ReactivarConexionCommand>().Should().HaveCount(1));
 
-        DisposeComponents();
+        await DisposeComponentsAsync();
         respuesta.SetResult(Result.Exito());
         var esperar = async () => await clic;
 
