@@ -232,7 +232,16 @@
     <value>la fecha de emisión</value>
   </data>
   <data name="FaltaParaCrear" xml:space="preserve">
-    <value>Falta: {0}. Sin esto no se creará.</value>
+    <value>Falta: {0}. Complétalo o marca «No crear este documento».</value>
+  </data>
+  <data name="MotivoHayTramosIncompletos" xml:space="preserve">
+    <value>Hay documentos sin completar: complétalos o marca «No crear este documento» en cada uno. Las páginas que no se creen ahora no se podrán volver a dividir.</value>
+  </data>
+  <data name="ElegirEmpresaDelTitular" xml:space="preserve">
+    <value>Elige la empresa a la que pertenece</value>
+  </data>
+  <data name="ResultadoParcialAyuda" xml:space="preserve">
+    <value>Lo que no se ha creado ya no se puede volver a dividir: el archivo completo sigue en el adjunto.</value>
   </data>
   <data name="ResultadoAyuda" xml:space="preserve">
     <value>El adjunto queda dividido. Los documentos creados se tratan por separado.</value>

@@ -290,7 +290,8 @@
     // Sin lectura: si se puede leer otra vez se dice; si el fallo es permanente («léelo de nuevo» no serviría), se remite al aviso.
     private string MotivoSinLectura => (_lecturaReintentable ? Textos["MotivoSinLeer"] : Textos["MotivoNoSePuedeDividir"]).Value;
 
-    // «Crear N documentos» (último paso) y «Guardar y terminar» de los pasos anteriores comparten condición: nada que crear o fechas rotas.
+    // «Crear N documentos» (último paso) y «Guardar y terminar» de los pasos anteriores comparten condición: un tramo a medias sin omitir,
+    // nada que crear o fechas rotas.
     private string TextoCrear
     {
         get
@@ -311,6 +312,9 @@
             // Con otra Empresa gestionada elegida y aún sin leer, lo que hay en pantalla es la lectura de la anterior: «Guardar y terminar»
             // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos).
             if (_paso == PasoEmpresa && _empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
+            // Un tramo a medias no se descarta en silencio: con un solo Documento creado el adjunto queda Dividido y esas páginas ya no se
+            // pueden volver a dividir. La persona lo completa o marca «No crear este documento».
+            if (HayTramosIncompletos(division)) return Textos["MotivoHayTramosIncompletos"].Value;
             if (division.TramosACrear().Count == 0) return Textos["MotivoNadaQueCrear"].Value;
             return HayFechaNoValida(division) ? Textos["MotivoFechaNoValida"].Value : null;
         }
@@ -364,8 +368,10 @@
     private async Task DividirAsync()
     {
         // Se envía la Empresa gestionada con la que se leyó el adjunto, no la del selector: son la misma salvo que se haya elegido otra
-        // sin volver a leer, y entonces el botón ya está deshabilitado (MotivoCrear). Defensa en profundidad.
-        if (_creando || _division is not { } division || _empresaLeidaId is not { } empresaId || HayFechaNoValida(division)) return;
+        // sin volver a leer, y entonces el botón ya está deshabilitado (MotivoCrear). Defensa en profundidad, como no enviar mientras se lee
+        // el adjunto ni con un tramo a medias.
+        if (_creando || _leyendo || _division is not { } division || _empresaLeidaId is not { } empresaId || HayFechaNoValida(division)
+            || HayTramosIncompletos(division)) return;
         var tramos = division.TramosACrear();
         if (tramos.Count == 0) return;
 
@@ -413,7 +419,9 @@
         }
         catch (ValidationException ex)
         {
-            _error = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorGenerico"].Value;
+            // Todos los motivos, no solo el primero (como el resto de Comunicaciones).
+            var motivos = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct());
+            _error = motivos.Length > 0 ? motivos : Textos["ErrorGenerico"].Value;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -438,6 +446,9 @@
     }
 
     // ---------- Fechas ----------
+
+    private static bool HayTramosIncompletos(EstadoDivisionPdf division) =>
+        division.Rangos.Select(division.Asignacion).Any(a => !a.Omitido && a.Pendientes().Count > 0);
 
     private bool HayFechaNoValida(EstadoDivisionPdf division) =>
         division.Rangos.Select(division.Asignacion).Any(a => !a.Omitido
@@ -608,6 +619,7 @@
                         case ClaseTitular.Vehiculo:
                             <CampoSelect Etiqueta="@Textos["EmpresaALaQuePertenece"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.EmpresaDelTitularId)"
                                          ValorChanged="v => division.ElegirEmpresaDelTitular(asignacion, Identificador(v))">
+                                <option value="">@Textos["ElegirEmpresaDelTitular"]</option>
                                 @foreach (var empresa in division.EmpresasConTitulares)
                                 {
                                     <option value="@empresa.Id">@empresa.RazonSocial</option>
@@ -680,6 +692,12 @@
 
     private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado tabindex="-1" @ref="_resultadoRef">
         <p class="dv-suave" role="status">@Textos["ResultadoAyuda"]</p>
+        @* Con algún tramo sin crear el adjunto queda Dividido igualmente (repetir duplicaría lo creado): se dice que esas páginas no se
+           pueden volver a dividir y que el archivo completo sigue en el adjunto. *@
+        @if (_resultado!.Any(r => r.Resultado.Estado is not (EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar)))
+        {
+            <p class="dv-suave" data-resultado-parcial>@Textos["ResultadoParcialAyuda"]</p>
+        }
         <ul class="dv-resultado">
             @foreach (var (asignacion, resultado) in _resultado!)
             {

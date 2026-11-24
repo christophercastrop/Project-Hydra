@@ -232,7 +232,16 @@
     <value>la data d&apos;emissió</value>
   </data>
   <data name="FaltaParaCrear" xml:space="preserve">
-    <value>Falta: {0}. Sense això no es crearà.</value>
+    <value>Falta: {0}. Completa-ho o marca «No crear aquest document».</value>
+  </data>
+  <data name="MotivoHayTramosIncompletos" xml:space="preserve">
+    <value>Hi ha documents sense completar: completa&apos;ls o marca «No crear aquest document» a cadascun. Les pàgines que no es creïn ara no es podran tornar a dividir.</value>
+  </data>
+  <data name="ElegirEmpresaDelTitular" xml:space="preserve">
+    <value>Tria l&apos;empresa a la qual pertany</value>
+  </data>
+  <data name="ResultadoParcialAyuda" xml:space="preserve">
+    <value>El que no s&apos;ha creat ja no es pot tornar a dividir: l&apos;arxiu complet continua a l&apos;adjunt.</value>
   </data>
   <data name="ResultadoAyuda" xml:space="preserve">
     <value>L&apos;adjunt queda dividit. Els documents creats es tracten per separat.</value>
