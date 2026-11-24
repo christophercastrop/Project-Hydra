@@ -51,7 +51,8 @@
                 }
             </div>
         }
-        <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" />
+        <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" OnEnCursoCambiado="v => _altaEmpresaEnCurso = v"
+                                          AvisarDatosSinDarDeAlta="_avisoAltaEmpresaSinTerminar" OnDescartado="() => _avisoAltaEmpresaSinTerminar = false" />
     }
     else if (_paso == PasoContrato)
     {
@@ -194,6 +195,8 @@
     private bool _cargandoOpciones;
     private bool _guardando;
     private bool _eraVisible;
+    private bool _altaEmpresaEnCurso;
+    private bool _avisoAltaEmpresaSinTerminar;
     private string? _mensajeError;
 
     protected override async Task OnParametersSetAsync()
@@ -234,6 +237,7 @@
         _tipo = _propiaActividad = _nivel = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
         _inicio = _fin = null;
         _inicioNoValido = _finNoValido = false;
+        _altaEmpresaEnCurso = _avisoAltaEmpresaSinTerminar = false;
         _altaEmpresa?.Limpiar();
 
         _cargandoOpciones = true;
@@ -266,13 +270,15 @@
 
     private string? MotivoSiguiente => _paso switch
     {
+        _ when _altaEmpresaEnCurso => Textos["AltaMotivoEmpresaEnCurso"].Value,
         PasoEmpresa when !EmpresaElegida => Textos["AltaMotivoEmpresa"].Value,
         PasoContrato when !ContratoCompleto => Textos["AltaMotivoContrato"].Value,
         _ => null,
     };
 
     // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista, Centro y fecha de inicio).
-    private string? MotivoGuardar => EmpresaElegida && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
+    private string? MotivoGuardar => _altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
+        : EmpresaElegida && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
 
     private bool EmpresaElegida => Guid.TryParse(_empresaId, out _);
 
@@ -283,7 +289,9 @@
     private void IrAPaso(string paso)
     {
         // Solo hacia atrás o a un paso ya recorrido: avanzar es «Continuar», que valida el paso en el que se está.
-        if (paso == _paso || (_completados.Contains(paso) || Array.IndexOf(PasosEnOrden, paso) < Array.IndexOf(PasosEnOrden, _paso)))
+        if (paso == _paso || !(_completados.Contains(paso) || Array.IndexOf(PasosEnOrden, paso) < Array.IndexOf(PasosEnOrden, _paso)))
+            return;
+        if (PuedeSalirDelPaso())
             _paso = paso;
     }
 
@@ -291,7 +299,7 @@
 
     private Task SiguienteAsync()
     {
-        if (MotivoSiguiente is not null)
+        if (MotivoSiguiente is not null || !PuedeSalirDelPaso())
             return Task.CompletedTask;
 
         _completados.Add(_paso);
@@ -301,14 +309,29 @@
 
     private void Atras() => _paso = _paso == PasoRequisitos ? PasoContrato : PasoEmpresa;
 
+    // El alta de Empresa contratista solo vive en el paso 1: salir de él con algo escrito sin dar de alta lo perdería. Se avisa en
+    // el propio formulario, que ofrece darla de alta o descartar lo escrito, y no se cambia de paso. Mientras el alta está en
+    // curso, tampoco.
+    private bool PuedeSalirDelPaso()
+    {
+        if (_paso != PasoEmpresa)
+            return true;
+        if (_altaEmpresaEnCurso)
+            return false;
+
+        _avisoAltaEmpresaSinTerminar = _altaEmpresa?.HayDatosEscritos ?? false;
+        return !_avisoAltaEmpresaSinTerminar;
+    }
+
     // La Empresa contratista dada de alta (o la que ya tenía ese CIF) entra en la lista, queda elegida y se continúa al paso 2.
     private async Task EmpresaDadaDeAltaAsync(EmpresaContratistaDadaDeAlta empresa)
     {
         if (_empresas.All(e => e.Id != empresa.Id))
             _empresas = [.. _empresas.Append(new EmpresaContratistaOpcionDto(empresa.Id, empresa.RazonSocial, empresa.Cif))
-                .OrderBy(e => e.RazonSocial, StringComparer.CurrentCulture)];
+                .OrderBy(e => e.RazonSocial, StringComparer.CurrentCulture).ThenBy(e => e.Id)];
 
         _empresaId = empresa.Id.ToString();
+        _avisoAltaEmpresaSinTerminar = false;
         _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId));
         Toasts.Mostrar(Textos[empresa.Reutilizada ? "AltaEmpresaReutilizada" : "AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);
         await SiguienteAsync();
@@ -316,6 +339,10 @@
 
     private async Task GuardarAsync()
     {
+        // Desde el paso 1, «Dar de alta contrato de acceso» tampoco deja atrás una Empresa contratista escrita sin dar de alta.
+        if (!PuedeSalirDelPaso())
+            return;
+
         _errores.Clear();
         _mensajeError = null;
 

@@ -75,7 +75,8 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
     private async Task<EmpresaContratistaDadaDeAlta> DarDeAltaAsync(Guid tenantId, Guid usuario, string razonSocial)
     {
         await using var contexto = Contexto(tenantId, usuario);
-        var handler = new DarDeAltaEmpresaContratistaCommandHandler(new EmpresaRepository(contexto), contexto, new AutorizacionQuePermite());
+        var handler = new DarDeAltaEmpresaContratistaCommandHandler(
+            new EmpresaRepository(contexto), contexto, new AutorizacionQuePermite(), contexto, new AlcanceDatosServiceFalso());
         var resultado = await handler.Handle(new DarDeAltaEmpresaContratistaCommand(Cif, razonSocial), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : null);
         return resultado.Valor;
@@ -84,7 +85,7 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
     private async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> SelectorAsync(Guid tenantId, Guid usuario)
     {
         await using var contexto = Contexto(tenantId, usuario);
-        return await new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionQuePermite())
+        return await new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionQuePermite(), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
     }
 

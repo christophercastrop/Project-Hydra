@@ -538,12 +538,21 @@
     <value>Donar d&apos;alta Empresa contractista</value>
   </data>
   <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
-    <value>Donar d&apos;alta contracte</value>
+    <value>Donar d&apos;alta contracte d&apos;accés</value>
   </data>
   <data name="AltaEmpresaCreada" xml:space="preserve">
     <value>Empresa contractista «{0}» donada d&apos;alta.</value>
   </data>
   <data name="AltaEmpresaReutilizada" xml:space="preserve">
     <value>Aquest CIF ja era de «{0}»: queda triada.</value>
+  </data>
+  <data name="AltaMotivoEmpresaEnCurso" xml:space="preserve">
+    <value>Espera que acabi l&apos;alta de l&apos;Empresa contractista.</value>
+  </data>
+  <data name="AltaEmpresaSinTerminar" xml:space="preserve">
+    <value>Hi ha una Empresa contractista escrita sense donar d&apos;alta. Dona-la d&apos;alta o descarta el que has escrit per continuar.</value>
+  </data>
+  <data name="AltaBotonDescartarEmpresa" xml:space="preserve">
+    <value>Descartar el que has escrit</value>
   </data>
 </root>

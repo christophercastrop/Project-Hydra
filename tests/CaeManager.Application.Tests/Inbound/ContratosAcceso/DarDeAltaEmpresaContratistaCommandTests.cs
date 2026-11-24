@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -6,6 +7,8 @@ using EmpresaRepositorioFalso = CaeManager.Application.Tests.Clientes.EmpresaRep
 using UnitOfWorkFalso = CaeManager.Application.Tests.Clientes.UnitOfWorkFalso;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.RelacionesEmpresariales;
+using AlcanceDatosServiceFalso = CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso;
 using FluentAssertions;
 using Xunit;
 
@@ -27,6 +30,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly EmpresaRepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly EmpresasQueryContextFalso _contexto = new();
 
     public DarDeAltaEmpresaContratistaCommandTests() => _repositorio.TenantPropietarioId = _tenant;
 
@@ -40,8 +44,9 @@ public class DarDeAltaEmpresaContratistaCommandTests
         return empresa;
     }
 
-    private DarDeAltaEmpresaContratistaCommandHandler Handler(IAutorizacionInbound? autorizacion = null) =>
-        new(_repositorio, _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite());
+    private DarDeAltaEmpresaContratistaCommandHandler Handler(
+        IAutorizacionInbound? autorizacion = null, IAlcanceDatosService? alcance = null, IUnitOfWork? unitOfWork = null) =>
+        new(_repositorio, unitOfWork ?? _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite(), _contexto, alcance ?? new AlcanceDatosServiceFalso());
 
     [Fact]
     public async Task Con_un_CIF_nuevo_crea_una_Empresa_contraparte_sin_rol_y_la_devuelve()
@@ -172,7 +177,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
         baja.MarcarComoEliminado(Guid.NewGuid());
         contexto.ListaEmpresas.AddRange([subcontrata, new Empresa("Valida Propia S.L.", CifPropia), contraparte, baja]);
 
-        var opciones = await new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionInboundQuePermite())
+        var opciones = await new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionInboundQuePermite(), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
 
         opciones.Should().Equal(
@@ -187,11 +192,206 @@ public class DarDeAltaEmpresaContratistaCommandTests
         contexto.ListaEmpresas.Add(Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre));
         var autorizacion = new AutorizacionQueNiega();
 
-        var opciones = await new ObtenerEmpresasContratistasQueryHandler(contexto, autorizacion)
+        var opciones = await new ObtenerEmpresasContratistasQueryHandler(contexto, autorizacion, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
 
         opciones.Should().BeEmpty();
         autorizacion.Pedidas.Should().Equal(CapacidadInbound.GestionarInbound);
+    }
+
+    // ── Asignación de Cartera (B-06, opción (a)) ─────────────────────────────────────────────────────────────────────────
+    //
+    // Tenant con dos Clientes empresariales, A (en la cartera del Gestor CAE) y B (fuera), una Subcontrata de cada uno (SA,
+    // visible por A; SB, solo de B) y una Empresa contraparte C sin ninguna Relación Empresarial, como las que crea Inbound.
+
+    private const string CifClienteA = "B10380228";
+    private const string CifClienteB = "B10380236";
+    private const string CifSubcontrataA = "B10380244";
+    private const string CifSubcontrataB = "B10380251";
+
+    private sealed record EscenarioCartera(Empresa ClienteA, Empresa ClienteB, Empresa SubcontrataA, Empresa SubcontrataB, Empresa SinRol)
+    {
+        // Lo que devuelve IAlcanceDatosService a un Gestor CAE con Asignación de Cartera solo sobre A.
+        public AlcanceDatosServiceFalso AlcanceSoloA() => new(
+            tieneAccesoTotal: false, clienteIdsVisibles: [ClienteA.Id], empresaIdsVisibles: [], subcontrataIdsVisibles: [SubcontrataA.Id]);
+    }
+
+    private EscenarioCartera SembrarCartera(EmpresasQueryContextFalso contexto)
+    {
+        var escenario = new EscenarioCartera(
+            Empresa.CrearComoCliente("Alfa Cliente S.A.", CifClienteA, esCritico: false, notas: null, ejecutivoUsuarioId: null),
+            Empresa.CrearComoCliente("Beta Cliente S.A.", CifClienteB, esCritico: false, notas: null, ejecutivoUsuarioId: null),
+            Empresa.CrearComoSubcontrata("Gamma Subcontrata de A S.L.", CifSubcontrataA, "Gestionada"),
+            Empresa.CrearComoSubcontrata("Delta Subcontrata de B S.L.", CifSubcontrataB, "Gestionada"),
+            Empresa.CrearComoContraparte("Epsilon Contratista S.L.", CifContraparte));
+        foreach (var empresa in new[] { escenario.ClienteA, escenario.ClienteB, escenario.SubcontrataA, escenario.SubcontrataB, escenario.SinRol })
+        {
+            Sembrar(empresa);
+            contexto.ListaEmpresas.Add(empresa);
+        }
+
+        var ahora = DateTime.UtcNow;
+        contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(escenario.SubcontrataA.Id, escenario.ClienteA.Id, ahora));
+        contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(escenario.SubcontrataB.Id, escenario.ClienteB.Id, ahora));
+        return escenario;
+    }
+
+    private static Task<IReadOnlyList<EmpresaContratistaOpcionDto>> SelectorAsync(EmpresasQueryContextFalso contexto, IAlcanceDatosService alcance) =>
+        new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionInboundQuePermite(), alcance)
+            .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
+
+    [Fact]
+    public async Task Con_cartera_solo_sobre_A_el_selector_lista_A_su_Subcontrata_y_las_contraparte_sin_rol_y_nada_de_B()
+    {
+        var e = SembrarCartera(_contexto);
+
+        var opciones = await SelectorAsync(_contexto, e.AlcanceSoloA());
+
+        opciones.Select(o => o.Id).Should().Equal([e.ClienteA.Id, e.SinRol.Id, e.SubcontrataA.Id],
+            "fuera de la cartera quedan el Cliente empresarial B y su Subcontrata; la contraparte sin Relación Empresarial se ve");
+    }
+
+    [Fact]
+    public async Task Con_cartera_acotada_y_vacia_el_selector_solo_lista_las_contraparte_sin_rol()
+    {
+        var e = SembrarCartera(_contexto);
+
+        var opciones = await SelectorAsync(_contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false));
+
+        opciones.Select(o => o.Id).Should().Equal(e.SinRol.Id);
+    }
+
+    [Fact]
+    public async Task Con_alcance_del_Tenant_entero_el_selector_lista_todas_las_Empresas_contraparte()
+    {
+        var e = SembrarCartera(_contexto);
+
+        var opciones = await SelectorAsync(_contexto, new AlcanceDatosServiceFalso());
+
+        opciones.Select(o => o.Id).Should().Equal(
+            [e.ClienteA.Id, e.ClienteB.Id, e.SubcontrataB.Id, e.SinRol.Id, e.SubcontrataA.Id],
+            "por razón social: Alfa, Beta, Delta, Epsilon, Gamma");
+    }
+
+    [Fact]
+    public async Task El_selector_desempata_por_Id_dos_razones_sociales_iguales()
+    {
+        var primera = Empresa.CrearComoContraparte("Igual S.L.", CifLibre);
+        var segunda = Empresa.CrearComoContraparte("Igual S.L.", "B10380269");
+        var (menor, mayor) = primera.Id.CompareTo(segunda.Id) < 0 ? (primera, segunda) : (segunda, primera);
+        _contexto.ListaEmpresas.AddRange([mayor, menor]);
+
+        var opciones = await SelectorAsync(_contexto, new AlcanceDatosServiceFalso());
+
+        opciones.Select(o => o.Id).Should().Equal(menor.Id, mayor.Id);
+    }
+
+    [Theory]
+    [InlineData(CifClienteB)]
+    [InlineData(CifSubcontrataB)]
+    public async Task Con_cartera_solo_sobre_A_el_CIF_de_una_Empresa_fuera_de_cartera_no_se_reutiliza_ni_se_nombra(string cif)
+    {
+        var e = SembrarCartera(_contexto);
+
+        var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado", "lo mismo que responde el alta de Empresa de Outbound ante un CIF repetido");
+        resultado.Error.Mensaje.Should().NotContain(e.ClienteB.RazonSocial).And.NotContain(e.SubcontrataB.RazonSocial);
+        _repositorio.Empresas.Should().HaveCount(5, "no se crea otra Empresa con el mismo CIF");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_cartera_solo_sobre_A_una_Empresa_fuera_de_cartera_dada_de_baja_no_revela_que_esta_de_baja()
+    {
+        var e = SembrarCartera(_contexto);
+        e.ClienteB.MarcarComoEliminado(Guid.NewGuid());
+
+        var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
+            new DarDeAltaEmpresaContratistaCommand(CifClienteB, "Beta Cliente S.A."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
+    }
+
+    [Theory]
+    [InlineData(CifClienteA)]
+    [InlineData(CifSubcontrataA)]
+    [InlineData(CifContraparte)]
+    public async Task Con_cartera_solo_sobre_A_se_reutilizan_A_su_Subcontrata_y_la_contraparte_sin_rol(string cif)
+    {
+        var e = SembrarCartera(_contexto);
+        var esperada = new[] { e.ClienteA, e.SubcontrataA, e.SinRol }.Single(x => x.Cif == cif);
+
+        var resultado = await Handler(alcance: e.AlcanceSoloA()).Handle(
+            new DarDeAltaEmpresaContratistaCommand(cif, "Nombre escrito a mano S.L."), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(esperada.Id, esperada.RazonSocial, cif, Reutilizada: true));
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_alcance_del_Tenant_entero_se_reutiliza_una_Empresa_de_cualquier_Cliente_empresarial()
+    {
+        var e = SembrarCartera(_contexto);
+
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifSubcontrataB, "Otro"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Id.Should().Be(e.SubcontrataB.Id);
+        resultado.Valor.Reutilizada.Should().BeTrue();
+    }
+
+    // ── Dos altas a la vez con el mismo CIF ──────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Simula la otra alta que gana la carrera: al guardar, su Empresa ya está y el índice único de CIF rechaza la nuestra.</summary>
+    private sealed class GuardadoQuePierdeLaCarrera(Action alGuardar) : IUnitOfWork
+    {
+        public int Intentos { get; private set; }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            Intentos++;
+            alGuardar();
+            throw new CifEmpresaDuplicadoException([CifLibre], new InvalidOperationException("IX_Empresas_TenantId_Cif"));
+        }
+    }
+
+    [Fact]
+    public async Task Si_otra_alta_guarda_antes_el_mismo_CIF_se_relee_y_se_reutiliza_la_que_gano()
+    {
+        Empresa? ganadora = null;
+        var guardado = new GuardadoQuePierdeLaCarrera(() =>
+            ganadora = Sembrar(Empresa.CrearComoContraparte("Montajes Moncayo Ganadora S.L.", CifLibre)));
+
+        var resultado = await Handler(unitOfWork: guardado).Handle(
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("la segunda alta no es un error: el CIF ya está y se elige esa Empresa");
+        resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(ganadora!.Id, "Montajes Moncayo Ganadora S.L.", CifLibre, Reutilizada: true));
+        guardado.Intentos.Should().Be(1, "no se reintenta el guardado");
+    }
+
+    [Fact]
+    public async Task Si_el_choque_de_CIF_no_deja_ninguna_Empresa_que_releer_el_error_sigue_su_curso()
+    {
+        var guardado = new GuardadoQuePierdeLaCarrera(() => { });
+
+        var alta = () => Handler(unitOfWork: guardado).Handle(
+            new DarDeAltaEmpresaContratistaCommand(CifLibre, "Montajes Moncayo S.L."), CancellationToken.None);
+
+        await alta.Should().ThrowAsync<CifEmpresaDuplicadoException>("DuplicadosEmpresaBehavior lo traduce al error de CIF repetido");
+    }
+
+    [Fact]
+    public async Task La_razon_social_se_guarda_recortada()
+    {
+        var resultado = await Handler().Handle(new DarDeAltaEmpresaContratistaCommand(CifLibre, "  Montajes Moncayo S.L.  "), CancellationToken.None);
+
+        resultado.Valor.RazonSocial.Should().Be("Montajes Moncayo S.L.");
+        _repositorio.Empresas.Single().RazonSocial.Should().Be("Montajes Moncayo S.L.");
     }
 
     private sealed class AutorizacionQueNiega : IAutorizacionInbound

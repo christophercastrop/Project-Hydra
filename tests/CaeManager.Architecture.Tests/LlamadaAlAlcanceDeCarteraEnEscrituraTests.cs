@@ -227,6 +227,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.CancelarContratoAccesoCommandHandler",
         "ContratosAcceso.CerrarContratoAccesoCommandHandler",
         "ContratosAcceso.CrearContratoAccesoCommandHandler",
+        // B-06: reutilizar por CIF solo una Empresa que el Gestor CAE puede elegir (AlcanceEmpresasContratistas).
+        "ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
@@ -486,16 +488,6 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         ["Clientes.CrearClienteCommandHandler"] = new(
             "da de alta un Cliente empresarial nuevo; no hay fila previa en ninguna cartera y el alta no concede " +
             "alcance (D-7, 2026-10-02: el Gestor CAE queda solo como referencia, sin Asignación de Cartera)"),
-        ["ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler"] = new(
-            "da de alta, o reutiliza por CIF, una Empresa contraparte local sin rol que representa a una Empresa " +
-            "contratista Inbound (B-06): la Empresa contratista no entra en la cartera Outbound (ContratoAccesoAutorizacion), " +
-            "así que ninguna lista de cartera la cubre; decide la capacidad GestionarInbound, la misma que " +
-            "CrearContratoAccesoCommand, y la búsqueda por CIF queda en el Tenant propietario actual (filtro de Tenant y RLS)",
-            Guardas:
-            [
-                new(typeof(CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound),
-                    nameof(CaeManager.Application.Inbound.Autorizacion.IAutorizacionInbound.TieneAsync)),
-            ]),
 
         // ── Delegan por el mediador en un comando que sí comprueba ──────────────────────────────
         ["Documentos.AceptarDeteccionesIaEnBloqueCommandHandler"] = new(
@@ -612,7 +604,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 53;
+    private const int MaximoDeExentos = 52;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;

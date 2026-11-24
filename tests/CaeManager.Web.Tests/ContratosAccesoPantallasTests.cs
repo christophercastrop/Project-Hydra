@@ -68,12 +68,17 @@ public class ContratosAccesoPantallasTests : BunitContext
         public Result<EmpresaContratistaDadaDeAlta> RespuestaAltaEmpresa { get; init; } =
             Result.Exito(new EmpresaContratistaDadaDeAlta(EmpresaNuevaId, "Andamios Aragón S.L.", "B10380186", Reutilizada: false));
 
+        /// <summary>Si se fija, el alta de una Empresa contratista no responde hasta que se complete: para ver el cajón con el alta en curso.</summary>
+        public TaskCompletionSource? EsperaAltaEmpresa { get; init; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (request is DarDeAltaEmpresaContratistaCommand && EsperaAltaEmpresa is { } espera)
+                await espera.Task;
             return (TResponse)(request switch
             {
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
@@ -387,7 +392,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     private static AngleSharp.Dom.IElement BotonAltaEmpresa(IRenderedComponent<ContratosAccesoLista> cut) =>
-        cut.FindAll("[data-pieza=alta-empresa-contratista] button").Single();
+        cut.FindAll("[data-pieza=alta-empresa-contratista] button").Single(b => b.TextContent.Trim() == "Dar de alta Empresa contratista");
 
     // CampoTexto notifica con debounce; perder el foco vuelca el valor ya (el patrón de AltaGuiadaDesenlacesParcialesTests).
     private static async Task EscribirEnAltaEmpresaAsync(IRenderedComponent<ContratosAccesoLista> cut, int indice, string valor)
@@ -408,7 +413,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         alta.TextContent.Should().Contain("CIF o NIF").And.Contain("Razón social");
         alta.TextContent.Should().NotContain("Próximamente");
         BotonAltaEmpresa(cut).TextContent.Trim().Should().Be("Dar de alta Empresa contratista");
-        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Dar de alta contrato",
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Dar de alta contrato de acceso",
             "en el cajón, cada «Dar de alta» dice qué da de alta");
     }
 
@@ -466,6 +471,96 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().NotContain("Tipo de contrato", "sin Empresa contratista no se pasa al paso 2");
         cut.Find("select").GetAttribute("value").Should().BeNullOrEmpty();
     }
+
+    private static AngleSharp.Dom.IElement BotonPie(IRenderedComponent<ContratosAccesoLista> cut, string texto) =>
+        cut.FindAll("button").First(b => b.TextContent.Trim() == texto);
+
+    private static async Task EscribirEmpresaNuevaAsync(IRenderedComponent<ContratosAccesoLista> cut)
+    {
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B10380186");
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
+        cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Un_error_del_alta_de_la_Empresa_contratista_que_no_es_de_un_campo_sale_como_mensaje_del_formulario()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaAltaEmpresa = Result.Fallo<EmpresaContratistaDadaDeAlta>(
+                Error.Crear("Inbound.SinCapacidad", "No puedes gestionar contratos de acceso.")),
+        };
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEmpresaNuevaAsync(cut);
+        BotonAltaEmpresa(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-error]").TextContent.Should().Be("No puedes gestionar contratos de acceso."),
+            TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-pieza=alta-empresa-contratista] .campo-mensaje-error").Should().ContainSingle(
+            "el error sin campo no se pega a la identificación fiscal ni a la razón social");
+        cut.Markup.Should().NotContain("Tipo de contrato");
+    }
+
+    [Fact]
+    public async Task Salir_del_paso_1_con_una_Empresa_contratista_escrita_sin_dar_de_alta_avisa_y_no_cambia_de_paso()
+    {
+        var cut = AbrirAlta();
+        cut.Find("select").Change(EmpresaId.ToString());
+        await EscribirEmpresaNuevaAsync(cut);
+
+        BotonPie(cut, "Continuar").Click();
+
+        cut.Find("[data-pieza=alta-empresa-sin-terminar]").TextContent.Should().Contain("sin dar de alta");
+        cut.Markup.Should().NotContain("Tipo de contrato", "lo escrito se perdería al dejar el paso 1");
+
+        cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").Click();
+        cut.FindAll("[data-pieza=alta-empresa-sin-terminar]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input").Should().OnlyContain(i => string.IsNullOrEmpty(i.GetAttribute("value")),
+            "descartar vacía el formulario");
+
+        BotonPie(cut, "Continuar").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void Salir_del_paso_1_sin_nada_escrito_en_el_alta_de_Empresa_contratista_no_avisa()
+    {
+        var cut = AbrirAlta();
+        cut.Find("select").Change(EmpresaId.ToString());
+
+        BotonPie(cut, "Continuar").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-pieza=alta-empresa-sin-terminar]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Mientras_se_da_de_alta_la_Empresa_contratista_el_pie_del_cajon_queda_desactivado()
+    {
+        var espera = new TaskCompletionSource();
+        var cut = AbrirAlta(new MediadorDePrueba { EsperaAltaEmpresa = espera });
+        cut.Find("select").Change(EmpresaId.ToString());
+        await EscribirEmpresaNuevaAsync(cut);
+
+        BotonAltaEmpresa(cut).Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            BotonPie(cut, "Continuar").HasAttribute("disabled").Should().BeTrue("con una Empresa ya elegida, solo el alta en curso lo desactiva");
+            BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue();
+            BotonPie(cut, "Continuar").GetAttribute("title").Should().Be(MotivoAltaEmpresaEnCurso);
+        }, TimeSpan.FromSeconds(5));
+
+        espera.SetResult();
+
+        // Al terminar, el cajón continúa solo al paso 2: si el alta siguiera «en curso», SiguienteAsync no cambiaría de paso. Allí
+        // el pie sigue desactivado porque falta el Centro, pero ya no por el alta.
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain(MotivoAltaEmpresaEnCurso);
+    }
+
+    private const string MotivoAltaEmpresaEnCurso = "Espera a que termine el alta de la Empresa contratista.";
 
     // ------------------------------------------------------------ Menú
 

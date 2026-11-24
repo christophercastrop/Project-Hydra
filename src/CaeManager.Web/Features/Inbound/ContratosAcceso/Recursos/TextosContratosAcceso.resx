@@ -538,12 +538,21 @@
     <value>Dar de alta Empresa contratista</value>
   </data>
   <data name="AltaBotonDarDeAltaContrato" xml:space="preserve">
-    <value>Dar de alta contrato</value>
+    <value>Dar de alta contrato de acceso</value>
   </data>
   <data name="AltaEmpresaCreada" xml:space="preserve">
     <value>Empresa contratista «{0}» dada de alta.</value>
   </data>
   <data name="AltaEmpresaReutilizada" xml:space="preserve">
     <value>Ese CIF ya era de «{0}»: queda elegida.</value>
+  </data>
+  <data name="AltaMotivoEmpresaEnCurso" xml:space="preserve">
+    <value>Espera a que termine el alta de la Empresa contratista.</value>
+  </data>
+  <data name="AltaEmpresaSinTerminar" xml:space="preserve">
+    <value>Hay una Empresa contratista escrita sin dar de alta. Dala de alta o descarta lo escrito para seguir.</value>
+  </data>
+  <data name="AltaBotonDescartarEmpresa" xml:space="preserve">
+    <value>Descartar lo escrito</value>
   </data>
 </root>

@@ -189,6 +189,7 @@ src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/Eje
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs :: clienteIdsActuales = 2
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs :: clienteIdsDeseados = 4
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionMaestra/EjecutarImportacionMaestraCommand.cs :: ClienteId = 3
+src/CaeManager.Application/Inbound/ContratosAcceso/AlcanceEmpresasContratistas.cs :: ClienteId = 2
 src/CaeManager.Application/Integraciones/Commands/ConectarBuzonMicrosoft365/ConectarBuzonMicrosoft365Command.cs :: ClienteId = 4
 src/CaeManager.Application/Integraciones/Commands/ConectarBuzonMicrosoft365/ConectarBuzonMicrosoft365Command.cs :: clienteId = 2
 src/CaeManager.Application/Integraciones/Commands/CrearLineaWhatsApp/CrearLineaWhatsAppCommand.cs :: ClienteId = 3
