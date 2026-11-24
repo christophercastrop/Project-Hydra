@@ -192,7 +192,7 @@ public partial class ComunicacionesGen2Tests
 
         await cut.Find(".bandeja-lista .bandeja-lis-cab .bandeja-mini").ClickAsync(new MouseEventArgs());
 
-        var cabecera = cut.Find(".bandeja-propuestas-cab");
+        var cabecera = cut.Find(".propuestas-cab");
         cabecera.TextContent.Should().Contain("Ninguno sale sin tu aprobación");
         cabecera.QuerySelector(".badge-sistema").Should().NotBeNull();
     }
