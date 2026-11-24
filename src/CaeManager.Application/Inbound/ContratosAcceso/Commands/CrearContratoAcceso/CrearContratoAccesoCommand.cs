@@ -41,10 +41,20 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 /// Alta de un contrato de acceso. Sin regla de solape: dos contratos de la misma Empresa contratista en el mismo Centro
 /// pueden coexistir (D-20, ver <see cref="ContratoAcceso"/>). Nace Activo hasta que la confirmación por Tenant TCE (B-09)
 /// diga cuándo nace Pendiente de confirmar.
+/// <para>
+/// La Empresa contratista tiene que estar entre las que ofrece el selector del alta
+/// (<see cref="AlcanceEmpresasContratistas.Elegibles"/>, B-06): una Empresa contraparte sin baja, no la Empresa propia, y dentro
+/// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte sin Relación Empresarial; con papel
+/// Inbound, las contraparte sin rol y las Empresas contratistas de sus contratos de acceso; nunca un Cliente empresarial ni una
+/// Subcontrata de Outbound fuera de eso). Una Empresa fuera de ese universo, de otro Tenant o inexistente responde el mismo
+/// «no encontrado» que un Centro inexistente, sin su Id ni su razón social. El Tenant se comprueba aquí también contra
+/// <see cref="ITenantActual"/>, además del filtro global de EF y la RLS de <c>Empresas</c>.
+/// </para>
 /// </summary>
 public class CrearContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
+    ITenantActual tenantActual, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<CrearContratoAccesoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CrearContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -78,13 +88,19 @@ public class CrearContratoAccesoCommandHandler(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
 
-        // Existencia en el Tenant actual, sin baja (también la filtran el filtro global y RLS debajo); la autoridad no
-        // pasa por la Empresa contratista (ver ContratoAccesoAutorizacion). La contratista igual al Cliente empresarial
-        // la rechaza antes el validador con su mensaje de campo; aquí cae en el mismo error genérico.
-        var contratistaValida = request.EmpresaContratistaId != request.ClienteEmpresarialId
-            && await empresasContext.Empresas
-                .AnyAsync(e => e.Id == request.EmpresaContratistaId && !e.EstaEliminado, cancellationToken);
-        if (!contratistaValida)
+        // La Empresa contratista, en el mismo universo que el selector del alta (B-06) y del Tenant actual, comprobado aquí y
+        // no solo por el filtro global y la RLS debajo; sin Tenant resuelto, falla cerrado. La autoridad sobre el contrato sigue
+        // siendo la del Cliente empresarial (ver ContratoAccesoAutorizacion). La contratista igual al Cliente empresarial la
+        // rechaza antes el validador con su mensaje de campo; aquí cae en el mismo error genérico.
+        if (tenantActual.TenantId is not { } tenantId || request.EmpresaContratistaId == request.ClienteEmpresarialId)
+            return Result.Fallo<Guid>(noEncontrado);
+
+        var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
+            alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
+        var contratistaElegible = await AlcanceEmpresasContratistas
+            .Elegibles(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsElegibles)
+            .AnyAsync(e => e.Id == request.EmpresaContratistaId && e.TenantId == tenantId, cancellationToken);
+        if (!contratistaElegible)
             return Result.Fallo<Guid>(noEncontrado);
 
         var condiciones = (request.Condiciones ?? new CondicionesContratoAccesoDatos()).ADominio();

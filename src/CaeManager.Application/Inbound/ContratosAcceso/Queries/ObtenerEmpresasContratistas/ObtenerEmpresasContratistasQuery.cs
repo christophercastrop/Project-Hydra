@@ -42,8 +42,7 @@ public class ObtenerEmpresasContratistasQueryHandler(
             alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
 
         return await AlcanceEmpresasContratistas
-            .Acotar(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsElegibles)
-            .Where(e => !e.EsPropia && !e.EstaEliminado)
+            .Elegibles(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsElegibles)
             .OrderBy(e => e.RazonSocial).ThenBy(e => e.Id)
             .Select(e => new EmpresaContratistaOpcionDto(e.Id, e.RazonSocial, e.Cif))
             .ToListAsync(cancellationToken);

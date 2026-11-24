@@ -36,7 +36,9 @@ public class ContratoAccesoAutorizacionTests
 
     private readonly Empresa _cliente = new("Cliente empresarial titular", "B10380186");
     private readonly Empresa _otroCliente = new("Otro Cliente empresarial", "B10380202");
-    private readonly Empresa _contratista = new("Empresa contratista", "B10380194");
+    // Una Empresa contraparte sin Relación Empresarial, como las que da de alta Inbound: la elige cualquier alcance (B-06).
+    private readonly Empresa _contratista = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
+    private readonly Guid _tenant = Guid.NewGuid();
     private readonly ContratoAccesoRepositorioFalso _repositorio = new();
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
@@ -50,6 +52,8 @@ public class ContratoAccesoAutorizacionTests
         _centroDeOtroCliente = new Centro(_otroCliente.Id, _otroCliente.Id, "Centro de trabajo de otro Cliente empresarial");
         _centros.ListaCentros.AddRange([_centro, _centroDeOtroCliente]);
         _empresas.ListaEmpresas.AddRange([_cliente, _otroCliente, _contratista]);
+        foreach (var empresa in _empresas.ListaEmpresas)
+            TenantDeEntidad.Fijar(empresa, _tenant);
     }
 
     private static AlcanceDatosServiceFalso AlcanceSinAcceso(Guid? clienteVisible = null) =>
@@ -80,7 +84,8 @@ public class ContratoAccesoAutorizacionTests
         new(TipoContratoAcceso.Temporal, PropiaActividadContrato.NoLoSe, 1, 8, 2, "Aforo del muelle");
 
     private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance) =>
-        new(_repositorio, _centros, _empresas, alcance, _unitOfWork, new AutorizacionInboundQuePermite());
+        new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
+            new TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite());
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {

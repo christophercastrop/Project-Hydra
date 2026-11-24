@@ -13,10 +13,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// y su gemelo «ParaGestion» describen la cartera Outbound: con una Asignación de Cartera acotada, las Empresas propias
 /// del Tenant y las proveedoras propias relacionadas con un Cliente empresarial visible. La Empresa contraparte local
 /// con la que el Tenant del Cliente empresarial representa a una contratista Inbound no está en esas listas, así que
-/// usarlas dejaría sin contratos a todo Gestor CAE con cartera acotada. El selector y el alta de Empresas contratistas ya se
-/// acotan con <see cref="AlcanceEmpresasContratistas"/> (B-06), pero el comando de alta del contrato de acceso todavía no lo
-/// aplica: solo exige que la Empresa contratista exista en el Tenant (filtro de tenant y RLS) y no sea el propio Cliente
-/// empresarial (hueco declarado en B-06).
+/// usarlas dejaría sin contratos a todo Gestor CAE con cartera acotada. La elección de la Empresa contratista se acota aparte,
+/// con <see cref="AlcanceEmpresasContratistas"/> (B-06): el selector, el alta mínima de Empresa contratista y el alta del
+/// contrato de acceso aplican el mismo universo (<see cref="AlcanceEmpresasContratistas.Elegibles"/>). Una vez creado el
+/// contrato, su Empresa contratista no cambia: ningún comando la reescribe.
 /// </para>
 /// </summary>
 public static class ContratoAccesoAutorizacion
