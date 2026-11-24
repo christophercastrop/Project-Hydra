@@ -42,6 +42,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Localization
 @inject IMediator Mediator
+@inject IJSRuntime JS
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosRepartoAdjuntos> Textos
 @inject ILogger<RepartoAdjuntosPanel> Logger
@@ -184,6 +185,7 @@ else if (_errorCarga is not null)
 
 @if (_dividiendo is { } adjuntoADividir)
 {
+    @* Un DrawerFormulario con pasos (el nombre del componente, Modal, es anterior al Drawer). *@
     <DividirAdjuntoPdfModal AdjuntoId="adjuntoADividir.Id" NombreArchivo="@adjuntoADividir.NombreArchivo" Empresas="_empresas" OnCerrar="AlCerrarDivisionAsync" />
 }
 
@@ -981,6 +983,27 @@ else if (_errorCarga is not null)
     // ---------- Dividir un PDF (L-41, PR-A5) ----------
 
     private AdjuntoRepartoDto? _dividiendo;
+    private Guid? _devolverFocoA;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_devolverFocoA is not { } adjuntoId) return;
+        _devolverFocoA = null;
+
+        // Mejor esfuerzo, como el foco del kit de formularios: sin módulo JS (tests de componente, circuito cerrándose) el reparto
+        // sigue siendo usable, solo sin devolver el foco.
+        try
+        {
+            var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialogo-foco.js");
+            if (modulo is null) return;
+
+            await using (modulo)
+                await modulo.InvokeAsync<bool>("enfocarSelector", $"[data-adjunto='{adjuntoId}'] .adjb-mas");
+        }
+        catch (Exception)
+        {
+        }
+    }
 
     // El servidor aplica la misma regla (extensión .pdf) y vuelve a decidir rol, alcance y Empresa gestionada.
     private static bool EsPdf(FilaReparto f) => Path.GetExtension(f.Adjunto.NombreArchivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
@@ -997,6 +1020,9 @@ else if (_errorCarga is not null)
     private async Task AlCerrarDivisionAsync(bool huboCambios)
     {
         var conversacionId = ConversacionId;
+        // La acción salió del menú «Más acciones», que se cerró al abrir el asistente: el foco no puede volver al botón que lo abrió (ya
+        // no está), así que se devuelve a «Más acciones» de la misma fila, si sigue ahí (un adjunto dividido ya no tiene menú).
+        _devolverFocoA = _dividiendo?.Id;
         _dividiendo = null;
         if (!huboCambios) return;
 

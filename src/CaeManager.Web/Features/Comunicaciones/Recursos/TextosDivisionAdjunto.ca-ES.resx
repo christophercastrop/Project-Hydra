@@ -48,11 +48,77 @@
   <data name="ElegirEmpresa" xml:space="preserve">
     <value>Tria una Empresa gestionada</value>
   </data>
-  <data name="Continuar" xml:space="preserve">
-    <value>Continua</value>
+  <data name="SiguienteLeer" xml:space="preserve">
+    <value>Llegeix l&apos;adjunt</value>
   </data>
-  <data name="Reintentar" xml:space="preserve">
-    <value>Reintenta</value>
+  <data name="SiguienteAsignar" xml:space="preserve">
+    <value>Assigna els documents</value>
+  </data>
+  <data name="ReintentarLectura" xml:space="preserve">
+    <value>Torna a llegir l&apos;adjunt</value>
+  </data>
+  <data name="Creando" xml:space="preserve">
+    <value>Creant els documents…</value>
+  </data>
+  <data name="PasoEmpresa" xml:space="preserve">
+    <value>Empresa gestionada</value>
+  </data>
+  <data name="PasoCortes" xml:space="preserve">
+    <value>Talls</value>
+  </data>
+  <data name="PasoDocumentos" xml:space="preserve">
+    <value>Documents</value>
+  </data>
+  <data name="EtiquetaPasos" xml:space="preserve">
+    <value>Passos per dividir l&apos;adjunt</value>
+  </data>
+  <data name="MotivoElegirEmpresa" xml:space="preserve">
+    <value>Tria l&apos;Empresa gestionada per poder llegir l&apos;adjunt.</value>
+  </data>
+  <data name="MotivoSinLeer" xml:space="preserve">
+    <value>L&apos;adjunt encara no s&apos;ha llegit: torna a llegir-lo abans de continuar.</value>
+  </data>
+  <data name="MotivoNadaQueCrear" xml:space="preserve">
+    <value>Cap document està llest: indica a qui pertany, el tipus i la data d&apos;emissió d&apos;almenys un.</value>
+  </data>
+  <data name="MotivoFechaNoValida" xml:space="preserve">
+    <value>Corregeix les dates que no són vàlides abans de crear els documents.</value>
+  </data>
+  <data name="MotivoSinEmpresas" xml:space="preserve">
+    <value>Sense cap Empresa gestionada a la teva cartera no hi ha res a crear.</value>
+  </data>
+  <data name="CorteSugeridoAyuda" xml:space="preserve">
+    <value>Tall suggerit per TALVEG, sense confirmar.</value>
+  </data>
+  <data name="AbrirDocumentoDe" xml:space="preserve">
+    <value>Obre el document creat de {0}</value>
+  </data>
+  <data name="MotivoSinTexto" xml:space="preserve">
+    <value>Pàgina sense text</value>
+  </data>
+  <data name="MotivoSinCoincidencias" xml:space="preserve">
+    <value>Sense coincidències al catàleg</value>
+  </data>
+  <data name="MotivoTipoSinTitular" xml:space="preserve">
+    <value>Tipus reconegut; no s&apos;ha llegit cap nom</value>
+  </data>
+  <data name="MotivoVariosTitulares" xml:space="preserve">
+    <value>Hi ha diversos titulars possibles a la pàg. {0}</value>
+  </data>
+  <data name="MotivoCifEmpresaGestionada" xml:space="preserve">
+    <value>CIF llegit a la pàg. {0}</value>
+  </data>
+  <data name="MotivoCifSubcontrata" xml:space="preserve">
+    <value>CIF de la Subcontractista a la pàg. {0}</value>
+  </data>
+  <data name="MotivoDni" xml:space="preserve">
+    <value>DNI llegit a la pàg. {0}</value>
+  </data>
+  <data name="MotivoNombre" xml:space="preserve">
+    <value>Nom llegit a la pàg. {0}</value>
+  </data>
+  <data name="MotivoMatricula" xml:space="preserve">
+    <value>Matrícula a la pàg. {0}</value>
   </data>
   <data name="Cortes" xml:space="preserve">
     <value>Talls</value>
@@ -79,7 +145,7 @@
     <value>Pàgs. {0}-{1}</value>
   </data>
   <data name="SugeridoPorTalveg" xml:space="preserve">
-    <value>Suggerit per TALVEG</value>
+    <value>Suggerit per TALVEG · {0}</value>
   </data>
   <data name="VolverASugerencia" xml:space="preserve">
     <value>Torna al suggeriment de TALVEG</value>
