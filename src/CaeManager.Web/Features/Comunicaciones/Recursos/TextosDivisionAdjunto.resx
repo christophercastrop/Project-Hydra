@@ -82,7 +82,7 @@
     <value>El adjunto no se ha leído todavía: léelo de nuevo antes de seguir.</value>
   </data>
   <data name="MotivoNadaQueCrear" xml:space="preserve">
-    <value>Ningún documento está listo: indica a quién pertenece, el tipo y la fecha de emisión de al menos uno.</value>
+    <value>Todos los documentos están marcados «No crear este documento»: desmarca al menos uno para crearlo.</value>
   </data>
   <data name="MotivoFechaNoValida" xml:space="preserve">
     <value>Corrige las fechas que no son válidas antes de crear los documentos.</value>

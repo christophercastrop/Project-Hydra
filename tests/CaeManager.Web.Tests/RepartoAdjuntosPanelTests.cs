@@ -561,6 +561,9 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.FindAll("[data-falta]").Should().BeEmpty("lo omitido no se reclama");
         BotonDelAsistente(cut, "Crear documentos").HasAttribute("disabled").Should().BeTrue("todo omitido: nada que crear");
+        BotonDelAsistente(cut, "Crear documentos").GetAttribute("title").Should().Be(
+            "Todos los documentos están marcados «No crear este documento»: desmarca al menos uno para crearlo.",
+            "con todo omitido no se pide rellenar campos que están deshabilitados");
         mediador.De<DividirAdjuntoPdfCommand>().Should().BeEmpty();
     }
 
@@ -760,6 +763,24 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.WaitForAssertion(() => mediador.De<DividirAdjuntoPdfCommand>().Should().ContainSingle()
             .Which.Tramos.Should().ContainSingle().Which.PaginaInicial.Should().Be(1));
+        cut.WaitForAssertion(() => cut.Find("[data-division-resultado] [data-resultado-parcial]").Should().NotBeNull(
+            "las páginas 2-3 omitidas tampoco se pueden volver a dividir: el resultado lo dice aunque el Command creara todo lo enviado"));
+    }
+
+    [Fact]
+    public void Una_fecha_que_no_es_valida_dice_que_se_corrija_y_no_que_falte_completar_el_documento()
+    {
+        var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
+        mediador.Preparacion = DosTramosDetectados();
+        var cut = AbrirDivision(mediador, "escaneado.pdf");
+        IrADocumentos(cut);
+        cut.Find("[data-tramo='1-1'] input[data-campo-fecha]").Input("01/10/2026");
+
+        cut.Find("[data-tramo='2-3'] input[data-campo-fecha]").Input("31/02/2026");
+
+        BotonDelAsistente(cut, "Crear 1 documento").GetAttribute("title").Should().Be(
+            "Corrige las fechas que no son válidas antes de crear los documentos.",
+            "la persona escribió una fecha: lo que tiene que hacer es corregirla");
     }
 
     [Fact]
@@ -816,7 +837,7 @@ public class RepartoAdjuntosPanelTests : BunitContext
     }
 
     [Fact]
-    public void Empresa_a_la_que_pertenece_ofrece_una_opcion_vacia_y_elegirla_deja_el_tramo_sin_titular()
+    public void Empresa_a_la_que_pertenece_ofrece_una_opcion_vacia_como_los_selectores_vecinos()
     {
         var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
         var cut = AbrirDivision(mediador, "escaneado.pdf");
@@ -824,11 +845,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.FindAll("[data-tramo='1-2'] fieldset label").Single(l => l.TextContent.Trim() == "Trabajador").QuerySelector("input")!.Change(true);
 
         var selector = cut.FindAll("[data-tramo='1-2'] select").First(s => s.QuerySelector("option[value='']")?.TextContent.Trim() == "Elige la empresa a la que pertenece");
-        selector.QuerySelectorAll("option").Select(o => o.GetAttribute("value")).Should().Equal("", EmpresaPropia.ToString());
-        selector.Change("");
-
-        cut.Find("[data-tramo='1-2'] [data-falta]").TextContent.Should().Contain("a quién pertenece");
-        BotonDelAsistente(cut, "Crear documentos").HasAttribute("disabled").Should().BeTrue();
+        selector.QuerySelectorAll("option").Select(o => o.GetAttribute("value")).Should().Equal(
+            ["", EmpresaPropia.ToString()], "sin opción vacía el navegador muestra la primera empresa aunque no haya ninguna elegida");
     }
 
     // ---------- Rótulos y estados de la maqueta ----------

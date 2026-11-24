@@ -82,7 +82,7 @@
     <value>L&apos;adjunt encara no s&apos;ha llegit: torna a llegir-lo abans de continuar.</value>
   </data>
   <data name="MotivoNadaQueCrear" xml:space="preserve">
-    <value>Cap document està llest: indica a qui pertany, el tipus i la data d&apos;emissió d&apos;almenys un.</value>
+    <value>Tots els documents estan marcats «No crear aquest document»: desmarca&apos;n almenys un per crear-lo.</value>
   </data>
   <data name="MotivoFechaNoValida" xml:space="preserve">
     <value>Corregeix les dates que no són vàlides abans de crear els documents.</value>

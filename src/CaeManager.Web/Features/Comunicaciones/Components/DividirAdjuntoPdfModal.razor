@@ -313,10 +313,12 @@
             // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos).
             if (_paso == PasoEmpresa && _empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
             // Un tramo a medias no se descarta en silencio: con un solo Documento creado el adjunto queda Dividido y esas páginas ya no se
-            // pueden volver a dividir. La persona lo completa o marca «No crear este documento».
+            // pueden volver a dividir. La persona lo completa o marca «No crear este documento». Una fecha que no es válida va antes: el
+            // campo la deja vacía y, si no, se diría «sin completar» de lo que la persona sí escribió.
+            if (HayFechaNoValida(division)) return Textos["MotivoFechaNoValida"].Value;
             if (HayTramosIncompletos(division)) return Textos["MotivoHayTramosIncompletos"].Value;
-            if (division.TramosACrear().Count == 0) return Textos["MotivoNadaQueCrear"].Value;
-            return HayFechaNoValida(division) ? Textos["MotivoFechaNoValida"].Value : null;
+            // Sin tramos a medias, nada que crear es que todos están marcados «No crear este documento».
+            return division.TramosACrear().Count == 0 ? Textos["MotivoNadaQueCrear"].Value : null;
         }
     }
 
@@ -692,9 +694,10 @@
 
     private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado tabindex="-1" @ref="_resultadoRef">
         <p class="dv-suave" role="status">@Textos["ResultadoAyuda"]</p>
-        @* Con algún tramo sin crear el adjunto queda Dividido igualmente (repetir duplicaría lo creado): se dice que esas páginas no se
-           pueden volver a dividir y que el archivo completo sigue en el adjunto. *@
-        @if (_resultado!.Any(r => r.Resultado.Estado is not (EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar)))
+        @* Con algún tramo sin crear (rechazado o marcado «No crear este documento») el adjunto queda Dividido igualmente (repetir
+           duplicaría lo creado): se dice que esas páginas no se pueden volver a dividir y que el archivo completo sigue en el adjunto. *@
+        @if (_resultado!.Any(r => r.Resultado.Estado is not (EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar))
+             || _division?.Rangos.Any(r => _division.Asignacion(r).Omitido) == true)
         {
             <p class="dv-suave" data-resultado-parcial>@Textos["ResultadoParcialAyuda"]</p>
         }
