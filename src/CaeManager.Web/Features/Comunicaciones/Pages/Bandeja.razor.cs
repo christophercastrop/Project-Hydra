@@ -36,6 +36,7 @@ using CaeManager.Application.Comunicaciones.Commands.PedirPrioridadValidacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerBorradorPedirPrioridad;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Integraciones.Commands.ReactivarConexion;
 using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
@@ -572,6 +573,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             await CargarListaAsync();
         _refrescoPlazos = RefrescarPlazosAsync();
         await CargarEmpresasGestionadasAsync();
+        await CargarBuzonesConErrorAsync(_ciclo.Token);
     }
 
     // Selector «Empresa gestionada» y vista unificada en solo consulta (PR-S2b, L-1, D-6 b). La elección es una coordenada que solo
@@ -1462,6 +1464,76 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             Logger.LogWarning(ex, "No se pudo comprobar si hay buzones conectados para el vacío de la lista de conversaciones.");
             return false;
         }
+    }
+
+    // ---- Banda de error de buzón (lienzo «Pulida: bandeja de la cartera», L-3, PR-C4) ----
+    // Solo los buzones compartidos del Tenant activo, leídos con la misma consulta que ya usa esta página
+    // (ObtenerConexionesIntegracionQuery con SoloPropiasYGenerales, bajo el RLS del Tenant activo): ninguna lectura entre Tenants. El buzón
+    // personal tiene su propia unidad («Mi buzón personal») y no se anuncia aquí, igual que en el desplegable de buzones.
+
+    private const string RolAdministrador = Roles.Administrador;
+
+    private IReadOnlyList<ConexionIntegracionListaDto> _buzonesConError = [];
+    private Guid? _reconectandoBuzonId;
+
+    /// <summary>
+    /// En la vista unificada (solo consulta de otra Empresa gestionada) no se dibuja: la banda habla del Tenant activo y sus buzones no son los
+    /// de la lista que se está mirando.
+    /// </summary>
+    private bool MuestraBandaBuzon => !EnVistaUnificada && _buzonesConError.Count > 0;
+
+    private static bool BuzonCompartidoConError(ConexionIntegracionListaDto c) =>
+        c.Estado == EstadoConexionIntegracion.ConError && c.GestorPropietarioId is null;
+
+    /// <summary>
+    /// Lee los buzones en error. Un fallo (por ejemplo, un rol sin acceso a las conexiones) no es «ninguno en error»: se deja lo último
+    /// que se supo y se registra, en vez de afirmar lo que no se sabe.
+    /// </summary>
+    private async Task CargarBuzonesConErrorAsync(CancellationToken token)
+    {
+        try
+        {
+            var conexiones = await Mediator.Send(new ObtenerConexionesIntegracionQuery(SoloPropiasYGenerales: true), token);
+            if (token.IsCancellationRequested) return;
+            _buzonesConError = conexiones.Where(BuzonCompartidoConError)
+                .OrderBy(c => c.Nombre, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo leer el estado de los buzones para la banda de error de Comunicaciones.");
+        }
+    }
+
+    /// <summary>
+    /// «Reconectar buzón»: la misma acción que «Reconectar» de Buzones, <c>ReactivarConexionCommand</c>, que vuelve a comprobar el buzón en
+    /// Microsoft y exige Administrador efectivo en el servidor; la banda solo decide a quién se le ofrece. Después se vuelve a leer el estado.
+    /// </summary>
+    private async Task ReconectarBuzonAsync(ConexionIntegracionListaDto buzon)
+    {
+        if (_reconectandoBuzonId is not null) return;
+        _reconectandoBuzonId = buzon.Id;
+        try
+        {
+            var resultado = await Mediator.Send(new ReactivarConexionCommand(buzon.Id));
+            if (resultado.EsFallido)
+                ToastService.MostrarError(resultado.Error);
+            else
+                ToastService.Mostrar(TextosLista["BandaBuzonReconectado", buzon.Nombre].Value, TonoToast.Exito);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Error al reconectar la conexión {ConexionId} desde la banda de Comunicaciones.", buzon.Id);
+            ToastService.Mostrar(TextosLista["BandaBuzonErrorReconectar"].Value, TonoToast.Error);
+        }
+        finally
+        {
+            _reconectandoBuzonId = null;
+        }
+
+        await CargarBuzonesConErrorAsync(_ciclo.Token);
     }
 
     /// <summary>

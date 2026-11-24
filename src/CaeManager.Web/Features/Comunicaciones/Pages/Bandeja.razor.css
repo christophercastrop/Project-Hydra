@@ -110,6 +110,31 @@
     flex: none;
 }
 
+/* Banda de error de buzón: el panel de `alerta-formulario-panel` (AvisoFormulario.razor.css, con ámbito de componente, así que aquí se repiten
+   sus mismas medidas y tokens) a lo ancho de la página, con la acción a la derecha. */
+.banda-buzon-error {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-danger-500);
+    border-radius: var(--radius-md);
+    font: var(--font-body-md);
+    text-wrap: pretty;
+}
+
+.banda-buzon-error svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+.banda-buzon-error ::deep .boton {
+    margin-left: auto;
+    flex: none;
+}
+
 .bandeja-lista-titulo {
     margin: 0;
     flex: none;
