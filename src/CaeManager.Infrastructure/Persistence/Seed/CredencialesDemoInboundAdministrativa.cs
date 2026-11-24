@@ -275,6 +275,7 @@ public static class CredencialesDemoInboundAdministrativa
         // ── Tenant TCE: la Gestora CAE (el dominio es el del lote), el contrato, el Centro, los tipos y lo ya añadido ──
         ApplicationUser gestora;
         Guid contratoId, empresaContratistaId, zaragozaId;
+        EvidenciaInbound.Sujeto empresa;
         Dictionary<string, (Guid Id, bool SoloConclusion)> tiposTce;
         List<(Guid TipoId, Guid? TrabajadorId, Guid DocumentoId, bool Aceptada)> evidenciasTce;
         HashSet<Guid> conCredencialEmitida;
@@ -298,6 +299,16 @@ public static class CredencialesDemoInboundAdministrativa
                     $"El Tenant TCE no tiene un único contrato de acceso Activo con «{InboundDemoSeeder.NombreTenantMoncayo}» (medido: {contrato.Count}). " +
                     "No se escribe nada.");
             (contratoId, empresaContratistaId) = (contrato[0].Id, contrato[0].EmpresaContratistaId);
+
+            // La Empresa contratista con la que el Tenant TCE la representa en el contrato (su Empresa contraparte local), como en
+            // el producto: no una FK hacia el otro Tenant. Se lee aquí para que su falta niegue antes de escribir.
+            var empresas = await dbContext.Empresas
+                .Where(e => e.Id == empresaContratistaId)
+                .Select(e => new EvidenciaInbound.Sujeto(null, e.RazonSocial, e.Cif))
+                .ToListAsync(cancellationToken);
+            if (empresas.Count != 1)
+                throw new InvalidOperationException("El Tenant TCE no tiene la Empresa contratista del contrato del recorrido. No se escribe nada.");
+            empresa = empresas[0];
 
             zaragozaId = await dbContext.Centros.Where(c => c.Nombre == InboundDemoSeeder.CentroZaragoza).Select(c => c.Id).SingleOrDefaultAsync(cancellationToken);
             if (zaragozaId == Guid.Empty)
@@ -371,11 +382,12 @@ public static class CredencialesDemoInboundAdministrativa
                     $"El Tenant TEC no tiene una única Empresa propia (medido: {propias.Count}): el producto no le dejaría leer sus documentos de Empresa. No se escribe nada.");
             var empresaPropiaId = propias[0];
 
+            var indiceTec = InboundDemoSeeder.TenantsTec.Single(t => t.NombreTenant == InboundDemoSeeder.NombreTenantMoncayo).Indice;
             for (var i = 0; i < Trabajadores.Count; i++)
             {
                 // El DNI es el de la siembra (InboundDemoSeeder: 63_100_000 + índice del Tenant TEC * 10 + índice), y el nombre se
                 // comprueba: un Trabajador con ese DNI y otro nombre no es el del lote.
-                var dni = DatosPruebaSeeder.GenerarDniValido(63_100_000 + i);
+                var dni = DatosPruebaSeeder.GenerarDniValido(63_100_000 + indiceTec * 10 + i);
                 var (nombre, apellidos) = Trabajadores[i];
                 var trabajador = await dbContext.Trabajadores
                     .Where(t => t.Dni == dni && t.Nombre == nombre && t.Apellidos == apellidos && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
@@ -455,6 +467,19 @@ public static class CredencialesDemoInboundAdministrativa
                     $"Al Tenant TEC le falta el Documento original «{requerida.Tipo}» ({DescribirSujeto(requerida)}) o su PDF de prueba: " +
                     "el producto no registra una evidencia sin archivo. No se escribe nada.");
 
+        // Los PDF se leen ya, en el Tenant TEC y todavía sin crear el fichero: uno que falte en el almacén niega la operación antes
+        // de escribir nada.
+        var contenidos = new Dictionary<EvidenciaRequerida, byte[]>();
+        if (plan.Evidencias.Count > 0)
+            using (AmbitoTenantExplicito.Establecer(tecId))
+                foreach (var requerida in plan.Evidencias)
+                {
+                    await using var flujo = await almacen.AbrirAsync(originales[requerida].ArchivoUrl!, cancellationToken);
+                    using var memoria = new MemoryStream();
+                    await flujo.CopyToAsync(memoria, cancellationToken);
+                    contenidos[requerida] = memoria.ToArray();
+                }
+
         var anadido = new List<string>();
         string? rutaFichero = null;
 
@@ -494,6 +519,14 @@ public static class CredencialesDemoInboundAdministrativa
 
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
+            // Los términos antes que el rol: una cuenta cortada se reconoce por no tener ningún rol, así que el rol es lo último del
+            // alta y una ejecución interrumpida antes de él la completa entera al repetirse.
+            if (plan.AceptarTerminos)
+            {
+                await AceptacionTerminosSeedHelper.AceptarParaUsuarioDeSemillaAsync(dbContext, porteria!.Id, cancellationToken);
+                anadido.Add("aceptación de términos de la cuenta de portería");
+            }
+
             if (plan.AnadirRol)
             {
                 var conRol = await userManager.AddToRoleAsync(porteria!, Roles.ControlAcceso);
@@ -501,12 +534,6 @@ public static class CredencialesDemoInboundAdministrativa
                     throw new InvalidOperationException(
                         "No se pudo asignar el rol de control de acceso a la cuenta de portería: " + string.Join(", ", conRol.Errors.Select(e => e.Description)));
                 anadido.Add($"rol {Roles.ControlAcceso} de la cuenta de portería");
-            }
-
-            if (plan.AceptarTerminos)
-            {
-                await AceptacionTerminosSeedHelper.AceptarParaUsuarioDeSemillaAsync(dbContext, porteria!.Id, cancellationToken);
-                anadido.Add("aceptación de términos de la cuenta de portería");
             }
 
             if (plan.AnadirAsignacion)
@@ -519,40 +546,22 @@ public static class CredencialesDemoInboundAdministrativa
             dbContext.ChangeTracker.Clear();
         }
 
-        // ── Las evidencias: el PDF del original se lee en el Tenant TEC y su copia se guarda en el Tenant TCE ──────
+        // ── Las evidencias: el PDF del original, ya leído en el Tenant TEC, se copia al almacén del Tenant TCE ──────
         if (plan.Evidencias.Count > 0)
         {
-            // La Empresa contratista con la que el Tenant TCE la representa en el contrato (su Empresa contraparte local), como en
-            // el producto: no una FK hacia el otro Tenant.
-            EvidenciaInbound.Sujeto empresa;
-            using (AmbitoTenantExplicito.Establecer(tceId))
-                empresa = await dbContext.Empresas
-                    .Where(e => e.Id == empresaContratistaId)
-                    .Select(e => new EvidenciaInbound.Sujeto(null, e.RazonSocial, e.Cif))
-                    .SingleAsync(cancellationToken);
-
             var copias = new List<(EvidenciaRequerida Requerida, string Copia, string Huella)>();
             try
             {
-                foreach (var requerida in plan.Evidencias)
-                {
-                    byte[] contenido;
-                    using (AmbitoTenantExplicito.Establecer(tecId))
-                    await using (var flujo = await almacen.AbrirAsync(originales[requerida].ArchivoUrl!, cancellationToken))
-                    using (var memoria = new MemoryStream())
-                    {
-                        await flujo.CopyToAsync(memoria, cancellationToken);
-                        contenido = memoria.ToArray();
-                    }
-
-                    var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
-                    using (AmbitoTenantExplicito.Establecer(tceId))
-                    using (var flujo = new MemoryStream(contenido, writable: false))
-                        copias.Add((requerida, await almacen.GuardarAsync(flujo, Path.GetFileName(originales[requerida].ArchivoUrl!), cancellationToken), huella));
-                }
-
                 using (AmbitoTenantExplicito.Establecer(tceId))
                 {
+                    foreach (var requerida in plan.Evidencias)
+                    {
+                        var contenido = contenidos[requerida];
+                        var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+                        using var flujo = new MemoryStream(contenido, writable: false);
+                        copias.Add((requerida, await almacen.GuardarAsync(flujo, Path.GetFileName(originales[requerida].ArchivoUrl!), cancellationToken), huella));
+                    }
+
                     var ahora = DateTime.UtcNow;
                     foreach (var (requerida, copia, huella) in copias)
                     {
@@ -572,7 +581,8 @@ public static class CredencialesDemoInboundAdministrativa
             catch
             {
                 // Sin fila que la referencie, cada copia sería un binario huérfano con datos del Tenant TEC: se borran, como en el
-                // producto, con CancellationToken.None. Un borrado que falla se registra sin la ruta y no tapa el error original.
+                // producto, con CancellationToken.None. Un borrado que falla se registra con su excepción, como en el producto, y no
+                // tapa el error original.
                 using (AmbitoTenantExplicito.Establecer(tceId))
                     foreach (var (_, copia, _) in copias)
                         try { await almacen.EliminarAsync(copia, CancellationToken.None); }
@@ -663,6 +673,8 @@ public static class CredencialesDemoInboundAdministrativa
             {
                 if (!await userManager.IsInRoleAsync(porteria, Roles.ControlAcceso))
                     discrepancias.Add($"la cuenta de portería no tiene el rol {Roles.ControlAcceso} (ya existía con otro: no se cambia)");
+                if (!await dbContext.AceptacionesTerminos.AnyAsync(a => a.UsuarioId == porteria.Id, cancellationToken))
+                    discrepancias.Add("la cuenta de portería no tiene los términos aceptados (ya existía con un rol: no se completan)");
                 if (!await dbContext.UsuariosControlAccesoCentro.AnyAsync(a => a.UsuarioId == porteria.Id && a.CentroId == zaragozaId, cancellationToken))
                     discrepancias.Add("la cuenta de portería no está asignada al Centro de Zaragoza");
             }

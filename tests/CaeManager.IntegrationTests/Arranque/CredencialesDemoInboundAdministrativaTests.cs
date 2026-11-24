@@ -10,6 +10,7 @@ using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -96,7 +97,7 @@ public sealed class CredencialesDemoInboundAdministrativaFixture : IAsyncLifetim
 /// </summary>
 internal sealed record Instantanea(
     IReadOnlyDictionary<Guid, string?> SellosCuentasTce, IReadOnlyList<string> DocumentosTec,
-    int Evidencias, int Credenciales, int AsignacionesCentro, int CuentasTce, int Auditoria)
+    int Evidencias, int Credenciales, int AsignacionesCentro, int CuentasTce, int Auditoria, int AceptacionesTerminos)
 {
     public static async Task<Instantanea> TomarAsync(ArnesPilotoOutbound arnes)
     {
@@ -119,7 +120,8 @@ internal sealed record Instantanea(
                 await db.CredencialesAcceso.CountAsync(),
                 await db.UsuariosControlAccesoCentro.CountAsync(),
                 await db.Users.CountAsync(),
-                await db.RegistrosAuditoria.CountAsync());
+                await db.RegistrosAuditoria.CountAsync(),
+                await db.AceptacionesTerminos.CountAsync());
     }
 }
 
@@ -140,6 +142,8 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         (fixture.TrasLaPrimera.Credenciales - fixture.AntesDeEmitir.Credenciales).Should().Be(2);
         (fixture.TrasLaPrimera.AsignacionesCentro - fixture.AntesDeEmitir.AsignacionesCentro).Should().Be(1);
         (fixture.TrasLaPrimera.CuentasTce - fixture.AntesDeEmitir.CuentasTce).Should().Be(1);
+        (fixture.TrasLaPrimera.AceptacionesTerminos - fixture.AntesDeEmitir.AceptacionesTerminos).Should().Be(1,
+            "la cuenta de portería nace con los términos aceptados, como las cuentas del lote");
         fixture.TrasLaPrimera.Auditoria.Should().BeGreaterThan(fixture.AntesDeEmitir.Auditoria,
             "las altas dejan su fila de auditoría, como en el producto");
     }
@@ -282,6 +286,76 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
 
         await emitir.Should().ThrowAsync<InvalidOperationException>().WithMessage("*InboundCredencialesDemo:DominioCorreo*");
         (await Instantanea.TomarAsync(Arnes)).Should().BeEquivalentTo(antes);
+    }
+
+    /// <summary>
+    /// La entrada de Program.cs, <see cref="CredencialesDemoInboundAdministrativa.EmitirAsync"/>, valida las precondiciones antes
+    /// de tocar la base: con un entorno confirmado que no es el del proceso se niega sin escribir nada ni crear el fichero.
+    /// </summary>
+    [Fact]
+    public async Task La_entrada_del_modo_valida_las_precondiciones_antes_de_escribir()
+    {
+        var antes = await Instantanea.TomarAsync(Arnes);
+        var ficheros = Directory.GetFiles(fixture.Directorio).Length;
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+        var opciones = CredencialesDemoInboundAdministrativaFixture.Opciones(fixture.Directorio) with { EntornoConfirmado = "Staging" };
+
+        using var ambito = Arnes.Servicios.CreateScope();
+        var emitir = () => CredencialesDemoInboundAdministrativa.EmitirAsync(
+            ambito.ServiceProvider, configuracion, new EntornoDePrueba("Production"), opciones, NullLogger.Instance);
+
+        await emitir.Should().ThrowAsync<InvalidOperationException>().WithMessage("*InboundCredencialesDemo:ConfirmarEntorno*");
+        (await Instantanea.TomarAsync(Arnes)).Should().BeEquivalentTo(antes);
+        Directory.GetFiles(fixture.Directorio).Length.Should().Be(ficheros);
+    }
+}
+
+/// <summary>
+/// Con el lote sembrado pero sin el PDF de los originales en el almacén del Tenant TEC, el modo se niega antes de escribir: ni
+/// fichero de credenciales, ni cuenta, ni ninguna otra fila. Arnés propio: borra archivos del lote.
+/// </summary>
+public class CredencialesDemoInboundAdministrativaSinPdfTests
+{
+    [Fact]
+    public async Task Sin_el_PDF_de_un_original_en_el_almacen_se_niega_antes_de_escribir()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-credenciales-sin-pdf-").FullName;
+        try
+        {
+            var lote = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            lote.Discrepancias.Should().BeEmpty("control positivo: el lote de staging está sembrado entero");
+
+            using (var ambito = arnes.Servicios.CreateScope())
+            {
+                var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+                var almacen = ambito.ServiceProvider.GetRequiredService<IFileStorageService>();
+                var tecId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
+                using (AmbitoTenantExplicito.Establecer(tecId))
+                {
+                    var archivos = await db.Documentos.Where(d => d.ArchivoUrl != null).Select(d => d.ArchivoUrl!).ToListAsync();
+                    archivos.Should().NotBeEmpty("control positivo: el lote siembra los PDF de los originales");
+                    foreach (var archivo in archivos)
+                        await almacen.EliminarAsync(archivo);
+                }
+            }
+
+            var antes = await Instantanea.TomarAsync(arnes);
+            var ficheros = Directory.GetFiles(directorio).Length;
+
+            var emitir = () => CredencialesDemoInboundAdministrativaFixture.EmitirEnAsync(
+                arnes, CredencialesDemoInboundAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+
+            await emitir.Should().ThrowAsync<FileNotFoundException>();
+            (await Instantanea.TomarAsync(arnes)).Should().BeEquivalentTo(antes, "ninguna cuenta, asignación, evidencia ni credencial");
+            Directory.GetFiles(directorio).Length.Should().Be(ficheros, "el fichero de credenciales no llega a crearse");
+            arnes.Correo.Intentos.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
     }
 }
 

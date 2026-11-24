@@ -260,7 +260,9 @@ public class CredencialesDemoInboundAdministrativaPrecondicionesTests
 
         mensaje.Should().Contain("IOException: disco lleno").And.Contain("Causa: UnauthorizedAccessException: causa interna")
             .And.Contain("repitiendo la orden");
-        mensaje.Should().NotContain(" at ");
+        // La traza se busca por su contenido (no por la palabra « at », que depende del idioma del runtime).
+        excepcion.StackTrace.Should().NotBeNullOrWhiteSpace("control positivo: la excepción se lanzó y tiene traza");
+        mensaje.Should().NotContain(excepcion.StackTrace!.Trim()).And.NotContain(nameof(El_mensaje_de_interrupcion_lleva_el_tipo_y_el_mensaje_y_como_reanudar_sin_la_traza));
     }
 
     private static (int Codigo, string Salida, string Errores) Informar(CredencialesDemoInboundAdministrativa.Resultado resultado)
