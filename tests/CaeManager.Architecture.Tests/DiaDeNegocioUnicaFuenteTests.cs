@@ -84,6 +84,8 @@ public class DiaDeNegocioUnicaFuenteTests
         ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundAdministrativa.cs"] = 1,
         // Nombre del fichero de credenciales de la siembra administrativa de la demo Inbound, con sufijo Z: zona explícita.
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] = 1,
+        // Nombre del fichero de credenciales de la cuenta de portería de la demo Inbound (--emitir-credenciales-demo-inbound), con sufijo Z.
+        ["src/CaeManager.Infrastructure/Persistence/Seed/CredencialesDemoInboundAdministrativa.cs"] = 1,
     };
 
     [Fact]
