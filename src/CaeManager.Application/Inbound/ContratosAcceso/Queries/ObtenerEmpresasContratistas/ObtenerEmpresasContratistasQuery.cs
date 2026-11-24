@@ -21,13 +21,15 @@ public record ObtenerEmpresasContratistasQuery : IRequest<IReadOnlyList<EmpresaC
 
 /// <summary>
 /// Pide la misma capacidad que dar de alta el contrato de acceso (<see cref="CapacidadInbound.GestionarInbound"/>): la lista
-/// solo sirve para elegir la Empresa contratista de un alta, y sin esa capacidad sale vacía. Con una Asignación de Cartera
-/// acotada, solo las Empresas de su cartera y las contraparte sin Relación Empresarial (<see cref="AlcanceEmpresasContratistas"/>):
-/// un Cliente empresarial o una Subcontrata fuera de cartera no se nombran aquí. El Tenant lo deciden el filtro global de EF y la
-/// RLS de <c>Empresas</c>; aquí no se ignora ningún filtro.
+/// solo sirve para elegir la Empresa contratista de un alta, y sin esa capacidad sale vacía. Con papel Inbound, solo las
+/// contraparte sin Relación Empresarial y las Empresas contratistas de sus contratos de acceso; con otro papel y una Asignación de
+/// Cartera acotada, solo las Empresas de su cartera y las contraparte sin Relación Empresarial
+/// (<see cref="AlcanceEmpresasContratistas"/>): un Cliente empresarial o una Subcontrata fuera de ese conjunto no se nombran aquí.
+/// El Tenant lo deciden el filtro global de EF y la RLS de <c>Empresas</c>; aquí no se ignora ningún filtro.
 /// </summary>
 public class ObtenerEmpresasContratistasQueryHandler(
-    IEmpresasQueryContext empresasContext, IAutorizacionInbound autorizacionInbound, IAlcanceDatosService alcanceDatos)
+    IEmpresasQueryContext empresasContext, IContratosAccesoQueryContext contratosContext, IAutorizacionInbound autorizacionInbound,
+    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService)
     : IRequestHandler<ObtenerEmpresasContratistasQuery, IReadOnlyList<EmpresaContratistaOpcionDto>>
 {
     public async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> Handle(
@@ -36,10 +38,11 @@ public class ObtenerEmpresasContratistasQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return [];
 
-        var idsDeCartera = await AlcanceEmpresasContratistas.IdsDeCarteraAsync(alcanceDatos, cancellationToken);
+        var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
+            alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
 
         return await AlcanceEmpresasContratistas
-            .Acotar(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsDeCartera)
+            .Acotar(empresasContext.Empresas, empresasContext.RelacionesEmpresariales, idsElegibles)
             .Where(e => !e.EsPropia && !e.EstaEliminado)
             .OrderBy(e => e.RazonSocial).ThenBy(e => e.Id)
             .Select(e => new EmpresaContratistaOpcionDto(e.Id, e.RazonSocial, e.Cif))

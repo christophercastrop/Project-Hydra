@@ -2,6 +2,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -72,20 +77,88 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
         filas.Should().ContainSingle().Which.Should().Be(new { Id = deX.Id, TenantId = _tceX.Id, EsPropia = false, EsCritico = (bool?)null, NivelServicio = (string?)null });
     }
 
+    // Cartera acotada (opción (a)) y papel Inbound (opción 2) en SQL real: Clientes empresariales A y B, una Subcontrata de cada
+    // uno (SA, SB) y una contraparte C sin Relación Empresarial; con papel Inbound, además, un contrato de acceso de B con SB.
+    private sealed record Escenario(Guid A, Guid B, Guid SubcontrataA, Guid SubcontrataB, Guid SinRol);
+
+    private const string CifClienteB = "B10380236";
+    private const string CifClienteA = "B10380228";
+
+    private async Task<Escenario> SembrarCarteraAsync(bool conContratoDeB = false)
+    {
+        await using var contexto = Contexto(_tceX.Id);
+        var a = Empresa.CrearComoCliente("Alfa Cliente S.A.", CifClienteA, false, null, null);
+        var b = Empresa.CrearComoCliente("Beta Cliente S.A.", CifClienteB, false, null, null);
+        var sa = Empresa.CrearComoSubcontrata("Gamma Subcontrata de A S.L.", "B10380244", "Gestionada");
+        var sb = Empresa.CrearComoSubcontrata("Delta Subcontrata de B S.L.", "B10380251", "Gestionada");
+        var c = Empresa.CrearComoContraparte("Epsilon Contratista S.L.", Cif);
+        contexto.Empresas.AddRange(a, b, sa, sb, c);
+        var ahora = DateTime.UtcNow;
+        contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(sa.Id, a.Id, ahora));
+        contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(sb.Id, b.Id, ahora));
+        await contexto.SaveChangesAsync();
+        if (conContratoDeB)
+        {
+            var centro = new Centro(b.Id, b.Id, "Centro de Beta");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            contexto.ContratosAcceso.Add(ContratoAcceso.Crear(b.Id, centro.Id, sb.Id, DateOnly.FromDateTime(ahora).AddDays(-10), null, null));
+            await contexto.SaveChangesAsync();
+        }
+        return new Escenario(a.Id, b.Id, sa.Id, sb.Id, c.Id);
+    }
+
+    [Fact]
+    public async Task Con_cartera_solo_sobre_A_el_selector_lista_A_su_Subcontrata_y_la_contraparte_sin_rol_y_el_CIF_de_B_no_se_nombra()
+    {
+        var e = await SembrarCarteraAsync();
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [e.A], empresaIds: [], subcontrataIds: [e.SubcontrataA]);
+
+        (await SelectorAsync(_tceX.Id, _usuarioX, alcance)).Select(o => o.Id).Should().Equal([e.A, e.SinRol, e.SubcontrataA],
+            "por razón social: Alfa, Epsilon, Gamma; ni B ni su Subcontrata");
+
+        var resultado = await AltaAsync(_tceX.Id, _usuarioX, CifClienteB, alcance);
+        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
+    }
+
+    [Fact]
+    public async Task Con_papel_Inbound_el_selector_lista_la_Empresa_contratista_del_contrato_y_la_contraparte_sin_rol_y_nada_de_Outbound()
+    {
+        var e = await SembrarCarteraAsync(conContratoDeB: true);
+
+        (await SelectorAsync(_tceX.Id, _usuarioX, new AlcanceDatosServiceFalso(), PapelActivo.Inbound)).Select(o => o.Id)
+            .Should().Equal([e.SubcontrataB, e.SinRol], "por razón social: Delta, Epsilon");
+
+        var resultado = await AltaAsync(_tceX.Id, _usuarioX, CifClienteA, new AlcanceDatosServiceFalso(), PapelActivo.Inbound);
+        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado");
+    }
+
     private async Task<EmpresaContratistaDadaDeAlta> DarDeAltaAsync(Guid tenantId, Guid usuario, string razonSocial)
     {
-        await using var contexto = Contexto(tenantId, usuario);
-        var handler = new DarDeAltaEmpresaContratistaCommandHandler(
-            new EmpresaRepository(contexto), contexto, new AutorizacionQuePermite(), contexto, new AlcanceDatosServiceFalso());
-        var resultado = await handler.Handle(new DarDeAltaEmpresaContratistaCommand(Cif, razonSocial), CancellationToken.None);
+        var resultado = await AltaAsync(tenantId, usuario, Cif, new AlcanceDatosServiceFalso(), razonSocial: razonSocial);
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Mensaje : null);
         return resultado.Valor;
     }
 
-    private async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> SelectorAsync(Guid tenantId, Guid usuario)
+    // El papel solo lo lee el handler (AlcanceEmpresasContratistas); la conexión sigue firmada como la cuenta del Tenant.
+    private async Task<Result<EmpresaContratistaDadaDeAlta>> AltaAsync(
+        Guid tenantId, Guid usuario, string cif, IAlcanceDatosService alcance, PapelActivo papel = PapelActivo.TenantDeOrigen,
+        string razonSocial = "Nombre escrito a mano S.L.")
     {
         await using var contexto = Contexto(tenantId, usuario);
-        return await new ObtenerEmpresasContratistasQueryHandler(contexto, new AutorizacionQuePermite(), new AlcanceDatosServiceFalso())
+        var handler = new DarDeAltaEmpresaContratistaCommandHandler(
+            new EmpresaRepository(contexto), contexto, new AutorizacionQuePermite(), contexto, contexto, alcance,
+            new CurrentUserServiceFalso(usuario, Roles.GestorCae, tenantOrigenId: tenantId, papel: papel));
+        return await handler.Handle(new DarDeAltaEmpresaContratistaCommand(cif, razonSocial), CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyList<EmpresaContratistaOpcionDto>> SelectorAsync(
+        Guid tenantId, Guid usuario, IAlcanceDatosService? alcance = null, PapelActivo papel = PapelActivo.TenantDeOrigen)
+    {
+        await using var contexto = Contexto(tenantId, usuario);
+        return await new ObtenerEmpresasContratistasQueryHandler(
+                contexto, contexto, new AutorizacionQuePermite(), alcance ?? new AlcanceDatosServiceFalso(),
+                new CurrentUserServiceFalso(usuario, Roles.GestorCae, tenantOrigenId: tenantId, papel: papel))
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
     }
 

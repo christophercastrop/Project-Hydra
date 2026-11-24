@@ -46,21 +46,26 @@ public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<Dar
 /// (<see cref="IEmpresaRepository.ObtenerDuplicadaPorCifAsync"/>, con la RLS de <c>Empresas</c> debajo): una Empresa de otro
 /// Tenant con el mismo CIF ni se ve ni se reutiliza, y esta alta crea la propia del Tenant.
 /// <para>
-/// Un CIF que ya es de una Empresa del Tenant fuera de la cartera del Gestor CAE (un Cliente empresarial o una Subcontrata que
-/// no ve) no devuelve su Id, su razón social ni si está de baja: responde lo mismo que el alta de Empresa de Outbound ante un CIF
-/// repetido (<see cref="DuplicadosEmpresa.ErrorDuplicado"/>), porque el índice único impide crear otra.
+/// Un CIF que ya es de una Empresa del Tenant que el Gestor CAE no puede elegir (un Cliente empresarial o una Subcontrata fuera
+/// de su cartera o, con papel Inbound, de Outbound) no devuelve su Id, su razón social ni si está de baja: responde lo mismo que
+/// el alta de Empresa de Outbound ante un CIF repetido (<see cref="DuplicadosEmpresa.ErrorDuplicado"/>), porque el índice único
+/// impide crear otra. Con la razón social, igual: si choca con una Empresa que no puede elegir, el error de razón social repetida
+/// no dice si está de baja.
 /// </para>
 /// <para>
-/// Dos altas a la vez con el mismo CIF: la segunda choca con <c>IX_Empresas_TenantId_Cif</c> al guardar
-/// (<see cref="CifEmpresaDuplicadoException"/>), relee la Empresa que acaba de crear la primera y la trata igual que si ya
-/// hubiera estado (normalmente, reutilizarla).
+/// Dos altas a la vez con el mismo CIF: la segunda choca al guardar con <c>IX_Empresas_TenantId_Cif</c> o, si la base mira antes
+/// la razón social, con <c>IX_Empresas_TenantId_RazonSocial</c> (<see cref="DatoEmpresaDuplicadoException"/>). Relee por CIF la
+/// Empresa que acaba de crear la primera y la trata igual que si ya hubiera estado (normalmente, reutilizarla). Si no hay
+/// ninguna con ese CIF y el choque es de razón social, la razón social es de otra Empresa con otro CIF: responde el error de
+/// razón social del campo.
 /// </para>
 /// Pide la misma capacidad que el alta del contrato de acceso (<see cref="CapacidadInbound.GestionarInbound"/>). No crea ni
 /// cambia invitaciones ni vincula Tenant TEC alguno.
 /// </summary>
 public class DarDeAltaEmpresaContratistaCommandHandler(
     IEmpresaRepository repositorio, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
-    IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos)
+    IEmpresasQueryContext empresasContext, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUserService)
     : IRequestHandler<DarDeAltaEmpresaContratistaCommand, Result<EmpresaContratistaDadaDeAlta>>
 {
     public async Task<Result<EmpresaContratistaDadaDeAlta>> Handle(
@@ -69,17 +74,19 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(AutorizacionInboundErrores.SinCapacidad);
 
+        var idsElegibles = await AlcanceEmpresasContratistas.IdsElegiblesAsync(
+            alcanceDatos, currentUserService, contratosContext.ContratosAcceso, cancellationToken);
+
         var existente = await repositorio.ObtenerDuplicadaPorCifAsync(request.Cif, cancellationToken: cancellationToken);
         if (existente is not null)
-            return await ResolverExistenteAsync(existente, cancellationToken);
+            return await ResolverExistenteAsync(existente, idsElegibles, cancellationToken);
 
         // Los dos pasos de CrearEmpresaCommand: la regla de alta (activa, sin distinguir mayúsculas) y lo que rechazaría
         // IX_Empresas_TenantId_RazonSocial (bajas incluidas, con su error que pide restaurarla).
         var razonSocial = request.RazonSocial.Trim();
         if (await repositorio.ExisteConRazonSocialAsync(razonSocial, cancellationToken: cancellationToken))
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false));
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, razonSocial, cancellationToken: cancellationToken)
-            is { } razonSocialDuplicada)
+        if (await ErrorDeRazonSocialAsync(razonSocial, idsElegibles, cancellationToken) is { } razonSocialDuplicada)
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(razonSocialDuplicada);
 
         var empresa = Empresa.CrearComoContraparte(razonSocial, request.Cif);
@@ -88,22 +95,43 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (CifEmpresaDuplicadoException)
+        catch (DatoEmpresaDuplicadoException choque)
         {
-            // Otra alta con el mismo CIF guardó antes: el contexto ya descartó la fila fallida y se lee la que ganó.
+            // Otra alta guardó antes: el contexto ya descartó la fila fallida y se lee la que ganó.
             var ganadora = await repositorio.ObtenerDuplicadaPorCifAsync(request.Cif, cancellationToken: cancellationToken);
-            if (ganadora is null)
-                throw;
-            return await ResolverExistenteAsync(ganadora, cancellationToken);
+            if (ganadora is not null)
+                return await ResolverExistenteAsync(ganadora, idsElegibles, cancellationToken);
+            if (choque.EsRazonSocial)
+                return Result.Fallo<EmpresaContratistaDadaDeAlta>(
+                    await ErrorDeRazonSocialAsync(razonSocial, idsElegibles, cancellationToken)
+                    ?? DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false));
+            throw;
         }
 
         return Result.Exito(new EmpresaContratistaDadaDeAlta(empresa.Id, empresa.RazonSocial, empresa.Cif, Reutilizada: false));
     }
 
-    private async Task<Result<EmpresaContratistaDadaDeAlta>> ResolverExistenteAsync(Empresa existente, CancellationToken cancellationToken)
+    /// <summary>
+    /// Lo que rechazaría <c>IX_Empresas_TenantId_RazonSocial</c> (<see cref="DuplicadosEmpresa.ComprobarRazonSocialAsync"/>), con
+    /// la misma regla de visibilidad que el CIF: solo se dice que está de baja si el Gestor CAE puede elegir esa Empresa.
+    /// </summary>
+    private async Task<Error?> ErrorDeRazonSocialAsync(
+        string razonSocial, IReadOnlyList<Guid>? idsElegibles, CancellationToken cancellationToken)
+    {
+        var duplicada = await repositorio.ObtenerDuplicadaPorRazonSocialAsync(razonSocial, cancellationToken: cancellationToken);
+        if (duplicada is null)
+            return null;
+
+        var dadaDeBaja = duplicada.EstaEliminado
+            && await AlcanceEmpresasContratistas.EsElegibleAsync(duplicada, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken);
+        return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja);
+    }
+
+    private async Task<Result<EmpresaContratistaDadaDeAlta>> ResolverExistenteAsync(
+        Empresa existente, IReadOnlyList<Guid>? idsElegibles, CancellationToken cancellationToken)
     {
         // Primero el alcance: de una Empresa que el Gestor CAE no puede elegir no se dice ni si está de baja ni si es la propia.
-        if (!await AlcanceEmpresasContratistas.EsElegibleAsync(existente, empresasContext.RelacionesEmpresariales, alcanceDatos, cancellationToken))
+        if (!await AlcanceEmpresasContratistas.EsElegibleAsync(existente, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken))
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false));
 
         if (existente.EstaEliminado)

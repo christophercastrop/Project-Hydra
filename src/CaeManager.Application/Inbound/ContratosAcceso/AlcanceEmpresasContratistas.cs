@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.RelacionesEmpresariales;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,58 +8,76 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 
 /// <summary>
 /// Qué Empresas puede elegir o reutilizar como Empresa contratista un Gestor CAE en el alta de un contrato de acceso (B-06,
-/// opción (a) de la subcoordinadora de Inbound, 2026-11-24). Sin recorte de cartera (alcance <c>null</c> en
-/// <see cref="IAlcanceDatosService"/>) o con la Asignación de Cartera del Tenant entero (listas explícitas con todas las
-/// Empresas), todas las Empresas del Tenant. Con una cartera acotada, solo:
+/// decisiones de la subcoordinadora de Inbound del 2026-11-24, pendientes de que Chris las confirme). Siempre entran las
+/// Empresas contraparte sin ninguna Relación Empresarial, ni como proveedora ni como cliente, vigente o cerrada: las que da de
+/// alta Inbound (<see cref="Empresa.CrearComoContraparte"/>) y no cuelgan de ningún Cliente empresarial. Además, según el papel
+/// y el alcance de quien mira:
 /// <list type="bullet">
-/// <item>las que su Asignación de Cartera ya le deja ver en Outbound: Empresas, Clientes empresariales y Subcontratas visibles
-/// (<see cref="IAlcanceDatosService.ObtenerEmpresaIdsVisiblesAsync"/>,
+/// <item><b>Papel Inbound</b> (<see cref="PapelActivo.Inbound"/>, opción 2): el papel Inbound no abre los lectores de Outbound
+/// del Tenant TCE (la regla de B-03 que sigue <c>AlcanceDatosService</c>), así que su cartera, aunque sea la del Tenant entero
+/// (CHECK D-7), no se usa para listar Clientes empresariales ni Subcontratas de Outbound. Solo se añaden las Empresas que ya son
+/// Empresa contratista de algún contrato de acceso vivo del Tenant cuyo Cliente empresarial está en su alcance
+/// (<see cref="ContratoAccesoAutorizacion"/>, el mismo criterio con el que ve esos contratos). Una Empresa que es a la vez
+/// Subcontrata de Outbound y Empresa contratista de un contrato entra por esto último.</item>
+/// <item><b>Otro papel con el Tenant entero</b> (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>: acceso total
+/// o Asignación de Cartera universal): todas las Empresas del Tenant, también las dadas de baja, que las listas explícitas de
+/// una cartera universal no traen.</item>
+/// <item><b>Otro papel con una cartera acotada</b> (opción (a)): las que su Asignación de Cartera ya le deja ver en Outbound:
+/// Empresas, Clientes empresariales y Subcontratas visibles (<see cref="IAlcanceDatosService.ObtenerEmpresaIdsVisiblesAsync"/>,
 /// <see cref="AlcanceDatosServiceExtensions.ClientesEmpresarialesVisiblesAsync"/> y
-/// <see cref="IAlcanceDatosService.ObtenerSubcontrataIdsVisiblesAsync"/>);</item>
-/// <item>las Empresas contraparte sin ninguna Relación Empresarial, ni como proveedora ni como cliente, vigente o cerrada: las
-/// que da de alta Inbound (<see cref="Empresa.CrearComoContraparte"/>) y no cuelgan de ningún Cliente empresarial.</item>
+/// <see cref="IAlcanceDatosService.ObtenerSubcontrataIdsVisiblesAsync"/>). Una lista <c>null</c> sin el Tenant entero cuenta
+/// como vacía: falla cerrado.</item>
 /// </list>
 /// El papel se lee en la Relación Empresarial y no en la nulidad de <c>EsCritico</c> o <c>NivelServicio</c>
 /// (ADR-011 § 2.3; trinquete <c>RolDeEmpresaPorDiscriminadorNoCreceTests</c>). Una relación cerrada también cuenta como rol, para
 /// que una Subcontrata que dejó de trabajar para un Cliente empresarial fuera de cartera no reaparezca como contraparte libre. Lo que
-/// esta regla no ve: un Cliente empresarial sin ninguna Relación Empresarial (recién dado de alta y sin Subcontratas ni Empresa
-/// propia que trabaje para él) cuenta como contraparte sin rol. El Tenant lo deciden el filtro global de EF y la RLS de
-/// <c>Empresas</c> y <c>RelacionesEmpresariales</c>; aquí no se ignora ningún filtro.
+/// esta regla no ve: un Cliente empresarial o una Subcontrata sin ninguna Relación Empresarial (recién dados de alta, sin nadie
+/// que trabaje para ellos ni Cliente empresarial para el que trabajen) cuentan como contraparte sin rol. El Tenant lo deciden el
+/// filtro global de EF y la RLS de <c>Empresas</c>, <c>RelacionesEmpresariales</c> y <c>ContratosAcceso</c>; aquí no se ignora
+/// ningún filtro.
 /// </summary>
 internal static class AlcanceEmpresasContratistas
 {
     /// <summary>
-    /// Las Empresas que la Asignación de Cartera deja ver, o <c>null</c> si el alcance no recorta nada. Falla cerrado: solo es
-    /// <c>null</c> si las tres listas lo son.
+    /// Las Empresas que, además de las contraparte sin rol, puede elegir quien mira, o <c>null</c> si no se recorta nada (otro
+    /// papel con el Tenant entero).
     /// </summary>
-    internal static async Task<IReadOnlyList<Guid>?> IdsDeCarteraAsync(IAlcanceDatosService alcance, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<Guid>?> IdsElegiblesAsync(
+        IAlcanceDatosService alcance, ICurrentUserService usuario, IQueryable<ContratoAcceso> contratos,
+        CancellationToken cancellationToken)
     {
+        if (await usuario.ObtenerPapelActivoAsync() == PapelActivo.Inbound)
+        {
+            var clientesVisibles = await alcance.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+            var visibles = clientesVisibles is null ? contratos : contratos.Where(c => clientesVisibles.Contains(c.ClienteEmpresarialId));
+            return await visibles.Select(c => c.EmpresaContratistaId).Distinct().ToListAsync(cancellationToken);
+        }
+
+        if (await alcance.AlcanzaElTenantEnteroAsync(cancellationToken))
+            return null;
+
         var empresas = await alcance.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var clientesEmpresariales = await alcance.ClientesEmpresarialesVisiblesAsync(cancellationToken);
         var subcontratas = await alcance.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken);
-        if (empresas is null && clientesEmpresariales is null && subcontratas is null)
-            return null;
-
         return [.. (empresas ?? []).Concat(clientesEmpresariales ?? []).Concat(subcontratas ?? []).Distinct()];
     }
 
-    /// <summary>Recorta <paramref name="empresas"/> a las que puede elegir quien tiene la cartera <paramref name="idsDeCartera"/>.</summary>
+    /// <summary>Recorta <paramref name="empresas"/> a las que puede elegir quien tiene los ids elegibles <paramref name="idsElegibles"/>.</summary>
     internal static IQueryable<Empresa> Acotar(
-        IQueryable<Empresa> empresas, IQueryable<RelacionEmpresarial> relaciones, IReadOnlyList<Guid>? idsDeCartera) =>
-        idsDeCartera is null
+        IQueryable<Empresa> empresas, IQueryable<RelacionEmpresarial> relaciones, IReadOnlyList<Guid>? idsElegibles) =>
+        idsElegibles is null
             ? empresas
-            : empresas.Where(e => idsDeCartera.Contains(e.Id)
+            : empresas.Where(e => idsElegibles.Contains(e.Id)
                 || (!e.EsPropia && !relaciones.Any(r => r.ProveedoraId == e.Id || r.ClienteId == e.Id)));
 
     /// <summary>
-    /// Si <paramref name="empresa"/> (también una dada de baja, que las listas de cartera no traen) es elegible con el alcance
-    /// actual: la misma regla que <see cref="Acotar"/>, para una Empresa ya cargada.
+    /// Si <paramref name="empresa"/> (también una dada de baja) es elegible con los ids elegibles <paramref name="idsElegibles"/>:
+    /// la misma regla que <see cref="Acotar"/>, para una Empresa ya cargada.
     /// </summary>
     internal static async Task<bool> EsElegibleAsync(
-        Empresa empresa, IQueryable<RelacionEmpresarial> relaciones, IAlcanceDatosService alcance, CancellationToken cancellationToken)
+        Empresa empresa, IReadOnlyList<Guid>? idsElegibles, IQueryable<RelacionEmpresarial> relaciones, CancellationToken cancellationToken)
     {
-        var idsDeCartera = await IdsDeCarteraAsync(alcance, cancellationToken);
-        if (idsDeCartera is null || idsDeCartera.Contains(empresa.Id))
+        if (idsElegibles is null || idsElegibles.Contains(empresa.Id))
             return true;
 
         return !empresa.EsPropia

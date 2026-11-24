@@ -526,7 +526,7 @@
     <value>No és a la llista?</value>
   </data>
   <data name="AltaEmpresaNuevaAyuda" xml:space="preserve">
-    <value>Dona-la d&apos;alta amb el seu CIF o NIF i la seva raó social. Si aquest CIF ja està donat d&apos;alta, es tria aquesta Empresa contractista i no se&apos;n crea cap altra.</value>
+    <value>Dona-la d&apos;alta amb el seu CIF o NIF i la seva raó social. Si aquest CIF ja és d&apos;una Empresa contractista que pots triar, queda triada i no se&apos;n crea cap altra.</value>
   </data>
   <data name="AltaEmpresaCif" xml:space="preserve">
     <value>CIF o NIF</value>

@@ -8,9 +8,16 @@ public class AlcanceDatosServiceFalso(
     IReadOnlyList<Guid>? subcontrataIdsVisibles = null, IReadOnlyList<Guid>? conexionesIntegracionAjenas = null,
     IReadOnlyList<Guid>? empresaIdsParaGestion = null, IReadOnlyList<Guid>? subcontrataIdsParaGestion = null,
     IReadOnlyList<Guid>? centroIdsParaGestion = null, bool ladoDeGestion = true, IReadOnlyList<Guid>? vehiculoIdsVisibles = null,
-    bool? triajeVisible = null, IReadOnlyList<Guid>? buzonesPersonalesPropios = null)
+    bool? triajeVisible = null, IReadOnlyList<Guid>? buzonesPersonalesPropios = null, bool? alcanzaElTenantEntero = null)
     : IAlcanceDatosService
 {
+    /// <summary>
+    /// Por defecto igual que el acceso total, como la implementación por defecto de la interfaz (falla cerrado). El test que
+    /// simule una Asignación de Cartera universal (listas explícitas, sin acceso total) pasa <c>alcanzaElTenantEntero: true</c>.
+    /// </summary>
+    public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(alcanzaElTenantEntero ?? tieneAccesoTotal);
+
     /// <summary>Por defecto vacío, como la implementación por defecto de la interfaz (falla cerrado).</summary>
     public Task<IReadOnlyList<Guid>> BuzonesPersonalesPropiosAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(buzonesPersonalesPropios ?? []);
