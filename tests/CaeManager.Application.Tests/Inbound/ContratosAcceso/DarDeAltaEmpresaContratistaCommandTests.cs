@@ -213,7 +213,10 @@ public class DarDeAltaEmpresaContratistaCommandTests
     public async Task Sin_la_capacidad_de_gestionar_Inbound_el_selector_sale_vacio()
     {
         var contexto = new EmpresasQueryContextFalso();
-        contexto.ListaEmpresas.Add(Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre));
+        // Del Tenant actual: que la lista vacía solo pueda venir de la capacidad, no del filtro de Tenant del selector.
+        var contraparte = Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre);
+        FijarTenant(contraparte, _tenant);
+        contexto.ListaEmpresas.Add(contraparte);
         var autorizacion = new AutorizacionQueNiega();
 
         var opciones = await Selector(contexto, new AlcanceDatosServiceFalso(), autorizacion)
