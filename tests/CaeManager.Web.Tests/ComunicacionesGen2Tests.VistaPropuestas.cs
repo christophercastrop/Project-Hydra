@@ -76,7 +76,7 @@ public partial class ComunicacionesGen2Tests
         await ElegirVistaAsync(cut, "Abiertas");
 
         ConsultasDeLista(mediador).Last().SoloConRecordatorioPropuesto.Should().BeFalse();
-        cut.FindAll(".bandeja-propuestas-cab").Should().BeEmpty("la cabecera de la vista es solo de la vista");
+        cut.FindAll(".propuestas-cab").Should().BeEmpty("la cabecera de la vista es solo de la vista");
         AsuntosVisibles(cut).Should().HaveCount(3);
     }
 
@@ -88,7 +88,7 @@ public partial class ComunicacionesGen2Tests
         await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
 
         AsuntosVisibles(cut).Should().BeEquivalentTo(["Certificado sin respuesta", "Alta sin respuesta"]);
-        var cabecera = cut.Find(".bandeja-propuestas-cab");
+        var cabecera = cut.Find(".propuestas-cab");
         cabecera.TextContent.Should().Contain("Propuesto por Vega");
         cabecera.TextContent.Should().Contain("Correos que Vega propone enviar. Ninguno sale sin tu aprobación.");
         cabecera.QuerySelector(".badge-sistema").Should().NotBeNull("el distintivo de la cabecera es el de sistema, en cian");
