@@ -512,12 +512,23 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return EventCallback.Factory.Create(this, async () =>
         {
             await RecargarSiMismaAperturaAsync(apertura);
-            await CargarListaAsync();
+            await RecargarListaSiSigueVivaAsync();
         });
     }
 
-    /// <summary>Descartar o deshacer el descarte de un recordatorio propuesto: solo cambia la lista (y la cifra de «Propuestas»), no el hilo.</summary>
-    private EventCallback RecargaListaCallback => EventCallback.Factory.Create(this, CargarListaAsync);
+    /// <summary>
+    /// Descartar o deshacer el descarte de un recordatorio propuesto: solo cambia la lista (y la cifra de «Propuestas»), no el hilo.
+    /// «Deshacer» vive en un aviso que sobrevive a la fila «Propuesto» y a la propia página: se recarga la lista mientras la página siga
+    /// viva, aunque ya enseñe otra conversación (la lista es de la página, no del hilo), y no se hace nada si ya se retiró.
+    /// </summary>
+    private EventCallback RecargaListaCallback => EventCallback.Factory.Create(this, RecargarListaSiSigueVivaAsync);
+
+    /// <summary>
+    /// La guarda de página retirada para las recargas que llegan desde un componente hijo o un aviso tras un comando: si DisposeAsync ya
+    /// corrió, _ciclo está cancelado y liberado, y cargar la lista pediría su Token sobre una página que ya no se ve (mismo criterio que
+    /// la reconexión de buzón).
+    /// </summary>
+    private Task RecargarListaSiSigueVivaAsync() => _ciclo.IsCancellationRequested ? Task.CompletedTask : CargarListaAsync();
 
     private bool VentanaAbierta =>
         _detalle?.Canal == CanalConversacion.WhatsApp &&

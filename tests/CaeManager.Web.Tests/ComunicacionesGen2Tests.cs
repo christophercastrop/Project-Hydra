@@ -386,7 +386,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var mediador = new MediadorControlado(escenario.Responder);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
-        Services.AddSingleton<ILogger<Bandeja>>(_ => NullLogger<Bandeja>.Instance);
+        // TryAdd: un caso que mira lo que la página registra (LoggerQueGuarda) lo pone antes de renderizar.
+        Services.TryAddSingleton<ILogger<Bandeja>>(_ => NullLogger<Bandeja>.Instance);
         Services.AddSingleton<ILogger<RecordatorioPropuesto>>(_ => NullLogger<RecordatorioPropuesto>.Instance);
         // Con Tenant activo (selector «Empresa gestionada», PR-S2b) la página se suscribe al notificador: uno inerte.
         if (tenantActivo is { } activo)

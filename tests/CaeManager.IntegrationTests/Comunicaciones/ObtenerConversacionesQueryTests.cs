@@ -842,6 +842,55 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
                 .Should().BeNull("la vista no la lista, así que el hilo tampoco enseña la fila «Propuesto»");
     }
 
+    /// <summary>
+    /// El «Para» de la vista «Propuestas» se resuelve en PostgreSQL (una subconsulta por conversación con ORDER BY ... LIMIT 1, sin traer
+    /// los entrantes a memoria) y desempata como la fila del hilo: a igual FechaUtc, el Id mayor en el orden de <c>uuid</c> de PostgreSQL,
+    /// que es el de su texto (no el de <see cref="Guid.CompareTo(Guid)"/>). Dos conversaciones, para que el último sea por conversación.
+    /// </summary>
+    [Fact]
+    public async Task El_destinatario_de_la_vista_Propuestas_desempata_por_Id_en_la_base_de_datos_como_la_fila_del_hilo()
+    {
+        var ahora = DateTime.UtcNow;
+        var instante = new DateTime(ahora.Year, ahora.Month, ahora.Day, 8, 0, 0, DateTimeKind.Utc).AddDays(-11);
+        var calendario = new CalendarioLaboralOperadorCae([]);
+        var esperados = new Dictionary<Guid, string>();
+        await using (var contexto = CrearContexto())
+        {
+            Conversacion EsperandoConEmpate(string asunto)
+            {
+                var conversacion = new Conversacion(asunto);
+                var uno = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, $"uno-{asunto}@externo.test", "<p>Uno</p>",
+                    instante, $"ext-uno-{asunto}");
+                var otro = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, $"otro-{asunto}@externo.test", "<p>Otro</p>",
+                    instante, $"ext-otro-{asunto}");
+                conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10));
+                esperados[conversacion.Id] = string.CompareOrdinal(uno.Id.ToString(), otro.Id.ToString()) > 0 ? uno.Remitente : otro.Remitente;
+                return conversacion;
+            }
+
+            var a = EsperandoConEmpate("a");
+            var b = EsperandoConEmpate("b");
+            contexto.Conversaciones.AddRange(a, b);
+            await contexto.SaveChangesAsync();
+            contexto.PropuestasRecordatorioConversacion.AddRange(
+                PropuestaRecordatorioConversacion.ProponerSiCorresponde(a, ahora, calendario)!,
+                PropuestaRecordatorioConversacion.ProponerSiCorresponde(b, ahora, calendario)!);
+            await contexto.SaveChangesAsync();
+        }
+
+        var vista = await EjecutarAsync(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true));
+
+        vista.Elementos.Should().HaveCount(2);
+        await using var contextoHilo = CrearContexto();
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        foreach (var fila in vista.Elementos)
+        {
+            fila.RecordatorioPropuestoDestinatario.Should().Be(esperados[fila.Id], "a igual FechaUtc gana el Id mayor según PostgreSQL");
+            (await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(fila.Id), CancellationToken.None))!.Destinatario
+                .Should().Be(fila.RecordatorioPropuestoDestinatario, "la vista y la fila del hilo desempatan igual");
+        }
+    }
+
     private async Task<Application.Common.ResultadoPaginado<ConversacionListaDto>> EjecutarAsync(ObtenerConversacionesQuery query)
     {
         await using var contexto = CrearContexto();

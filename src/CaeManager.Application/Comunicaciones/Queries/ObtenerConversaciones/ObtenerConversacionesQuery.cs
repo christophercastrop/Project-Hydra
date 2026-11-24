@@ -595,23 +595,35 @@ public class ObtenerConversacionesQueryHandler(
     /// <summary>
     /// A quién saldría el recordatorio de cada conversación de la página: el remitente del último mensaje entrante con id externo, el mismo
     /// filtro y el mismo orden que el «Para» de la fila del hilo (<see cref="RecordatoriosPropuestosPendientes.AQuienResponderia"/>). Una sola
-    /// lectura por los Ids de la página ya paginada. Sin entrante, la conversación no aparece en el diccionario.
+    /// lectura por los Ids de la página ya paginada, resuelta en la base de datos: una subconsulta escalar por conversación con
+    /// <c>ORDER BY ... LIMIT 1</c>, así que viaja un remitente por conversación y no todos sus entrantes. Sin entrante, la conversación no
+    /// aparece en el diccionario.
     /// </summary>
     private async Task<Dictionary<Guid, string>> ObtenerDestinatariosDeRecordatorioAsync(
         List<Guid> conversacionIds, CancellationToken cancellationToken)
     {
         if (conversacionIds.Count == 0) return [];
 
-        var entrantes = await comunicacionesContext.Mensajes
-            .AQuienResponderia()
-            .Where(m => conversacionIds.Contains(m.ConversacionId))
-            .Select(m => new { m.Id, m.ConversacionId, m.Remitente, m.FechaUtc })
-            .ToListAsync(cancellationToken);
+        // Capturada fuera de la expresión: EF no expande un método de extensión dentro de la proyección, sí un IQueryable capturado.
+        var aQuienResponderia = comunicacionesContext.Mensajes.AQuienResponderia();
 
         // Con dos entrantes del mismo instante (Graph da la fecha al segundo) desempata por Id, igual que la fila del hilo.
-        return entrantes
-            .GroupBy(m => m.ConversacionId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.FechaUtc).ThenByDescending(m => m.Id).First().Remitente);
+        var destinatarios = await comunicacionesContext.Conversaciones
+            .Where(c => conversacionIds.Contains(c.Id))
+            .Select(c => new
+            {
+                c.Id,
+                Remitente = aQuienResponderia
+                    .Where(m => m.ConversacionId == c.Id)
+                    .OrderByDescending(m => m.FechaUtc)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.Remitente)
+                    .FirstOrDefault()
+            })
+            .Where(d => d.Remitente != null)
+            .ToListAsync(cancellationToken);
+
+        return destinatarios.ToDictionary(d => d.Id, d => d.Remitente!);
     }
 
     private static string TruncarParaPreview(string? cuerpoHtml)

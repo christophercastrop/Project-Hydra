@@ -123,13 +123,41 @@ public class ObtenerConversacionesVistaPropuestasTests
     {
         var escenario = new Escenario();
 
-        // Un usuario cuya cartera no incluye a la Empresa de ninguna conversación con propuesta.
-        var lista = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true), Guid.NewGuid());
-        var recuento = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, TamanoPagina: 1), Guid.NewGuid());
+        // Control del instrumento: las dos Empresas del escenario tienen una propuesta pendiente de verdad, y quien tiene la otra en su
+        // cartera la ve. Sin esto, «no sale» podría deberse a que no hay nada que listar.
+        (await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true), escenario.EmpresaOtra))
+            .Elementos.Select(c => c.Id).Should().Equal([escenario.PropuestaDeOtraCartera]);
 
-        lista.Elementos.Should().BeEmpty();
-        lista.TotalElementos.Should().Be(0);
-        recuento.TotalElementos.Should().Be(0, "el recuento sale de la misma visibilidad que la lista");
+        // La cartera tiene solo una de las dos Empresas con propuesta pendiente (y, en ella, conversaciones sin propuesta pendiente).
+        var lista = await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true), escenario.EmpresaVisible);
+        var recuento = await escenario.Lista(
+            new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true, TamanoPagina: 1), escenario.EmpresaVisible);
+
+        lista.Elementos.Select(c => c.Id).Should().Equal([escenario.ConPropuestaPendiente],
+            "solo la propuesta de la Empresa en cartera: la de la otra queda fuera por la cartera, y las demás de la cartera por el filtro");
+        lista.TotalElementos.Should().Be(1);
+        recuento.TotalElementos.Should().Be(1, "el recuento sale de la misma visibilidad que la lista");
+        recuento.Elementos.Select(c => c.Id).Should().Equal([escenario.ConPropuestaPendiente]);
+    }
+
+    [Fact]
+    public async Task Con_dos_entrantes_del_mismo_instante_el_destinatario_desempata_por_Id_como_la_fila_del_hilo()
+    {
+        var escenario = new Escenario();
+        var conversacion = escenario.Comunicaciones.ListaConversaciones.Single(c => c.Id == escenario.ConPropuestaPendiente);
+        var instante = Ahora.AddDays(-10.5);
+        var uno = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "uno@empresa.example", "<p>a</p>", instante, "ext-a");
+        var otro = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "otro@empresa.example", "<p>b</p>", instante, "ext-b");
+        var (menor, mayor) = uno.Id.CompareTo(otro.Id) < 0 ? (uno, otro) : (otro, uno);
+        // El de Id menor va primero: un orden estable sin desempate (o con el desempate al revés) se quedaría con él.
+        escenario.Comunicaciones.ListaMensajes.AddRange([menor, mayor]);
+
+        var fila = (await escenario.Lista(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true))).Elementos.Single();
+
+        fila.RecordatorioPropuestoDestinatario.Should().Be(mayor.Remitente, "FechaUtc desc y, a igual fecha, Id desc");
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(escenario.Comunicaciones, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
+        dto!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario, "la fila de la lista y la del hilo desempatan igual");
     }
 
     [Fact]

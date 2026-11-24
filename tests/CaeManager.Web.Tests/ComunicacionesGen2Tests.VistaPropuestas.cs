@@ -1,14 +1,19 @@
 using Bunit;
+using CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion;
+using CaeManager.Application.Comunicaciones.Commands.RestaurarRecordatorioConversacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -184,44 +189,172 @@ public partial class ComunicacionesGen2Tests
                 "el nombre accesible empieza por el texto visible y dice de qué conversación es");
     }
 
-    [Fact]
-    public async Task En_el_modo_tabla_la_vista_Propuestas_conserva_su_cabecera_con_el_distintivo_de_Vega()
+    private static IReadOnlyList<AngleSharp.Dom.IElement> FilasDeLaTabla(IRenderedComponent<Bandeja> cut) =>
+        cut.FindAll(".tabla-conversaciones-fila:not(.tabla-conversaciones-cabecera)");
+
+    private static async Task VerTablaAsync(IRenderedComponent<Bandeja> cut)
     {
-        var (_, cut, _) = RenderizarConPropuestas();
+        await cut.Find(".bandeja-lista .bandeja-lis-cab .bandeja-mini").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.FindAll(".tabla-conversaciones").Should().ContainSingle());
+    }
+
+    [Fact]
+    public async Task En_el_modo_tabla_cada_fila_de_Propuestas_lleva_el_distintivo_a_quien_saldria_y_Revisar_propuesta_que_abre_la_conversacion()
+    {
+        var (escenario, cut, mediador) = RenderizarConPropuestas();
+        var elegida = escenario.Conversaciones.Single(c => c.Asunto == "Alta sin respuesta").Id;
         await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
 
-        await cut.Find(".bandeja-lista .bandeja-lis-cab .bandeja-mini").ClickAsync(new MouseEventArgs());
+        await VerTablaAsync(cut);
 
         var cabecera = cut.Find(".propuestas-cab");
         cabecera.TextContent.Should().Contain("Ninguno sale sin tu aprobación");
         cabecera.QuerySelector(".badge-sistema").Should().NotBeNull();
+        var filas = FilasDeLaTabla(cut);
+        filas.Should().HaveCount(2);
+        foreach (var fila in filas)
+        {
+            fila.QuerySelector("[data-testid='distintivo-vega'].badge-sistema")!.TextContent.Trim().Should().Be("Propuesto por Vega",
+                "la tabla no puede enseñar las propuestas como conversaciones ordinarias");
+            fila.QuerySelector("[data-testid='revisar-propuesta']")!.TextContent.Trim().Should().Be("Revisar propuesta");
+        }
+
+        cut.FindAll(".tabla-propuesta-para").Select(p => p.TextContent.Trim()).Should().Equal([$"Para {Destinatario}"],
+            "solo la que tiene un entrante al que responder dice a quién saldría");
+        var deLaElegida = filas.Single(f => f.QuerySelector(".tabla-conversaciones-asunto button")!.TextContent.Trim() == "Alta sin respuesta");
+        deLaElegida.QuerySelector("[data-testid='revisar-propuesta']")!.GetAttribute("aria-label").Should().Be("Revisar propuesta de «Alta sin respuesta»");
+
+        await deLaElegida.QuerySelector("[data-testid='revisar-propuesta']")!.ClickAsync(new MouseEventArgs());
+
+        TituloAbierto(cut).Should().Be("Alta sin respuesta");
+        mediador.Enviados.OfType<ObtenerRecordatorioPropuestoConversacionQuery>().Select(q => q.ConversacionId).Should().Contain(elegida,
+            "igual que en la lista: abre la conversación con la fila «Propuesto» de siempre");
     }
 
     [Fact]
-    public async Task Descartar_la_propuesta_desde_el_hilo_recarga_la_lista_para_que_la_fila_y_la_cifra_no_sigan_diciendo_lo_contrario()
+    public async Task En_el_modo_tabla_con_el_rol_de_consulta_Propuestas_lleva_el_distintivo_pero_no_Revisar_propuesta()
     {
+        this.ConRolDeEscritura(Roles.Consulta);
+        var (_, cut, _) = RenderizarConPropuestas();
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+
+        await VerTablaAsync(cut);
+
+        FilasDeLaTabla(cut).Should().HaveCount(2).And.OnlyContain(f => f.QuerySelector("[data-testid='distintivo-vega']") != null);
+        cut.FindAll("[data-testid='revisar-propuesta']").Should().BeEmpty("aprobar o descartar escribe: Consulta no ve la acción");
+    }
+
+    /// <summary>
+    /// Dos conversaciones con propuesta; descartar la de «Certificado sin respuesta» la quita del doble del mediador, como haría el servidor,
+    /// de modo que la recarga de la lista se ve en la pantalla: su fila desaparece y la cifra de la vista baja.
+    /// </summary>
+    private (Escenario Escenario, IRenderedComponent<Bandeja> Cut, MediadorControlado Mediador, ConversacionListaDto Descartable)
+        RenderizarConPropuestaDescartable(LoggerQueGuarda? logger = null)
+    {
+        if (logger is not null) Services.AddSingleton<ILogger<Bandeja>>(logger);
         var escenario = new Escenario();
-        var conversacion = Conversacion("Certificado sin respuesta", ClienteRefrielectric) with { RecordatorioPropuesto = true, RecordatorioPropuestoDestinatario = Destinatario };
-        escenario.Conversaciones.Add(conversacion);
-        escenario.Detalle = _ => DetalleDe(conversacion);
+        var descartable = Conversacion("Certificado sin respuesta", ClienteRefrielectric) with { RecordatorioPropuesto = true, RecordatorioPropuestoDestinatario = Destinatario };
+        escenario.Conversaciones.AddRange([descartable, Conversacion("Alta sin respuesta", ClienteEbro) with { RecordatorioPropuesto = true }]);
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
         escenario.Interceptar = p => p switch
         {
-            ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == conversacion.Id => Ya(new RecordatorioPropuestoDto(
-                Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), Destinatario)),
-            CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion.DescartarRecordatorioConversacionCommand => Ya(Result.Exito()),
+            ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == descartable.Id
+                && escenario.Conversaciones.Single(c => c.Id == descartable.Id).RecordatorioPropuesto => Ya(new RecordatorioPropuestoDto(
+                    Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), Destinatario)),
+            DescartarRecordatorioConversacionCommand c => Ya(CambiarPropuesta(escenario, c.ConversacionId, pendiente: false)),
+            RestaurarRecordatorioConversacionCommand c => Ya(CambiarPropuesta(escenario, c.ConversacionId, pendiente: true)),
             _ => null
         };
         var (cut, mediador) = Renderizar(escenario);
-        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
-        await SeleccionarFila(cut, conversacion.Asunto);
+        return (escenario, cut, mediador, descartable);
+    }
+
+    private static Result CambiarPropuesta(Escenario escenario, Guid conversacionId, bool pendiente)
+    {
+        var indice = escenario.Conversaciones.FindIndex(c => c.Id == conversacionId);
+        escenario.Conversaciones[indice] = escenario.Conversaciones[indice] with { RecordatorioPropuesto = pendiente };
+        return Result.Exito();
+    }
+
+    private static async Task<IRenderedComponent<RecordatorioPropuesto>> DescartarDesdeElHiloAsync(IRenderedComponent<Bandeja> cut, string asunto)
+    {
+        await SeleccionarFila(cut, asunto);
         cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
         var recordatorio = cut.FindComponent<RecordatorioPropuesto>();
         await recordatorio.FindAll("button").Single(b => b.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
-        var listasAntes = ConsultasDeLista(mediador).Count(q => q.SoloConRecordatorioPropuesto);
-
         await recordatorio.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Descartar").ClickAsync(new MouseEventArgs());
+        return recordatorio;
+    }
 
-        cut.WaitForAssertion(() => ConsultasDeLista(mediador).Count(q => q.SoloConRecordatorioPropuesto).Should().Be(listasAntes + 1,
-            "descartar cambia qué conversaciones tienen una propuesta pendiente: la lista de la vista se vuelve a pedir"));
+    private ToastMensaje AvisoConDeshacer() =>
+        Services.GetRequiredService<ToastService>().Mensajes.Single(m => m.TextoAccion == "Deshacer" && m.OnAccion is not null);
+
+    [Fact]
+    public async Task Descartar_la_propuesta_desde_el_hilo_quita_su_fila_de_la_vista_y_baja_la_cifra()
+    {
+        var (_, cut, _, descartable) = RenderizarConPropuestaDescartable();
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+        AsuntosVisibles(cut).Should().BeEquivalentTo(["Certificado sin respuesta", "Alta sin respuesta"]);
+        DisparadorDeVista(cut).QuerySelector(".bandeja-vista-v")!.TextContent.Trim().Should().Be("Propuestas · 2");
+
+        await DescartarDesdeElHiloAsync(cut, descartable.Asunto);
+
+        cut.WaitForAssertion(() =>
+        {
+            AsuntosVisibles(cut).Should().Equal(["Alta sin respuesta"], "descartada, ya no tiene una propuesta pendiente que revisar");
+            DisparadorDeVista(cut).QuerySelector(".bandeja-vista-v")!.TextContent.Trim().Should().Be("Propuestas · 1");
+        }, PlazoEspera);
+    }
+
+    [Fact]
+    public async Task Deshacer_el_descarte_con_otra_conversacion_abierta_restaura_la_propuesta_y_recarga_la_lista_de_la_pagina()
+    {
+        var (_, cut, mediador, descartable) = RenderizarConPropuestaDescartable();
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+        await DescartarDesdeElHiloAsync(cut, descartable.Asunto);
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().Equal(["Alta sin respuesta"]), PlazoEspera);
+        var deshacer = AvisoConDeshacer();
+        await SeleccionarFila(cut, "Alta sin respuesta");
+        TituloAbierto(cut).Should().Be("Alta sin respuesta");
+
+        await cut.InvokeAsync(deshacer.OnAccion!);
+
+        mediador.Enviados.OfType<RestaurarRecordatorioConversacionCommand>().Select(c => c.ConversacionId).Should().Equal([descartable.Id]);
+        cut.WaitForAssertion(() =>
+        {
+            AsuntosVisibles(cut).Should().BeEquivalentTo(["Certificado sin respuesta", "Alta sin respuesta"],
+                "la fila «Propuesto» ya enseña otra conversación, pero la lista es de la página, que sigue viva");
+            DisparadorDeVista(cut).QuerySelector(".bandeja-vista-v")!.TextContent.Trim().Should().Be("Propuestas · 2");
+        }, PlazoEspera);
+    }
+
+    [Fact]
+    public async Task Deshacer_el_descarte_con_la_pagina_ya_retirada_restaura_la_propuesta_sin_tocar_la_pagina()
+    {
+        var logger = new LoggerQueGuarda();
+        var (_, cut, mediador, descartable) = RenderizarConPropuestaDescartable(logger);
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+        await DescartarDesdeElHiloAsync(cut, descartable.Asunto);
+        cut.WaitForAssertion(() => AsuntosVisibles(cut).Should().Equal(["Alta sin respuesta"]), PlazoEspera);
+        var deshacer = AvisoConDeshacer();
+        await CierreDePagina.CerrarPaginaAsync(cut, this);
+        var listasAntes = ListasPedidas(mediador);
+
+        await cut.InvokeAsync(deshacer.OnAccion!);
+
+        mediador.Enviados.OfType<RestaurarRecordatorioConversacionCommand>().Select(c => c.ConversacionId).Should().Equal([descartable.Id],
+            "el aviso sobrevive a la página: el descarte se deshace igualmente");
+        ListasPedidas(mediador).Should().Be(listasAntes, "la página ya no se ve: no hay lista que recargar");
+        logger.Entradas.Should().BeEmpty("cargar la lista de una página retirada pediría el token de un ciclo ya liberado y lo registraría como error");
+    }
+
+    private sealed class LoggerQueGuarda : ILogger<Bandeja>
+    {
+        public List<(LogLevel Nivel, string Mensaje)> Entradas { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entradas.Add((logLevel, formatter(state, exception)));
     }
 }

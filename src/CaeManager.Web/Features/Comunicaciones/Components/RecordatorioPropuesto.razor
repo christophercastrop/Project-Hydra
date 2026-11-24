@@ -268,6 +268,8 @@
         }
 
         ToastService.Mostrar(Textos["ToastRestaurado"], TonoToast.Exito);
+        // Antes de la guarda de esta fila, a propósito: la lista es de la página, que puede seguir viva aunque esta fila ya enseñe otra
+        // conversación o se haya retirado. Si la página también se retiró, su callback no hace nada (Bandeja.RecargarListaSiSigueVivaAsync).
         await alCambiar.InvokeAsync();
         if (_desechado || ConversacionId != conversacionId) return;
         try
