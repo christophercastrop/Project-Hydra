@@ -78,7 +78,7 @@
 }
 
 .dv-corte.on[data-origen="Sugerido"] {
-    background: var(--color-system-tint);
+    background: var(--color-surface);
     border-color: var(--color-system-text);
     color: var(--color-system-text);
 }
@@ -164,7 +164,7 @@
 
 /* Distintivo «Propuesto por TALVEG»: la pastilla de sistema del lienzo (`.badge-sistema` de su bundle; el Badge de la app aún no tiene tono
    Sistema, como en RepartoAdjuntosPanel `.badge-sistema`, de la que toma la métrica). Cian de sistema (DDL-009): lo propone TALVEG, no una persona.
-   shortcut: tinte opaco sobre la superficie para que el texto se lea (>= 4,5:1); con tono Sistema en el Badge, se usa ese. */
+   shortcut: tercera copia de `.badge-sistema`; cuando exista el tono Sistema en el Badge (PR aparte), se usa ese y se borra esta clase. */
 .dv-sistema {
     display: inline-flex;
     align-items: center;
@@ -172,9 +172,14 @@
     padding: 0 calc(var(--space-2) - 1px);
     border: 1px solid color-mix(in srgb, var(--color-system-text) 35%, transparent);
     border-radius: var(--radius-full);
-    background: linear-gradient(var(--color-system-tint), var(--color-system-tint)), var(--color-surface);
+    background: var(--color-surface);
     color: var(--color-system-text);
     font-size: 0.6875rem;
     font-weight: 600;
     line-height: 1rem;
+}
+
+/* Envoltorio de la clave de lista de cada tramo: no pinta ni cuenta para la maquetacion. */
+.dv-item {
+    display: contents;
 }

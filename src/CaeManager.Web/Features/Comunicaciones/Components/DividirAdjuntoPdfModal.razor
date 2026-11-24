@@ -43,7 +43,17 @@
         }
         else
         {
-            @Edicion(_division)
+            <div class="dv-cuerpo" data-division-edicion>
+                @Cortes(_division)
+                @{ var rangos = _division.Rangos; }
+                @{ var claves = new ClavesDeHermanos(); }
+                @for (var i = 0; i < rangos.Count; i++)
+                {
+                    var numero = i + 1;
+                    var rango = rangos[i];
+                    <div class="dv-item" @key="claves.De(rango.Clave)">@Tramo(_division, rango, numero)</div>
+                }
+            </div>
         }
     </ChildContent>
     <Pie>
@@ -254,8 +264,7 @@
         }
     </div>;
 
-    private RenderFragment Edicion(EstadoDivisionPdf division) => @<div class="dv-cuerpo" data-division-edicion>
-        <section class="dv-bloque" aria-label="@Textos["Cortes"]">
+    private RenderFragment Cortes(EstadoDivisionPdf division) => @<section class="dv-bloque" aria-label="@Textos["Cortes"]">
             <div class="dv-cab">
                 <h3>@Textos["Cortes"]</h3>
                 <span class="dv-suave">@Textos["ResumenPdf", division.NumeroPaginas, division.Rangos.Count]</span>
@@ -277,17 +286,10 @@
                             @onclick="() => division.AlternarCorte(p)">@p</button>
                 }
             </div>
-        </section>
+        </section>;
 
-        @{ var rangos = division.Rangos; }
-        @{ var claves = new ClavesDeHermanos(); }
-        @for (var i = 0; i < rangos.Count; i++)
-        {
-            var numero = i + 1;
-            var rango = rangos[i];
-            var asignacion = division.Asignacion(rango);
-            var pendientes = asignacion.Pendientes();
-            <section class="dv-bloque dv-tramo @(asignacion.Omitido ? "omitido" : null)" @key="claves.De(rango.Clave)" data-tramo="@rango.Clave" aria-label="@Textos["DocumentoN", numero]">
+    private RenderFragment Tramo(EstadoDivisionPdf division, RangoPaginas rango, int numero) => @<section class="dv-bloque dv-tramo @(division.Asignacion(rango).Omitido ? "omitido" : null)" data-tramo="@rango.Clave" aria-label="@Textos["DocumentoN", numero]">
+                @{ var asignacion = division.Asignacion(rango); var pendientes = asignacion.Pendientes(); }
                 <div class="dv-cab">
                     <h3>@Textos["DocumentoN", numero]</h3>
                     <span class="dv-suave">@TextoPaginas(rango)</span>
@@ -396,9 +398,7 @@
                 {
                     <p class="dv-falta" role="status" data-falta>@Textos["FaltaParaCrear", string.Join(", ", pendientes.Select(d => Textos[$"Falta{d}"].Value))]</p>
                 }
-            </section>
-        }
-    </div>;
+            </section>;
 
     private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado>
         <p class="dv-suave" role="status">@Textos["ResultadoAyuda"]</p>
