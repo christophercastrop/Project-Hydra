@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Centros;

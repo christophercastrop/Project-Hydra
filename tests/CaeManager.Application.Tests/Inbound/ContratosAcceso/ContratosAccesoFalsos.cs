@@ -33,12 +33,6 @@ public sealed class PoliticaNotaInternaFalsa(bool puedeLeer) : IPoliticaNotaInte
     public Task<bool> TieneAccesoTotalAlTenantAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 }
 
-/// <summary>El Tenant de la sesión; <c>null</c> = sin Tenant resuelto.</summary>
-public sealed class TenantActualFijo(Guid? tenantId) : ITenantActual
-{
-    public Guid? TenantId => tenantId;
-}
-
 public static class TenantDeEntidad
 {
     /// <summary>Lo que estampa el interceptor de sellado al guardar: el doble no lo hace.</summary>

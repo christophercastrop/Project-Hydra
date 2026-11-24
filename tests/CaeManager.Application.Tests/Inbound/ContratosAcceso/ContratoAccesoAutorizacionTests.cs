@@ -85,7 +85,7 @@ public class ContratoAccesoAutorizacionTests
 
     private CrearContratoAccesoCommandHandler Crear(AlcanceDatosServiceFalso alcance) =>
         new(_repositorio, _centros, _empresas, new ContratosAccesoQueryContextFalso(), alcance, new CurrentUserServiceFalso(_usuario),
-            new TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite());
+            new Configuracion.TenantActualFijo(_tenant), _unitOfWork, new AutorizacionInboundQuePermite());
 
     private ContratoAcceso ContratoExistente(Guid? clienteEmpresarialId = null)
     {
