@@ -118,6 +118,8 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
                 $"\"{nameof(RequisitoPlantilla.ReferenciaNormativa)}\" IS NULL OR \"{nameof(RequisitoPlantilla.BaseNormativa)}\" IS NOT NULL");
         });
         builder.HasKey(r => r.Id);
+        // Principal de la FK compuesta de ExcepcionesRequisito: el Id lo pone el dominio (ver MensajeConfiguration).
+        builder.Property(r => r.Id).ValueGeneratedNever();
 
         builder.Property(r => r.Entidad).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.Origen).HasConversion<string>().HasMaxLength(30);

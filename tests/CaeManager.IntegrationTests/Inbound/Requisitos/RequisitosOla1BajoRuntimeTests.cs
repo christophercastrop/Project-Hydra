@@ -33,7 +33,7 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 public class RequisitosOla1BajoRuntimeTests : IAsyncLifetime
 {
     private const string MigracionDelCambio = "20261124213453_AnadeEsquemaRequisitosOla1";
-    private static readonly DateOnly Hoy = DateOnly.FromDateTime(DateTime.UtcNow);
+    private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
 
     private static readonly AtributosRequisito Basicos = new(
         OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
