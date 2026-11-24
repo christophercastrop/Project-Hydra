@@ -771,13 +771,14 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
         Guid conPropuesta, sinPropuesta, descartada, esperaTerminada;
         await using (var contexto = CrearContexto())
         {
+            // El id externo es único por Tenant (IX_Mensajes_TenantId_MensajeExternoId): cada conversación lleva los suyos.
             Conversacion Esperando(string asunto)
             {
                 var conversacion = new Conversacion(asunto);
                 conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "antiguo@externo.test", "<p>Primero</p>",
-                    ahora.AddDays(-12), "ext-antiguo");
+                    ahora.AddDays(-12), $"ext-antiguo-{asunto}");
                 conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "reciente@externo.test", "<p>Segundo</p>",
-                    ahora.AddDays(-11), "ext-reciente");
+                    ahora.AddDays(-11), $"ext-reciente-{asunto}");
                 conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "sin-id@externo.test", "<p>Sin id externo</p>",
                     ahora.AddDays(-10).AddHours(-1));
                 conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10));
