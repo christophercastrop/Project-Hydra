@@ -818,7 +818,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
         // la devuelve a la leída): se fija a mano en el paso Documentos para probar que la guarda no depende del paso.
         var asistente = cut.FindComponent<DividirAdjuntoPdfModal>().Instance;
         typeof(DividirAdjuntoPdfModal).GetField("_empresaId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(asistente, otra);
-        cut.Find("[data-tramo='1-2'] input[data-campo-fecha]").Input("01/10/2026"); // repinta el asistente
+        // Otra fecha y no la misma: CampoFecha solo avisa al asistente (y lo repinta con el motivo nuevo) cuando el valor cambia.
+        cut.Find("[data-tramo='1-2'] input[data-campo-fecha]").Input("02/10/2026");
 
         var crear = BotonDelAsistente(cut, "Crear 1 documento");
         crear.HasAttribute("disabled").Should().BeTrue();
