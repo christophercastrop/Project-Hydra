@@ -222,7 +222,7 @@
 }
 
 /* Cabecera de la vista «Propuestas» (lienzo L-16, `.nota-pie.prop-cab`): distintivo de Vega y una línea de texto de apoyo (12/16, apagado). */
-.bandeja-propuestas-cab {
+.propuestas-cab {
     flex: none;
     display: flex;
     flex-wrap: wrap;
