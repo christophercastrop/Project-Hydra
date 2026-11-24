@@ -382,14 +382,14 @@
                                     ValorChanged="v => AlCambiarCaducidad(asignacion, v)" NoValidoChanged="v => AlCambiarCaducidadNoValida(asignacion, v)"
                                     NoValido="@_caducidadesNoValidas.Contains(asignacion)" />
                         <label class="dv-marca">
-                            <input type="checkbox" checked="@asignacion.SinCaducidad" disabled="@(asignacion.Omitido || _creando)"
+                            <input type="checkbox" disabled="@(asignacion.Omitido || _creando)"
                                    @bind="asignacion.SinCaducidad" />
                             @Textos["SinCaducidad"]
                         </label>
                     }
                 </div>
                 <label class="dv-marca">
-                    <input type="checkbox" data-omitir checked="@asignacion.Omitido" disabled="@_creando" @bind="asignacion.Omitido" />
+                    <input type="checkbox" data-omitir disabled="@_creando" @bind="asignacion.Omitido" />
                     @Textos["NoCrearDocumento"]
                 </label>
                 @if (!asignacion.Omitido && pendientes.Count > 0)
