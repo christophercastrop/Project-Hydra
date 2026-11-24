@@ -393,7 +393,9 @@ public static class CredencialesDemoInboundAdministrativa
             }
 
             var tiposTec = await dbContext.TiposDocumento
-                .Where(t => t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || t.SoloConclusionAptitud)
+                // Un tipo de salud no se lee; uno de solo conclusión de aptitud se lee pero su PDF nunca se copia (el producto
+                // registra solo la conclusión), así que el modo, que copia el PDF, no lo toma como original.
+                .Where(t => t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud && !t.SoloConclusionAptitud)
                 .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = await dbContext.Documentos
                 .Operativos()
