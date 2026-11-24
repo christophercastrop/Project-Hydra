@@ -544,7 +544,7 @@ else if (_errorCarga is not null)
 
     // ---------- Fila ----------
 
-    private RenderFragment<FilaReparto> FilaUi => f => @<div class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion" tabindex="-1">
+    private RenderFragment<FilaReparto> FilaUi => f => @<div class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion">
         <div class="adjb-f">
             <div class="adjb-x">
                 <div class="adjb-1">
@@ -610,8 +610,10 @@ else if (_errorCarga is not null)
                 @if (_puedeEscribir && EsPdf(f))
                 {
                     @* L-41 (PR-A5): «Dividir PDF» solo con un rol que escribe; sin las Empresas gestionadas leídas no se sabe a cuál se divide.
-                       shortcut: la acción vive solo en «Más acciones» de la fila (el lienzo la dibuja ahí y no en el Visor de documento, que no
-                       divide) y el asistente marca los cortes por número de página, sin miniaturas: el DS aún no tiene una vista de páginas. *@
+                       shortcut: la acción vive solo en «Más acciones» de la fila porque el lienzo la pone como acción de fila únicamente cuando
+                       Vega detecta varios documentos en el adjunto, y el reparto todavía no recibe esa señal (hasta que exista, sacarla a la
+                       fila ofrecería «Dividir PDF» en cualquier PDF). Además, el Visor de documento no divide y el asistente marca los cortes
+                       por número de página, sin miniaturas: el DS aún no tiene una vista de páginas. *@
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Bloqueado || _selectorFallo)"
                            aria-label="@Textos["DividirPdfDe", f.Adjunto.NombreArchivo]" OnClick="() => AbrirDivision(f)">@Textos["DividirPdf"]</Boton>
                 }
@@ -1000,12 +1002,13 @@ else if (_errorCarga is not null)
             if (modulo is null) return;
 
             // La acción salió del menú «Más acciones», que se cerró al abrir el asistente: el foco no puede volver al botón que lo abrió (ya no
-            // está). Se devuelve a «Más acciones» de la misma fila y, si ya no lo tiene (el adjunto quedó dividido), a la propia fila.
+            // está). Se devuelve a «Más acciones» de la misma fila y, si ya no lo tiene (el adjunto quedó dividido), al enlace con el
+            // nombre del archivo de esa fila: la fila no es enfocable (sin tabindex) y el foco va a un control real.
             await using (modulo)
             {
                 var fila = $"[data-adjunto='{adjuntoId}']";
                 if (!await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila} .adjb-mas"))
-                    await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila}.adjb-w");
+                    await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila} .adjb-nm");
             }
         }
         catch (Exception)

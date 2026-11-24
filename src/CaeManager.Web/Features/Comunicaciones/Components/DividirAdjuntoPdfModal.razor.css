@@ -75,13 +75,13 @@
     color: var(--color-text-muted);
 }
 
-/* El origen del corte no depende solo del tono: el de la persona va con relleno sólido, en el color de la acción humana, y el que
-   sugiere TALVEG, con contorno grueso en el cian de sistema y sin relleno, hasta que se confirma (se describe como «sugerido» con
-   aria-describedby y una leyenda a la vista). */
+/* El corte de la persona adopta el estado pulsado del DS (primary-50 de fondo, primary-400 de borde, primary-700 de texto). El origen
+   no depende solo del tono: el que sugiere TALVEG se distingue por contorno grueso, texto cian de sistema y sin relleno, hasta que se
+   confirma, y se describe como «sugerido» con aria-describedby y una leyenda a la vista. */
 .dv-corte.on[data-origen="Usuario"] {
-    background: var(--color-primario-fondo);
-    border-color: var(--color-primario-fondo);
-    color: var(--color-primario-texto);
+    background: var(--color-primary-50);
+    border-color: var(--color-primary-400);
+    color: var(--color-primary-700);
 }
 
 .dv-corte.on[data-origen="Sugerido"] {
@@ -144,10 +144,20 @@
     color: var(--color-warning-700);
 }
 
-.dv-acciones {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
+/* Aviso de «no se ha creado ningún documento» (AvisoFijo del kit, bajo el mensaje de error): un motivo por tramo. */
+.dv-sin-crear {
+    margin-top: var(--space-2);
+    font: var(--font-caption);
+    color: var(--color-text);
+}
+
+.dv-sin-crear ul {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+}
+
+.dv-sin-crear p {
+    margin: var(--space-1) 0 0;
 }
 
 .dv-enlace {

@@ -141,8 +141,11 @@
   <data name="Cortes" xml:space="preserve">
     <value>Talls</value>
   </data>
-  <data name="ResumenPdf" xml:space="preserve">
-    <value>{0} pàgines · {1} parts</value>
+  <data name="ResumenPdfUno" xml:space="preserve">
+    <value>{0} pàgines · 1 document</value>
+  </data>
+  <data name="ResumenPdfVarios" xml:space="preserve">
+    <value>{0} pàgines · {1} documents</value>
   </data>
   <data name="ConfirmarCortes" xml:space="preserve">
     <value>Confirma els talls suggerits</value>
@@ -242,6 +245,24 @@
   </data>
   <data name="TramoRechazado" xml:space="preserve">
     <value>No creat: {0}</value>
+  </data>
+  <data name="TramoNoCreado" xml:space="preserve">
+    <value>No creat</value>
+  </data>
+  <data name="LineaSinCrear" xml:space="preserve">
+    <value>{0} · {1} · {2}</value>
+  </data>
+  <data name="CorregirEnDocumentos" xml:space="preserve">
+    <value>Corregeix-los al pas Documents.</value>
+  </data>
+  <data name="SubtituloEmpresa" xml:space="preserve">
+    <value>{0} · Empresa gestionada: {1}</value>
+  </data>
+  <data name="SinLecturaPermanente" xml:space="preserve">
+    <value>Aquest adjunt no es pot dividir. L&apos;avís n&apos;explica el motiu.</value>
+  </data>
+  <data name="MotivoNoSePuedeDividir" xml:space="preserve">
+    <value>Aquest adjunt no es pot dividir: l&apos;avís n&apos;explica el motiu.</value>
   </data>
   <data name="AbrirDocumento" xml:space="preserve">
     <value>Obre el document</value>

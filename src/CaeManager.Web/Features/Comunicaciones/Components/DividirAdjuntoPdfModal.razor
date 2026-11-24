@@ -34,8 +34,8 @@
 @inject IStringLocalizer<TextosDivisionAdjunto> Textos
 @inject ILogger<DividirAdjuntoPdfModal> Logger
 
-<DrawerFormulario Visible="true" VisibleChanged="AlCambiarVisible" Titulo="@Textos["Titulo"]" Subtitulo="@NombreArchivo" Ancho="AnchoDrawer.Ancho"
-                  HayCambios="HayCambiosSinGuardar" Guardando="_creando" MensajeError="@_error"
+<DrawerFormulario Visible="true" VisibleChanged="AlCambiarVisible" Titulo="@Textos["Titulo"]" Subtitulo="@Subtitulo" Ancho="AnchoDrawer.Ancho"
+                  HayCambios="HayCambiosSinGuardar" Guardando="_creando" MensajeError="@_error" AvisoFijo="@AvisoSinCrear()"
                   Cargando="_leyendo" MotivoCargando="@Textos["Leyendo"].Value" SinContenido="@(Empresas.Count == 0 ? SinEmpresas : null)"
                   Pasos="@PasosVisibles" PasoActual="@_paso" PasosCompletados="PasosCompletados" OnPasoSeleccionado="IrAPaso"
                   OnSiguiente="SiguienteAsync" OnAtras="AtrasAsync" EtiquetaPasos="@Textos["EtiquetaPasos"].Value"
@@ -72,11 +72,15 @@
                 }
             </div>
         }
+    </ChildContent>
+    <Dialogos>
+        @* En Dialogos y no en el cuerpo: el kit lo pinta por debajo de su propio aviso de salida, así que con la pregunta abierta
+           Escape cierra solo esta pregunta («Seguir editando») y no abre «¿Descartar cambios?» del drawer encima. *@
         @if (_confirmandoCambioEmpresa)
         {
             <ConfirmarDescartarCambios AlSeguir="SeguirConLaEmpresa" AlDescartar="LeerConLaNuevaEmpresaAsync" />
         }
-    </ChildContent>
+    </Dialogos>
 </DrawerFormulario>
 
 @code {
@@ -103,6 +107,12 @@
     private bool _creando;
     private bool _cerrado;
     private bool _confirmandoCambioEmpresa;
+
+    // Tramos que el Command no creó cuando no creó ninguno: el aviso los lista uno por uno (Documento, páginas y motivo).
+    private IReadOnlyList<(string Documento, string Paginas, string Motivo)>? _sinCrear;
+
+    // Un fallo permanente de la lectura (PDF cifrado, demasiado grande o ilegible) no se arregla leyendo otra vez: no se ofrece reintentar.
+    private bool _lecturaReintentable = true;
     private ElementReference _resultadoRef;
     private bool _resultadoEnfocado;
     private readonly InstantaneaFormulario _instantanea = new();
@@ -143,13 +153,15 @@
     {
         if (_leyendo || _empresaId is not { } empresaId) return;
         _leyendo = true;
-        _error = null;
+        LimpiarAviso();
+        _lecturaReintentable = true;
         try
         {
             var preparacion = await Mediator.Send(new PrepararDivisionAdjuntoQuery(AdjuntoId, empresaId));
             if (preparacion.EsFallido)
             {
                 _error = MensajeDeLectura(preparacion.Error);
+                _lecturaReintentable = !EsFalloPermanente(preparacion.Error);
                 return;
             }
 
@@ -195,7 +207,7 @@
     private void IrAPaso(string clave)
     {
         if (_creando || _leyendo || !PasosCompletados.Contains(clave)) return;
-        _error = null;
+        LimpiarAviso();
         _paso = clave;
     }
 
@@ -216,7 +228,7 @@
         }
         else if (_paso == PasoCortes && _division is not null)
         {
-            _error = null;
+            LimpiarAviso();
             _paso = PasoDocumentos;
         }
     }
@@ -244,7 +256,7 @@
         var indice = pasos.ToList().FindIndex(p => p.Clave == _paso);
         if (indice > 0)
         {
-            _error = null;
+            LimpiarAviso();
             _paso = pasos[indice - 1].Clave;
         }
 
@@ -257,9 +269,12 @@
     private string? MotivoSiguiente => _paso switch
     {
         PasoEmpresa when _empresaId is null => Textos["MotivoElegirEmpresa"].Value,
-        PasoCortes when _division is null => Textos["MotivoSinLeer"].Value,
+        PasoCortes when _division is null => MotivoSinLectura,
         _ => null
     };
+
+    // Sin lectura: si se puede leer otra vez se dice; si el fallo es permanente («léelo de nuevo» no serviría), se remite al aviso.
+    private string MotivoSinLectura => (_lecturaReintentable ? Textos["MotivoSinLeer"] : Textos["MotivoNoSePuedeDividir"]).Value;
 
     // «Crear N documentos» (último paso) y «Guardar y terminar» de los pasos anteriores comparten condición: nada que crear o fechas rotas.
     private string TextoCrear
@@ -277,7 +292,7 @@
         get
         {
             if (Empresas.Count == 0) return Textos["MotivoSinEmpresas"].Value;
-            if (_division is not { } division) return (_paso == PasoEmpresa ? Textos["MotivoElegirEmpresa"] : Textos["MotivoSinLeer"]).Value;
+            if (_division is not { } division) return _paso == PasoEmpresa ? Textos["MotivoElegirEmpresa"].Value : MotivoSinLectura;
             if (division.TramosACrear().Count == 0) return Textos["MotivoNadaQueCrear"].Value;
             return HayFechaNoValida(division) ? Textos["MotivoFechaNoValida"].Value : null;
         }
@@ -313,6 +328,21 @@
         _ => error.Mensaje
     };
 
+    // Los fallos que leer otra vez no arregla: el PDF protegido, demasiado grande o complejo, ilegible o con demasiadas páginas.
+    private static bool EsFalloPermanente(Error error) => error.Codigo is ErroresDivisorPdf.ConContrasena or ErroresDivisorPdf.DemasiadoGrande
+        or ErroresDivisorPdf.DemasiadoComplejo or ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas;
+
+    private void LimpiarAviso()
+    {
+        _error = null;
+        _sinCrear = null;
+    }
+
+    // Con varias Empresas gestionadas la persona eligió una: el subtítulo la dice para que, en los pasos siguientes, se sepa a cuál se divide.
+    private string Subtitulo => Empresas.Count > 1 && _paso != PasoEmpresa && Empresas.FirstOrDefault(e => e.Id == _empresaLeidaId) is { } empresa
+        ? Textos["SubtituloEmpresa", NombreArchivo, empresa.RazonSocial].Value
+        : NombreArchivo;
+
     private async Task DividirAsync()
     {
         if (_creando || _division is not { } division || _empresaId is not { } empresaId || HayFechaNoValida(division)) return;
@@ -320,7 +350,7 @@
         if (tramos.Count == 0) return;
 
         _creando = true;
-        _error = null;
+        LimpiarAviso();
         try
         {
             var resultado = await Mediator.Send(new DividirAdjuntoPdfCommand(AdjuntoId, empresaId, tramos));
@@ -331,11 +361,18 @@
             }
 
             // El Command devuelve el adjunto a pendiente si ningún tramo quedó creado ni sin confirmar: no se anuncia «dividido»; se
-            // dice por qué y se vuelve a los documentos para corregirlos.
+            // dice por qué, tramo a tramo, y se vuelve al paso Documentos para corregirlos (también desde «Guardar y terminar» del paso Cortes).
             if (!resultado.Valor.Any(r => r.Estado is EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar))
             {
-                var motivos = resultado.Valor.Select(MotivoDeTramo).Where(m => m.Length > 0).Distinct().Take(3);
-                _error = string.Join(' ', new[] { Textos["NingunDocumentoCreado"].Value }.Concat(motivos));
+                var rangos = division.Rangos.ToList();
+                _error = Textos["NingunDocumentoCreado"].Value;
+                _sinCrear = resultado.Valor
+                    .Select(r => (Numero: rangos.FindIndex(x => x.Inicial == r.PaginaInicial && x.Final == r.PaginaFinal) + 1, Resultado: r))
+                    .OrderBy(t => t.Numero)
+                    .Select(t => (Textos["DocumentoN", t.Numero].Value, TextoPaginas(new RangoPaginas(t.Resultado.PaginaInicial, t.Resultado.PaginaFinal)),
+                        MotivoDeTramo(t.Resultado)))
+                    .ToList();
+                _paso = PasoDocumentos;
                 return;
             }
 
@@ -410,7 +447,7 @@
         EstadoTramoCreado.Creado => string.Empty,
         EstadoTramoCreado.DemasiadoGrande => Textos["TramoDemasiadoGrande", LimitesArchivoSubido.TamanoMaximoMb].Value,
         EstadoTramoCreado.SinConfirmar => Textos["TramoSinConfirmar"].Value,
-        _ => string.IsNullOrWhiteSpace(r.Detalle) ? string.Empty : Textos["TramoRechazado", r.Detalle].Value
+        _ => string.IsNullOrWhiteSpace(r.Detalle) ? Textos["TramoNoCreado"].Value : Textos["TramoRechazado", r.Detalle].Value
     };
 
     private string TextoPaginas(RangoPaginas r) =>
@@ -436,17 +473,35 @@
         </CampoSelect>
     </div>;
 
-    // La lectura falló con una sola Empresa gestionada: no hay nada que cortar, solo volver a intentarlo.
-    private RenderFragment SinLectura() => @<EstadoVacio Titulo="@Textos["SinLecturaTitulo"].Value" Descripcion="@Textos["SinLecturaDescripcion"].Value">
-        <Accion>
-            <Boton Variante="VarianteBoton.Secundario" OnClick="PrepararAsync">@Textos["ReintentarLectura"]</Boton>
-        </Accion>
-    </EstadoVacio>;
+    // La lectura falló con una sola Empresa gestionada: no hay nada que cortar. Solo se ofrece volver a intentarlo si leer otra vez puede
+    // arreglarlo (un fallo transitorio); con un PDF protegido, demasiado grande o ilegible el aviso dice el motivo y no hay acción.
+    private RenderFragment SinLectura() => _lecturaReintentable
+        ? @<EstadoVacio Titulo="@Textos["SinLecturaTitulo"].Value" Descripcion="@Textos["SinLecturaDescripcion"].Value">
+            <Accion>
+                <Boton Variante="VarianteBoton.Secundario" OnClick="PrepararAsync">@Textos["ReintentarLectura"]</Boton>
+            </Accion>
+        </EstadoVacio>
+        : @<EstadoVacio Titulo="@Textos["SinLecturaTitulo"].Value" Descripcion="@Textos["SinLecturaPermanente"].Value" />;
+
+    // El aviso de «no se ha creado ningún documento» (en el kit, junto al mensaje de error): un motivo por tramo y adónde ir a corregirlo.
+    private RenderFragment? AvisoSinCrear()
+    {
+        if (_sinCrear is not { Count: > 0 } sinCrear) return null;
+        return @<div class="dv-sin-crear" role="alert" data-sin-crear>
+            <ul>
+                @foreach (var (documento, paginas, motivo) in sinCrear)
+                {
+                    <li>@Textos["LineaSinCrear", documento, paginas, motivo]</li>
+                }
+            </ul>
+            <p>@Textos["CorregirEnDocumentos"]</p>
+        </div>;
+    }
 
     private RenderFragment Cortes(EstadoDivisionPdf division) => @<section class="dv-bloque" aria-labelledby="dv-h-cortes">
             <div class="dv-cab">
                 <h3 id="dv-h-cortes">@Textos["Cortes"]</h3>
-                <span class="dv-suave">@Textos["ResumenPdf", division.NumeroPaginas, division.Rangos.Count]</span>
+                <span class="dv-suave">@(division.Rangos.Count == 1 ? Textos["ResumenPdfUno", division.NumeroPaginas].Value : Textos["ResumenPdfVarios", division.NumeroPaginas, division.Rangos.Count].Value)</span>
                 @if (division.PropuestasSinConfirmar > 0)
                 {
                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_creando"
@@ -608,7 +663,7 @@
                             <span class="dv-aviso">@Textos["TramoSinConfirmar"]</span>
                             break;
                         default:
-                            <span class="dv-falta">@Textos["TramoRechazado", resultado.Detalle ?? string.Empty]</span>
+                            <span class="dv-falta">@MotivoDeTramo(resultado)</span>
                             break;
                     }
                     @if (resultado.DocumentoId is { } documentoId)

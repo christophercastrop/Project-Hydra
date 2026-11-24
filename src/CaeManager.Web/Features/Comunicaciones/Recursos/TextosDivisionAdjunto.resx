@@ -141,8 +141,11 @@
   <data name="Cortes" xml:space="preserve">
     <value>Cortes</value>
   </data>
-  <data name="ResumenPdf" xml:space="preserve">
-    <value>{0} páginas · {1} partes</value>
+  <data name="ResumenPdfUno" xml:space="preserve">
+    <value>{0} páginas · 1 documento</value>
+  </data>
+  <data name="ResumenPdfVarios" xml:space="preserve">
+    <value>{0} páginas · {1} documentos</value>
   </data>
   <data name="ConfirmarCortes" xml:space="preserve">
     <value>Confirmar los cortes sugeridos</value>
@@ -242,6 +245,24 @@
   </data>
   <data name="TramoRechazado" xml:space="preserve">
     <value>No creado: {0}</value>
+  </data>
+  <data name="TramoNoCreado" xml:space="preserve">
+    <value>No creado</value>
+  </data>
+  <data name="LineaSinCrear" xml:space="preserve">
+    <value>{0} · {1} · {2}</value>
+  </data>
+  <data name="CorregirEnDocumentos" xml:space="preserve">
+    <value>Corrígelos en el paso Documentos.</value>
+  </data>
+  <data name="SubtituloEmpresa" xml:space="preserve">
+    <value>{0} · Empresa gestionada: {1}</value>
+  </data>
+  <data name="SinLecturaPermanente" xml:space="preserve">
+    <value>Este adjunto no se puede dividir. El aviso explica el motivo.</value>
+  </data>
+  <data name="MotivoNoSePuedeDividir" xml:space="preserve">
+    <value>Este adjunto no se puede dividir: el aviso explica el motivo.</value>
   </data>
   <data name="AbrirDocumento" xml:space="preserve">
     <value>Abrir documento</value>
