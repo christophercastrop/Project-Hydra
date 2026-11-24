@@ -273,13 +273,21 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
             var seguridadSocial = evidencias.Single(e => tipos[e.TipoDocumentoId] == "Certificado de estar al corriente con la Seguridad Social");
             seguridadSocial.TrabajadorOrigenId.Should().BeNull();
             // La ventana de ámbar de EvaluadorAptitudInbound.Valorar: vencida (día > vencimiento) y dentro de la tolerancia
-            // (día <= vencimiento + tolerancia). Los dos extremos, para que el ámbar de Laura no dependa del día en que corre.
+            // (día <= vencimiento + tolerancia). El requisito del lote es «Fija 1 mes» (InboundDemoSeeder), así que el vencimiento
+            // que evalúa VencimientoDe es el más temprano entre la emisión + 1 mes y el del documento: los dos caen en la ventana,
+            // y con ellos el más temprano, sea cual sea la longitud del mes. No ejecuta el evaluador: mide las fechas que lee.
             seguridadSocial.FechaVencimiento.Should().NotBeNull();
-            var vencimientoSeguridadSocial = seguridadSocial.FechaVencimiento!.Value;
-            vencimientoSeguridadSocial.Should().BeBefore(diaDemostracion,
-                "el original no se corrige: el día de la demostración ya ha vencido");
-            vencimientoSeguridadSocial.Should().BeOnOrAfter(diaDemostracion.AddDays(-InboundDemoSeeder.ToleranciaDias),
-                "y sigue dentro de la tolerancia del requisito: Laura da ámbar, no rojo");
+            foreach (var (vencimiento, cual) in new[]
+                     {
+                         (seguridadSocial.FechaVencimiento!.Value, "el vencimiento del documento"),
+                         (seguridadSocial.FechaEmision.AddMonths(1), "la emisión más la vigencia fija de 1 mes"),
+                     })
+            {
+                vencimiento.Should().BeBefore(diaDemostracion,
+                    $"el original no se corrige: el día de la demostración ya ha vencido ({cual})");
+                vencimiento.Should().BeOnOrAfter(diaDemostracion.AddDays(-InboundDemoSeeder.ToleranciaDias),
+                    $"y sigue dentro de la tolerancia del requisito: Laura da ámbar, no rojo ({cual})");
+            }
 
             var credenciales = await db.CredencialesAcceso.ToListAsync();
             credenciales.Select(c => c.SujetoNombre).Should().BeEquivalentTo(["Laura Gimeno Royo", "Javier Lasheras Pina"]);
