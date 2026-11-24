@@ -330,7 +330,7 @@ public class RepartoAdjuntosPanelTests : BunitContext
             .Should().Contain("No se ha creado ningún documento: el adjunto sigue pendiente."));
         var aviso = cut.Find("[role='dialog'] [data-sin-crear]");
         aviso.QuerySelectorAll("li").Select(li => li.TextContent.Trim()).Should().ContainSingle()
-            .Which.Should().Be("Documento 1 · Págs. 1-2 · No creado: El seguro no puede caducar antes de emitirse", "un motivo por tramo, con su Documento y sus páginas");
+            .Which.Should().Be("Documento 1 · Págs. 1-2 · El seguro no puede caducar antes de emitirse", "un motivo por tramo, con su Documento y sus páginas, sin repetir «No creado»");
         aviso.TextContent.Trim().Should().EndWith("Corrígelos en el paso Documentos.");
         cut.FindAll("[data-division-resultado]").Should().BeEmpty("el Command devuelve el adjunto a pendiente: no está dividido");
         cut.Find("[data-division-edicion][data-paso='documentos']").Should().NotBeNull("se vuelve a los documentos para corregirlos");
@@ -357,7 +357,26 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='documentos']").Should().NotBeNull(
             "el aviso manda corregir en Documentos: el asistente no se queda en Cortes"));
-        cut.Find("[data-sin-crear] li").TextContent.Trim().Should().Be("Documento 1 · Págs. 1-2 · No creado", "sin detalle no queda un «No creado:» vacío");
+        cut.Find("[data-sin-crear] li").TextContent.Trim().Should().Be("Documento 1 · Págs. 1-2 · Sin más detalle", "sin detalle no queda un motivo vacío");
+    }
+
+    [Fact]
+    public void Si_el_unico_motivo_es_el_tamano_el_aviso_manda_al_paso_Cortes_a_cortar_mas()
+    {
+        var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
+        mediador.Division = _ => Result.Exito<IReadOnlyList<ResultadoTramoCreado>>(
+            [new ResultadoTramoCreado(1, 2, EstadoTramoCreado.DemasiadoGrande, null, null)]);
+        var cut = AbrirDivision(mediador, "escaneado.pdf");
+        IrADocumentos(cut);
+        cut.Find("[data-tramo='1-2'] input[data-campo-fecha]").Input("01/10/2026");
+
+        BotonDelAsistente(cut, "Crear 1 documento").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull(
+            "un tramo demasiado grande se arregla con más cortes, no cambiando su asignación"));
+        var aviso = cut.Find("[data-sin-crear]");
+        aviso.QuerySelector("li")!.TextContent.Trim().Should().Be("Documento 1 · Págs. 1-2 · Supera los 10 MB por documento");
+        aviso.TextContent.Trim().Should().EndWith("Añade cortes en el paso Cortes para que ningún documento supere 10 MB.");
     }
 
     [Fact]
@@ -420,20 +439,28 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.Find("[role='dialog'] select").Change(otra.ToString());
         BotonDelAsistente(cut, "Leer el adjunto").Click();
 
-        cut.Markup.Should().Contain("¿Descartar cambios?", "cambiar de Empresa gestionada descarta los cortes marcados");
+        cut.Markup.Should().Contain("¿Cambiar de Empresa gestionada?", "cambiar de Empresa gestionada descarta los cortes marcados");
+        cut.Find(".modal-contenido p").TextContent.Should().Be("Se pierden los cortes y las asignaciones hechos para Obras Norte y el adjunto se vuelve a leer para Montajes Sur.");
         mediador.De<PrepararDivisionAdjuntoQuery>().Should().ContainSingle("hasta decidir no se vuelve a leer");
         cut.Find(".modal-contenido").Closest("[role='dialog'].drawer-panel-ancho").Should().BeNull(
             "la pregunta va en Dialogos del kit, fuera del drawer: Escape no vuelve a abrir «¿Descartar cambios?» del propio drawer");
         cut.Find(".modal-contenido").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
-        cut.Markup.Should().NotContain("¿Descartar cambios?", "Escape contesta «Seguir editando» y no abre otra pregunta encima");
-        cut.Find("[role='dialog'] select").Should().NotBeNull("el asistente sigue abierto");
+        cut.Markup.Should().NotContain("¿Descartar cambios?", "Escape contesta «Seguir editando» y no abre otra pregunta encima")
+            .And.NotContain("¿Cambiar de Empresa gestionada?");
+        cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull("seguir editando vuelve a la lectura que había, en el paso Cortes");
+        cut.Find("button[aria-label='Dividir tras la página 1']").GetAttribute("data-origen").Should().Be("Usuario", "los cortes marcados siguen ahí");
+        cut.Find("[role='dialog'] .drawer-subtitulo").TextContent.Trim().Should().Be("escaneado.pdf · Empresa gestionada: Obras Norte");
 
+        BotonDelAsistente(cut, "Atrás").Click();
+        cut.Find("[role='dialog'] select").Change(otra.ToString());
         BotonDelAsistente(cut, "Leer el adjunto").Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Seguir editando").Click();
-        cut.Markup.Should().NotContain("¿Descartar cambios?");
+        cut.Markup.Should().NotContain("¿Cambiar de Empresa gestionada?");
 
+        BotonDelAsistente(cut, "Atrás").Click();
+        cut.Find("[role='dialog'] select").Change(otra.ToString());
         BotonDelAsistente(cut, "Leer el adjunto").Click();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cambiar de Empresa gestionada").Click();
 
         cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull());
         cut.Find("[role='dialog'] .drawer-subtitulo").TextContent.Trim().Should().Be("escaneado.pdf · Empresa gestionada: Montajes Sur",

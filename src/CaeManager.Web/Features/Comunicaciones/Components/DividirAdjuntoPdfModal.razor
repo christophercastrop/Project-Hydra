@@ -76,10 +76,12 @@
     <Dialogos>
         @* En Dialogos y no en el cuerpo: el kit lo pinta por debajo de su propio aviso de salida, así que con la pregunta abierta
            Escape cierra solo esta pregunta («Seguir editando») y no abre «¿Descartar cambios?» del drawer encima. *@
-        @if (_confirmandoCambioEmpresa)
-        {
-            <ConfirmarDescartarCambios AlSeguir="SeguirConLaEmpresa" AlDescartar="LeerConLaNuevaEmpresaAsync" />
-        }
+        @* Pregunta propia y no la de cerrar («¿Descartar cambios?… si cierras»): no se cierra nada, se cambia la lectura de Empresa gestionada. *@
+        <DialogoConfirmacion Visible="_confirmandoCambioEmpresa" VisibleChanged="AlCambiarVisibleLaPregunta"
+                             Titulo="@Textos["CambiarEmpresaTitulo"].Value"
+                             Mensaje="@Textos["CambiarEmpresaMensaje", NombreEmpresa(_empresaLeidaId), NombreEmpresa(_empresaId)].Value"
+                             TextoBotonConfirmar="@Textos["CambiarEmpresaConfirmar"].Value" TextoBotonDescartar="@Textos["SeguirEditando"].Value"
+                             OnConfirmar="LeerConLaNuevaEmpresaAsync" />
     </Dialogos>
 </DrawerFormulario>
 
@@ -110,6 +112,7 @@
 
     // Tramos que el Command no creó cuando no creó ninguno: el aviso los lista uno por uno (Documento, páginas y motivo).
     private IReadOnlyList<(string Documento, string Paginas, string Motivo)>? _sinCrear;
+    private string _cierreSinCrear = string.Empty;
 
     // Un fallo permanente de la lectura (PDF cifrado, demasiado grande o ilegible) no se arregla leyendo otra vez: no se ofrece reintentar.
     private bool _lecturaReintentable = true;
@@ -239,7 +242,17 @@
         if (_division is not null && _empresaLeidaId == _empresaId) _paso = PasoCortes;
     }
 
-    private void SeguirConLaEmpresa() => _confirmandoCambioEmpresa = false;
+    // «Seguir editando» (o Escape, o el fondo): se queda la lectura que había, con su Empresa gestionada y sus cortes, en el paso Cortes.
+    private Task AlCambiarVisibleLaPregunta(bool visible)
+    {
+        if (visible || !_confirmandoCambioEmpresa) return Task.CompletedTask;
+        _confirmandoCambioEmpresa = false;
+        _empresaId = _empresaLeidaId;
+        _paso = PasoCortes;
+        return Task.CompletedTask;
+    }
+
+    private string NombreEmpresa(Guid? id) => Empresas.FirstOrDefault(e => e.Id == id)?.RazonSocial ?? string.Empty;
 
     private async Task LeerConLaNuevaEmpresaAsync()
     {
@@ -269,6 +282,7 @@
     private string? MotivoSiguiente => _paso switch
     {
         PasoEmpresa when _empresaId is null => Textos["MotivoElegirEmpresa"].Value,
+        PasoEmpresa when !_lecturaReintentable => Textos["MotivoNoSePuedeDividir"].Value, // el fallo es del PDF, no de la Empresa gestionada
         PasoCortes when _division is null => MotivoSinLectura,
         _ => null
     };
@@ -370,9 +384,19 @@
                     .Select(r => (Numero: rangos.FindIndex(x => x.Inicial == r.PaginaInicial && x.Final == r.PaginaFinal) + 1, Resultado: r))
                     .OrderBy(t => t.Numero)
                     .Select(t => (Textos["DocumentoN", t.Numero].Value, TextoPaginas(new RangoPaginas(t.Resultado.PaginaInicial, t.Resultado.PaginaFinal)),
-                        MotivoDeTramo(t.Resultado)))
+                        MotivoSinCrear(t.Resultado)))
                     .ToList();
-                _paso = PasoDocumentos;
+
+                // Un tramo que supera el tamaño máximo no se arregla cambiando su asignación: hay que cortarlo más (paso Cortes). Los demás
+                // motivos se corrigen en Documentos; con ambos, se dicen los dos y se vuelve a Documentos.
+                var sobrantes = resultado.Valor.Count(r => r.Estado == EstadoTramoCreado.DemasiadoGrande);
+                var aCortes = sobrantes == resultado.Valor.Count;
+                _cierreSinCrear = aCortes
+                    ? Textos["CorregirEnCortes", LimitesArchivoSubido.TamanoMaximoMb].Value
+                    : sobrantes > 0
+                        ? Textos["CorregirEnDocumentos"].Value + " " + Textos["CorregirEnCortes", LimitesArchivoSubido.TamanoMaximoMb].Value
+                        : Textos["CorregirEnDocumentos"].Value;
+                _paso = aCortes ? PasoCortes : PasoDocumentos;
                 return;
             }
 
@@ -450,6 +474,11 @@
         _ => string.IsNullOrWhiteSpace(r.Detalle) ? Textos["TramoNoCreado"].Value : Textos["TramoRechazado", r.Detalle].Value
     };
 
+    // El motivo en la lista del aviso, sin repetir «No creado»: el aviso ya dice que no se creó nada.
+    private string MotivoSinCrear(ResultadoTramoCreado r) => r.Estado == EstadoTramoCreado.DemasiadoGrande
+        ? Textos["MotivoTramoDemasiadoGrande", LimitesArchivoSubido.TamanoMaximoMb].Value
+        : string.IsNullOrWhiteSpace(r.Detalle) ? Textos["MotivoTramoSinDetalle"].Value : r.Detalle;
+
     private string TextoPaginas(RangoPaginas r) =>
         r.Paginas == 1 ? Textos["Pagina", r.Inicial].Value : Textos["Paginas", r.Inicial, r.Final].Value;
 
@@ -487,14 +516,14 @@
     private RenderFragment? AvisoSinCrear()
     {
         if (_sinCrear is not { Count: > 0 } sinCrear) return null;
-        return @<div class="dv-sin-crear" role="alert" data-sin-crear>
+        return @<div class="dv-sin-crear" role="status" data-sin-crear>
             <ul>
                 @foreach (var (documento, paginas, motivo) in sinCrear)
                 {
                     <li>@Textos["LineaSinCrear", documento, paginas, motivo]</li>
                 }
             </ul>
-            <p>@Textos["CorregirEnDocumentos"]</p>
+            <p>@_cierreSinCrear</p>
         </div>;
     }
 

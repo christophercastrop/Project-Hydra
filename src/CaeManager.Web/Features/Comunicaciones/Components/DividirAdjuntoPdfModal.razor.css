@@ -144,7 +144,10 @@
     color: var(--color-warning-700);
 }
 
-/* Aviso de «no se ha creado ningún documento» (AvisoFijo del kit, bajo el mensaje de error): un motivo por tramo. */
+/* shortcut: lista de motivos del aviso de «no se ha creado ningún documento». El AvisoError del DS admite una lista dentro de su panel
+   (.alerta-formulario-titulo y .alerta-formulario-lista), pero AvisoFormulario de la app aún no la tiene: mientras tanto va en el
+   AvisoFijo del kit, bajo el mensaje de error, con tokens y role="status" (un solo role="alert", el del mensaje). DN-H: cuando el kit
+   acoja la lista (alta en el DS con el visto bueno del auditor), se borra esta clase. */
 .dv-sin-crear {
     margin-top: var(--space-2);
     font: var(--font-caption);

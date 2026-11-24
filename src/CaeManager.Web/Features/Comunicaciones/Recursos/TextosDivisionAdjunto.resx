@@ -255,6 +255,27 @@
   <data name="CorregirEnDocumentos" xml:space="preserve">
     <value>Corrígelos en el paso Documentos.</value>
   </data>
+  <data name="CorregirEnCortes" xml:space="preserve">
+    <value>Añade cortes en el paso Cortes para que ningún documento supere {0} MB.</value>
+  </data>
+  <data name="MotivoTramoDemasiadoGrande" xml:space="preserve">
+    <value>Supera los {0} MB por documento</value>
+  </data>
+  <data name="MotivoTramoSinDetalle" xml:space="preserve">
+    <value>Sin más detalle</value>
+  </data>
+  <data name="CambiarEmpresaTitulo" xml:space="preserve">
+    <value>¿Cambiar de Empresa gestionada?</value>
+  </data>
+  <data name="CambiarEmpresaMensaje" xml:space="preserve">
+    <value>Se pierden los cortes y las asignaciones hechos para {0} y el adjunto se vuelve a leer para {1}.</value>
+  </data>
+  <data name="CambiarEmpresaConfirmar" xml:space="preserve">
+    <value>Cambiar de Empresa gestionada</value>
+  </data>
+  <data name="SeguirEditando" xml:space="preserve">
+    <value>Seguir editando</value>
+  </data>
   <data name="SubtituloEmpresa" xml:space="preserve">
     <value>{0} · Empresa gestionada: {1}</value>
   </data>

@@ -217,7 +217,7 @@
     <value>Aquest tipus calcula la caducitat des de la data d&apos;emissió.</value>
   </data>
   <data name="NoCrearDocumento" xml:space="preserve">
-    <value>No creïs aquest document</value>
+    <value>No crear aquest document</value>
   </data>
   <data name="FaltaTitular" xml:space="preserve">
     <value>a qui pertany</value>
@@ -254,6 +254,27 @@
   </data>
   <data name="CorregirEnDocumentos" xml:space="preserve">
     <value>Corregeix-los al pas Documents.</value>
+  </data>
+  <data name="CorregirEnCortes" xml:space="preserve">
+    <value>Afegeix talls al pas Cortes perquè cap document superi els {0} MB.</value>
+  </data>
+  <data name="MotivoTramoDemasiadoGrande" xml:space="preserve">
+    <value>Supera els {0} MB per document</value>
+  </data>
+  <data name="MotivoTramoSinDetalle" xml:space="preserve">
+    <value>Sense més detall</value>
+  </data>
+  <data name="CambiarEmpresaTitulo" xml:space="preserve">
+    <value>Vols canviar d&apos;Empresa gestionada?</value>
+  </data>
+  <data name="CambiarEmpresaMensaje" xml:space="preserve">
+    <value>Es perden els talls i les assignacions fets per a {0} i l&apos;adjunt es torna a llegir per a {1}.</value>
+  </data>
+  <data name="CambiarEmpresaConfirmar" xml:space="preserve">
+    <value>Canviar d&apos;Empresa gestionada</value>
+  </data>
+  <data name="SeguirEditando" xml:space="preserve">
+    <value>Continuar editant</value>
   </data>
   <data name="SubtituloEmpresa" xml:space="preserve">
     <value>{0} · Empresa gestionada: {1}</value>
