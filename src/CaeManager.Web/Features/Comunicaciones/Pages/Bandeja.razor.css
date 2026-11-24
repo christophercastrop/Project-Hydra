@@ -221,6 +221,19 @@
     color: var(--color-text-muted);
 }
 
+/* Cabecera de la vista «Propuestas» (lienzo L-16, `.nota-pie.prop-cab`): distintivo de Vega y una línea de texto de apoyo (12/16, apagado). */
+.bandeja-propuestas-cab {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-fila-divisor);
+    font: 500 12px/16px var(--font-family);
+    color: var(--color-text-muted);
+}
+
 /* Botón pequeño de la maqueta (`.mini`): 32 px, 12/16 500, radius-md (la regla única de radios de la maqueta la sitúa
    ahí, no en radius-sm). Borde de control (3:1, DDL-062/063) en vez del border-strong de la maqueta. */
 .bandeja-mini {
