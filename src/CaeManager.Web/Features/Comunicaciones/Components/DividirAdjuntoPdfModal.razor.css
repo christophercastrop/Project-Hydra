@@ -193,7 +193,9 @@
     padding: 0 calc(var(--space-2) - 1px);
     border: 1px solid color-mix(in srgb, var(--color-system-text) 35%, transparent);
     border-radius: var(--radius-full);
-    background: var(--color-system-tint);
+    /* El tinte, opaco sobre la superficie (como `.badge-sistema` y `.fila-por-aprobar`): el par no depende del fondo de debajo y el barrido
+       de ContrasteDeComponentesPorTemaTests lo mide (4,79:1 en claro, 7,31:1 en oscuro). Con el tinte translúcido solo, no lo sabía medir. */
+    background: linear-gradient(var(--color-system-tint), var(--color-system-tint)), var(--color-surface);
     color: var(--color-system-text);
     font-size: 0.6875rem;
     font-weight: 600;
