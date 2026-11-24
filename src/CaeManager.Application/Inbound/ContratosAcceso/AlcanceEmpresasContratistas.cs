@@ -72,6 +72,16 @@ internal static class AlcanceEmpresasContratistas
                 || (!e.EsPropia && !relaciones.Any(r => r.ProveedoraId == e.Id || r.ClienteId == e.Id)));
 
     /// <summary>
+    /// El universo entre el que se elige la Empresa contratista de un alta: las Empresas contraparte (<c>EsPropia = false</c>)
+    /// sin baja que deja <see cref="Acotar"/>. Lo comparten el selector (<c>ObtenerEmpresasContratistasQuery</c>) y el alta del
+    /// contrato de acceso (<c>CrearContratoAccesoCommand</c>), para que el servidor no acepte una Empresa que el selector no
+    /// ofrecería.
+    /// </summary>
+    internal static IQueryable<Empresa> Elegibles(
+        IQueryable<Empresa> empresas, IQueryable<RelacionEmpresarial> relaciones, IReadOnlyList<Guid>? idsElegibles) =>
+        Acotar(empresas, relaciones, idsElegibles).Where(e => !e.EsPropia && !e.EstaEliminado);
+
+    /// <summary>
     /// Si <paramref name="empresa"/> (también una dada de baja) es elegible con los ids elegibles <paramref name="idsElegibles"/>:
     /// la misma regla que <see cref="Acotar"/>, para una Empresa ya cargada.
     /// </summary>
