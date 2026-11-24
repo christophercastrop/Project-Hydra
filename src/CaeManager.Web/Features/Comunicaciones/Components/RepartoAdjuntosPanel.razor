@@ -544,7 +544,7 @@ else if (_errorCarga is not null)
 
     // ---------- Fila ----------
 
-    private RenderFragment<FilaReparto> FilaUi => f => @<div class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion">
+    private RenderFragment<FilaReparto> FilaUi => f => @<div class="adjb-w" data-adjunto="@f.Adjunto.Id" data-situacion="@f.Situacion" tabindex="-1">
         <div class="adjb-f">
             <div class="adjb-x">
                 <div class="adjb-1">
@@ -609,7 +609,9 @@ else if (_errorCarga is not null)
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => DescartarAsync(f)">@Textos["Descartar"]</Boton>
                 @if (_puedeEscribir && EsPdf(f))
                 {
-                    @* L-41 (PR-A5): «Dividir PDF» solo con un rol que escribe; sin las Empresas gestionadas leídas no se sabe a cuál se divide. *@
+                    @* L-41 (PR-A5): «Dividir PDF» solo con un rol que escribe; sin las Empresas gestionadas leídas no se sabe a cuál se divide.
+                       shortcut: la acción vive solo en «Más acciones» de la fila (el lienzo la dibuja ahí y no en el Visor de documento, que no
+                       divide) y el asistente marca los cortes por número de página, sin miniaturas: el DS aún no tiene una vista de páginas. *@
                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Bloqueado || _selectorFallo)"
                            aria-label="@Textos["DividirPdfDe", f.Adjunto.NombreArchivo]" OnClick="() => AbrirDivision(f)">@Textos["DividirPdf"]</Boton>
                 }
@@ -997,8 +999,14 @@ else if (_errorCarga is not null)
             var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialogo-foco.js");
             if (modulo is null) return;
 
+            // La acción salió del menú «Más acciones», que se cerró al abrir el asistente: el foco no puede volver al botón que lo abrió (ya no
+            // está). Se devuelve a «Más acciones» de la misma fila y, si ya no lo tiene (el adjunto quedó dividido), a la propia fila.
             await using (modulo)
-                await modulo.InvokeAsync<bool>("enfocarSelector", $"[data-adjunto='{adjuntoId}'] .adjb-mas");
+            {
+                var fila = $"[data-adjunto='{adjuntoId}']";
+                if (!await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila} .adjb-mas"))
+                    await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila}.adjb-w");
+            }
         }
         catch (Exception)
         {
@@ -1020,14 +1028,18 @@ else if (_errorCarga is not null)
     private async Task AlCerrarDivisionAsync(bool huboCambios)
     {
         var conversacionId = ConversacionId;
-        // La acción salió del menú «Más acciones», que se cerró al abrir el asistente: el foco no puede volver al botón que lo abrió (ya
-        // no está), así que se devuelve a «Más acciones» de la misma fila, si sigue ahí (un adjunto dividido ya no tiene menú).
-        _devolverFocoA = _dividiendo?.Id;
+        var cerrado = _dividiendo;
         _dividiendo = null;
-        if (!huboCambios) return;
+        if (!huboCambios)
+        {
+            _devolverFocoA = cerrado?.Id;
+            return;
+        }
 
         await CargarAsync(conversacionId);
         if (conversacionId != ConversacionId) return;
+        // Se fija tras releer: el foco se devuelve ya sobre el reparto nuevo (un adjunto dividido ya no tiene «Más acciones»: va a su fila).
+        _devolverFocoA = cerrado?.Id;
         await OnCambiado.InvokeAsync();
     }
 

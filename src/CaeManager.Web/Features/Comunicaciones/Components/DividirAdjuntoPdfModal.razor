@@ -3,7 +3,12 @@
     dibuja la acción de la fila y el resultado (el adjunto queda «Dividido» y sus documentos se tratan por separado): lo que hay
     entre medias, marcar los cortes y asignar cada tramo, es el asistente de Dividir PDF de Herramientas PDF (EstadoDivisionPdf) en un
     DrawerFormulario del sistema de diseño, por pasos: Empresa gestionada (solo con varias), Cortes y Documentos; el resultado
-    sustituye a los pasos. Sin variante nueva ni excepción del DS (DN-H). El nombre del componente (Modal) es anterior al Drawer.
+    sustituye a los pasos. El nombre del componente (Modal) es anterior al Drawer.
+
+    Dos piezas no existen aún en el DS y viven en el .razor.css con su `shortcut:` (DN-H: la variante va en el sistema de diseño
+    TALVEG con el visto bueno del auditor, pendiente de alta): el botón de página del corte (.dv-corte) y la pastilla «Sugerido por
+    TALVEG» (.dv-sistema). Huecos conocidos: sin miniaturas de las páginas (el corte se marca por número), la acción solo está en «Más
+    acciones» de la fila y el Visor de documento no divide.
 
     Los permisos no se deciden aquí: el reparto solo ofrece la acción con un rol que escribe, y el servidor lo vuelve a decidir.
     PrepararDivisionAdjuntoQuery y DividirAdjuntoPdfCommand comprueban el alcance del adjunto y que la Empresa gestionada esté en la
@@ -67,6 +72,10 @@
                 }
             </div>
         }
+        @if (_confirmandoCambioEmpresa)
+        {
+            <ConfirmarDescartarCambios AlSeguir="SeguirConLaEmpresa" AlDescartar="LeerConLaNuevaEmpresaAsync" />
+        }
     </ChildContent>
 </DrawerFormulario>
 
@@ -93,6 +102,9 @@
     private bool _leyendo;
     private bool _creando;
     private bool _cerrado;
+    private bool _confirmandoCambioEmpresa;
+    private ElementReference _resultadoRef;
+    private bool _resultadoEnfocado;
     private readonly InstantaneaFormulario _instantanea = new();
 
     private readonly HashSet<AsignacionTramo> _emisionesNoValidas = new(ReferenceEqualityComparer.Instance);
@@ -108,6 +120,22 @@
         else if (Empresas.Count > 1)
         {
             _paso = PasoEmpresa;
+        }
+    }
+
+    // Al crear, el kit retira el botón principal (ya no hay nada que guardar) y el foco se quedaría en el vacío: pasa al resultado, que
+    // se anuncia como estado, la primera vez que se pinta.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_resultado is null || _resultadoEnfocado) return;
+        _resultadoEnfocado = true;
+        try
+        {
+            await _resultadoRef.FocusAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Mejor esfuerzo: sin JS (tests de componente, circuito cerrándose) el asistente sigue siendo usable.
         }
     }
 
@@ -135,7 +163,7 @@
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogError(ex, "Error al preparar la división del adjunto {AdjuntoId}.", AdjuntoId);
-            _error = Textos["ErrorGenerico"].Value;
+            _error = Textos["ErrorLectura"].Value;
         }
         finally
         {
@@ -177,14 +205,36 @@
         if (_paso == PasoEmpresa)
         {
             if (_empresaId is null) return;
-            if (_division is null || _empresaLeidaId != _empresaId) await PrepararAsync();
-            if (_division is not null && _empresaLeidaId == _empresaId) _paso = PasoCortes;
+            // Cambiar de Empresa gestionada vuelve a leer el adjunto y descarta lo editado: se pregunta antes, como al cerrar.
+            if (_division is not null && _empresaLeidaId != _empresaId && HayCambiosSinGuardar())
+            {
+                _confirmandoCambioEmpresa = true;
+                return;
+            }
+
+            await LeerYAvanzarAsync();
         }
         else if (_paso == PasoCortes && _division is not null)
         {
             _error = null;
             _paso = PasoDocumentos;
         }
+    }
+
+    private async Task LeerYAvanzarAsync()
+    {
+        if (_division is null || _empresaLeidaId != _empresaId) await PrepararAsync();
+        if (_division is not null && _empresaLeidaId == _empresaId) _paso = PasoCortes;
+    }
+
+    private void SeguirConLaEmpresa() => _confirmandoCambioEmpresa = false;
+
+    private async Task LeerConLaNuevaEmpresaAsync()
+    {
+        _confirmandoCambioEmpresa = false;
+        _division = null;
+        _instantanea.Fijar(Firma());
+        await LeerYAvanzarAsync();
     }
 
     private Task AtrasAsync()
@@ -280,6 +330,15 @@
                 return;
             }
 
+            // El Command devuelve el adjunto a pendiente si ningún tramo quedó creado ni sin confirmar: no se anuncia «dividido»; se
+            // dice por qué y se vuelve a los documentos para corregirlos.
+            if (!resultado.Valor.Any(r => r.Estado is EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar))
+            {
+                var motivos = resultado.Valor.Select(MotivoDeTramo).Where(m => m.Length > 0).Distinct().Take(3);
+                _error = string.Join(' ', new[] { Textos["NingunDocumentoCreado"].Value }.Concat(motivos));
+                return;
+            }
+
             _resultado = resultado.Valor
                 .Select(r => (division.Asignacion(new RangoPaginas(r.PaginaInicial, r.PaginaFinal)), r))
                 .ToList();
@@ -345,6 +404,15 @@
 
     private static Guid? Identificador(string valor) => Guid.TryParse(valor, out var id) ? id : null;
 
+    // Lo que se dice de un tramo que no llegó a crearse (en la lista del resultado y en el aviso de «no se ha creado nada»).
+    private string MotivoDeTramo(ResultadoTramoCreado r) => r.Estado switch
+    {
+        EstadoTramoCreado.Creado => string.Empty,
+        EstadoTramoCreado.DemasiadoGrande => Textos["TramoDemasiadoGrande", LimitesArchivoSubido.TamanoMaximoMb].Value,
+        EstadoTramoCreado.SinConfirmar => Textos["TramoSinConfirmar"].Value,
+        _ => string.IsNullOrWhiteSpace(r.Detalle) ? string.Empty : Textos["TramoRechazado", r.Detalle].Value
+    };
+
     private string TextoPaginas(RangoPaginas r) =>
         r.Paginas == 1 ? Textos["Pagina", r.Inicial].Value : Textos["Paginas", r.Inicial, r.Final].Value;
 
@@ -355,7 +423,7 @@
 
     // ---------- Pantallas ----------
 
-    private RenderFragment SinEmpresas => @<p class="dv-suave" role="status" data-division-sin-empresas>@Textos["SinEmpresas"]</p>;
+    private RenderFragment SinEmpresas => @<div data-division-sin-empresas><EstadoVacio Titulo="@Textos["SinEmpresasTitulo"].Value" Descripcion="@Textos["SinEmpresas"].Value" /></div>;
 
     private RenderFragment EleccionDeEmpresa() => @<div class="dv-prep">
         <p class="dv-suave">@Textos["ElegirEmpresaAyuda"]</p>
@@ -369,11 +437,11 @@
     </div>;
 
     // La lectura falló con una sola Empresa gestionada: no hay nada que cortar, solo volver a intentarlo.
-    private RenderFragment SinLectura() => @<div class="dv-prep">
-        <div class="dv-acciones">
+    private RenderFragment SinLectura() => @<EstadoVacio Titulo="@Textos["SinLecturaTitulo"].Value" Descripcion="@Textos["SinLecturaDescripcion"].Value">
+        <Accion>
             <Boton Variante="VarianteBoton.Secundario" OnClick="PrepararAsync">@Textos["ReintentarLectura"]</Boton>
-        </div>
-    </div>;
+        </Accion>
+    </EstadoVacio>;
 
     private RenderFragment Cortes(EstadoDivisionPdf division) => @<section class="dv-bloque" aria-labelledby="dv-h-cortes">
             <div class="dv-cab">
@@ -388,7 +456,9 @@
             <p class="dv-suave">@Textos["CortesAyuda"]</p>
             @if (division.PropuestasSinConfirmar > 0)
             {
-                <span id="dv-corte-sugerido" class="dv-solo-lector">@Textos["CorteSugeridoAyuda"]</span>
+                @* La leyenda a la vista explica el contorno y la leen los lectores de pantalla desde cada corte sugerido (aria-describedby). *@
+                <p id="dv-corte-sugerido" class="dv-suave" data-corte-leyenda>@(division.PropuestasSinConfirmar == 1
+                    ? Textos["CorteSugeridoUno"].Value : Textos["CortesSugeridosVarios", division.PropuestasSinConfirmar].Value)</p>
             }
             <div class="dv-cortes">
                 @for (var pagina = 1; pagina < division.NumeroPaginas; pagina++)
@@ -518,7 +588,7 @@
                 }
             </section>;
 
-    private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado>
+    private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado tabindex="-1" @ref="_resultadoRef">
         <p class="dv-suave" role="status">@Textos["ResultadoAyuda"]</p>
         <ul class="dv-resultado">
             @foreach (var (asignacion, resultado) in _resultado!)
@@ -535,7 +605,7 @@
                             <span class="dv-falta">@Textos["TramoDemasiadoGrande", LimitesArchivoSubido.TamanoMaximoMb]</span>
                             break;
                         case EstadoTramoCreado.SinConfirmar:
-                            <span class="dv-falta">@Textos["TramoSinConfirmar"]</span>
+                            <span class="dv-aviso">@Textos["TramoSinConfirmar"]</span>
                             break;
                         default:
                             <span class="dv-falta">@Textos["TramoRechazado", resultado.Detalle ?? string.Empty]</span>

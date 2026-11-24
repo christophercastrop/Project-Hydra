@@ -272,6 +272,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
     {
         var adjunto = Adj("escaneado.pdf");
         var mediador = Preparar(Roles.GestorCae, adjunto);
+        var modulo = JSInterop.SetupModule("./js/dialogo-foco.js");
+        modulo.Mode = JSRuntimeMode.Loose;
         var avisos = 0;
         var cut = AbrirDivision(mediador, "escaneado.pdf", () => avisos++);
 
@@ -288,7 +290,10 @@ public class RepartoAdjuntosPanelTests : BunitContext
         BotonDelAsistente(cut, "Crear 1 documento").Click();
 
         cut.WaitForAssertion(() => cut.Find("[data-division-resultado] li[data-estado='Creado']").TextContent.Should().Contain("Creado"));
-        cut.Find("[data-division-resultado] a").GetAttribute("aria-label").Should().Be("Abrir el documento creado de Págs. 1-2");
+        cut.Find("[data-division-resultado] a").GetAttribute("aria-label").Should().Be("Abrir documento de Págs. 1-2 (se abre en una pestaña nueva)")
+            .And.StartWith(cut.Find("[data-division-resultado] a").TextContent.Trim(), "el nombre accesible empieza por el rótulo visible (WCAG 2.5.3)");
+        cut.Find("[data-division-resultado]").GetAttribute("tabindex").Should().Be("-1", "el foco pasa al resultado al crear: el primario ya no está");
+        JSInterop.VerifyFocusAsyncInvoke();
         cut.FindAll("[role='dialog'] button").Select(b => b.TextContent.Trim()).Should().NotContain(t => t.StartsWith("Crear"), "en el resultado ya no hay nada que guardar");
         var enviado = mediador.De<DividirAdjuntoPdfCommand>().Should().ContainSingle().Subject;
         enviado.AdjuntoId.Should().Be(adjunto.Id);
@@ -303,6 +308,64 @@ public class RepartoAdjuntosPanelTests : BunitContext
         cut.FindAll("[role='dialog']").Should().BeEmpty();
         cut.Find(".adjb").TextContent.Should().Contain("1 dividido");
         mediador.De<ObtenerRepartoAdjuntosQuery>().Count().Should().BeGreaterThan(1, "tras dividir se relee el reparto");
+        // Un adjunto dividido ya no tiene «Más acciones»: el foco, que se devuelve sobre el reparto releído, cae en su fila.
+        cut.WaitForAssertion(() => modulo.Invocations["enfocarSelector"].Select(i => (string)i.Arguments[0]!)
+            .Should().Contain(s => s.EndsWith(".adjb-mas")).And.Contain(s => s.EndsWith(".adjb-w")));
+    }
+
+    [Fact]
+    public void Si_ningun_tramo_se_crea_no_se_anuncia_dividido_se_dice_por_que_y_se_vuelve_a_los_documentos()
+    {
+        var mediador = Preparar(Roles.GestorCae, Adj("escaneado.pdf"));
+        mediador.Division = _ => Result.Exito<IReadOnlyList<ResultadoTramoCreado>>(
+            [new ResultadoTramoCreado(1, 2, EstadoTramoCreado.Rechazado, null, "El seguro no puede caducar antes de emitirse")]);
+        var avisos = 0;
+        var cut = AbrirDivision(mediador, "escaneado.pdf", () => avisos++);
+        IrADocumentos(cut);
+        cut.Find("[data-tramo='1-2'] input[data-campo-fecha]").Input("01/10/2026");
+
+        BotonDelAsistente(cut, "Crear 1 documento").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[role='dialog'] .alerta-formulario").TextContent
+            .Should().Contain("No se ha creado ningún documento: el adjunto sigue pendiente.").And.Contain("No creado: El seguro no puede caducar antes de emitirse"));
+        cut.FindAll("[data-division-resultado]").Should().BeEmpty("el Command devuelve el adjunto a pendiente: no está dividido");
+        cut.Find("[data-division-edicion][data-paso='documentos']").Should().NotBeNull("se vuelve a los documentos para corregirlos");
+        BotonDelAsistente(cut, "Crear 1 documento").HasAttribute("disabled").Should().BeFalse("se puede corregir y repetir");
+        avisos.Should().Be(0);
+    }
+
+    [Fact]
+    public void Cambiar_de_Empresa_gestionada_con_lo_editado_pregunta_antes_de_volver_a_leer_el_adjunto()
+    {
+        var otra = Guid.NewGuid();
+        var adjunto = Adj("escaneado.pdf");
+        var mediador = Preparar(Roles.GestorCae, adjunto);
+        mediador.EmpresasGestionadas = [new(EmpresaPropia, "Obras Norte"), new(otra, "Montajes Sur")];
+        var cut = Pintar();
+        cut.WaitForAssertion(() => MenuDeFila(cut, "escaneado.pdf").Should().Contain("Dividir PDF"));
+        cut.FindAll(".adjb-m button").Single(b => b.TextContent.Trim() == "Dividir PDF").Click();
+        cut.WaitForAssertion(() => cut.Find("[role='dialog'] select").Should().NotBeNull());
+        cut.Find("[role='dialog'] select").Change(EmpresaPropia.ToString());
+        BotonDelAsistente(cut, "Leer el adjunto").Click();
+        cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull());
+        cut.Find("button[aria-label='Dividir tras la página 1']").Click();
+        BotonDelAsistente(cut, "Atrás").Click();
+
+        cut.Find("[role='dialog'] select").Change(otra.ToString());
+        BotonDelAsistente(cut, "Leer el adjunto").Click();
+
+        cut.Markup.Should().Contain("¿Descartar cambios?", "cambiar de Empresa gestionada descarta los cortes marcados");
+        mediador.De<PrepararDivisionAdjuntoQuery>().Should().ContainSingle("hasta decidir no se vuelve a leer");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Seguir editando").Click();
+        cut.Markup.Should().NotContain("¿Descartar cambios?");
+
+        BotonDelAsistente(cut, "Leer el adjunto").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-division-edicion][data-paso='cortes']").Should().NotBeNull());
+        mediador.De<PrepararDivisionAdjuntoQuery>().Should().HaveCount(2)
+            .And.Contain(new PrepararDivisionAdjuntoQuery(adjunto.Id, otra));
+        cut.Find("button[aria-label='Dividir tras la página 1']").HasAttribute("data-origen").Should().BeFalse("el PDF se leyó de nuevo, sin los cortes anteriores");
     }
 
     [Fact]
@@ -379,8 +442,8 @@ public class RepartoAdjuntosPanelTests : BunitContext
 
         cut.WaitForAssertion(() => cut.FindAll("[role='dialog']").Should().BeEmpty("sin cambios no hay nada que descartar"));
         avisos.Should().Be(0);
-        cut.WaitForAssertion(() => modulo.Invocations["enfocarSelector"].Should().ContainSingle()
-            .Which.Arguments[0].Should().BeOfType<string>().Which.Should().Contain(".adjb-mas"));
+        cut.WaitForAssertion(() => modulo.Invocations["enfocarSelector"].First()
+            .Arguments[0].Should().BeOfType<string>().Which.Should().EndWith(".adjb-mas"));
     }
 
     [Fact]
@@ -416,14 +479,15 @@ public class RepartoAdjuntosPanelTests : BunitContext
         sugerido.GetAttribute("data-origen").Should().Be("Sugerido");
         var descripcion = sugerido.GetAttribute("aria-describedby");
         descripcion.Should().NotBeNullOrEmpty("el corte sugerido se describe como tal, no solo se tiñe");
-        cut.Find("#" + descripcion).TextContent.Should().Contain("sugerido por TALVEG");
+        cut.Find("#" + descripcion).TextContent.Should().Contain("TALVEG sugiere 1 corte", "la leyenda está a la vista, no solo para lectores de pantalla");
+        cut.Find("[data-corte-leyenda]").Id.Should().Be(descripcion);
         cut.Find("button[data-corte='2']").HasAttribute("aria-describedby").Should().BeFalse();
 
         cut.Find("button[data-corte='2']").Click();
         cut.Find("button[data-corte='2']").GetAttribute("data-origen").Should().Be("Usuario");
         cut.Find("button[data-corte='2']").HasAttribute("aria-describedby").Should().BeFalse("el de la persona no lleva la descripción de sugerido");
 
-        BotonDelAsistente(cut, "Confirmar las propuestas").Click();
+        BotonDelAsistente(cut, "Confirmar los cortes sugeridos").Click();
         cut.FindAll("button[data-corte]").Select(b => b.GetAttribute("data-origen")).Should().OnlyContain(o => o == "Usuario");
         cut.FindAll("[aria-describedby='dv-corte-sugerido']").Should().BeEmpty();
 

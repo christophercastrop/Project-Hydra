@@ -87,11 +87,29 @@
   <data name="MotivoSinEmpresas" xml:space="preserve">
     <value>Sense cap Empresa gestionada a la teva cartera no hi ha res a crear.</value>
   </data>
-  <data name="CorteSugeridoAyuda" xml:space="preserve">
-    <value>Tall suggerit per TALVEG, sense confirmar.</value>
+  <data name="CorteSugeridoUno" xml:space="preserve">
+    <value>TALVEG suggereix 1 tall (el de contorn cian): prem-lo per treure&apos;l.</value>
+  </data>
+  <data name="CortesSugeridosVarios" xml:space="preserve">
+    <value>TALVEG suggereix {0} talls (els de contorn cian): prem-ne un per treure&apos;l.</value>
   </data>
   <data name="AbrirDocumentoDe" xml:space="preserve">
-    <value>Obre el document creat de {0}</value>
+    <value>Obre el document de {0} (s&apos;obre en una pestanya nova)</value>
+  </data>
+  <data name="ErrorLectura" xml:space="preserve">
+    <value>No hem pogut llegir l&apos;adjunt. Torna-ho a provar.</value>
+  </data>
+  <data name="NingunDocumentoCreado" xml:space="preserve">
+    <value>No s&apos;ha creat cap document: l&apos;adjunt continua pendent.</value>
+  </data>
+  <data name="SinEmpresasTitulo" xml:space="preserve">
+    <value>Sense Empreses gestionades</value>
+  </data>
+  <data name="SinLecturaTitulo" xml:space="preserve">
+    <value>L&apos;adjunt no s&apos;ha llegit</value>
+  </data>
+  <data name="SinLecturaDescripcion" xml:space="preserve">
+    <value>Torna a llegir-lo per marcar els talls i assignar cada document.</value>
   </data>
   <data name="MotivoSinTexto" xml:space="preserve">
     <value>Pàgina sense text</value>
@@ -103,7 +121,7 @@
     <value>Tipus reconegut; no s&apos;ha llegit cap nom</value>
   </data>
   <data name="MotivoVariosTitulares" xml:space="preserve">
-    <value>Hi ha diversos titulars possibles a la pàg. {0}</value>
+    <value>Hi ha diversos titulars possibles del document a la pàg. {0}</value>
   </data>
   <data name="MotivoCifEmpresaGestionada" xml:space="preserve">
     <value>CIF llegit a la pàg. {0}</value>
@@ -127,7 +145,7 @@
     <value>{0} pàgines · {1} parts</value>
   </data>
   <data name="ConfirmarCortes" xml:space="preserve">
-    <value>Confirma les propostes</value>
+    <value>Confirma els talls suggerits</value>
   </data>
   <data name="CortesAyuda" xml:space="preserve">
     <value>Un tall separa el PDF després de la pàgina marcada.</value>
