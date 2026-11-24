@@ -354,6 +354,23 @@ public static class CredencialesDemoInboundAdministrativa
                     $"(medido: {autorizaciones.Count}). No se escribe nada.");
             autorizacionId = autorizaciones[0].Id;
 
+            // El alcance es el de app_inbound_documentos_del_alcance, la lectura del producto: los Trabajadores de la
+            // autorización (no anonimizados), la Empresa propia única del Tenant TEC y ningún tipo de salud que no sea solo
+            // conclusión de aptitud. El modo no puede copiar al Tenant TCE nada que el producto no le dejaría leer.
+            var idAutorizacion = autorizacionId;
+            var autorizados = await dbContext.AutorizacionesLecturaTrabajadores
+                .Where(h => h.AutorizacionId == idAutorizacion)
+                .Select(h => h.TrabajadorId)
+                .ToListAsync(cancellationToken);
+            var propias = await dbContext.Empresas
+                .Where(e => e.EsPropia && !e.EstaEliminado)
+                .Select(e => e.Id)
+                .ToListAsync(cancellationToken);
+            if (propias.Count != 1)
+                throw new InvalidOperationException(
+                    $"El Tenant TEC no tiene una única Empresa propia (medido: {propias.Count}): el producto no le dejaría leer sus documentos de Empresa. No se escribe nada.");
+            var empresaPropiaId = propias[0];
+
             for (var i = 0; i < Trabajadores.Count; i++)
             {
                 // El DNI es el de la siembra (InboundDemoSeeder: 63_100_000 + índice del Tenant TEC * 10 + índice), y el nombre se
@@ -361,25 +378,38 @@ public static class CredencialesDemoInboundAdministrativa
                 var dni = DatosPruebaSeeder.GenerarDniValido(63_100_000 + i);
                 var (nombre, apellidos) = Trabajadores[i];
                 var trabajador = await dbContext.Trabajadores
-                    .Where(t => t.Dni == dni && t.Nombre == nombre && t.Apellidos == apellidos)
+                    .Where(t => t.Dni == dni && t.Nombre == nombre && t.Apellidos == apellidos && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
                     .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni })
                     .ToListAsync(cancellationToken);
                 if (trabajador.Count != 1)
                     throw new InvalidOperationException(
                         $"El Tenant TEC no tiene al Trabajador {i + 1} del recorrido con los datos de la siembra (medido: {trabajador.Count}). No se escribe nada.");
+                if (!autorizados.Contains(trabajador[0].Id))
+                    throw new InvalidOperationException(
+                        $"El Trabajador {i + 1} del recorrido no está en la autorización de lectura del Tenant TEC: el producto no dejaría leer sus documentos. No se escribe nada.");
                 trabajadorIds[i] = trabajador[0].Id;
                 // El sujeto como lo arma el producto: «Nombre Apellidos» y el documento de identidad de la ficha del Tenant TEC.
                 sujetos[i] = new EvidenciaInbound.Sujeto(trabajador[0].Id, $"{trabajador[0].Nombre} {trabajador[0].Apellidos}".Trim(), trabajador[0].Dni);
             }
 
-            var tiposTec = await dbContext.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+            var tiposTec = await dbContext.TiposDocumento
+                .Where(t => t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || t.SoloConclusionAptitud)
+                .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = await dbContext.Documentos
                 .Operativos()
-                .Where(d => (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value)) || (d.TrabajadorId == null && d.EmpresaId != null))
+                .Where(d => d.AnonimizadoEnUtc == null)
+                .Where(d => (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value)) || (d.TrabajadorId == null && d.EmpresaId == empresaPropiaId))
                 .Select(d => new
                 {
-                    d.Id, d.TipoDocumentoId, d.TrabajadorId, d.FechaEmision, d.FechaVencimiento, d.ArchivoUrl,
-                    d.EstadoVigencia, d.CreadoEnUtc, d.EsRenuncia,
+                    d.Id,
+                    d.TipoDocumentoId,
+                    d.TrabajadorId,
+                    d.FechaEmision,
+                    d.FechaVencimiento,
+                    d.ArchivoUrl,
+                    d.EstadoVigencia,
+                    d.CreadoEnUtc,
+                    d.EsRenuncia,
                 })
                 .ToListAsync(cancellationToken);
 

@@ -212,22 +212,53 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var almacen = ambito.ServiceProvider.GetRequiredService<IFileStorageService>();
         var tceId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce).Select(t => t.Id).SingleAsync();
+        var tecId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
         var hoy = DiaDeNegocio.Hoy();
+
+        static async Task<string> HuellaAsync(IFileStorageService almacen, string ruta)
+        {
+            await using var flujo = await almacen.AbrirAsync(ruta);
+            using var memoria = new MemoryStream();
+            await flujo.CopyToAsync(memoria);
+            memoria.Length.Should().BeGreaterThan(0, "control positivo: el PDF tiene contenido");
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(memoria.ToArray())).ToLowerInvariant();
+        }
+
+        List<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> evidencias;
+        Dictionary<Guid, string> tiposTce;
+        var huellasCopia = new Dictionary<Guid, string>();
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            evidencias = await db.EvidenciasInbound.Where(e => e.Estado == EstadoAcreditacion.Aceptada).ToListAsync();
+            evidencias.Should().HaveCount(6);
+            tiposTce = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre);
+            foreach (var evidencia in evidencias)
+                huellasCopia[evidencia.Id] = await HuellaAsync(almacen, evidencia.ArchivoUrl!);
+        }
+
+        // Cada evidencia casa, por su DocumentoOrigenId, con el Documento del Tenant TEC de su mismo tipo y sujeto: fechas copiadas,
+        // huella igual a la del PDF original y a la del blob copiado.
+        using (AmbitoTenantExplicito.Establecer(tecId))
+        {
+            var tiposTec = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre);
+            var idsOrigen = evidencias.Select(e => e.DocumentoOrigenId).ToList();
+            var originales = await db.Documentos.Where(d => idsOrigen.Contains(d.Id)).ToListAsync();
+            originales.Should().HaveCount(6, "seis evidencias de seis originales distintos");
+            foreach (var evidencia in evidencias)
+            {
+                var original = originales.Single(d => d.Id == evidencia.DocumentoOrigenId);
+                original.TrabajadorId.Should().Be(evidencia.TrabajadorOrigenId, "el original es del mismo sujeto que la evidencia");
+                original.FechaEmision.Should().Be(evidencia.FechaEmision);
+                original.FechaVencimiento.Should().Be(evidencia.FechaVencimiento);
+                var huellaOriginal = await HuellaAsync(almacen, original.ArchivoUrl!);
+                huellaOriginal.Should().Be(evidencia.HuellaSha256, "la huella registrada es la del PDF original");
+                huellasCopia[evidencia.Id].Should().Be(huellaOriginal, "la copia del Tenant TCE es el PDF del original");
+                tiposTec[original.TipoDocumentoId].Should().Be(tiposTce[evidencia.TipoDocumentoId], "el original es del mismo requisito");
+            }
+        }
 
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
-            var evidencias = await db.EvidenciasInbound.Where(e => e.Estado == EstadoAcreditacion.Aceptada).ToListAsync();
-            evidencias.Should().HaveCount(6);
-            evidencias.Should().OnlyContain(e => e.ArchivoUrl != null && e.HuellaSha256 != null && e.HuellaSha256.Length == 64);
-            var copia = evidencias[0];
-            await using (var flujo = await almacen.AbrirAsync(copia.ArchivoUrl!))
-            using (var memoria = new MemoryStream())
-            {
-                await flujo.CopyToAsync(memoria);
-                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(memoria.ToArray())).ToLowerInvariant()
-                    .Should().Be(copia.HuellaSha256, "la copia del Tenant TCE es el PDF del original, con su huella");
-            }
-
             var tipos = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre);
             var alturaJavier = evidencias.Single(e => tipos[e.TipoDocumentoId] == InboundDemoSeeder.TipoTrabajosEnAltura && e.SujetoNombre == "Javier Lasheras Pina");
             alturaJavier.FechaVencimiento.Should().BeBefore(hoy.AddDays(-InboundDemoSeeder.ToleranciaDias), "la de Javier está vencida fuera de cualquier tolerancia: rojo");
