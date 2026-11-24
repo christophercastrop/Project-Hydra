@@ -23,7 +23,7 @@ public partial class ComunicacionesGen2Tests
     private static readonly Guid DocumentoCitadoId = Guid.Parse("5d1b0f3e-2c7a-4b8e-9a64-0c1f6d7e8a21");
 
     private async Task<(IRenderedComponent<Bandeja> Cut, Escenario Escenario)> AbrirConContextoCompletoAsync(
-        string? notasDelCliente = "Pagan a 60 días.", string asunto = "Documentación pendiente")
+        string? notasDelCliente = "Pagan a 60 días.", string asunto = "Documentación pendiente", string? telefono = "+34 600 000 000")
     {
         var conversacion = Conversacion(asunto, ClienteRefrielectric);
         var escenario = new Escenario
@@ -31,7 +31,7 @@ public partial class ComunicacionesGen2Tests
             NotaContacto = NotaDeCarmen(),
             Detalle = _ => DetalleDe(conversacion) with
             {
-                TelefonoContacto = "+34 600 000 000",
+                TelefonoContacto = telefono,
                 DocumentosCitados =
                 [
                     new DocumentoCitadoDetalleDto(DocumentoCitadoId, "TC2", "Carmen Ruiz", null, NivelConfianzaDocumentoCitado.Confirmado)
@@ -142,6 +142,16 @@ public partial class ComunicacionesGen2Tests
 
         HojaMasDatos(cut).QuerySelector(".bandeja-cliente-notas").Should().BeNull();
         HojaMasDatos(cut).TextContent.Should().Contain("Esta conversación no tiene más datos que mostrar.");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task Sin_telefono_de_contacto_la_ficha_no_pinta_la_fila_Telefono(string? telefono)
+    {
+        var (cut, _) = await AbrirConContextoCompletoAsync(telefono: telefono);
+
+        HojaAhora(cut).QuerySelectorAll(".bandeja-cliente-datos dt").Select(d => d.TextContent.Trim()).Should().Equal("Gestor CAE");
     }
 
     [Fact]
