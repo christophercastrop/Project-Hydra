@@ -4,6 +4,7 @@ using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
 using Xunit;
