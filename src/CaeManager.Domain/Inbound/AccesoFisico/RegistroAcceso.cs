@@ -36,11 +36,21 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// comando de AF-06b, porque necesita leer otras filas.
 /// </para>
 /// </summary>
-public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
+public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
+    CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
     // El nombre del Trabajador (de otro Tenant) no llega en claro al historial de auditoría, como en CredencialAcceso.
     IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
         [nameof(SujetoNombre)];
+
+    // La fila es solo inserción: su único guardado es el alta, y la acción sale del tipo. Un tipo sin acción propia (el
+    // cierre automático de AF-10, que esta entidad aún no crea) deja el «Creado» genérico.
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta => Tipo switch
+    {
+        TipoRegistroAcceso.Entrada => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada,
+        TipoRegistroAcceso.Salida => CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada,
+        _ => null,
+    };
 
     public const int LongitudMaximaSujetoNombre = CredencialAcceso.LongitudMaximaSujetoNombre;
 

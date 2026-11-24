@@ -53,6 +53,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
     // interfaz de persistencia ajena de la que depende).
     private static readonly HashSet<(string Handler, string Interfaz)> ReferenciasCruzadasPermitidas = new()
     {
+        // Traza agregada de comprobar una credencial de acceso físico (O0-1 del plan backend Inbound completo): una
+        // lectura que deja su fila de auditoría, como las de credenciales y exportaciones, por el repositorio de las
+        // lecturas auditadas de Domain/Auditoria (guarda solo esa fila y falla cerrado con cambios ajenos pendientes).
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IRegistroAccesoDatoSensibleRepository"),
         // El contacto de seguridad cuelga del Tenant beneficiario (decisión del propietario del 2026-10-26: no
         // existe la entidad Cliente comercial TALVEG), así que su entidad y su repositorio viven en Domain/Tenants;
         // la Feature ContactosSeguridad es solo la superficie de commands y queries sobre ese agregado.

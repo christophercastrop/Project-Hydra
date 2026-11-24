@@ -70,6 +70,22 @@ public class RegistroAccesoTests
             Ocurrido.AddHours(8), Registrado.AddHours(8), Usuario, null, clave ?? Guid.NewGuid());
 
     [Fact]
+    public void La_entrada_y_la_salida_llevan_su_accion_de_alta_en_la_auditoria_O0_1()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var salida = Salir(entrada, sujeto);
+
+        AccionAlta(entrada).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada);
+        AccionAlta(salida).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada);
+        ((CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria)entrada).PropiedadesSensiblesAuditoria
+            .Should().Equal(nameof(RegistroAcceso.SujetoNombre));
+    }
+
+    private static string? AccionAlta(RegistroAcceso registro) =>
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)registro).AccionAuditoriaAlta;
+
+    [Fact]
     public void La_salida_cierra_la_entrada_abierta_en_su_lugar_aunque_ya_no_este_autorizado_D_4()
     {
         var lugar = Lugar();
