@@ -161,6 +161,25 @@ public class CrearContratoAccesoAlcanceContratistaTests
         DebeGuardarse(await CrearAsync(_subcontrataB, new AlcanceDatosServiceFalso(), PapelActivo.Inbound), _subcontrataB);
     }
 
+    [Fact]
+    public async Task Con_papel_Inbound_y_cartera_solo_sobre_A_no_cuenta_la_contratista_de_un_contrato_de_B()
+    {
+        _contratos.ListaContratos.Add(ContratoAcceso.Crear(_clienteB.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio.AddYears(-1), null, null));
+
+        DebeRechazarseSinNombrarla(await CrearAsync(_subcontrataB, CarteraSoloA(), PapelActivo.Inbound), _subcontrataB);
+    }
+
+    // ── La Empresa contratista igual al Cliente empresarial, aunque sea elegible ─────────────────────────────────────────
+
+    [Fact]
+    public async Task La_contratista_igual_al_Cliente_empresarial_responde_no_encontrado_aunque_el_alcance_la_deje_elegir()
+    {
+        // A es elegible con el Tenant entero (sin recorte) y con la cartera sobre A (Cliente empresarial visible): sin la guarda
+        // del handler, ContratoAcceso.Crear lanzaría en lugar de responder el error uniforme. El validador también lo rechaza.
+        foreach (var alcance in new[] { new AlcanceDatosServiceFalso(), CarteraSoloA() })
+            DebeRechazarseSinNombrarla(await CrearAsync(_clienteA, alcance), _clienteA);
+    }
+
     // ── 4. Otro Tenant ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
