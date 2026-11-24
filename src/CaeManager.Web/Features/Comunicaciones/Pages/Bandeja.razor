@@ -433,6 +433,13 @@
                     </div>
                     <button type="button" class="bandeja-mini" @onclick="VerComoLista">@TextosLista["VerComoLista"]</button>
                 </div>
+                @if (EsVistaPropuestas)
+                {
+                    <div class="bandeja-propuestas-cab">
+                        <DistintivoVega />
+                        <span>@TextosLista["PropuestasCabecera"]</span>
+                    </div>
+                }
                 @if (_errorCargaLista)
                 {
                     <EstadoVacio SinIcono="true" Titulo="@TextosLista["ErrorBuzon"]" Descripcion="@TextosLista["ErrorBuzonAyuda"]">
@@ -575,7 +582,7 @@
                                             OnInsertar="InsertarSugerenciaAsync" OnDescartada="SugerenciaDescartadaAsync" OnEstadoCambiado="() => StateHasChanged()" />
 
                   <SoloConEscritura>
-                    <RecordatorioPropuesto ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaDeEstaApertura()" />
+                    <RecordatorioPropuesto ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" Estado="_detalle.Estado"                                           FechaUltimoMensajeUtc="_detalle.FechaUltimoMensajeUtc" OnEnviado="@RecargaHiloYListaDeEstaApertura()" OnDescartadoORestaurado="@RecargaListaCallback" />
 
                     <div class="hilo-editor-cabecera">
                         <div class="bandeja-editor-tabs" role="group" aria-label="@TextosLista["TipoMensaje"]">

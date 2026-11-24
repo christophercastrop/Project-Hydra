@@ -1,4 +1,5 @@
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
+using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
@@ -753,6 +754,92 @@ public class ObtenerConversacionesQueryTests : IAsyncLifetime
             .TotalElementos.Should().Be(0, "el id de una conexión de otro Tenant no trae sus hilos");
         (await EjecutarAsync(new ObtenerConversacionesQuery(ConexionIntegracionId: buzonPersonalAjeno)))
             .TotalElementos.Should().Be(0, "el filtro nunca abre el buzón personal de otro Gestor CAE");
+    }
+
+    /// <summary>
+    /// Vista «Propuestas» (L-16, decisión D3) con el filtro de Tenant de EF y PostgreSQL de verdad: la forma de la consulta (la propuesta
+    /// pendiente de una espera vigente, con la conversación pasada como subconsulta) tiene que traducirse a SQL, y la lista y la fila
+    /// «Propuesto» del hilo, que comparten esa definición, tienen que coincidir. La propuesta pendiente de otro Tenant no cuenta ni
+    /// se lista, y el «Para» es el del último entrante con id externo.
+    /// </summary>
+    [Fact]
+    public async Task La_vista_Propuestas_lista_solo_las_esperas_vigentes_con_propuesta_pendiente_y_coincide_con_la_fila_del_hilo()
+    {
+        var otroTenant = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var calendario = new CalendarioLaboralOperadorCae([]);
+        Guid conPropuesta, sinPropuesta, descartada, esperaTerminada;
+        await using (var contexto = CrearContexto())
+        {
+            Conversacion Esperando(string asunto)
+            {
+                var conversacion = new Conversacion(asunto);
+                conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "antiguo@externo.test", "<p>Primero</p>",
+                    ahora.AddDays(-12), "ext-antiguo");
+                conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "reciente@externo.test", "<p>Segundo</p>",
+                    ahora.AddDays(-11), "ext-reciente");
+                conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "sin-id@externo.test", "<p>Sin id externo</p>",
+                    ahora.AddDays(-10).AddHours(-1));
+                conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10));
+                return conversacion;
+            }
+
+            var a = Esperando("Con propuesta pendiente");
+            var b = Esperando("Esperando sin propuesta");
+            var c = Esperando("Propuesta descartada");
+            var d = Esperando("Espera terminada");
+            contexto.Conversaciones.AddRange(a, b, c, d);
+            await contexto.SaveChangesAsync();
+
+            var propuestaA = PropuestaRecordatorioConversacion.ProponerSiCorresponde(a, ahora, calendario)!;
+            var propuestaC = PropuestaRecordatorioConversacion.ProponerSiCorresponde(c, ahora, calendario)!;
+            var propuestaD = PropuestaRecordatorioConversacion.ProponerSiCorresponde(d, ahora, calendario)!;
+            propuestaC.Descartar(ahora).EsExitoso.Should().BeTrue();
+            contexto.PropuestasRecordatorioConversacion.AddRange(propuestaA, propuestaC, propuestaD);
+            await contexto.SaveChangesAsync();
+
+            // La espera de «d» terminó (llegó la respuesta y se reabrió): la propuesta sigue Pendiente en la tabla, pero ya no toca.
+            d.CambiarEstado(EstadoConversacion.Abierta);
+            await contexto.SaveChangesAsync();
+            (conPropuesta, sinPropuesta, descartada, esperaTerminada) = (a.Id, b.Id, c.Id, d.Id);
+        }
+
+        await using (var contextoOtro = CrearContexto(otroTenant))
+        {
+            var ajena = new Conversacion("Propuesta de otro Tenant");
+            ajena.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "ajeno@externo.test", "<p>Ajeno</p>", ahora.AddDays(-11), "ext-ajeno");
+            ajena.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10));
+            contextoOtro.Conversaciones.Add(ajena);
+            await contextoOtro.SaveChangesAsync();
+            contextoOtro.PropuestasRecordatorioConversacion.Add(PropuestaRecordatorioConversacion.ProponerSiCorresponde(ajena, ahora, calendario)!);
+            await contextoOtro.SaveChangesAsync();
+        }
+
+        (await EjecutarAsync(new ObtenerConversacionesQuery())).TotalElementos.Should().Be(4,
+            "control del instrumento: sin el filtro se ven las cuatro conversaciones del Tenant y ninguna de otro");
+
+        var vista = await EjecutarAsync(new ObtenerConversacionesQuery(SoloConRecordatorioPropuesto: true));
+
+        vista.TotalElementos.Should().Be(1, "solo una espera vigente con propuesta Pendiente; la de otro Tenant no cuenta");
+        var fila = vista.Elementos.Should().ContainSingle().Which;
+        fila.Id.Should().Be(conPropuesta);
+        fila.RecordatorioPropuesto.Should().BeTrue();
+        fila.RecordatorioPropuestoDestinatario.Should().Be("reciente@externo.test",
+            "el último entrante con id externo, no el más reciente a secas ni el primero");
+        vista.Elementos.Select(f => f.Id).Should().NotContain([sinPropuesta, descartada, esperaTerminada]);
+
+        (await EjecutarAsync(new ObtenerConversacionesQuery())).Elementos.Should().OnlyContain(f => !f.RecordatorioPropuesto,
+            "sin el filtro de la vista la fila no pregunta por propuestas");
+
+        // La fila «Propuesto» del hilo y la vista salen de la misma definición: lo que lista una, lo da la otra, y con el mismo «Para».
+        await using var contextoHilo = CrearContexto();
+        var hilo = new ObtenerRecordatorioPropuestoConversacionQueryHandler(contextoHilo, new AlcanceDatosServiceFalso());
+        var propuestaDelHilo = await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conPropuesta), CancellationToken.None);
+        propuestaDelHilo.Should().NotBeNull();
+        propuestaDelHilo!.Destinatario.Should().Be(fila.RecordatorioPropuestoDestinatario);
+        foreach (var sinFila in new[] { sinPropuesta, descartada, esperaTerminada })
+            (await hilo.Handle(new ObtenerRecordatorioPropuestoConversacionQuery(sinFila), CancellationToken.None))
+                .Should().BeNull("la vista no la lista, así que el hilo tampoco enseña la fila «Propuesto»");
     }
 
     private async Task<Application.Common.ResultadoPaginado<ConversacionListaDto>> EjecutarAsync(ObtenerConversacionesQuery query)

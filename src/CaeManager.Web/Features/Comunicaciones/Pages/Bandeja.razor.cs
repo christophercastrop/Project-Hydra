@@ -501,6 +501,24 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         return EventCallback.Factory.Create(this, () => RecargarSiMismaAperturaAsync(apertura));
     }
 
+    /// <summary>
+    /// Aprobar un recordatorio propuesto: recarga el hilo (si sigue la misma apertura) y la lista, porque la conversación deja de tener una
+    /// propuesta pendiente y la vista «Propuestas» y su cifra salen de esa misma definición (L-16). Mismo criterio que el resto de
+    /// acciones sobre el hilo: con otra apertura, solo la lista.
+    /// </summary>
+    private EventCallback RecargaHiloYListaDeEstaApertura()
+    {
+        var apertura = _aperturaVigente;
+        return EventCallback.Factory.Create(this, async () =>
+        {
+            await RecargarSiMismaAperturaAsync(apertura);
+            await CargarListaAsync();
+        });
+    }
+
+    /// <summary>Descartar o deshacer el descarte de un recordatorio propuesto: solo cambia la lista (y la cifra de «Propuestas»), no el hilo.</summary>
+    private EventCallback RecargaListaCallback => EventCallback.Factory.Create(this, CargarListaAsync);
+
     private bool VentanaAbierta =>
         _detalle?.Canal == CanalConversacion.WhatsApp &&
         _detalle.FechaUltimoMensajeEntranteUtc is { } ultimo &&

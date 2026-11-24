@@ -130,5 +130,5 @@
   <data name="Propuestas" xml:space="preserve"><value>Propuestas</value></data>
   <data name="PropuestasCabecera" xml:space="preserve"><value>Correos que Vega propone enviar. Ninguno sale sin tu aprobación.</value></data>
   <data name="SinPropuestas" xml:space="preserve"><value>Sin propuestas</value></data>
-  <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega propone un recordatorio cuando una conversación lleva dos días laborables esperando respuesta.</value></data>
+  <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega propone un recordatorio cuando una conversación de correo lleva dos días laborables esperando respuesta.</value></data>
 </root>

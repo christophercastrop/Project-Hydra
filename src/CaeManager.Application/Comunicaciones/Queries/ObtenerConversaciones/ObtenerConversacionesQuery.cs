@@ -605,12 +605,13 @@ public class ObtenerConversacionesQueryHandler(
         var entrantes = await comunicacionesContext.Mensajes
             .AQuienResponderia()
             .Where(m => conversacionIds.Contains(m.ConversacionId))
-            .Select(m => new { m.ConversacionId, m.Remitente, m.FechaUtc })
+            .Select(m => new { m.Id, m.ConversacionId, m.Remitente, m.FechaUtc })
             .ToListAsync(cancellationToken);
 
+        // Con dos entrantes del mismo instante (Graph da la fecha al segundo) desempata por Id, igual que la fila del hilo.
         return entrantes
             .GroupBy(m => m.ConversacionId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.FechaUtc).First().Remitente);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.FechaUtc).ThenByDescending(m => m.Id).First().Remitente);
     }
 
     private static string TruncarParaPreview(string? cuerpoHtml)

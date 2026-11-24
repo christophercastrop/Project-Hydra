@@ -34,5 +34,6 @@
   <data name="AsignadaA" xml:space="preserve"><value>Asignada a {0}</value></data>
   <data name="PropuestoPorVega" xml:space="preserve"><value>Propuesto por Vega</value></data>
   <data name="RevisarPropuesta" xml:space="preserve"><value>Revisar propuesta</value></data>
+  <data name="RevisarPropuestaDe" xml:space="preserve"><value>Revisar propuesta de «{0}»</value></data>
   <data name="PropuestaPara" xml:space="preserve"><value>Para {0}</value></data>
 </root>

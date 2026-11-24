@@ -2,8 +2,10 @@ using Bunit;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropuestoConversacion;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Comunicaciones.Components;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Web;
@@ -166,8 +168,61 @@ public partial class ComunicacionesGen2Tests
         await cut.WaitForAssertionAsync(() =>
         {
             TituloDelVacio(cut).Should().Be("Sin propuestas");
-            TextoDelVacio(cut).Should().Be("Vega propone un recordatorio cuando una conversación lleva dos días laborables esperando respuesta.");
+            TextoDelVacio(cut).Should().Be("Vega propone un recordatorio cuando una conversación de correo lleva dos días laborables esperando respuesta.");
         }, PlazoEspera);
         cut.FindAll(".bandeja-al-dia").Should().BeEmpty("«Al día» es solo de la vista por defecto");
+    }
+
+    [Fact]
+    public async Task Cada_Revisar_propuesta_dice_de_que_conversacion_es_para_quien_lee_la_pantalla_con_un_lector()
+    {
+        var (_, cut, _) = RenderizarConPropuestas();
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+
+        cut.FindAll("[data-testid='revisar-propuesta']").Select(b => b.GetAttribute("aria-label"))
+            .Should().BeEquivalentTo(["Revisar propuesta de «Certificado sin respuesta»", "Revisar propuesta de «Alta sin respuesta»"],
+                "el nombre accesible empieza por el texto visible y dice de qué conversación es");
+    }
+
+    [Fact]
+    public async Task En_el_modo_tabla_la_vista_Propuestas_conserva_su_cabecera_con_el_distintivo_de_Vega()
+    {
+        var (_, cut, _) = RenderizarConPropuestas();
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+
+        await cut.Find(".bandeja-lista .bandeja-lis-cab .bandeja-mini").ClickAsync(new MouseEventArgs());
+
+        var cabecera = cut.Find(".bandeja-propuestas-cab");
+        cabecera.TextContent.Should().Contain("Ninguno sale sin tu aprobación");
+        cabecera.QuerySelector(".badge-sistema").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Descartar_la_propuesta_desde_el_hilo_recarga_la_lista_para_que_la_fila_y_la_cifra_no_sigan_diciendo_lo_contrario()
+    {
+        var escenario = new Escenario();
+        var conversacion = Conversacion("Certificado sin respuesta", ClienteRefrielectric)
+            with { RecordatorioPropuesto = true, RecordatorioPropuestoDestinatario = Destinatario };
+        escenario.Conversaciones.Add(conversacion);
+        escenario.Detalle = _ => DetalleDe(conversacion);
+        escenario.Interceptar = p => p switch
+        {
+            ObtenerRecordatorioPropuestoConversacionQuery q when q.ConversacionId == conversacion.Id => Ya(new RecordatorioPropuestoDto(
+                Guid.NewGuid(), new DateTime(2026, 10, 16, 8, 0, 0, DateTimeKind.Utc), new DateTime(2026, 10, 20, 5, 0, 0, DateTimeKind.Utc), Destinatario)),
+            CaeManager.Application.Comunicaciones.Commands.DescartarRecordatorioConversacion.DescartarRecordatorioConversacionCommand => Ya(Result.Exito()),
+            _ => null
+        };
+        var (cut, mediador) = Renderizar(escenario);
+        await ElegirVistaAsync(cut, "Propuestas", enMasVistas: true);
+        await SeleccionarFila(cut, conversacion.Asunto);
+        cut.WaitForAssertion(() => cut.FindAll(".recordatorio-propuesto").Should().ContainSingle());
+        var recordatorio = cut.FindComponent<RecordatorioPropuesto>();
+        await recordatorio.FindAll("button").Single(b => b.TextContent.Trim() == "Revisar").ClickAsync(new MouseEventArgs());
+        var listasAntes = ConsultasDeLista(mediador).Count(q => q.SoloConRecordatorioPropuesto);
+
+        await recordatorio.FindAll(".drawer-pie button").Single(b => b.TextContent.Trim() == "Descartar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => ConsultasDeLista(mediador).Count(q => q.SoloConRecordatorioPropuesto).Should().Be(listasAntes + 1,
+            "descartar cambia qué conversaciones tienen una propuesta pendiente: la lista de la vista se vuelve a pedir"));
     }
 }

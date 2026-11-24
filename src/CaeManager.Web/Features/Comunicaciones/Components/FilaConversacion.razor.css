@@ -110,7 +110,8 @@ li.fila-conversacion .fila-propuesta-para {
 li.fila-conversacion .fila-propuesta-revisar {
     flex: none;
     margin-left: auto;
-    padding: 0;
+    min-height: 1.5rem;
+    padding: 0 var(--space-1);
     border: 0;
     background: none;
     color: var(--color-primary-500);

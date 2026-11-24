@@ -57,6 +57,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
             .AQuienResponderia()
             .Where(m => m.ConversacionId == request.ConversacionId)
             .OrderByDescending(m => m.FechaUtc)
+            .ThenByDescending(m => m.Id)
             .Select(m => m.Remitente)
             .FirstOrDefaultAsync(cancellationToken);
 
