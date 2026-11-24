@@ -685,6 +685,10 @@ public class RepartoAdjuntosPanelTests : BunitContext
         crear.Click();
         mediador.De<DividirAdjuntoPdfCommand>().Should().BeEmpty("no se crea nada para una Empresa gestionada con la que no se leyó el adjunto");
 
+        cut.Find("[role='dialog'] select").Change("");
+        BotonDelAsistente(cut, "Crear 1 documento").GetAttribute("title").Should().Be("Elige la Empresa gestionada para poder leer el adjunto.",
+            "sin ninguna elegida, el motivo es el mismo que el de «Leer el adjunto»");
+
         cut.Find("[role='dialog'] select").Change(EmpresaPropia.ToString());
         BotonDelAsistente(cut, "Crear 1 documento").HasAttribute("disabled").Should().BeFalse("de vuelta a la Empresa gestionada leída se puede crear");
     }

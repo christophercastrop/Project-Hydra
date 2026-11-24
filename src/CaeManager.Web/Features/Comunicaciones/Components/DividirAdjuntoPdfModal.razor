@@ -309,6 +309,7 @@
             if (_division is not { } division) return _paso == PasoEmpresa ? Textos["MotivoElegirEmpresa"].Value : MotivoSinLectura;
             // Con otra Empresa gestionada elegida y aún sin leer, lo que hay en pantalla es la lectura de la anterior: «Guardar y terminar»
             // no puede crear con ella (el Command exige la Empresa gestionada del catálogo con el que se revisaron los tramos).
+            if (_paso == PasoEmpresa && _empresaId is null) return Textos["MotivoElegirEmpresa"].Value;
             if (_paso == PasoEmpresa && _empresaId != _empresaLeidaId) return Textos["MotivoLeerEmpresaElegida"].Value;
             if (division.TramosACrear().Count == 0) return Textos["MotivoNadaQueCrear"].Value;
             return HayFechaNoValida(division) ? Textos["MotivoFechaNoValida"].Value : null;
