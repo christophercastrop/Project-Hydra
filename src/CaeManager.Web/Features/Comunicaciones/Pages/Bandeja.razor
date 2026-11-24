@@ -61,6 +61,24 @@
         }
     </header>
 
+    @* Banda de error de buzón (lienzo «Pulida: bandeja de la cartera», L-3, PR-C4: línea 546 del tablero): panel de error del formulario (AvisoFormulario, con sus mismas medidas; su CSS es aislado y no viaja) sobre la
+       lista, una por buzón compartido del Tenant activo en error, con «Reconectar buzón» solo para el Administrador (la misma acción y la misma
+       guarda que «Reconectar» de Buzones: ReactivarConexionCommand). Quien no administra los buzones ve el texto sin la acción. *@
+    @if (MuestraBandaBuzon)
+    {
+        foreach (var buzon in _buzonesConError)
+        {
+            <div class="alerta-formulario banda-buzon-error" role="alert" data-testid="banda-error-buzon"><svg class="icono" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><line x1="9" y1="9" x2="15" y2="15" /><line x1="15" y1="9" x2="9" y2="15" /></svg><span>@TextosLista["BandaBuzonError", buzon.Nombre]</span>
+                <AuthorizeView Roles="@RolAdministrador" Context="autorizacionReconectar">
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
+                           Deshabilitado="@(_reconectandoBuzonId is not null)" Cargando="@(_reconectandoBuzonId == buzon.Id)"
+                           aria-label="@TextosLista["BandaBuzonReconectarAria", buzon.Nombre]"
+                           OnClick="() => ReconectarBuzonAsync(buzon)" data-testid="reconectar-buzon-banda">@TextosLista["BandaBuzonReconectar"]</Boton>
+                </AuthorizeView>
+            </div>
+        }
+    }
+
     @{
         // Vacíos de la lista por vista (lienzo «Pulida: bandeja de la cartera», L-15): «Sin resultados» con búsqueda, «Sin buzones
         // conectados», «No quedan conversaciones» con «Al día» en la vista por defecto y «Nada en «vista»» en las demás. Los textos

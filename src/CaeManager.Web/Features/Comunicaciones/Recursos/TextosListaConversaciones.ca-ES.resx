@@ -122,4 +122,9 @@
   <data name="NingunBuzonCoincide" xml:space="preserve"><value>Cap bústia coincideix amb «{0}»</value></data>
   <data name="SinConversacionesIncompleta" xml:space="preserve"><value>Llista incompleta</value></data>
   <data name="SinConversacionesIncompletaAyuda" xml:space="preserve"><value>No hi ha converses obertes en el que hem pogut llegir, però falten Empreses gestionades per llegir.</value></data>
+  <data name="BandaBuzonError" xml:space="preserve"><value>La bústia {0} no s'està llegint.</value></data>
+  <data name="BandaBuzonReconectar" xml:space="preserve"><value>Reconnecta la bústia</value></data>
+  <data name="BandaBuzonReconectarAria" xml:space="preserve"><value>Reconnecta la bústia {0}</value></data>
+  <data name="BandaBuzonReconectado" xml:space="preserve"><value>Bústia {0} reconnectada.</value></data>
+  <data name="BandaBuzonErrorReconectar" xml:space="preserve"><value>No hem pogut reconnectar la bústia. Torna-ho a provar.</value></data>
 </root>
