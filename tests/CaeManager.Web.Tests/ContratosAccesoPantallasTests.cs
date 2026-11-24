@@ -389,6 +389,14 @@ public class ContratosAccesoPantallasTests : BunitContext
     private static AngleSharp.Dom.IElement BotonAltaEmpresa(IRenderedComponent<ContratosAccesoLista> cut) =>
         cut.FindAll("[data-pieza=alta-empresa-contratista] button").Single();
 
+    // CampoTexto notifica con debounce; perder el foco vuelca el valor ya (el patrón de AltaGuiadaDesenlacesParcialesTests).
+    private static async Task EscribirEnAltaEmpresaAsync(IRenderedComponent<ContratosAccesoLista> cut, int indice, string valor)
+    {
+        await cut.FindAll("[data-pieza=alta-empresa-contratista] input")[indice].InputAsync(new ChangeEventArgs { Value = valor });
+        await cut.FindAll("[data-pieza=alta-empresa-contratista] input")[indice]
+            .BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+    }
+
     [Fact]
     public void El_paso_1_lista_las_Empresas_contratistas_del_Tenant_y_ofrece_darlas_de_alta_sin_Proximamente()
     {
@@ -415,16 +423,16 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Dar_de_alta_una_Empresa_contratista_la_deja_elegida_y_continua_al_paso_2()
+    public async Task Dar_de_alta_una_Empresa_contratista_la_deja_elegida_y_continua_al_paso_2()
     {
         var mediador = new MediadorDePrueba();
         var cut = AbrirAlta(mediador);
 
         BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeTrue("CIF y razón social son obligatorios");
-        var campos = cut.FindAll("[data-pieza=alta-empresa-contratista] input");
-        campos[0].Input(" B10380186 ");
-        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[1].Input("Andamios Aragón S.L.");
-        BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse();
+        await EscribirEnAltaEmpresaAsync(cut, 0, " B10380186 ");
+        BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeTrue("falta la razón social");
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
+        cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
         BotonAltaEmpresa(cut).Click();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
@@ -440,7 +448,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Si_el_alta_de_la_Empresa_contratista_falla_el_error_va_al_campo_y_no_se_continua()
+    public async Task Si_el_alta_de_la_Empresa_contratista_falla_el_error_va_al_campo_y_no_se_continua()
     {
         var mediador = new MediadorDePrueba
         {
@@ -449,8 +457,9 @@ public class ContratosAccesoPantallasTests : BunitContext
         };
         var cut = AbrirAlta(mediador);
 
-        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[0].Input("B10380186");
-        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[1].Input("Andamios Aragón S.L.");
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B10380186");
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
+        cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
         BotonAltaEmpresa(cut).Click();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ya existe una empresa dada de baja con este CIF."), TimeSpan.FromSeconds(5));
