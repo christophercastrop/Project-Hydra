@@ -1533,6 +1533,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             _reconectandoBuzonId = null;
         }
 
+        // Si la página se retiró mientras el comando seguía en vuelo, DisposeAsync ya liberó _ciclo: pedir su Token lanzaría
+        // ObjectDisposedException fuera de cualquier try. Igual que el resto de la página, se sale en cuanto se canceló.
+        if (_ciclo.IsCancellationRequested) return;
         await CargarBuzonesConErrorAsync(_ciclo.Token);
     }
 

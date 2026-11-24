@@ -4,8 +4,10 @@ using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Pages;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -137,6 +139,65 @@ public partial class ComunicacionesGen2Tests
         cut.WaitForAssertion(() => intentos.Should().Be(1));
         TextosDeBandas(cut).Should().Equal("El buzón Oficina Reus no se está leyendo.");
         cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeFalse());
+    }
+
+    [Fact]
+    public void Al_reconectar_con_exito_se_avisa_con_el_nombre_del_buzon()
+    {
+        this.ConRolDeEscritura(Roles.Administrador);
+        var escenario = new Escenario();
+        escenario.ConexionesBuzon.Add(BuzonEnError("Oficina Reus"));
+        escenario.Interceptar = p => p is ReactivarConexionCommand ? Task.FromResult<object?>(Result.Exito()) : null;
+        var (cut, _) = Renderizar(escenario);
+
+        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+
+        cut.WaitForAssertion(() => HayToast(this, "Buzón Oficina Reus reconectado.").Should().BeTrue());
+    }
+
+    [Fact]
+    public void Si_el_comando_de_reconectar_lanza_una_excepcion_se_avisa_sin_texto_tecnico_y_la_accion_vuelve_a_estar_disponible()
+    {
+        this.ConRolDeEscritura(Roles.Administrador);
+        var escenario = new Escenario();
+        escenario.ConexionesBuzon.Add(BuzonEnError("Oficina Reus"));
+        escenario.Interceptar = p => p is ReactivarConexionCommand
+            ? Task.FromException<object?>(new InvalidOperationException("detalle interno del proveedor"))
+            : null;
+        var (cut, _) = Renderizar(escenario);
+
+        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+
+        cut.WaitForAssertion(() => HayToast(this, "No pudimos reconectar el buzón. Inténtalo de nuevo.").Should().BeTrue());
+        Services.GetRequiredService<ToastService>().Mensajes.Should().NotContain(m => m.Mensaje.Contains("detalle interno"));
+        TextosDeBandas(cut).Should().Equal("El buzón Oficina Reus no se está leyendo.");
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeFalse());
+    }
+
+    [Fact]
+    public void Mientras_un_buzon_se_reconecta_la_accion_queda_bloqueada_y_un_segundo_clic_no_reenvia_el_comando()
+    {
+        this.ConRolDeEscritura(Roles.Administrador);
+        var escenario = new Escenario();
+        escenario.ConexionesBuzon.Add(BuzonEnError("Oficina Reus"));
+        var respuesta = new TaskCompletionSource<object?>();
+        var envios = 0;
+        escenario.Interceptar = p =>
+        {
+            if (p is not ReactivarConexionCommand) return null;
+            envios++;
+            return respuesta.Task;
+        };
+        var (cut, _) = Renderizar(escenario);
+        var boton = cut.Find("[data-testid=reconectar-buzon-banda]");
+
+        boton.Click();
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeTrue());
+        cut.Find("[data-testid=reconectar-buzon-banda]").Click();
+        respuesta.SetResult(Result.Exito());
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=reconectar-buzon-banda]").HasAttribute("disabled").Should().BeFalse());
+        envios.Should().Be(1);
     }
 
     [Theory]
