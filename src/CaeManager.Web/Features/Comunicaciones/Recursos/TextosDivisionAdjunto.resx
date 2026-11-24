@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Titulo" xml:space="preserve">
+    <value>Dividir PDF</value>
+  </data>
+  <data name="Cerrar" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="Cancelar" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="NadaQueCrear" xml:space="preserve">
+    <value>Crear documentos</value>
+  </data>
+  <data name="CrearUno" xml:space="preserve">
+    <value>Crear 1 documento</value>
+  </data>
+  <data name="CrearVarios" xml:space="preserve">
+    <value>Crear {0} documentos</value>
+  </data>
+  <data name="ErrorGenerico" xml:space="preserve">
+    <value>No hemos podido dividir el adjunto. Inténtalo de nuevo.</value>
+  </data>
+  <data name="Leyendo" xml:space="preserve">
+    <value>Leyendo el PDF…</value>
+  </data>
+  <data name="SinEmpresas" xml:space="preserve">
+    <value>No tienes ninguna Empresa gestionada en tu cartera para dividir este PDF.</value>
+  </data>
+  <data name="ElegirEmpresaAyuda" xml:space="preserve">
+    <value>Elige la Empresa gestionada a la que pertenecen los documentos de este PDF.</value>
+  </data>
+  <data name="EmpresaGestionada" xml:space="preserve">
+    <value>Empresa gestionada</value>
+  </data>
+  <data name="ElegirEmpresa" xml:space="preserve">
+    <value>Elige una Empresa gestionada</value>
+  </data>
+  <data name="Continuar" xml:space="preserve">
+    <value>Continuar</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="Cortes" xml:space="preserve">
+    <value>Cortes</value>
+  </data>
+  <data name="ResumenPdf" xml:space="preserve">
+    <value>{0} páginas · {1} partes</value>
+  </data>
+  <data name="ConfirmarCortes" xml:space="preserve">
+    <value>Confirmar las propuestas</value>
+  </data>
+  <data name="CortesAyuda" xml:space="preserve">
+    <value>Un corte separa el PDF después de la página marcada.</value>
+  </data>
+  <data name="CortarTras" xml:space="preserve">
+    <value>Dividir tras la página {0}</value>
+  </data>
+  <data name="DocumentoN" xml:space="preserve">
+    <value>Documento {0}</value>
+  </data>
+  <data name="Pagina" xml:space="preserve">
+    <value>Pág. {0}</value>
+  </data>
+  <data name="Paginas" xml:space="preserve">
+    <value>Págs. {0}-{1}</value>
+  </data>
+  <data name="SugeridoPorTalveg" xml:space="preserve">
+    <value>Sugerido por TALVEG</value>
+  </data>
+  <data name="VolverASugerencia" xml:space="preserve">
+    <value>Volver a la sugerencia de TALVEG</value>
+  </data>
+  <data name="EsDe" xml:space="preserve">
+    <value>Es de</value>
+  </data>
+  <data name="ClaseEmpresaGestionada" xml:space="preserve">
+    <value>Empresa gestionada</value>
+  </data>
+  <data name="ClaseSubcontrata" xml:space="preserve">
+    <value>Subcontrata</value>
+  </data>
+  <data name="ClaseTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="ClaseVehiculo" xml:space="preserve">
+    <value>Vehículo</value>
+  </data>
+  <data name="ElegirSubcontrata" xml:space="preserve">
+    <value>Elige una Subcontrata</value>
+  </data>
+  <data name="ElegirTrabajador" xml:space="preserve">
+    <value>Elige un Trabajador</value>
+  </data>
+  <data name="ElegirVehiculo" xml:space="preserve">
+    <value>Elige un Vehículo</value>
+  </data>
+  <data name="EmpresaALaQuePertenece" xml:space="preserve">
+    <value>Empresa a la que pertenece</value>
+  </data>
+  <data name="TipoDocumento" xml:space="preserve">
+    <value>Tipo de Documento</value>
+  </data>
+  <data name="ElegirTipo" xml:space="preserve">
+    <value>Elige un tipo</value>
+  </data>
+  <data name="FechaEmision" xml:space="preserve">
+    <value>Fecha de emisión</value>
+  </data>
+  <data name="FechaCaducidad" xml:space="preserve">
+    <value>Fecha de caducidad</value>
+  </data>
+  <data name="SinCaducidad" xml:space="preserve">
+    <value>Sin caducidad</value>
+  </data>
+  <data name="CaducidadAutomatica" xml:space="preserve">
+    <value>Este tipo calcula la caducidad desde la fecha de emisión.</value>
+  </data>
+  <data name="NoCrearDocumento" xml:space="preserve">
+    <value>No crear este documento</value>
+  </data>
+  <data name="FaltaTitular" xml:space="preserve">
+    <value>a quién pertenece</value>
+  </data>
+  <data name="FaltaTipo" xml:space="preserve">
+    <value>el tipo</value>
+  </data>
+  <data name="FaltaFechaEmision" xml:space="preserve">
+    <value>la fecha de emisión</value>
+  </data>
+  <data name="FaltaParaCrear" xml:space="preserve">
+    <value>Falta: {0}. Sin esto no se creará.</value>
+  </data>
+  <data name="ResultadoAyuda" xml:space="preserve">
+    <value>El adjunto queda dividido. Los documentos creados se tratan por separado.</value>
+  </data>
+  <data name="TramoCreado" xml:space="preserve">
+    <value>Creado</value>
+  </data>
+  <data name="TramoDemasiadoGrande" xml:space="preserve">
+    <value>No creado: supera los {0} MB por documento</value>
+  </data>
+  <data name="TramoSinConfirmar" xml:space="preserve">
+    <value>Sin confirmar: compruébalo en Documentos antes de repetirlo</value>
+  </data>
+  <data name="TramoRechazado" xml:space="preserve">
+    <value>No creado: {0}</value>
+  </data>
+  <data name="AbrirDocumento" xml:space="preserve">
+    <value>Abrir documento</value>
+  </data>
+  <data name="ErrorContrasena" xml:space="preserve">
+    <value>El PDF está protegido o cifrado y no se puede dividir. Pide al remitente una copia sin protección.</value>
+  </data>
+  <data name="ErrorIlegible" xml:space="preserve">
+    <value>No hemos podido leer este PDF.</value>
+  </data>
+  <data name="ErrorDemasiadoGrande" xml:space="preserve">
+    <value>El PDF supera los {0} MB y no se puede dividir aquí.</value>
+  </data>
+  <data name="ErrorDemasiadoComplejo" xml:space="preserve">
+    <value>Este PDF tiene una estructura interna demasiado grande para dividirlo sin riesgo.</value>
+  </data>
+</root>

@@ -1,0 +1,433 @@
+@*
+    Dividir en pantalla un adjunto PDF recibido (lienzo Pulida-Adjuntos, L-41: acción «Dividir PDF» de la fila; PR-A5). El lienzo solo
+    dibuja la acción de la fila y el resultado (el adjunto queda «Dividido» y sus documentos se tratan por separado): lo que hay
+    entre medias, marcar los cortes y asignar cada tramo, es el asistente de Dividir PDF de Herramientas PDF
+    (EstadoDivisionPdf) en un Modal del sistema de diseño, sin variante nueva ni excepción del DS (DN-H).
+
+    Los permisos no se deciden aquí: el reparto solo ofrece la acción con un rol que escribe, y el servidor lo vuelve a decidir.
+    PrepararDivisionAdjuntoQuery y DividirAdjuntoPdfCommand comprueban el alcance del adjunto y que la Empresa gestionada esté en la
+    cartera; el hilo se ancla a la contraparte y no a la Empresa gestionada, así que esta se recibe (la de los selectores del
+    reparto) y, con varias, se elige aquí. Nada de esto crea documentos hasta pulsar el botón principal.
+*@
+@using CaeManager.Application.Comunicaciones.Commands.DividirAdjuntoPdf
+@using CaeManager.Application.Comunicaciones.Queries.PrepararDivisionAdjunto
+@using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector
+@using CaeManager.Application.Common
+@using CaeManager.Application.HerramientasPdf
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using CaeManager.Web.Features.HerramientasPdf
+@using FluentValidation
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediator
+@inject IStringLocalizer<TextosDivisionAdjunto> Textos
+@inject ILogger<DividirAdjuntoPdfModal> Logger
+
+<Modal Visible="true" VisibleChanged="v => { if (!v) _ = CerrarAsync(); }" Titulo="@Textos["Titulo"]" Subtitulo="@NombreArchivo"
+       Ancho="AnchoModal.Grande" CerrarAlHacerClicFuera="false">
+    <Aviso>
+        @if (_error is not null)
+        {
+            <AvisoFormulario Mensaje="@_error" />
+        }
+    </Aviso>
+    <ChildContent>
+        @if (_resultado is not null)
+        {
+            @Resultado()
+        }
+        else if (_division is null)
+        {
+            @Preparacion()
+        }
+        else
+        {
+            @Edicion(_division)
+        }
+    </ChildContent>
+    <Pie>
+        @if (_resultado is null)
+        {
+            <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_creando" OnClick="CerrarAsync">@Textos["Cancelar"]</Boton>
+        }
+        @if (Primaria() is { } primaria)
+        {
+            <Boton Variante="VarianteBoton.Primario" Cargando="primaria.Cargando" Deshabilitado="primaria.Deshabilitado"
+                   OnClick="@(() => primaria.Accion())">@primaria.Texto</Boton>
+        }
+    </Pie></Modal>
+
+@code {
+    [Parameter, EditorRequired] public Guid AdjuntoId { get; set; }
+    [Parameter, EditorRequired] public string NombreArchivo { get; set; } = string.Empty;
+
+    /// <summary>Las Empresas gestionadas que la persona alcanza (el selector del reparto): el servidor comprueba la elegida.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<EmpresaSelectorDto> Empresas { get; set; } = [];
+
+    /// <summary>Se cierra el asistente. <c>true</c> si se llegó a crear algún Documento: el reparto y el hilo han cambiado.</summary>
+    [Parameter] public EventCallback<bool> OnCerrar { get; set; }
+
+    private EstadoDivisionPdf? _division;
+    private List<(AsignacionTramo Asignacion, ResultadoTramoCreado Resultado)>? _resultado;
+    private Guid? _empresaId;
+    private string? _error;
+    private bool _leyendo;
+    private bool _creando;
+    private bool _cerrado;
+
+    private readonly HashSet<AsignacionTramo> _emisionesNoValidas = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<AsignacionTramo> _caducidadesNoValidas = new(ReferenceEqualityComparer.Instance);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Empresas.Count == 1)
+        {
+            _empresaId = Empresas[0].Id;
+            await PrepararAsync();
+        }
+    }
+
+    private async Task PrepararAsync()
+    {
+        if (_leyendo || _empresaId is not { } empresaId) return;
+        _leyendo = true;
+        _error = null;
+        try
+        {
+            var preparacion = await Mediator.Send(new PrepararDivisionAdjuntoQuery(AdjuntoId, empresaId));
+            if (preparacion.EsFallido)
+            {
+                _error = MensajeDeLectura(preparacion.Error);
+                return;
+            }
+
+            var p = preparacion.Valor;
+            _division = new EstadoDivisionPdf(p.NumeroPaginas, p.Tramos, p.Catalogo);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Error al preparar la división del adjunto {AdjuntoId}.", AdjuntoId);
+            _error = Textos["ErrorGenerico"].Value;
+        }
+        finally
+        {
+            _leyendo = false;
+        }
+    }
+
+    private sealed record AccionPrimaria(string Texto, Func<Task> Accion, bool Deshabilitado, bool Cargando);
+
+    // Una sola acción primaria por pie: cierra el resultado, crea los documentos o, con varias Empresas gestionadas, pasa a leer el PDF.
+    private AccionPrimaria? Primaria()
+    {
+        if (_resultado is not null) return new AccionPrimaria(Textos["Cerrar"].Value, CerrarAsync, false, false);
+        if (_division is { } division)
+        {
+            var aCrear = division.TramosACrear().Count;
+            var texto = aCrear == 0 ? Textos["NadaQueCrear"].Value : Textos[aCrear == 1 ? "CrearUno" : "CrearVarios", aCrear].Value;
+            return new AccionPrimaria(texto, DividirAsync, aCrear == 0 || HayFechaNoValida(division), _creando);
+        }
+
+        return Empresas.Count > 1 && !_leyendo ? new AccionPrimaria(Textos["Continuar"].Value, PrepararAsync, _empresaId is null, false) : null;
+    }
+
+    private string MensajeDeLectura(Error error) => error.Codigo switch
+    {
+        ErroresDivisorPdf.ConContrasena => Textos["ErrorContrasena"].Value,
+        ErroresDivisorPdf.DemasiadoGrande => Textos["ErrorDemasiadoGrande", LimitesDivisionPdf.TamanoMaximoOriginalMb].Value,
+        ErroresDivisorPdf.DemasiadoComplejo => Textos["ErrorDemasiadoComplejo"].Value,
+        ErroresDivisorPdf.Ilegible or ErroresDivisorPdf.DemasiadasPaginas => Textos["ErrorIlegible"].Value,
+        _ => error.Mensaje
+    };
+
+    private async Task DividirAsync()
+    {
+        if (_creando || _division is not { } division || _empresaId is not { } empresaId || HayFechaNoValida(division)) return;
+        var tramos = division.TramosACrear();
+        if (tramos.Count == 0) return;
+
+        _creando = true;
+        _error = null;
+        try
+        {
+            var resultado = await Mediator.Send(new DividirAdjuntoPdfCommand(AdjuntoId, empresaId, tramos));
+            if (resultado.EsFallido)
+            {
+                _error = resultado.Error.Mensaje;
+                return;
+            }
+
+            _resultado = resultado.Valor
+                .Select(r => (division.Asignacion(new RangoPaginas(r.PaginaInicial, r.PaginaFinal)), r))
+                .ToList();
+        }
+        catch (ValidationException ex)
+        {
+            _error = ex.Errors.FirstOrDefault()?.ErrorMessage ?? Textos["ErrorGenerico"].Value;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Error al dividir el adjunto {AdjuntoId}.", AdjuntoId);
+            _error = Textos["ErrorGenerico"].Value;
+        }
+        finally
+        {
+            _creando = false;
+        }
+    }
+
+    // Con documentos ya creados (o sin confirmar: pudieron guardarse) el adjunto ya no está pendiente aunque el cierre sea por «Cancelar»
+    // de otra sesión: se avisa siempre que haya resultado, para que el reparto se relea.
+    private async Task CerrarAsync()
+    {
+        if (_creando || _cerrado) return;
+        _cerrado = true;
+        await OnCerrar.InvokeAsync(_resultado?.Any(r => r.Resultado.Estado is EstadoTramoCreado.Creado or EstadoTramoCreado.SinConfirmar) == true);
+    }
+
+    // ---------- Fechas ----------
+
+    private bool HayFechaNoValida(EstadoDivisionPdf division) =>
+        division.Rangos.Select(division.Asignacion).Any(a => !a.Omitido
+            && (_emisionesNoValidas.Contains(a)
+                || (!a.SinCaducidad && _caducidadesNoValidas.Contains(a) && division.Tipo(a.TipoDocumentoId) is not { VencimientoAutomatico: true })));
+
+    private void AlCambiarEmision(AsignacionTramo a, DateOnly? fecha)
+    {
+        a.FechaEmision = fecha;
+        if (fecha is not null) _emisionesNoValidas.Remove(a);
+    }
+
+    private void AlCambiarEmisionNoValida(AsignacionTramo a, bool noValida)
+    {
+        if (noValida) _emisionesNoValidas.Add(a);
+        else _emisionesNoValidas.Remove(a);
+    }
+
+    private void AlCambiarCaducidad(AsignacionTramo a, DateOnly? fecha)
+    {
+        a.FechaCaducidad = fecha;
+        if (fecha is not null) _caducidadesNoValidas.Remove(a);
+    }
+
+    private void AlCambiarCaducidadNoValida(AsignacionTramo a, bool noValida)
+    {
+        if (noValida) _caducidadesNoValidas.Add(a);
+        else _caducidadesNoValidas.Remove(a);
+    }
+
+    private static string Texto(Guid? id) => id?.ToString() ?? string.Empty;
+
+    private static Guid? Identificador(string valor) => Guid.TryParse(valor, out var id) ? id : null;
+
+    private string TextoPaginas(RangoPaginas r) =>
+        r.Paginas == 1 ? Textos["Pagina", r.Inicial].Value : Textos["Paginas", r.Inicial, r.Final].Value;
+
+    // ---------- Pantallas ----------
+
+    private RenderFragment Preparacion() => @<div class="dv-prep">
+        @if (_leyendo)
+        {
+            <p class="dv-suave" role="status">@Textos["Leyendo"]</p>
+        }
+        else if (Empresas.Count == 0)
+        {
+            <p class="dv-suave" role="status" data-division-sin-empresas>@Textos["SinEmpresas"]</p>
+        }
+        else if (Empresas.Count > 1)
+        {
+            <p class="dv-suave">@Textos["ElegirEmpresaAyuda"]</p>
+            <CampoSelect Etiqueta="@Textos["EmpresaGestionada"]" Valor="@Texto(_empresaId)" ValorChanged="v => _empresaId = Identificador(v)">
+                <option value="">@Textos["ElegirEmpresa"]</option>
+                @foreach (var empresa in Empresas)
+                {
+                    <option value="@empresa.Id">@empresa.RazonSocial</option>
+                }
+            </CampoSelect>
+        }
+        else if (_error is not null)
+        {
+            <div class="dv-acciones">
+                <Boton Variante="VarianteBoton.Secundario" OnClick="PrepararAsync">@Textos["Reintentar"]</Boton>
+            </div>
+        }
+    </div>;
+
+    private RenderFragment Edicion(EstadoDivisionPdf division) => @<div class="dv-cuerpo" data-division-edicion>
+        <section class="dv-bloque" aria-label="@Textos["Cortes"]">
+            <div class="dv-cab">
+                <h3>@Textos["Cortes"]</h3>
+                <span class="dv-suave">@Textos["ResumenPdf", division.NumeroPaginas, division.Rangos.Count]</span>
+                @if (division.PropuestasSinConfirmar > 0)
+                {
+                    <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_creando"
+                           OnClick="division.ConfirmarPropuestas">@Textos["ConfirmarCortes"]</Boton>
+                }
+            </div>
+            <p class="dv-suave">@Textos["CortesAyuda"]</p>
+            <div class="dv-cortes">
+                @for (var pagina = 1; pagina < division.NumeroPaginas; pagina++)
+                {
+                    var p = pagina;
+                    var corte = division.CorteTras(p);
+                    <button type="button" class="dv-corte @(corte is not null ? "on" : null)" data-corte="@p" data-origen="@corte"
+                            aria-pressed="@(corte is not null ? "true" : "false")" disabled="@_creando"
+                            aria-label="@Textos["CortarTras", p]"
+                            @onclick="() => division.AlternarCorte(p)">@p</button>
+                }
+            </div>
+        </section>
+
+        @{ var rangos = division.Rangos; }
+        @{ var claves = new ClavesDeHermanos(); }
+        @for (var i = 0; i < rangos.Count; i++)
+        {
+            var numero = i + 1;
+            var rango = rangos[i];
+            var asignacion = division.Asignacion(rango);
+            var pendientes = asignacion.Pendientes();
+            <section class="dv-bloque dv-tramo @(asignacion.Omitido ? "omitido" : null)" @key="claves.De(rango.Clave)" data-tramo="@rango.Clave" aria-label="@Textos["DocumentoN", numero]">
+                <div class="dv-cab">
+                    <h3>@Textos["DocumentoN", numero]</h3>
+                    <span class="dv-suave">@TextoPaginas(rango)</span>
+                </div>
+                @if (asignacion.Sugerencia is { } sugerencia && (sugerencia.TipoDocumentoId is not null || sugerencia.TitularId is not null))
+                {
+                    <div class="dv-sugerencia" data-sugerencia>
+                        <span class="dv-sistema"><Icono Nombre="ia" Tamano="TamanoIcono.Pequeno" />@Textos["SugeridoPorTalveg"]</span>
+                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_creando || asignacion.Omitido)"
+                               OnClick="() => division.VolverASugerencia(asignacion)">@Textos["VolverASugerencia"]</Boton>
+                    </div>
+                }
+                <fieldset class="dv-esde" disabled="@(asignacion.Omitido || _creando)">
+                    <legend>@Textos["EsDe"]</legend>
+                    @foreach (var clase in Enum.GetValues<ClaseTitular>())
+                    {
+                        <label>
+                            <input type="radio" name="dv-esde-@rango.Clave" checked="@(asignacion.Clase == clase)"
+                                   @onchange="() => division.ElegirClase(asignacion, clase)" />
+                            @Textos[$"Clase{clase}"]
+                        </label>
+                    }
+                </fieldset>
+                <div class="dv-campos">
+                    @switch (asignacion.Clase)
+                    {
+                        case ClaseTitular.Subcontrata:
+                            <CampoSelect Etiqueta="@Textos["ClaseSubcontrata"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.TitularId)"
+                                         ValorChanged="v => asignacion.TitularId = Identificador(v)">
+                                <option value="">@Textos["ElegirSubcontrata"]</option>
+                                @foreach (var subcontrata in division.Catalogo.Subcontratas)
+                                {
+                                    <option value="@subcontrata.Id">@subcontrata.RazonSocial</option>
+                                }
+                            </CampoSelect>
+                            break;
+                        case ClaseTitular.Trabajador:
+                        case ClaseTitular.Vehiculo:
+                            <CampoSelect Etiqueta="@Textos["EmpresaALaQuePertenece"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.EmpresaDelTitularId)"
+                                         ValorChanged="v => division.ElegirEmpresaDelTitular(asignacion, Identificador(v))">
+                                @foreach (var empresa in division.EmpresasConTitulares)
+                                {
+                                    <option value="@empresa.Id">@empresa.RazonSocial</option>
+                                }
+                            </CampoSelect>
+                            @if (asignacion.Clase == ClaseTitular.Trabajador)
+                            {
+                                <CampoSelect Etiqueta="@Textos["ClaseTrabajador"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.TitularId)"
+                                             ValorChanged="v => asignacion.TitularId = Identificador(v)">
+                                    <option value="">@Textos["ElegirTrabajador"]</option>
+                                    @foreach (var trabajador in division.TrabajadoresDe(asignacion.EmpresaDelTitularId))
+                                    {
+                                        <option value="@trabajador.Id">@trabajador.NombreCompleto</option>
+                                    }
+                                </CampoSelect>
+                            }
+                            else
+                            {
+                                <CampoSelect Etiqueta="@Textos["ClaseVehiculo"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.TitularId)"
+                                             ValorChanged="v => asignacion.TitularId = Identificador(v)">
+                                    <option value="">@Textos["ElegirVehiculo"]</option>
+                                    @foreach (var vehiculo in division.VehiculosDe(asignacion.EmpresaDelTitularId))
+                                    {
+                                        <option value="@vehiculo.Id">@vehiculo.NumeroPlaca · @vehiculo.Nombre</option>
+                                    }
+                                </CampoSelect>
+                            }
+                            break;
+                    }
+
+                    <CampoSelect Etiqueta="@Textos["TipoDocumento"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="@Texto(asignacion.TipoDocumentoId)"
+                                 ValorChanged="v => asignacion.TipoDocumentoId = Identificador(v)">
+                        <option value="">@Textos["ElegirTipo"]</option>
+                        @foreach (var tipo in division.TiposPara(asignacion.Clase))
+                        {
+                            <option value="@tipo.Id">@tipo.Nombre</option>
+                        }
+                    </CampoSelect>
+
+                    <CampoFecha Etiqueta="@Textos["FechaEmision"]" Deshabilitado="@(asignacion.Omitido || _creando)" Valor="asignacion.FechaEmision"
+                                ValorChanged="v => AlCambiarEmision(asignacion, v)" NoValidoChanged="v => AlCambiarEmisionNoValida(asignacion, v)"
+                                NoValido="@_emisionesNoValidas.Contains(asignacion)" />
+
+                    @if (division.Tipo(asignacion.TipoDocumentoId) is { VencimientoAutomatico: true })
+                    {
+                        <p class="dv-suave">@Textos["CaducidadAutomatica"]</p>
+                    }
+                    else
+                    {
+                        <CampoFecha Etiqueta="@Textos["FechaCaducidad"]"
+                                    Deshabilitado="@(asignacion.Omitido || asignacion.SinCaducidad || _creando)" Valor="asignacion.FechaCaducidad"
+                                    ValorChanged="v => AlCambiarCaducidad(asignacion, v)" NoValidoChanged="v => AlCambiarCaducidadNoValida(asignacion, v)"
+                                    NoValido="@_caducidadesNoValidas.Contains(asignacion)" />
+                        <label class="dv-marca">
+                            <input type="checkbox" checked="@asignacion.SinCaducidad" disabled="@(asignacion.Omitido || _creando)"
+                                   @bind="asignacion.SinCaducidad" />
+                            @Textos["SinCaducidad"]
+                        </label>
+                    }
+                </div>
+                <label class="dv-marca">
+                    <input type="checkbox" data-omitir checked="@asignacion.Omitido" disabled="@_creando" @bind="asignacion.Omitido" />
+                    @Textos["NoCrearDocumento"]
+                </label>
+                @if (!asignacion.Omitido && pendientes.Count > 0)
+                {
+                    <p class="dv-falta" role="status" data-falta>@Textos["FaltaParaCrear", string.Join(", ", pendientes.Select(d => Textos[$"Falta{d}"].Value))]</p>
+                }
+            </section>
+        }
+    </div>;
+
+    private RenderFragment Resultado() => @<div class="dv-cuerpo" data-division-resultado>
+        <p class="dv-suave" role="status">@Textos["ResultadoAyuda"]</p>
+        <ul class="dv-resultado">
+            @foreach (var (asignacion, resultado) in _resultado!)
+            {
+                <li data-estado="@resultado.Estado">
+                    <span class="dv-suave">@TextoPaginas(new RangoPaginas(resultado.PaginaInicial, resultado.PaginaFinal))</span>
+                    @switch (resultado.Estado)
+                    {
+                        case EstadoTramoCreado.Creado:
+                            <span>@Textos["TramoCreado"]</span>
+                            break;
+                        case EstadoTramoCreado.DemasiadoGrande:
+                            <span class="dv-falta">@Textos["TramoDemasiadoGrande", LimitesArchivoSubido.TamanoMaximoMb]</span>
+                            break;
+                        case EstadoTramoCreado.SinConfirmar:
+                            <span class="dv-falta">@Textos["TramoSinConfirmar"]</span>
+                            break;
+                        default:
+                            <span class="dv-falta">@Textos["TramoRechazado", resultado.Detalle ?? string.Empty]</span>
+                            break;
+                    }
+                    @if (resultado.DocumentoId is { } documentoId)
+                    {
+                        <a class="dv-enlace" href="documentos/@documentoId" target="_blank" rel="noopener">@Textos["AbrirDocumento"]</a>
+                    }
+                </li>
+            }
+        </ul>
+    </div>;
+}

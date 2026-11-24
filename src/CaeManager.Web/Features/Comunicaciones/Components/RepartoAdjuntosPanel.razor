@@ -182,6 +182,11 @@ else if (_errorCarga is not null)
     </VisorDocumentoPantallaCompleta>
 }
 
+@if (_dividiendo is { } adjuntoADividir)
+{
+    <DividirAdjuntoPdfModal AdjuntoId="adjuntoADividir.Id" NombreArchivo="@adjuntoADividir.NombreArchivo" Empresas="_empresas" OnCerrar="AlCerrarDivisionAsync" />
+}
+
 @code {
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
@@ -260,6 +265,7 @@ else if (_errorCarga is not null)
         _visorAbierto = false;
         _cambiosEnVisor = false;
         _adjuntosVisor = [];
+        _dividiendo = null;
         _listosAbiertos = true;
         _cola = [];
         _posicion = 0;
@@ -599,6 +605,12 @@ else if (_errorCarga is not null)
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => AbrirUnoAUno(f.Adjunto.Id)">@Textos["Elegir"]</Boton>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => PedirMotivo(f)">@Textos["Rechazar"]</Boton>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => DescartarAsync(f)">@Textos["Descartar"]</Boton>
+                @if (_puedeEscribir && EsPdf(f))
+                {
+                    @* L-41 (PR-A5): «Dividir PDF» solo con un rol que escribe; sin las Empresas gestionadas leídas no se sabe a cuál se divide. *@
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Bloqueado || _selectorFallo)"
+                           aria-label="@Textos["DividirPdfDe", f.Adjunto.NombreArchivo]" OnClick="() => AbrirDivision(f)">@Textos["DividirPdf"]</Boton>
+                }
             </div>
         }
         @if (f.Pendiente && !f.Edicion.MenuAbierto && NotaDeFila(f) is { } notaFila)
@@ -965,6 +977,33 @@ else if (_errorCarga is not null)
         < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
         _ => $"{bytes / (1024.0 * 1024.0):0.#} MB"
     };
+
+    // ---------- Dividir un PDF (L-41, PR-A5) ----------
+
+    private AdjuntoRepartoDto? _dividiendo;
+
+    // El servidor aplica la misma regla (extensión .pdf) y vuelve a decidir rol, alcance y Empresa gestionada.
+    private static bool EsPdf(FilaReparto f) => Path.GetExtension(f.Adjunto.NombreArchivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    private void AbrirDivision(FilaReparto f)
+    {
+        if (Bloqueado || _selectorFallo || !EsPdf(f)) return;
+        f.Edicion.MenuAbierto = false;
+        _dividiendo = f.Adjunto;
+    }
+
+    // Con Documentos creados el adjunto ya no está pendiente: se relee el reparto y la página relee el hilo (sus Documentos y el evento
+    // «Adjunto dividido» que escribe el Command). Sin ellos no cambió nada y no se avisa.
+    private async Task AlCerrarDivisionAsync(bool huboCambios)
+    {
+        var conversacionId = ConversacionId;
+        _dividiendo = null;
+        if (!huboCambios) return;
+
+        await CargarAsync(conversacionId);
+        if (conversacionId != ConversacionId) return;
+        await OnCambiado.InvokeAsync();
+    }
 
     // ---------- Acciones ----------
 

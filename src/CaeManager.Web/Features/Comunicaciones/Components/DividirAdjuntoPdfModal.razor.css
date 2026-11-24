@@ -1,0 +1,180 @@
+/* División de un adjunto PDF (lienzo «Pulida: correo con 8 adjuntos», L-41). Solo tokens y componentes del sistema de diseño: el Modal, el
+   Boton, el CampoSelect y el CampoFecha son los del DS; aquí solo se ordenan los bloques y se pintan los cortes. Sin excepción del DS. */
+.dv-cuerpo,
+.dv-prep {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    font: 400 14px/20px var(--font-family);
+    color: var(--color-text);
+}
+
+.dv-bloque {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+}
+
+.dv-tramo.omitido {
+    background: var(--color-surface-subtle);
+}
+
+.dv-cab {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+}
+
+.dv-cab h3 {
+    margin: 0;
+    font: 600 14px/20px var(--font-family);
+}
+
+.dv-suave {
+    margin: 0;
+    font: 500 12px/16px var(--font-family);
+    color: var(--color-text-muted);
+}
+
+.dv-cortes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+.dv-corte {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 var(--space-2);
+    border: var(--border-control);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font: 600 12px/16px var(--font-family);
+    cursor: pointer;
+}
+
+.dv-corte:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+}
+
+.dv-corte:disabled {
+    cursor: not-allowed;
+    background: var(--color-surface-subtle);
+    color: var(--color-text-muted);
+}
+
+/* Un corte del usuario va en el color de la acción humana; uno que propone TALVEG, en el cian de sistema, hasta que se confirma. */
+.dv-corte.on {
+    background: var(--color-primary-50);
+    border-color: var(--color-primary-500);
+    color: var(--color-primary-500);
+}
+
+.dv-corte.on[data-origen="Sugerido"] {
+    background: var(--color-system-tint);
+    border-color: var(--color-system-text);
+    color: var(--color-system-text);
+}
+
+.dv-corte:focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 1px;
+}
+
+.dv-sugerencia {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font: 500 12px/16px var(--font-family);
+}
+
+.dv-esde {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.dv-esde legend {
+    padding: 0;
+    font: 600 12px/16px var(--font-family);
+    color: var(--color-text-muted);
+}
+
+.dv-esde label,
+.dv-marca {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.dv-campos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-2) var(--space-3);
+}
+
+.dv-falta {
+    margin: 0;
+    font: 500 12px/16px var(--font-family);
+    color: var(--color-danger-700);
+}
+
+
+.dv-acciones {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.dv-enlace {
+    color: var(--color-primary-500);
+    text-decoration: underline;
+}
+
+.dv-resultado {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dv-resultado li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+}
+
+/* Distintivo «Propuesto por TALVEG»: la pastilla de sistema del lienzo (`.badge-sistema` de su bundle; el Badge de la app aún no tiene tono
+   Sistema, como en RepartoAdjuntosPanel `.badge-sistema`, de la que toma la métrica). Cian de sistema (DDL-009): lo propone TALVEG, no una persona.
+   shortcut: tinte opaco sobre la superficie para que el texto se lea (>= 4,5:1); con tono Sistema en el Badge, se usa ese. */
+.dv-sistema {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 calc(var(--space-2) - 1px);
+    border: 1px solid color-mix(in srgb, var(--color-system-text) 35%, transparent);
+    border-radius: var(--radius-full);
+    background: linear-gradient(var(--color-system-tint), var(--color-system-tint)), var(--color-surface);
+    color: var(--color-system-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1rem;
+}
