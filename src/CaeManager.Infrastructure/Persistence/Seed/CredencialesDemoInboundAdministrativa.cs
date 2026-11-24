@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -375,16 +376,22 @@ public static class CredencialesDemoInboundAdministrativa
             var documentos = await dbContext.Documentos
                 .Operativos()
                 .Where(d => (d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId.Value)) || (d.TrabajadorId == null && d.EmpresaId != null))
-                .Select(d => new { d.Id, d.TipoDocumentoId, d.TrabajadorId, d.FechaEmision, d.FechaVencimiento, d.ArchivoUrl })
+                .Select(d => new
+                {
+                    d.Id, d.TipoDocumentoId, d.TrabajadorId, d.FechaEmision, d.FechaVencimiento, d.ArchivoUrl,
+                    d.EstadoVigencia, d.CreadoEnUtc, d.EsRenuncia,
+                })
                 .ToListAsync(cancellationToken);
 
             foreach (var requerida in EvidenciasDelRecorrido)
             {
                 Guid? trabajadorId = requerida.Trabajador is { } i ? trabajadorIds[i] : null;
-                // Si hubiera más de uno, el de emisión más reciente (a igualdad, el de menor Id): el que el Gestor CAE escogería.
-                var original = documentos
-                    .Where(d => tiposTec.GetValueOrDefault(d.TipoDocumentoId) == requerida.Tipo && d.TrabajadorId == trabajadorId)
-                    .OrderByDescending(d => d.FechaEmision).ThenBy(d => d.Id)
+                // Si hubiera más de uno, el documento efectivo del par (tipo + sujeto) por el punto único del producto: el mismo
+                // que el Tenant TEC ve como vigente en sus requerimientos.
+                var original = DocumentoEfectivo.Ordenar(
+                        documentos.Where(d => tiposTec.GetValueOrDefault(d.TipoDocumentoId) == requerida.Tipo && d.TrabajadorId == trabajadorId),
+                        d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id,
+                        d => d.EsRenuncia, hoy)
                     .FirstOrDefault();
                 if (original is not null)
                     originales[requerida] = new Original(original.Id, original.FechaEmision, original.FechaVencimiento, original.ArchivoUrl);
