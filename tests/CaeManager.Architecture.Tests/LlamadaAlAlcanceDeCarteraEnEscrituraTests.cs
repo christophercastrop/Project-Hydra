@@ -227,6 +227,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.CancelarContratoAccesoCommandHandler",
         "ContratosAcceso.CerrarContratoAccesoCommandHandler",
         "ContratosAcceso.CrearContratoAccesoCommandHandler",
+        // B-06: reutilizar por CIF solo una Empresa que el Gestor CAE puede elegir (AlcanceEmpresasContratistas).
+        "ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",

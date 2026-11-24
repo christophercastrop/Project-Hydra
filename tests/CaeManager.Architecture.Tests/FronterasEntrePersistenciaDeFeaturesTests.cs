@@ -825,6 +825,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Empresa contratista existe en el Tenant, solo por su Id.
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "IEmpresasQueryContext"),
+        // Selector y alta mínima de la Empresa contratista del paso 1 del alta de un contrato de acceso (B-06): lee las Empresas
+        // contraparte del Tenant actual y crea (o reutiliza por CIF) una Empresa contraparte sin rol en la Empresa del Núcleo,
+        // sin pasar por Outbound (ADR-013 § 4.3). Solo el Tenant propietario actual, con filtro de Tenant y RLS debajo. Las
+        // Relaciones Empresariales solo se leen para saber si una Empresa contraparte tiene rol (AlcanceEmpresasContratistas).
+        ("ContratosAcceso.ObtenerEmpresasContratistasQueryHandler", "IEmpresasQueryContext"),
+        ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresaRepository"),
+        ("ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler", "IEmpresasQueryContext"),
         // Control de acceso (Inbound AF-01): el Centro asignado se comprueba o se nombra, solo por su Id y su nombre.
         ("ControlAcceso.AsignarCentrosControlAccesoCommandHandler", "ICentrosQueryContext"),
         ("ControlAcceso.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler", "ICentrosQueryContext"),
