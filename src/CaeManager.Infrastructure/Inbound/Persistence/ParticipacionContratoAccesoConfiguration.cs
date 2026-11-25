@@ -9,8 +9,8 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
 {
     public void Configure(EntityTypeBuilder<ParticipacionContratoAcceso> builder)
     {
-        // La base respalda las invariantes de ContratoAcceso.Crear, AnadirParticipacion y RetirarParticipacion, igual que
-        // los CHECK de ContratosAcceso.
+        // La base respalda parte de las invariantes de ContratoAcceso.Crear, AnadirParticipacion, RetirarParticipacion y
+        // AnularParticipacion, igual que los CHECK de ContratosAcceso; el resto, en el comentario de la entidad.
         builder.ToTable("ParticipacionesContratoAcceso", t =>
         {
             t.HasCheckConstraint(
@@ -19,13 +19,14 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
             t.HasCheckConstraint(
                 "CK_ParticipacionesContratoAcceso_Estado",
                 ContratoAccesoConfiguration.EnValoresDe<EstadoParticipacionContrato>(nameof(ParticipacionContratoAcceso.Estado)));
-            // Retirada si y solo si tiene fecha de retirada, y entonces también quién y cuándo la retiró.
+            // Solo una Retirada tiene fecha de retirada. Una Retirada o una Anulada registra quién y cuándo la sacó; una
+            // Activa, no.
             t.HasCheckConstraint(
                 "CK_ParticipacionesContratoAcceso_RetiradaCoherente",
                 $"(\"{nameof(ParticipacionContratoAcceso.Estado)}\" = '{nameof(EstadoParticipacionContrato.Retirada)}') " +
                 $"= (\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NOT NULL) " +
-                $"AND (\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NULL) = (\"{nameof(ParticipacionContratoAcceso.RetiradaPorUsuarioId)}\" IS NULL) " +
-                $"AND (\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NULL) = (\"{nameof(ParticipacionContratoAcceso.RetiradaEnUtc)}\" IS NULL)");
+                $"AND (\"{nameof(ParticipacionContratoAcceso.Estado)}\" = '{nameof(EstadoParticipacionContrato.Activa)}') = (\"{nameof(ParticipacionContratoAcceso.RetiradaPorUsuarioId)}\" IS NULL) " +
+                $"AND (\"{nameof(ParticipacionContratoAcceso.Estado)}\" = '{nameof(EstadoParticipacionContrato.Activa)}') = (\"{nameof(ParticipacionContratoAcceso.RetiradaEnUtc)}\" IS NULL)");
             t.HasCheckConstraint(
                 "CK_ParticipacionesContratoAcceso_RetiradaNoAnteriorAlAlta",
                 $"\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NULL " +
@@ -36,12 +37,13 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
         // Texto, como el estado del contrato.
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(30);
 
-        // Una sola participación sin retirar por Empresa contratista y contrato. Una Empresa contratista retirada puede
+        // Una sola participación activa por Empresa contratista y contrato. Una Empresa contratista retirada o anulada puede
         // volver con otra fila. El índice no cuenta las filas eliminadas, igual que el filtro global.
         builder.HasIndex(p => new { p.TenantId, p.ContratoAccesoId, p.EmpresaContratistaId })
             .IsUnique()
-            .HasFilter($"\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NULL AND NOT \"{nameof(ParticipacionContratoAcceso.EstaEliminado)}\"")
-            .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaSinRetirar");
+            .HasFilter($"\"{nameof(ParticipacionContratoAcceso.Estado)}\" = '{nameof(EstadoParticipacionContrato.Activa)}' " +
+                $"AND NOT \"{nameof(ParticipacionContratoAcceso.EstaEliminado)}\"")
+            .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaActiva");
 
         // Para las lecturas por Empresa contratista (AlcanceEmpresasContratistas, en la parte 2 de IN-44).
         builder.HasIndex(p => new { p.TenantId, p.EmpresaContratistaId });

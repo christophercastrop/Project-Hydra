@@ -10,5 +10,11 @@ public enum EstadoParticipacionContrato
     Activa,
 
     /// <summary>La Empresa contratista salió del contrato en su fecha de retirada. Es un estado final, que conserva su historial.</summary>
-    Retirada
+    Retirada,
+
+    /// <summary>
+    /// La Empresa contratista salió antes de su fecha de alta (DECISION_LOG 2026-11-25, «Se anula»): no cuenta ningún día
+    /// dentro del contrato y no impide que vuelva a darse de alta. Es un estado final.
+    /// </summary>
+    Anulada
 }

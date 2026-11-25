@@ -226,12 +226,64 @@ public class ParticipacionContratoAccesoTests
         var trasElFin = new DateTime(2026, 4, 10, 9, 0, 0, DateTimeKind.Utc);
         FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Fin.AddDays(1), Usuario, trasElFin))
             .Should().Throw<ArgumentException>().WithMessage("*fin contratado*", "un contrato vencido sin finalizar sigue abierto");
-        FluentActions.Invoking(() => contrato.RetirarParticipacion(futura, hoy.AddDays(6), Usuario, Ahora))
-            .Should().Throw<ArgumentException>("la que aún no ha empezado se retira el día de su alta, no después");
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(futura, hoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*se anula, no se retira*");
 
         contrato.RetirarParticipacion(segunda, hoy, Usuario, Ahora);
-        contrato.RetirarParticipacion(futura, hoy.AddDays(5), Usuario, Ahora);
-        contrato.Participaciones.Count(p => p.EstaActiva).Should().Be(1);
+        contrato.Participaciones.Count(p => p.EstaActiva).Should().Be(2);
+    }
+
+    [Fact]
+    public void Anular_la_que_aun_no_ha_empezado_no_cuenta_dias_y_no_bloquea_la_vuelta()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var futura = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        contrato.AnadirParticipacion(futura, hoy.AddDays(5));
+
+        contrato.AnularParticipacion(futura, Usuario, Ahora);
+
+        var anulada = contrato.Participaciones.Single(p => p.EmpresaContratistaId == futura);
+        anulada.Estado.Should().Be(EstadoParticipacionContrato.Anulada);
+        anulada.EstaActiva.Should().BeFalse();
+        anulada.FechaRetirada.Should().BeNull("no llegó a estar ningún día en el contrato");
+        anulada.RetiradaPorUsuarioId.Should().Be(Usuario);
+        anulada.RetiradaEnUtc.Should().Be(Ahora);
+
+        // Vuelve con una participación nueva, también antes de la fecha de alta anulada.
+        contrato.AnadirParticipacion(futura, hoy.AddDays(1)).EstaActiva.Should().BeTrue();
+        contrato.Participaciones.Where(p => p.EmpresaContratistaId == futura).Select(p => p.Estado)
+            .Should().Equal(EstadoParticipacionContrato.Anulada, EstadoParticipacionContrato.Activa);
+    }
+
+    [Fact]
+    public void Anular_exige_que_no_haya_empezado_que_no_sea_la_ultima_activa_y_un_contrato_abierto()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var primera = Guid.NewGuid();
+        var deHoy = Guid.NewGuid();
+        var futura = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        contrato.AnadirParticipacion(deHoy, hoy);
+
+        FluentActions.Invoking(() => contrato.AnularParticipacion(deHoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*se retira, no se anula*", "el día de alta ya cuenta");
+        FluentActions.Invoking(() => contrato.AnularParticipacion(Guid.NewGuid(), Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*no participa*");
+
+        // Una Anulada no cuenta como activa: la última que queda no sale.
+        contrato.AnadirParticipacion(futura, hoy.AddDays(3));
+        contrato.RetirarParticipacion(primera, hoy, Usuario, Ahora);
+        contrato.RetirarParticipacion(deHoy, hoy, Usuario, Ahora);
+        FluentActions.Invoking(() => contrato.AnularParticipacion(futura, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
+
+        var cerrado = Contrato(Guid.NewGuid());
+        var otra = Guid.NewGuid();
+        cerrado.AnadirParticipacion(otra, hoy.AddDays(3));
+        cerrado.Finalizar(hoy);
+        FluentActions.Invoking(() => cerrado.AnularParticipacion(otra, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage($"*{EstadoContratoAcceso.Finalizado}*");
     }
 
     [Fact]

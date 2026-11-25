@@ -679,6 +679,38 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Participaciones_anular_bajo_runtime_no_cuenta_dias_y_deja_volver_a_la_misma_Empresa()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(3));
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnularParticipacion(_segundaContratista, _administrador, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            // El índice único solo cuenta las activas: la Anulada no impide volver a darla de alta.
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var suyas = await lectura.ParticipacionesContratoAcceso
+            .Where(p => p.ContratoAccesoId == _contratoVigente && p.EmpresaContratistaId == _segundaContratista).ToListAsync();
+        suyas.Should().ContainSingle(p => p.Estado == EstadoParticipacionContrato.Anulada && p.FechaRetirada == null
+            && p.RetiradaPorUsuarioId == _administrador && p.RetiradaEnUtc != null);
+        suyas.Should().ContainSingle(p => p.EstaActiva && p.FechaAlta == hoy.AddDays(1));
+    }
+
+    [Fact]
     public async Task Participaciones_la_base_admite_una_sola_sin_retirar_por_Empresa_y_contrato()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
@@ -705,6 +737,12 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var clienteComoContratista = () => InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _cliente);
         (await clienteComoContratista.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente");
+
+        // Una Anulada registra quién y cuándo, como una Retirada; sin ellos, el CHECK la rechaza.
+        var anuladaSinQuien = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"ParticipacionesContratoAcceso\" SET \"Estado\" = 'Anulada' WHERE \"ContratoAccesoId\" = {_contratoVigente};");
+        (await anuladaSinQuien.Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_RetiradaCoherente");
 
         // Copiar otro Cliente empresarial para esquivar el CHECK no pasa: la FK compuesta exige el del contrato.
         var otroCliente = () => InsertarParticipacionAsync(contexto, _propietario.Id, _otroCliente, _cliente);
@@ -742,13 +780,15 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
         // El conjunto exacto, por tabla y por columna, de todo rol salvo el propietario, PUBLIC incluido (grantee 0, que no
         // está en pg_roles): cualquier permiso de más (UPDATE de ContratoAccesoId, algo para aprovisionamiento o para
-        // PUBLIC, DELETE para soporte) cambia esta lista.
+        // PUBLIC, DELETE para soporte, un WITH GRANT OPTION) cambia esta lista.
         (await contexto.Database.SqlQueryRaw<string>("""
-                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type AS "Value"
+                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
+                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END AS "Value"
                   FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                  WHERE c.oid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner
                 UNION ALL
                 SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type || ':' || att.attname
+                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END
                   FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
                        CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                  WHERE att.attrelid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner

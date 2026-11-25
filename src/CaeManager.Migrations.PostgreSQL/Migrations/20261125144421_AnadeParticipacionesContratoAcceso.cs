@@ -46,8 +46,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     table.PrimaryKey("PK_ParticipacionesContratoAcceso", x => x.Id);
                     table.CheckConstraint("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
-                    table.CheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada')");
-                    table.CheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaCoherente", "(\"Estado\" = 'Retirada') = (\"FechaRetirada\" IS NOT NULL) AND (\"FechaRetirada\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL) AND (\"FechaRetirada\" IS NULL) = (\"RetiradaEnUtc\" IS NULL)");
+                    table.CheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada', 'Anulada')");
+                    table.CheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaCoherente", "(\"Estado\" = 'Retirada') = (\"FechaRetirada\" IS NOT NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaPorUsuarioId\" IS NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaEnUtc\" IS NULL)");
                     table.CheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaNoAnteriorAlAlta", "\"FechaRetirada\" IS NULL OR \"FechaRetirada\" >= \"FechaAlta\"");
                     table.ForeignKey(
                         name: "FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~",
@@ -74,11 +74,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 columns: new[] { "TenantId", "EmpresaContratistaId" });
 
             migrationBuilder.CreateIndex(
-                name: "UX_ParticipacionesContratoAcceso_ContratistaSinRetirar",
+                name: "UX_ParticipacionesContratoAcceso_ContratistaActiva",
                 table: "ParticipacionesContratoAcceso",
                 columns: new[] { "TenantId", "ContratoAccesoId", "EmpresaContratistaId" },
                 unique: true,
-                filter: "\"FechaRetirada\" IS NULL AND NOT \"EstaEliminado\"");
+                filter: "\"Estado\" = 'Activa' AND NOT \"EstaEliminado\"");
 
             // RLS con el patrón de HistorialVigenciaContratos y PlantillasCredencial. El runtime lee, da de alta y solo
             // actualiza las columnas de la retirada (y Version, por la concurrencia optimista). No tiene DELETE: una Empresa

@@ -8792,16 +8792,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "ContratoAccesoId", "EmpresaContratistaId")
                         .IsUnique()
-                        .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaSinRetirar")
-                        .HasFilter("\"FechaRetirada\" IS NULL AND NOT \"EstaEliminado\"");
+                        .HasDatabaseName("UX_ParticipacionesContratoAcceso_ContratistaActiva")
+                        .HasFilter("\"Estado\" = 'Activa' AND NOT \"EstaEliminado\"");
 
                     b.ToTable("ParticipacionesContratoAcceso", null, t =>
                         {
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
 
-                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada')");
+                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada', 'Anulada')");
 
-                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaCoherente", "(\"Estado\" = 'Retirada') = (\"FechaRetirada\" IS NOT NULL) AND (\"FechaRetirada\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL) AND (\"FechaRetirada\" IS NULL) = (\"RetiradaEnUtc\" IS NULL)");
+                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaCoherente", "(\"Estado\" = 'Retirada') = (\"FechaRetirada\" IS NOT NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaPorUsuarioId\" IS NULL) AND (\"Estado\" = 'Activa') = (\"RetiradaEnUtc\" IS NULL)");
 
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_RetiradaNoAnteriorAlAlta", "\"FechaRetirada\" IS NULL OR \"FechaRetirada\" >= \"FechaAlta\"");
                         });

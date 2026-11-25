@@ -12,13 +12,20 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// <para>
 /// Solo la crea y la cambia <see cref="ContratoAcceso"/>: el alta del contrato crea la primera participación y
 /// <see cref="ContratoAcceso.AnadirParticipacion"/> añade las siguientes. Una Empresa contratista que sale del contrato se
-/// retira (<see cref="ContratoAcceso.RetirarParticipacion"/>) y no se borra, para conservar su historial. Puede volver a
-/// entrar con una participación nueva. La base solo respalda una parte de estas reglas: un índice único admite una sola
-/// participación sin retirar por Empresa contratista y contrato, <see cref="ClienteEmpresarialId"/> lo fija una FK
-/// compuesta contra el contrato para que un CHECK pueda impedir que la contratista sea el Cliente empresarial, y otros
-/// CHECK exigen una retirada completa y no anterior al alta. El no solapamiento de las participaciones de una misma
-/// Empresa, los topes de la retirada, el estado abierto del contrato y la última participación activa solo los
-/// comprueba el dominio.
+/// retira (<see cref="ContratoAcceso.RetirarParticipacion"/>) y no se borra, para conservar su historial; si sale antes de
+/// su fecha de alta, se anula (<see cref="ContratoAcceso.AnularParticipacion"/>). En los dos casos puede volver a entrar
+/// con una participación nueva.
+/// </para>
+///
+/// <para>
+/// La base solo respalda una parte de estas reglas: un índice único admite una sola participación activa y no eliminada
+/// por Empresa contratista y contrato; una FK compuesta exige que la Empresa contratista sea del mismo Tenant; otra fija
+/// <see cref="ClienteEmpresarialId"/> contra el contrato para que un CHECK pueda impedir que la contratista sea el
+/// Cliente empresarial; y otros CHECK exigen un estado conocido y una salida coherente (fecha solo en la Retirada, no
+/// anterior al alta, y quién y cuándo en toda salida). Solo comprueba el dominio el estado abierto del contrato, los
+/// topes del alta (dentro del periodo contratado), el no solapamiento de las participaciones de una misma Empresa, los
+/// topes de la retirada (no posterior a hoy ni al fin contratado), cuándo se anula en vez de retirar y la última
+/// participación activa.
 /// </para>
 ///
 /// <para>
@@ -46,7 +53,10 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// <summary>El último día en que la Empresa contratista está en el contrato. Es null mientras la participación sigue activa.</summary>
     public DateOnly? FechaRetirada { get; private set; }
 
+    /// <summary>Quién sacó a la Empresa contratista del contrato, al retirarla o al anularla. Null mientras está activa.</summary>
     public Guid? RetiradaPorUsuarioId { get; private set; }
+
+    /// <summary>Cuándo se registró la retirada o la anulación. Null mientras está activa.</summary>
     public DateTime? RetiradaEnUtc { get; private set; }
 
     public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
@@ -79,6 +89,19 @@ public class ParticipacionContratoAcceso : EntidadBase
 
         Estado = EstadoParticipacionContrato.Retirada;
         FechaRetirada = fechaRetirada;
+        RetiradaPorUsuarioId = usuarioId;
+        RetiradaEnUtc = ahoraUtc;
+    }
+
+    /// <summary>Sale antes de su alta: sin fecha de retirada, porque no llegó a estar ningún día en el contrato.</summary>
+    internal void Anular(Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (!EstaActiva)
+            throw new InvalidOperationException("La Empresa contratista ya no está activa en el contrato de acceso.");
+        if (usuarioId == Guid.Empty)
+            throw new ArgumentException("La anulación debe registrar quién la hizo.", nameof(usuarioId));
+
+        Estado = EstadoParticipacionContrato.Anulada;
         RetiradaPorUsuarioId = usuarioId;
         RetiradaEnUtc = ahoraUtc;
     }
