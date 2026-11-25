@@ -16,7 +16,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 /// La comprobación de AF-05b antes de proyectarla: quién puede operar el Centro y qué veredicto tiene la credencial. La comparten
 /// <see cref="ComprobarCredencialQuery"/> y el registro de entrada y salida (AF-06b), para que la portería registre con el mismo
 /// cálculo con el que comprobó. Las reglas están descritas en <see cref="ComprobarCredencialQueryHandler"/>. Una excepción, solo
-/// para la salida (DI-4): <see cref="ComprobarParaSalidaAsync"/> admite además el token caducado.
+/// para la salida (D-4, DI-4 y la decisión del 2026-11-25): <see cref="ComprobarParaSalidaAsync"/> admite además la credencial que
+/// no vale para entrar, si quien llama encuentra la entrada abierta de esa misma credencial en el Centro.
 /// </summary>
 internal sealed class ComprobadorCredencialEnCentro(
     IFirmanteCredencialAcceso firmante,
@@ -59,36 +60,39 @@ internal sealed class ComprobadorCredencialEnCentro(
     /// <summary><c>null</c> si la credencial no vale en el Centro hoy; si vale, la credencial y su aptitud evaluada.</summary>
     internal Task<CredencialComprobada?> ComprobarAsync(
         string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
-        ComprobarAsync(token, centroId, completa, admiteTokenCaducado: false, cancellationToken);
+        ComprobarAsync(token, centroId, completa, paraSalida: false, cancellationToken);
 
     /// <summary>
-    /// Como <see cref="ComprobarAsync(string?, Guid, bool, CancellationToken)"/>, pero admite además el token caducado (DI-4,
-    /// opción A): firma válida, credencial Emitida en el Tenant TCE activo, serie vigente y el Centro en el token, con su fecha
-    /// máxima ya vencida. Entonces devuelve la credencial con <see cref="CredencialComprobada.TokenCaducado"/> y sin aptitud, y
-    /// quien llama tiene que exigir la entrada abierta de esa credencial en el Centro. Solo la salida la usa; la entrada y la
-    /// comprobación siguen con la otra.
+    /// Como <see cref="ComprobarAsync(string?, Guid, bool, CancellationToken)"/>, pero admite además la credencial que no vale
+    /// para entrar (D-4, DI-4 y la decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir): firma válida
+    /// con una clave vigente, la credencial en el Tenant TCE activo y el Centro en el token, aunque la credencial esté revocada o
+    /// en estado Caducada, el token sea de una serie antigua o su fecha máxima haya vencido. Entonces devuelve la credencial con
+    /// <see cref="CredencialComprobada.SoloSalida"/> y sin aptitud, y quien llama tiene que exigir la entrada abierta de esa
+    /// misma credencial en el Centro. Nunca admite una firma alterada, un <c>kid</c> desconocido, otro Tenant TCE ni un Centro
+    /// que el token no cubre. Solo la salida y la comprobación que ofrece la salida la usan; la entrada sigue con la otra.
     /// </summary>
     internal Task<CredencialComprobada?> ComprobarParaSalidaAsync(
         string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
-        ComprobarAsync(token, centroId, completa, admiteTokenCaducado: true, cancellationToken);
+        ComprobarAsync(token, centroId, completa, paraSalida: true, cancellationToken);
 
     private async Task<CredencialComprobada?> ComprobarAsync(
-        string? token, Guid centroId, bool completa, bool admiteTokenCaducado, CancellationToken cancellationToken)
+        string? token, Guid centroId, bool completa, bool paraSalida, CancellationToken cancellationToken)
     {
         var verificada = Verificar(token);
         if (verificada is null)
             return null;
 
         var hoy = DiaDeNegocio.Hoy();
+        // RLS y filtro de Tenant: la credencial de otro Tenant TCE no se encuentra, tampoco para la salida.
         var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
-        if (credencial is not { Estado: EstadoCredencialAcceso.Emitida })
+        if (credencial is null)
             return null;
 
-        if (!verificada.Admite(centroId, hoy, credencial.Serie))
+        if (credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
         {
-            // Sin evaluar la aptitud: con el token caducado la comprobación diría «no válida», y la salida queda No autorizado.
-            return admiteTokenCaducado && verificada.CaducadoEn(centroId, hoy, credencial.Serie)
-                ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, TokenCaducado: true)
+            // Sin evaluar la aptitud: la credencial no vale para entrar, y la salida queda No autorizado.
+            return paraSalida && verificada.Cubre(centroId)
+                ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, SoloSalida: true)
                 : null;
         }
 
@@ -123,11 +127,12 @@ internal sealed class ComprobadorCredencialEnCentro(
 
 /// <summary>
 /// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí, o
-/// <paramref name="TokenCaducado"/>). Con <paramref name="TokenCaducado"/> solo vale para la salida de DI-4, sobre la entrada
-/// abierta de esa misma credencial; sin aptitud, su resultado es No autorizado.
+/// <paramref name="SoloSalida"/>). Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie antigua o token
+/// caducado) solo vale para la salida, sobre la entrada abierta de esa misma credencial; sin aptitud, su resultado es No
+/// autorizado.
 /// </summary>
 internal sealed record CredencialComprobada(
-    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, bool TokenCaducado = false)
+    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, bool SoloSalida = false)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

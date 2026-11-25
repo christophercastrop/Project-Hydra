@@ -14,9 +14,10 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 
 /// <summary>
 /// DI-4, opción A (decisión del 2026-11-24): la salida con el token caducado (la fecha máxima del Centro vencida) se registra si
-/// hay una entrada abierta de esa misma credencial en ese mismo Centro. Solo la salida y solo la caducidad: la entrada con el
-/// token caducado, la salida sin esa entrada abierta y cualquier otro motivo de invalidez (firma, serie, revocación, estado
-/// caducado, otro Centro, otro Tenant TCE) siguen respondiendo «credencial no válida», sin fila.
+/// hay una entrada abierta de esa misma credencial en ese mismo Centro. Solo la salida: la entrada con el token caducado, la
+/// salida sin esa entrada abierta y la firma alterada, el <c>kid</c> desconocido, otro Centro u otro Tenant TCE siguen
+/// respondiendo «credencial no válida», sin fila. La credencial revocada, en estado Caducada o de serie antigua sobre la entrada
+/// abierta (decisión del 2026-11-25) está en ComprobarCredencialTests.SalidaSiempre.cs.
 /// </summary>
 public partial class ComprobarCredencialTests
 {
@@ -148,17 +149,12 @@ public partial class ComprobarCredencialTests
         (await Salir(Token())).EsExitoso.Should().BeTrue();
     }
 
-    // DI-4 solo relaja la caducidad del token. Sigue declarado como hueco frente a D-4 («registrar la salida siempre»), no
-    // como regla de producto: con la credencial revocada, caducada o con otra serie y sin reemisión, el Trabajador que está
-    // dentro no deja fila de salida. Con reemisión, la salida con el token nuevo sí se registra (credencial reemitida).
+    // Lo que nunca se admite, tampoco sobre la entrada abierta de esa credencial (decisión del 2026-11-25).
     [Theory]
     [InlineData("firma alterada")]
     [InlineData("kid desconocido")]
-    [InlineData("revocada")]
-    [InlineData("caducada")]
-    [InlineData("serie antigua")]
     [InlineData("de otro Tenant TCE")]
-    public async Task La_salida_con_el_token_caducado_y_cualquier_otro_motivo_de_invalidez_se_rechaza(string caso)
+    public async Task La_salida_con_el_token_caducado_y_la_firma_alterada_un_kid_desconocido_u_otro_Tenant_TCE_se_rechaza(string caso)
     {
         EnRegla();
         (await Entrar(Token())).EsExitoso.Should().BeTrue();
@@ -167,9 +163,6 @@ public partial class ComprobarCredencialTests
         {
             case "firma alterada": token = token[..^1] + (token[^1] == 'A' ? 'B' : 'A'); break;
             case "kid desconocido": token = token.Replace("v1.k1.", "v1.k9.", StringComparison.Ordinal); break;
-            case "revocada": _credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Guid.NewGuid(), Ahora.UtcDateTime); break;
-            case "caducada": _credencial.Caducar(Ahora.UtcDateTime); break;
-            case "serie antigua": _credencial.Regenerar("Pilar Sanjuán Aznar", "12345678Z", Guid.NewGuid(), Ahora.UtcDateTime); break;
             case "de otro Tenant TCE": _credenciales.Filas.Clear(); break; // la RLS y el filtro de Tenant no la devuelven
         }
 
@@ -206,20 +199,20 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public void CaducadoEn_solo_admite_la_fecha_vencida_con_la_serie_vigente_y_el_Centro_en_el_token()
+    public void Cubre_solo_mira_el_Centro_y_Admite_sigue_exigiendo_la_serie_vigente_y_la_fecha()
     {
         var centro = Guid.NewGuid();
         var otro = Guid.NewGuid();
         static CentroConFechaMaxima C(Guid id, DateOnly fecha) => new(id, fecha);
         static CredencialVerificada Con(int serie, params CentroConFechaMaxima[] centros) => new("k1", Guid.NewGuid(), serie, centros);
 
-        Con(1, C(centro, Ayer)).CaducadoEn(centro, Hoy, 1).Should().BeTrue();
-        Con(1, C(centro, Hoy)).CaducadoEn(centro, Hoy, 1).Should().BeFalse("hoy es el último día de la fecha máxima");
-        Con(1, C(centro, Ayer)).CaducadoEn(centro, Hoy, 2).Should().BeFalse("serie antigua");
-        Con(1, C(otro, Ayer)).CaducadoEn(centro, Hoy, 1).Should().BeFalse("el token no cubre el Centro");
-        Con(1, C(centro, Ayer), C(centro, Hoy)).CaducadoEn(centro, Hoy, 1).Should().BeFalse("una de sus fechas aún vale");
-        Con(1, C(centro, Ayer), C(otro, Hoy)).CaducadoEn(centro, Hoy, 1).Should().BeTrue("la fecha vigente es de otro Centro");
-        Con(1, C(centro, Ayer)).Admite(centro, Hoy, 1).Should().BeFalse("Admite no cambia: la entrada sigue rechazándolo");
+        Con(1, C(centro, Ayer)).Cubre(centro).Should().BeTrue("con la fecha vencida");
+        Con(1, C(centro, Hoy)).Cubre(centro).Should().BeTrue("con la fecha vigente");
+        Con(1, C(otro, Ayer), C(otro, Hoy)).Cubre(centro).Should().BeFalse("el token no cubre el Centro");
+        Con(1, C(centro, Ayer), C(otro, Hoy)).Cubre(centro).Should().BeTrue();
+        Con(1, C(centro, Ayer)).Admite(centro, Hoy, 1).Should().BeFalse("Admite no cambia: la entrada sigue rechazando la fecha vencida");
+        Con(1, C(centro, Hoy)).Admite(centro, Hoy, 2).Should().BeFalse("ni la serie antigua");
+        Con(1, C(centro, Hoy)).Admite(centro, Hoy, 1).Should().BeTrue("hoy es el último día de la fecha máxima");
     }
 
     private RegistroAcceso EntradaYaRegistrada(Guid centro, Guid credencialId) =>

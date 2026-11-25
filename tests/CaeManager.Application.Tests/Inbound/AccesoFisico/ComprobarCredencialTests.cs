@@ -405,6 +405,8 @@ public partial class ComprobarCredencialTests
         parametros.Should().NotContain(t => typeof(IUnitOfWork).IsAssignableFrom(t) || typeof(IDescarteCambiosPendientes).IsAssignableFrom(t),
             "comprobar no confirma nada (O6): sin unidad de trabajo el handler no puede llamar a SaveChanges; que tampoco deje "
             + "altas ni cambios pendientes en los repositorios que recibe lo fija Comprobar_cien_veces_no_anade_ni_cambia_nada");
+        parametros.Should().NotContain(typeof(IRegistroAccesoRepository),
+            "de la bitácora solo lee la última fila (ILectorUltimoRegistroAcceso), sin Agregar ni GuardarAsync");
     }
 
     [Fact]
@@ -458,7 +460,7 @@ public partial class ComprobarCredencialTests
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
             new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
             new UsuarioActual(usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero),
-            puerta);
+            puerta, _registros);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 

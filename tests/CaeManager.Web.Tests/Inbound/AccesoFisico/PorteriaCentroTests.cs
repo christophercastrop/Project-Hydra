@@ -316,6 +316,35 @@ public class PorteriaCentroTests : BunitContext
         resultado.TextContent.Should().Contain("Credencial no válida");
         cut.FindAll("[data-dato]").Should().BeEmpty();
         cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-solo-salida]").Should().BeEmpty();
+    }
+
+    // Decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir, también con la credencial revocada, en
+    // estado Caducada, de serie antigua o con el token caducado. La comprobación lo marca con SoloSalida.
+    [Fact]
+    public async Task Credencial_no_valida_con_entrada_abierta_solo_ofrece_registrar_la_salida()
+    {
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil"));
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        var resultado = cut.Find("[data-pieza=porteria-resultado]");
+        resultado.GetAttribute("data-estado").Should().Be("rojo");
+        resultado.TextContent.Should().Contain("Credencial no válida");
+        cut.Find("[data-pieza=porteria-solo-salida]").TextContent.Should().Be(
+            "Lucía Ferrer Gil tiene una entrada abierta en este Centro. Con esta credencial no puede entrar, pero puedes registrar su salida.");
+        resultado.TextContent.Should().NotContain("Vuelve a leerla");
+        cut.FindAll("[data-dato]").Should().BeEmpty("ningún otro dato de la credencial");
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
+            .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
+        var comando = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
+        (comando.CentroId, comando.Token, comando.Medio).Should().Be((CentroId, CodigoLeido, MedioRegistroAcceso.PorteriaWeb));
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-resultado]").Should().BeEmpty("tras registrar, la pantalla espera la credencial siguiente");
     }
 
     [Fact]
