@@ -11,7 +11,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 ///
 /// Fallo cerrado: <see cref="Verificar"/> devuelve <c>null</c> ante cualquier defecto y quien llama no puede
 /// distinguir cuál (alterado, otra clave, <c>kid</c> desconocido, mal formado), de modo que el motivo nunca llega al
-/// lector. La serie vigente y la fecha máxima se contrastan después con <see cref="CredencialVerificada.Admite"/>.
+/// lector. La serie vigente y la fecha máxima se contrastan después con <see cref="CredencialVerificada.Admite"/> (y, solo
+/// para la salida de DI-4, con <see cref="CredencialVerificada.CaducadoEn"/>).
 /// </summary>
 public interface IFirmanteCredencialAcceso
 {
@@ -62,7 +63,10 @@ public sealed record CredencialVerificada(
     /// <summary>
     /// <c>true</c> solo si lo único que le falta para <see cref="Admite"/> es la fecha: la serie es la vigente, el token cubre
     /// ese Centro y todas sus fechas máximas para él han vencido. Lo usa solo la salida de DI-4 (opción A). Una serie distinta
-    /// o un Centro ausente siguen sin admitirse por ninguna vía.
+    /// o un Centro ausente siguen sin admitirse por ninguna vía. Límite: el token tiene que seguir verificando. La rotación del
+    /// llavero retira las claves anteriores cuando vence la mayor fecha máxima que firmaron (<see cref="IAdministradorLlaveroCredencialAcceso.Rotar"/>),
+    /// y desde entonces su token caducado responde como un <c>kid</c> desconocido. Hoy nadie llama a <c>Rotar</c>; conservar
+    /// claves más tiempo para esta salida está sin decidir.
     /// </summary>
     public bool CaducadoEn(Guid centroId, DateOnly hoy, int serieVigente) =>
         Serie == serieVigente

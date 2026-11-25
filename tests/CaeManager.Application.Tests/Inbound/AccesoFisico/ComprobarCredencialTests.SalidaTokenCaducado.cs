@@ -60,6 +60,22 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Should().HaveCount(2);
     }
 
+    // Hueco declarado en la PR de O0-3, no regla de producto: la relajación no mira el medio, así que una salida que llega al
+    // servidor como «sin conexión» con el token caducado también se registra. D-29 y el cierre de AF-12 hablan de lo que decide
+    // el dispositivo sin conexión, que todavía no existe; si AF-12 fija otra cosa para la salida, este test lo hará visible.
+    [Fact]
+    public async Task Hoy_la_salida_sin_conexion_con_el_token_caducado_tambien_se_registra()
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+
+        var resultado = await Registrar(new RegistrarSalidaCommand(
+            Token(fechaMaxima: Ayer), _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _registros.Filas[^1].Medio.Should().Be(MedioRegistroAcceso.SinConexion);
+    }
+
     [Fact]
     public async Task La_fecha_maxima_de_hoy_aun_vale_y_la_salida_lleva_el_veredicto_evaluado()
     {

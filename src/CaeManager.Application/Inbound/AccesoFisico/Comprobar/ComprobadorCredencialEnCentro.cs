@@ -15,7 +15,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 /// <summary>
 /// La comprobación de AF-05b antes de proyectarla: quién puede operar el Centro y qué veredicto tiene la credencial. La comparten
 /// <see cref="ComprobarCredencialQuery"/> y el registro de entrada y salida (AF-06b), para que la portería registre con el mismo
-/// cálculo con el que comprobó. Las reglas están descritas en <see cref="ComprobarCredencialQueryHandler"/>.
+/// cálculo con el que comprobó. Las reglas están descritas en <see cref="ComprobarCredencialQueryHandler"/>. Una excepción, solo
+/// para la salida (DI-4): <see cref="ComprobarParaSalidaAsync"/> admite además el token caducado.
 /// </summary>
 internal sealed class ComprobadorCredencialEnCentro(
     IFirmanteCredencialAcceso firmante,

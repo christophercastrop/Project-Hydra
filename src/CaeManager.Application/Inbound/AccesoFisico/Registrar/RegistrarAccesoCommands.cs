@@ -195,7 +195,7 @@ internal sealed class RegistradorAcceso(
         RegistroAcceso registro;
         if (tipo == TipoRegistroAcceso.Entrada)
         {
-            if (comprobada.TokenCaducado || veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud)
+            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud)
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
 
             // El contrato de acceso que da el estado: el que ampara la entrada.
