@@ -153,7 +153,8 @@ public class RegistroAuditoria : EntidadConTenant
 
     /// <summary>
     /// La <b>comprobación</b> de una credencial de acceso físico en un Centro (<c>ComprobarCredencialQuery</c>, O0-1): una
-    /// lectura, así que no la escribe el interceptor sino el propio handler, una fila por comprobación autorizada.
+    /// lectura, así que no la escribe el interceptor sino el propio handler, una fila por comprobación admitida (con
+    /// capacidad y en un Centro que se puede operar), sea cual sea su resultado; la denegación no escribe fila.
     /// <see cref="EntidadTipo"/> es <see cref="EntidadTipoComprobacionCredencial"/> (no el de la credencial ni el del Centro:
     /// la fila no es del historial de ninguno de los dos), <see cref="EntidadId"/> el Centro y <see cref="DatosDespues"/> solo
     /// el resultado, <c>{"Resultado":"Autorizado"}</c>. Nunca el token, la credencial, el Trabajador ni su nombre o documento.

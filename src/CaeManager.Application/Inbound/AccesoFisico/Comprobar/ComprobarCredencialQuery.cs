@@ -91,8 +91,8 @@ public record ComprobacionCredencialDto(
 /// Comprueba en el Centro la credencial QR de un Trabajador (AF-05b del plan de control de acceso físico). Comprobar no es
 /// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza de la
 /// comprobación (O0-1, decisión del 2026-11-25, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una
-/// fila de auditoría por comprobación autorizada, con el Centro, el resultado y quién comprobó, sin el token ni ningún dato del
-/// Trabajador.
+/// fila de auditoría por comprobación admitida (con capacidad y en un Centro que se puede operar), sea cual sea su resultado,
+/// con el Centro, el resultado, la hora y quién comprobó, sin el token ni ningún dato del Trabajador.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<Result<ComprobacionCredencialDto>>;
