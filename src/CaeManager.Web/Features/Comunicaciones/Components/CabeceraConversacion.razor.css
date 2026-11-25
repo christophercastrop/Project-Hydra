@@ -1,0 +1,214 @@
+/* Cabecera de la conversación abierta. Las reglas salieron de Bandeja.razor.css al extraer el componente; las que cuelgan de
+   «.bandeja-modo-hilo» siguen dependiendo de ese ancestro, que sigue en la página. */
+
+.bandeja-centro-cabecera {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
+    border-bottom: var(--border-default);
+    flex-wrap: wrap;
+}
+
+.bandeja-centro-titulo-fila {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.bandeja-centro-titulo h2 {
+    margin: 0 0 var(--space-2);
+    font: var(--font-heading-sm);
+}
+
+.bandeja-centro-ticket {
+    flex: none;
+    font: var(--font-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.bandeja-centro-copiar-enlace {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--space-2);
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: var(--space-1);
+    border-radius: var(--radius-sm);
+    transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+
+.bandeja-centro-copiar-enlace:hover {
+    color: var(--color-primary-500);
+    background-color: var(--color-primary-50);
+}
+
+.bandeja-centro-copiar-enlace:focus-visible {
+    outline: var(--border-focus);
+}
+
+.bandeja-centro-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.bandeja-centro-subtitulo {
+    font: var(--font-body-sm);
+    color: var(--color-text-muted);
+}
+
+.bandeja-centro-acciones {
+    display: flex;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    width: 100%;
+    align-items: flex-end;
+}
+
+.bandeja-badge-canal {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 24px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    font: var(--font-body-sm);
+}
+
+.bandeja-badge-canal-whatsapp {
+    background-color: var(--color-success-50);
+    color: var(--color-success-700);
+}
+
+.bandeja-badge-canal-correo {
+    background-color: var(--color-primary-50);
+    color: var(--color-primary-500);
+}
+
+/* «Volver a la bandeja» con texto visible (L-19) y «Abrir la siguiente conversación» como botón de icono: misma caja de 32 px. */
+.bandeja-volver,
+.bandeja-siguiente {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    height: 32px;
+    flex-shrink: 0;
+    border: var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: var(--font-label);
+    cursor: pointer;
+}
+
+.bandeja-volver {
+    padding: 0 var(--space-3) 0 var(--space-2);
+}
+
+.bandeja-siguiente {
+    width: 32px;
+}
+
+.bandeja-volver:hover,
+.bandeja-siguiente:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+}
+
+.bandeja-siguiente:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+}
+
+.bandeja-volver:focus-visible,
+.bandeja-siguiente:focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: 2px;
+}
+
+/* El hilo manda sobre el alto: la cabecera conserva el suyo y la cronología se queda con el resto. Los selectores comparten una sola fila
+   en vez de apilarse (en la columna central de ~450 px cada uno ocupaba su propia línea y se comían ~280 px).
+   Cabecera del hilo (maqueta: .cc-cab / .cc-l1 / .cc-asunto / .cc-ctrl): superficie propia con borde inferior, título de 19/26 y los
+   controles en una fila de 32 px con la etiqueta en línea. */
+.bandeja-modo-hilo .bandeja-centro-cabecera {
+    flex-shrink: 0;
+    padding: 14px 22px 12px;
+    gap: 8px;
+    background-color: var(--color-surface);
+}
+
+.bandeja-modo-hilo .bandeja-centro-titulo {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 100%;
+}
+
+.bandeja-modo-hilo .bandeja-centro-titulo-fila {
+    gap: 10px;
+}
+
+.bandeja-modo-hilo .bandeja-centro-titulo h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: 600 19px/26px var(--font-family);
+    text-wrap: pretty;
+}
+
+.bandeja-modo-hilo .bandeja-centro-copiar-enlace {
+    margin-bottom: 0;
+}
+
+.bandeja-modo-hilo .bandeja-centro-acciones {
+    gap: 8px;
+    align-items: center;
+}
+
+.bandeja-modo-hilo .bandeja-centro-acciones ::deep .campo {
+    flex: 0 1 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.bandeja-modo-hilo .bandeja-centro-acciones ::deep .campo label {
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.bandeja-modo-hilo .bandeja-centro-acciones ::deep .campo-select {
+    min-height: 32px;
+    height: 32px;
+    max-width: 100%;
+    padding: 0 8px;
+    font: var(--font-label);
+}
+
+/* Móvil (maqueta: @container ws max-width 520): márgenes de 14 px, título de 17/23 y controles táctiles de 44 px. */
+@media (max-width: 520px) {
+    .bandeja-modo-hilo .bandeja-centro-cabecera {
+        padding: 12px 14px;
+    }
+
+    .bandeja-modo-hilo .bandeja-centro-titulo h2 {
+        font-size: 17px;
+        line-height: 23px;
+    }
+
+    .bandeja-modo-hilo .bandeja-centro-acciones ::deep .campo-select {
+        min-height: 44px;
+        height: 44px;
+    }
+}

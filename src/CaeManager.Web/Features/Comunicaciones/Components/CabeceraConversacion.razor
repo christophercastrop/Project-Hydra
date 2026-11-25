@@ -1,0 +1,139 @@
+@* Cabecera de la conversación abierta (lienzo Pulida-Bandeja, banda L-19 y selectores L-20): volver a la bandeja con texto, asunto, Nº de ticket,
+   copiar enlace y abrir la siguiente conversación; canal, estado, plazo y Cliente empresarial; y los selectores en el orden Asignada a, Estado, Prioridad.
+   Es presentación pura: el estado de la página (qué se está cambiando, qué Cliente se elige) llega por parámetros y las acciones salen por callbacks, para que la
+   página siga siendo la única que habla con el servidor. «Tercero» del lienzo no se pinta: lo decide Chris. *@
+@using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector
+@using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId
+@using CaeManager.Domain.Comunicaciones
+@using CaeManager.Web.Features.Comunicaciones.Pages
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosListaConversaciones> TextosLista
+@inject IStringLocalizer<TextosPlazosConversacion> TextosPlazos
+@inject IStringLocalizer<TextosPlazoConversacion> TextosPlazo
+@inject IStringLocalizer<TextosEstadosConversacion> TextosEstados
+
+<div class="bandeja-centro-cabecera">
+    <div class="bandeja-centro-titulo">
+        <div class="bandeja-centro-titulo-fila">
+            <button type="button" class="bandeja-volver" @onclick="OnVolver">
+                <Icono Nombre="volver" Tamano="TamanoIcono.Pequeno" />
+                <span>@TextosLista["VolverBandeja"]</span>
+            </button>
+            <h2>@Detalle.Asunto</h2>
+            @* NumeroTicket 0 es «sin número» (conversación anterior a la numeración): no se pinta, como en la lista. *@
+            @if (Detalle.NumeroTicket > 0)
+            {
+                <span class="bandeja-centro-ticket" title="@TextosPlazo["TituloTicket"]">@TextosPlazo["NumeroTicket", Detalle.NumeroTicket]</span>
+            }
+            <button type="button" class="bandeja-centro-copiar-enlace" data-tooltip="Copiar enlace a esta conversación"
+                    aria-label="Copiar enlace a esta conversación" @onclick="OnCopiarEnlace">
+                <Icono Nombre="copiar" Tamano="TamanoIcono.Pequeno" />
+            </button>
+            @* Navega, no escribe: sigue disponible para el rol de Consulta. El mismo destino que «Siguiente conversación» del pie del editor. *@
+            <button type="button" class="bandeja-siguiente" title="@TextosLista["AbrirSiguienteConversacion"]"
+                    aria-label="@TextosLista["AbrirSiguienteConversacion"]" disabled="@SiguienteDeshabilitado" @onclick="OnSiguiente">
+                <Icono Nombre="siguiente" Tamano="TamanoIcono.Pequeno" />
+            </button>
+        </div>
+        <div class="bandeja-centro-meta">
+            <span class="bandeja-badge-canal bandeja-badge-canal-@Detalle.Canal.ToString().ToLowerInvariant()" title="@(Detalle.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : "Correo")">
+                <Icono Nombre="@(Detalle.Canal == CanalConversacion.WhatsApp ? "chat" : "correo")" Tamano="TamanoIcono.Pequeno" />
+                @(Detalle.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : "Correo")
+            </span>
+            <Badge Tono="EstadoConversacionPresentacion.Tono(Detalle.Estado)">@EstadoConversacionPresentacion.Etiqueta(TextosEstados, Detalle.Estado)</Badge>
+            <IndicadorPlazo SlaRestante="SlaRestante" VencimientoSlaUtc="VencimientoSlaUtc" Prioridad="Detalle.Prioridad" />
+            @if (Detalle.EsConversacionInformativaPreCae)
+            {
+                <Badge Tono="TonoBadge.Neutro" title="@(Detalle.ResumenRelevanciaCae ?? "Todavía no se ha pedido ni mencionado ninguna gestión CAE en esta conversación.")">
+                    Contexto de negocio — sin gestión CAE todavía
+                </Badge>
+            }
+            <span class="bandeja-centro-subtitulo">@(Detalle.ClienteRazonSocial ?? "Sin Cliente empresarial asignado")</span>
+        </div>
+    </div>
+    <div class="bandeja-centro-acciones">
+        @Herramientas
+
+        @if (ConAcciones)
+        {
+          <SoloConEscritura>
+            @if (Detalle.ClienteId is null)
+            {
+                <CampoSelect Valor="@ClienteTriage" ValorChanged="ClienteTriageChanged">
+                    <option value="">Asignar Cliente empresarial…</option>
+                    @foreach (var cliente in ClientesSelector)
+                    {
+                        <option value="@cliente.Id">@cliente.RazonSocial</option>
+                    }
+                </CampoSelect>
+                <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
+                       Deshabilitado="string.IsNullOrEmpty(ClienteTriage)" Cargando="AsignandoCliente" OnClick="OnAsignarCliente">
+                    Asignar
+                </Boton>
+            }
+
+            @* Orden del lienzo (L-20): Asignada a, Estado, Prioridad. Asignada a solo existe con Cliente empresarial: la cartera lo decide. *@
+            @if (Detalle.ClienteId is not null)
+            {
+                <CampoSelect Etiqueta="@TextosLista["AsignadaA"]" Valor="@EjecutivoSeleccionado" ValorChanged="OnCambiarEjecutivo" Deshabilitado="CambiandoEjecutivo">
+                    <option value="">@TextosLista["SinAsignar"]</option>
+                    @foreach (var ejecutivo in Ejecutivos)
+                    {
+                        <option value="@ejecutivo.Id">@ejecutivo.NombreCompleto</option>
+                    }
+                </CampoSelect>
+            }
+            <CampoSelect Etiqueta="@TextosLista["Estado"]" @key="IntentosCambioEstado" Valor="@Detalle.Estado.ToString()" ValorChanged="OnCambiarEstado" Deshabilitado="CambiandoEstado">
+                @foreach (var estado in EstadoConversacionPresentacion.EnOrdenDeSelector.Where(e => e != EstadoConversacion.Pendiente || e == Detalle.Estado))
+                {
+                    <option value="@estado.ToString()" disabled="@(estado == EstadoConversacion.Cerrada || !TransicionesEstadoConversacion.EstaPermitida(Detalle.Estado, estado))">@EstadoConversacionPresentacion.Etiqueta(TextosEstados, estado)</option>
+                }
+            </CampoSelect>
+            <CampoSelect Etiqueta="@TextosPlazos["Prioridad"]" Valor="@Detalle.Prioridad.ToString()" ValorChanged="OnCambiarPrioridad" Deshabilitado="CambiandoPrioridad">
+                <option value="Normal">@TextosPlazos["Normal"]</option>
+                <option value="Urgente">@TextosPlazos["Urgente"]</option>
+                <option value="Critica">@TextosPlazos["Critica"]</option>
+            </CampoSelect>
+          </SoloConEscritura>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ConversacionDetalleDto Detalle { get; set; } = default!;
+
+    /// <summary>La vista de Clientes es la única que gestiona: en las demás la cabecera solo informa.</summary>
+    [Parameter] public bool ConAcciones { get; set; }
+
+    /// <summary>Plazo de la conversación tal cual lo da la lista (<c>ConversacionListaDto.SlaRestante</c>); nulo si no hay plazo o la fila no está en la página cargada.</summary>
+    [Parameter] public TimeSpan? SlaRestante { get; set; }
+    [Parameter] public DateTime? VencimientoSlaUtc { get; set; }
+
+    /// <summary>Intención y medidor de tiempo: los dos viven en la página (el medidor se registra tras cada acción).</summary>
+    [Parameter] public RenderFragment? Herramientas { get; set; }
+
+    [Parameter] public bool SiguienteDeshabilitado { get; set; }
+    [Parameter] public EventCallback OnVolver { get; set; }
+    [Parameter] public EventCallback OnCopiarEnlace { get; set; }
+    [Parameter] public EventCallback OnSiguiente { get; set; }
+
+    [Parameter] public IReadOnlyList<ClienteSelectorDto> ClientesSelector { get; set; } = [];
+    [Parameter] public string ClienteTriage { get; set; } = string.Empty;
+    [Parameter] public EventCallback<string> ClienteTriageChanged { get; set; }
+    [Parameter] public bool AsignandoCliente { get; set; }
+    [Parameter] public EventCallback OnAsignarCliente { get; set; }
+
+    [Parameter] public IReadOnlyList<EjecutivoSelectorDto> Ejecutivos { get; set; } = [];
+    [Parameter] public string EjecutivoSeleccionado { get; set; } = string.Empty;
+    [Parameter] public bool CambiandoEjecutivo { get; set; }
+    [Parameter] public EventCallback<string> OnCambiarEjecutivo { get; set; }
+
+    /// <summary>Recrea el selector de estado tras cada intento para restaurar el estado real cuando el comando falla.</summary>
+    [Parameter] public int IntentosCambioEstado { get; set; }
+    [Parameter] public bool CambiandoEstado { get; set; }
+    [Parameter] public EventCallback<string> OnCambiarEstado { get; set; }
+
+    [Parameter] public bool CambiandoPrioridad { get; set; }
+    [Parameter] public EventCallback<string> OnCambiarPrioridad { get; set; }
+}

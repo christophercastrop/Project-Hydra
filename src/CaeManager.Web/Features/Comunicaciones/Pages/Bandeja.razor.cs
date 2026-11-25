@@ -1647,6 +1647,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
     }
 
+    /// <summary>«Siguiente conversación» del pie del editor y su botón de icono en la cabecera comparten esta regla.</summary>
+    private bool SiguienteNoDisponible => _cargandoLista || _cambiandoEstado || !HaySiguienteConversacion;
+
+    /// <summary>
+    /// La fila de la lista que corresponde a la conversación abierta: de ahí sale el plazo de la cabecera, que el detalle no trae.
+    /// Nula si la conversación no está en la página cargada (enlace directo, otra página de la lista): entonces la cabecera no pinta plazo.
+    /// </summary>
+    private ConversacionListaDto? FilaDeLaConversacionAbierta =>
+        _conversacionSeleccionadaId is { } id ? _conversaciones.FirstOrDefault(c => c.Id == id) : null;
+
     private async Task SiguienteConversacionAsync()
     {
         if (_cargandoLista || _errorCargaLista) return;
