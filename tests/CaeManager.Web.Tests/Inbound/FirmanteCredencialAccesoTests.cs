@@ -254,7 +254,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         // dentro con t0 ya no puede registrar la salida de DI-4: límite declarado en CredencialVerificada.CaducadoEn.
         _reloj.Ahora = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
         f.Rotar();
-        f.Verificar(t0).Should().BeNull("la clave de t0 ya no verifica tokens vigentes, aunque DI-4 aún querría su salida");
+        f.Verificar(t0).Should().BeNull("la clave de t0 se retiró y ya no verifica ningún token, tampoco el caducado que DI-4 querría para la salida");
         f.Verificar(t1).Should().BeNull();
     }
 
