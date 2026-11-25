@@ -232,7 +232,7 @@ public class CabeceraConversacionTests : BunitContext
 
         cut.FindAll("select").Should().BeEmpty();
         cut.FindAll(".bandeja-volver").Should().ContainSingle();
-        cut.FindAll(".bandeja-siguiente").Should().ContainSingle();
+        cut.FindAll(".cabecera-siguiente").Should().ContainSingle();
     }
 
     // ---- Lo que añade el lienzo (L-19) ----
@@ -253,11 +253,11 @@ public class CabeceraConversacionTests : BunitContext
     [Fact]
     public void El_numero_de_ticket_va_junto_al_asunto_y_cero_significa_sin_numero()
     {
-        var con = Render(Detalle(ClienteId, ticket: 4821)).Find(".bandeja-centro-titulo-fila .bandeja-centro-ticket");
+        var con = Render(Detalle(ClienteId, ticket: 4821)).Find(".bandeja-centro-titulo-fila .cabecera-ticket");
         con.TextContent.Trim().Should().Be("Nº 4821");
         con.GetAttribute("title").Should().Be("Número de ticket");
 
-        Render(Detalle(ClienteId, ticket: 0)).FindAll(".bandeja-centro-ticket").Should().BeEmpty();
+        Render(Detalle(ClienteId, ticket: 0)).FindAll(".cabecera-ticket").Should().BeEmpty();
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public class CabeceraConversacionTests : BunitContext
         var siguientes = 0;
         var cut = Render(mas: ps => ps.Add(p => p.OnSiguiente, Llamada(() => siguientes++)));
 
-        var boton = cut.Find(".bandeja-siguiente");
+        var boton = cut.Find(".cabecera-siguiente");
         boton.GetAttribute("aria-label").Should().Be("Abrir la siguiente conversación");
         boton.TextContent.Trim().Should().BeEmpty();
         boton.HasAttribute("disabled").Should().BeFalse();
@@ -289,6 +289,6 @@ public class CabeceraConversacionTests : BunitContext
     [Fact]
     public void Sin_siguiente_conversacion_el_boton_de_icono_queda_deshabilitado()
     {
-        Render(mas: ps => ps.Add(p => p.SiguienteDeshabilitado, true)).Find(".bandeja-siguiente").HasAttribute("disabled").Should().BeTrue();
+        Render(mas: ps => ps.Add(p => p.SiguienteDeshabilitado, true)).Find(".cabecera-siguiente").HasAttribute("disabled").Should().BeTrue();
     }
 }
