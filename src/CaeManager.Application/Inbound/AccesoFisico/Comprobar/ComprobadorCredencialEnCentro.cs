@@ -56,8 +56,23 @@ internal sealed class ComprobadorCredencialEnCentro(
         token is { Length: > 0 and <= LongitudMaximaToken } t ? firmante.Verificar(t) : null;
 
     /// <summary><c>null</c> si la credencial no vale en el Centro hoy; si vale, la credencial y su aptitud evaluada.</summary>
-    internal async Task<CredencialComprobada?> ComprobarAsync(
-        string? token, Guid centroId, bool completa, CancellationToken cancellationToken)
+    internal Task<CredencialComprobada?> ComprobarAsync(
+        string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
+        ComprobarAsync(token, centroId, completa, admiteTokenCaducado: false, cancellationToken);
+
+    /// <summary>
+    /// Como <see cref="ComprobarAsync(string?, Guid, bool, CancellationToken)"/>, pero admite además el token caducado (DI-4,
+    /// opción A): firma válida, credencial Emitida en el Tenant TCE activo, serie vigente y el Centro en el token, con su fecha
+    /// máxima ya vencida. Entonces devuelve la credencial con <see cref="CredencialComprobada.TokenCaducado"/> y sin aptitud, y
+    /// quien llama tiene que exigir la entrada abierta de esa credencial en el Centro. Solo la salida la usa; la entrada y la
+    /// comprobación siguen con la otra.
+    /// </summary>
+    internal Task<CredencialComprobada?> ComprobarParaSalidaAsync(
+        string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
+        ComprobarAsync(token, centroId, completa, admiteTokenCaducado: true, cancellationToken);
+
+    private async Task<CredencialComprobada?> ComprobarAsync(
+        string? token, Guid centroId, bool completa, bool admiteTokenCaducado, CancellationToken cancellationToken)
     {
         var verificada = Verificar(token);
         if (verificada is null)
@@ -65,10 +80,18 @@ internal sealed class ComprobadorCredencialEnCentro(
 
         var hoy = DiaDeNegocio.Hoy();
         var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
-        if (credencial is not { Estado: EstadoCredencialAcceso.Emitida } || !verificada.Admite(centroId, hoy, credencial.Serie))
+        if (credencial is not { Estado: EstadoCredencialAcceso.Emitida })
             return null;
 
-        var fechaMaxima = verificada.Centros.Where(c => c.CentroId == centroId).Max(c => c.FechaMaxima);
+        if (!verificada.Admite(centroId, hoy, credencial.Serie))
+        {
+            // Sin evaluar la aptitud: con el token caducado la comprobación diría «no válida», y la salida queda No autorizado.
+            return admiteTokenCaducado && verificada.CaducadoEn(centroId, hoy, credencial.Serie)
+                ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, TokenCaducado: true)
+                : null;
+        }
+
+        var fechaMaxima = FechaMaximaEn(verificada, centroId);
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
         // La portería no tiene cartera (su alcance de datos es ninguno): la acota el Centro asignado, ya comprobado antes.
         var evaluacion = await evaluador.EvaluarAsync(
@@ -82,6 +105,9 @@ internal sealed class ComprobadorCredencialEnCentro(
         return new CredencialComprobada(credencial, fechaMaxima, aptitud);
     }
 
+    private static DateOnly FechaMaximaEn(CredencialVerificada verificada, Guid centroId) =>
+        verificada.Centros.Where(c => c.CentroId == centroId).Max(c => c.FechaMaxima);
+
     private async Task<bool> PuedeOperarElCentroAsync(Guid centroId, bool completa, CancellationToken cancellationToken)
     {
         if (completa)
@@ -94,8 +120,13 @@ internal sealed class ComprobadorCredencialEnCentro(
     }
 }
 
-/// <summary>Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí).</summary>
-internal sealed record CredencialComprobada(CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud)
+/// <summary>
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí, o
+/// <paramref name="TokenCaducado"/>). Con <paramref name="TokenCaducado"/> solo vale para la salida de DI-4, sobre la entrada
+/// abierta de esa misma credencial; sin aptitud, su resultado es No autorizado.
+/// </summary>
+internal sealed record CredencialComprobada(
+    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, bool TokenCaducado = false)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

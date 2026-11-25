@@ -58,4 +58,14 @@ public sealed record CredencialVerificada(
     public bool Admite(Guid centroId, DateOnly hoy, int serieVigente) =>
         Serie == serieVigente
         && Centros.Any(c => c.CentroId == centroId && hoy <= c.FechaMaxima);
+
+    /// <summary>
+    /// <c>true</c> solo si lo único que le falta para <see cref="Admite"/> es la fecha: la serie es la vigente, el token cubre
+    /// ese Centro y todas sus fechas máximas para él han vencido. Lo usa solo la salida de DI-4 (opción A). Una serie distinta
+    /// o un Centro ausente siguen sin admitirse por ninguna vía.
+    /// </summary>
+    public bool CaducadoEn(Guid centroId, DateOnly hoy, int serieVigente) =>
+        Serie == serieVigente
+        && Centros.Any(c => c.CentroId == centroId)
+        && Centros.Where(c => c.CentroId == centroId).All(c => hoy > c.FechaMaxima);
 }
