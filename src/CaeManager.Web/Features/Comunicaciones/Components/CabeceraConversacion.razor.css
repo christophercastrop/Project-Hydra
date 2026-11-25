@@ -22,7 +22,7 @@
     font: var(--font-heading-sm);
 }
 
-.bandeja-centro-ticket {
+.cabecera-ticket {
     flex: none;
     font: var(--font-caption);
     font-variant-numeric: tabular-nums;
@@ -95,7 +95,7 @@
 
 /* «Volver a la bandeja» con texto visible (L-19) y «Abrir la siguiente conversación» como botón de icono: misma caja de 32 px. */
 .bandeja-volver,
-.bandeja-siguiente {
+.cabecera-siguiente {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -114,22 +114,22 @@
     padding: 0 var(--space-3) 0 var(--space-2);
 }
 
-.bandeja-siguiente {
+.cabecera-siguiente {
     width: 32px;
 }
 
 .bandeja-volver:hover,
-.bandeja-siguiente:hover:not(:disabled) {
+.cabecera-siguiente:hover:not(:disabled) {
     background: var(--color-surface-hover);
 }
 
-.bandeja-siguiente:disabled {
+.cabecera-siguiente:disabled {
     color: var(--color-text-muted);
     cursor: not-allowed;
 }
 
 .bandeja-volver:focus-visible,
-.bandeja-siguiente:focus-visible {
+.cabecera-siguiente:focus-visible {
     outline: 2px solid var(--color-primary-500);
     outline-offset: 2px;
 }
@@ -153,12 +153,15 @@
     flex: 1 1 100%;
 }
 
+/* La fila admite salto de línea (lienzo: .b1 con flex-wrap; el asunto con base de 200 px): en una columna estrecha el asunto baja
+   por debajo de los botones en vez de aplastarse a una palabra por línea. */
 .bandeja-modo-hilo .bandeja-centro-titulo-fila {
     gap: 10px;
+    flex-wrap: wrap;
 }
 
 .bandeja-modo-hilo .bandeja-centro-titulo h2 {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
     margin: 0;
     font: 600 19px/26px var(--font-family);

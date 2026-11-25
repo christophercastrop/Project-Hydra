@@ -24,14 +24,14 @@
             @* NumeroTicket 0 es «sin número» (conversación anterior a la numeración): no se pinta, como en la lista. *@
             @if (Detalle.NumeroTicket > 0)
             {
-                <span class="bandeja-centro-ticket" title="@TextosPlazo["TituloTicket"]">@TextosPlazo["NumeroTicket", Detalle.NumeroTicket]</span>
+                <span class="cabecera-ticket" title="@TextosPlazo["TituloTicket"]">@TextosPlazo["NumeroTicket", Detalle.NumeroTicket]</span>
             }
             <button type="button" class="bandeja-centro-copiar-enlace" data-tooltip="Copiar enlace a esta conversación"
                     aria-label="Copiar enlace a esta conversación" @onclick="OnCopiarEnlace">
                 <Icono Nombre="copiar" Tamano="TamanoIcono.Pequeno" />
             </button>
             @* Navega, no escribe: sigue disponible para el rol de Consulta. El mismo destino que «Siguiente conversación» del pie del editor. *@
-            <button type="button" class="bandeja-siguiente" title="@TextosLista["AbrirSiguienteConversacion"]"
+            <button type="button" class="cabecera-siguiente" title="@TextosLista["AbrirSiguienteConversacion"]"
                     aria-label="@TextosLista["AbrirSiguienteConversacion"]" disabled="@SiguienteDeshabilitado" @onclick="OnSiguiente">
                 <Icono Nombre="siguiente" Tamano="TamanoIcono.Pequeno" />
             </button>
