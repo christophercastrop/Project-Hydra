@@ -201,6 +201,16 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// con <see cref="AnularParticipacion"/>. La participación queda Retirada en el acto, con su historial, así que la
     /// retirada no se programa: su fecha es hoy o anterior, no antes del alta, y no pasa del fin contratado. Solo en un
     /// contrato abierto, como <see cref="AnadirParticipacion"/>. Renueva la Version del contrato, como el alta.
+    ///
+    /// <para>
+    /// Además, la retirada no deja ningún día del contrato sin Empresa contratista: otra participación activa tiene que
+    /// estar ya en el contrato el día siguiente a <paramref name="fechaRetirada"/> (su alta, como muy tarde, ese día). Es la
+    /// interpretación de «no se retira la última participación activa» (DECISION_LOG 2026-11-25) que fijó la subcoordinadora
+    /// de Inbound tras la revisión adversarial de la parte 1 de IN-44: una participación futura no cuenta como otra activa
+    /// para la retirada si entra más tarde, porque retirar la actual dejaría el contrato sin nadie hasta entonces y la futura
+    /// quedaría atrapada (no se anula por ser la última activa, ni se retira por no haber empezado). La anulación sigue
+    /// contando cualquier otra activa (<see cref="AnularParticipacion"/>).
+    /// </para>
     /// </summary>
     public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
     {
@@ -212,6 +222,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
             throw new ArgumentException("La retirada de una Empresa contratista no puede ser posterior a hoy.", nameof(fechaRetirada));
         if (FechaFin is { } fin && fechaRetirada > fin)
             throw new ArgumentException("La retirada no puede ser posterior al fin contratado.", nameof(fechaRetirada));
+        participacion.ExigirRetirable(fechaRetirada, usuarioId);
+        // fechaRetirada no pasa de hoy (arriba), así que AddDays(1) no desborda.
+        var diaSiguiente = fechaRetirada.AddDays(1);
+        if (!_participaciones.Any(p => p != participacion && p.EstaActiva && p.FechaAlta <= diaSiguiente))
+            throw new InvalidOperationException(
+                "La retirada dejaría el contrato de acceso sin Empresa contratista algún día: otra tiene que estar en el contrato, "
+                + "como muy tarde, el día siguiente a la retirada.");
 
         participacion.Retirar(fechaRetirada, usuarioId, ahoraUtc);
         RenovarVersion();
@@ -219,8 +236,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// Saca una Empresa contratista antes de su fecha de alta (DECISION_LOG 2026-11-25, «Se anula»): la participación queda
-    /// Anulada, sin ningún día dentro del contrato, y no impide que la Empresa vuelva a darse de alta. Mismas guardas que
-    /// <see cref="RetirarParticipacion"/>: contrato abierto y una participación activa que no sea la última. Renueva la
+    /// Anulada, sin ningún día dentro del contrato, y no impide que la Empresa vuelva a darse de alta. Mismas guardas comunes
+    /// que <see cref="RetirarParticipacion"/>: contrato abierto y una participación activa que no sea la última. Aquí cuenta
+    /// como otra activa cualquiera, también una futura; la condición de continuidad es solo de la retirada. Renueva la
     /// Version del contrato.
     /// </summary>
     public void AnularParticipacion(Guid empresaContratistaId, Guid usuarioId, DateTime ahoraUtc)
@@ -237,7 +255,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <summary>
     /// Las guardas comunes de la salida de una Empresa contratista. El contrato conserva siempre al menos una participación
     /// activa, igual que hoy no existe un contrato sin Empresa contratista; una Anulada o una Retirada no cuentan. Para
-    /// quedarse sin ninguna, el contrato se finaliza o se cancela.
+    /// quedarse sin ninguna, el contrato se finaliza o se cancela. La retirada añade su condición de continuidad
+    /// (<see cref="RetirarParticipacion"/>).
     /// </summary>
     private ParticipacionContratoAcceso ParticipacionQueSale(string accion, Guid empresaContratistaId)
     {

@@ -271,11 +271,11 @@ public class ParticipacionContratoAccesoTests
         FluentActions.Invoking(() => contrato.AnularParticipacion(Guid.NewGuid(), Usuario, Ahora))
             .Should().Throw<InvalidOperationException>().WithMessage("*no participa*");
 
-        // Una Anulada no cuenta como activa: la última que queda no sale.
-        contrato.AnadirParticipacion(futura, hoy.AddDays(3));
-        contrato.RetirarParticipacion(primera, hoy, Usuario, Ahora);
-        contrato.RetirarParticipacion(deHoy, hoy, Usuario, Ahora);
-        FluentActions.Invoking(() => contrato.AnularParticipacion(futura, Usuario, Ahora))
+        // La última activa no se anula aunque sea futura: la del alta retirada y la futura sola.
+        var soloFutura = Contrato(primera);
+        soloFutura.AnadirParticipacion(futura, hoy.AddDays(1));
+        soloFutura.RetirarParticipacion(primera, hoy, Usuario, Ahora);
+        FluentActions.Invoking(() => soloFutura.AnularParticipacion(futura, Usuario, Ahora))
             .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
 
         var cerrado = Contrato(Guid.NewGuid());
@@ -299,6 +299,155 @@ public class ParticipacionContratoAccesoTests
 
         trasAnadir.Should().NotBe(inicial, "el cambio vive en otra tabla: sin renovar, EF no comprobaría la concurrencia del contrato");
         contrato.Version.Should().NotBe(trasAnadir);
+    }
+
+    [Fact]
+    public void Anular_renueva_la_Version_del_contrato()
+    {
+        var futura = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        contrato.AnadirParticipacion(futura, DiaDeNegocio.De(Ahora).AddDays(3));
+        var trasAnadir = contrato.Version;
+
+        contrato.AnularParticipacion(futura, Usuario, Ahora);
+
+        contrato.Version.Should().NotBe(trasAnadir, "la anulación también cambia las Empresas contratistas del contrato");
+    }
+
+    [Fact]
+    public void Una_Anulada_no_cuenta_como_otra_activa_ni_al_anular_ni_al_retirar()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var primera = Guid.NewGuid();
+        var deManana = Guid.NewGuid();
+        var anulada = Guid.NewGuid();
+
+        // Anular: la primera retirada, la de mañana activa y una tercera anulada. La de mañana es la última activa.
+        var contrato = Contrato(primera);
+        contrato.AnadirParticipacion(deManana, hoy.AddDays(1));
+        contrato.AnadirParticipacion(anulada, hoy.AddDays(3));
+        contrato.AnularParticipacion(anulada, Usuario, Ahora);
+        contrato.RetirarParticipacion(primera, hoy, Usuario, Ahora);
+        contrato.Participaciones.Select(p => p.Estado).Should().Equal(
+            EstadoParticipacionContrato.Retirada, EstadoParticipacionContrato.Activa, EstadoParticipacionContrato.Anulada);
+        FluentActions.Invoking(() => contrato.AnularParticipacion(deManana, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
+        contrato.Participaciones.Single(p => p.EmpresaContratistaId == deManana).EstaActiva.Should().BeTrue();
+
+        // Retirar: la del alta y una anulada que habría entrado mañana. La del alta es la última activa.
+        var otro = Contrato(primera);
+        otro.AnadirParticipacion(anulada, hoy.AddDays(1));
+        otro.AnularParticipacion(anulada, Usuario, Ahora);
+        FluentActions.Invoking(() => otro.RetirarParticipacion(primera, hoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
+        otro.Participaciones.Single(p => p.EmpresaContratistaId == primera).EstaActiva.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// El hallazgo ALTA de Gemini sobre la parte 1 de IN-44: con la Empresa contratista actual y una futura, retirar la
+    /// actual dejaba el contrato sin nadie hasta el alta de la futura, y la futura quedaba atrapada (última activa, no se
+    /// anula; sin empezar, no se retira). Ahora la retirada se rechaza y la futura se sigue pudiendo anular.
+    /// </summary>
+    [Fact]
+    public void Retirar_la_actual_con_solo_una_futura_que_entra_mas_tarde_falla_y_la_futura_no_queda_atrapada()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var actual = Guid.NewGuid();
+        var futura = Guid.NewGuid();
+        var contrato = Contrato(actual);
+        contrato.AnadirParticipacion(futura, hoy.AddDays(3));
+
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(actual, hoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+        contrato.Participaciones.Should().OnlyContain(p => p.EstaActiva, "la retirada rechazada no toca nada");
+
+        contrato.AnularParticipacion(futura, Usuario, Ahora);
+        contrato.Participaciones.Single(p => p.EmpresaContratistaId == futura).Estado.Should().Be(EstadoParticipacionContrato.Anulada);
+    }
+
+    /// <summary>
+    /// La guarda de continuidad solo cuenta participaciones Activa: una Anulada o una Retirada con el alta a tiempo no
+    /// cubren el día siguiente, aunque haya otra activa (tardía) y la guarda común de la última activa no la pare antes.
+    /// </summary>
+    [Fact]
+    public void La_continuidad_no_la_cubre_una_Anulada_ni_una_Retirada_con_el_alta_a_tiempo()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var actual = Guid.NewGuid();
+        var tardia = Guid.NewGuid();
+        var otra = Guid.NewGuid();
+
+        var conAnulada = Contrato(actual);
+        conAnulada.AnadirParticipacion(tardia, hoy.AddDays(5));
+        conAnulada.AnadirParticipacion(otra, hoy.AddDays(1));
+        conAnulada.AnularParticipacion(otra, Usuario, Ahora);
+        FluentActions.Invoking(() => conAnulada.RetirarParticipacion(actual, hoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+        conAnulada.Participaciones.Single(p => p.EmpresaContratistaId == actual).EstaActiva.Should().BeTrue();
+
+        var conRetirada = Contrato(actual);
+        conRetirada.AnadirParticipacion(otra, Inicio);
+        conRetirada.RetirarParticipacion(otra, Inicio.AddDays(2), Usuario, Ahora);
+        conRetirada.AnadirParticipacion(tardia, hoy.AddDays(5));
+        FluentActions.Invoking(() => conRetirada.RetirarParticipacion(actual, hoy, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+        conRetirada.Participaciones.Single(p => p.EmpresaContratistaId == actual).EstaActiva.Should().BeTrue();
+    }
+
+    /// <summary>Un argumento inválido de la retirada se rechaza como tal aunque la continuidad también fallara.</summary>
+    [Fact]
+    public void Los_errores_de_argumento_de_la_retirada_van_antes_que_la_continuidad()
+    {
+        var primera = Guid.NewGuid();
+        var segunda = Guid.NewGuid();
+        var tercera = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        contrato.AnadirParticipacion(segunda, Inicio.AddDays(2));
+        contrato.AnadirParticipacion(tercera, Inicio.AddDays(6));
+        contrato.RetirarParticipacion(primera, Inicio.AddDays(5), Usuario, Ahora);
+
+        // Retirar la segunda en Inicio+1 o Inicio+3 dejaría días sin nadie hasta Inicio+6, pero el defecto es otro.
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Inicio.AddDays(1), Usuario, Ahora))
+            .Should().Throw<ArgumentException>().WithMessage("*anterior a la de alta*");
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Inicio.AddDays(3), Guid.Empty, Ahora))
+            .Should().Throw<ArgumentException>().WithMessage("*quién*");
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Inicio.AddDays(3), Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+    }
+
+    [Theory]
+    [InlineData(1, true)]   // entra el día siguiente a la retirada: ningún día sin Empresa contratista
+    [InlineData(2, false)]  // entra dos días después: el día intermedio quedaría sin nadie
+    public void Retirar_exige_que_otra_este_en_el_contrato_el_dia_siguiente_a_la_retirada(int diasHastaLaOtra, bool admite)
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var actual = Guid.NewGuid();
+        var otra = Guid.NewGuid();
+
+        // Con hoy como retirada y la otra todavía futura.
+        var contrato = Contrato(actual);
+        contrato.AnadirParticipacion(otra, hoy.AddDays(diasHastaLaOtra));
+        var retirarHoy = () => contrato.RetirarParticipacion(actual, hoy, Usuario, Ahora);
+
+        // Con una retirada pasada y la otra ya empezada: también cuenta el día siguiente a la fecha de retirada, no a hoy.
+        var empezado = Contrato(actual);
+        empezado.AnadirParticipacion(otra, Inicio.AddDays(5));
+        var retirarAntes = () => empezado.RetirarParticipacion(actual, Inicio.AddDays(5 - diasHastaLaOtra), Usuario, Ahora);
+
+        if (admite)
+        {
+            retirarHoy();
+            retirarAntes();
+            contrato.Participaciones.Single(p => p.EmpresaContratistaId == actual).Estado.Should().Be(EstadoParticipacionContrato.Retirada);
+            empezado.Participaciones.Single(p => p.EmpresaContratistaId == actual).FechaRetirada.Should().Be(Inicio.AddDays(4));
+        }
+        else
+        {
+            retirarHoy.Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+            retirarAntes.Should().Throw<InvalidOperationException>().WithMessage("*sin Empresa contratista algún día*");
+            contrato.Participaciones.Should().OnlyContain(p => p.EstaActiva);
+            empezado.Participaciones.Should().OnlyContain(p => p.EstaActiva);
+        }
     }
 
     /// <summary>

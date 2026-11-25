@@ -9,7 +9,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// IN-44, parte 1: un contrato de acceso con varias Empresas contratistas. Crea <c>ParticipacionesContratoAcceso</c>, hija
     /// del contrato por la FK compuesta (TenantId, ContratoAccesoId, ClienteEmpresarialId) contra la clave alternativa nueva
     /// de <c>ContratosAcceso</c>, con RLS <c>FORCE</c>, la política <c>aislamiento_tenant</c> y los permisos de abajo. Rellena
-    /// una participación por cada contrato existente. Es aditiva: <c>ContratosAcceso.EmpresaContratistaId</c> se queda, y la
+    /// una participación por cada contrato existente, y el disparador <c>TR_ParticipacionesContratoAcceso_SalidaIrreversible</c>
+    /// (la Retirada y la Anulada son terminales, y solo se anula antes del alta). Es aditiva: <c>ContratosAcceso.EmpresaContratistaId</c> se queda, y la
     /// ranura anterior sigue funcionando sin conocer la tabla nueva.
     /// </summary>
     public partial class AnadeParticipacionesContratoAcceso : Migration
@@ -97,6 +98,45 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 GRANT SELECT ON TABLE public."ParticipacionesContratoAcceso" TO cae_app_soporte;
                 """);
 
+            // La salida es irreversible y la anulación solo vale antes del alta (DECISION_LOG 2026-11-25), también por SQL
+            // directo: con el UPDATE de las columnas de la salida, el runtime podría devolver una Retirada o una Anulada a
+            // Activa, cambiar la fecha o el autor de una salida ya escrita, o pasar a Anulada una participación ya empezada
+            // (o una Retirada) y borrar así su historial de presencia, porque el CHECK RetiradaCoherente admite la Anulada sin
+            // fecha de retirada. El disparador lo rechaza para cualquier rol, con el patrón de
+            // TR_ContratosAcceso_CierreIrreversible: plpgsql sin SECURITY DEFINER y con el search_path fijado. «Hoy» es el día
+            // de negocio de Europe/Madrid, el mismo de DiaDeNegocio y de la lectura entre Tenants, y no CURRENT_DATE, que
+            // depende de la zona horaria de la sesión. Version sigue libre: la concurrencia optimista la renueva sin más.
+            // Residual declarado: el dominio decide con el ahoraUtc que recibe y el disparador con el now() de la transacción;
+            // una anulación pedida segundos antes de la medianoche de Madrid y guardada después la rechaza la base (falla
+            // cerrado, nunca concede lo que el dominio niega). El comando de la parte 2 de IN-44 traducirá este rechazo.
+            migrationBuilder.Sql("""
+                CREATE FUNCTION public.participacion_contrato_acceso_salida_irreversible() RETURNS trigger
+                    LANGUAGE plpgsql
+                    SET search_path TO 'pg_catalog', 'pg_temp'
+                    AS $$
+                BEGIN
+                    IF OLD."Estado" <> 'Activa'
+                       AND (NEW."Estado" IS DISTINCT FROM OLD."Estado"
+                            OR NEW."FechaRetirada" IS DISTINCT FROM OLD."FechaRetirada"
+                            OR NEW."RetiradaPorUsuarioId" IS DISTINCT FROM OLD."RetiradaPorUsuarioId"
+                            OR NEW."RetiradaEnUtc" IS DISTINCT FROM OLD."RetiradaEnUtc") THEN
+                        RAISE EXCEPTION 'La participación % ya salió del contrato de acceso (%): ni su estado ni su salida cambian.', OLD."Id", OLD."Estado"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ParticipacionesContratoAcceso_SalidaIrreversible';
+                    END IF;
+                    IF OLD."Estado" = 'Activa' AND NEW."Estado" = 'Anulada'
+                       AND OLD."FechaAlta" <= (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date THEN
+                        RAISE EXCEPTION 'La participación % ya ha empezado en el contrato de acceso: se retira, no se anula.', OLD."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ParticipacionesContratoAcceso_SalidaIrreversible';
+                    END IF;
+                    RETURN NEW;
+                END;
+                $$;
+
+                CREATE TRIGGER "TR_ParticipacionesContratoAcceso_SalidaIrreversible" BEFORE UPDATE ON public."ParticipacionesContratoAcceso"
+                    FOR EACH ROW
+                    EXECUTE FUNCTION public.participacion_contrato_acceso_salida_irreversible();
+                """);
+
             // Relleno: una participación activa por cada contrato existente, también los eliminados y los ya cerrados, con
             // la Empresa contratista del contrato y el alta en su inicio. Son filas de todos los Tenants bajo FORCE ROW LEVEL
             // SECURITY: sin la guarda, un migrador que no salte la RLS no vería ninguna y la migración pasaría sin relleno.
@@ -126,8 +166,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // DropTable se lleva el disparador; la función se quita aparte.
             migrationBuilder.DropTable(
                 name: "ParticipacionesContratoAcceso");
+
+            migrationBuilder.Sql("DROP FUNCTION public.participacion_contrato_acceso_salida_irreversible();");
 
             migrationBuilder.DropUniqueConstraint(
                 name: "AK_ContratosAcceso_TenantId_Id_ClienteEmpresarialId",

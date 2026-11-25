@@ -738,9 +738,12 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         (await clienteComoContratista.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente");
 
-        // Una Anulada registra quién y cuándo, como una Retirada; sin ellos, el CHECK la rechaza.
+        // Una Anulada registra quién y cuándo, como una Retirada; sin ellos, el CHECK la rechaza. Sobre una participación que
+        // aún no ha empezado, para que no la pare antes el disparador de la salida.
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _segundaContratista, DiaDeNegocio.Hoy().AddDays(3)))
+            .Should().Be(1);
         var anuladaSinQuien = () => contexto.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE \"ParticipacionesContratoAcceso\" SET \"Estado\" = 'Anulada' WHERE \"ContratoAccesoId\" = {_contratoVigente};");
+            $"UPDATE \"ParticipacionesContratoAcceso\" SET \"Estado\" = 'Anulada' WHERE \"EmpresaContratistaId\" = {_segundaContratista};");
         (await anuladaSinQuien.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_RetiradaCoherente");
 
@@ -759,6 +762,65 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var colgarseDeOtroTenant = () => InsertarParticipacionAsync(ajeno, _ajeno.Id, _cliente, _contratistaAjena);
         (await colgarseDeOtroTenant.Should().ThrowAsync<PostgresException>())
             .Which.ConstraintName.Should().Be("FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~");
+    }
+
+    /// <summary>
+    /// Hallazgo MEDIA de Gemini sobre la parte 1 de IN-44: con el UPDATE de las columnas de la salida, el runtime podía, por
+    /// SQL directo, devolver una salida a Activa o pasar a Anulada una participación ya empezada o una Retirada, y borrar su
+    /// historial de presencia. Lo rechaza TR_ParticipacionesContratoAcceso_SalidaIrreversible.
+    /// </summary>
+    [Fact]
+    public async Task Participaciones_la_salida_es_irreversible_y_solo_se_anula_antes_del_alta_bajo_runtime()
+    {
+        const string disparador = "TR_ParticipacionesContratoAcceso_SalidaIrreversible";
+        var hoy = DiaDeNegocio.Hoy();
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _segundaContratista, hoy.AddDays(3))).Should().Be(1);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _otroCliente, hoy)).Should().Be(1);
+
+        // Solo literales del propio test: el SET es parte de lo que se prueba y no admite parámetros.
+        Task<int> Escribir(Guid contratista, string set)
+        {
+            var sql = $"UPDATE \"ParticipacionesContratoAcceso\" SET {set} WHERE \"ContratoAccesoId\" = '{_contratoVigente}' AND \"EmpresaContratistaId\" = '{contratista}';";
+            return contexto.Database.ExecuteSqlRawAsync(sql);
+        }
+        var anular = $"\"Estado\" = 'Anulada', \"RetiradaPorUsuarioId\" = '{_administrador}', \"RetiradaEnUtc\" = now()";
+        async Task RechazaAsync(Guid contratista, string set, string porque)
+        {
+            var escribir = () => Escribir(contratista, set);
+            (await escribir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be(disparador, porque);
+        }
+
+        // Anular solo antes del alta: ni la que empezó hace días ni la que empieza hoy.
+        await RechazaAsync(_contratista, anular, "una participación ya empezada se retira, no se anula");
+        await RechazaAsync(_otroCliente, anular, "el día de alta ya cuenta como empezada");
+        (await Escribir(_segundaContratista, anular)).Should().Be(1, "la futura sí se anula");
+
+        // La Anulada es terminal: ni vuelve a Activa ni pasa a Retirada.
+        await RechazaAsync(_segundaContratista, "\"Estado\" = 'Activa', \"RetiradaPorUsuarioId\" = NULL, \"RetiradaEnUtc\" = NULL",
+            "una Anulada no vuelve a Activa");
+        await RechazaAsync(_segundaContratista, $"\"Estado\" = 'Retirada', \"FechaRetirada\" = '{hoy.AddDays(3):yyyy-MM-dd}'",
+            "una Anulada no pasa a Retirada");
+
+        // La Retirada también: ni se anula (perdería su fecha de retirada), ni cambia su salida, ni vuelve a Activa.
+        (await Escribir(_contratista,
+                $"\"Estado\" = 'Retirada', \"FechaRetirada\" = '{hoy:yyyy-MM-dd}', \"RetiradaPorUsuarioId\" = '{_administrador}', \"RetiradaEnUtc\" = now()"))
+            .Should().Be(1, "Activa → Retirada es la salida normal");
+        await RechazaAsync(_contratista, "\"Estado\" = 'Anulada', \"FechaRetirada\" = NULL", "anular una Retirada borraría su historial de presencia");
+        await RechazaAsync(_contratista, "\"FechaRetirada\" = \"FechaRetirada\" - 1", "la fecha de una retirada ya escrita no cambia");
+        await RechazaAsync(_contratista, $"\"RetiradaPorUsuarioId\" = '{Guid.NewGuid()}'", "ni quién la retiró");
+        await RechazaAsync(_contratista, "\"RetiradaEnUtc\" = now() - interval '1 day'", "ni cuándo");
+        await RechazaAsync(_contratista, "\"Estado\" = 'Activa', \"FechaRetirada\" = NULL, \"RetiradaPorUsuarioId\" = NULL, \"RetiradaEnUtc\" = NULL",
+            "una Retirada no vuelve a Activa");
+        (await Escribir(_contratista, $"\"Version\" = '{Guid.NewGuid()}'"))
+            .Should().Be(1, "la concurrencia optimista sigue pudiendo renovar la Version de una salida");
+
+        (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT p.prosecdef::text || '|' || array_to_string(p.proconfig, ';') AS "Value"
+                  FROM pg_proc p
+                 WHERE p.proname = 'participacion_contrato_acceso_salida_irreversible' AND p.pronamespace = 'public'::regnamespace
+                """).SingleAsync())
+            .Should().Be("false|search_path=pg_catalog, pg_temp", "como TR_ContratosAcceso_CierreIrreversible: sin SECURITY DEFINER y con search_path fijo");
     }
 
     [Fact]
@@ -843,11 +905,12 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             .Should().BeEquivalentTo([_contratoCaducado, _contratoAjeno], "solo se van las del contrato borrado");
     }
 
-    private Task<int> InsertarParticipacionAsync(CaeManagerDbContext contexto, Guid tenant, Guid cliente, Guid contratista) =>
+    private Task<int> InsertarParticipacionAsync(
+        CaeManagerDbContext contexto, Guid tenant, Guid cliente, Guid contratista, DateOnly? fechaAlta = null) =>
         contexto.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
                 "EmpresaContratistaId", "Estado", "FechaAlta", "Version", "CreadoEnUtc", "EstaEliminado")
-            VALUES ({Guid.NewGuid()}, {tenant}, {_contratoVigente}, {cliente}, {contratista}, 'Activa', {DiaDeNegocio.Hoy()},
+            VALUES ({Guid.NewGuid()}, {tenant}, {_contratoVigente}, {cliente}, {contratista}, 'Activa', {fechaAlta ?? DiaDeNegocio.Hoy()},
                 {Guid.NewGuid()}, now(), false);
             """);
 
