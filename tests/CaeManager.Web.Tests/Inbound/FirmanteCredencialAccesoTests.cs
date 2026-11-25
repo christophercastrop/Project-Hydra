@@ -202,6 +202,21 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     }
 
     [Fact]
+    public void Un_token_vencido_con_su_clave_vigente_sigue_verificando_para_la_salida_de_DI_4()
+    {
+        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide CaducadoEn, no la firma.
+        var f = Crear();
+        var hoy = DateOnly.FromDateTime(_reloj.GetUtcNow().UtcDateTime);
+        var vencido = f.Firmar(new CredencialParaFirmar(CredencialId, 3, [new CentroConFechaMaxima(Centro1, hoy.AddDays(-1))])).Single();
+
+        var verificada = f.Verificar(vencido);
+
+        verificada.Should().NotBeNull("la clave que lo firmó sigue en el llavero");
+        verificada!.Admite(Centro1, hoy, 3).Should().BeFalse();
+        verificada.CaducadoEn(Centro1, hoy, 3).Should().BeTrue();
+    }
+
+    [Fact]
     public void Con_los_Centros_bajo_el_tope_sale_un_solo_token_y_por_encima_uno_por_Centro()
     {
         var f = Crear(tope: 2);
