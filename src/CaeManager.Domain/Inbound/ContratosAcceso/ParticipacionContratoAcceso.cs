@@ -1,0 +1,95 @@
+using CaeManager.Domain.Common;
+
+namespace CaeManager.Domain.Inbound.ContratosAcceso;
+
+/// <summary>
+/// La participación de una Empresa contratista en un contrato de acceso (IN-44, DECISION_LOG 2026-11-25): un Tenant TCE
+/// da de alta un solo contrato y mete en él a varias Empresas contratistas. Dentro del contrato, cada una conserva su propio
+/// estado de cumplimiento, sus Trabajadores, su historial y sus Usuarios del portal, y esa unidad es esta fila. Vive en el
+/// Tenant propietario del contrato, con la RLS estándar. Como en el contrato, <see cref="EmpresaContratistaId"/> es la
+/// Empresa contraparte local de ese Tenant, nunca el Tenant de la contratista.
+///
+/// <para>
+/// Solo la crea y la cambia <see cref="ContratoAcceso"/>: el alta del contrato crea la primera participación y
+/// <see cref="ContratoAcceso.AnadirParticipacion"/> añade las siguientes. Una Empresa contratista que sale del contrato se
+/// retira (<see cref="ContratoAcceso.RetirarParticipacion"/>) y no se borra, para conservar su historial. Puede volver a
+/// entrar con una participación nueva. La base garantiza las mismas reglas: un índice único admite una sola participación
+/// sin retirar por Empresa contratista y contrato, y <see cref="ClienteEmpresarialId"/> lo fija una FK compuesta contra el
+/// contrato para que un CHECK pueda impedir que la contratista sea el Cliente empresarial del contrato.
+/// </para>
+///
+/// <para>
+/// En esta primera parte de IN-44 ningún lector la usa todavía: Application sigue leyendo
+/// <see cref="ContratoAcceso.EmpresaContratistaId"/>, que es la Empresa de la primera participación.
+/// </para>
+/// </summary>
+public class ParticipacionContratoAcceso : EntidadBase
+{
+    public Guid ContratoAccesoId { get; private set; }
+
+    /// <summary>
+    /// Es una copia del <see cref="ContratoAcceso.ClienteEmpresarialId"/> de su contrato, y la FK compuesta
+    /// (TenantId, ContratoAccesoId, ClienteEmpresarialId) obliga a que coincida. Solo sirve para que el CHECK de la tabla
+    /// compruebe en la base que la contratista no es el Cliente empresarial.
+    /// </summary>
+    public Guid ClienteEmpresarialId { get; private set; }
+
+    public Guid EmpresaContratistaId { get; private set; }
+    public EstadoParticipacionContrato Estado { get; private set; }
+
+    /// <summary>El día desde el que la Empresa contratista está en el contrato. Para la primera participación, el inicio del contrato.</summary>
+    public DateOnly FechaAlta { get; private set; }
+
+    /// <summary>El último día en que la Empresa contratista está en el contrato. Es null mientras la participación sigue activa.</summary>
+    public DateOnly? FechaRetirada { get; private set; }
+
+    public Guid? RetiradaPorUsuarioId { get; private set; }
+    public DateTime? RetiradaEnUtc { get; private set; }
+
+    public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
+
+    private ParticipacionContratoAcceso()
+    {
+    }
+
+    internal ParticipacionContratoAcceso(Guid contratoAccesoId, Guid clienteEmpresarialId, Guid empresaContratistaId, DateOnly fechaAlta)
+    {
+        if (contratoAccesoId == Guid.Empty)
+            throw new ArgumentException("La participación debe pertenecer a un contrato de acceso.", nameof(contratoAccesoId));
+        ExigirContratistaValida(empresaContratistaId, clienteEmpresarialId);
+
+        ContratoAccesoId = contratoAccesoId;
+        ClienteEmpresarialId = clienteEmpresarialId;
+        EmpresaContratistaId = empresaContratistaId;
+        FechaAlta = fechaAlta;
+        Estado = EstadoParticipacionContrato.Activa;
+    }
+
+    internal void Retirar(DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (!EstaActiva)
+            throw new InvalidOperationException("La Empresa contratista ya está retirada del contrato de acceso.");
+        if (usuarioId == Guid.Empty)
+            throw new ArgumentException("La retirada debe registrar quién la hizo.", nameof(usuarioId));
+        if (fechaRetirada < FechaAlta)
+            throw new ArgumentException("La fecha de retirada no puede ser anterior a la de alta en el contrato.", nameof(fechaRetirada));
+
+        Estado = EstadoParticipacionContrato.Retirada;
+        FechaRetirada = fechaRetirada;
+        RetiradaPorUsuarioId = usuarioId;
+        RetiradaEnUtc = ahoraUtc;
+    }
+
+    /// <summary>
+    /// La invariante que ya tenía el alta del contrato: hay Empresa contratista y no es el Cliente empresarial titular del
+    /// Centro. Vale para la primera participación y para las siguientes.
+    /// </summary>
+    internal static void ExigirContratistaValida(Guid empresaContratistaId, Guid clienteEmpresarialId)
+    {
+        if (empresaContratistaId == Guid.Empty)
+            throw new ArgumentException("El contrato de acceso debe tener una Empresa contratista.", nameof(empresaContratistaId));
+        if (empresaContratistaId == clienteEmpresarialId)
+            throw new ArgumentException(
+                "La Empresa contratista no puede ser el propio Cliente empresarial titular del Centro.", nameof(empresaContratistaId));
+    }
+}

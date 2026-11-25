@@ -5,11 +5,13 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Contrato de acceso (Inbound M1): la relación Empresa contratista × Centro de trabajo × periodo que da a esa
-/// Empresa contratista acceso al Centro. Vive en el Tenant propietario del Cliente empresarial —el titular del
-/// Centro—, no en el de la Empresa contratista: <see cref="EmpresaContratistaId"/> es la Empresa contraparte local
-/// con la que ese Tenant representa a la contratista (modelo egocéntrico por Tenant), nunca el Tenant de la
-/// contratista.
+/// Contrato de acceso (Inbound M1): la relación Empresas contratistas × Centro de trabajo × periodo que da a esas
+/// Empresas contratistas acceso al Centro. Vive en el Tenant propietario del Cliente empresarial —el titular del
+/// Centro—, no en el de ninguna Empresa contratista: cada Empresa contratista es la Empresa contraparte local con la que
+/// ese Tenant la representa (modelo egocéntrico por Tenant), nunca el Tenant de la contratista. Desde IN-44 un contrato
+/// tiene una o varias Empresas contratistas, una <see cref="ParticipacionContratoAcceso"/> por cada una
+/// (<see cref="Participaciones"/>). <see cref="EmpresaContratistaId"/> es la de la primera participación y sigue ahí por
+/// compatibilidad hasta que los lectores pasen por las participaciones.
 ///
 /// <para>
 /// <b>Los requisitos no se guardan aquí.</b> Lo que se exige a la Empresa contratista mientras el contrato está
@@ -25,8 +27,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// <para>
 /// <see cref="ClienteEmpresarialId"/> es la Empresa titular del Centro y tiene que coincidir con <c>Centro.ClienteId</c>: la
 /// FK compuesta (TenantId, CentroId, ClienteEmpresarialId) contra la clave alternativa (TenantId, Id, ClienteId) de Centro lo hace irrepresentable en la
-/// base, igual que en <see cref="Proyectos.Proyecto"/>. Que la Empresa contratista no sea el propio Cliente
-/// empresarial es invariante de dominio (<see cref="Crear"/>). Se llama <c>ClienteEmpresarialId</c> y no
+/// base, igual que en <see cref="Proyectos.Proyecto"/>. Que ninguna Empresa contratista sea el propio Cliente
+/// empresarial es invariante de dominio (<see cref="Crear"/> y <see cref="AnadirParticipacion"/>). Se llama <c>ClienteEmpresarialId</c> y no
 /// <c>ClienteId</c> como las tablas nuevas de Plataforma CAE y de tolerancias por Cliente empresarial:
 /// <c>ClienteIdNoSeExtiendeTests</c> congela la columna legacy <c>ClienteId</c> mientras la decisión D1 siga abierta.
 /// </para>
@@ -53,9 +55,17 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     public const int LongitudMaximaNotas = 1000;
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
+    private readonly List<ParticipacionContratoAcceso> _participaciones = [];
 
     public Guid ClienteEmpresarialId { get; private set; }
     public Guid CentroId { get; private set; }
+
+    /// <summary>
+    /// La Empresa contratista con la que se dio de alta el contrato, que es la de su primera participación
+    /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Todos los lectores de Application la
+    /// leen todavía, a la espera de la parte 2 de IN-44.
+    /// </summary>
+    // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }
     public DateOnly FechaInicio { get; private set; }
     public DateOnly? FechaFin { get; private set; }
@@ -84,6 +94,14 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <c>ObtenerPorIdAsync</c>: aquí solo se añaden filas nuevas, que EF inserta al guardar.
     /// </summary>
     public IReadOnlyList<HistorialVigenciaContrato> HistorialVigencia => _historialVigencia.AsReadOnly();
+
+    /// <summary>
+    /// Las Empresas contratistas del contrato, una <see cref="ParticipacionContratoAcceso"/> por cada una, activas y
+    /// retiradas (IN-44). El alta crea la primera. <c>ObtenerPorIdAsync</c> todavía no las carga: hasta la parte 2 de IN-44
+    /// ningún comando llama a <see cref="AnadirParticipacion"/> ni a <see cref="RetirarParticipacion"/>, y cualquiera que lo
+    /// haga tiene que cargarlas antes, porque las dos comprueban sus invariantes sobre esta lista.
+    /// </summary>
+    public IReadOnlyList<ParticipacionContratoAcceso> Participaciones => _participaciones.AsReadOnly();
 
     /// <summary>Sin cierre real y en un estado no final (pendiente de confirmar, activo o suspendido).</summary>
     public bool EstaAbierto =>
@@ -126,11 +144,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
             throw new ArgumentException("El contrato de acceso debe pertenecer a un Cliente empresarial.", nameof(clienteEmpresarialId));
         if (centroId == Guid.Empty)
             throw new ArgumentException("El contrato de acceso debe pertenecer a un Centro de trabajo.", nameof(centroId));
-        if (empresaContratistaId == Guid.Empty)
-            throw new ArgumentException("El contrato de acceso debe tener una Empresa contratista.", nameof(empresaContratistaId));
-        if (empresaContratistaId == clienteEmpresarialId)
-            throw new ArgumentException(
-                "La Empresa contratista no puede ser el propio Cliente empresarial titular del Centro.", nameof(empresaContratistaId));
+        ParticipacionContratoAcceso.ExigirContratistaValida(empresaContratistaId, clienteEmpresarialId);
         ExigirFinNoAnteriorAlInicio(fechaInicio, fechaFin);
 
         var contrato = new ContratoAcceso
@@ -144,12 +158,57 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         };
         contrato.EstablecerNotas(notas);
         contrato.AplicarCondiciones(condiciones ?? CondicionesContratoAcceso.SinFijar);
+        contrato._participaciones.Add(
+            new ParticipacionContratoAcceso(contrato.Id, clienteEmpresarialId, empresaContratistaId, fechaInicio));
         return contrato;
     }
 
     /// <summary>
-    /// Las coordenadas (Cliente empresarial, Centro, Empresa contratista) y el inicio no cambian: otro periodo u otra
-    /// Empresa es otro contrato. Solo un contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
+    /// Mete otra Empresa contratista en el contrato (IN-44) desde <paramref name="fechaAlta"/>. Solo en un contrato abierto
+    /// (Pendiente de confirmar, Activo o Suspendido), igual que <see cref="Actualizar"/>. El alta no puede ser anterior al
+    /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
+    /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
+    /// nueva.
+    /// </summary>
+    public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
+    {
+        ExigirEstado("ampliar con otra Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        ParticipacionContratoAcceso.ExigirContratistaValida(empresaContratistaId, ClienteEmpresarialId);
+        if (fechaAlta < FechaInicio)
+            throw new ArgumentException("La Empresa contratista no puede entrar en el contrato antes de su inicio.", nameof(fechaAlta));
+        if (FechaFin is { } fin && fechaAlta > fin)
+            throw new ArgumentException("La Empresa contratista no puede entrar en el contrato después de su fin.", nameof(fechaAlta));
+        if (_participaciones.Any(p => p.EstaActiva && p.EmpresaContratistaId == empresaContratistaId))
+            throw new InvalidOperationException("La Empresa contratista ya participa en este contrato de acceso.");
+
+        var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
+        _participaciones.Add(participacion);
+        return participacion;
+    }
+
+    /// <summary>
+    /// Saca una Empresa contratista del contrato con <paramref name="fechaRetirada"/> como último día (IN-44). La
+    /// participación queda Retirada, con su historial. Solo en un contrato abierto, como <see cref="AnadirParticipacion"/>.
+    /// El contrato conserva siempre al menos una participación activa, igual que hoy no existe un contrato sin Empresa
+    /// contratista. Para quedarse sin ninguna, el contrato se finaliza o se cancela.
+    /// </summary>
+    public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
+    {
+        ExigirEstado("retirar una Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        var participacion = _participaciones.SingleOrDefault(p => p.EstaActiva && p.EmpresaContratistaId == empresaContratistaId)
+            ?? throw new InvalidOperationException("La Empresa contratista no participa en este contrato de acceso.");
+        if (_participaciones.Count(p => p.EstaActiva) == 1)
+            throw new InvalidOperationException(
+                "Un contrato de acceso conserva al menos una Empresa contratista: para dejarlo sin ninguna, finalízalo o cancélalo.");
+
+        participacion.Retirar(fechaRetirada, usuarioId, ahoraUtc);
+    }
+
+    /// <summary>
+    /// Las coordenadas (Cliente empresarial, Centro) y el inicio no cambian: otro periodo es otro contrato. Las Empresas
+    /// contratistas cambian solo con <see cref="AnadirParticipacion"/> y <see cref="RetirarParticipacion"/>. Solo un contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
     /// contratado solo lo cambia la edición de un contrato Activo: el de un Suspendido se amplía con <see cref="Renovar"/>,
     /// y el de un Pendiente de confirmar no se toca mientras el Tenant TEC no confirme las fechas que se le pidieron. Si
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.
