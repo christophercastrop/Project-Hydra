@@ -35,6 +35,8 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// <summary>
     /// Nace una activa nueva y la activa pasa a anterior (solo verifica). Las anteriores se conservan mientras hayan firmado
     /// alguna fecha máxima no vencida (plan AF-03: conviven «hasta la mayor fecha máxima emitida») y se retiran después.
+    /// Al retirarlas, la salida de DI-4 con un token caducado firmado por ellas deja de registrarse
+    /// (<see cref="CredencialVerificada.CaducadoEn"/>): conectar esta rotación a un proceso exige decidir antes cuánto se conservan.
     /// </summary>
     void Rotar();
 
@@ -66,7 +68,8 @@ public sealed record CredencialVerificada(
     /// o un Centro ausente siguen sin admitirse por ninguna vía. Límite: el token tiene que seguir verificando. La rotación del
     /// llavero retira las claves anteriores cuando vence la mayor fecha máxima que firmaron (<see cref="IAdministradorLlaveroCredencialAcceso.Rotar"/>),
     /// y desde entonces su token caducado responde como un <c>kid</c> desconocido. Hoy nadie llama a <c>Rotar</c>; conservar
-    /// claves más tiempo para esta salida está sin decidir.
+    /// claves más tiempo para esta salida está sin decidir. Lo mismo si la credencial pasa a Caducada
+    /// (<c>CredencialAcceso.Caducar</c>, hoy también sin llamador): solo se admite la Emitida.
     /// </summary>
     public bool CaducadoEn(Guid centroId, DateOnly hoy, int serieVigente) =>
         Serie == serieVigente

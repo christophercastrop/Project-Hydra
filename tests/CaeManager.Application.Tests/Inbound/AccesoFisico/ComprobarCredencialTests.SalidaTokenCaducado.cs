@@ -148,6 +148,9 @@ public partial class ComprobarCredencialTests
         (await Salir(Token())).EsExitoso.Should().BeTrue();
     }
 
+    // DI-4 solo relaja la caducidad del token. Sigue declarado como hueco frente a D-4 («registrar la salida siempre»), no
+    // como regla de producto: con la credencial revocada, caducada o con otra serie y sin reemisión, el Trabajador que está
+    // dentro no deja fila de salida. Con reemisión, la salida con el token nuevo sí se registra (credencial reemitida).
     [Theory]
     [InlineData("firma alterada")]
     [InlineData("kid desconocido")]

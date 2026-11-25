@@ -250,10 +250,11 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Verificar(t0).Should().NotBeNull("sus credenciales siguen vivas");
         f.Verificar(t1).Should().NotBeNull();
 
-        // Pasada la mayor fecha máxima firmada, la siguiente rotación retira las anteriores.
+        // Pasada la mayor fecha máxima firmada, la siguiente rotación retira las anteriores. Con ello, un Trabajador que siga
+        // dentro con t0 ya no puede registrar la salida de DI-4: límite declarado en CredencialVerificada.CaducadoEn.
         _reloj.Ahora = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
         f.Rotar();
-        f.Verificar(t0).Should().BeNull("la clave de t0 ya no tiene credenciales vivas");
+        f.Verificar(t0).Should().BeNull("la clave de t0 ya no verifica tokens vigentes, aunque DI-4 aún querría su salida");
         f.Verificar(t1).Should().BeNull();
     }
 
