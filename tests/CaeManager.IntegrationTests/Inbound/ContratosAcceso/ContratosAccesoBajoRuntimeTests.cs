@@ -714,6 +714,13 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var tenantAjeno = () => InsertarParticipacionAsync(contexto, _ajeno.Id, _cliente, _segundaContratista);
         (await tenantAjeno.Should().ThrowAsync<PostgresException>())
             .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "el WITH CHECK rechaza el TenantId ajeno");
+
+        // Desde el Tenant ajeno, con su propio TenantId y su Empresa contratista, el WITH CHECK pasa: lo que impide colgarse
+        // del contrato del propietario es la FK compuesta, que busca el contrato en el Tenant de la fila.
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        var colgarseDeOtroTenant = () => InsertarParticipacionAsync(ajeno, _ajeno.Id, _cliente, _contratistaAjena);
+        (await colgarseDeOtroTenant.Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~");
     }
 
     [Fact]
@@ -733,18 +740,18 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
                 .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, $"cae_app_runtime no tiene {que}");
         }
 
-        // El conjunto exacto, por tabla y por columna: cualquier permiso de más (UPDATE de ContratoAccesoId, algo para
-        // aprovisionamiento, DELETE para soporte) cambia esta lista.
+        // El conjunto exacto, por tabla y por columna, de todo rol salvo el propietario, PUBLIC incluido (grantee 0, que no
+        // está en pg_roles): cualquier permiso de más (UPDATE de ContratoAccesoId, algo para aprovisionamiento o para
+        // PUBLIC, DELETE para soporte) cambia esta lista.
         (await contexto.Database.SqlQueryRaw<string>("""
-                SELECT r.rolname || ':' || a.privilege_type AS "Value"
-                  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
-                 WHERE c.oid = 'public."ParticipacionesContratoAcceso"'::regclass
-                   AND r.rolname IN ('cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento')
+                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type AS "Value"
+                  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE c.oid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner
                 UNION ALL
-                SELECT r.rolname || ':' || a.privilege_type || ':' || att.attname
-                  FROM pg_attribute att CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
-                 WHERE att.attrelid = 'public."ParticipacionesContratoAcceso"'::regclass
-                   AND r.rolname IN ('cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento')
+                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type || ':' || att.attname
+                  FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+                       CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE att.attrelid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner
                 """).ToListAsync()).Should().BeEquivalentTo(
             "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
             "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:FechaRetirada", "cae_app_runtime:UPDATE:RetiradaPorUsuarioId",

@@ -13,9 +13,12 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// Solo la crea y la cambia <see cref="ContratoAcceso"/>: el alta del contrato crea la primera participación y
 /// <see cref="ContratoAcceso.AnadirParticipacion"/> añade las siguientes. Una Empresa contratista que sale del contrato se
 /// retira (<see cref="ContratoAcceso.RetirarParticipacion"/>) y no se borra, para conservar su historial. Puede volver a
-/// entrar con una participación nueva. La base garantiza las mismas reglas: un índice único admite una sola participación
-/// sin retirar por Empresa contratista y contrato, y <see cref="ClienteEmpresarialId"/> lo fija una FK compuesta contra el
-/// contrato para que un CHECK pueda impedir que la contratista sea el Cliente empresarial del contrato.
+/// entrar con una participación nueva. La base solo respalda una parte de estas reglas: un índice único admite una sola
+/// participación sin retirar por Empresa contratista y contrato, <see cref="ClienteEmpresarialId"/> lo fija una FK
+/// compuesta contra el contrato para que un CHECK pueda impedir que la contratista sea el Cliente empresarial, y otros
+/// CHECK exigen una retirada completa y no anterior al alta. El no solapamiento de las participaciones de una misma
+/// Empresa, los topes de la retirada, el estado abierto del contrato y la última participación activa solo los
+/// comprueba el dominio.
 /// </para>
 ///
 /// <para>
