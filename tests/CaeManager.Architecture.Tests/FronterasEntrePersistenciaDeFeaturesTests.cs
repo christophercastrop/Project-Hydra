@@ -826,7 +826,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Proyectos.AsignarTecnicoProyectoCommandHandler","ITrabajadoresQueryContext"),
         ("Proyectos.CrearProyectoCommandHandler", "ICentrosQueryContext"),
         // Alta de un contrato de acceso (Inbound M1): como CrearProyecto, comprueba que el Centro es del Cliente y que la
-        // Empresa contratista existe en el Tenant, solo por su Id.
+        // Empresa contratista, solo por su Id, está en el universo del selector (AlcanceEmpresasContratistas, B-06), lo que
+        // lee también las Relaciones Empresariales para saber si tiene rol.
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "IEmpresasQueryContext"),
         // Selector y alta mínima de la Empresa contratista del paso 1 del alta de un contrato de acceso (B-06): lee las Empresas
