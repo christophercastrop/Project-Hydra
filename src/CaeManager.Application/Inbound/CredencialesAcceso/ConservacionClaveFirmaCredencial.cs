@@ -8,8 +8,9 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 ///
 /// <para>
 /// «Solo para verificar salidas»: pasada su fecha máxima, un token ya no entra (<see cref="CredencialVerificada.Admite"/>
-/// mira la fecha); los 30 días solo sirven para que la salida de DI-4 con un token caducado
-/// (<see cref="CredencialVerificada.CaducadoEn"/>) siga verificando. Una clave retirada que nunca firmó no verifica
+/// mira la fecha); los 30 días solo sirven para que la salida sobre una entrada abierta (DI-4 y O0-3b: con el token caducado,
+/// de una serie antigua o con la credencial revocada o en estado Caducada, <see cref="CredencialVerificada.Cubre"/>) siga
+/// verificando. Una clave retirada que nunca firmó no verifica
 /// nada y se descarta. La rotación de emergencia no aplica este plazo: retira todas las claves al momento (plan AF-03,
 /// § 4: «una rotación de emergencia obliga a descargar de nuevo todos los carnés»).
 /// </para>

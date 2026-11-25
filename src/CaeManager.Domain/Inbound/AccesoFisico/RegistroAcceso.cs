@@ -143,8 +143,9 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         ultimoDelTrabajadorEnElCentro is { Tipo: TipoRegistroAcceso.Entrada };
 
     /// <summary>
-    /// DI-4 (opción A): la salida con el token caducado exige, además, que la entrada abierta se registrara con esa misma
-    /// credencial; la de otra credencial del mismo Trabajador no basta.
+    /// La salida con una credencial que no vale para entrar (revocada, en estado Caducada, serie antigua o token caducado; DI-4
+    /// y la decisión del 2026-11-25) exige, además, que la entrada abierta se registrara con esa misma credencial; la de otra
+    /// credencial del mismo Trabajador no basta.
     /// </summary>
     public static bool EsEntradaAbiertaDeLaCredencial(RegistroAcceso? ultimoDelTrabajadorEnElCentro, Guid credencialId) =>
         EsEntradaAbierta(ultimoDelTrabajadorEnElCentro) && ultimoDelTrabajadorEnElCentro!.CredencialId == credencialId;
@@ -312,13 +313,20 @@ public enum VeredictoRegistroAcceso
 /// La bitácora del Tenant TCE activo (filtro de Tenant y RLS). Solo lee y añade: no hay ninguna vía que cambie o borre una fila.
 /// Las lecturas van sin seguimiento: el contexto de la portería es el del circuito y vive mucho.
 /// </summary>
-public interface IRegistroAccesoRepository
+/// <summary>
+/// La lectura de la bitácora que necesita la comprobación de la portería, sin ninguna vía para escribir: comprobar no escribe
+/// nada (O6), y solo mira si hay una entrada abierta sobre la que ofrecer la salida.
+/// </summary>
+public interface ILectorUltimoRegistroAcceso
 {
-    Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
-
     /// <summary>La última fila del Trabajador (de su Tenant TEC) en el Centro, por hora del evento y después de registro.</summary>
     Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
+}
+
+public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
+{
+    Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
 
     void Agregar(RegistroAcceso registro);
 

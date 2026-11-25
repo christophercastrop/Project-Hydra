@@ -431,15 +431,19 @@ public partial class ComprobarCredencialTests
             "comprobar no confirma nada de la bitácora ni de la credencial (O6): sin unidad de trabajo el handler no puede llamar a "
             + "SaveChanges; que tampoco deje altas ni cambios pendientes en los repositorios que recibe lo fija "
             + "Comprobar_cien_veces_solo_deja_sus_cien_filas_de_auditoria");
+        parametros.Should().NotContain(typeof(IRegistroAccesoRepository),
+            "de la bitácora solo lee la última fila (ILectorUltimoRegistroAcceso), sin Agregar ni GuardarAsync");
         parametros.Select(t => t.Name).Should().Equal(
             [
                 "IFirmanteCredencialAcceso", "ICredencialAccesoRepository", "IUsuarioControlAccesoCentroRepository",
                 "IContratosAccesoQueryContext", "IEvidenciasInboundQueryContext", "IPlantillasRequisitosQueryContext",
                 "ITiposDocumentoQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
+                nameof(ILectorUltimoRegistroAcceso),
             ],
             "la única escritura es la fila de auditoría de cada comprobación (O0-1), por el repositorio de las lecturas auditadas, "
-            + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; una dependencia nueva se revisa aquí");
+            + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; de la bitácora solo lee la última fila, para "
+            + "ofrecer la salida (O0-3b); una dependencia nueva se revisa aquí");
     }
 
     [Fact]
@@ -565,7 +569,7 @@ public partial class ComprobarCredencialTests
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
             new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
             new UsuarioActual(quien), puerta,
-            new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas);
+            new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 

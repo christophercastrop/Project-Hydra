@@ -85,7 +85,17 @@
                      data-pieza="porteria-resultado" data-estado="@Color(c.Resultado)">
                 <h2 class="porteria-veredicto">@Veredicto(c.Resultado)</h2>
 
-                @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
+                @if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && c.SoloSalida)
+                {
+                    @* Quien tiene una entrada abierta siempre puede salir (decisión del 2026-11-25): la credencial no vale para
+                       entrar, pero la salida se registra, como No autorizado. *@
+                    <p data-pieza="porteria-solo-salida">@Textos["SoloSalidaDescripcion", c.Nombre ?? string.Empty]</p>
+                    <div class="porteria-acciones">
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
+                               Deshabilitado="_comprobando" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>
+                    </div>
+                }
+                else if (c.Resultado == ResultadoComprobacionCredencial.CredencialNoValida)
                 {
                     <p>@Textos["NoValidaDescripcion"]</p>
                 }
@@ -353,7 +363,10 @@
 
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
             _comprobacion = resultado.Valor;
-            _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida ? null : token;
+            // Con «credencial no válida» no hay nada que registrar, salvo la salida de quien tiene una entrada abierta con ella.
+            _tokenComprobado = resultado.Valor.Resultado == ResultadoComprobacionCredencial.CredencialNoValida && !resultado.Valor.SoloSalida
+                ? null
+                : token;
             _claveEntrada = IdentificadorEntidad.Nuevo();
             _claveSalida = IdentificadorEntidad.Nuevo();
         }

@@ -167,6 +167,37 @@ public class RegistroAccesoTests
         RegistroAcceso.EsEntradaAbiertaDeLaCredencial(null, sujeto.CredencialId).Should().BeFalse("no hay entrada");
     }
 
+    // Decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir. Revocar, Caducar y Regenerar conservan el Id
+    // de la credencial con el que se registró la entrada, así que su entrada abierta sigue siendo «de esa credencial» y la salida
+    // se registra como No autorizado; una credencial reemitida es otra (otro Id) y no la abre por esta vía.
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public void Con_la_credencial_revocada_caducada_o_regenerada_su_entrada_abierta_sigue_siendo_suya_y_la_salida_se_registra(string caso)
+    {
+        var credencial = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Usuario, Ocurrido.AddDays(-1));
+        var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
+        var entrada = Registrar(sujeto: sujeto);
+        switch (caso)
+        {
+            case "revocada": credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Usuario, Ocurrido.AddHours(1)); break;
+            case "caducada": credencial.Caducar(Ocurrido.AddHours(1)); break;
+            case "serie antigua": credencial.Regenerar("Ana Pérez", "12345678Z", Usuario, Ocurrido.AddHours(1)); break;
+        }
+
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, credencial.Id).Should().BeTrue();
+        var salida = Salir(entrada, sujeto, VeredictoRegistroAcceso.NoAutorizado);
+        (salida.Tipo, salida.VeredictoAlRegistrar, salida.CredencialId)
+            .Should().Be((TipoRegistroAcceso.Salida, VeredictoRegistroAcceso.NoAutorizado, credencial.Id));
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(salida, credencial.Id).Should().BeFalse("sin entrada abierta no hay salida");
+
+        var reemitida = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(credencial.TenantOrigenId, credencial.TrabajadorOrigenId, "Ana Pérez", "12345678Z"), Usuario, Ocurrido);
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, reemitida.Id).Should().BeFalse("la reemitida es otra credencial");
+    }
+
     [Fact]
     public void Un_lector_de_tercero_exige_su_punto_de_acceso()
     {

@@ -125,8 +125,8 @@ public sealed class LlaveroCredencialAcceso
     /// Nace una activa nueva (con <paramref name="kidNuevo"/> si se da); la activa pasa a retirada, sin privada en el
     /// fichero, y se conservan las retiradas que aún verifican <paramref name="hoy"/> (el día de negocio de Europe/Madrid,
     /// el mismo con el que se compara la fecha máxima) según <see cref="ConservacionClaveFirmaCredencial"/>; el resto se
-    /// borra. Borrarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
-    /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.CaducadoEn"/>).
+    /// borra. Borrarla deja sin registrar la salida sobre una entrada abierta con un token firmado por ella (ver
+    /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.Cubre"/>).
     /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces. Con ese <c>kid</c> todavía
     /// en el fichero del llavero pero ya retirado, otra rotación posterior lo relevó: lanza
     /// <see cref="RotacionDeClaveSustituidaException"/>. Solo si sigue en el fichero: una rotación ordinaria borra la clave
