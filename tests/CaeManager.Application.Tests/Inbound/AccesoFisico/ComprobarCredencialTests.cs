@@ -397,7 +397,7 @@ public partial class ComprobarCredencialTests
         dto.RequisitosPendientes.Should().BeEmpty();
     }
 
-    // ---------------------------------------------------------------- No escribe, salvo la traza
+    // ---------------------------------------------------------------- No escribe, salvo su fila de auditoría
 
     [Fact]
     public void El_handler_no_recibe_ninguna_dependencia_con_la_que_escribir()
@@ -406,13 +406,13 @@ public partial class ComprobarCredencialTests
 
         parametros.Should().NotContain(t => typeof(IUnitOfWork).IsAssignableFrom(t) || typeof(IDescarteCambiosPendientes).IsAssignableFrom(t),
             "comprobar no confirma nada (O6): sin unidad de trabajo el handler no puede llamar a SaveChanges; que tampoco deje "
-            + "altas ni cambios pendientes en los repositorios que recibe lo fija Comprobar_cien_veces_no_anade_ni_cambia_nada. "
-            + "La traza de O0-1 va por el repositorio de las lecturas auditadas, que guarda solo su fila y falla cerrado con "
-            + "cambios ajenos pendientes");
+            + "altas ni cambios pendientes en los repositorios que recibe lo fija Comprobar_cien_veces_solo_deja_sus_cien_filas_de_auditoria. "
+            + "La fila de auditoría de cada comprobación (O0-1) va por el repositorio de las lecturas auditadas, que guarda solo "
+            + "su fila y falla cerrado con cambios ajenos pendientes");
     }
 
     [Fact]
-    public async Task Comprobar_cien_veces_no_anade_ni_cambia_nada()
+    public async Task Comprobar_cien_veces_solo_deja_sus_cien_filas_de_auditoria()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -422,17 +422,17 @@ public partial class ComprobarCredencialTests
         for (var i = 0; i < 100; i++)
             (await ComprobarOk(token)).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
 
-        _trazas.Filas.Should().HaveCount(100, "una traza agregada por comprobación (O0-1), y nada más");
+        _trazas.Filas.Should().HaveCount(100, "una fila de auditoría por comprobación (O0-1), y nada más");
         _credenciales.Agregadas.Should().Be(0);
         _asignaciones.Cambios.Should().Be(0);
         _credenciales.Filas.Should().ContainSingle();
         (_credencial.Serie, _credencial.Estado, _credencial.RegeneradaEnUtc, _credencial.RevocadaEnUtc).Should().Be(antes);
     }
 
-    // ---------------------------------------------------------------- Traza agregada (O0-1)
+    // ---------------------------------------------------------------- Una fila por comprobación (O0-1, decisión del 2026-11-25)
 
     [Fact]
-    public async Task Comprobar_deja_una_traza_con_el_Centro_el_resultado_y_quien_comprobo_sin_token_ni_datos_del_Trabajador()
+    public async Task Cada_comprobacion_deja_su_fila_con_el_Centro_el_resultado_quien_comprobo_y_la_hora_sin_token_ni_datos_del_Trabajador()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -444,13 +444,14 @@ public partial class ComprobarCredencialTests
         (traza.EntidadTipo, traza.EntidadId, traza.Accion).Should().Be(
             (RegistroAuditoria.EntidadTipoComprobacionCredencial, _centro, RegistroAuditoria.AccionCredencialComprobada));
         (traza.UsuarioId, traza.ActorRealUsuarioId).Should().Be(((Guid?)_portero, (Guid?)_portero));
+        traza.FechaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la fila lleva la hora de la comprobación");
         traza.DatosAntes.Should().BeNull();
         traza.DatosDespues.Should().Be("{\"Resultado\":\"Autorizado\"}");
         SinDatosDelTrabajador(traza, token);
     }
 
     [Fact]
-    public async Task Una_credencial_que_no_vale_tambien_deja_su_traza_sin_el_token()
+    public async Task Una_credencial_que_no_vale_tambien_deja_su_fila_sin_el_token()
     {
         const string alterado = "v1.k1.alterado";
 
@@ -462,7 +463,7 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_hay_traza()
+    public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_hay_fila()
     {
         (await Comprobar(Token(), ConPuerta())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         (await Comprobar(Token(), centro: Guid.NewGuid())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);

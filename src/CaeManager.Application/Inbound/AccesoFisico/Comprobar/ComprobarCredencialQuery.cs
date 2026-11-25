@@ -89,9 +89,10 @@ public record ComprobacionCredencialDto(
 
 /// <summary>
 /// Comprueba en el Centro la credencial QR de un Trabajador (AF-05b del plan de control de acceso físico). Comprobar no es
-/// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza agregada
-/// de la comprobación (O0-1, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una fila de auditoría
-/// por comprobación autorizada, con el Centro, el resultado y quién comprobó, sin el token ni ningún dato del Trabajador.
+/// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza de la
+/// comprobación (O0-1, decisión del 2026-11-25, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una
+/// fila de auditoría por comprobación autorizada, con el Centro, el resultado y quién comprobó, sin el token ni ningún dato del
+/// Trabajador.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<Result<ComprobacionCredencialDto>>;
@@ -161,9 +162,11 @@ public class ComprobarCredencialQueryHandler(
     }
 
     /// <summary>
-    /// La traza agregada (O0-1): el Centro, el resultado y quién comprobó (Actor real y Usuario simulado, como cualquier fila de
-    /// auditoría). Ni el token, ni la credencial, ni el Trabajador: la fila no puede llevar a la persona comprobada. La guarda el
-    /// repositorio de las lecturas auditadas, que falla cerrado si el contexto tiene cambios ajenos pendientes.
+    /// La fila de esta comprobación (O0-1: una por comprobación): el Centro, el resultado, la hora y quién comprobó (Actor real
+    /// y Usuario simulado, como cualquier fila de auditoría). Ni el token, ni la credencial, ni el Trabajador: la fila sola no
+    /// nombra a la persona comprobada, aunque por el Centro y la hora se pueda cruzar con la entrada que se registre después
+    /// (aviso al DPD de la decisión). La guarda el repositorio de las lecturas auditadas, que falla cerrado si el contexto
+    /// tiene cambios ajenos pendientes.
     /// </summary>
     private async Task DejarTrazaAsync(Guid centroId, ResultadoComprobacionCredencial resultado, CancellationToken cancellationToken)
     {

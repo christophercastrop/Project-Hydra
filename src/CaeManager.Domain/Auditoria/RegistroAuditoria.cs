@@ -156,8 +156,9 @@ public class RegistroAuditoria : EntidadConTenant
     /// lectura, así que no la escribe el interceptor sino el propio handler, una fila por comprobación autorizada.
     /// <see cref="EntidadTipo"/> es <see cref="EntidadTipoComprobacionCredencial"/> (no el de la credencial ni el del Centro:
     /// la fila no es del historial de ninguno de los dos), <see cref="EntidadId"/> el Centro y <see cref="DatosDespues"/> solo
-    /// el resultado, <c>{"Resultado":"Autorizado"}</c>. Nunca el token, la credencial, el Trabajador ni su nombre o documento:
-    /// es la traza agregada que se cuenta por Centro, día y resultado, y por quién comprobó.
+    /// el resultado, <c>{"Resultado":"Autorizado"}</c>. Nunca el token, la credencial, el Trabajador ni su nombre o documento.
+    /// Es una fila por comprobación, con el actor y la hora (decisión del 2026-11-25, que sustituye a la traza agregada que
+    /// pedía AF-09); por la hora y el Centro se puede cruzar con la entrada que registre la portería, y así se avisa al DPD.
     /// </summary>
     public const string AccionCredencialComprobada = "CredencialComprobada";
 
