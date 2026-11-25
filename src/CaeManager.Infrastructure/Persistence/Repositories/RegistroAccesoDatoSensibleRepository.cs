@@ -41,8 +41,8 @@ public class RegistroAccesoDatoSensibleRepository(
             // una Sesión Privilegiada no llega aquí —AutorizacionSecretosDeTenantBehavior
             // deniega antes las dos familias de consultas y
             // ObtenerAdjuntoParaDescargaQuery exige rol efectivo; a la comprobación de
-        // una credencial de acceso físico no llega porque AutorizacionInbound no
-        // concede ninguna capacidad en una Sesión Privilegiada—, y si algún
+            // una credencial de acceso físico no llega porque AutorizacionInbound no
+            // concede ninguna capacidad en una Sesión Privilegiada—, y si algún
             // día llegara, el registro que no se puede escribir significa que el
             // dato no se entrega. El selector tampoco la deja llegar (403, D-6 b,
             // R-2). Sí llega el rechazo de un comando de una pestaña obsoleta
