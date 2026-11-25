@@ -125,11 +125,12 @@ src/CaeManager.Web/Features/Bandeja/TipoItemBandejaUi.cs :: TipoItemBandeja = 63
 src/CaeManager.Web/Features/Bandeja/TipoItemBandejaUi.cs :: TipoItemBandejaUi = 1
 src/CaeManager.Web/Features/BusquedaGlobal/CoberturaDePaleta.cs :: bandeja = 1
 src/CaeManager.Web/Features/Centros/Components/AcordeonAsignacionesCentro.razor :: Bandeja = 1
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: bandeja = 12
 src/CaeManager.Web/Features/Comunicaciones/Components/FilaConversacion.razor :: bandeja = 14
 src/CaeManager.Web/Features/Comunicaciones/Components/FilaMensajeBuzonPersonal.razor :: bandeja = 11
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: (nombre de fichero) = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: CambiarPaginaBandejaAsync = 2
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: bandeja = 96
+src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: bandeja = 86
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: (nombre de fichero) = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: Bandeja = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: CambiarPaginaBandejaAsync = 1
@@ -171,7 +172,7 @@ src/CaeManager.Web/Features/Documentos/Pages/Documentos.razor :: Bandeja = 1
 
 # Núcleo Comunicaciones: bandeja de entrada del correo, no Mi trabajo.
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: VolverABandejaAsync = 1
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: VolverBandeja = 1
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: VolverBandeja = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: VolverABandejaAsync = 1
 src/CaeManager.Web/Features/Comunicaciones/Recursos/TextosListaConversaciones.resx :: bandeja = 1
 # IN-41: bandeja de salida transaccional (outbox) de eventos de dominio. Otro sentido, técnico e interno: no es Mi trabajo ni la bandeja de entrada del correo, y no tiene rótulo ni ruta en pantalla.
