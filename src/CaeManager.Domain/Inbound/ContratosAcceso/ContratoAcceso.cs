@@ -168,7 +168,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// (Pendiente de confirmar, Activo o Suspendido), igual que <see cref="Actualizar"/>. El alta no puede ser anterior al
     /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
     /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
-    /// nueva.
+    /// nueva, desde el día siguiente a su última retirada: dos participaciones de la misma Empresa no se solapan.
+    /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
     {
@@ -179,19 +180,26 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
             throw new ArgumentException("La Empresa contratista no puede entrar en el contrato antes de su inicio.", nameof(fechaAlta));
         if (FechaFin is { } fin && fechaAlta > fin)
             throw new ArgumentException("La Empresa contratista no puede entrar en el contrato después de su fin.", nameof(fechaAlta));
-        if (_participaciones.Any(p => p.EstaActiva && p.EmpresaContratistaId == empresaContratistaId))
+        var suyas = _participaciones.Where(p => p.EmpresaContratistaId == empresaContratistaId).ToList();
+        if (suyas.Any(p => p.EstaActiva))
             throw new InvalidOperationException("La Empresa contratista ya participa en este contrato de acceso.");
+        if (suyas.Any(p => p.FechaRetirada >= fechaAlta))
+            throw new ArgumentException(
+                "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
         _participaciones.Add(participacion);
+        RenovarVersion();
         return participacion;
     }
 
     /// <summary>
     /// Saca una Empresa contratista del contrato con <paramref name="fechaRetirada"/> como último día (IN-44). La
-    /// participación queda Retirada, con su historial. Solo en un contrato abierto, como <see cref="AnadirParticipacion"/>.
-    /// El contrato conserva siempre al menos una participación activa, igual que hoy no existe un contrato sin Empresa
-    /// contratista. Para quedarse sin ninguna, el contrato se finaliza o se cancela.
+    /// participación queda Retirada en el acto, con su historial, así que la retirada no se programa: su fecha no puede ser
+    /// posterior a hoy, salvo la de una participación que aún no ha empezado, que se retira el mismo día de su alta. Tampoco
+    /// puede pasar del fin contratado. Solo en un contrato abierto, como <see cref="AnadirParticipacion"/>. El contrato
+    /// conserva siempre al menos una participación activa, igual que hoy no existe un contrato sin Empresa contratista. Para
+    /// quedarse sin ninguna, el contrato se finaliza o se cancela. Renueva la Version del contrato, como el alta.
     /// </summary>
     public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
     {
@@ -202,13 +210,19 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         if (_participaciones.Count(p => p.EstaActiva) == 1)
             throw new InvalidOperationException(
                 "Un contrato de acceso conserva al menos una Empresa contratista: para dejarlo sin ninguna, finalízalo o cancélalo.");
+        if (fechaRetirada > DiaDeNegocio.De(ahoraUtc) && fechaRetirada > participacion.FechaAlta)
+            throw new ArgumentException("La retirada de una Empresa contratista no puede ser posterior a hoy.", nameof(fechaRetirada));
+        if (FechaFin is { } fin && fechaRetirada > fin)
+            throw new ArgumentException("La retirada no puede ser posterior al fin contratado.", nameof(fechaRetirada));
 
         participacion.Retirar(fechaRetirada, usuarioId, ahoraUtc);
+        RenovarVersion();
     }
 
     /// <summary>
     /// Las coordenadas (Cliente empresarial, Centro) y el inicio no cambian: otro periodo es otro contrato. Las Empresas
-    /// contratistas cambian solo con <see cref="AnadirParticipacion"/> y <see cref="RetirarParticipacion"/>. Solo un contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
+    /// contratistas cambian solo con <see cref="AnadirParticipacion"/> y <see cref="RetirarParticipacion"/>. Solo un
+    /// contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
     /// contratado solo lo cambia la edición de un contrato Activo: el de un Suspendido se amplía con <see cref="Renovar"/>,
     /// y el de un Pendiente de confirmar no se toca mientras el Tenant TEC no confirme las fechas que se le pidieron. Si
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.

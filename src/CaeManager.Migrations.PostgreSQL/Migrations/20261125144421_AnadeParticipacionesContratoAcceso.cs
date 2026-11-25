@@ -114,8 +114,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 INSERT INTO public."ParticipacionesContratoAcceso"
                     ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", "Estado", "FechaAlta",
                      "Version", "CreadoEnUtc", "EstaEliminado")
-                SELECT gen_random_uuid(), c."TenantId", c."Id", c."ClienteEmpresarialId", c."EmpresaContratistaId", 'Activa',
-                       c."FechaInicio", gen_random_uuid(), c."CreadoEnUtc", false
+                SELECT uuidv7(), c."TenantId", c."Id", c."ClienteEmpresarialId", c."EmpresaContratistaId", 'Activa',
+                       c."FechaInicio", uuidv7(), c."CreadoEnUtc", false
                   FROM public."ContratosAcceso" c
                  WHERE NOT EXISTS (
                        SELECT 1 FROM public."ParticipacionesContratoAcceso" p

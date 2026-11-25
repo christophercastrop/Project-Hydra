@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -192,6 +193,60 @@ public class ParticipacionContratoAccesoTests
         contrato.RetirarParticipacion(segunda, Inicio.AddDays(6), Usuario, Ahora);
         FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Inicio.AddDays(7), Usuario, Ahora))
             .Should().Throw<InvalidOperationException>().WithMessage("*no participa*", "una retirada ya no es activa");
+    }
+
+    [Fact]
+    public void Volver_exige_un_alta_posterior_a_la_ultima_retirada_de_esa_Empresa()
+    {
+        var segunda = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        contrato.AnadirParticipacion(segunda, Inicio);
+        contrato.RetirarParticipacion(segunda, Inicio.AddDays(4), Usuario, Ahora);
+
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(4)))
+            .Should().Throw<ArgumentException>().WithMessage("*día siguiente a su última retirada*", "el día de la retirada aún es suyo");
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(1)))
+            .Should().Throw<ArgumentException>("tampoco dentro del periodo que ya cubrió");
+
+        contrato.AnadirParticipacion(segunda, Inicio.AddDays(5)).EstaActiva.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Retirar_no_se_programa_ni_pasa_del_fin_contratado()
+    {
+        var hoy = DiaDeNegocio.De(Ahora);
+        var segunda = Guid.NewGuid();
+        var futura = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        contrato.AnadirParticipacion(segunda, Inicio);
+        contrato.AnadirParticipacion(futura, hoy.AddDays(5));
+
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, hoy.AddDays(1), Usuario, Ahora))
+            .Should().Throw<ArgumentException>().WithMessage("*posterior a hoy*");
+        var trasElFin = new DateTime(2026, 4, 10, 9, 0, 0, DateTimeKind.Utc);
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(segunda, Fin.AddDays(1), Usuario, trasElFin))
+            .Should().Throw<ArgumentException>().WithMessage("*fin contratado*", "un contrato vencido sin finalizar sigue abierto");
+        FluentActions.Invoking(() => contrato.RetirarParticipacion(futura, hoy.AddDays(6), Usuario, Ahora))
+            .Should().Throw<ArgumentException>("la que aún no ha empezado se retira el día de su alta, no después");
+
+        contrato.RetirarParticipacion(segunda, hoy, Usuario, Ahora);
+        contrato.RetirarParticipacion(futura, hoy.AddDays(5), Usuario, Ahora);
+        contrato.Participaciones.Count(p => p.EstaActiva).Should().Be(1);
+    }
+
+    [Fact]
+    public void Anadir_y_retirar_renuevan_la_Version_del_contrato()
+    {
+        var segunda = Guid.NewGuid();
+        var contrato = Contrato(Guid.NewGuid());
+        var inicial = contrato.Version;
+
+        contrato.AnadirParticipacion(segunda, Inicio);
+        var trasAnadir = contrato.Version;
+        contrato.RetirarParticipacion(segunda, Inicio, Usuario, Ahora);
+
+        trasAnadir.Should().NotBe(inicial, "el cambio vive en otra tabla: sin renovar, EF no comprobaría la concurrencia del contrato");
+        contrato.Version.Should().NotBe(trasAnadir);
     }
 
     /// <summary>

@@ -733,6 +733,23 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
                 .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, $"cae_app_runtime no tiene {que}");
         }
 
+        // El conjunto exacto, por tabla y por columna: cualquier permiso de más (UPDATE de ContratoAccesoId, algo para
+        // aprovisionamiento, DELETE para soporte) cambia esta lista.
+        (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT r.rolname || ':' || a.privilege_type AS "Value"
+                  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE c.oid = 'public."ParticipacionesContratoAcceso"'::regclass
+                   AND r.rolname IN ('cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento')
+                UNION ALL
+                SELECT r.rolname || ':' || a.privilege_type || ':' || att.attname
+                  FROM pg_attribute att CROSS JOIN LATERAL aclexplode(att.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE att.attrelid = 'public."ParticipacionesContratoAcceso"'::regclass
+                   AND r.rolname IN ('cae_app_runtime', 'cae_app_soporte', 'cae_app_aprovisionamiento')
+                """).ToListAsync()).Should().BeEquivalentTo(
+            "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
+            "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:FechaRetirada", "cae_app_runtime:UPDATE:RetiradaPorUsuarioId",
+            "cae_app_runtime:UPDATE:RetiradaEnUtc", "cae_app_runtime:UPDATE:Version");
+
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
         await using (var catalogo = new NpgsqlCommand(
@@ -765,6 +782,9 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     public async Task Participaciones_borrar_el_contrato_con_la_identidad_de_la_retirada_las_borra()
     {
         await using var bootstrap = Contexto(_propietario.Id);
+        (await bootstrap.Database.SqlQueryRaw<bool>(
+                "SELECT (rolsuper OR rolbypassrls) AS \"Value\" FROM pg_roles WHERE rolname = current_user").SingleAsync())
+            .Should().BeTrue("la retirada usa la identidad de bootstrap, que salta RLS");
         (await bootstrap.Database.SqlQueryRaw<string>(
                 "SELECT confdeltype::text AS \"Value\" FROM pg_constraint WHERE conname = 'FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~'")
             .SingleAsync()).Should().Be("c", "la FK de la participación hacia el contrato es ON DELETE CASCADE");
