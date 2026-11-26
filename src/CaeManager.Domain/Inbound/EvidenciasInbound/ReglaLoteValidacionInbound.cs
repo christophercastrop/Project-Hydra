@@ -50,6 +50,7 @@ public static class ReglaLoteValidacionInbound
             return MotivoRechazoLoteValidacionInbound.DocumentosDistintos;
 
         // Varios Centros: cada elemento es un contrato de acceso distinto.
+        // shortcut: el contrato de acceso sustituye al Centro porque hoy cada contrato tiene un solo Centro (DL 1437), si un contrato llega a abarcar varios Centros la clave debe pasar a ser el Centro.
         if (elementos.Select(e => e.ContratoAccesoId).Distinct().Count() != elementos.Count)
             return MotivoRechazoLoteValidacionInbound.CentroRepetido;
 
