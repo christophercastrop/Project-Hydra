@@ -8,9 +8,6 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.ContratosAcceso;
-using CaeManager.Domain.Inbound.EvidenciasInbound;
-using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -99,17 +96,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
 
-        // Sin lecturas con seguimiento: el DbContext del circuito vive mucho y no refrescaría un veredicto de otra sesión.
         var hoy = DiaDeNegocio.Hoy();
-        var centroIds = await contratosContext.ContratosAcceso.AsNoTracking()
-            .Where(c => c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
-            .Where(ContratoAcceso.EstaVigenteEn(hoy))
-            .Select(c => c.CentroId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        if (centrosVisibles is not null)
-            centroIds = centroIds.Where(centrosVisibles.Contains).ToList();
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
         if (centroIds.Count == 0)
             return InformeCumplimientoInboundDto.Vacio;
 
@@ -156,73 +144,22 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
-        var contratos = new List<ContratoAcceso>();
-        foreach (var contrato in candidatos)
-        {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-                contratos.Add(contrato);
-        }
-
-        if (contratos.Count == 0)
-            return [];
-
-        var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
-            .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .ToListAsync(cancellationToken);
-        var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
-            contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
-            cancellationToken);
-        var exigidos = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, cancellationToken);
-        var deEmpresa = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
-        var deTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
-
+        var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
-        foreach (var contrato in contratos)
+        foreach (var (contrato, requisitos) in contratos)
         {
-            var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var evaluadasEmpresa = EvaluarUnoPorTipo(
-                deEmpresa, delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista);
-            var evaluadasTrabajadores = new List<RequisitoValorado>();
-            foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
-            {
-                // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
-                var propias = porTrabajador.ToList();
-                var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                evaluadasTrabajadores.AddRange(EvaluarUnoPorTipo(
-                    deTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
-                    ajenas.Select(e => e.Id).ToHashSet()));
-            }
+            var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
+            var deTrabajador = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
 
             // shortcut: sin No aplica persistido, sumarlo cuando exista la excepción de B-16
             var recuento = new RecuentoCumplimientoInbound(
-                evaluadasEmpresa.Count(AlDia), evaluadasEmpresa.Count(e => !AlDia(e)),
-                evaluadasTrabajadores.Count(AlDia), evaluadasTrabajadores.Count(e => !AlDia(e)));
+                deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
+                deTrabajador.Count(ValoracionCumplimientoInbound.AlDia), deTrabajador.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
             porEmpresa[contrato.EmpresaContratistaId] =
                 porEmpresa.TryGetValue(contrato.EmpresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
 
         return porEmpresa;
     }
-
-    /// <summary>
-    /// Un resultado por tipo de documento: si dos plantillas (Centro y Cliente empresarial) piden el mismo tipo, el gate las evalúa
-    /// por separado y basta que una bloquee; aquí cuenta el peor, para no contar dos veces el mismo documento.
-    /// </summary>
-    private static List<RequisitoValorado> EvaluarUnoPorTipo(
-        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null) =>
-        exigidos
-            .GroupBy(x => x.Requisito.TipoDocumentoId)
-            .Select(grupo =>
-            {
-                var valorados = ValoradorRequisitoInbound.Evaluar(grupo.ToList(), delSujeto, hoy, sujeto, ajenas);
-                return valorados.FirstOrDefault(v => !AlDia(v)) ?? valorados[0];
-            })
-            .ToList();
-
-    /// <summary>Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10).</summary>
-    private static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
 }
