@@ -290,6 +290,56 @@ public class ObtenerInformeCumplimientoInboundTests
         (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((1, 0));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_mismo_tipo_con_resultados_distintos_en_dos_plantillas_cuenta_el_peor(bool laEstrictaEsLaDelCentro)
+    {
+        // El gate evalúa cada plantilla por separado y basta que una bloquee: aquí el seguro está al día para la que deja
+        // al documento fijar el vencimiento (2027) y vencido para la que lo fija en 6 meses desde la emisión (julio de 2026).
+        // Se prueba con la estricta en cada plantilla porque el orden entre dos requisitos del mismo tipo no está fijado.
+        _plantillas.Plantillas.Clear();
+        var delCentro = PlantillaRequisitos.ParaCentro(_centro.Id);
+        var delCliente = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(delCentro, _seguro, laEstrictaEsLaDelCentro ? ModoVigenciaRequisito.Fija : ModoVigenciaRequisito.LaPoneElDocumento,
+            laEstrictaEsLaDelCentro ? 6 : null);
+        Requisito(delCliente, _seguro, laEstrictaEsLaDelCentro ? ModoVigenciaRequisito.LaPoneElDocumento : ModoVigenciaRequisito.Fija,
+            laEstrictaEsLaDelCentro ? null : 6);
+        _plantillas.Plantillas.Add(delCentro);
+        _plantillas.Plantillas.Add(delCliente);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((0, 1), "cuenta el peor de los dos, no el mejor ni el primero");
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_cuenta_pero_la_cartera_no_ve_no_aporta_filas_ni_requisitos_ni_No_aptos_si_hay_otro_visible()
+    {
+        var aptitud = Aptitud();
+        var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
+        _empresas.ListaEmpresas.Add(cimentaciones);
+        var clienteNoVisible = Guid.NewGuid();
+        var delClienteNoVisible = PlantillaRequisitos.ParaExigenciasDe(clienteNoVisible);
+        var curso = Tipo("Curso de orden y limpieza", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(delClienteNoVisible, curso, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(delClienteNoVisible);
+        var noVisible = Contrato(_centro.Id, cimentaciones.Id, clienteNoVisible);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 3, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 9, 1), contrato: noVisible, conclusion: ConclusionAptitud.NoApto);
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+
+        var fila = informe.Centros.Single().EmpresasContratistas.Should().ContainSingle("la Empresa del contrato no visible no sale").Subject;
+        fila.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
+        fila.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 2, 0),
+            "ni sus exigencias ni su No apto afectan al contrato visible");
+    }
+
     [Fact]
     public async Task El_mismo_tipo_en_dos_plantillas_sin_documento_cuenta_una_vez_como_no_al_dia()
     {

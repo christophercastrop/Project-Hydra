@@ -35,7 +35,7 @@ public record RecuentoCumplimientoInbound(
         RequisitosTrabajadorAlDia + otro.RequisitosTrabajadorAlDia, RequisitosTrabajadorNoAlDia + otro.RequisitosTrabajadorNoAlDia);
 }
 
-/// <summary>El cumplimiento de una Empresa contratista en un Centro (todos sus contratos de acceso que cuentan en él).</summary>
+/// <summary>El cumplimiento de una Empresa contratista en un Centro (sus contratos de acceso que cuentan en él y que el actor ve).</summary>
 public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string EmpresaContratista, RecuentoCumplimientoInbound Recuento);
 
 /// <summary>El cumplimiento de un Centro, por Empresa contratista, con su total.</summary>
@@ -51,7 +51,7 @@ public record InformeCumplimientoInboundDto(IReadOnlyList<CumplimientoCentroDto>
 /// <summary>
 /// Informe de cumplimiento documental del Tenant TCE del Gestor CAE (IN-53a): por Centro y por Empresa contratista, cuántos
 /// requisitos de la Empresa y de sus Trabajadores están al día y cuántos no, con totales. Sin parámetros: lo que lee lo acota
-/// solo el Tenant del contexto y su RLS, nunca una coordenada que llegue en la petición.
+/// el Tenant del contexto y su RLS y la Asignación de Cartera del actor, nunca una coordenada que llegue en la petición.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimientoInboundDto>;
