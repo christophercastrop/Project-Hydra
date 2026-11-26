@@ -25,8 +25,8 @@ public enum OlaAvisoVencimientoInbound
 
 /// <summary>
 /// Un requisito obligatorio que no está al día, o que lo está solo por su tolerancia, de la Empresa contratista o de uno de sus
-/// Trabajadores en un contrato de acceso. <see cref="Causa"/> va vacía cuando el tipo revela salud: no se dice por qué un
-/// certificado de aptitud no acredita.
+/// Trabajadores en un contrato de acceso. <see cref="Causa"/> y <see cref="Vencimiento"/> van vacíos cuando el tipo revela salud:
+/// no se dice por qué un certificado de aptitud no acredita ni si está vencido (como «Aptos hoy», art. 9 RGPD).
 /// </summary>
 public record RequisitoPendienteDto(
     Guid ContratoAccesoId, Guid CentroId, Guid TipoDocumentoId, string Requisito, SujetoDelRequisitoInbound Sujeto,
@@ -55,7 +55,9 @@ public record ReclamacionRequisitosInboundDto(IReadOnlyList<ReclamacionEmpresaCo
 /// <summary>
 /// Selector de la reclamación diaria de requisitos Inbound (IN-52a): para el Tenant TCE del contexto y un día de negocio
 /// (<paramref name="Dia"/>; sin él, hoy), qué hay que reclamar a cada Empresa contratista. No envía nada ni recuerda qué se
-/// reclamó: el envío y la programación diaria son de Comunicaciones.
+/// reclamó: el envío y la programación diaria son de Comunicaciones. <paramref name="Dia"/> sirve para ver o programar un día de
+/// hoy en adelante: el valorador lee las evidencias tal como están ahora, así que para un día pasado no reconstruye lo que
+/// entonces se habría reclamado.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerReclamacionRequisitosInboundQuery(DateOnly? Dia = null) : IRequest<ReclamacionRequisitosInboundDto>;
@@ -129,7 +131,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                         pendientes.Add((contrato.EmpresaContratistaId, new RequisitoPendienteDto(
                             contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
                             r.TrabajadorOrigenId, r.TrabajadorNombre, resultado.Estado == EstadoAptitudInbound.EnTolerancia,
-                            r.Valorado.RevelaSalud ? null : resultado.Causa, resultado.Vencimiento)));
+                            r.Valorado.RevelaSalud ? null : resultado.Causa, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
                     }
                 }
             }

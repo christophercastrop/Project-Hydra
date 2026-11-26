@@ -179,6 +179,27 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Un_certificado_de_aptitud_vencido_no_dice_ni_la_causa_ni_el_vencimiento()
+    {
+        // Sin tolerancia (R-6): vencido el 01/01/2026 es indistinguible, para quien recibe el DTO, de no tener documento.
+        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2025, 1, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.Requisito.Should().Be("Certificado de aptitud");
+        pendiente.Causa.Should().BeNull();
+        pendiente.Vencimiento.Should().BeNull("la fecha delataría que está vencido y no que no acredita");
+        pendiente.EnTolerancia.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Se_agrupa_por_Empresa_contratista_con_pendientes_y_avisos_de_cada_una()
     {
         var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
