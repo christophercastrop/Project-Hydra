@@ -59,12 +59,6 @@ Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec :: ObtenerCarnesTecQueryHand
 # capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant entero; no
 # recorta por cartera. Si la autoridad se abre a otro rol, la Query tiene que recortar por IAlcanceDatosService y esta linea sale.
 Inbound.AccesoFisico.IngresosTec :: ObtenerIngresosTecQueryHandler[Inbound.AccesoFisico.IngresosTec.ObtenerIngresosTecQuery] = 1
-# Informe de cumplimiento documental del Tenant TCE (IN-53a): cuenta requisitos al dia y no al dia por Centro y por Empresa
-# contratista, con el mismo universo y el mismo veredicto que el gate (ValoradorRequisitoInbound). Es un informe del Tenant
-# entero para quien valida (ValidarInbound) y opera del lado de gestion, sin recorte por Asignacion de Cartera por decision de la
-# subcoordinadora de Inbound (4a): decide la capacidad, no la cartera. Si el informe pasa a acotarse por cartera, la Query
-# tiene que recortar por IAlcanceDatosService y esta linea sale.
-Inbound.ContratosAcceso.Informes :: ObtenerInformeCumplimientoInboundQueryHandler[Inbound.ContratosAcceso.Informes.ObtenerInformeCumplimientoInboundQuery] = 1
 Bandeja.Queries.ObtenerBandejaAgrupada :: ObtenerBandejaAgrupadaQueryHandler[Bandeja.Queries.ObtenerBandejaAgrupada.ObtenerBandejaAgrupadaQuery] = 1
 Bandeja.Queries.ObtenerBandejaGestor :: ObtenerBandejaGestorQueryHandler[Bandeja.Queries.ObtenerBandejaGestor.ObtenerBandejaGestorQuery] = 1
 BusquedaGlobal.Queries.ObtenerRecientes :: ObtenerRecientesQueryHandler[BusquedaGlobal.Queries.ObtenerRecientes.ObtenerRecientesQuery] = 1

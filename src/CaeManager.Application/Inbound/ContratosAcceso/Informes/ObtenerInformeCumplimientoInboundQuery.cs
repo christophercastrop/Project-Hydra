@@ -9,6 +9,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -64,14 +65,19 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 ///
 /// <para>
 /// <b>Autorización.</b> Pide <see cref="CapacidadInbound.ValidarInbound"/> (el Gestor CAE: el informe lleva el recuento por
-/// requisito de lo que valida) y que el actor opere del lado de gestión; si no, informe vacío sin decir cuál falla. No recorta por
-/// Asignación de Cartera (decisión de la subcoordinadora de Inbound): lo único que acota es el Tenant del contexto.
+/// requisito de lo que valida) y que el actor opere del lado de gestión; si no, informe vacío sin decir cuál falla. Recorta por
+/// Asignación de Cartera como «Aptos hoy»: solo los Centros que el actor ve (<c>ObtenerCentroIdsVisiblesAsync</c>) y solo los
+/// contratos de los Clientes empresariales que ve (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>); los «No apto» ajenos
+/// solo cuentan de contratos visibles. Además, el Tenant del contexto y su RLS.
 /// </para>
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Sin «No aplica»: no hay excepción persistida (B-16); cuando exista, un «No aplica» vigente
 /// contará como cumplido. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1 de «Aptos hoy»). (3) Hereda
-/// los huecos del gate: no hay resolución por capas ni se evalúa la máscara de contratación ni <c>SePideA</c>.
+/// los huecos del gate: no hay resolución por capas ni se evalúa la máscara de contratación ni <c>SePideA</c>. (4) La unidad es el
+/// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
+/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por dos plantillas (Centro y Cliente empresarial) cuenta
+/// una vez, con el peor resultado, como el gate (basta que uno bloquee).
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(
@@ -101,12 +107,23 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             .Select(c => c.CentroId)
             .Distinct()
             .ToListAsync(cancellationToken);
+        var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+        if (centrosVisibles is not null)
+            centroIds = centroIds.Where(centrosVisibles.Contains).ToList();
         if (centroIds.Count == 0)
             return InformeCumplimientoInboundDto.Vacio;
 
         var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa)>();
         foreach (var centroId in centroIds)
-            porCentro.Add((centroId, await RecontarCentroAsync(centroId, hoy, cancellationToken)));
+        {
+            var porEmpresa = await RecontarCentroAsync(centroId, hoy, cancellationToken);
+            // Un Centro sin ningún contrato visible para el actor no aparece (ni su nombre).
+            if (porEmpresa.Count > 0)
+                porCentro.Add((centroId, porEmpresa));
+        }
+
+        if (porCentro.Count == 0)
+            return InformeCumplimientoInboundDto.Vacio;
 
         var empresaIds = porCentro.SelectMany(c => c.PorEmpresa.Keys).Distinct().ToList();
         var empresas = await empresasContext.Empresas
@@ -139,13 +156,25 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var contratos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
+        var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
+        var contratos = new List<ContratoAcceso>();
+        foreach (var contrato in candidatos)
+        {
+            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+                contratos.Add(contrato);
+        }
+
+        if (contratos.Count == 0)
+            return [];
+
         var contratoIds = contratos.Select(c => c.Id).ToList();
         var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => contratoIds.Contains(e.ContratoAccesoId))
             .ToListAsync(cancellationToken);
         var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, contratos, evidencias, null, _ => Task.FromResult(true), cancellationToken);
+            contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
+            contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
+            cancellationToken);
         var exigidos = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, cancellationToken);
         var deEmpresa = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
         var deTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
@@ -154,7 +183,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         foreach (var contrato in contratos)
         {
             var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
+            var evaluadasEmpresa = EvaluarUnoPorTipo(
                 deEmpresa, delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista);
             var evaluadasTrabajadores = new List<RequisitoValorado>();
             foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
@@ -162,7 +191,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
                 // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
                 var propias = porTrabajador.ToList();
                 var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                evaluadasTrabajadores.AddRange(ValoradorRequisitoInbound.Evaluar(
+                evaluadasTrabajadores.AddRange(EvaluarUnoPorTipo(
                     deTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
                     ajenas.Select(e => e.Id).ToHashSet()));
             }
@@ -177,6 +206,22 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
 
         return porEmpresa;
     }
+
+    /// <summary>
+    /// Un resultado por tipo de documento: si dos plantillas (Centro y Cliente empresarial) piden el mismo tipo, el gate las evalúa
+    /// por separado y basta que una bloquee; aquí cuenta el peor, para no contar dos veces el mismo documento.
+    /// </summary>
+    private static List<RequisitoValorado> EvaluarUnoPorTipo(
+        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
+        IReadOnlySet<Guid>? ajenas = null) =>
+        exigidos
+            .GroupBy(x => x.Requisito.TipoDocumentoId)
+            .Select(grupo =>
+            {
+                var valorados = ValoradorRequisitoInbound.Evaluar(grupo.ToList(), delSujeto, hoy, sujeto, ajenas);
+                return valorados.FirstOrDefault(v => !AlDia(v)) ?? valorados[0];
+            })
+            .ToList();
 
     /// <summary>Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10).</summary>
     private static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
