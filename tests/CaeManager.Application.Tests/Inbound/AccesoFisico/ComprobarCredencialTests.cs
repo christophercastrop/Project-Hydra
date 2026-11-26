@@ -368,7 +368,7 @@ public partial class ComprobarCredencialTests
     [InlineData("serie antigua")]
     [InlineData("fecha máxima vencida")]
     [InlineData("otro Centro")]
-    public async Task Una_credencial_que_no_vale_da_siempre_la_misma_respuesta_sin_ningun_dato(string caso)
+    public async Task Sin_entrada_abierta_una_credencial_que_no_vale_da_siempre_la_misma_respuesta_sin_ningun_dato(string caso)
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);

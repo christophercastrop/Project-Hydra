@@ -166,6 +166,49 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Should().ContainSingle("comprobar no escribe nada");
     }
 
+    // El token caducado solo (credencial Emitida y de serie vigente) también tiene que llegar a «Registrar salida»: sin esto la
+    // portería no ofrecería la salida que el comando sí admite (DI-4).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_el_token_caducado_y_la_entrada_abierta_de_esa_credencial_la_comprobacion_tambien_solo_ofrece_la_salida(string? caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token(fechaMaxima: Ayer);
+        if (caso is not null) Invalidar(caso);
+
+        var dto = await ComprobarOk(token);
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida, "no puede entrar");
+        dto.SoloSalida.Should().BeTrue();
+        dto.Nombre.Should().Be(_credencial.SujetoNombre);
+        (dto.DocumentoIdentidad, dto.FechaMaxima, dto.TrabajadorId).Should().Be(((string?)null, (DateOnly?)null, (Guid?)null), "ningún otro dato");
+
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "lo que la comprobación ofrece, el comando lo admite");
+    }
+
+    // Hueco declarado en la PR, no regla de producto: la relajación no mira el medio (como en SalidaTokenCaducado.cs).
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Hoy_la_salida_sin_conexion_con_la_credencial_que_ya_no_vale_tambien_se_registra(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        var resultado = await Registrar(new RegistrarSalidaCommand(
+            token, _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+    }
+
     [Theory]
     [InlineData("revocada")]
     [InlineData("caducada")]

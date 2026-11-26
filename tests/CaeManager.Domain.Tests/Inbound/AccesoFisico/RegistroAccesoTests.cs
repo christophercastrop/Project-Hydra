@@ -127,14 +127,14 @@ public class RegistroAccesoTests
         RegistroAcceso.EsEntradaAbiertaDeLaCredencial(null, sujeto.CredencialId).Should().BeFalse("no hay entrada");
     }
 
-    // Decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir. Revocar, Caducar y Regenerar conservan el Id
-    // de la credencial con el que se registró la entrada, así que su entrada abierta sigue siendo «de esa credencial» y la salida
-    // se registra como No autorizado; una credencial reemitida es otra (otro Id) y no la abre por esta vía.
+    // Apoyo de la decisión del 2026-11-25 (la regla en sí se prueba en Application, ComprobarCredencialTests.SalidaSiempre.cs):
+    // la bitácora no mira el estado de la credencial, solo su Id. Lo que fija este test es que Revocar, Caducar y Regenerar
+    // conservan ese Id, así que la entrada abierta sigue siendo «de esa credencial»; una credencial reemitida es otra (otro Id).
     [Theory]
     [InlineData("revocada")]
     [InlineData("caducada")]
     [InlineData("serie antigua")]
-    public void Con_la_credencial_revocada_caducada_o_regenerada_su_entrada_abierta_sigue_siendo_suya_y_la_salida_se_registra(string caso)
+    public void Revocar_caducar_o_regenerar_conservan_el_Id_y_la_entrada_abierta_sigue_siendo_de_esa_credencial(string caso)
     {
         var credencial = CredencialAcceso.Emitir(
             new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Usuario, Ocurrido.AddDays(-1));

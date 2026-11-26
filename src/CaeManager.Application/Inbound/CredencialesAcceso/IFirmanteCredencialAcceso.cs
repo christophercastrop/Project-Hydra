@@ -36,7 +36,9 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// Nace una activa nueva y la activa pasa a anterior (solo verifica). Las anteriores se conservan mientras hayan firmado
     /// alguna fecha máxima no vencida (plan AF-03: conviven «hasta la mayor fecha máxima emitida») y se retiran después.
     /// Al retirarlas, la salida sobre una entrada abierta con un token caducado firmado por ellas deja de registrarse
-    /// (<see cref="CredencialVerificada.Cubre"/>): conectar esta rotación a un proceso exige decidir antes cuánto se conservan.
+    /// (<see cref="CredencialVerificada.Cubre"/>). Decisión del 2026-11-25: la clave pública se conserva 30 días después de su
+    /// última fecha máxima, solo para verificar salidas; se aplica al conectar esta rotación a un proceso (O0-2), y hoy esta
+    /// implementación todavía las retira al vencer esa fecha.
     /// </summary>
     void Rotar();
 
@@ -68,7 +70,7 @@ public sealed record CredencialVerificada(
     /// credencial en el Centro. Un Centro ausente no se admite por ninguna vía. Límite: el token tiene que seguir verificando.
     /// La rotación del llavero retira las claves anteriores cuando vence la mayor fecha máxima que firmaron
     /// (<see cref="IAdministradorLlaveroCredencialAcceso.Rotar"/>), y desde entonces su token caducado responde como un
-    /// <c>kid</c> desconocido. Hoy nadie llama a <c>Rotar</c>; conservar claves más tiempo para esta salida está sin decidir.
+    /// <c>kid</c> desconocido. Hoy nadie llama a <c>Rotar</c>; la conservación de 30 días decidida el 2026-11-25 llega con O0-2.
     /// </summary>
     public bool Cubre(Guid centroId) => Centros.Any(c => c.CentroId == centroId);
 }

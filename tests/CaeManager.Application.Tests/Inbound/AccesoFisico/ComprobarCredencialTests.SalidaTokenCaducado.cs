@@ -61,8 +61,9 @@ public partial class ComprobarCredencialTests
         _registros.Filas.Should().HaveCount(2);
     }
 
-    // Hueco declarado en la PR de O0-3, no regla de producto: la relajación no mira el medio, así que una salida que llega al
-    // servidor como «sin conexión» con el token caducado también se registra. D-29 y el cierre de AF-12 hablan de lo que decide
+    // Hueco declarado en las PR de O0-3 y O0-3b, no regla de producto: la relajación no mira el medio, así que una salida que
+    // llega al servidor como «sin conexión» con el token caducado también se registra (y con la credencial revocada, Caducada
+    // o de serie antigua: ComprobarCredencialTests.SalidaSiempre.cs). D-29 y el cierre de AF-12 hablan de lo que decide
     // el dispositivo sin conexión, que todavía no existe; si AF-12 fija otra cosa para la salida, este test lo hará visible.
     [Fact]
     public async Task Hoy_la_salida_sin_conexion_con_el_token_caducado_tambien_se_registra()
