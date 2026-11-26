@@ -310,10 +310,6 @@ public enum VeredictoRegistroAcceso
 }
 
 /// <summary>
-/// La bitácora del Tenant TCE activo (filtro de Tenant y RLS). Solo lee y añade: no hay ninguna vía que cambie o borre una fila.
-/// Las lecturas van sin seguimiento: el contexto de la portería es el del circuito y vive mucho.
-/// </summary>
-/// <summary>
 /// La lectura de la bitácora que necesita la comprobación de la portería, sin ninguna vía para escribir: comprobar no escribe
 /// nada (O6), y solo mira si hay una entrada abierta sobre la que ofrecer la salida.
 /// </summary>
@@ -324,6 +320,10 @@ public interface ILectorUltimoRegistroAcceso
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// La bitácora del Tenant TCE activo (filtro de Tenant y RLS). Solo lee y añade: no hay ninguna vía que cambie o borre una fila.
+/// Las lecturas van sin seguimiento: el contexto de la portería es el del circuito y vive mucho.
+/// </summary>
 public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
 {
     Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
