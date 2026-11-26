@@ -80,8 +80,9 @@ public record ObtenerReclamacionRequisitosInboundQuery(DateOnly? Dia = null) : I
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
 /// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
-/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud no
-/// se devuelve la causa.
+/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud, un
+/// Pendiente no lleva ni la causa ni el vencimiento (decisión conservadora). Un Aviso de ese tipo sí lleva el vencimiento: solo hay
+/// un Apto vigente y «Aptos hoy» ya lo publica.
 /// </para>
 /// </summary>
 public class ObtenerReclamacionRequisitosInboundQueryHandler(
