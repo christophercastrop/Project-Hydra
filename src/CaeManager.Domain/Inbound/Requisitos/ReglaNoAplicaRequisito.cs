@@ -11,6 +11,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// </list>
 /// </summary>
 // shortcut: sin consumidor hasta que B-16 añada la entidad (necesita esquema); la guarda de duplicados exige además un índice único parcial
+// shortcut: «nunca N1» cubre solo LegalN1; el front excluye además «Preventivo» (ModeloConfiguracionInbound.AdmiteNoAplica), que el dominio no
+// distingue: B-16 no debe tomar AdmiteNoAplica como la guarda completa hasta decidir esa marca (DECISIÓN NECESARIA del inventario IN-50)
 public static class ReglaNoAplicaRequisito
 {
     public const int LongitudMaximaDescripcion = 2000;
@@ -38,7 +40,8 @@ public static class ReglaNoAplicaRequisito
 
     /// <summary>
     /// Q12: ya hay un «No aplica» activo sobre ese requisito y ese sujeto. <paramref name="sujetoId"/> nulo es el de la Empresa
-    /// contratista o todo el contrato de acceso; no choca con el de un Trabajador concreto.
+    /// contratista o todo el contrato de acceso; no choca con el de un Trabajador concreto. <paramref name="activos"/> son solo los
+    /// no retirados: quien llama no pasa los retirados, o el requisito quedaría bloqueado para siempre.
     /// </summary>
     public static bool HayDuplicadoActivo(
         IEnumerable<(Guid RequisitoId, Guid? SujetoId)> activos, Guid requisitoId, Guid? sujetoId)

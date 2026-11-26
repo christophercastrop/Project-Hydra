@@ -46,6 +46,9 @@ public class ReglaNoAplicaRequisitoTests
         ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, null).Should().BeFalse("la Empresa no es el Trabajador");
         ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, Guid.NewGuid(), trabajador).Should().BeFalse("otro requisito");
         ReglaNoAplicaRequisito.HayDuplicadoActivo([], requisito, trabajador).Should().BeFalse();
+
+        var delaEmpresa = new List<(Guid, Guid?)> { (requisito, null) };
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(delaEmpresa, requisito, null).Should().BeTrue("dos de la Empresa sobre el mismo requisito");
     }
 
     [Theory]
