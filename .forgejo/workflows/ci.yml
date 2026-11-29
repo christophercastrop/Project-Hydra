@@ -130,7 +130,8 @@ jobs:
     # --blame-hang (ver ese paso). Sin esto, el techo es el de GitHub, 6 h: el
     # 2026-10-26 (PR #1729) el bloque 1 estuvo 78 min colgado en ese paso
     # hasta que alguien canceló a mano.
-    timeout-minutes: 75
+    # En Forgejo el paso sube a 65 min (ver «Ejecutar el bloque»), y el job a 100.
+    timeout-minutes: 100
     needs: [alcance, compilacion-compartida]
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'push' || needs.alcance.outputs.integracion != 'false') }}
     permissions:
@@ -404,8 +405,12 @@ jobs:
       # El timeout del paso (40 min, ~2,7× el bloque más lento medido, 14,7)
       # es la red si blame no llega a cortar; al ser del paso y no del job,
       # los pasos de diagnóstico con failure() de abajo sí se ejecutan.
+      # En Forgejo (runner en WSL de la ROG: 6 CPU y 2 jobs a la vez) el bloque 2
+      # se cortó a los 40 min sin cuelgue: el último test había pasado 8 min antes
+      # y blame no saltó (run 13, tarea 131). Se sube a 65, por debajo de los 100
+      # del job para que los pasos de diagnóstico sigan corriendo.
       - name: Ejecutar el bloque
-        timeout-minutes: 40
+        timeout-minutes: 65
         run: >
           dotnet test tests/CaeManager.IntegrationTests --no-build --logger "console;verbosity=normal"
           --logger "trx;LogFileName=bloque-${{ matrix.bloque }}.trx"
