@@ -274,13 +274,26 @@ jobs:
       # cambio de lo que se prueba. Los contenedores de servicio no admiten
       # argumentos de arranque, así que se fija con ALTER SYSTEM y se
       # reinicia; el SHOW final falla el paso si no quedó aplicado.
+      # En Forgejo `job.services.postgres.id` llega vacío. El contenedor del servicio
+      # se localiza por la IP a la que resuelve `postgres` en la red propia del job;
+      # cada red tiene su subred, así que la IP no coincide con la de otro job.
+      - name: Localizar el contenedor del servicio postgres
+        run: |
+          set -euo pipefail
+          ip=$(getent hosts postgres | awk '{print $1; exit}')
+          test -n "$ip"
+          id=$(docker ps -q | xargs -r docker inspect -f '{{.Id}}{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}' \
+            | awk -v ip="$ip" '{for (i = 2; i <= NF; i++) if ($i == ip) { print $1; exit }}')
+          test -n "$id"
+          echo "POSTGRES_CONTAINER=$id" >> "$GITHUB_ENV"
+
       - name: Ampliar la tabla de cerrojos del clúster de pruebas
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
-          docker restart ${{ job.services.postgres.id }}
+          docker restart "$POSTGRES_CONTAINER"
           for i in $(seq 1 30); do
             pg_isready -h localhost -U postgres && break
             sleep 2
@@ -424,7 +437,7 @@ jobs:
       # haciendo fsync de la ultima base borrada" (contencion de E/O).
       - name: Guardar el log de PostgreSQL de este bloque
         if: failure()
-        run: docker logs ${{ job.services.postgres.id }} > postgres-bloque-${{ matrix.bloque }}.log 2>&1
+        run: docker logs "$POSTGRES_CONTAINER" > postgres-bloque-${{ matrix.bloque }}.log 2>&1
 
       - name: Diagnosticar el log de PostgreSQL si el bloque fallo
         if: failure()
@@ -1761,7 +1774,12 @@ jobs:
       - name: Instalar navegadores de Playwright
         uses: ./.github/actions/apt-acotado
         with:
-          comando: pwsh tests/CaeManager.E2ETests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+          # La imagen del runner de Forgejo no trae pwsh. playwright.ps1 solo llama al
+          # driver de Node que el paquete Microsoft.Playwright deja en .playwright, así
+          # que se invoca directamente: misma versión de navegador que el paquete.
+          comando: |
+            pw=tests/CaeManager.E2ETests/bin/Debug/net10.0/.playwright
+            "$pw/node/linux-x64/node" "$pw/package/cli.js" install --with-deps chromium
 
       # El logger "trx" no cambia qué se ejecuta ni qué hace fallar al job:
       # solo añade, junto al log de consola, un fichero con el nombre, el
@@ -2104,8 +2122,19 @@ jobs:
       - name: Extraer compilación compartida
         run: tar -xf compilacion-compartida.tar
 
+      # grafana/setup-k6-action consulta la API de GitHub con el token del job, que en
+      # Forgejo no vale allí (401 «Bad credentials»). Se instala la release v2.4.0
+      # con el hash de k6-v2.4.0-checksums.txt.
       - name: Instalar k6
-        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/k6.tar.gz" \
+            https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz
+          echo "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87  $RUNNER_TEMP/k6.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/k6-bin"
+          tar -xzf "$RUNNER_TEMP/k6.tar.gz" -C "$RUNNER_TEMP/k6-bin" --strip-components=1 k6-v2.4.0-linux-amd64/k6
+          "$RUNNER_TEMP/k6-bin/k6" version
+          echo "$RUNNER_TEMP/k6-bin" >> "$GITHUB_PATH"
 
       # Arranca el mismo binario que se despliega en el VPS, en segundo plano,
       # contra el Postgres del job — mismo patrón que WebAppFixture en los
