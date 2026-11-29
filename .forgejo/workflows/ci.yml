@@ -2362,6 +2362,15 @@ jobs:
   deploy-script-tests:
     name: Prueba de mutación — SHA determinista en el despliegue
     runs-on: ubuntu-latest
+    # backup-borg.tests.sh prueba con `unshare -m` y `mount --bind` reales el
+    # aislamiento de documentos/ (en CI no se puede omitir). En la VM de GitHub el
+    # job es root del host; en Forgejo corre en un contenedor sin CAP_SYS_ADMIN y
+    # `unshare` da «Operation not permitted». Se concede solo a este job, con la
+    # misma imagen que la etiqueta ubuntu-latest del runner. No amplía lo que ya
+    # tiene cualquier job del runner local, que monta el socket de Docker del host.
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04@sha256:f195e42bedd719818f81f28c6e54c1d08c5a8400f3012aa187cb90df3823e59a
+      options: --cap-add=SYS_ADMIN --init --add-host=forgejo.interno:host-gateway
     permissions:
       contents: read
     steps:
