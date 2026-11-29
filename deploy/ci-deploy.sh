@@ -926,6 +926,7 @@ verificar_firma_imagen() {
     local dir="$1" sha="$2" cosign="${COSIGN:-/usr/local/bin/cosign}"
     local re_manifiesto='^revision=([0-9a-f]{40})'$'\n''sha256=([0-9a-f]{64})$'
     local manifiesto revision hash_firmado hash_recibido
+    VIA_FIRMA_IMAGEN=""
     if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
         echo "::error::SHA no válido para verificar la imagen: '$sha'" >&2
         return 1
@@ -945,6 +946,7 @@ verificar_firma_imagen() {
             --certificate-github-workflow-repository "$REPOSITORIO_FIRMA_IMAGEN" \
             --certificate-github-workflow-sha "$sha" \
             "$dir/imagen.manifiesto"; then
+        VIA_FIRMA_IMAGEN="oidc"
         echo "Firma por la identidad OIDC de GitHub ($IDENTIDAD_FIRMA_IMAGEN)."
     elif [ ! -r "$CLAVE_PUBLICA_FIRMA_PROPIA" ]; then
         echo "::error::la firma de la imagen NO es válida para $sha (identidad exigida: $IDENTIDAD_FIRMA_IMAGEN; sin clave propia instalada en $CLAVE_PUBLICA_FIRMA_PROPIA) — no se despliega." >&2
@@ -956,6 +958,7 @@ verificar_firma_imagen() {
             --bundle "$dir/imagen.sigstore.json" \
             --key "$CLAVE_PUBLICA_FIRMA_PROPIA" \
             "$dir/imagen.manifiesto"; then
+        VIA_FIRMA_IMAGEN="clave"
         echo "::warning::firma por la clave propia TEMPORAL ($CLAVE_PUBLICA_FIRMA_PROPIA), aceptada hasta el $CADUCIDAD_FIRMA_PROPIA_TEXTO."
     else
         echo "::error::la firma de la imagen NO es válida para $sha (ni la identidad OIDC $IDENTIDAD_FIRMA_IMAGEN ni la clave propia $CLAVE_PUBLICA_FIRMA_PROPIA) — no se despliega." >&2
@@ -978,6 +981,47 @@ verificar_firma_imagen() {
         return 1
     fi
     echo "Firma de la imagen verificada: $sha, sha256 $hash_firmado."
+}
+
+# Contra la DEGRADACIÓN por la clave propia (revisión de Codex, 2026-11-29): el
+# checkout de resolve-deploy-sha.sh sustituye también ESTE fichero, que es el
+# comando forzado. Con la clave propia se puede firmar el manifiesto de
+# cualquier commit de main, incluido uno anterior a la firma de imágenes cuyo
+# ci-deploy.sh compila sin verificar nada; tras ese checkout, esa política vieja
+# seguiría instalada después de la caducidad. Así que, si la imagen entró por
+# la clave propia, el commit de destino tiene que traer un ci-deploy.sh con esta
+# misma política (la caducidad y la comprobación de vigencia); si no, se rechaza
+# ANTES del checkout. Por la vía OIDC no cambia nada: esa firma solo la emite el
+# workflow de main sobre su propio SHA, como hasta ahora. Cualquier otro valor de
+# VIA_FIRMA_IMAGEN (vacío incluido) falla cerrado.
+exigir_politica_de_firma_en_destino() {
+    local repo="$1" sha="$2" destino
+    case "${VIA_FIRMA_IMAGEN:-}" in
+        oidc) return 0 ;;
+        clave) ;;
+        *)
+            echo "::error::no consta por qué vía se verificó la firma — no se despliega." >&2
+            return 1
+            ;;
+    esac
+    if ! git -C "$repo" fetch origin main --quiet < /dev/null \
+            || ! git -C "$repo" cat-file -e "${sha}^{commit}" 2>/dev/null \
+            || ! git -C "$repo" merge-base --is-ancestor "$sha" origin/main; then
+        echo "::error::con la clave propia, $sha tiene que existir y ser ancestro de origin/main — no se despliega." >&2
+        return 1
+    fi
+    if ! destino="$(git -C "$repo" show "${sha}:deploy/ci-deploy.sh" 2>/dev/null)"; then
+        echo "::error::no se pudo leer deploy/ci-deploy.sh de $sha — no se despliega." >&2
+        return 1
+    fi
+    # Here-string y no `printf | grep -q`: con pipefail, grep -q cierra la tubería
+    # en la primera coincidencia y el SIGPIPE del printf haría fallar la guarda.
+    if ! grep -qx 'CADUCIDAD_FIRMA_PROPIA_EPOCH=[0-9][0-9]*' <<< "$destino" \
+            || ! grep -qxF '    elif ! firma_propia_vigente; then' <<< "$destino" \
+            || ! grep -qxF 'exigir_politica_de_firma_en_destino /opt/talveg "$SHA" || exit 1' <<< "$destino"; then
+        echo "::error::$sha trae un ci-deploy.sh sin la caducidad de la clave propia: desplegarlo con esa clave degradaría la verificación del VPS — no se despliega." >&2
+        return 1
+    fi
 }
 
 # Carga en Docker el tarball YA verificado y comprueba que trae la etiqueta que
@@ -1166,6 +1210,7 @@ verificar_firma_imagen "$DIR_IMAGEN" "$SHA" || exit 1
 # Recibir solo reservó el tamaño comprimido; `docker load` materializa las
 # capas sin comprimir. Ya autenticada, se mide expandida y se exige espacio.
 exigir_espacio_para_cargar "$DIR_IMAGEN" || exit 1
+exigir_politica_de_firma_en_destino /opt/talveg "$SHA" || exit 1
 
 bash /opt/talveg/deploy/resolve-deploy-sha.sh /opt/talveg "$SHA" < /dev/null
 

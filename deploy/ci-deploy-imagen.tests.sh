@@ -240,6 +240,64 @@ if COSIGN_ACEPTA=clave verificar_con_reloj "$VIGENTE" "$D3" "$SHA_OK" > /dev/nul
 fi
 echo "OK: con clave propia se siguen exigiendo el SHA del manifiesto y el hash del tarball"
 
+echo "=== Caso 4d: la clave propia no puede degradar el ci-deploy.sh del VPS ==="
+# Repositorio real: un remoto «origin» con dos commits en main. VIEJO trae un
+# ci-deploy.sh sin la caducidad (como los anteriores a este cambio); NUEVO trae
+# el de este árbol. Una rama fuera de main hace de commit no ancestro.
+REMOTO="$TMP/origen.git"; CLON="$TMP/talveg"
+git init -q --bare "$REMOTO"
+git init -q "$TMP/autor"
+(
+    cd "$TMP/autor"
+    git config user.email prueba@example.invalid; git config user.name prueba
+    git checkout -q -b main
+    mkdir -p deploy
+    printf '#!/bin/bash\n# política antigua: compila sin verificar firma\n' > deploy/ci-deploy.sh
+    git add deploy/ci-deploy.sh; git commit -q -m viejo
+    # Con la caducidad pero sin esta guarda: el siguiente salto ya no se frenaría.
+    grep -vxF 'exigir_politica_de_firma_en_destino /opt/talveg "$SHA" || exit 1' "$FICHERO_FUENTE" > deploy/ci-deploy.sh
+    git commit -q --allow-empty -am sin-guarda   # vacío solo si un mutante ya quitó la guarda
+    cp "$FICHERO_FUENTE" deploy/ci-deploy.sh
+    git add deploy/ci-deploy.sh; git commit -q --allow-empty -m nuevo
+    git push -q "$REMOTO" main
+    git checkout -q -b fuera HEAD~1
+    cp "$FICHERO_FUENTE" deploy/ci-deploy.sh; git commit -q --allow-empty -am fuera-de-main
+)
+SHA_VIEJO="$(git -C "$TMP/autor" rev-parse main~2)"
+SHA_SIN_GUARDA="$(git -C "$TMP/autor" rev-parse main~1)"
+SHA_NUEVO="$(git -C "$TMP/autor" rev-parse main)"
+SHA_FUERA="$(git -C "$TMP/autor" rev-parse fuera)"
+git clone -q "$REMOTO" "$CLON"
+git -C "$CLON" fetch -q "$TMP/autor" fuera   # el objeto existe en local, pero no está en main
+
+espera_rechazo_politica() {
+    local descripcion="$1" via="$2" sha="$3" patron="$4" salida
+    if salida="$(VIA_FIRMA_IMAGEN="$via"; exigir_politica_de_firma_en_destino "$CLON" "$sha" 2>&1)"; then
+        fallo "$descripcion: se aceptó"
+    fi
+    printf '%s' "$salida" | grep -q "$patron" || fallo "$descripcion: mensaje inesperado: $salida"
+    echo "OK: $descripcion"
+}
+( VIA_FIRMA_IMAGEN=clave; exigir_politica_de_firma_en_destino "$CLON" "$SHA_NUEVO" ) || fallo "clave propia: rechazó un destino con la misma política"
+echo "OK: clave propia hacia un commit de main con la política de caducidad"
+espera_rechazo_politica "clave propia hacia un ci-deploy.sh sin caducidad (degradación)" clave "$SHA_VIEJO" "degradaría"
+espera_rechazo_politica "clave propia hacia un ci-deploy.sh con caducidad pero sin esta guarda" clave "$SHA_SIN_GUARDA" "degradaría"
+espera_rechazo_politica "clave propia hacia un commit fuera de main" clave "$SHA_FUERA" "ancestro de origin/main"
+espera_rechazo_politica "clave propia hacia un commit inexistente" clave "$SHA_OTRO" "ancestro de origin/main"
+espera_rechazo_politica "vía de firma desconocida (vacía)" "" "$SHA_NUEVO" "no consta por qué vía"
+espera_rechazo_politica "vía de firma desconocida (otra)" "sin-firma" "$SHA_NUEVO" "no consta por qué vía"
+( VIA_FIRMA_IMAGEN=oidc; exigir_politica_de_firma_en_destino "$TMP/no-es-un-repo" "$SHA_VIEJO" ) || fallo "OIDC: la guarda de la clave propia bloqueó la vía OIDC"
+echo "OK: la vía OIDC no pasa por esta guarda"
+# verificar_firma_imagen deja la vía correcta, y la reinicia en cada llamada.
+( VIA_FIRMA_IMAGEN=clave; COSIGN_ACEPTA=oidc verificar_con_reloj "$VIGENTE" "$D1" "$SHA_OK" > /dev/null; ) || fallo "OIDC válida rechazada"
+via="$(CLAVE_PUBLICA_FIRMA_PROPIA="$CLAVE_INSTALADA"; ahora_epoch() { echo "$VIGENTE"; }; COSIGN_ACEPTA=clave COSIGN="$COSIGN_VIAS" verificar_firma_imagen "$D1" "$SHA_OK" > /dev/null; echo "$VIA_FIRMA_IMAGEN")"
+[ "$via" = "clave" ] || fallo "tras una firma de clave, VIA_FIRMA_IMAGEN='$via'"
+via="$(VIA_FIRMA_IMAGEN=clave; COSIGN="$COSIGN_FALSO" verificar_firma_imagen "$D1" "$SHA_OK" > /dev/null; echo "$VIA_FIRMA_IMAGEN")"
+[ "$via" = "oidc" ] || fallo "tras una firma OIDC, VIA_FIRMA_IMAGEN='$via' (no se reinició)"
+via="$(VIA_FIRMA_IMAGEN=clave; COSIGN="$COSIGN_FALSO" COSIGN_SALIDA=1 verificar_firma_imagen "$D1" "$SHA_OK" > /dev/null 2>&1; echo "$VIA_FIRMA_IMAGEN")"
+[ -z "$via" ] || fallo "tras un rechazo, VIA_FIRMA_IMAGEN='$via' (debía quedar vacía)"
+echo "OK: verificar_firma_imagen fija la vía y la reinicia en cada llamada"
+
 echo "=== Caso 4b: espacio en disco antes de recibir ==="
 if ESPACIO_LIBRE_FORZADO=$(( MAX_BYTES_IMAGEN + RESERVA_BYTES_DISCO - 1 )) exigir_espacio_para_recibir "$TMP" 2>/dev/null; then
     fallo "aceptó recibir sin espacio para la imagen más la reserva"
@@ -314,14 +372,15 @@ L_TRAP="$(linea "trap 'rm -rf \"\\\$DIR_IMAGEN\"' EXIT")"
 L_RECIBIR="$(linea 'recibir_imagen_firmada "\$DIR_IMAGEN" || exit 1')"
 L_VERIFICAR="$(linea 'verificar_firma_imagen "\$DIR_IMAGEN" "\$SHA" || exit 1')"
 L_ESPACIO_CARGA="$(linea 'exigir_espacio_para_cargar "\$DIR_IMAGEN" || exit 1')"
+L_POLITICA="$(linea 'exigir_politica_de_firma_en_destino /opt/talveg "\$SHA" || exit 1')"
 L_RESOLVER="$(linea 'bash /opt/talveg/deploy/resolve-deploy-sha.sh /opt/talveg "\$SHA" < /dev/null')"
 L_CARGAR="$(linea '    if ! cargar_imagen_verificada "\$DIR_IMAGEN" "\$SHA"; then')"
 L_EXPORT="$(linea '    export IMAGEN_TAG="\$SHA"')"
 L_UP="$(linea '    if ! bash /opt/talveg/deploy/relevo-app.sh desplegar "\$ENTORNO" "\$SHA" < /dev/null; then')"
-for v in L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
+for v in L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_POLITICA L_RESOLVER L_CARGAR L_EXPORT L_UP; do
     [ -n "${!v}" ] || fallo "no se localizó $v (línea exacta) en ci-deploy.sh"
 done
-ordenadas=(L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_RESOLVER L_CARGAR L_EXPORT L_UP)
+ordenadas=(L_SHA L_LIBERAR L_ESPACIO L_MKTEMP L_TRAP L_RECIBIR L_VERIFICAR L_ESPACIO_CARGA L_POLITICA L_RESOLVER L_CARGAR L_EXPORT L_UP)
 for (( k=1; k<${#ordenadas[@]}; k++ )); do
     a="${ordenadas[k-1]}"; b="${ordenadas[k]}"
     [ "${!a}" -lt "${!b}" ] || fallo "$a (${!a}) no va antes que $b (${!b})"
