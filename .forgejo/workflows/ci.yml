@@ -1462,12 +1462,21 @@ jobs:
         run: node .github/vigilancia/trivyignore.js .trivyignore
 
       # Misma versión de Trivy (v0.70.0) que instalaba la trivy-action v0.36.0
-      # y que usan deploy.yml y vigilancia-imagenes.yml.
+      # y que usan deploy.yml y vigilancia-imagenes.yml. En Forgejo no vale
+      # aquasecurity/setup-trivy: por dentro hace un actions/checkout de
+      # aquasecurity/trivy con el token de Forgejo contra github.com, y falla con
+      # «could not read Username». Se instala el binario de la release con el hash
+      # de trivy_0.70.0_checksums.txt, igual que .forgejo/workflows/deploy.yml.
       - name: Instalar Trivy
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: v0.70.0
-          cache: true
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            https://github.com/aquasecurity/trivy/releases/download/v0.70.0/trivy_0.70.0_Linux-64bit.tar.gz
+          echo "8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy-bin" trivy
+          "$RUNNER_TEMP/trivy-bin/trivy" --version
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
 
       - name: Fecha de la base de CVE
         id: fecha-cve
