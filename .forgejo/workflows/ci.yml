@@ -1,0 +1,2599 @@
+# ADAPTACIÓN A FORGEJO (2026-11-29, plan B mientras GitHub bloquea el repositorio).
+# Generado desde .github/workflows/ci.yml; el original no se toca y vuelve a mandar en
+# cuanto GitHub responda. Plan: Project-Hydra-Negocio/tecnico/PLAN-FORGEJO-LOCAL-2026-11-29.md
+# Diferencias con el original, todas marcadas con «FORGEJO:» donde aparecen:
+#   - Sin `merge_group`: Forgejo no tiene cola de fusión. La puerta es la PR con la rama al
+#     día y el `push` a main, donde los pesados corren siempre.
+#   - `alcance` emite `true` en todo: sin `gh` no hay API que consultar, y ante la duda el
+#     CI corre entero (es el mismo criterio del original).
+#   - PostgreSQL de los servicios desde ECR Public (mismo digest; el espejo GHCR es privado
+#     y el token del run de Forgejo no lo lee). Sin `ports:`: cada job tiene su red Docker
+#     y el servicio se alcanza por su nombre, `postgres`, a través de un puente en
+#     localhost:5432 (ver el paso «Puente…»).
+#   - Artefactos con las acciones de Forgejo (forgejo/upload-artifact y download-artifact
+#     v4, sin el chequeo GHES que rechaza cualquier servidor que no sea github.com).
+#   - Integración y E2E: 4 bloques cada uno, como mucho 2 a la vez (2 tandas).
+# Los comentarios heredados que hablan de la cola de fusión describen el original.
+name: CI
+
+on:
+  # Las ramas de trabajo (`claude/**`) quedan fuera a propósito: cuando tienen un PR
+  # abierto, el disparador `pull_request` de abajo ya verifica exactamente el mismo
+  # commit. Tenerlas aquí duplicaba cada verificación — dos runs completos (~27 min
+  # facturables cada uno) para el mismo código, y el doble de espera por PR.
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # FORGEJO: sin `merge_group` (no hay cola de fusión).
+
+# Cancela ejecuciones anteriores del mismo PR/rama cuando llega un push nuevo
+# — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
+# fuera a propósito: cada entrada tiene su propia referencia, y cancelar una
+# construcción de la cola la retiraría de la fila.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # FORGEJO: sin cola de fusión que proteger, se cancela siempre lo obsoleto.
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # SUELO del reparto de tests de integracion (scripts/repartir-clases-de-test.sh).
+  #
+  # La comprobacion "el reparto cubrio todas las clases" compara dos numeros que
+  # salen de la MISMA deteccion: eso la protege de que los bloques deriven entre
+  # si, pero no de que la deteccion entera se rompa. Si `--list-tests` devolviera
+  # 3 clases en vez de 145, los dos lados dirian 3, coincidirian, y 142 clases no
+  # se ejecutarian en ningun bloque con el gate en verde. La igualdad no distingue
+  # "coinciden porque esta bien" de "coinciden porque los dos estan vacios".
+  #
+  # 145 clases el 2026-08-29; suelo en 120, con holgura para que no salte al
+  # crecer o menguar de forma normal. Es un ratchet: se sube cuando el numero real
+  # crezca de forma sostenida, nunca se baja para que pase un PR concreto.
+  MINIMO_CLASES: "120"
+
+jobs:
+  # Los tests de integración eran el camino crítico del CI: medido el
+  # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
+  # 84%— y el job más largo del workflow con diferencia, así que marcaba el
+  # ritmo de toda la cola de merge. Aquí se reparten en cuatro bloques que
+  # corren a la vez.
+  #
+  # El reparto se CALCULA, no se escribe: cada bloque lista las clases de
+  # test y se queda con las que le tocan por el hash de su nombre. Una clase
+  # nueva cae en un bloque sola, sin que nadie mantenga una lista que se
+  # desincronice. La única excepción escrita a mano son las pocas clases muy
+  # pesadas de scripts/integracion-clases-fijadas.txt, que se fijan a un
+  # bloque para que el hash no las junte.
+  #
+  # Los minutos de Actions son gratis en un repositorio público, así que
+  # comprar tiempo de reloj con paralelismo aquí no cuesta dinero — al revés
+  # que apilar PRs, que sí multiplica ejecuciones completas (§ 22).
+  #
+  # ALCANCE (2026-10-09). Este job, los E2E y la prueba de carga son los
+  # «pesados»: el 74 % de los minutos de un run. Corrían tres veces por PR
+  # fusionada —en la PR, en el grupo de la cola de fusión y en el `push` a
+  # main—, las dos últimas sobre el mismo commit. Ahora:
+  #
+  #   - en `merge_group` corren SIEMPRE: el grupo es la puerta, y lo que llega
+  #     a main pasa exactamente lo mismo que antes;
+  #   - en `push` a main se saltan solo si la API confirma que ese mismo SHA ya
+  #     pasó el CI completo en un grupo de fusión;
+  #   - en `pull_request` corren si el diff toca rutas sensibles o la PR lleva
+  #     la etiqueta «CI: completo».
+  #
+  # La decisión vive en scripts/ci-alcance.sh (job `alcance`, abajo), y la
+  # condición de cada job pesado está escrita para CORRER ante la duda: solo
+  # se salta con un `false` explícito. Si `alcance` falla, se cancela o no
+  # emite nada, la comparación `!= 'false'` es cierta y el job corre. Y en
+  # `merge_group` ni siquiera se mira esa salida.
+  #
+  # `!cancelled()` y no `always()`: hace falta una función de estado para que
+  # el job no se salte cuando `alcance` falla, pero con `always()` un run
+  # cancelado por un push nuevo arrancaría igualmente los pesados.
+  alcance:
+    name: Alcance del CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      integracion: ${{ steps.decidir.outputs.integracion }}
+      e2e: ${{ steps.decidir.outputs.e2e }}
+      carga: ${{ steps.decidir.outputs.carga }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Decidir qué jobs pesados corren en este run
+        id: decidir
+        # FORGEJO: sin `gh` ni API de GitHub. Todo corre, que es lo que hace el guion
+        # original ante la duda.
+        run: |
+          echo "Alcance del CI (Forgejo): completo en todos los eventos"
+          {
+            echo "integracion=true"
+            echo "e2e=true"
+            echo "carga=true"
+          } >> "$GITHUB_OUTPUT"
+
+  tests-integracion:
+    name: Tests de integración (bloque ${{ matrix.bloque }} de 4)
+    runs-on: ubuntu-latest
+    # Techo del job entero, preparación incluida. Medido en los runs verdes
+    # del 2026-10-26: 8 a 18 min por bloque, pero uno tardó 37,2 min porque
+    # «Instalar LibreOffice» se quedó 27,7 min en apt. Con 40 ese run se
+    # habría cortado sin culpa; 75 cubre esa preparación lenta más los 40 del
+    # paso «Ejecutar el bloque». El cuelgue de un test lo corta antes
+    # --blame-hang (ver ese paso). Sin esto, el techo es el de GitHub, 6 h: el
+    # 2026-10-26 (PR #1729) el bloque 1 estuvo 78 min colgado en ese paso
+    # hasta que alguien canceló a mano.
+    timeout-minutes: 75
+    needs: [alcance, compilacion-compartida]
+    if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'push' || needs.alcance.outputs.integracion != 'false') }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      # Un bloque que falla no cancela a los demás: de una ejecución interesa
+      # ver TODOS los fallos, no solo el primero que aparezca.
+      fail-fast: false
+      # FORGEJO: como mucho 2 bloques a la vez (2 tandas); el runner tiene capacidad 2.
+      max-parallel: 2
+      matrix:
+        bloque: [1, 2, 3, 4]
+    # Cada bloque levanta su propio PostgreSQL: son procesos distintos en
+    # máquinas distintas, así que no comparten clúster y no pueden pisarse.
+    services:
+      postgres:
+        # Misma etiqueta y digest que el servicio db de
+        # deploy/local/docker-compose.produccion.yml (P1-C1): un test que pasa
+        # aquí debe describir el motor que corre en producción. Lo vigila
+        # MismaVersionDePostgresTests (Architecture) en los tres servicios de
+        # este fichero y en el resto de sitios del repositorio.
+        #
+        # La imagen sale del espejo privado de la organización en GHCR
+        # (ghcr.io/hydraproyect/postgres): la misma imagen y el mismo digest que
+        # servía Amazon ECR Public, que ahora solo es el origen de la copia
+        # (espejo-postgres.yml, IMAGEN_ORIGEN). No se baja de ECR Public ni de
+        # Docker Hub: los dos limitan las descargas anónimas desde las IP
+        # compartidas de los runners, y «Initialize containers» fallaba con
+        # `toomanyrequests` antes de arrancar un solo test (2026-10-09 y
+        # siguientes). El paquete es PRIVADO: el runner lo lee con el
+        # GITHUB_TOKEN del propio run (bloque `credentials` de cada servicio y
+        # `packages: read` en el job), sin secreto nuevo. Cambia de dónde se
+        # descarga, no qué se ejecuta: lo que identifica el contenido es el
+        # digest. Al subir la versión de PostgreSQL, lanzar antes el workflow
+        # espejo-postgres.yml con la nueva IMAGEN_ORIGEN y comprobar su resultado;
+        # solo después se cambian estas referencias, nunca al revés.
+        # FORGEJO: mismo digest, desde el origen público de la copia.
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        env:
+          POSTGRES_PASSWORD: postgres
+        # FORGEJO: sin `ports:`; red propia del job y puente en localhost:5432.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # FORGEJO: puente localhost:5432 → servicio `postgres` de la red de ESTE job.
+      # En GitHub el servicio publicaba 5432 en la máquina del runner. Aquí todos los jobs
+      # comparten la ROG, así que no se publica nada y cada job tiene su red: `postgres`
+      # solo resuelve al servicio de este job. Los tests, el arnés y las guardas
+      # (GuardaClusterDePruebas solo admite localhost o bucle local, y no se relaja) siguen
+      # viendo Host=localhost, y el puente lleva al clúster desechable del job.
+      # psql no viene en la imagen del runner: se instala aquí.
+      - name: Instalar socat y cliente de PostgreSQL (Forgejo)
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: |
+            sudo apt-get update
+            sudo apt-get install -y socat postgresql-client
+
+      - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        run: |
+          set -euo pipefail
+          nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
+            > /tmp/puente-postgres.log 2>&1 &
+          for _ in $(seq 1 30); do
+            pg_isready -h localhost -U postgres && exit 0
+            sleep 1
+          done
+          cat /tmp/puente-postgres.log
+          exit 1
+
+      # "10.0.x" (comodín de banda de features, no solo de parche) resolvió
+      # hoy el SDK 10.0.400 nada más publicarse, cuyas referencias implícitas
+      # exigen paquetes Microsoft.Extensions.* >= 10.0.12 que nuget.org
+      # todavía no publica en estable (solo hasta 10.0.11) — NU1103 en los 10
+      # jobs que restauran, transversal a cualquier PR, no causado por ningún
+      # cambio de código. Se acotó entonces a "10.0.3xx" siguiendo la § 23
+      # (fijar la versión libre cuando una herramienta cambia de condiciones
+      # sin avisar).
+      #
+      # Desde el 2026-10-25 la versión sale de global.json, exacta y sin
+      # rollForward, en todos los jobs y workflows. "10.0.3xx" no fijaba nada:
+      # la imagen del runner trae además el SDK 10.0.401, y sin global.json
+      # el host elige el más alto instalado, así que se compilaba con ese.
+      # Además el SDK fija dentro de packages.lock.json de CaeManager.Web la
+      # referencia implícita Microsoft.AspNetCore.App.Internal.Assets con su
+      # propia versión de ASP.NET Core; con otro SDK el lock deja de cuadrar
+      # y NuGet reevaluaba Web en silencio (ver Directory.Build.props).
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      # Solo lo necesita CaeManager.IntegrationTests, en
+      # Conversion/LibreOfficeConversorWordPdfServiceTests. Por eso se instala
+      # aquí y ya no en el job de build, que se ahorra los ~25 s.
+      - name: Instalar LibreOffice (Entorno de conversión)
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: |
+            sudo apt-get update
+            sudo apt-get install -y libreoffice-writer
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Descargar compilación compartida
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Extraer compilación compartida
+        run: tar -xf compilacion-compartida.tar
+
+      # BOOTSTRAP DE CLÚSTER — prerrequisito de cualquier MigrateAsync.
+      #
+      # Los roles son objetos de clúster (pg_authid es catálogo compartido) y
+      # ninguna migración los crea: crearlos desde la migración de una base
+      # ponía a seis migradores a competir y tres de seis fallaban con 42704.
+      # deploy/bootstrap/roles-de-cluster.sql es la especificación normativa y
+      # este paso es su adaptador de CI; el guion trae dentro su propia
+      # verificación post-bootstrap.
+      #
+      # P1-M3: la línea base compactada crea el esquema entero en UNA
+      # transacción (unas 120 tablas, 280 índices y 450 ALTER TABLE, más sus
+      # TOAST), así que cada migración de una base nueva retiene cientos de
+      # cerrojos hasta el COMMIT. Con las 185 migraciones previas cada una los
+      # soltaba al terminar. MigracionesConcurrentesTrasBootstrapTests lanza
+      # seis a la vez sobre seis bases nuevas, y con el valor por defecto
+      # (max_locks_per_transaction=64 × max_connections=100 = 6400 huecos en la
+      # tabla de cerrojos compartida) el bloque que le toca caía con
+      # 53200 «out of shared memory», arrastrando a las clases que corrían en
+      # paralelo (medido en #962, bloque 2, HEAD bcd77750). No afecta al
+      # despliegue: allí un solo migrador toca una base existente y solo
+      # reescribe el historial. Es capacidad del clúster de pruebas, no un
+      # cambio de lo que se prueba. Los contenedores de servicio no admiten
+      # argumentos de arranque, así que se fija con ALTER SYSTEM y se
+      # reinicia; el SHOW final falla el paso si no quedó aplicado.
+      - name: Ampliar la tabla de cerrojos del clúster de pruebas
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
+          docker restart ${{ job.services.postgres.id }}
+          for i in $(seq 1 30); do
+            pg_isready -h localhost -U postgres && break
+            sleep 2
+          done
+          valor=$(psql -h localhost -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
+          echo "max_locks_per_transaction=$valor"
+          [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
+
+      # ON_ERROR_STOP=1: sin esto psql seguiría adelante tras un error y el
+      # bloque arrancaría contra un clúster fuera de contrato.
+      - name: Bootstrap de roles de clúster
+        env:
+          PGPASSWORD: postgres
+        run: >
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          -f deploy/bootstrap/roles-de-cluster.sql
+
+      # El inicializador de módulo de CaeManager.IntegrationTests
+      # (BootstrapDeClusterEnTests) ejecuta roles-de-cluster.sql y da LOGIN a
+      # cae_app_runtime con una contraseña de pruebas pública, y solo lo hace en
+      # un clúster local declarado desechable: CAEMANAGER_TESTS_CLUSTER_DESECHABLE
+      # debe ser el system_identifier del clúster al que está conectado (ver
+      # GuardaClusterDePruebas). Este job crea el contenedor de servicio y lo
+      # tira al acabar, así que aquí sí puede declararlo. Va ANTES del reparto:
+      # el listado de tests ya carga el ensamblado y, sin la declaración, el
+      # inicializador fallaría y el descubrimiento saldría degradado en verde
+      # (ver el comentario del paso siguiente).
+      - name: Identificar el clúster de pruebas desechable
+        env:
+          PGPASSWORD: postgres
+        run: |
+          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          test -n "$id"
+          echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
+
+      # El reparto vive en scripts/repartir-clases-de-test.sh, no aqui: asi
+      # tiene sus propios tests (repartir-clases-de-test.tests.sh) y no hay
+      # que escapar una expresion regular dentro de YAML dentro de shell.
+      #
+      # Ese guion falla si el bloque quedase vacio, en vez de dejar correr un
+      # `dotnet test` con un filtro que no casa con nada — que termina en
+      # VERDE sin ejecutar un solo test.
+      # El listado se saca AQUI y se guarda, porque este job es el unico que
+      # tiene PostgreSQL delante — y el descubrimiento lo necesita.
+      #
+      # Medido el 2026-08-29: sin base de datos alcanzable, `--list-tests`
+      # devuelve 773 entradas en vez de 783, con codigo de salida 0 y sin un
+      # solo aviso. Las 15 que faltan son los casos de las cinco [Theory] con
+      # MemberData de AislamientoRlsCentroYSatelitesTests: el inicializador de
+      # modulo del bootstrap de cluster toca la base al cargar el ensamblado, y
+      # sin ella xUnit no puede expandir los datos, asi que las lista sin
+      # expandir. Son los tests de aislamiento RLS.
+      #
+      # Calcular el denominador donde no hay base de datos comparaba un
+      # descubrimiento degradado contra una ejecucion completa.
+      - name: Repartir las clases de test en este bloque
+        id: reparto
+        env:
+          REPARTO_FIJADAS: scripts/integracion-clases-fijadas.txt
+        run: |
+          mkdir -p reparto
+          dotnet test tests/CaeManager.IntegrationTests --no-build --list-tests > reparto/listado-bloque-${{ matrix.bloque }}.txt
+          filtro=$(LISTADO_DE_TESTS=reparto/listado-bloque-${{ matrix.bloque }}.txt bash scripts/repartir-clases-de-test.sh sin-compilar 4 ${{ matrix.bloque }})
+          echo "filtro=$filtro" >> "$GITHUB_OUTPUT"
+          LISTADO_DE_TESTS=reparto/listado-bloque-${{ matrix.bloque }}.txt REPARTO_SALIDA=reparto/bloque-${{ matrix.bloque }}.txt bash scripts/repartir-clases-de-test.sh sin-compilar 4 ${{ matrix.bloque }} > /dev/null
+
+      # PARALELISMO DENTRO DEL BLOQUE, solo en CI.
+      #
+      # xunit.runner.json fija 6 hilos, y ese numero NO viene de ahorrar
+      # minutos: viene de la maquina de desarrollo. Ahi hay UN solo PostgreSQL
+      # compartido entre worktrees y con max_connections=100, y el limite se
+      # puso el 2026-08-13 tras una inestabilidad real —fallos de handshake al
+      # arrancar una clase— porque 16 hilos x 10 conexiones de pool por clase
+      # se comian el cupo del servidor.
+      #
+      # Aqui cada bloque levanta SU PROPIO PostgreSQL, asi que ese cupo no se
+      # comparte con nadie: 8 x 10 = 80 conexiones, con 20 de holgura bajo el
+      # max_connections por defecto. Se sube solo aqui, por RunSettings, y el
+      # fichero sigue diciendo 6: en local el cluster SI es compartido y
+      # subirlo alli romperia a otras sesiones.
+      #
+      # 8 y no mas porque el siguiente escalon exige tocar max_connections del
+      # servicio, que es otro cambio y merece su propia medicion.
+      #
+      # CUELGUES (2026-10-26, PR #1729: 78 min colgado sin saber en qué test).
+      # --blame-hang mata el testhost cuando pasan 10 min sin que EMPIECE ni
+      # TERMINE ningún test: el temporizador arranca con el testhost y se
+      # reinicia con cada test, así que con 8 hilos solo salta si el bloque
+      # entero está parado. Ensayado en local con el mismo SDK, xunit 2.9.3,
+      # Test.Sdk 18.10.1, coverlet, trx y --results-directory:
+      #   - test colgado en un await: la consola dice «Prueba en ejecución
+      #     cuando se produjo el bloqueo: <test>», y quedan el .trx, el
+      #     Sequence_*.xml y la cobertura en --results-directory;
+      #   - fixture de clase colgada en InitializeAsync, sin test en curso:
+      #     también corta, pero sin nombre de test ni Sequence («Todas las
+      #     pruebas han terminado de ejecutarse»). Ahí la pista es qué clases
+      #     no llegaron a imprimir sus tests en la consola, y el log de
+      #     PostgreSQL de abajo;
+      #   - `none` no mata los procesos hijos del testhost: los limpia el
+      #     runner al terminar el job.
+      # Volcado `none`: lo que hace falta es el nombre del test; un volcado
+      # `full` del testhost pesa GB y uno `mini` no incluye el heap, que es
+      # donde están las máquinas de estado de los await, así que en un
+      # cuelgue asíncrono no diría nada más. Medido en el run 40282022954: el
+      # cierre del colector de cobertura tras el último test tarda 1 a 4 s;
+      # si volviera a tardar minutos (ver coverlet.runsettings) y pasara de
+      # 10, este corte daría un rojo falso. No cambia qué tests corren.
+      # El timeout del paso (40 min, ~2,7× el bloque más lento medido, 14,7)
+      # es la red si blame no llega a cortar; al ser del paso y no del job,
+      # los pasos de diagnóstico con failure() de abajo sí se ejecutan.
+      - name: Ejecutar el bloque
+        timeout-minutes: 40
+        run: >
+          dotnet test tests/CaeManager.IntegrationTests --no-build --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=bloque-${{ matrix.bloque }}.trx"
+          --filter "${{ steps.reparto.outputs.filtro }}"
+          --collect "XPlat Code Coverage" --results-directory ./coverage/integration
+          --settings tests/CaeManager.IntegrationTests/coverlet.runsettings
+          --blame-hang --blame-hang-timeout 10min --blame-hang-dump-type none
+          -- xUnit.MaxParallelThreads=8
+
+      # Diagnostico para la PROXIMA vez que un bloque falle con algo raro
+      # dentro de InitializeAsync/MigrateAsync.
+      #
+      # El 2026-09-06 un NullReferenceException opaco ahi dentro costo
+      # reconstruir a mano, desde los logs crudos de un job ya terminado
+      # (`gh api .../jobs/<id>/logs`), que la causa NO era agotamiento de
+      # `max_connections` — ese FATAL de PostgreSQL no aparecio ni una vez en
+      # todo el log — sino una rafaga de CHECKPOINTs forzados: `DROP DATABASE
+      # ... WITH (FORCE)` (el teardown de cada clase, ver
+      # BaseDatosPostgresDePruebas.EliminarAsync) obliga a PostgreSQL a un
+      # checkpoint inmediato y sincrono (comportamiento documentado de
+      # `dropdb()`), y con hasta 8 clases terminando a la vez eso satura la
+      # E/O del runner compartido. Ese dia el fallo cayo un segundo justo
+      # despues de uno de esos checkpoints.
+      #
+      # El log del servicio no sobrevive al job por si solo, asi que se saca
+      # aqui y las dos senales se cuentan por separado en vez de dejar que la
+      # proxima investigacion tenga que releer el log entero para distinguir
+      # "no quedan conexiones" (agotamiento real) de "PostgreSQL esta ocupado
+      # haciendo fsync de la ultima base borrada" (contencion de E/O).
+      - name: Guardar el log de PostgreSQL de este bloque
+        if: failure()
+        run: docker logs ${{ job.services.postgres.id }} > postgres-bloque-${{ matrix.bloque }}.log 2>&1
+
+      - name: Diagnosticar el log de PostgreSQL si el bloque fallo
+        if: failure()
+        run: |
+          log="postgres-bloque-${{ matrix.bloque }}.log"
+          if [ ! -f "$log" ]; then
+            echo "::warning::No se pudo capturar el log de PostgreSQL de este bloque."
+            exit 0
+          fi
+          agotamiento=$(grep -c -iE "too many clients|remaining connection slots" "$log" || true)
+          checkpoints=$(grep -c "checkpoint starting: immediate force wait" "$log" || true)
+          echo "Checkpoints forzados por DROP DATABASE ... WITH (FORCE) durante el bloque: ${checkpoints:-0}"
+          if [ "${agotamiento:-0}" -gt 0 ]; then
+            echo "::error::PostgreSQL rechazo conexiones por limite de max_connections (${agotamiento} mensaje(s) de 'too many clients'/'remaining connection slots'). Esto SI es agotamiento de capacidad de conexiones: bajar el pool por clase o subir max_connections del servicio."
+          else
+            echo "::notice::PostgreSQL no rechazo ninguna conexion por max_connections en este bloque. Si el fallo fue una excepcion rara dentro de InitializeAsync/MigrateAsync, sospechar primero de los ${checkpoints:-0} checkpoints forzados de este log (contencion de E/O) antes que de un fallo de producto — ver postgres-bloque-${{ matrix.bloque }}.log."
+          fi
+
+      - name: Publicar el log de PostgreSQL del bloque
+        if: failure()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: postgres-log-bloque-${{ matrix.bloque }}
+          path: postgres-bloque-${{ matrix.bloque }}.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # El .trx y, tras un cuelgue cortado por --blame-hang, el Sequence_*.xml
+      # con los tests que estaban en curso. Artefacto aparte, y no la
+      # cobertura con always(), para que esta siga subiéndose solo de un
+      # bloque verde (la consume el agregador). El intento va en el nombre
+      # porque «Re-run failed jobs» repite el bloque en la misma ejecución y
+      # dos artefactos no pueden llamarse igual.
+      - name: Publicar los resultados del bloque si falló o se cortó
+        if: failure() || cancelled()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: resultados-integracion-bloque-${{ matrix.bloque }}-intento-${{ github.run_attempt }}
+          path: |
+            coverage/integration/**/*.trx
+            coverage/integration/**/Sequence_*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+      # El paso de reparto garantiza que el FILTRO no este vacio, pero no que
+      # el filtro haya CASADO con algo: `dotnet test` con un patron que no
+      # encuentra tests termina en 0, sin fallar. Con cuatro bloques hay cuatro
+      # sitios donde un bloque mudo se leeria como un bloque que pasa, y la
+      # suma seguiria pareciendo verde.
+      #
+      # Se cuenta sobre el .trx, que es el recuento que produjo la propia
+      # ejecucion, en vez de fiarse del codigo de salida.
+      - name: Comprobar que el bloque ejecuto tests de verdad
+        run: |
+          trx=$(find coverage/integration -name "bloque-*.trx" | head -1)
+          if [ -z "$trx" ]; then
+            echo "::error::No se genero ningun .trx: no hay prueba de que este bloque ejecutara nada."
+            exit 1
+          fi
+          ejecutados=$(grep -o "total=\"[0-9]*\"" "$trx" | head -1 | grep -o "[0-9]*")
+          echo "Tests ejecutados en el bloque ${{ matrix.bloque }}: ${ejecutados:-0}"
+          if [ "${ejecutados:-0}" -eq 0 ]; then
+            echo "::error::El bloque ${{ matrix.bloque }} no ejecuto ningun test. El filtro no caso con nada y dotnet test habria salido en verde."
+            exit 1
+          fi
+
+      # El ratchet de cobertura se aplica en "Build, format y tests", que es
+      # el check obligatorio de la protección de rama. Necesita la cobertura
+      # de los CUATRO bloques: sin esto mediría solo Domain y Application y
+      # caería muy por debajo del umbral, que es justo lo que un gate no debe
+      # hacer — cambiar de significado sin que nadie lo decida.
+      - name: Publicar la cobertura del bloque
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: cobertura-integracion-${{ matrix.bloque }}
+          path: coverage/integration
+          retention-days: 1
+
+      # La lista de clases que ESTE bloque dijo suyas. "Build, format y tests"
+      # junta las cuatro y comprueba que suman la suite entera: sin eso, una
+      # clase podria caerse del reparto y no ejecutarse en NINGUN bloque, con
+      # los cuatro en verde y nadie mirando. Es una perdida parcial y muda,
+      # peor que un bloque entero vacio porque no se nota.
+      - name: Publicar el reparto del bloque
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: reparto-bloque-${{ matrix.bloque }}
+          path: reparto
+          retention-days: 1
+
+  # COMPILACIÓN COMPARTIDA. Los cuatro bloques de integración, los cuatro de
+  # E2E y k6 no compilan: esperan a este job y descargan su artefacto. Una
+  # rotura de compilación da aquí un rojo (y otro en `compilacion-y-unitarios`)
+  # en vez de uno por bloque. Va aparte de `compilacion-y-unitarios` para que
+  # los jobs pesados no esperen además a los tests unitarios: están en el
+  # camino crítico del grupo de fusión.
+  #
+  # Corre solo si va a correr alguno de los tres jobs pesados (mismas
+  # condiciones que ellos); en una PR ligera no sube un artefacto que nadie
+  # descargaría.
+  #
+  # El nombre del artefacto viaja como salida: al relanzar solo los jobs
+  # fallidos este job no se repite y conserva la salida del intento que lo
+  # subió, mientras que github.run_attempt en el consumidor ya sería otro.
+  compilacion-compartida:
+    name: Compilación compartida (integración, E2E y k6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: alcance
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
+    permissions:
+      contents: read
+    outputs:
+      artefacto: compilacion-compartida-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Compilar (warnings como errores)
+        run: dotnet build CaeManager.slnx --no-restore -warnaserror
+
+      # tar conserva los permisos del ejecutable de Playwright y los archivos ocultos.
+      # E2E y k6 arrancan la app en Development, que sirve los static web assets
+      # según CaeManager.Web.staticwebassets.runtime.json: sus content roots
+      # incluyen obj/Debug/net10.0/compressed y scopedcss/bundle, no solo wwwroot.
+      - name: Empaquetar compilación compartida
+        run: |
+          test -f tests/CaeManager.IntegrationTests/bin/Debug/net10.0/CaeManager.IntegrationTests.dll
+          test -f tests/CaeManager.E2ETests/bin/Debug/net10.0/CaeManager.E2ETests.dll
+          test -f tests/CaeManager.E2ETests/bin/Debug/net10.0/playwright.ps1
+          test -f src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.dll
+          test -f src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.staticwebassets.runtime.json
+          test -d src/CaeManager.Web/obj/Debug/net10.0/compressed
+          test -d src/CaeManager.Web/obj/Debug/net10.0/scopedcss/bundle
+          tar -cf compilacion-compartida.tar \
+            tests/CaeManager.IntegrationTests/bin/Debug \
+            tests/CaeManager.E2ETests/bin/Debug \
+            src/CaeManager.Web/bin/Debug \
+            src/CaeManager.Web/obj/Debug/net10.0/compressed \
+            src/CaeManager.Web/obj/Debug/net10.0/scopedcss/bundle
+
+      - name: Publicar compilación compartida
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: compilacion-compartida-${{ github.run_attempt }}
+          path: compilacion-compartida.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  compilacion-y-unitarios:
+    name: Compilación y tests unitarios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Ya no espera a los bloques: la agregacion vive en su propio job, asi
+    # que este corre en paralelo con ellos en vez de detras. No necesita
+    # PostgreSQL ni LibreOffice.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      # Con los locks ya coherentes, el CI sale igual de verde con el modo
+      # bloqueado activo que roto; esto mira las tres piezas que impiden que
+      # NuGet vuelva a reevaluar en silencio (ver Directory.Build.props): el
+      # SDK que de verdad corre es el de global.json, la propiedad llega
+      # evaluada a los proyectos y el restore no ha reescrito ningún lock.
+      - name: Comprobar SDK fijado y restore bloqueado
+        run: |
+          set -euo pipefail
+          esperado="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json)"
+          real="$(dotnet --version)"
+          [ "$real" = "$esperado" ] || { echo "::error::SDK $real en vez del $esperado de global.json"; exit 1; }
+          bloqueado="$(dotnet msbuild src/CaeManager.Web/CaeManager.Web.csproj -getProperty:RestoreLockedMode)"
+          [ "$bloqueado" = "true" ] || { echo "::error::RestoreLockedMode='$bloqueado' en CI; tiene que ser true"; exit 1; }
+          git diff --exit-code -- '*packages.lock.json'
+
+      # reportgenerator (para el informe de cobertura de abajo) — mismo
+      # manifiesto que dotnet-ef, ver .config/dotnet-tools.json.
+      - name: Restaurar herramientas locales
+        run: dotnet tool restore
+
+      # -warnaserror: ningún warning nuevo pasa desapercibido — coherente con
+      # el nivel de rigor que ya pide Project-Hydra-Negocio/tecnico/CODING_STANDARDS.md, ahora ejecutable.
+      - name: Compilar (warnings como errores)
+        run: dotnet build CaeManager.slnx --no-restore -warnaserror
+
+      - name: Tests de Domain
+        run: >
+          dotnet test tests/CaeManager.Domain.Tests --no-restore --logger "console;verbosity=normal"
+          --collect "XPlat Code Coverage" --results-directory ./coverage/domain
+
+      - name: Tests de Application
+        run: >
+          dotnet test tests/CaeManager.Application.Tests --no-restore --logger "console;verbosity=normal"
+          --collect "XPlat Code Coverage" --results-directory ./coverage/application
+
+      - name: Tests de arquitectura
+        run: dotnet test tests/CaeManager.Architecture.Tests --no-restore --logger "console;verbosity=normal"
+
+
+      - name: Publicar la cobertura de Domain y Application
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: cobertura-unitarios
+          path: coverage
+          retention-days: 1
+
+  # EL GATE FINAL. Conserva el nombre "Build, format y tests" a proposito.
+  #
+  # Aqui viven el ratchet de cobertura y las tres comprobaciones del reparto, y
+  # ese nombre es uno de los ocho required status checks de la proteccion de
+  # rama. Manteniendolo pegado al job que TIENE los gates —en vez de al que
+  # compila— la optimizacion no baja el nivel de control ni por un instante: no
+  # hace falta dar de alta ningun check nuevo, no hay ventana entre el merge y
+  # el alta, y no depende de que nadie se acuerde de un paso manual.
+  #
+  # Lo que se gana igual: la compilacion y los tests unitarios se fueron a
+  # `compilacion-y-unitarios`, que ya no espera a los bloques y corre en
+  # paralelo con ellos. Antes sus ~4,5 min se sumaban a los ~12,5 de los
+  # bloques; ahora solo queda detras esta agregacion, que no compila nada.
+  #
+  # Si falla cualquiera de los dos jobs de los que depende, este se queda sin
+  # ejecutar, el check obligatorio no reporta exito y la rama sigue bloqueada.
+  # Cierra en fallo, no en silencio.
+  # `dotnet format` no depende de los tests ni de la cobertura: solo necesita
+  # restaurar y mirar el codigo. Estaba dentro de compilacion-y-unitarios, en
+  # serie, y sus ~100 s se sumaban a los de esa cadena en vez de solaparse.
+  #
+  # No es required status check por si mismo — lo exige "Build, format y tests",
+  # que si lo es, en su comprobacion explicita de dependencias. Un fallo de
+  # formato sigue bloqueando la rama exactamente igual que antes.
+  formato:
+    name: Verificar formato
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Verificar formato (dotnet format)
+        run: dotnet format CaeManager.slnx --no-restore --verify-no-changes
+
+
+  extension-arneses:
+    name: Arneses de la extensión de navegador
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Node fijado a parche exacto. Sin caché de paquetes: la caché de
+      # Actions es compartida entre ramas y aquí no ahorra casi nada.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+
+      - name: Versión de Node
+        run: node --version
+
+      # Cada guion lleva su propio control positivo, porque un arnés roto da
+      # todo verde: el de content.js comprueba que es capaz de ver una
+      # inyección de verdad, y el de background.js que el decodificador no
+      # devuelve null siempre.
+      - name: content.js — el documento va al campo que se pulsó
+        run: node extension/pruebas/comprobar-content-extension.mjs extension/content.js
+
+      - name: background.js — la subida se entrega a la pestaña que la pidió
+        run: node extension/pruebas/comprobar-enrutado-subida.mjs extension/background.js
+
+      - name: background.js — cada flujo conserva su Tenant y la selección retirada no cae a otro
+        run: node extension/pruebas/comprobar-tenant-beneficiario.mjs extension/background.js
+
+      - name: background.js — el código de conexión que empaqueta el C# se lee aquí
+        run: node extension/pruebas/comprobar-codigo-conexion.mjs extension/background.js
+
+      - name: background.js — una pestaña del portal no lee el token ni redirige la conexión
+        run: node extension/pruebas/comprobar-frontera-conexion.mjs extension/background.js
+
+      # E3 — empaquetado. El zip se construye con extension/herramientas/empaquetar.mjs:
+      # solo lo que el manifiesto alcanza (sin pruebas ni herramientas), con
+      # fechas y orden fijos, así que dos ejecuciones dan los mismos bytes.
+      # NO se publica en ninguna tienda y no usa secretos: `key` del manifiesto
+      # es una clave PÚBLICA que solo fija el ID de la extensión en desarrollo.
+      # El arnés falla si el manifiesto pierde `key`, si cambia el ID, si el
+      # zip incluye algo que no toca o si deja de ser reproducible.
+      - name: Empaquetado — la clave del manifiesto y el contenido del zip
+        run: node extension/pruebas/comprobar-empaquetado.mjs extension
+
+      # La rama base se baja como carpeta (sin tocar el árbol de trabajo) para
+      # poder construir también su zip y comparar: si el contenido del paquete
+      # cambia, la versión de extension/manifest.json tiene que subir.
+      # En merge_group la base es la punta de lo que ya va delante en la cola
+      # (`base_sha`), no `main` a secas: así dos PR que suben a la misma versión
+      # no llegan juntas a main.
+      - name: Traer la extensión de la rama base
+        if: github.event_name == 'pull_request'
+        env:
+          EVENTO: ${{ github.event_name }}
+          RAMA_BASE: ${{ github.base_ref }}
+          SHA_BASE_COLA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$EVENTO" = "merge_group" ]; then
+            git fetch --no-tags --depth=1 origin "$SHA_BASE_COLA"
+          else
+            git fetch --no-tags --depth=1 origin "$RAMA_BASE"
+          fi
+          mkdir -p "$RUNNER_TEMP/base"
+          git archive FETCH_HEAD extension | tar -x -C "$RUNNER_TEMP/base"
+
+      - name: Generar el zip de la extensión (y comprobar que la versión aumenta)
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          args=(--origen extension --salida "$RUNNER_TEMP/extension-zip")
+          if [ "$EVENTO" = "pull_request" ] || [ "$EVENTO" = "merge_group" ]; then
+            args+=(--base "$RUNNER_TEMP/base/extension")
+          fi
+          node extension/herramientas/empaquetar.mjs "${args[@]}"
+
+      - name: Publicar el zip de la extensión como artefacto
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: talveg-extension-zip
+          path: ${{ runner.temp }}/extension-zip/talveg-extension-*.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      # Chromium real, DESPUÉS de generar y publicar el zip: así el código de
+      # terceros (Playwright de npm) no se ejecuta hasta que el paquete ya
+      # está construido desde el checkout limpio. Playwright va con la misma
+      # versión que Microsoft.Playwright en CaeManager.E2ETests.csproj, desde
+      # package-lock.json (versión e integridad fijas) y sin guiones de
+      # instalación; Chromium y sus dependencias del sistema se descargan en
+      # el runner. No arranca TALVEG: sirve tools/PortalPruebaExtension en
+      # 127.0.0.1. Hueco conocido: el listado opcional de documentos no se
+      # cubre, porque page.route no intercepta las peticiones del service
+      # worker.
+      # La igualdad de versiones es una invariante, no un comentario: Dependabot
+      # sube Microsoft.Playwright (NuGet) pero no conoce este package.json, así
+      # que una subida de NuGet sin la de npm se para aquí y las dos van juntas.
+      - name: Playwright de npm y de NuGet en la misma versión
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const csproj = fs.readFileSync("tests/CaeManager.E2ETests/CaeManager.E2ETests.csproj", "utf8");
+            const nuget = csproj.match(/Include="Microsoft\.Playwright"\s+Version="([^"]+)"/)?.[1];
+            const lock = JSON.parse(fs.readFileSync("extension/pruebas/package-lock.json", "utf8"));
+            const npm = lock.packages["node_modules/playwright"]?.version;
+            const core = lock.packages["node_modules/playwright-core"]?.version;
+            console.log(`NuGet ${nuget} · npm playwright ${npm} · playwright-core ${core}`);
+            if (!nuget || nuget !== npm || npm !== core) {
+              console.error("::error::Playwright de npm (extension/pruebas) y Microsoft.Playwright deben ir en la misma versión exacta");
+              process.exit(1);
+            }'
+
+      # Reintento acotado: una caída puntual del registro npm, de apt o de la
+      # CDN de Playwright no debe dejar en rojo una PR que no toca la extensión
+      # (build-and-test exige este job). Solo Chromium, sin headless shell.
+      # 14 minutos: en la CI de la PR #1751 las dependencias de apt
+      # tardaron 7 porque el espejo de Azure servía las fuentes a ~60 kB/s.
+      - name: Instalar Playwright de npm y Chromium
+        timeout-minutes: 14
+        uses: ./.github/actions/apt-acotado
+        with:
+          limite-segundos: "240"
+          comando: |
+            cd extension/pruebas
+            npm ci --ignore-scripts --no-audit --no-fund
+            npx --no-install playwright install --with-deps --no-shell chromium
+
+      - name: Extensión MV3 en Chromium real (headless nuevo)
+        working-directory: extension/pruebas
+        timeout-minutes: 3
+        run: npm run test:chromium
+  build-and-test:
+    name: Build, format y tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses]
+    # SIEMPRE se ejecuta, incluso si sus dependencias fallan. No es un detalle:
+    # un job que se salta reporta su check como "skipped", y la proteccion de
+    # rama trata un check obligatorio omitido como aprobado. Sin esto, un bloque
+    # de integracion en rojo dejaria este job sin correr y la rama quedaria
+    # MERGEABLE — el gate desaparece justo cuando hace falta.
+    #
+    # Con `always()` el job siempre reporta, y el paso «Exigir…» comprueba
+    # explicitamente como terminaron las dependencias. Cierra en fallo, no en
+    # silencio, y no depende de como interprete GitHub un check omitido.
+    #
+    # La regla vive en scripts/ci-exigir-dependencias.sh (tabla de verdad
+    # entera en su .tests.sh). Resumen: compilacion, formato y arneses, siempre
+    # success; integracion y E2E, success — y en `merge_group` nada mas vale.
+    # Fuera del grupo de fusion se admite que integracion o E2E esten
+    # «skipped» SOLO si el job `alcance` termino en success con la salida de
+    # ese job en `false`, es decir, si lo salto a proposito (ver el bloque
+    # ALCANCE mas arriba). Los E2E estan en `needs` como segunda barrera.
+    # `e2e-tests` es desde el reparto en bloques un agregador que corre
+    # siempre y aplica el mismo en su primer paso: aqui llega `success` tanto
+    # si los bloques corrieron como si se saltaron con permiso, y cualquier
+    # otra cosa es rojo.
+    #
+    # El checkout va antes porque el guion vive en el repositorio; si el
+    # checkout falla, el job falla, que es el lado seguro.
+    if: always()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Va en este job y no en uno propio porque este corre siempre, también
+      # cuando `alcance` salta los tests: una PR ligera no se libra de la guarda.
+      # Solo trae la base con profundidad 1: basta con comparar los dos árboles.
+      # En `merge_group` la base es `base_sha`, la punta de lo que va delante en
+      # la cola, que es lo que cierra la carrera entre dos PR paralelas.
+      # La guarda del modelo comparte paso y árboles con la de orden, y corre
+      # también sin migraciones nuevas para ver un snapshot cambiado por libre.
+      # El job «Detectar migraciones EF olvidadas» ejecuta una copia temprana
+      # del mismo paso para que el choque salga a los pocos segundos; esta es la
+      # segunda barrera y la que lleva el arnés de las guardas.
+      - name: Probar la guarda de orden de migraciones
+        run: python3 scripts/verificar-orden-migraciones.tests.py
+
+      - name: Probar la guarda del modelo de migración
+        run: python3 scripts/verificar-modelo-migracion.tests.py
+
+      # Es lo único que sale de ZAP a un repositorio público, y seguridad-codigo.yml
+      # no es obligatorio: aquí un filtro roto sí bloquea la PR.
+      - name: Probar el resumen publicable de ZAP
+        run: python3 scripts/resumen-zap.tests.py
+
+      - name: Comprobar el orden de las migraciones
+        if: github.event_name == 'pull_request'
+        env:
+          EVENTO: ${{ github.event_name }}
+          BASE_PR: ${{ github.event.pull_request.base.sha }}
+          BASE_COLA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
+          test -n "$base"
+          git fetch --no-tags --depth=1 origin "$base"
+          python3 scripts/verificar-orden-migraciones.py "$base" HEAD
+          python3 scripts/verificar-modelo-migracion.py "$base" HEAD
+
+      - name: Exigir que las dependencias hayan pasado
+        id: exigir
+        env:
+          EVENTO: ${{ github.event_name }}
+          R_COMPILACION: ${{ needs.compilacion-y-unitarios.result }}
+          R_FORMATO: ${{ needs.formato.result }}
+          R_EXTENSION: ${{ needs.extension-arneses.result }}
+          R_INTEGRACION: ${{ needs.tests-integracion.result }}
+          R_E2E: ${{ needs.e2e-tests.result }}
+          R_ALCANCE: ${{ needs.alcance.result }}
+          ALCANCE_INTEGRACION: ${{ needs.alcance.outputs.integracion }}
+          ALCANCE_E2E: ${{ needs.alcance.outputs.e2e }}
+        run: bash scripts/ci-exigir-dependencias.sh
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      # Solo para reportgenerator; no se compila nada en este job.
+      - name: Restaurar herramientas locales
+        run: dotnet tool restore
+
+      - name: Recoger la cobertura de Domain y Application
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          name: cobertura-unitarios
+          path: coverage
+
+      # En coverage-web y NO bajo coverage/: el informe del núcleo recoge
+      # coverage/**, y la Web tiene su propio universo y su propio trinquete.
+      - name: Recoger la cobertura de la Web (bUnit)
+        id: recoger-cobertura-web
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          name: cobertura-web
+          path: coverage-web
+
+      # ALCANCE: este paso y los que llevan la misma condicion leen artefactos
+      # que solo existen si los bloques de integracion corrieron. En una PR
+      # ligera o en un `push` ya verificado por la cola no corren, y entonces
+      # no hay reparto que comprobar ni cobertura de integracion que sumar: el
+      # trinquete del nucleo, medido sobre dos suites en vez de tres, caeria
+      # por un motivo que no es una perdida de cobertura. Se saltan de forma
+      # explicita; en `merge_group` la salida vale siempre `ejecutada` (si no,
+      # el paso «Exigir…» ya habria fallado) y todo corre como antes. La
+      # condicion es `!= 'saltada'`: si la salida faltara, corren. Lo vigila
+      # scripts/ci-exigir-dependencias.tests.sh leyendo este fichero.
+      - name: Recoger el reparto de los bloques
+        if: steps.exigir.outputs.integracion != 'saltada'
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          pattern: reparto-bloque-*
+          path: reparto
+          merge-multiple: true
+
+      # Los cuatro bloques descubren por separado. Si discreparan, el
+      # denominador dependeria de cual se mirase, asi que se exige que los
+      # cuatro listados sean identicos antes de usar el del bloque 1.
+      - name: Comprobar que los cuatro bloques descubrieron lo mismo
+        if: steps.exigir.outputs.integracion != 'saltada'
+        run: |
+          for b in 2 3 4; do
+            if ! diff -q reparto/listado-bloque-1.txt "reparto/listado-bloque-$b.txt" > /dev/null; then
+              echo "::error::El bloque $b descubrio una lista distinta a la del bloque 1. El denominador no seria fiable."
+              diff reparto/listado-bloque-1.txt "reparto/listado-bloque-$b.txt" | head -20
+              exit 1
+            fi
+          done
+          echo "Los cuatro bloques descubrieron la misma lista."
+
+      # EL REPARTO CUBRIO LA SUITE ENTERA.
+      #
+      # Que cada bloque ejecutara algo no implica que entre los cuatro las
+      # ejecutaran TODAS: cuatro bloques con recuento no nulo pueden dejarse una
+      # clase fuera, y esa clase no falla porque no corre. Perdida parcial, en
+      # verde y sin ruido — peor que un bloque mudo, que al menos es entero.
+      #
+      # El denominador se calcula con el MISMO guion del reparto pidiendole un
+      # solo bloque de uno. Eso protege de que los bloques deriven entre si; del
+      # colapso conjunto protege el suelo MINIMO_CLASES, no esta igualdad.
+      #
+      # Se compara a nivel de CLASE. Una version anterior de este comentario
+      # justificaba esa eleccion diciendo que --list-tests y la ejecucion no
+      # cuentan lo mismo (212 frente a 210). ERA FALSO, y el error era de
+      # medicion: aquella ejecucion uso un filtro contaminado con la salida de
+      # error del guion, porque se capturo 2>&1 en la variable. Con el filtro
+      # limpio el bloque 1 da 212 listadas y 212 ejecutadas — sin discrepancia.
+      #
+      # Vale la pena conservar el incidente porque es el modo de fallo que este
+      # job vigila, mordiendo a quien lo estaba construyendo: un filtro que no
+      # es el que crees ejecuta MENOS tests, en verde y sin decir nada. De ahi
+      # que el paso de ejecucion tome el recuento del .trx.
+      - name: Comprobar que el reparto cubrio todas las clases
+        if: steps.exigir.outputs.integracion != 'saltada'
+        run: |
+          LISTADO_DE_TESTS=reparto/listado-bloque-1.txt REPARTO_SALIDA=/tmp/esperadas-sin-ordenar.txt bash scripts/repartir-clases-de-test.sh sin-compilar 1 1 > /dev/null
+          sort /tmp/esperadas-sin-ordenar.txt > /tmp/esperadas.txt
+          cat reparto/bloque-*.txt | sort > /tmp/repartidas.txt
+          esperadas=$(wc -l < /tmp/esperadas.txt)
+          repartidas=$(wc -l < /tmp/repartidas.txt)
+          unicas=$(sort -u /tmp/repartidas.txt | wc -l)
+          echo "Clases de la suite: $esperadas — repartidas: $repartidas — distintas: $unicas"
+          if [ "$esperadas" -ne "$unicas" ] || [ "$repartidas" -ne "$unicas" ]; then
+            echo "::error::El reparto no cubre la suite exactamente una vez. Alguna clase no se ejecuto en ningun bloque, o se ejecuto en dos."
+            diff /tmp/esperadas.txt /tmp/repartidas.txt || true
+            exit 1
+          fi
+
+
+      # --collect "XPlat Code Coverage" (coverlet.collector, ya referenciado
+      # en los tres proyectos de test) escribe un coverage.cobertura.xml por
+      # suite bajo ./coverage — P1-19 de Project-Hydra-Negocio/MATURITY_REVIEW.md:
+      # "cobertura en CI" no tenía ninguna señal hasta ahora, ni de
+      # visibilidad ni de gate. Ahora tiene las dos: el informe de más abajo
+      # sigue siendo solo visibilidad, y el paso "Umbral de cobertura"
+      # después de él es el gate real (ratchet, ver su comentario).
+      # Los cuatro bloques de tests-integracion publican su cobertura; aqui se
+      # recogen para que el informe y el ratchet de abajo midan exactamente el
+      # mismo conjunto que antes: Domain + Application + Integration.
+      #
+      # Sin este paso el ratchet seguiria ejecutandose, pero sobre dos suites
+      # en vez de tres: caeria por debajo del umbral y el fallo se leeria como
+      # una perdida de cobertura del producto. Un gate que cambia de
+      # significado sin que nadie lo decida es peor que no tenerlo.
+      - name: Recoger la cobertura de los bloques de integración
+        if: steps.exigir.outputs.integracion != 'saltada'
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          pattern: cobertura-integracion-*
+          path: coverage/integration
+          merge-multiple: true
+      # SE EJECUTARON TODOS LOS TESTS, no solo todas las clases.
+      #
+      # La comprobacion de clases detecta que un bloque se deje una clase
+      # entera fuera. No detecta que una clase corra A MEDIAS — que es lo que
+      # ocurrio el 2026-08-29 construyendo esto: un filtro contaminado ejecuto
+      # 210 de 212 tests de un bloque, en verde, con todas sus clases
+      # presentes. Esta comprobacion si lo habria visto.
+      #
+      # `total` del .trx es el contador correcto: incluye los omitidos
+      # (medido — un bloque con 4 omitidos da total=206 y executed=202).
+      # Contra `executed` faltarian los 4 omitidos de la suite y el gate
+      # fallaria solo. Y el atributo `notExecuted` de <Counters> es una trampa:
+      # vale 0 aunque haya omitidos, asi que no sirve para contarlos.
+      #
+      # Los dos lados se miden en ESTE run, nunca contra un numero escrito a
+      # mano: un numero fijo envejece con cada test nuevo y acaba bajandose
+      # para que pase un PR, que es como mueren estas guardas. El descubrimiento
+      # se hace ademas sobre el arbol recien compilado — listar con --no-build
+      # sobre un ensamblado rancio devolvio una vez un test fantasma que ya no
+      # existia en el codigo.
+      - name: Comprobar que se ejecutaron todos los tests
+        if: steps.exigir.outputs.integracion != 'saltada'
+        run: |
+          esperados=$(grep -cE "^[[:space:]]+CaeManager\.IntegrationTests\." reparto/listado-bloque-1.txt)
+          sumados=0
+          for f in $(find coverage/integration -name "bloque-*.trx"); do
+            n=$(grep -o "total=\"[0-9]*\"" "$f" | head -1 | grep -o "[0-9]*")
+            echo "  $(basename "$f"): ${n:-0}"
+            sumados=$((sumados + ${n:-0}))
+          done
+          echo "Tests descubiertos: $esperados — ejecutados entre los bloques: $sumados"
+          if [ "$esperados" -ne "$sumados" ]; then
+            echo "::error::Los bloques ejecutaron $sumados tests de $esperados. Si faltan, alguna clase corrio a medias o un filtro no caso con todo lo suyo; si sobran, algun test se ejecuto en dos bloques."
+            exit 1
+          fi
+
+
+      # MarkdownSummaryGithub: pensado por ReportGenerator específicamente
+      # para $GITHUB_STEP_SUMMARY — aparece en la pestaña Summary del run,
+      # no hace falta abrir un artefacto para ver el número. JsonSummary es
+      # para el paso siguiente (el gate) — el mismo run de reportgenerator
+      # produce los dos formatos, sin repetir el cálculo.
+      # continue-on-error: un fallo en este informe (p. ej. ningún
+      # .cobertura.xml si algo cambia en coverlet) no debe tumbar un job
+      # cuyos tests ya pasaron por esta parte — es visibilidad. El gate de
+      # verdad es el paso siguiente, que si no encuentra Summary.json falla
+      # por su cuenta (ver su comentario) — el fallo del informe no queda
+      # silenciado, solo no duplica el mensaje de error.
+      # XmlSummary (ademas de MarkdownSummaryGithub y JsonSummary) porque es
+      # el unico reporttype de reportgenerator que trae el desglose POR CLASE
+      # en un fichero unico y manejable (515 KB en la muestra del
+      # 2026-09-16, frente a un fichero por clase con -reporttypes:Xml).
+      # JsonSummary solo da el agregado por ensamblado (el campo "classes" de
+      # cada ensamblado es un CONTADOR, no una lista) — no sirve para el
+      # informe de zonas de riesgo de mas abajo. No sustituye a JsonSummary:
+      # el gate de "Umbral de cobertura" de este mismo job sigue leyendo
+      # coveragereport/Summary.json y coveragereport-web/Summary.json, sin
+      # tocar.
+      - name: Informe de cobertura
+        if: always()
+        continue-on-error: true
+        env:
+          INTEGRACION: ${{ steps.exigir.outputs.integracion }}
+        run: |
+          dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
+          echo "## Núcleo (Domain + Application + Infrastructure)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$INTEGRACION" != "ejecutada" ]; then
+            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
+          echo "## Web (bUnit, CaeManager.Web)" >> "$GITHUB_STEP_SUMMARY"
+          cat coveragereport-web/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Informe de cobertura por capas y por zona de riesgo (REC-210,
+      # Project-Hydra-Negocio/tecnico/reconciliacion/REGISTRO-REC.md en el repositorio de negocio):
+      # el agregado de arriba (37,0 % -> hoy dos trinquetes) nunca dijo QUE
+      # capas ni QUE riesgo hay detras del numero. Este paso lee los dos
+      # Summary.xml de arriba y desglosa por ensamblado y por zona de riesgo
+      # (autorizacion, aislamiento de tenant/RLS, importacion) — ver la
+      # cabecera de scripts/informe-cobertura-por-capas.py para el metodo
+      # (heuristica por nombre de clase, declarada como tal) y sus limites.
+      #
+      # if: always() + continue-on-error: true, mismo motivo que el paso de
+      # arriba: es visibilidad nueva, no reemplaza ningun gate existente, y
+      # un fallo aqui no debe tumbar un job cuyos tests ya pasaron.
+      - name: Informe de cobertura por capas y por zona de riesgo (REC-210)
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 scripts/informe-cobertura-por-capas.py \
+            --nucleo coveragereport/Summary.xml \
+            --web coveragereport-web/Summary.xml \
+            > informe-cobertura-por-capas.md
+          cat informe-cobertura-por-capas.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Artefacto aparte del step summary: el summary de un run desaparece de
+      # la vista principal en cuanto hay uno mas reciente y no es diffable
+      # entre commits. El artefacto sí lo es (descargar dos runs y `diff`).
+      # 90 dias (el maximo por defecto de GitHub, y el unico de este fichero
+      # con ese valor — el resto son 1 o 7) a proposito: sirve para comparar
+      # varias ejecuciones sobre el MISMO commit antes de activar un
+      # trinquete por capa (REC-210), y eso exige que el artefacto de una
+      # ejecucion de hace semanas siga descargable cuando llegue la segunda.
+      - name: Publicar el informe de cobertura por capas
+        if: always()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: informe-cobertura-por-capas
+          path: informe-cobertura-por-capas.md
+          retention-days: 90
+          if-no-files-found: warn
+
+      # Ratchet de cobertura (§ 8 del plan de negocio, Horizonte transversal):
+      #
+      # REBASELINE del 2026-09-09 (PR #511), por corrección del universo
+      # medido — no por que la cobertura real haya caído:
+      #
+      # El umbral de 90.0% (fijado el 2026-08-15 sobre un 91.6% medido) se
+      # calculaba sobre un universo donde CaeManager.Migrations.PostgreSQL
+      # (codigo generado de EF, ~355.000 lineas — 15x el tamano de
+      # Domain+Application+Infrastructure+Web juntos) se instrumentaba por
+      # transitividad en cada bloque de integracion, sin que el ratchet
+      # quisiera medir cuanto de esas migraciones esta cubierto. Al excluirlo
+      # (ver tests/CaeManager.IntegrationTests/coverlet.runsettings) la
+      # cobertura de linea real de Domain+Application+Infrestructure+Web bajo
+      # a 37.2%, medida en 3 ejecuciones de CI independientes sobre el mismo
+      # commit: 37.2% / 37.2% / 37.2% — sin variacion detectada a la
+      # resolucion de una decima que reporta el instrumento.
+      #
+      # No hay evidencia de que la calidad efectiva del sistema haya
+      # empeorado: ningun test se quito ni se modifico, solo cambio que se
+      # instrumenta. El umbral se fija en 37.0%, no en 37.2% exacto — 0.2
+      # puntos de margen, proporcionales al ruido REAL observado (no
+      # detectado, no "pequeno por convencion") en vez de los 1.6 puntos del
+      # ratchet anterior, que respondian a un ruido de otra magnitud sobre
+      # otro universo.
+      #
+      # El 90% historico NO se conserva como objetivo implicito: pertenecia a
+      # un universo de medicion distinto y no hay evidencia de que sea el
+      # nivel correcto para este. Este 37.0% es ahora el suelo real: sube
+      # solo cuando la cobertura real mejore de forma sostenida sobre ESTE
+      # universo, y no puede bajarse para hacer pasar un PR sin una nueva
+      # decision explicita del propietario sustentada en un cambio del
+      # instrumento o del universo medido — igual que este mismo rebaseline.
+      #
+      # Caracterizacion pendiente (que capas y que riesgo hay detras del
+      # 37.2%, y que objetivo fijar): REC-210, Negocio
+      # Project-Hydra-Negocio/tecnico/reconciliacion/REGISTRO-REC.md. No convertir este REC en
+      # "subir a 90%" sin haberlo hecho primero.
+      #
+      # Vive dentro de "Build, format y tests" — ya es required status check
+      # de la protección de la rama main — en vez de un job nuevo: así el
+      # gate hereda ese estado "required" sin tocar la configuración de
+      # protección de rama, y no hay forma de que este paso corra y su
+      # resultado se ignore (a diferencia del job de k6 de más abajo, que es
+      # informativo a propósito y por eso está fuera de los required checks).
+      #
+      # SEGUNDO CAMBIO DE UNIVERSO (2026-09-11, decisión explícita del
+      # propietario, en los términos que exige el párrafo de arriba): el
+      # trinquete se parte en DOS, uno por universo, porque el anterior
+      # mezclaba en su denominador el ensamblado Web entero sin medirlo donde
+      # se ejecuta. Los componentes Razor de las pantallas solo los ejercita
+      # la suite bUnit, cuya cobertura no entraba en el informe: cada pantalla
+      # del programa Gen 2 añadía líneas que ningún test contable podía
+      # cubrir, y el número bajaba aunque la pantalla viniera con sus tests y
+      # sus mutaciones (37,0 % → 36,9 % con Mi Firma; la cola expulsó a
+      # Proyectos por lo mismo). Fusionarlo todo en una cifra se descartó: una
+      # mejora de la Web podría tapar una regresión del núcleo.
+      #
+      #   - NÚCLEO: Domain + Application + Infrastructure, medido por las
+      #     suites unitarias y de integración (Include en
+      #     tests/CaeManager.IntegrationTests/coverlet.runsettings).
+      #   - WEB: [CaeManager.Web]*, medido solo por bUnit (Include en
+      #     tests/CaeManager.Web.Tests/coverlet.runsettings).
+      #
+      # Umbrales: se fijan tras remedir cada universo en varias ejecuciones
+      # sobre el mismo commit, con el mismo patrón que el rebaseline de
+      # arriba (lo medido menos 0,2). Ninguno se relaja por el camino.
+      #
+      # TERCER CAMBIO — SUBIDA DEL UMBRAL WEB (2026-09-17, decisión explícita
+      # del propietario): el informe por capas de REC-210 (ver DEC 2026-09-11,
+      # actualización 2026-09-16) midió la Web al 61,4 % con el umbral aún en
+      # 21,4 % — 40 puntos de margen, consecuencia prevista de que cada
+      # pantalla Gen 2 trae sus bUnit. Antes de subir, se tomaron cuatro
+      # muestras más sobre cuatro commits sucesivos y ordinarios de main (no
+      # instrumentados para esta medición; dos de ellos sí tocan ficheros de
+      # test, como cualquier commit normal con bUnit): 61,3 % (049ca346),
+      # 61,3 % (4bff7ecb), 61,4 % (9ab89928), 61,4 % (bc9dfa3a, run
+      # 35169698302) — descargando el artefacto cobertura-web ya generado por
+      # CI y regenerando Summary.json en local con la misma versión de
+      # reportgenerator fijada en .config/dotnet-tools.json (5.5.11), sin
+      # re-ejecutar CI. Mismo patrón que el rebaseline del núcleo del
+      # 2026-09-09 (varias ejecuciones antes de fijar). El 61,4 % no es ruido
+      # de una muestra: es una tendencia sostenida de crecimiento real (el
+      # campo linecoverage de reportgenerator trunca a un decimal, no
+      # redondea — de ahí que 21035/34266 salga 61,3 % aquí y se citara como
+      # 61,4 % en el DEC original; incidencia del instrumento, no del dato).
+      # Umbral nuevo: 61,2 % (61,4 % del último commit medido, main@bc9dfa3a
+      # — menos 0,2, igual criterio que el resto de este fichero). El núcleo
+      # no se toca en este cambio.
+      - name: Umbral de cobertura del núcleo (ratchet)
+        if: steps.exigir.outputs.integracion != 'saltada'
+        run: |
+          cobertura=$(jq -r '.summary.linecoverage' coveragereport/Summary.json)
+          umbral="64.8"  # núcleo: 65 % medido (run 34547527082) − 0,2
+          echo "Cobertura de línea del NÚCLEO (Domain+Application+Infrastructure): ${cobertura}% — umbral ratchet: ${umbral}%"
+          if ! python3 -c "import sys; sys.exit(0 if float('${cobertura}') >= float('${umbral}') else 1)"; then
+            echo "::error::La cobertura de línea del núcleo (${cobertura}%) cayó por debajo del umbral ratchet (${umbral}%). Sube el umbral solo cuando la cobertura real mejore de forma sostenida — nunca lo bajes para que pase este PR."
+            exit 1
+          fi
+
+      # Condición (2026-10-25): corre aunque haya fallado el trinquete del
+      # núcleo (de ahí el always()), pero solo si «Exigir…» pasó y el
+      # artefacto de bUnit se descargó. Con un always() a secas, cuando caía
+      # otro job el paso «Exigir…» ya ponía el job en rojo y este corría igual
+      # sobre un coveragereport-web/Summary.json que no existía: un segundo
+      # rojo, «Umbral de cobertura de la Web», que no era una pérdida de
+      # cobertura y llevaba a buscar la causa donde no estaba (61 de los 63
+      # runs fallidos medidos del 22 al 25-10). No abre ningún hueco: si este paso se salta es
+      # porque «Exigir…» o «Recoger la cobertura de la Web» fallaron, y
+      # cualquiera de los dos deja el job en rojo por sí solo. Con el artefacto
+      # descargado, si el informe no se generó, el paso corre y falla, como
+      # antes.
+      - name: Umbral de cobertura de la Web (ratchet)
+        if: always() && steps.exigir.outcome == 'success' && steps.recoger-cobertura-web.outcome == 'success'
+        run: |
+          cobertura=$(jq -r '.summary.linecoverage' coveragereport-web/Summary.json)
+          umbral="61.2"  # Web: 61,4 % medido (run 35169698302, main@bc9dfa3a) − 0,2
+          echo "Cobertura de línea de la WEB (bUnit sobre CaeManager.Web): ${cobertura}% — umbral ratchet: ${umbral}%"
+          if ! python3 -c "import sys; sys.exit(0 if float('${cobertura}') >= float('${umbral}') else 1)"; then
+            echo "::error::La cobertura de línea de la Web (${cobertura}%) cayó por debajo del umbral ratchet (${umbral}%). Sube el umbral solo cuando la cobertura real mejore de forma sostenida — nunca lo bajes para que pase este PR."
+            exit 1
+          fi
+
+  migraciones-pendientes:
+    name: Detectar migraciones EF olvidadas
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Copia temprana del paso «Comprobar el orden de las migraciones» de
+      # «Build, format y tests», con la misma base: `merge_group.base_sha` en la
+      # cola (la punta de lo que va delante, que es lo que destapa el choque entre
+      # dos PR de la misma tanda) y `pull_request.base.sha` en la PR. Las dos
+      # guardas solo leen árboles de git con Python, sin .NET, y van antes de
+      # instalar el SDK: una PR con migraciones mal ordenadas, o con un Designer
+      # o un snapshot incoherentes, cae a los pocos segundos en este check
+      # obligatorio en vez de al final de la ruta larga. El paso de «Build,
+      # format y tests» se queda como segunda barrera, con el arnés de las dos
+      # guardas; este job no tiene `needs` ni `if`, así que corre en los mismos
+      # eventos que aquel.
+      - name: Comprobar el orden de las migraciones (temprano)
+        if: github.event_name == 'pull_request'
+        env:
+          EVENTO: ${{ github.event_name }}
+          BASE_PR: ${{ github.event.pull_request.base.sha }}
+          BASE_COLA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
+          test -n "$base"
+          git fetch --no-tags --depth=1 origin "$base"
+          python3 scripts/verificar-orden-migraciones.py "$base" HEAD
+          python3 scripts/verificar-modelo-migracion.py "$base" HEAD
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Restaurar herramientas locales (dotnet-ef)
+        run: dotnet tool restore
+
+      # Falla si alguien cambió el modelo (una entidad, una propiedad) sin
+      # generar la migración correspondiente — el tipo de olvido que solo se
+      # descubre hoy al desplegar y ver crashear la app contra la base real.
+      # Las migraciones viven en su propio ensamblado, no en Infrastructure
+      # (ver CaeManager.Migrations.PostgreSQL).
+      - name: dotnet ef migrations has-pending-model-changes
+        run: dotnet ef migrations has-pending-model-changes --project src/CaeManager.Migrations.PostgreSQL --startup-project src/CaeManager.Web
+
+  docker-build:
+    name: Build de la imagen de despliegue
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Desde el 2026-11-11 hay runners que no resuelven *.ubuntu.com y el
+      # apt-get del Dockerfile falla con «Could not resolve 'archive.ubuntu.com'».
+      # Se sondean desde el runner, con el codename de la etapa final del
+      # Dockerfile, las dos fuentes http que trae esa base (archive y security).
+      # Si responden, no se pasa ningún build-arg y la imagen se construye igual
+      # que en deploy.yml. Si no, se pasa ESPEJO_UBUNTU con el primer espejo
+      # oficial de reserva de apt-acotado (elegir-espejo.sh) que responda.
+      # Además, si el primer build falla por cualquier motivo, el segundo
+      # intento (más abajo) se construye con un espejo de reserva aunque esta
+      # sonda hubiera respondido (#2432).
+      - name: Elegir el archivo de Ubuntu para la imagen
+        id: espejo-ubuntu
+        run: |
+          set -euo pipefail
+          base_final="$(sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+final[[:space:]]*$/\1/p' Dockerfile)"
+          [ -n "$base_final" ] || { echo "::error::No encuentro la etapa «final» del Dockerfile."; exit 1; }
+          codename="$(docker run --rm --entrypoint sh "$base_final" -c '. /etc/os-release && echo "$VERSION_CODENAME"')"
+          # El segundo intento del build (más abajo) vuelve a pedir un espejo de
+          # reserva para el mismo codename.
+          echo "codename=${codename}" >> "$GITHUB_OUTPUT"
+          # Solo vale un 200 final con la descarga completa: sin -L curl no sigue
+          # un 3xx, y con -f lo daría por bueno sin haber alcanzado el InRelease. El
+          # código de salida de curl también cuenta (un 200 cortado no vale).
+          responde_200() {
+            local codigo
+            codigo="$(curl -sS --max-time 10 --max-redirs 0 -o /dev/null -w '%{http_code}' "$1")" || return 1
+            [ "$codigo" = "200" ]
+          }
+          if responde_200 "http://archive.ubuntu.com/ubuntu/dists/${codename}/InRelease" \
+            && responde_200 "http://security.ubuntu.com/ubuntu/dists/${codename}-security/InRelease"; then
+            echo "build-args=" >> "$GITHUB_OUTPUT"
+          elif base="$(bash .github/actions/apt-acotado/elegir-espejo.sh "$codename" solo-reserva)"; then
+            echo "::warning::*.ubuntu.com no responde desde el runner: la imagen (${codename}) se construye con el espejo de reserva ${base}"
+            echo "build-args=ESPEJO_UBUNTU=${base}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Ningún archivo de Ubuntu responde a la sonda para ${codename}: la imagen se construye con las fuentes de su base."
+            echo "build-args=" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Reconstruye exactamente la imagen que se despliega en el VPS (mismo
+      # Dockerfile, mismo -r linux-x64 --self-contained false de la Fase 22)
+      # — así un SDK band distinto o un asset de framework faltante se
+      # detecta aquí, no en producción como pasó esa vez.
+      #
+      # load: true (además de push: false) mete la imagen en el daemon local
+      # de este runner — sin esto, Trivy no tendría qué escanear en el paso
+      # siguiente.
+      #
+      # Reintento acotado (#2432). Que la sonda de arriba responda no garantiza
+      # que archive o security sigan respondiendo minutos después: en el run
+      # 45144846147 la sonda pasó y apt perdió luego la conexión con los dos
+      # (91.189.91.81/.82:80). El Dockerfile no reintenta descargas
+      # (Acquire::Retries=0), así que un corte transitorio tumbaba el job. El
+      # primer intento no corta el job (continue-on-error); si falla, se pide
+      # un espejo de reserva fuera de ubuntu.com y se construye una sola vez
+      # más con él. Si fallan los dos, el paso de guarda falla el job y los
+      # pasos que usan la imagen no se ejecutan. El espejo solo sirve los
+      # ficheros: apt sigue verificando cada InRelease con las claves de la
+      # base, y la lista blanca del Dockerfile solo admite esas reservas.
+      - name: Construir imagen Docker
+        id: construir-imagen
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: caemanager:ci
+          build-args: ${{ steps.espejo-ubuntu.outputs.build-args }}
+
+      - name: Elegir el espejo de reserva para el segundo intento
+        id: espejo-reserva
+        if: steps.construir-imagen.outcome == 'failure'
+        env:
+          CODENAME: ${{ steps.espejo-ubuntu.outputs.codename }}
+        run: |
+          set -euo pipefail
+          [ -n "$CODENAME" ] || { echo "::error::La sonda de la imagen no dejó el codename de la base."; exit 1; }
+          if base="$(bash .github/actions/apt-acotado/elegir-espejo.sh "$CODENAME" solo-reserva)"; then
+            echo "::warning::El primer intento del build falló: el segundo se construye con el espejo de reserva ${base}"
+            echo "build-args=ESPEJO_UBUNTU=${base}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::El primer intento del build falló y ningún espejo de reserva responde para ${CODENAME}: el segundo se construye con las fuentes de la base."
+            echo "build-args=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Construir imagen Docker (segundo intento, espejo de reserva)
+        id: construir-imagen-reintento
+        if: steps.construir-imagen.outcome == 'failure'
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: caemanager:ci
+          build-args: ${{ steps.espejo-reserva.outputs.build-args }}
+
+      - name: Fallar si los dos intentos del build fallaron
+        if: steps.construir-imagen.outcome == 'failure' && steps.construir-imagen-reintento.outcome != 'success'
+        run: |
+          echo "::error::El build de la imagen falló en los dos intentos (fuentes de la sonda y espejo de reserva). La causa está en el log de los dos pasos de build: su continue-on-error no los marca en rojo."
+          exit 1
+
+      # El publish sin blazor.web.js termina bien y deja la interactividad
+      # rota en silencio (ver el comentario del publish en el Dockerfile).
+      # Desde que el restore de la imagen va en modo bloqueado y sin -r
+      # (2026-10-25), el artefacto se mira aquí en vez de darlo por hecho.
+      - name: Comprobar los assets de Blazor en la imagen
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint ls caemanager:ci /app/wwwroot/_framework | tee assets.txt
+          grep -qx 'blazor.web.js' assets.txt || { echo "::error::La imagen no trae _framework/blazor.web.js"; exit 1; }
+
+      # P2 #25 de Project-Hydra-Negocio/MATURITY_REVIEW.md: escaneo de la imagen de
+      # despliegue en busca de vulnerabilidades conocidas (SO + paquetes del
+      # framework de .NET). Bloqueante desde la auditoría de madurez
+      # 2026-08-16: el primer triage real (los tres runs previos de este
+      # mismo workflow, 2026-08-15) dio 0 hallazgos CRITICAL/HIGH — no había
+      # nada pendiente que este cambio convirtiera en bloqueante de golpe.
+      #
+      # POLÍTICA (mejora 1.6 de la evaluación del harness, 2026-11-05). Del 11-02
+      # al 11-05 cuatro PR cayeron solo aquí por un CVE de `apt` de la imagen
+      # base SIN corrección publicada: nada que ninguna PR pudiera arreglar, y
+      # un mismo SHA pasaba de verde a rojo según la base de CVE del momento.
+      #   - `--ignore-unfixed`: bloquea solo lo que tiene corrección. Lo que no
+      #     la tiene lo lista el escaneo nocturno sin filtro (trivy-nocturno.yml).
+      #   - `.trivyignore` de la raíz: un CVE CON corrección que se acepta no
+      #     aplicar, siempre con `exp:` y `# motivo:`. La guarda de abajo falla si
+      #     alguna entrada caducó o no los lleva.
+      #   - Base de CVE fijada por DÍA (UTC): caché `trivy-db-<fecha>` con clave
+      #     exacta y `--skip-db-update`, así un mismo SHA da el mismo veredicto
+      #     durante toda la jornada. La primera ejecución del día la descarga y
+      #     la guarda; el nocturno la siembra temprano en el ámbito de `main`,
+      #     que leen todas las PR (una PR que llegue antes guarda la suya, en su
+      #     propio ámbito y con la misma clave).
+      - name: Comprobar las caducidades del .trivyignore
+        run: node .github/vigilancia/trivyignore.js .trivyignore
+
+      # Misma versión de Trivy (v0.70.0) que instalaba la trivy-action v0.36.0
+      # y que usan deploy.yml y vigilancia-imagenes.yml.
+      - name: Instalar Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.70.0
+          cache: true
+
+      - name: Fecha de la base de CVE
+        id: fecha-cve
+        run: echo "fecha=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Recuperar la base de CVE del día
+        id: cache-cve
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ steps.fecha-cve.outputs.fecha }}
+
+      - name: Descargar la base de CVE del día
+        if: steps.cache-cve.outputs.cache-hit != 'true'
+        env:
+          CACHE_TRIVY: ${{ runner.temp }}/trivy-cache
+        run: |
+          set -euo pipefail
+          for intento in 1 2 3; do
+            if trivy image --download-db-only --no-progress --cache-dir "$CACHE_TRIVY"; then
+              exit 0
+            fi
+            echo "::warning::No se pudo descargar la base de CVE (intento $intento)."
+            [ "$intento" -lt 3 ] && sleep $((intento * 30))
+          done
+          echo "::error::Sin base de CVE no hay escaneo: el job falla en vez de dar «sin hallazgos»."
+          exit 1
+
+      - name: Guardar la base de CVE del día
+        if: steps.cache-cve.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-db-${{ steps.fecha-cve.outputs.fecha }}
+
+      - name: Escanear vulnerabilidades de la imagen (Trivy)
+        env:
+          CACHE_TRIVY: ${{ runner.temp }}/trivy-cache
+        run: |
+          set -euo pipefail
+          actualizada="$(trivy version --format json --cache-dir "$CACHE_TRIVY" | jq -r '.VulnerabilityDB.UpdatedAt // "desconocida"')"
+          echo "Base de CVE usada: $actualizada"
+          echo "Base de CVE usada por el gate de Trivy: \`$actualizada\`" >> "$GITHUB_STEP_SUMMARY"
+          # La caché del día congela la base del primer descargador: si el espejo la
+          # sirvió vieja, aviso visible (36 h, como vigilancia-imagenes.yml). No bloquea:
+          # la base vieja ve menos, nunca más, y se corrige con la caché del día siguiente.
+          if [ "$actualizada" = desconocida ] || [ $(( $(date -u +%s) - $(date -u -d "$actualizada" +%s) )) -gt $((36 * 3600)) ]; then
+            echo "::warning::La base de CVE ($actualizada) tiene más de 36 h o no se sabe su fecha."
+          fi
+          trivy image --skip-db-update --no-progress \
+            --cache-dir "$CACHE_TRIVY" \
+            --severity CRITICAL,HIGH --ignore-unfixed --ignorefile .trivyignore \
+            --format table --exit-code 1 caemanager:ci
+
+  bunit-tests:
+    name: Tests de componentes (bUnit)
+    runs-on: ubuntu-latest
+    # Techo del job entero, preparación incluida. Medido en los 17 runs verdes
+    # de main del 2026-11-11 y 2026-11-12: 4,7 a 7,1 min, p90 6,7. 30 es 4,5×
+    # ese p90 y cubre los 20 del paso «Tests de componentes Blazor» más una
+    # restauración lenta. Sin esto, el techo es el de GitHub, 6 h: en la PR
+    # #2182 el job estuvo colgado de 17:59 a 22:57 UTC del 2026-11-12, casi
+    # 5 h, hasta que se canceló.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Restaurar herramientas locales
+        run: dotnet tool restore
+
+      # --settings acota la instrumentación a [CaeManager.Web]*: sin él,
+      # coverlet instrumentaba todo el árbol de dependencias de la suite y la
+      # cifra era «cuánto del código TOTAL toca bUnit de refilón» (0,4 % en
+      # local), que no significaba nada. Acotada, alimenta el trinquete de la
+      # Web del gate "Build, format y tests" (ver el comentario de ese paso).
+      #
+      # CUELGUES: mismo mecanismo que «Ejecutar el bloque» de tests-integracion
+      # (ver su comentario): --blame-hang mata el testhost cuando pasan 5 min
+      # sin que empiece ni termine ningún test, y deja en la consola el test en
+      # curso y en coverage/web/<guid>/Sequence_*.xml la secuencia; volcado
+      # `none` por la misma razón. 5 y no 10: en el run 43248669783 el test más
+      # lento tardó 48 s (BancoModelosIaTests, el siguiente 6 s) y la suite
+      # entera 3,5 min, así que 5 min sin actividad solo se dan con un cuelgue.
+      # El timeout del paso (20 min) es la red si blame no llega a cortar: el
+      # paso compila además de probar, medido 4,1 a 6,4 min (p90 6,0) en los
+      # mismos 17 runs, y un cuelgue en el peor momento acaba hacia 6,4 + 5.
+      # Al ser del paso y no del job, el paso de diagnóstico de abajo se ejecuta.
+      - name: Tests de componentes Blazor
+        timeout-minutes: 20
+        run: >
+          dotnet test tests/CaeManager.Web.Tests --logger "console;verbosity=normal"
+          --collect "XPlat Code Coverage" --results-directory ./coverage/web
+          --settings tests/CaeManager.Web.Tests/coverlet.runsettings
+          --blame-hang --blame-hang-timeout 5min --blame-hang-dump-type none
+
+      # Tras un cuelgue cortado por --blame-hang, el Sequence_*.xml con los
+      # tests que estaban en curso. cancelled() se suma a failure() para cubrir
+      # el job cortado por su timeout-minutes o cancelado a mano. El intento va
+      # en el nombre porque «Re-run failed jobs» repite el job en la misma
+      # ejecución y dos artefactos no pueden llamarse igual.
+      - name: Publicar la secuencia de blame si los tests fallaron o se cortaron
+        if: failure() || cancelled()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: blame-bunit-intento-${{ github.run_attempt }}
+          path: coverage/web/**/Sequence_*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Publicar la cobertura de la Web
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: cobertura-web
+          path: coverage/web
+          retention-days: 1
+
+      # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
+      # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
+      # "Build, format y tests", que recoge el artefacto de arriba.
+      - name: Informe de cobertura
+        if: always()
+        continue-on-error: true
+        run: |
+          dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:MarkdownSummaryGithub
+          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+  # E2E EN CUATRO BLOQUES, POR COLECCIÓN DE XUNIT.
+  #
+  # La suite E2E corre con el paralelismo de xUnit desactivado y tardaba ~23
+  # minutos en un solo runner: era lo que marcaba el reloj de la cola de
+  # fusión. Aquí se reparte en cuatro runners. La unidad de reparto es la
+  # COLECCIÓN, no la clase: cada colección comparte una fixture que arranca la
+  # aplicación real, y partirla entre dos bloques la arrancaría dos veces. El
+  # reparto lo calcula scripts/repartir-e2e-por-coleccion.sh con los pesos de
+  # scripts/e2e-pesos-por-coleccion.txt; cada bloque calcula el mismo plan por
+  # separado y se queda con su parte.
+  #
+  # El check OBLIGATORIO de main sigue siendo «Tests E2E (Playwright)», que
+  # ahora es el job `e2e-tests` de más abajo: agrega estos cuatro bloques y
+  # comprueba que entre los cuatro ejecutaron la suite entera, una sola vez.
+  e2e-bloques:
+    name: Tests E2E (bloque ${{ matrix.bloque }} de 4)
+    runs-on: ubuntu-latest
+    # Techo del job entero, preparación incluida. Medido en los runs verdes
+    # del 2026-10-26: 9 a 19,2 min por bloque; el de 19,2 pasó 7,6 min en
+    # «Instalar navegadores de Playwright», que suele tardar 0,4. Mismo
+    # criterio que en tests-integracion: 60 para no cortar una preparación
+    # lenta, y el cuelgue de un test lo corta antes el paso «Tests E2E».
+    timeout-minutes: 60
+    # Ver el bloque ALCANCE sobre el job `alcance`: los bloques solo se saltan
+    # fuera de `merge_group` y con un `false` explícito de `alcance`. Que ese
+    # salto sea legítimo lo decide el agregador `e2e-tests`.
+    needs: [alcance, compilacion-compartida]
+    if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'push' || needs.alcance.outputs.e2e != 'false') }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      # Un bloque que falla no cancela a los demás: interesa saber todo lo
+      # que está roto, no solo lo primero.
+      fail-fast: false
+      # FORGEJO: como mucho 2 bloques a la vez (2 tandas); el runner tiene capacidad 2.
+      max-parallel: 2
+      matrix:
+        bloque: [1, 2, 3, 4]
+    # WebAppFixture arranca la app real contra una base PostgreSQL propia
+    # (creada y borrada por test, ver BaseDatosPostgresDePruebas) — mismo
+    # servicio que usa el job tests-integracion.
+    services:
+      postgres:
+        # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
+        # ver el comentario del servicio postgres del job tests-integracion.
+        # FORGEJO: mismo digest, desde el origen público de la copia.
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        env:
+          POSTGRES_PASSWORD: postgres
+        # FORGEJO: sin `ports:`; red propia del job y puente en localhost:5432.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # FORGEJO: puente localhost:5432 → servicio `postgres` de la red de ESTE job.
+      # En GitHub el servicio publicaba 5432 en la máquina del runner. Aquí todos los jobs
+      # comparten la ROG, así que no se publica nada y cada job tiene su red: `postgres`
+      # solo resuelve al servicio de este job. Los tests, el arnés y las guardas
+      # (GuardaClusterDePruebas solo admite localhost o bucle local, y no se relaja) siguen
+      # viendo Host=localhost, y el puente lleva al clúster desechable del job.
+      # psql no viene en la imagen del runner: se instala aquí.
+      - name: Instalar socat y cliente de PostgreSQL (Forgejo)
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: |
+            sudo apt-get update
+            sudo apt-get install -y socat postgresql-client
+
+      - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        run: |
+          set -euo pipefail
+          nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
+            > /tmp/puente-postgres.log 2>&1 &
+          for _ in $(seq 1 30); do
+            pg_isready -h localhost -U postgres && exit 0
+            sleep 1
+          done
+          cat /tmp/puente-postgres.log
+          exit 1
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Descargar compilación compartida
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Extraer compilación compartida
+        run: tar -xf compilacion-compartida.tar
+
+      # El paquete Microsoft.Playwright genera un playwright.ps1 en el output
+      # del proyecto que lo referencia — se usa ese, no una instalación
+      # global, para no acoplar la versión de los navegadores a nada fuera
+      # del propio csproj (ver CaeManager.E2ETests.csproj).
+      # --collect "XPlat Code Coverage" (coverlet.collector, ya referenciado
+      # en los tres proyectos de test) escribe un coverage.cobertura.xml por
+      # suite bajo ./coverage — P1-19 de Project-Hydra-Negocio/MATURITY_REVIEW.md:
+      # "cobertura en CI" no tenía ninguna señal hasta ahora, ni de
+      # visibilidad ni de gate. Ahora tiene las dos: el informe de más abajo
+      # sigue siendo solo visibilidad, y el paso "Umbral de cobertura"
+      # después de él es el gate real (ratchet, ver su comentario).
+      # BOOTSTRAP DE CLÚSTER — prerrequisito de cualquier MigrateAsync.
+      #
+      # Los roles son objetos de clúster (pg_authid es catálogo compartido) y
+      # desde este incremento NINGUNA migración los crea: crearlos desde la
+      # migración de una base ponía a seis migradores a competir y tres de seis
+      # fallaban con 42704. deploy/bootstrap/roles-de-cluster.sql es la
+      # especificación normativa y este paso es su adaptador de CI; el guion
+      # trae dentro su propia verificación post-bootstrap.
+      #
+      # ON_ERROR_STOP=1: sin esto psql seguiría adelante tras un error y el job
+      # arrancaría contra un clúster fuera de contrato.
+      - name: Bootstrap de roles de clúster
+        env:
+          PGPASSWORD: postgres
+        run: >
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          -f deploy/bootstrap/roles-de-cluster.sql
+
+      # WebAppFixture da LOGIN a cae_app_runtime (un rol de clúster) con una
+      # contraseña de pruebas pública, y solo lo hace en un clúster local
+      # declarado desechable: CAEMANAGER_TESTS_CLUSTER_DESECHABLE debe ser el
+      # system_identifier del clúster al que está conectada (ver
+      # GuardaClusterDePruebas). Este job crea el contenedor de servicio y lo
+      # tira al acabar, así que aquí sí puede declararlo; sin este paso los E2E
+      # fallan cerrados sin tocar el rol.
+      - name: Identificar el clúster de pruebas desechable
+        env:
+          PGPASSWORD: postgres
+        run: |
+          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          test -n "$id"
+          echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
+
+      - name: Instalar navegadores de Playwright
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: pwsh tests/CaeManager.E2ETests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+
+      # El logger "trx" no cambia qué se ejecuta ni qué hace fallar al job:
+      # solo añade, junto al log de consola, un fichero con el nombre, el
+      # startTime y el endTime ABSOLUTOS (con zona) de cada test — medido en
+      # este repositorio antes de escribirlo. Es lo que faltaba para leer el
+      # log de Serilog del paso de abajo: ese fichero lo escriben CUATRO
+      # procesos de CaeManager.Web a la vez (una fixture por colección de
+      # xUnit, ver WebAppFixture) sobre el mismo content root, sin puerto ni
+      # identificador de test en ninguna línea, así que hasta ahora una
+      # excepción registrada ahí no se podía atribuir a ningún test — medido
+      # en el run 35402030148: 4 arranques de servidor solapados en un único
+      # log-20260918.txt. Con las ventanas del .trx, cada línea del log cae
+      # dentro del intervalo de un test conocido. La otra mitad (REC-216):
+      # cada fixture escribe ya en su propio fichero,
+      # App_Data/logs/log-{TipoDeFixture}-AAAAMMDD.txt (ver WebAppFixture),
+      # así que las líneas de un fichero salen de un solo proceso y, dentro de
+      # una colección, los tests son secuenciales — cada línea cae en la
+      # ventana de UN test, no de hasta cuatro simultáneos.
+      #
+      # El filtro sale del reparto por colección. El descubrimiento se hace
+      # sobre el árbol que trae `compilacion-compartida` y se publica con el reparto: el
+      # agregador exige que los cuatro bloques descubrieran lo mismo.
+      # MINIMO_CLASES es el suelo del descubrimiento (77 clases el 2026-10-10):
+      # un `--list-tests` truncado repartiría una suite incompleta en verde.
+      - name: Repartir las colecciones de E2E en este bloque
+        env:
+          MINIMO_CLASES: "70"
+          MINIMO_PARES: "60"
+        run: |
+          mkdir -p reparto-e2e
+          dotnet test tests/CaeManager.E2ETests --no-build --list-tests > reparto-e2e/listado-bloque-${{ matrix.bloque }}.txt
+          filtro=$(LISTADO_DE_TESTS=reparto-e2e/listado-bloque-${{ matrix.bloque }}.txt REPARTO_SALIDA=reparto-e2e/bloque-${{ matrix.bloque }}.txt bash scripts/repartir-e2e-por-coleccion.sh 4 ${{ matrix.bloque }})
+          echo "FILTRO_E2E=$filtro" >> "$GITHUB_ENV"
+
+      # CUELGUES: mismo criterio que «Ejecutar el bloque» de tests-integracion
+      # (ver su comentario). --blame-hang corta tras 10 min sin que empiece ni
+      # termine ningún test y deja en el log y en
+      # TestResults/<guid>/Sequence_*.xml qué test estaba en curso; volcado
+      # `none` por la misma razón. CaeManager.Web y el navegador, hijos del
+      # testhost, no los mata blame: los limpia el runner al acabar. El paso
+      # «Tests E2E» más lento medido el 2026-10-26 tardó 8,7 min; 30 es la red
+      # si blame no llega a cortar.
+      - name: Tests E2E
+        timeout-minutes: 30
+        run: >
+          dotnet test tests/CaeManager.E2ETests --no-build --filter "$FILTRO_E2E"
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=e2e-bloque-${{ matrix.bloque }}.trx"
+          --blame-hang --blame-hang-timeout 10min --blame-hang-dump-type none
+
+      # `dotnet test --filter` con un patrón que no casa con nada termina en
+      # 0 sin ejecutar un solo test: un bloque mudo se leería como uno que
+      # pasa. El recuento sale del .trx, no de la salida de consola.
+      - name: Comprobar que el bloque ejecutó tests de verdad
+        run: |
+          trx=tests/CaeManager.E2ETests/TestResults/e2e-bloque-${{ matrix.bloque }}.trx
+          if [ ! -f "$trx" ]; then
+            echo "::error::No se generó $trx: no hay prueba de que este bloque ejecutara nada."
+            exit 1
+          fi
+          total=$(grep -o "total=\"[0-9]*\"" "$trx" | head -1 | grep -o "[0-9]*")
+          echo "Tests del bloque ${{ matrix.bloque }}: ${total:-0}"
+          if [ "${total:-0}" -eq 0 ]; then
+            echo "::error::El bloque ${{ matrix.bloque }} no ejecutó ningún test. El filtro no casó con nada y dotnet test habría salido en verde."
+            exit 1
+          fi
+          cp "$trx" reparto-e2e/
+
+      # Lo que este bloque descubrió, lo que dijo suyo y lo que ejecutó. El
+      # agregador `e2e-tests` lo recoge de los cuatro para comprobar que la
+      # unión es la suite entera.
+      - name: Publicar el reparto del bloque
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: reparto-e2e-bloque-${{ matrix.bloque }}
+          path: reparto-e2e/
+          retention-days: 7
+          if-no-files-found: error
+
+      # WebAppFixture no reenvía stdout del proceso de CaeManager.Web (ver su
+      # comentario) porque Serilog ya escribe lo mismo en su sink de fichero,
+      # bajo el content root de estos tests
+      # (src/CaeManager.Web/bin/Debug/net10.0/App_Data/logs/ — confirmado por
+      # el Módulo 1 en los dos ejes que podían vaciarlo en silencio:
+      # WorkingDirectory del proceso, y que `compilacion-compartida` compila
+      # en Debug sin -c).
+      # Ese fichero es donde queda la única traza de una excepción no
+      # controlada mientras la app ya estaba sirviendo — así se encontró en
+      # su día la causa del fallo del Paso 0 de FlujoCicloDocumentalTests, en
+      # local, leyendo el fichero a mano. Sin este paso, el runner de CI se
+      # destruye al acabar el job y esa misma evidencia desaparece justo
+      # cuando más hace falta: en un fallo intermitente que no se reproduce
+      # en la siguiente ejecución (CLAUDE.md § 3 — mirar primero lo que el
+      # sistema ya escribe, antes de instrumentar de nuevo para
+      # redescubrirlo).
+      #
+      # El manifiesto de abajo es lo que distingue "no hubo logs" de "miré
+      # donde no era" — con if-no-files-found: warn a secas, un artefacto
+      # vacío y una ruta equivocada producen el mismo resultado observable
+      # (nada), y el primer fallo real que lo disparara podría leerse como
+      # "el sink no escribió nada" cuando en realidad la ruta cambió (p. ej.
+      # si algún día el build pasa a -c Release). El manifiesto sale de /tmp,
+      # así que existe siempre, y su contenido dice cuál de los dos casos es.
+      - name: Comprobar el directorio de logs si el E2E falla
+        if: failure()
+        run: |
+          mkdir -p /tmp/diagnostico-e2e
+          find src/CaeManager.Web/bin/Debug/net10.0/App_Data -maxdepth 3 \
+            > /tmp/diagnostico-e2e/manifiesto.txt 2>&1 \
+            || echo "App_Data no existe en la ruta esperada (src/CaeManager.Web/bin/Debug/net10.0/App_Data)" \
+            > /tmp/diagnostico-e2e/manifiesto.txt
+          # Mismo criterio que la línea de arriba, aplicado al .trx: sin esto,
+          # "el logger no escribió nada" y "el .trx salió en otra ruta" se ven
+          # igual desde el artefacto (ausencia), y el .trx es justo lo que
+          # permite atribuir cada línea del log a un test.
+          find tests/CaeManager.E2ETests/TestResults -maxdepth 2 \
+            >> /tmp/diagnostico-e2e/manifiesto.txt 2>&1 \
+            || echo "TestResults no existe en tests/CaeManager.E2ETests (¿el logger trx no llegó a escribir?)" \
+            >> /tmp/diagnostico-e2e/manifiesto.txt
+
+      # TestResults entero, no solo el .trx: tras un cuelgue cortado por
+      # --blame-hang, el Sequence_*.xml queda en una subcarpeta <guid>, y los
+      # tests que usan TrazaAlFallar dejan su traza de Playwright (capturas e
+      # instantáneas del DOM) en TestResults/trazas-playwright/ (#2194).
+      # cancelled() se suma a failure() para cubrir también el job cortado
+      # por su timeout-minutes o cancelado a mano, como el del 2026-10-26.
+      - name: Publicar logs de CaeManager.Web si el E2E falla
+        if: failure() || cancelled()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
+        with:
+          name: logs-caemanager-web-e2e-bloque-${{ matrix.bloque }}
+          path: |
+            src/CaeManager.Web/bin/Debug/net10.0/App_Data/logs/
+            tests/CaeManager.E2ETests/TestResults/
+            /tmp/diagnostico-e2e/manifiesto.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+  # AGREGADOR DE LOS BLOQUES DE E2E. Conserva el nombre «Tests E2E
+  # (Playwright)», que es un check obligatorio de main.
+  #
+  # `if: always()` es deliberado, por el mismo motivo que en «Build, format y
+  # tests»: un job obligatorio que se salta cuenta como aprobado. Aquí el job
+  # corre siempre y es su primer paso el que decide: los bloques en `success`,
+  # o saltados SOLO fuera de `merge_group`, con `alcance` en success y su
+  # salida `e2e` en `false` (scripts/ci-exigir-dependencias.sh en modo
+  # SOLO_E2E; tabla de verdad en su .tests.sh). En el grupo de fusión, un
+  # bloque saltado, cancelado o fallido es rojo.
+  #
+  # Cuando los bloques corrieron, comprueba además lo que ningún bloque puede
+  # ver por sí solo: que los cuatro descubrieron la misma suite, que cada clase
+  # cayó en un bloque y solo en uno, y que entre los cuatro ejecutaron tantos
+  # tests como se descubrieron.
+  e2e-tests:
+    name: Tests E2E (Playwright)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [alcance, e2e-bloques]
+    if: always()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Exigir que los bloques de E2E terminaron como deben
+        id: exigir
+        env:
+          SOLO_E2E: "1"
+          EVENTO: ${{ github.event_name }}
+          R_E2E: ${{ needs.e2e-bloques.result }}
+          R_ALCANCE: ${{ needs.alcance.result }}
+          ALCANCE_E2E: ${{ needs.alcance.outputs.e2e }}
+        run: bash scripts/ci-exigir-dependencias.sh
+
+      - name: Recoger el reparto de los bloques de E2E
+        if: steps.exigir.outputs.e2e != 'saltada'
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          pattern: reparto-e2e-bloque-*
+          path: reparto-e2e
+          merge-multiple: true
+
+      # Los cuatro bloques descubren por separado. Solo se comparan las líneas
+      # de tests (las sangradas): las cabeceras de `dotnet test` llevan rutas
+      # y tiempos que no tienen por qué coincidir.
+      - name: Comprobar que los cuatro bloques descubrieron lo mismo
+        if: steps.exigir.outputs.e2e != 'saltada'
+        run: |
+          for b in 1 2 3 4; do
+            f="reparto-e2e/listado-bloque-$b.txt"
+            if [ ! -f "$f" ]; then
+              echo "::error::Falta el listado del bloque $b."
+              exit 1
+            fi
+            grep -E "^[[:space:]]+CaeManager\.E2ETests\." "$f" | sort > "/tmp/listado-e2e-$b.txt"
+          done
+          for b in 2 3 4; do
+            if ! diff -q /tmp/listado-e2e-1.txt "/tmp/listado-e2e-$b.txt" > /dev/null; then
+              echo "::error::El bloque $b descubrió una lista distinta a la del bloque 1. El denominador no sería fiable."
+              diff /tmp/listado-e2e-1.txt "/tmp/listado-e2e-$b.txt" | head -20
+              exit 1
+            fi
+          done
+          echo "Los cuatro bloques descubrieron la misma lista: $(wc -l < /tmp/listado-e2e-1.txt) tests."
+
+      # La lista esperada sale del mismo guion con UN solo bloque: ahí todas
+      # las clases del listado son suyas, sin reparto de por medio.
+      - name: Comprobar que el reparto cubrió todas las clases
+        if: steps.exigir.outputs.e2e != 'saltada'
+        # Los mismos suelos que en los bloques: sin ellos este paso heredaría el
+        # MINIMO_CLASES global, que es el de integración, y fallaría siempre.
+        env:
+          MINIMO_CLASES: "70"
+          MINIMO_PARES: "60"
+        run: |
+          LISTADO_DE_TESTS=reparto-e2e/listado-bloque-1.txt REPARTO_SALIDA=/tmp/esperadas-e2e-sin-ordenar.txt bash scripts/repartir-e2e-por-coleccion.sh 1 1 > /dev/null
+          sort /tmp/esperadas-e2e-sin-ordenar.txt > /tmp/esperadas-e2e.txt
+          cat reparto-e2e/bloque-*.txt | sort > /tmp/repartidas-e2e.txt
+          esperadas=$(wc -l < /tmp/esperadas-e2e.txt)
+          repartidas=$(wc -l < /tmp/repartidas-e2e.txt)
+          unicas=$(sort -u /tmp/repartidas-e2e.txt | wc -l)
+          echo "Clases de la suite E2E: $esperadas — repartidas: $repartidas — distintas: $unicas"
+          if [ "$esperadas" -ne "$unicas" ] || [ "$repartidas" -ne "$unicas" ]; then
+            echo "::error::El reparto no cubre la suite E2E exactamente una vez. Alguna clase no se ejecutó en ningún bloque, o se ejecutó en dos."
+            diff /tmp/esperadas-e2e.txt /tmp/repartidas-e2e.txt || true
+            exit 1
+          fi
+
+      # Que cada clase esté en un bloque no implica que corriera entera. Los
+      # dos lados se miden en este run: lo descubierto y el `total` de cada
+      # .trx (que incluye los omitidos). Menos ejecutados que descubiertos es
+      # rojo: algún filtro no casó con todo lo suyo. Más no puede venir de una
+      # clase repetida (lo impide el paso anterior): sería una teoría que en
+      # ejecución da más filas que en el descubrimiento, y solo se avisa.
+      - name: Comprobar que se ejecutaron todos los tests de E2E
+        if: steps.exigir.outputs.e2e != 'saltada'
+        run: |
+          esperados=$(wc -l < /tmp/listado-e2e-1.txt)
+          if [ "$esperados" -le 0 ]; then
+            echo "::error::El listado de tests de E2E esta vacio: no hay con que comparar lo ejecutado. Un recuento contra cero daria verde sin medir nada."
+            exit 1
+          fi
+          sumados=0
+          for b in 1 2 3 4; do
+            f="reparto-e2e/e2e-bloque-$b.trx"
+            if [ ! -f "$f" ]; then
+              echo "::error::Falta el .trx del bloque $b."
+              exit 1
+            fi
+            n=$(grep -o "total=\"[0-9]*\"" "$f" | head -1 | grep -o "[0-9]*")
+            echo "  bloque $b: ${n:-0}"
+            sumados=$((sumados + ${n:-0}))
+          done
+          echo "Tests descubiertos: $esperados — ejecutados entre los bloques: $sumados"
+          if [ "$sumados" -lt "$esperados" ]; then
+            echo "::error::Los bloques ejecutaron $sumados tests de $esperados descubiertos: alguna clase corrió a medias o un filtro no casó con todo lo suyo."
+            exit 1
+          fi
+          if [ "$sumados" -gt "$esperados" ]; then
+            echo "::warning::Los bloques ejecutaron $sumados tests y se descubrieron $esperados. Ninguna clase está repetida; revisar si una teoría expande más casos al ejecutarse."
+          fi
+
+  load-test:
+    name: Prueba de carga base (k6)
+    runs-on: ubuntu-latest
+    # Ver el bloque ALCANCE sobre el job `alcance`: en una PR solo corre con
+    # la etiqueta «CI: completo» o si cambia la infraestructura de CI.
+    needs: [alcance, compilacion-compartida]
+    if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'push' || needs.alcance.outputs.carga != 'false') }}
+    permissions:
+      contents: read
+      packages: read
+    # No bloqueante a propósito (P1-5 de la revisión de madurez): es la
+    # primera cifra real de carga que existe en el repo (P1-19 de
+    # Project-Hydra-Negocio/MATURITY_REVIEW.md, antes no había ninguna) — sin un
+    # historial de resultados todavía no hay umbral defendible que hacer
+    # fallar el build, solo visibilidad. A diferencia del escaneo de Trivy
+    # de "Build de la imagen de despliegue" (que solo afecta a su propio
+    # paso vía exit-code: "0", sin tocar el resultado del job), este
+    # continue-on-error es a nivel de job — por eso "Prueba de carga base
+    # (k6)" está deliberadamente fuera de los required status checks de la
+    # protección de rama de main: un gate marcado "informativo" en el
+    # código no debe poder bloquear un merge en GitHub.
+    continue-on-error: true
+    services:
+      postgres:
+        # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
+        # ver el comentario del servicio postgres del job tests-integracion.
+        # FORGEJO: mismo digest, desde el origen público de la copia.
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        env:
+          POSTGRES_PASSWORD: postgres
+        # FORGEJO: sin `ports:`; red propia del job y puente en localhost:5432.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # FORGEJO: puente localhost:5432 → servicio `postgres` de la red de ESTE job.
+      # En GitHub el servicio publicaba 5432 en la máquina del runner. Aquí todos los jobs
+      # comparten la ROG, así que no se publica nada y cada job tiene su red: `postgres`
+      # solo resuelve al servicio de este job. Los tests, el arnés y las guardas
+      # (GuardaClusterDePruebas solo admite localhost o bucle local, y no se relaja) siguen
+      # viendo Host=localhost, y el puente lleva al clúster desechable del job.
+      # psql no viene en la imagen del runner: se instala aquí.
+      - name: Instalar socat y cliente de PostgreSQL (Forgejo)
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: |
+            sudo apt-get update
+            sudo apt-get install -y socat postgresql-client
+
+      - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        run: |
+          set -euo pipefail
+          nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
+            > /tmp/puente-postgres.log 2>&1 &
+          for _ in $(seq 1 30); do
+            pg_isready -h localhost -U postgres && exit 0
+            sleep 1
+          done
+          cat /tmp/puente-postgres.log
+          exit 1
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      - name: Descargar compilación compartida
+        uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e # v4.1.4 (FORGEJO)
+        with:
+          name: ${{ needs.compilacion-compartida.outputs.artefacto }}
+
+      - name: Extraer compilación compartida
+        run: tar -xf compilacion-compartida.tar
+
+      - name: Instalar k6
+        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
+
+      # Arranca el mismo binario que se despliega en el VPS, en segundo plano,
+      # contra el Postgres del job — mismo patrón que WebAppFixture en los
+      # tests E2E (ver esa clase), pero como proceso de shell porque este
+      # job no es un proyecto de test .NET.
+      # --collect "XPlat Code Coverage" (coverlet.collector, ya referenciado
+      # en los tres proyectos de test) escribe un coverage.cobertura.xml por
+      # suite bajo ./coverage — P1-19 de Project-Hydra-Negocio/MATURITY_REVIEW.md:
+      # "cobertura en CI" no tenía ninguna señal hasta ahora, ni de
+      # visibilidad ni de gate. Ahora tiene las dos: el informe de más abajo
+      # sigue siendo solo visibilidad, y el paso "Umbral de cobertura"
+      # después de él es el gate real (ratchet, ver su comentario).
+      # BOOTSTRAP DE CLÚSTER — prerrequisito de cualquier MigrateAsync.
+      #
+      # Los roles son objetos de clúster (pg_authid es catálogo compartido) y
+      # desde este incremento NINGUNA migración los crea: crearlos desde la
+      # migración de una base ponía a seis migradores a competir y tres de seis
+      # fallaban con 42704. deploy/bootstrap/roles-de-cluster.sql es la
+      # especificación normativa y este paso es su adaptador de CI; el guion
+      # trae dentro su propia verificación post-bootstrap.
+      #
+      # ON_ERROR_STOP=1: sin esto psql seguiría adelante tras un error y el job
+      # arrancaría contra un clúster fuera de contrato.
+      - name: Bootstrap de roles de clúster
+        env:
+          PGPASSWORD: postgres
+        run: >
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          -f deploy/bootstrap/roles-de-cluster.sql
+
+      - name: Arrancar la app
+        run: |
+          ASPNETCORE_ENVIRONMENT=Development \
+          ASPNETCORE_URLS=http://127.0.0.1:5000 \
+          ConnectionStrings__CaeManagerDb="Host=localhost;Port=5432;Database=caemanager_carga;Username=postgres;Password=postgres" \
+          DatosPrueba__Activo=true \
+          nohup dotnet src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.dll > app.log 2>&1 &
+          app_pid=$!
+          # Arranques medidos (#1712): 33-45 s sanos; 68 s en fallos todavía
+          # sembrando DatosPrueba. 180 s deja margen y, si la app muere antes,
+          # el bucle corta en ese segundo y enseña el final de app.log.
+          for i in $(seq 1 180); do
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              echo "La app terminó antes de responder /salud:"
+              tail -n 100 app.log
+              exit 1
+            fi
+            if curl -sf --max-time 5 http://127.0.0.1:5000/salud > /dev/null; then
+              echo "/salud respondió en el intento $i (~$i s)."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "La app no respondió /salud a tiempo:"
+          cat app.log
+          exit 1
+
+      # scripts/carga-basica.js explica por qué k6 y no un paquete NuGet
+      # (NBomber exige suscripción comercial para uso organizacional —
+      # mismo motivo por el que Project-Hydra-Negocio/tecnico/ARCHITECTURE.md ya había descartado
+      # QuestPDF). Sin --scenario-thresholds: el resumen es la primera
+      # cifra real, no hay una anterior con la que decidir un umbral.
+      - name: Prueba de carga (k6)
+        run: k6 run scripts/carga-basica.js | tee k6-resumen.txt
+        env:
+          BASE_URL: http://127.0.0.1:5000
+
+      - name: Publicar resumen
+        if: always()
+        run: |
+          {
+            echo "## Prueba de carga base (k6)"
+            echo '```'
+            cat k6-resumen.txt 2>/dev/null || echo "Sin resumen — revisa el log del paso anterior."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gitleaks:
+    name: Escaneo de secretos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    # Ya NO se salta en merge_group. Se saltaba porque gitleaks-action abortaba
+    # con «The [merge_group] event is not yet supported», y un job saltado
+    # reporta "skipped", que la proteccion de rama da por aprobado. El binario
+    # no tiene esa limitacion, asi que la cola tambien se escanea.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # BINARIO MIT FIJADO, en vez de la Action.
+      #
+      # La deuda estaba declarada en este mismo fichero: la Action arrastra tres
+      # limitaciones que el binario no tiene —licencia segun el tipo de cuenta
+      # propietaria, validacion remota, y el evento merge_group sin soportar—.
+      #
+      # SHA-256 comprobado contra gitleaks_8.22.1_checksums.txt de la release
+      # oficial, no copiado de un documento.
+      - name: Instalar gitleaks verificado
+        env:
+          VERSION: "8.22.1"
+          SHA256: "2f92ab3b8e08319ac30836c32b90818e01519c3a4982771e4f45a7f5607872f7"
+        run: |
+          set -euo pipefail
+          archivo="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl --proto '=https' --tlsv1.2 --location --fail --silent --show-error \
+            --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 \
+            --output "/tmp/$archivo" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${archivo}"
+          echo "${SHA256}  /tmp/$archivo" | sha256sum -c -
+          tar -xzf "/tmp/$archivo" -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      # PRUEBA DE SENSIBILIDAD: que el escaner detecte un secreto de control
+      # ANTES de creerle un verde.
+      #
+      # Se asierta sobre el INFORME, no sobre el codigo de salida. Es
+      # deliberado: si la configuracion estuviera rota, gitleaks saldria con
+      # codigo distinto de cero, y un `if gitleaks ...; then fallar; fi` leeria
+      # ese error como "detecto el secreto". El fichero de hallazgos no se
+      # presta a esa confusion — o hay uno dentro, o no lo hay.
+      #
+      # El token se construye en tiempo de ejecucion para que este fichero no
+      # contenga nunca algo que parezca una credencial.
+      - name: Comprobar que gitleaks detecta un secreto de control
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sensibilidad
+          printf 'token = "ghp_%s"\n' 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789' \
+            > /tmp/sensibilidad/control.txt
+          gitleaks detect --no-git --no-banner --redact \
+            --config .gitleaks.toml --source /tmp/sensibilidad \
+            --report-format json --report-path /tmp/sensibilidad.json || true
+          if [ ! -f /tmp/sensibilidad.json ]; then
+            echo "::error::gitleaks no genero informe: la configuracion o el binario fallaron. Un verde de este job no significaria nada."
+            exit 1
+          fi
+          hallazgos=$(jq 'length' /tmp/sensibilidad.json)
+          echo "Hallazgos sobre el secreto de control: $hallazgos"
+          if [ "${hallazgos:-0}" -lt 1 ]; then
+            echo "::error::gitleaks NO detecto un token canonico de control. El escaner esta ciego; no se puede confiar en su verde."
+            exit 1
+          fi
+
+      # El escaneo real. Tambien por informe: un fallo del binario no puede
+      # parecerse a "no hay secretos".
+      - name: Escanear el arbol
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/arbol
+          git archive --format=tar HEAD | tar -xf - -C /tmp/arbol
+          gitleaks detect --no-git --no-banner --redact \
+            --config .gitleaks.toml --source /tmp/arbol \
+            --report-format json --report-path /tmp/arbol.json || true
+          if [ ! -f /tmp/arbol.json ]; then
+            echo "::error::gitleaks no genero informe del arbol."
+            exit 1
+          fi
+          hallazgos=$(jq 'length' /tmp/arbol.json)
+          echo "Hallazgos en el arbol: $hallazgos"
+          if [ "${hallazgos:-0}" -gt 0 ]; then
+            jq -r '.[] | "  \(.File):\(.StartLine)  \(.RuleID)"' /tmp/arbol.json
+            echo "::error::gitleaks encontro $hallazgos secreto(s) en el arbol."
+            exit 1
+          fi
+
+      # HISTORIAL INTRODUCIDO. Escanear solo el arbol final dejaria pasar un
+      # secreto commiteado y borrado despues dentro del mismo PR: el fichero ya
+      # no esta, pero el objeto sigue en la historia y es recuperable.
+      #
+      # La guarda del final es la que importa: un rango mal resuelto no
+      # contendria commits, gitleaks no encontraria nada y el job saldria VERDE
+      # habiendo escaneado el vacio. Por eso se cuenta el rango y se falla si
+      # sale cero — un universo vacio no es una ausencia de secretos.
+      - name: Escanear el historial introducido
+        env:
+          EVENTO: ${{ github.event_name }}
+          PUSH_BASE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          case "$EVENTO" in
+            pull_request) base="$PR_BASE";   head="$PR_HEAD"  ;;
+            merge_group)  base="$MERGE_BASE"; head="$HEAD_SHA" ;;
+            push)         base="$PUSH_BASE";  head="$HEAD_SHA" ;;
+            *) echo "::error::Evento no soportado: $EVENTO"; exit 1 ;;
+          esac
+          git cat-file -e "${head}^{commit}"
+          if [[ "$base" =~ ^0+$ ]] || [ -z "$base" ]; then
+            rango="-1 $head"
+            commits=1
+          else
+            git cat-file -e "${base}^{commit}"
+            rango="${base}..${head}"
+            commits=$(git rev-list --count "$rango")
+          fi
+          echo "Rango: $rango — commits: $commits"
+          if [ "$commits" -lt 1 ]; then
+            echo "::error::El rango no contiene ningun commit. Escanear el vacio saldria verde sin haber mirado nada."
+            exit 1
+          fi
+          gitleaks detect --no-banner --redact --config .gitleaks.toml \
+            --source . --log-opts="$rango" \
+            --report-format json --report-path /tmp/historial.json || true
+          if [ ! -f /tmp/historial.json ]; then
+            echo "::error::gitleaks no genero informe del historial."
+            exit 1
+          fi
+          hallazgos=$(jq 'length' /tmp/historial.json)
+          echo "Hallazgos en el historial introducido: $hallazgos"
+          if [ "${hallazgos:-0}" -gt 0 ]; then
+            jq -r '.[] | "  \(.File):\(.StartLine)  \(.RuleID)  commit \(.Commit[0:8])"' /tmp/historial.json
+            echo "::error::gitleaks encontro $hallazgos secreto(s) en los commits introducidos."
+            exit 1
+          fi
+
+
+  deploy-script-tests:
+    name: Prueba de mutación — SHA determinista en el despliegue
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: deploy/resolve-deploy-sha.tests.sh
+        run: bash deploy/resolve-deploy-sha.tests.sh
+
+      - name: deploy/liberar-disco.tests.sh
+        run: bash deploy/liberar-disco.tests.sh
+
+      - name: deploy/vigilar-host.tests.sh
+        run: bash deploy/vigilar-host.tests.sh
+
+      # Conciliación de las issues de alerta de los workflows vigilancia-*
+      # (deduplicación por marcador, cierre solo con escaneo completo, tope de
+      # issues nuevas). Node del runner, sin dependencias.
+      - name: .github/vigilancia (node --test)
+        run: node --test .github/vigilancia/*.test.js
+
+      # Captura de interacciones de la sesión de soporte: una por montaje, sin
+      # listeners duplicados y con el último lote enviado antes de desenganchar.
+      # bUnit simula este módulo, así que solo aquí se ejecuta de verdad.
+      - name: trazaSoporte.js (node --test)
+        run: node --test tests/CaeManager.Web.Tests/js/trazaSoporte.test.mjs
+
+      # Reto de prueba de trabajo del alta autónoma: el Web Worker, con el mismo
+      # vector que RetoPruebaTrabajoTests (C#) para que navegador y servidor
+      # calculen el mismo hash, y el guion de página que retiene y repite el
+      # envío. bUnit no ejecuta JavaScript.
+      - name: reto-prueba-trabajo (node --test)
+        run: node --test tests/CaeManager.Web.Tests/js/retoPruebaTrabajo.test.mjs tests/CaeManager.Web.Tests/js/retoPruebaTrabajoPagina.test.mjs
+
+      # P1-F1: vuelta atrás a una imagen caemanager:<sha> retenida, sin
+      # reconstruir ni deshacer esquema, con docker falso. Incluye su prueba de
+      # sensibilidad (mutaciones sobre /salud, la imagen en marcha y el
+      # esquema) y lee las migraciones reales del repositorio.
+      - name: deploy/volver-atras.tests.sh
+        run: bash deploy/volver-atras.tests.sh
+
+      # P1-F2: relevo sin corte de la app (ranuras azul/verde, conmutación de
+      # Caddy y drenaje), con docker falso. Incluye el contrato con el Caddyfile
+      # y los compose y sus propias mutaciones.
+      - name: deploy/relevo-app.tests.sh
+        run: bash deploy/relevo-app.tests.sh
+
+      - name: deploy/ci-deploy-secretos.tests.sh
+        run: bash deploy/ci-deploy-secretos.tests.sh
+
+      # D6: capacidad por clave SSH (`--clave staging|produccion`) y su
+      # prueba de sensibilidad (una mutación por guarda, en rojo por el caso
+      # esperado). Necesita que /opt/talveg NO exista: es el runner.
+      - name: deploy/ci-deploy-claves.tests.sh
+        run: bash deploy/ci-deploy-claves.tests.sh
+
+      - name: deploy/ci-deploy-diagnostico-memoria.tests.sh
+        run: bash deploy/ci-deploy-diagnostico-memoria.tests.sh
+
+      # Imagen construida y firmada en CI (incidente 2026-09-22): recepción por
+      # stdin, identidad exigida a cosign, hash firmado y orden en main(), con
+      # cosign y docker falsos.
+      - name: deploy/ci-deploy-imagen.tests.sh
+        run: bash deploy/ci-deploy-imagen.tests.sh
+
+      # Modo "muestreo-memoria" (REC-196/P33, D2): validación de la orden
+      # entera, techos duros, sin cerrojo, solo lectura. Necesita flock
+      # (util-linux, presente en el runner).
+      - name: deploy/ci-deploy-muestreo-memoria.tests.sh
+        run: bash deploy/ci-deploy-muestreo-memoria.tests.sh
+
+      # Techo de memoria parametrizado de db, caddy y seq: sin variables no
+      # hay techo ni cambia el hash (desplegar no recrea la base); con ellas
+      # llega solo al servicio nombrado. Mide con `docker compose config`.
+      - name: deploy/compose-techos-memoria.tests.sh
+        run: bash deploy/compose-techos-memoria.tests.sh
+
+      # Vigía de producción y orquestación de la carga contra staging, con
+      # curl/ssh/k6/gh falsos: nada sale del runner.
+      - name: scripts/carga-staging-vigia.tests.sh
+        run: bash scripts/carga-staging-vigia.tests.sh
+
+      # No corria en ningun sitio hasta ahora: el guion se probaba a mano.
+      #
+      # MINIMO_CLASES a vacio: el `env:` de nivel de workflow lo fija en 120
+      # para el paso REAL de reparto (mas abajo), pero aqui el propio test del
+      # guion usa un listado fijo de 4 clases para probar el reparto en si, y
+      # hereda ese mismo valor si no se anula — el suelo salta antes de que el
+      # test llegue a comprobar nada, y las 4 comprobaciones que dependen del
+      # reparto fallan con "obtenido: 0" (medido: sin este override, este paso
+      # falla incluso con el guion correcto).
+      - name: scripts/repartir-clases-de-test.tests.sh
+        env:
+          MINIMO_CLASES: ""
+        run: bash scripts/repartir-clases-de-test.tests.sh
+
+      - name: scripts/informe-cobertura-por-capas.tests.sh
+        run: bash scripts/informe-cobertura-por-capas.tests.sh
+
+      # Turno de uso del clúster PostgreSQL local compartido entre worktrees
+      # (exclusión mutua + cola + huérfanos). Es arnés de sesión local, no se
+      # ejecuta en CI, pero su prueba sí: dos invocaciones concurrentes, la
+      # segunda espera y se ejecuta; sin turno, salida 75 inconfundible.
+      - name: scripts/turno-postgres.tests.sh
+        run: bash scripts/turno-postgres.tests.sh
+
+      # Gate local único (S8, 2026-10-02) y gancho pre-push: con un `dotnet` falso y un repositorio
+      # git temporal. Fija que el formato corre con --verify-no-changes, que la compilación lleva
+      # -warnaserror, que 0 pruebas es rojo y que Web solo se omite si el diff no la toca; cada una
+      # con su mutación. No ejecuta .NET real: el gate real corre en la máquina de quien programa.
+      - name: scripts/gate.tests.sh
+        run: bash scripts/gate.tests.sh
+
+      # Alcance del CI y agregador «Build, format y tests» (2026-10-09): con un
+      # `gh` falso. ci-alcance fija que un `push` solo se salta los jobs
+      # pesados con un run `merge_group` verde de ESTE workflow, repositorio y
+      # SHA, y que cualquier duda es «corre todo»; ci-exigir-dependencias
+      # recorre la tabla de verdad entera del check obligatorio.
+      - name: scripts/ci-alcance.tests.sh
+        run: bash scripts/ci-alcance.tests.sh
+
+      - name: scripts/ci-exigir-dependencias.tests.sh
+        run: bash scripts/ci-exigir-dependencias.tests.sh
+
+      # Reparto de los E2E en bloques por colección: fuentes sintéticos
+      # (partial, dos clases en un fichero, subespacios, clase sin colección,
+      # colección sin peso) y el árbol real de tests/CaeManager.E2ETests.
+      - name: scripts/repartir-e2e-por-coleccion.tests.sh
+        run: bash scripts/repartir-e2e-por-coleccion.tests.sh
+
+      # Lanzador del banco de modelos de IA (#1235), con un `dotnet` falso que
+      # imprime la clave a propósito: fija que la clave no sale por la salida
+      # ni por los artefactos, que solo la recibe la medición (no la
+      # compilación, ni estimar, ni anotar) y que un test omitido o un .trx
+      # viejo no cuentan como medición. Sin .NET, sin red y sin clave.
+      - name: scripts/banco-ia.tests.sh
+        run: bash scripts/banco-ia.tests.sh
+
+      # Métricas de proceso M1..M22 (S15): cifras exactas sobre datos sintéticos, fuente ausente =
+      # NO_MEDIDA (nunca 0) y once mutantes del propio guion que deben poner en rojo su prueba.
+      - name: scripts/metricas-proceso.tests.sh
+        run: bash scripts/metricas-proceso.tests.sh
+
+      # Generador de la tabla del vocabulario de pantalla del contrato de terminología (S1): la tabla
+      # sale de Vocabulario.json y de nada más. Cifras exactas sobre un vocabulario sintético, los
+      # ejemplos de cada patrón del real con el motor de Python (los patrones valen en .NET y en
+      # Python) y doce mutantes del propio guion que deben poner en rojo su prueba.
+      - name: scripts/vocabulario-tabla.tests.sh
+        run: bash scripts/vocabulario-tabla.tests.sh
+
+      # Guarda de los secretos de CI con clave de proveedor externo (P13/P18,
+      # 2026-09-19): la prueba del guion Y el guion contra los workflows reales
+      # de este árbol. La segunda línea es la que falla el día que alguien
+      # enchufe CI_ANTHROPIC_API_KEY / CI_STRIPE_TEST_API_KEY a `pull_request`,
+      # o pegue una clave sk_live_ en un workflow.
+      - name: scripts/verificar-secretos-de-ci.tests.sh
+        run: bash scripts/verificar-secretos-de-ci.tests.sh
+
+      - name: scripts/verificar-secretos-de-ci.sh (workflows reales)
+        run: bash scripts/verificar-secretos-de-ci.sh
+
+      # Latido del backup (P36): sin Docker ni Borg ni red, con dobles en el PATH.
+      - name: scripts/backup-borg.tests.sh
+        run: bash scripts/backup-borg.tests.sh
+
+      # Ensayo de restauración: la guarda de producción (sale con 3 si existe
+      # caemanager-app/db) y un trinquete estático sobre la contraseña de login.
+      # El ensayo completo necesita Docker + Borg + una imagen de la app y no
+      # corre en CI (lo ejecuta el propietario, ver RUNBOOK-CONTINUIDAD).
+      - name: scripts/ensayo-restauracion-borg.tests.sh
+        run: bash scripts/ensayo-restauracion-borg.tests.sh
+
+      # Copia cifrada de las claves de Data Protection (P38): esta prueba usa
+      # `age` REAL (el cifrado no se puede simular) y NO da verde sin él.
+      - name: Instalar age
+        uses: ./.github/actions/apt-acotado
+        with:
+          comando: |
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends age
+
+      - name: scripts/dataprotection-copia-cifrada.tests.sh
+        run: bash scripts/dataprotection-copia-cifrada.tests.sh
+
+  licencias-dependencias:
+    name: Licencias de dependencias
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # El guion se prueba a sí mismo primero, sin red: si el verificador no
+      # sabe distinguir MediatR 12.5.0 de 13.0.0, su veredicto sobre el árbol
+      # real tampoco vale nada.
+      - name: Probar el verificador (sin red)
+        run: bash scripts/verificar-licencias-nuget.tests.sh
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      # Las versiones se toman RESUELTAS, no del csproj: los comodines de
+      # versión (`12.*`) no dicen qué se instaló de verdad, y es justamente lo
+      # instalado lo que tiene licencia.
+      - name: Listar dependencias de primer nivel
+        run: |
+          dotnet list package --format json > paquetes.json
+          jq -r '[.projects[].frameworks[]?.topLevelPackages[]?
+                  | "\(.id) \(.resolvedVersion)"] | unique | .[]' \
+            paquetes.json > lista-paquetes.txt
+          echo "Dependencias de primer nivel: $(wc -l < lista-paquetes.txt)"
+
+      # Falla si un paquete cambia a una licencia no permitida o la declara
+      # como fichero sin estar en scripts/licencias-revisadas.txt. Es el gate
+      # que habría cazado FluentAssertions 8.x y MediatR 13.x cuando llegaron
+      # como PRs de dependabot indistinguibles de una actualización rutinaria.
+      - name: Verificar licencias
+        run: bash scripts/verificar-licencias-nuget.sh lista-paquetes.txt
+
+  paquetes-vulnerables:
+    name: Paquetes NuGet vulnerables
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Instalar .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar dependencias
+        run: dotnet restore CaeManager.slnx
+
+      # --format json omite la clave "frameworks" en un proyecto cuando no
+      # tiene paquetes vulnerables, y solo la añade —con el paquete y su
+      # advisoryurl— cuando hay algo que reportar (comprobado contra el árbol
+      # real y contra un JSON sintético con una vulnerabilidad inventada). Un
+      # grep sobre el texto en lenguaje natural ("no tiene paquetes
+      # vulnerables" / "has no vulnerable packages") depende del locale del
+      # runner; la forma del JSON no.
+      - name: Comprobar vulnerabilidades conocidas (NuGet Advisory Database)
+        run: |
+          dotnet list CaeManager.slnx package --vulnerable --include-transitive --format json > vulnerables.json
+          jq '.' vulnerables.json
+          if jq -e '.projects[] | select(.frameworks != null)' vulnerables.json > /dev/null; then
+            echo "::error::Hay paquetes NuGet con vulnerabilidades conocidas. Ver el JSON de arriba (advisoryurl por paquete)."
+            exit 1
+          fi
+          echo "Sin vulnerabilidades conocidas en las fuentes actuales."
+
+  # El job "Gobernanza — metadatos de PR" vivió aquí hasta REC-140/REC-162
+  # (DEC-66): se mudó a su propio workflow, .github/workflows/gobernanza-pr.yml,
+  # con su propio `on:`, para poder revalidarse ante `labeled`/`milestoned`
+  # sin heredar el disparador de este fichero y despertar los otros 17 jobs
+  # ante cada cambio administrativo. Ver el comentario de ese fichero para el
+  # porqué completo, incluida la reversión deliberada de REC-162 (milestone y
+  # etiquetas por API en vez del payload del evento).
+
+  # FORGEJO: sustituto de `workflow_run` (Forgejo no lo tiene). Staging se despliega solo
+  # tras un `push` a main con TODOS los jobs de este workflow en verde, igual que en GitHub
+  # se exigía `conclusion == 'success'` del run entero. Producción nunca sale de aquí.
+  desplegar-staging:
+    name: Desplegar en staging (tras CI verde en main)
+    needs: [alcance, tests-integracion, compilacion-compartida, compilacion-y-unitarios, formato, extension-arneses, build-and-test, migraciones-pendientes, docker-build, bunit-tests, e2e-bloques, e2e-tests, load-test, gitleaks, deploy-script-tests, licencias-dependencias, paquetes-vulnerables]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+    uses: ./.forgejo/workflows/deploy.yml
+    secrets: inherit
