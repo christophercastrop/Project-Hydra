@@ -12,11 +12,12 @@
 #   - `git ls-remote` y `git fetch` contra el Forgejo local (repositorio privado: con el
 #     token del run), no contra github.com.
 #   - Artefactos con las acciones de Forgejo (v4, sin chequeo GHES).
-#   - BLOQUEADO hasta decisión de Chris: la firma keyless de cosign necesita el emisor OIDC
-#     de GitHub (token.actions.githubusercontent.com) y una identidad
-#     github.com/.../deploy.yml@refs/heads/main, que es lo que el VPS verifica
-#     (deploy/ci-deploy.sh). Desde Forgejo no se puede obtener. El paso «Firmar el
-#     manifiesto» fallará y con él toda la cadena: es el lado seguro. No se relaja aquí.
+#   - Firma con clave propia (decisión de Chris del 2026-11-29): la keyless necesita el
+#     OIDC de GitHub, que un run de Forgejo no obtiene. Se firma con COSIGN_PRIVATE_KEY y
+#     COSIGN_PASSWORD (secretos de Forgejo que carga Chris). El VPS acepta esa clave solo
+#     hasta el 2026-12-31 23:59 hora peninsular y sigue aceptando la identidad OIDC de
+#     GitHub (deploy/ci-deploy.sh, CLAVE_PUBLICA_FIRMA_PROPIA). Requiere el paso manual
+#     del runbook en el VPS: la copia instalada de ci-deploy.sh no conoce esta vía.
 name: Desplegar
 
 # --- Qué dispara este workflow, y por qué así -------------------------------
@@ -591,21 +592,39 @@ jobs:
           echo "4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71  $RUNNER_TEMP/cosign" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/cosign"
 
-      - name: Firmar el manifiesto
+      - name: Firmar el manifiesto (clave propia, Forgejo)
+        # FORGEJO: sin OIDC de GitHub, se firma con el par de claves propio del
+        # plan B (decisión de Chris del 2026-11-29). El VPS lo acepta solo hasta
+        # el 2026-12-31 23:59 hora peninsular (ver CLAVE_PUBLICA_FIRMA_PROPIA en
+        # deploy/ci-deploy.sh). La firma se registra en Rekor, como la keyless.
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$COSIGN_PRIVATE_KEY" ]; then
+            echo "::error::falta el secreto COSIGN_PRIVATE_KEY en Forgejo — no se firma ni se despliega."
+            exit 1
+          fi
           "$RUNNER_TEMP/cosign" sign-blob --yes \
+            --key env://COSIGN_PRIVATE_KEY \
             --bundle imagen-despliegue/imagen.sigstore.json \
             imagen-despliegue/imagen.manifiesto
 
       - name: Verificar la firma con la misma función que el VPS
         # `source` de ci-deploy.sh (su guarda de BASH_SOURCE impide que corra
-        # main): mismas constantes de identidad y misma función que usará el
-        # VPS. Si la identidad fijada allí no casa con la real de este job, el
-        # fallo sale aquí y no a mitad de un despliegue.
+        # main): misma función que usará el VPS. FORGEJO: la clave pública se
+        # deriva de la privada del secreto y se pone en lugar de la ruta del VPS;
+        # esto comprueba la firma y la fecha, no que el VPS tenga la misma clave
+        # instalada (eso lo comprueba el paso manual del runbook).
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           set -euo pipefail
+          "$RUNNER_TEMP/cosign" public-key --key env://COSIGN_PRIVATE_KEY > "$RUNNER_TEMP/cosign-firma-propia.pub"
           source deploy/ci-deploy.sh
+          CLAVE_PUBLICA_FIRMA_PROPIA="$RUNNER_TEMP/cosign-firma-propia.pub"
           COSIGN="$RUNNER_TEMP/cosign" verificar_firma_imagen imagen-despliegue "$SHA_DESPLEGADO"
 
       - name: Publicar la imagen firmada como artefacto del run

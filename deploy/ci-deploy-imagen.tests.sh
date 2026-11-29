@@ -118,6 +118,123 @@ D5="$(nuevo_dir)"; cp "$D1"/* "$D5"/
 printf 'x\nrevision=%s\nsha256=%s\n' "$SHA_OK" "$(sha256sum "$TMP/tarball" | cut -d' ' -f1)" > "$D5/imagen.manifiesto"
 COSIGN="$COSIGN_FALSO" espera_rechazo_verificacion "manifiesto con una línea previa" "$D5" "$SHA_OK" "no tiene la forma esperada"
 
+echo "=== Caso 4a: clave propia temporal del plan B (caducidad y doble vía) ==="
+# cosign falso que distingue las dos vías: acepta la OIDC solo si
+# COSIGN_ACEPTA=oidc y la de clave solo si COSIGN_ACEPTA=clave y la clave es la
+# instalada. Registra una línea por llamada, para saber qué vías se intentaron.
+COSIGN_VIAS="$TMP/cosign-vias"
+cat > "$COSIGN_VIAS" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$COSIGN_LLAMADAS"
+args=" $* "
+case "$args" in
+    *" --certificate-identity "*) [ "${COSIGN_ACEPTA:-}" = "oidc" ] && exit 0; exit 1 ;;
+    *" --key $CLAVE_ESPERADA "*) [ "${COSIGN_ACEPTA:-}" = "clave" ] && exit 0; exit 1 ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$COSIGN_VIAS"
+export COSIGN_LLAMADAS="$TMP/cosign.llamadas"
+CLAVE_INSTALADA="$TMP/cosign-firma-propia.pub"
+printf 'clave publica de prueba\n' > "$CLAVE_INSTALADA"
+export CLAVE_ESPERADA="$CLAVE_INSTALADA"
+
+# La constante es exactamente 2026-12-31 23:59:59 en Europe/Madrid. Si la
+# máquina no tiene tzdata (Git Bash en Windows trata TZ desconocida como UTC),
+# se comprueba contra UTC+1, que es el desfase de Madrid en invierno.
+madrid_verano="$(TZ=Europe/Madrid date -d '2026-07-01 12:00:00' +%s)"
+utc_verano="$(TZ=UTC date -d '2026-07-01 12:00:00' +%s)"
+if [ $(( utc_verano - madrid_verano )) -eq 7200 ]; then
+    esperado="$(TZ=Europe/Madrid date -d '2026-12-31 23:59:59' +%s)"
+else
+    echo "AVISO: sin tzdata para Europe/Madrid; se comprueba contra 2026-12-31 22:59:59 UTC"
+    esperado="$(TZ=UTC date -d '2026-12-31 22:59:59' +%s)"
+fi
+[ "$esperado" = "$CADUCIDAD_FIRMA_PROPIA_EPOCH" ] || fallo "CADUCIDAD_FIRMA_PROPIA_EPOCH=$CADUCIDAD_FIRMA_PROPIA_EPOCH no es 2026-12-31 23:59:59 Europe/Madrid ($esperado)"
+[ "$CADUCIDAD_FIRMA_PROPIA_EPOCH" = "1798757999" ] || fallo "la caducidad de la clave propia cambió sin cambiar este test"
+[ "$CLAVE_PUBLICA_FIRMA_PROPIA" = "/etc/talveg/cosign-firma-propia.pub" ] || fallo "la ruta de la clave pública cambió sin cambiar este test"
+if grep -nE '^[^#]*(CLAVE_PUBLICA_FIRMA_PROPIA|CADUCIDAD_FIRMA_PROPIA_EPOCH)=["]?\$\{' "$FICHERO_FUENTE"; then
+    fallo "la ruta o la caducidad de la clave propia se pueden tomar del entorno"
+fi
+echo "OK: caducidad 2026-12-31 23:59:59 hora peninsular y ruta fija, no tomadas del entorno"
+
+# Ejecuta verificar_firma_imagen con la clave instalada y el reloj en $1.
+verificar_con_reloj() {
+    local reloj="$1"; shift
+    (
+        CLAVE_PUBLICA_FIRMA_PROPIA="$CLAVE_INSTALADA"
+        ahora_epoch() { printf '%s\n' "$reloj"; }
+        : > "$COSIGN_LLAMADAS"
+        COSIGN="$COSIGN_VIAS" verificar_firma_imagen "$@"
+    )
+}
+espera_rechazo_clave() {
+    local descripcion="$1" reloj="$2" patron="$3" salida
+    if salida="$(verificar_con_reloj "$reloj" "$D1" "$SHA_OK" 2>&1)"; then
+        fallo "$descripcion: se aceptó"
+    fi
+    printf '%s' "$salida" | grep -q "$patron" || fallo "$descripcion: mensaje inesperado: $salida"
+    echo "OK: $descripcion"
+}
+VIGENTE="$CADUCIDAD_FIRMA_PROPIA_EPOCH"
+CADUCADA=$(( CADUCIDAD_FIRMA_PROPIA_EPOCH + 1 ))
+
+# Válida: clave propia, en el último segundo vigente.
+salida="$(COSIGN_ACEPTA=clave verificar_con_reloj "$VIGENTE" "$D1" "$SHA_OK" 2>&1)" || fallo "rechazó una firma de clave propia vigente: $salida"
+printf '%s' "$salida" | grep -q "clave propia TEMPORAL" || fallo "aceptó sin avisar de la vía temporal: $salida"
+grep -q -- "--certificate-identity $IDENTIDAD_FIRMA_IMAGEN" "$COSIGN_LLAMADAS" || fallo "no intentó primero la vía OIDC"
+LLAMADA_CLAVE="$(grep -- '--key ' "$COSIGN_LLAMADAS" || true)"
+[ "$LLAMADA_CLAVE" = "verify-blob --bundle $D1/imagen.sigstore.json --key $CLAVE_INSTALADA $D1/imagen.manifiesto" ] \
+    || fallo "la llamada de clave propia no es la esperada: '$LLAMADA_CLAVE'"
+case "$(cat "$COSIGN_LLAMADAS")" in
+    *"--insecure"*|*"--certificate-identity-regexp"*|*"--offline"*|*"tlog"*) fallo "una llamada relaja la verificación: $(cat "$COSIGN_LLAMADAS")" ;;
+esac
+echo "OK: clave propia vigente aceptada, tras intentar OIDC, sin opciones que relajen"
+
+# La vía OIDC sigue aceptándose, también con la clave propia caducada.
+COSIGN_ACEPTA=oidc verificar_con_reloj "$CADUCADA" "$D1" "$SHA_OK" > /dev/null || fallo "rechazó una firma OIDC de GitHub con la clave propia caducada"
+grep -q -- '--key ' "$COSIGN_LLAMADAS" && fallo "probó la clave propia aunque la OIDC ya valía"
+echo "OK: la identidad OIDC de GitHub sigue valiendo, antes y después de la caducidad"
+
+# Clave caducada: un segundo después, rechazo y sin llegar a llamar a cosign con --key.
+COSIGN_ACEPTA=clave espera_rechazo_clave "clave propia caducada (un segundo después)" "$CADUCADA" "caducó"
+grep -q -- '--key ' "$COSIGN_LLAMADAS" && fallo "con la clave caducada aún se llamó a cosign con --key"
+COSIGN_ACEPTA=clave espera_rechazo_clave "reloj ilegible (falla cerrado)" "no-es-un-numero" "caducó"
+COSIGN_ACEPTA=clave espera_rechazo_clave "reloj vacío (falla cerrado)" "" "caducó"
+
+# Firma ajena: ni OIDC ni la clave instalada la validan.
+COSIGN_ACEPTA=ninguna espera_rechazo_clave "firma ajena (ni OIDC ni clave propia)" "$VIGENTE" "ni la identidad OIDC"
+
+# Sin clave pública instalada, la vía de clave no existe.
+salida=""
+if salida="$(CLAVE_PUBLICA_FIRMA_PROPIA="$TMP/no-instalada.pub"; ahora_epoch() { echo "$VIGENTE"; }; : > "$COSIGN_LLAMADAS"; COSIGN_ACEPTA=clave COSIGN="$COSIGN_VIAS" verificar_firma_imagen "$D1" "$SHA_OK" 2>&1)"; then
+    fallo "sin clave instalada: se aceptó"
+fi
+printf '%s' "$salida" | grep -q "sin clave propia instalada" || fallo "sin clave instalada: mensaje inesperado: $salida"
+echo "OK: sin clave pública instalada no hay vía de clave propia"
+
+# Artefacto sin firma: bundle vacío o ausente, rechazo sin llamar a cosign.
+DS="$(nuevo_dir)"; cp "$D1"/* "$DS"/
+: > "$DS/imagen.sigstore.json"
+for caso in vacío ausente; do
+    [ "$caso" = ausente ] && rm -f "$DS/imagen.sigstore.json"
+    if salida="$(COSIGN_ACEPTA=clave verificar_con_reloj "$VIGENTE" "$DS" "$SHA_OK" 2>&1)"; then
+        fallo "artefacto con bundle $caso: se aceptó"
+    fi
+    printf '%s' "$salida" | grep -q "sin firma" || fallo "artefacto con bundle $caso: mensaje inesperado: $salida"
+    [ -s "$COSIGN_LLAMADAS" ] && fallo "artefacto con bundle $caso: se llamó a cosign"
+    echo "OK: artefacto sin firma (bundle $caso) rechazado sin llamar a cosign"
+done
+
+# Con la clave propia válida, el manifiesto y el hash se siguen exigiendo.
+if COSIGN_ACEPTA=clave verificar_con_reloj "$VIGENTE" "$D2" "$SHA_OK" > /dev/null 2>&1; then
+    fallo "clave propia: aceptó un manifiesto firmado de otro commit"
+fi
+if COSIGN_ACEPTA=clave verificar_con_reloj "$VIGENTE" "$D3" "$SHA_OK" > /dev/null 2>&1; then
+    fallo "clave propia: aceptó un tarball distinto del firmado"
+fi
+echo "OK: con clave propia se siguen exigiendo el SHA del manifiesto y el hash del tarball"
+
 echo "=== Caso 4b: espacio en disco antes de recibir ==="
 if ESPACIO_LIBRE_FORZADO=$(( MAX_BYTES_IMAGEN + RESERVA_BYTES_DISCO - 1 )) exigir_espacio_para_recibir "$TMP" 2>/dev/null; then
     fallo "aceptó recibir sin espacio para la imagen más la reserva"

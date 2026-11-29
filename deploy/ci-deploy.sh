@@ -10,7 +10,9 @@
 # privada se filtrara, el máximo que permite es forzar el redeploy de un
 # commit que YA es ancestro real de main en GitHub (resolve-deploy-sha.sh lo
 # exige) con la imagen que el workflow deploy.yml de main firmó para ESE
-# commit (verificar_firma_imagen, más abajo), o sobrescribir en `.env` solo las
+# commit (verificar_firma_imagen, más abajo; hasta el 2026-12-31, también una
+# firmada con la clave propia del plan B, ver CLAVE_PUBLICA_FIRMA_PROPIA: con
+# esa clave privada además, la imagen puede ser cualquiera), o sobrescribir en `.env` solo las
 # claves de la lista blanca CLAVES_PERMITIDAS_SECRETOS_PRODUCCION (más abajo) —
 # nunca una shell arbitraria, una imagen que no salga de ese workflow, un
 # commit fuera de esa historia, ni la lectura de un secreto ya guardado (el
@@ -741,6 +743,36 @@ IMAGEN_REPOSITORIO="caemanager"
 IDENTIDAD_FIRMA_IMAGEN="https://github.com/HydraProyect/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main"
 EMISOR_OIDC_FIRMA_IMAGEN="https://token.actions.githubusercontent.com"
 REPOSITORIO_FIRMA_IMAGEN="HydraProyect/Project-Hydra"
+
+# Segunda vía de firma, TEMPORAL: un par de claves cosign propio (decisión de
+# Chris del 2026-11-29, «firma con clave propia»), para el plan B en el que el
+# CI y el despliegue corren en un Forgejo local mientras GitHub bloquea el
+# repositorio. Un run de Forgejo no puede obtener la identidad OIDC de arriba.
+#
+#   - La clave privada es un secreto de Forgejo (COSIGN_PRIVATE_KEY con
+#     COSIGN_PASSWORD) que solo Chris genera y carga; la pública la instala
+#     Chris a mano en CLAVE_PUBLICA_FIRMA_PROPIA, fuera del checkout de
+#     /opt/talveg, así que ningún commit puede sustituirla. Si no está, esta vía
+#     no existe.
+#   - CADUCA: se acepta hasta CADUCIDAD_FIRMA_PROPIA_EPOCH, 2026-12-31 23:59:59
+#     hora peninsular española (CET, UTC+1) = 2026-12-31T22:59:59Z. Pasada esa
+#     hora, o si el reloj no se puede leer, falla cerrado y solo queda la vía
+#     OIDC. Prorrogarla es un cambio de este fichero con su revisión.
+#   - La vía OIDC de GitHub NO cambia y se prueba primero: volver a GitHub no
+#     exige tocar nada.
+#   - Lo que la clave propia NO ata, a diferencia del certificado de Fulcio, es
+#     el workflow y la rama que firmaron: quien tenga la clave privada y la clave
+#     SSH puede desplegar una imagen arbitraria con el manifiesto de un commit
+#     de main (resolve-deploy-sha.sh sigue exigiendo que sea ancestro de main y
+#     el manifiesto sigue exigiendo ese SHA). Ese es el riesgo que la caducidad
+#     acota. Forgejo no tiene entornos protegidos: cualquier workflow del
+#     repositorio puede leer el secreto (ver el runbook del plan B).
+#   - Las variables son de este fichero, no se leen del entorno: el cliente SSH
+#     no puede cambiar ni la ruta de la clave ni la fecha. El reloj lo da
+#     ahora_epoch, que los tests sustituyen por una función propia.
+CLAVE_PUBLICA_FIRMA_PROPIA="/etc/talveg/cosign-firma-propia.pub"
+CADUCIDAD_FIRMA_PROPIA_EPOCH=1798757999
+CADUCIDAD_FIRMA_PROPIA_TEXTO="2026-12-31 23:59:59 hora peninsular (2026-12-31T22:59:59Z)"
 MAX_CARACTERES_LINEA_BASE64=65536
 MAX_BYTES_IMAGEN=$(( 2 * 1024 * 1024 * 1024 ))
 
@@ -865,11 +897,28 @@ exigir_espacio_para_cargar() {
     echo "Espacio para cargar la imagen: $libre bytes libres en $raiz, hacen falta $necesario."
 }
 
-# Verifica, en este orden y sin atajos: la firma del manifiesto contra la
-# identidad fijada arriba y el SHA pedido; que el manifiesto sea exactamente
-# las dos líneas esperadas y nombre ese SHA; y que el tarball recibido tenga el
-# hash que el manifiesto firmado declara. Falla cerrado: sin cosign no hay
-# despliegue. COSIGN solo existe para que el test apunte a un cosign falso.
+# Segundos desde la época, del reloj del sistema. Función aparte solo para que
+# los tests la sustituyan; en el VPS no hay forma de cambiarla desde fuera.
+ahora_epoch() {
+    date +%s
+}
+
+# Devuelve 0 solo si la clave propia se acepta AHORA: el reloj se lee, es un
+# entero y no ha pasado la caducidad. Cualquier otra cosa, 1 (falla cerrado).
+firma_propia_vigente() {
+    local ahora
+    ahora="$(ahora_epoch 2>/dev/null)" || return 1
+    [[ "$ahora" =~ ^[0-9]+$ ]] || return 1
+    [ "$ahora" -le "$CADUCIDAD_FIRMA_PROPIA_EPOCH" ]
+}
+
+# Verifica, en este orden y sin atajos: que haya firma; la firma del manifiesto
+# contra la identidad OIDC fijada arriba y el SHA pedido o, solo si esa falla,
+# contra la clave propia mientras esté vigente; que el manifiesto sea
+# exactamente las dos líneas esperadas y nombre ese SHA; y que el tarball
+# recibido tenga el hash que el manifiesto firmado declara. Falla cerrado: sin
+# cosign o sin firma no hay despliegue, y no existe ningún modo que se salte la
+# verificación. COSIGN solo existe para que el test apunte a un cosign falso.
 verificar_firma_imagen() {
     local dir="$1" sha="$2" cosign="${COSIGN:-/usr/local/bin/cosign}"
     local re_manifiesto='^revision=([0-9a-f]{40})'$'\n''sha256=([0-9a-f]{64})$'
@@ -878,18 +927,35 @@ verificar_firma_imagen() {
         echo "::error::SHA no válido para verificar la imagen: '$sha'" >&2
         return 1
     fi
+    if [ ! -s "$dir/imagen.sigstore.json" ]; then
+        echo "::error::la imagen llegó sin firma — no se despliega." >&2
+        return 1
+    fi
     if [ ! -x "$cosign" ]; then
         echo "::error::cosign no está instalado en $cosign: sin él no se puede verificar la firma de la imagen y no se despliega." >&2
         return 1
     fi
-    if ! "$cosign" verify-blob \
+    if "$cosign" verify-blob \
             --bundle "$dir/imagen.sigstore.json" \
             --certificate-identity "$IDENTIDAD_FIRMA_IMAGEN" \
             --certificate-oidc-issuer "$EMISOR_OIDC_FIRMA_IMAGEN" \
             --certificate-github-workflow-repository "$REPOSITORIO_FIRMA_IMAGEN" \
             --certificate-github-workflow-sha "$sha" \
             "$dir/imagen.manifiesto"; then
-        echo "::error::la firma de la imagen NO es válida para $sha (identidad exigida: $IDENTIDAD_FIRMA_IMAGEN) — no se despliega." >&2
+        echo "Firma por la identidad OIDC de GitHub ($IDENTIDAD_FIRMA_IMAGEN)."
+    elif [ ! -r "$CLAVE_PUBLICA_FIRMA_PROPIA" ]; then
+        echo "::error::la firma de la imagen NO es válida para $sha (identidad exigida: $IDENTIDAD_FIRMA_IMAGEN; sin clave propia instalada en $CLAVE_PUBLICA_FIRMA_PROPIA) — no se despliega." >&2
+        return 1
+    elif ! firma_propia_vigente; then
+        echo "::error::la firma de la imagen NO es válida para $sha por OIDC, y la aceptación de la clave propia caducó el $CADUCIDAD_FIRMA_PROPIA_TEXTO (o no se pudo leer el reloj) — no se despliega." >&2
+        return 1
+    elif "$cosign" verify-blob \
+            --bundle "$dir/imagen.sigstore.json" \
+            --key "$CLAVE_PUBLICA_FIRMA_PROPIA" \
+            "$dir/imagen.manifiesto"; then
+        echo "::warning::firma por la clave propia TEMPORAL ($CLAVE_PUBLICA_FIRMA_PROPIA), aceptada hasta el $CADUCIDAD_FIRMA_PROPIA_TEXTO."
+    else
+        echo "::error::la firma de la imagen NO es válida para $sha (ni la identidad OIDC $IDENTIDAD_FIRMA_IMAGEN ni la clave propia $CLAVE_PUBLICA_FIRMA_PROPIA) — no se despliega." >&2
         return 1
     fi
     manifiesto="$(cat "$dir/imagen.manifiesto")"
