@@ -18,6 +18,13 @@
 #     hasta el 2026-12-31 23:59 hora peninsular y sigue aceptando la identidad OIDC de
 #     GitHub (deploy/ci-deploy.sh, CLAVE_PUBLICA_FIRMA_PROPIA). Requiere el paso manual
 #     del runbook en el VPS: la copia instalada de ci-deploy.sh no conoce esta vía.
+#     OJO: con la clave propia NO valen las garantías que los comentarios heredados de
+#     abajo atribuyen a la firma keyless: que la firma exija `deploy.yml@refs/heads/main`
+#     (un dispatch sobre otra rama, o un workflow copiado en una rama, también firma), que
+#     «la clave SSH sola no baste para fabricar una imagen» (con la clave privada de firma
+#     además, sí) y que Rekor registre repositorio, workflow y SHA (solo registra el hash
+#     del manifiesto y la clave pública). Siguen exigiéndose el SHA del manifiesto,
+#     ancestro de main, y el hash del tarball. Lo acota la caducidad.
 name: Desplegar
 
 # --- Qué dispara este workflow, y por qué así -------------------------------

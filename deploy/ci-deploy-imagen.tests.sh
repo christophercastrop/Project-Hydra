@@ -156,6 +156,11 @@ fi
 if grep -nE '^[^#]*(CLAVE_PUBLICA_FIRMA_PROPIA|CADUCIDAD_FIRMA_PROPIA_EPOCH)=["]?\$\{' "$FICHERO_FUENTE"; then
     fallo "la ruta o la caducidad de la clave propia se pueden tomar del entorno"
 fi
+# Prueba de comportamiento, no de texto: con las dos variables ya en el entorno,
+# un `source` nuevo tiene que dejar los valores fijos.
+valores="$(env CLAVE_PUBLICA_FIRMA_PROPIA=/tmp/clave-del-atacante.pub CADUCIDAD_FIRMA_PROPIA_EPOCH=9999999999 \
+    bash -c 'source "$1"; printf "%s %s" "$CLAVE_PUBLICA_FIRMA_PROPIA" "$CADUCIDAD_FIRMA_PROPIA_EPOCH"' _ "$FICHERO_FUENTE")"
+[ "$valores" = "/etc/talveg/cosign-firma-propia.pub 1798757999" ] || fallo "el entorno cambia la ruta o la caducidad de la clave propia: '$valores'"
 echo "OK: caducidad 2026-12-31 23:59:59 hora peninsular y ruta fija, no tomadas del entorno"
 
 # Ejecuta verificar_firma_imagen con la clave instalada y el reloj en $1.

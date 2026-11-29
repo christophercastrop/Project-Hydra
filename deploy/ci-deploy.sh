@@ -10,13 +10,16 @@
 # privada se filtrara, el máximo que permite es forzar el redeploy de un
 # commit que YA es ancestro real de main en GitHub (resolve-deploy-sha.sh lo
 # exige) con la imagen que el workflow deploy.yml de main firmó para ESE
-# commit (verificar_firma_imagen, más abajo; hasta el 2026-12-31, también una
-# firmada con la clave propia del plan B, ver CLAVE_PUBLICA_FIRMA_PROPIA: con
-# esa clave privada además, la imagen puede ser cualquiera), o sobrescribir en `.env` solo las
+# commit (verificar_firma_imagen, más abajo), o sobrescribir en `.env` solo las
 # claves de la lista blanca CLAVES_PERMITIDAS_SECRETOS_PRODUCCION (más abajo) —
 # nunca una shell arbitraria, una imagen que no salga de ese workflow, un
 # commit fuera de esa historia, ni la lectura de un secreto ya guardado (el
 # mecanismo solo escribe), ni una clave fuera de esa lista.
+# EXCEPCIÓN TEMPORAL, hasta el 2026-12-31 23:59:59 hora peninsular: si además
+# se filtra la clave privada de firma propia del plan B (ver
+# CLAVE_PUBLICA_FIRMA_PROPIA), la imagen SÍ puede ser cualquiera, firmada desde
+# cualquier rama o fuera de cualquier workflow; solo se siguen exigiendo el SHA
+# del manifiesto (ancestro de main) y el hash del tarball.
 #
 # Desde el incidente del 2026-09-22 el VPS NO compila: "staging"/"produccion"
 # reciben por stdin la imagen que el runner de GitHub Actions construyó y
