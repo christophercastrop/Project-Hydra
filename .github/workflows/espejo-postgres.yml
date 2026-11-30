@@ -81,6 +81,8 @@ jobs:
     env:
       IMAGEN_ORIGEN: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
       DESTINO: ghcr.io/christophercastrop/postgres
+      # Sin etiqueta ni digest: se toman de IMAGEN_ORIGEN (ver «Copiar»).
+      ORIGEN_RESERVA: docker.io/library/postgres
     steps:
       - name: Comprobar la confirmación
         shell: bash
@@ -131,17 +133,27 @@ jobs:
           set -euo pipefail
           # ECR Public responde 429 («Rate exceeded») cuando la copia pide en
           # paralelo los manifiestos de todas las arquitecturas del índice
-          # (2026-11-30). Lo que ya se copió no se repite: reintentar es barato.
-          for intento in 1 2 3 4 5; do
-            if docker buildx imagetools create \
-                --tag "$DESTINO:$ETIQUETA" \
-                "$ORIGEN:$ETIQUETA@$DIGEST"; then
-              exit 0
-            fi
-            echo "::warning::Copia fallida (intento $intento de 5); se reintenta en $((intento * 30)) s."
+          # (2026-11-30), y desde la IP compartida de un runner alojado puede
+          # seguir haciéndolo varios minutos. Por eso, tras dos intentos, la
+          # copia prueba Docker Hub (ORIGEN_RESERVA): la imagen oficial es la
+          # misma y se pide por el MISMO digest, así que el contenido no puede
+          # cambiar; el paso siguiente lo verifica igualmente.
+          for intento in 1 2 3 4; do
+            for origen in "$ORIGEN" "$ORIGEN_RESERVA"; do
+              if [ "$origen" = "$ORIGEN_RESERVA" ] && [ "$intento" -lt 2 ]; then
+                continue
+              fi
+              if docker buildx imagetools create \
+                  --tag "$DESTINO:$ETIQUETA" \
+                  "$origen:$ETIQUETA@$DIGEST"; then
+                echo "Copiado desde $origen"
+                exit 0
+              fi
+              echo "::warning::Copia desde $origen fallida (intento $intento de 4)."
+            done
             sleep $((intento * 30))
           done
-          echo "::error::La copia falló cinco veces seguidas."
+          echo "::error::La copia falló desde los dos orígenes."
           exit 1
 
       - name: Verificar digest y accesibilidad
