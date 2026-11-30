@@ -81,8 +81,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // Es el rastro de lo que hizo la plataforma: revertir no lo descarta en silencio.
+            // El bloqueo exclusivo va antes de la comprobación y dura hasta el DROP (misma
+            // transacción de migración): así una inserción concurrente aún sin confirmar no
+            // puede colarse entre el IF EXISTS y el DROP TABLE.
             migrationBuilder.Sql(
                 """
+                LOCK TABLE public."RegistrosAuditoriaPlataforma" IN ACCESS EXCLUSIVE MODE;
                 DO $evidencia$ BEGIN
                   IF EXISTS (SELECT 1 FROM public."RegistrosAuditoriaPlataforma") THEN
                     RAISE EXCEPTION 'No se puede eliminar la auditoría de plataforma con filas registradas';
