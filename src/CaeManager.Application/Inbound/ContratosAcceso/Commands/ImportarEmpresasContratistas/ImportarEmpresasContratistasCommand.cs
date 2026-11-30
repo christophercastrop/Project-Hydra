@@ -125,6 +125,7 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         Result<EmpresaContratistaDadaDeAlta> alta;
         try
         {
+            // shortcut: rechazos por fila cuentan en VentanaSaludOperativa; arreglar con ámbito de lote antes de exponer el endpoint (parte 2)
             alta = await sender.Send(comando, cancellationToken);
         }
         catch (ValidationException invalida)
