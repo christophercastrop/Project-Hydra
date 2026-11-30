@@ -324,9 +324,17 @@ public static class IdentityEndpointsExtensions
             // inicio sin ella puede ser un SSO silencioso de un navegador desatendido (#1831).
             Claim[] marcaSso = [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)];
             if (signInManager is SignInManagerCuentaDesactivada propio)
-                await propio.SignInConMicrosoftAsync(usuario,
-                    InicioSesionMicrosoft.ReautenticacionReciente(infoExterna.AuthenticationProperties, infoExterna.Principal, DateTimeOffset.UtcNow),
-                    marcaSso);
+            {
+                var reautenticado = InicioSesionMicrosoft.ReautenticacionReciente(
+                    infoExterna.AuthenticationProperties, infoExterna.Principal, DateTimeOffset.UtcNow);
+                // Sin esto, quien vuelve de reautenticarse y no recibe la marca (por ejemplo, porque el registro
+                // de la aplicación en Entra no emite la claim opcional auth_time) repetiría el bucle sin rastro.
+                if (!reautenticado && InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
+                    loggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
+                        "Reautenticación con Microsoft sin auth_time reciente: la sesión no lleva la marca de autenticación reciente. {UsuarioId}",
+                        usuario.Id);
+                await propio.SignInConMicrosoftAsync(usuario, reautenticado, marcaSso);
+            }
             else
                 await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false, additionalClaims: marcaSso);
 

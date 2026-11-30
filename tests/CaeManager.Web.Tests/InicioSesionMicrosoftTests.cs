@@ -316,6 +316,22 @@ public class InicioSesionMicrosoftTests
     }
 
     [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, 2, false)]
+    [InlineData(false, null, false)]
+    public async Task Una_reautenticacion_que_no_concede_la_marca_deja_un_aviso(bool reautenticado, int? minutos, bool conAviso)
+    {
+        var avisos = new AvisosCapturados();
+        (string, string)[] token = minutos is { } m ? TokenVinculado(("amr", "mfa"), ("auth_time", HaceMinutos(m))) : TokenVinculado(("amr", "mfa"));
+
+        await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), token, reautenticado: reautenticado, avisos: avisos);
+
+        avisos.Mensajes.Any(mensaje => mensaje.Contains("auth_time", StringComparison.Ordinal)).Should().Be(conAviso,
+            "sin el aviso, el bucle de reautenticar sin recibir la marca no deja rastro");
+    }
+
+    [Theory]
     [InlineData("no-es-un-instante")]
     [InlineData("99999999999999999999")]
     public void Un_auth_time_ilegible_no_cuenta_como_reautenticacion(string valor)
@@ -545,7 +561,7 @@ public class InicioSesionMicrosoftTests
     private static async Task<(string Destino, List<string> Cookies)> PedirCallbackDirectoAsync<TSignInManager>(
         bool selloVigente, VigilanciaDePrueba vigilancia, SesionesDePrueba sesiones,
         (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null,
-        bool reautenticado = false, List<ClaimsPrincipal>? emitidas = null)
+        bool reautenticado = false, List<ClaimsPrincipal>? emitidas = null, AvisosCapturados? avisos = null)
         where TSignInManager : SignInManager<ApplicationUser>
     {
         var cuenta = new ApplicationUser { TenantId = TenantDestino, SecurityStamp = "sello-cargado-antes-del-cambio" };
@@ -560,6 +576,8 @@ public class InicioSesionMicrosoftTests
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
+        if (avisos is not null)
+            builder.Logging.AddProvider(avisos);
         builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddCookie(IdentityConstants.ApplicationScheme, o => o.Events.OnSigningIn = c =>
             {
@@ -645,6 +663,25 @@ public class InicioSesionMicrosoftTests
             selloAnterior = null;
             return false;
         }
+    }
+
+    /// <summary>Los avisos (Warning o más) de la categoría de auditoría de autenticación.</summary>
+    private sealed class AvisosCapturados : ILoggerProvider, ILogger
+    {
+        public List<string> Mensajes { get; } = [];
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == AuditoriaAutenticacion.CategoriaLog ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                lock (Mensajes)
+                    Mensajes.Add(formatter(state, exception));
+        }
+
+        public void Dispose() { }
     }
 
     private sealed class SesionesDePrueba : IRegistroSesionesUsuario
