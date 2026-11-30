@@ -151,7 +151,9 @@ jobs:
     # --blame-hang (ver ese paso). Sin esto, el techo es el de GitHub, 6 h: el
     # 2026-10-26 (PR #1729) el bloque 1 estuvo 78 min colgado en ese paso
     # hasta que alguien canceló a mano.
-    timeout-minutes: 75
+    # 2026-11-30, repositorio personal: el paso sube de 40 a 60 min (ver allí),
+    # y el techo del job, de 75 a 95, para conservar el mismo margen.
+    timeout-minutes: 95
     needs: [alcance, compilacion-compartida]
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false') }}
     permissions:
@@ -384,11 +386,17 @@ jobs:
       # cierre del colector de cobertura tras el último test tarda 1 a 4 s;
       # si volviera a tardar minutos (ver coverlet.runsettings) y pasara de
       # 10, este corte daría un rojo falso. No cambia qué tests corren.
-      # El timeout del paso (40 min, ~2,7× el bloque más lento medido, 14,7)
-      # es la red si blame no llega a cortar; al ser del paso y no del job,
-      # los pasos de diagnóstico con failure() de abajo sí se ejecutan.
+      # El timeout del paso es la red si blame no llega a cortar; al ser del
+      # paso y no del job, los pasos de diagnóstico con failure() de abajo sí se
+      # ejecutan. Era de 40 min (~2,7× el bloque más lento medido, 14,7). En el
+      # runner alojado de 2 núcleos del repositorio personal (2026-11-30, run
+      # 46460518864) los bloques tardan 23,4 a 28,7 min, y el bloque 3 se cortó
+      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60:
+      # unas 2 veces el bloque más lento medido aquí. Un cuelgue real lo sigue
+      # cortando --blame-hang a los 10 min sin actividad. Con el runner propio
+      # (RUNNER_PESADO) habrá que volver a medir y bajarlo.
       - name: Ejecutar el bloque
-        timeout-minutes: 40
+        timeout-minutes: 60
         run: >
           dotnet test tests/CaeManager.IntegrationTests --no-build --logger "console;verbosity=normal"
           --logger "trx;LogFileName=bloque-${{ matrix.bloque }}.trx"
