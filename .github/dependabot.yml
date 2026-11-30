@@ -35,6 +35,7 @@ updates:
       - "Type: Enhancement"
       - "Priority: Low"
     milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)
     # Un grupo por paquete que usan varios proyectos (medido 2026-10-09 con
     # grep de PackageReference): cada grupo da UN PR que actualiza ese paquete
     # en todos sus proyectos. Solo minor y patch: un salto de versión mayor
@@ -131,6 +132,7 @@ updates:
       - "Type: Enhancement"
       - "Priority: Low"
     milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)
     ignore:
       # La imagen sdk va a la par con global.json y con el lock de
       # CaeManager.Web, que registra la versión de ASP.NET Core del SDK
@@ -149,3 +151,4 @@ updates:
       - "Type: Enhancement"
       - "Priority: Low"
     milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)
