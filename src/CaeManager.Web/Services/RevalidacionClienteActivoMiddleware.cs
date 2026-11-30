@@ -23,7 +23,8 @@ namespace CaeManager.Web.Services;
 ///
 /// Aquí es el sitio correcto: una sola consulta por petición HTTP, y solo
 /// para quien trae cookie de selección, es decir solo para Operadores
-/// Delegados. Para todos los demás el middleware no hace nada.
+/// Delegados, y nunca en un recurso estático de <c>MapStaticAssets</c>. Para
+/// todos los demás el middleware no hace nada.
 ///
 /// Limitación que tenía esta pieza en solitario: un circuito de Blazor
 /// Server ya establecido puede seguir interactuando por SignalR sin generar
@@ -56,8 +57,18 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
         // normal, que es la inmensa mayoría. Una petición de la extensión ya se
         // resolvió con el mismo predicado en ContextoExtensionMiddleware, y si
         // trajera cookie no es la suya: ni se lee ni se borra.
+        //
+        // Un recurso estático de MapStaticAssets (CSS, JS, fuentes, imágenes)
+        // tampoco revalida: no lleva datos de ningún Tenant, ya se sirve a
+        // anónimos y no lee la selección, así que revalidar ahí eran de una a
+        // tres consultas por asset en cada carga fría sin proteger nada. La
+        // revalidación, su aviso y la retirada de la cookie quedan para la
+        // siguiente petición que no lo sea, que es la que sí lee el Tenant. Se
+        // reconoce por el metadato del endpoint, nunca por la ruta (ver
+        // RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico).
         if (ContextoExtension.Es(contexto)
-            || string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie]))
+            || string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie])
+            || RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico(contexto))
         {
             await siguiente(contexto);
             return;

@@ -7,6 +7,8 @@ using FluentAssertions.Execution;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -330,11 +332,11 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
     [InlineData("/_content/paquete/estilo.css")]
     public async Task Los_ficheros_de_infraestructura_no_cuestan_una_consulta(string ruta)
     {
-        // Este middleware corre ANTES del enrutado, porque después las puertas
-        // de rol ya habrían contestado. La consecuencia es que también ve los
-        // ficheros estáticos: sin este corte, cada JS y cada CSS de un Operador
-        // Delegado pagaría una consulta a base de datos. Nada de lo que cuelga
-        // de estos prefijos puede llevar [Authorize(Roles = ...)].
+        // Este middleware corre antes de UseAuthorization, porque después las
+        // puertas de rol ya habrían contestado. La consecuencia es que también
+        // ve los ficheros estáticos: sin este corte, cada JS y cada CSS de un
+        // Operador Delegado pagaría una consulta a base de datos. Nada de lo que
+        // cuelga de estos prefijos puede llevar [Authorize(Roles = ...)].
         var protector = ProtectorDePruebas();
         var token = ClienteActivoSeleccionado.Proteger(
             protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
@@ -347,6 +349,69 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
 
         servicio.VecesConsultado.Should().Be(0);
     }
+
+    /// <summary>
+    /// R-05 (E-04): los assets de <c>wwwroot</c> que publica <c>MapStaticAssets</c>
+    /// —con huella o sin ella— no costaban menos que una página: una consulta por
+    /// asset en cada carga fría de un Operador Delegado. Se reconocen por el
+    /// <see cref="StaticAssetDescriptor"/> del endpoint, como en
+    /// <c>CuentaAMedioActivarSinAccesoMiddleware</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("/css/tokens.abc123.css")]
+    [InlineData("/js/selector-tenant.def456.js")]
+    [InlineData("/fonts/inter.woff2")]
+    [InlineData("/favicon.svg")]
+    public async Task Un_recurso_estatico_no_cuesta_una_consulta(string ruta)
+    {
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+
+        var contexto = ContextoCon(token, rolDeSesion: Roles.Administrador);
+        contexto.Request.Path = ruta;
+        contexto.SetEndpoint(EndpointDeEstatico(ruta));
+
+        var servicio = new CurrentUserServiceFalso(rolEfectivo: Roles.Consulta);
+        await EjecutarAsync(contexto, protector, servicio);
+
+        servicio.VecesConsultado.Should().Be(0, "un asset de MapStaticAssets no tiene puerta de rol que proteger");
+    }
+
+    /// <summary>
+    /// La otra cara del corte: quien elige la ruta es quien hace la petición, así
+    /// que una ruta con forma de asset que no sirve <c>MapStaticAssets</c> —sin
+    /// endpoint, o con uno de negocio— se ajusta igual que cualquier otra.
+    /// </summary>
+    [Theory]
+    [InlineData("/algo.css", false)]
+    [InlineData("/algo.css", true)]
+    [InlineData("/configuracion/roles.js", true)]
+    public async Task Una_ruta_que_imita_un_estatico_sin_serlo_si_ajusta_el_rol(string ruta, bool conEndpointDeNegocio)
+    {
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+
+        var contexto = ContextoCon(token, rolDeSesion: Roles.Administrador);
+        contexto.Request.Path = ruta;
+        if (conEndpointDeNegocio)
+            contexto.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(), "negocio"));
+
+        var servicio = new CurrentUserServiceFalso(rolEfectivo: Roles.Consulta);
+        await EjecutarAsync(contexto, protector, servicio);
+
+        servicio.VecesConsultado.Should().Be(1);
+        contexto.User.IsInRole(Roles.Administrador).Should().BeFalse(
+            "la extensión de la ruta no libra de la sustitución: solo el endpoint que sirve el asset");
+        contexto.User.IsInRole(Roles.Consulta).Should().BeTrue();
+    }
+
+    private static Endpoint EndpointDeEstatico(string ruta) =>
+        new(_ => Task.CompletedTask,
+            new EndpointMetadataCollection(
+                new StaticAssetDescriptor { Route = ruta.TrimStart('/'), AssetPath = ruta.TrimStart('/') }),
+            "asset");
 
     [Fact]
     public async Task La_negociacion_del_circuito_si_ajusta_el_rol()
