@@ -123,9 +123,12 @@ public static class EquipoDelOperadorCaeExterno
     /// cambios.</item>
     /// <item>Coordinador CAE y Consulta: los Tenants propietarios que su organización opera enteros
     /// (<see cref="TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion"/>: Asignación de Operación
-    /// de Outbound vigente, externa, no raíz, amparada por su origen y sin ninguna dimensión de ámbito), la misma
-    /// consulta que les abre esos Tenants sin Asignación de Cartera. Una operación acotada no abre su Tenant por esta
-    /// vía: fallo cerrado.</item>
+    /// de Outbound vigente, externa, no raíz, amparada por su origen y sin ninguna dimensión de ámbito), el universo
+    /// del que parte la vía que les abre esos Tenants sin Asignación de Cartera. Esa vía
+    /// (<c>OperacionesQueAutorizan</c>) descarta además un Tenant propietario o un Operador CAE suspendidos; esta
+    /// lectura no, igual que la vía de cartera y que <see cref="AlcanceDeLectura.TodoElOrigen"/>: la fila de su propia
+    /// organización se sigue viendo, el contexto no se abre. Una operación acotada no abre su Tenant por esta vía:
+    /// fallo cerrado.</item>
     /// <item>Coordinador CAE, además: los de su cartera viva y los de la cartera viva de los Gestores CAE de su equipo
     /// (<see cref="IDirectorioEquipoCoordinador"/>, la jerarquía <c>CoordinadorUsuarioId</c>), que es la regla de
     /// lectura de <c>AlcanceDatosService</c> en su Tenant de origen (decisión del 2026-10-20, «el Coordinador CAE

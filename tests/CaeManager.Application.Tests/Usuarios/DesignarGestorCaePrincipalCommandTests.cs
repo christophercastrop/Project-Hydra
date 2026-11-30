@@ -875,7 +875,7 @@ public class DesignarGestorCaePrincipalCommandTests
 
         (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().ContainSingle();
 
-        (await e.Designar(GestorC)).EsExitoso.Should().BeFalse();
+        (await e.Designar(GestorC)).Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.SinAutoridad);
         e.NadaCambio();
     }
 

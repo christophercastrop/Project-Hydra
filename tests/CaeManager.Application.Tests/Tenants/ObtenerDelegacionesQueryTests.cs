@@ -357,6 +357,9 @@ public class ObtenerDelegacionesQueryTests
         var administrador = new Sesion(_operador.Id, "Administrador");
         _identity.Asignar(consulta.Usuario, _operador.Id, "Consulta");
         _identity.Asignar(administrador.Usuario, _operador.Id, "Administrador");
+        // Con cartera viva (un Gestor CAE rebajado a Consulta que la conserva): tampoco revoca. Sin ella, admitir a
+        // Consulta en PuedeEnLoteAsync por la vía de cartera dejaría este test en verde.
+        CarteraViva(consulta.Usuario, _beneficiario.Id);
 
         (await Handler(consulta, null).Handle(new ObtenerDelegacionesQuery(), CancellationToken.None))
             .Select(d => d.Id).Should().Equal([_haciaBeneficiario.Id]);

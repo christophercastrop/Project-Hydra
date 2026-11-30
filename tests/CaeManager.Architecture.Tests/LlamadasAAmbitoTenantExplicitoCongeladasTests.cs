@@ -663,6 +663,9 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Application/Dashboard/TarifasOperadorCae/TarifasOperadorCae.cs"] = 3,
             // Las dos con el emisor (Tenant de origen de quien pide): lectura y escritura de sus marcas de cobro.
             ["src/CaeManager.Application/Facturacion/LiquidacionesOperadorCae/CobrosLiquidacionOperadorCae.cs"] = 2,
+            // Las dos con el Tenant de origen de quien pide: autorizar la revocación (PuedeEnLoteAsync) y la regla de
+            // lectura de Outbound (AlcanceDeLecturaAsync).
+            ["src/CaeManager.Application/Tenants/EquipoDelOperadorCaeExterno.cs"] = 2,
             // Las dos con el Tenant de origen de quien pide: rol efectivo y vigencias del mes.
             ["src/CaeManager.Application/Dashboard/TarifasOperadorCae/FuenteLiquidacionOperadorCae.cs"] = 2,
             // Una por Tenant beneficiario (fan-out) y otra con el Tenant de origen del Operador CAE que pasó la guarda.
