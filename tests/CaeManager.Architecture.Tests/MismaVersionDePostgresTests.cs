@@ -21,16 +21,18 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// <b>Registro de origen.</b> Los servicios de CI descargan esa misma imagen de
-/// Amazon ECR Public (<c>public.ecr.aws/docker/library/</c>). El antiguo espejo
-/// privado de la organización en GHCR dejó de permitirse con el traslado al
-/// repositorio personal (2026-11-30): desde aquí daba 401 y su workflow de copia se
-/// retiró. Docker Hub no se usa: limita las descargas anónimas desde las IP
-/// compartidas de los runners, y ECR Public también lo hizo («Initialize
-/// containers» con <c>toomanyrequests</c>, 2026-10-09). Por eso los jobs con
-/// PostgreSQL van al runner propio cuando existe (RUNNER_PESADO). El digest
+/// <b>Registro de origen.</b> Los servicios de CI descargan esa misma imagen del
+/// espejo privado del repositorio personal en GHCR
+/// (<c>ghcr.io/christophercastrop/</c>), que publica espejo-postgres.yml copiando
+/// el manifiesto de Amazon ECR Public (<c>public.ecr.aws/docker/library/</c>, el
+/// origen de la copia). ECR Public directo no basta: limita los datos de las
+/// descargas anónimas desde las IP compartidas de los runners («Initialize
+/// containers» con <c>Data limit exceeded</c>, 2026-10-09 y 2026-11-30). Docker
+/// Hub tampoco se usa, por el mismo motivo. El antiguo espejo de la organización
+/// (<c>ghcr.io/hydraproyect/</c>) no se permite: desde el repositorio personal da
+/// 401. El digest
 /// identifica el contenido con independencia del registro que lo sirva, así que el
-/// prefijo del espejo permitido —y solo ese— se retira antes de comparar: la
+/// prefijo de un espejo permitido —y solo esos— se retira antes de comparar: la
 /// etiqueta y el digest tienen que seguir siendo los de producción. Una referencia
 /// desde cualquier otro registro se ve y cuenta como divergente, y producción misma
 /// se sigue exigiendo sin prefijo. En <c>.github/workflows/</c> el espejo es además
@@ -48,11 +50,12 @@ public class MismaVersionDePostgresTests
 {
     private const string ComposeDeProduccion = "deploy/local/docker-compose.produccion.yml";
 
-    // Espejos por los que puede bajar la imagen un servicio de la CI: hoy solo ECR
-    // Public. Mismo nombre, etiqueta y digest son la misma imagen (ver el resumen
-    // de la clase).
+    // Espejos por los que puede bajar la imagen un servicio de la CI: el espejo
+    // GHCR del repositorio y ECR Public, que es el origen de su copia. Mismo
+    // nombre, etiqueta y digest son la misma imagen (ver el resumen de la clase).
     private static readonly string[] EspejosPermitidos =
     {
+        "ghcr.io/christophercastrop/",
         "public.ecr.aws/docker/library/",
     };
 
@@ -117,7 +120,7 @@ public class MismaVersionDePostgresTests
             .ToList();
 
         workflowsSinEspejo.Should().BeEmpty(
-            "los servicios de PostgreSQL de la CI se descargan del espejo permitido (ECR Public) y no de Docker Hub, " +
+            "los servicios de PostgreSQL de la CI se descargan de un espejo permitido (GHCR del repositorio o ECR Public) y no de Docker Hub, " +
             "que limita las descargas sin autenticar desde las IP compartidas de los runners");
 
         var divergentes = referencias

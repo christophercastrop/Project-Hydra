@@ -156,6 +156,7 @@ jobs:
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false') }}
     permissions:
       contents: read
+      packages: read
     strategy:
       # Un bloque que falla no cancela a los demás: de una ejecución interesa
       # ver TODOS los fallos, no solo el primero que aparezca.
@@ -172,18 +173,22 @@ jobs:
         # MismaVersionDePostgresTests (Architecture) en los tres servicios de
         # este fichero y en el resto de sitios del repositorio.
         #
-        # REPOSITORIO PERSONAL (2026-11-30): la imagen baja de Amazon ECR Public,
-        # fijada por el MISMO digest que el antiguo espejo de la organización
-        # (ghcr.io/hydraproyect/postgres), que desde este repositorio da 401: el
-        # paquete era privado de HydraProyect y el GITHUB_TOKEN de aquí no lo lee.
-        # Lo que identifica el contenido es el digest, no el registro.
-        # RIESGO CONOCIDO: ECR Public limita las descargas anónimas desde las IP
-        # compartidas de los runners alojados, y «Initialize containers» llegó a
-        # fallar con `toomanyrequests` (2026-10-09 y siguientes). Por eso este job
-        # está pensado para el runner propio (RUNNER_PESADO, ver la cabecera de
-        # «jobs:»), cuya IP no es compartida. El workflow que copiaba la imagen
-        # al espejo de GHCR (espejo-postgres.yml) se retiró el mismo día.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        # REPOSITORIO PERSONAL (2026-11-30): la imagen baja del espejo privado de
+        # este repositorio en GHCR (ghcr.io/christophercastrop/postgres), que
+        # publica espejo-postgres.yml copiando el manifiesto de Amazon ECR Public
+        # con el MISMO digest. Lo que identifica el contenido es el digest, no el
+        # registro. El runner lo lee con el GITHUB_TOKEN del run (`credentials`
+        # de cada servicio y `packages: read` en el job), sin secreto nuevo.
+        # Por qué no ECR Public directo: limita los datos de las descargas
+        # anónimas desde las IP compartidas de los runners alojados, y el mismo
+        # 2026-11-30 tumbó tres jobs en «Initialize containers» con «Data limit
+        # exceeded» (runs 46459601332 y 46460518864), igual que el 2026-10-09.
+        # El espejo antiguo de la organización (ghcr.io/hydraproyect/postgres) da
+        # 401 desde aquí.
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -1638,6 +1643,7 @@ jobs:
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.e2e != 'false') }}
     permissions:
       contents: read
+      packages: read
     strategy:
       # Un bloque que falla no cancela a los demás: interesa saber todo lo
       # que está roto, no solo lo primero.
@@ -1649,9 +1655,12 @@ jobs:
     # servicio que usa el job tests-integracion.
     services:
       postgres:
-        # Amazon ECR Public, mismo digest que producción y sin credenciales:
+        # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -2002,6 +2011,7 @@ jobs:
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.carga != 'false') }}
     permissions:
       contents: read
+      packages: read
     # No bloqueante a propósito (P1-5 de la revisión de madurez): es la
     # primera cifra real de carga que existe en el repo (P1-19 de
     # Project-Hydra-Negocio/MATURITY_REVIEW.md, antes no había ninguna) — sin un
@@ -2016,9 +2026,12 @@ jobs:
     continue-on-error: true
     services:
       postgres:
-        # Amazon ECR Public, mismo digest que producción y sin credenciales:
+        # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:

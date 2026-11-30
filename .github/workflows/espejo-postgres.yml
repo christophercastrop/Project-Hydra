@@ -1,0 +1,158 @@
+# Espejo de la imagen de PostgreSQL en GHCR (ghcr.io/christophercastrop/postgres).
+#
+# Por qué existe: Amazon ECR Public limita la descarga anónima de imágenes
+# desde las IP compartidas de los runners («toomanyrequests: Data limit
+# exceeded»). Ese límite tumbó jobs de la CI en «Initialize containers» los
+# días 2026-10-11 y 2026-10-12, y otra vez el 2026-11-30 en el repositorio
+# personal. Este workflow copia a GHCR, en el propio repositorio, la imagen que
+# usa la CI, para no depender de ECR Public.
+#
+# REPOSITORIO PERSONAL (2026-11-30): se retiró en la primera ronda de la
+# revisión a posteriori (hallazgos 7 y 8) y vuelve, con destino en la cuenta
+# personal, porque ECR Public directo volvió a fallar. El espejo antiguo,
+# ghcr.io/hydraproyect/postgres, da 401 desde aquí.
+#
+# SOLO SE LANZA A MANO (workflow_dispatch). No tiene push, pull_request,
+# schedule ni merge_group: no corre nunca sola ni al fusionar.
+#
+# Las referencias de ci.yml, integraciones-con-clave.yml y seguridad-codigo.yml
+# bajan de ghcr.io/christophercastrop/postgres (el espejo que publica este
+# workflow) con el GITHUB_TOKEN del run. Este workflow sigue copiando desde Amazon ECR Public:
+# IMAGEN_ORIGEN es el origen de la copia.
+#
+# La referencia de origen vive en una sola variable, IMAGEN_ORIGEN, con la
+# forma completa registro/nombre:etiqueta@digest. El digest es el mismo que el
+# de producción (deploy/local/docker-compose.produccion.yml). Se copia el
+# manifiesto tal cual, sin reconstruir la imagen, para que el digest no cambie.
+#
+# Qué vigila MismaVersionDePostgresTests (tests/CaeManager.Architecture.Tests):
+# recorre los .yml de .github y compara cada referencia postgres:<dígito> con
+# la de producción, y esta línea entra en ese recorrido (comprobado por
+# mutación de un carácter del digest). Si el digest de IMAGEN_ORIGEN deja de
+# coincidir con el de producción, el test se pone en rojo en CI y nombra este
+# fichero. Pero nada actualiza este fichero solo: el cambio de digest se hace a
+# mano, y el test solo avisa de la divergencia.
+#
+# No usa ningún secreto aparte de GITHUB_TOKEN, con permiso packages: write
+# solo en este job.
+#
+# Cuando se actualice PostgreSQL: hay que cambiar IMAGEN_ORIGEN aquí, volver a
+# lanzar este workflow y comprobar que el resultado es correcto ANTES de cambiar
+# las referencias de la CI. En ese orden, nunca al revés.
+#
+# Tras la primera publicación el paquete nace PRIVADO. La CI lo lee con el
+# GITHUB_TOKEN del run (credentials y packages: read), así que no hace falta
+# marcarlo público para que los servicios lo bajen.
+name: Espejo de postgres en GHCR
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: 'Escribe exactamente: publicar'
+        required: true
+        type: string
+
+# Sin permisos a nivel de workflow; el job pide solo lo que necesita.
+permissions: {}
+
+# Una sola copia a la vez. No se cancela una en curso: a medio copiar, el
+# manifiesto podría quedar a medias.
+concurrency:
+  group: espejo-postgres-ghcr
+  cancel-in-progress: false
+
+jobs:
+  espejo:
+    name: Copiar postgres a GHCR
+    # Desde cualquier rama (2026-11-30). Antes era solo desde main, pero el
+    # espejo tiene que existir antes de que la PR que lo usa pueda pasar CI, y
+    # en este repositorio no se empuja a main. La guarda de rama no protegía el
+    # contenido: los servicios bajan la imagen por DIGEST, así que una etiqueta
+    # sobrescrita desde otra rama no cambia lo que ejecutan (como mucho, la
+    # descarga falla). Lanzarlo exige permiso de escritura en el repositorio y
+    # escribir «publicar». La confirmación se comprueba en el primer paso, para
+    # que un valor distinto deje el run en rojo y no en «skipped».
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGEN_ORIGEN: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+      DESTINO: ghcr.io/christophercastrop/postgres
+    steps:
+      - name: Comprobar la confirmación
+        shell: bash
+        env:
+          CONFIRMAR: ${{ inputs.confirmar }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRMAR" != "publicar" ]; then
+            echo "::error::La confirmación debe ser exactamente «publicar» y es «$CONFIRMAR». No se copia nada."
+            exit 1
+          fi
+
+      - name: Derivar etiqueta, digest y origen de IMAGEN_ORIGEN
+        shell: bash
+        run: |
+          set -euo pipefail
+          digest="${IMAGEN_ORIGEN##*@}"
+          sin_digest="${IMAGEN_ORIGEN%@*}"
+          etiqueta="${sin_digest##*:}"
+          origen="${sin_digest%:*}"
+          echo "ORIGEN=$origen" >> "$GITHUB_ENV"
+          echo "ETIQUETA=$etiqueta" >> "$GITHUB_ENV"
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+
+      - name: Iniciar sesión en ghcr.io
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Avisar si la etiqueta de destino ya existe con otro digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # La primera vez la etiqueta no existe: inspect falla y se trata como
+          # cadena vacía, sin romper set -e.
+          existente="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$DESTINO:$ETIQUETA" 2>/dev/null || true)"
+          if [ -n "$existente" ] && [ "$existente" != "$DIGEST" ]; then
+            echo "::warning::$DESTINO:$ETIQUETA ya existe con el digest «$existente», distinto del esperado «$DIGEST». Se va a sobrescribir."
+          fi
+
+      - name: Copiar el manifiesto sin reconstruir
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            --tag "$DESTINO:$ETIQUETA" \
+            "$ORIGEN:$ETIQUETA@$DIGEST"
+
+      - name: Verificar digest y accesibilidad
+        shell: bash
+        run: |
+          set -euo pipefail
+          obtenido="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$DESTINO:$ETIQUETA")"
+          if [ "$obtenido" != "$DIGEST" ]; then
+            echo "::error::La etiqueta publicada $DESTINO:$ETIQUETA tiene el digest «$obtenido», que NO coincide con el esperado «$DIGEST». La etiqueta ya se ha escrito: no debe usarse. Repite la copia para corregirla."
+            exit 1
+          fi
+          docker buildx imagetools inspect "$DESTINO@$DIGEST" > /dev/null
+          echo "Digest verificado: $DESTINO:$ETIQUETA@$DIGEST"
+
+      - name: Resumen del espejo
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Espejo de postgres publicado"
+            echo ""
+            echo "Referencia final: \`$DESTINO:$ETIQUETA@$DIGEST\`"
+            echo ""
+            echo "**Nota:** el paquete nace privado. La CI lo baja con el GITHUB_TOKEN del run; no hace falta marcarlo público."
+          } >> "$GITHUB_STEP_SUMMARY"
