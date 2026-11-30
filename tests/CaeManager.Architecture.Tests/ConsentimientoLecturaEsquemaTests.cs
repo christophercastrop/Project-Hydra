@@ -10,7 +10,9 @@ namespace CaeManager.Architecture.Tests;
 /// una revisión podría romper sin ponerla en rojo en local. En CI, <c>LecturaInboundBajoRuntimeTests</c> mide los
 /// privilegios, la volatilidad y el fallo cerrado de la función, y <c>CoberturaRlsDelModeloTests</c> la RLS de toda tabla con
 /// TenantId (también <c>ConfirmacionesTenantTce</c>, por estar en el modelo). <c>LecturaInboundBajoRuntimeTests</c> prueba
-/// además bajo <c>cae_app_runtime</c> que sin confirmación vigente en estado Confirmado del Tenant TEC el Tenant TCE no lee.
+/// además bajo <c>cae_app_runtime</c> que sin confirmación vigente en estado Confirmado del Tenant TEC el Tenant TCE no lee, y
+/// <c>ConsentimientoLecturaBajoRuntimeTests</c> el resto del comportamiento: revocaciones, gate D10, aislamiento de las tres
+/// tablas, Soporte TALVEG y los disparadores en el alta y en la segunda transición.
 /// </summary>
 public class ConsentimientoLecturaEsquemaTests
 {
@@ -60,13 +62,30 @@ public class ConsentimientoLecturaEsquemaTests
         Regex.Matches(normalizado, @"GRANT [^;]* TO cae_app_aprovisionamiento").Should().BeEmpty();
         Regex.Matches(normalizado, @"GRANT (?!SELECT ON TABLE)[^;]* TO cae_app_soporte").Should().BeEmpty(
             "Soporte TALVEG solo lee, y solo dentro de su Sesión Privilegiada sobre el Tenant TEC (aislamiento_tenant)");
-        normalizado.Should().Contain("CREATE TRIGGER \"TR_ConsentimientosLectura_Inmutable\" BEFORE UPDATE ON public.\"ConsentimientosLecturaDocumental\"")
-            .And.Contain("CREATE TRIGGER \"TR_RevocacionesLecturaTce_Inmutable\" BEFORE UPDATE ON public.\"RevocacionesLecturaTenantTce\"")
-            .And.Contain("CREATE TRIGGER \"TR_ConfirmacionesTenantTce_Inmutable\" BEFORE UPDATE ON public.\"ConfirmacionesTenantTce\"")
+        normalizado.Should().Contain("CREATE TRIGGER \"TR_ConsentimientosLectura_Inmutable\" BEFORE INSERT OR UPDATE ON public.\"ConsentimientosLecturaDocumental\"")
+            .And.Contain("CREATE TRIGGER \"TR_RevocacionesLecturaTce_Inmutable\" BEFORE INSERT OR UPDATE ON public.\"RevocacionesLecturaTenantTce\"")
+            .And.Contain("CREATE TRIGGER \"TR_ConfirmacionesTenantTce_Inmutable\" BEFORE INSERT OR UPDATE ON public.\"ConfirmacionesTenantTce\"")
             .And.Contain("IF OLD.\"RevocadoEnUtc\" IS NOT NULL THEN")
             .And.Contain("IF OLD.\"RestablecidaEnUtc\" IS NOT NULL THEN")
             .And.Contain("IF OLD.\"SustituidaEnUtc\" IS NOT NULL THEN");
         Up.Should().NotContain("current_setting(", "desde «contraer» se lee el contexto firmado, no el GUC suelto");
+    }
+
+    [Theory]
+    [InlineData("consentimiento_lectura_inmutable", "RevocadoEnUtc", "RevocadoPorUsuarioId")]
+    [InlineData("revocacion_lectura_tce_inmutable", "RestablecidaEnUtc", "RestablecidaPorUsuarioId")]
+    [InlineData("confirmacion_tenant_tce_inmutable", "SustituidaEnUtc", "SustituidaPorUsuarioId")]
+    public void Ninguna_fila_nace_con_su_transicion_hecha(string funcion, string instante, string autor)
+    {
+        var inicio = Up.IndexOf($"CREATE FUNCTION public.{funcion}()", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1);
+        var cuerpo = Regex.Replace(Up[inicio..Up.IndexOf("$$;", inicio, StringComparison.Ordinal)], @"\s+", " ");
+
+        // En el alta, antes de mirar OLD (que en un INSERT no existe): la transición nunca viene ya hecha.
+        cuerpo.Should().Contain($"BEGIN IF TG_OP = 'INSERT' THEN IF NEW.\"{instante}\" IS NOT NULL OR NEW.\"{autor}\" IS NOT NULL THEN")
+            .And.Contain("USING ERRCODE = 'check_violation'; END IF; RETURN NEW; END IF;");
+        cuerpo.IndexOf("TG_OP = 'INSERT'", StringComparison.Ordinal).Should().BeLessThan(
+            cuerpo.IndexOf("OLD.", StringComparison.Ordinal), "la rama del alta va antes de cualquier lectura de OLD");
     }
 
     [Fact]

@@ -48,6 +48,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    IF NEW."RevocadoEnUtc" IS NOT NULL OR NEW."RevocadoPorUsuarioId" IS NOT NULL THEN
+                        RAISE EXCEPTION 'El consentimiento de lectura % nace sin revocar: la revocación es su transición, no un dato del alta.', NEW."Id"
+                            USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END IF;
                 IF OLD."RevocadoEnUtc" IS NOT NULL THEN
                     RAISE EXCEPTION 'El consentimiento de lectura % está revocado: la revocación es definitiva y la fila ya no cambia.', OLD."Id"
                         USING ERRCODE = 'check_violation';
@@ -70,6 +77,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    IF NEW."RestablecidaEnUtc" IS NOT NULL OR NEW."RestablecidaPorUsuarioId" IS NOT NULL THEN
+                        RAISE EXCEPTION 'La revocación de lectura % nace vigente: el restablecimiento es su transición, no un dato del alta.', NEW."Id"
+                            USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END IF;
                 IF OLD."RestablecidaEnUtc" IS NOT NULL THEN
                     RAISE EXCEPTION 'La revocación de lectura % está restablecida: la fila ya no cambia.', OLD."Id"
                         USING ERRCODE = 'check_violation';
@@ -92,6 +106,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             BEGIN
+                IF TG_OP = 'INSERT' THEN
+                    IF NEW."SustituidaEnUtc" IS NOT NULL OR NEW."SustituidaPorUsuarioId" IS NOT NULL THEN
+                        RAISE EXCEPTION 'La decisión % sobre el Tenant TCE nace vigente: la sustitución es su transición, no un dato del alta.', NEW."Id"
+                            USING ERRCODE = 'check_violation';
+                    END IF;
+                    RETURN NEW;
+                END IF;
                 IF OLD."SustituidaEnUtc" IS NOT NULL THEN
                     RAISE EXCEPTION 'La decisión % sobre el Tenant TCE está sustituida: la fila ya no cambia.', OLD."Id"
                         USING ERRCODE = 'check_violation';
@@ -110,9 +131,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             END;
             $$;
 
-            CREATE TRIGGER "TR_ConsentimientosLectura_Inmutable" BEFORE UPDATE ON public."ConsentimientosLecturaDocumental" FOR EACH ROW EXECUTE FUNCTION public.consentimiento_lectura_inmutable();
-            CREATE TRIGGER "TR_RevocacionesLecturaTce_Inmutable" BEFORE UPDATE ON public."RevocacionesLecturaTenantTce" FOR EACH ROW EXECUTE FUNCTION public.revocacion_lectura_tce_inmutable();
-            CREATE TRIGGER "TR_ConfirmacionesTenantTce_Inmutable" BEFORE UPDATE ON public."ConfirmacionesTenantTce" FOR EACH ROW EXECUTE FUNCTION public.confirmacion_tenant_tce_inmutable();
+            CREATE TRIGGER "TR_ConsentimientosLectura_Inmutable" BEFORE INSERT OR UPDATE ON public."ConsentimientosLecturaDocumental" FOR EACH ROW EXECUTE FUNCTION public.consentimiento_lectura_inmutable();
+            CREATE TRIGGER "TR_RevocacionesLecturaTce_Inmutable" BEFORE INSERT OR UPDATE ON public."RevocacionesLecturaTenantTce" FOR EACH ROW EXECUTE FUNCTION public.revocacion_lectura_tce_inmutable();
+            CREATE TRIGGER "TR_ConfirmacionesTenantTce_Inmutable" BEFORE INSERT OR UPDATE ON public."ConfirmacionesTenantTce" FOR EACH ROW EXECUTE FUNCTION public.confirmacion_tenant_tce_inmutable();
 
             CREATE FUNCTION public.app_inbound_tce_tenants_tec_con_lectura()
                 RETURNS TABLE("TenantTecId" uuid)
@@ -252,8 +273,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // así que el Tenant TCE nunca ve la fila. Runtime: SELECT, INSERT y UPDATE solo de las columnas de la única
             // transición; sin DELETE. Sin IVersionable: el disparador rechaza la segunda transición. Soporte TALVEG: solo
             // SELECT (patrón de ContratosAcceso), dentro del Tenant de su contexto, que solo abre una Sesión Privilegiada.
-            // Aprovisionamiento: nada. Disparadores sin SECURITY DEFINER, para cualquier rol: una fila revocada o restablecida
-            // no cambia, y las columnas de nacimiento nunca.
+            // Aprovisionamiento: nada. Disparadores sin SECURITY DEFINER, para cualquier rol (BEFORE INSERT OR UPDATE, patrón
+            // de DelegacionesTenant): una fila nace sin su transición hecha, una fila revocada, restablecida o sustituida no
+            // cambia, y las columnas de nacimiento nunca.
             //
             // app_inbound_tce_tenants_tec_con_lectura(): contrato de app_inbound_tec_credenciales() (SECURITY DEFINER,
             // search_path fijo, falla cerrada sin propietario que evite la RLS, 42501 sin contexto firmado). Sin parámetros:
