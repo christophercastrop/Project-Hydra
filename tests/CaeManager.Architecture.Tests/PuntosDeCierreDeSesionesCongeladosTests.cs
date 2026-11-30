@@ -41,7 +41,8 @@ public class PuntosDeCierreDeSesionesCongeladosTests
         "src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor: CerrarLasDemasAsync",
         // La cuenta del paso a dos pasos que emitió el callback de Microsoft (cookie de Identity del segundo
         // factor), releída en la petición y sin contraseña ni login externo al cargarla, tras acertar un código
-        // de la clave TOTP generada al enseñarle el alta, antes de activarlo en el alta previa a la primera
+        // de la clave TOTP guardada en la cuenta (la que el GET del alta regenera y enseña; el POST no la
+        // regenera), antes de activarlo en el alta previa a la primera
         // vinculación. Sin sesión conservada: la de este inicio aún no se ha emitido, y las que la cuenta
         // tuviera también se revocan.
         "src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor: CerrarLasDemasAsync",
