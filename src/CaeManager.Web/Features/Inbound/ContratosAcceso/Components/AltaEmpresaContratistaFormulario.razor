@@ -1,0 +1,142 @@
+@* Alta mínima de una Empresa contratista (B-06): CIF o NIF y razón social, con un único DarDeAltaEmpresaContratistaCommand. Componente
+   propio para que lo incruste cualquier pantalla de Inbound (hoy, el paso 1 del alta de un contrato de acceso): devuelve la Empresa
+   que queda elegida, la nueva o la que ya tenía ese CIF, por OnDadaDeAlta. El cotejo con datos registrales y el autorrelleno son
+   B-07. *@
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using FluentValidation
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+<div class="inbound-alta-empresa" data-pieza="alta-empresa-contratista">
+    <p><strong>@Textos["AltaEmpresaNuevaTitulo"]</strong></p>
+    <p class="inbound-secundario">@Textos["AltaEmpresaNuevaAyuda"]</p>
+    <div>
+        <CampoTexto Etiqueta="@Textos["AltaEmpresaCif"]" Valor="@_cif"
+                    ValorChanged="v => { _cif = v; _errores.Remove(CampoCif); _mensajeError = null; }" MensajeError="@ErrorDe(CampoCif)" />
+    </div>
+    <div>
+        <CampoTexto Etiqueta="@Textos["AltaEmpresaRazonSocial"]" Valor="@_razonSocial"
+                    ValorChanged="v => { _razonSocial = v; _errores.Remove(CampoRazonSocial); _mensajeError = null; }"
+                    MensajeError="@ErrorDe(CampoRazonSocial)" />
+    </div>
+    @if (_mensajeError is not null)
+    {
+        <p class="campo-mensaje-error" aria-live="polite" data-pieza="alta-empresa-error">@_mensajeError</p>
+    }
+    @if (AvisarDatosSinDarDeAlta && HayDatosEscritos)
+    {
+        @* Quien lo incrusta pide el aviso al salir del paso con algo escrito: aquí se da de alta o se descarta. *@
+        <p class="inbound-aviso" role="status" data-pieza="alta-empresa-sin-terminar">@Textos["AltaEmpresaSinTerminar"]</p>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardando" OnClick="DescartarAsync">@Textos["AltaBotonDescartarEmpresa"]</Boton>
+    }
+    <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeDarDeAlta)" Cargando="_guardando" OnClick="DarDeAltaAsync">
+        @Textos["AltaBotonDarDeAltaEmpresa"]
+    </Boton>
+</div>
+
+@code {
+    private const string CampoCif = nameof(DarDeAltaEmpresaContratistaCommand.Cif);
+    private const string CampoRazonSocial = nameof(DarDeAltaEmpresaContratistaCommand.RazonSocial);
+
+    /// <summary>La Empresa contratista que queda elegida: la recién creada o la que ya tenía ese CIF.</summary>
+    [Parameter] public EventCallback<EmpresaContratistaDadaDeAlta> OnDadaDeAlta { get; set; }
+
+    /// <summary>true al empezar el alta y false al terminar (antes de <see cref="OnDadaDeAlta"/>): quien lo incrusta desactiva su pie mientras tanto.</summary>
+    [Parameter] public EventCallback<bool> OnEnCursoCambiado { get; set; }
+
+    /// <summary>Quien lo incrusta ha intentado salir con algo escrito sin dar de alta: se avisa y se ofrece descartarlo.</summary>
+    [Parameter] public bool AvisarDatosSinDarDeAlta { get; set; }
+
+    /// <summary>Lo escrito se ha descartado desde el aviso.</summary>
+    [Parameter] public EventCallback OnDescartado { get; set; }
+
+    private readonly Dictionary<string, string> _errores = [];
+    private string _cif = string.Empty;
+    private string _razonSocial = string.Empty;
+    private string? _mensajeError;
+    private bool _guardando;
+
+    /// <summary>Si hay algo escrito sin dar de alta: quien lo incrusta lo cuenta como cambio sin guardar y no deja salir del paso.</summary>
+    public bool HayDatosEscritos => !string.IsNullOrWhiteSpace(_cif) || !string.IsNullOrWhiteSpace(_razonSocial);
+
+    private bool PuedeDarDeAlta => !_guardando && !string.IsNullOrWhiteSpace(_cif) && !string.IsNullOrWhiteSpace(_razonSocial);
+
+    private string? ErrorDe(string campo) => _errores.GetValueOrDefault(campo);
+
+    /// <summary>Vacía el formulario (cada apertura del alta que lo incrusta parte de cero, y tras dar de alta).</summary>
+    public void Limpiar()
+    {
+        _cif = _razonSocial = string.Empty;
+        _errores.Clear();
+        _mensajeError = null;
+    }
+
+    private async Task DescartarAsync()
+    {
+        Limpiar();
+        await OnDescartado.InvokeAsync();
+    }
+
+    private async Task DarDeAltaAsync()
+    {
+        if (!PuedeDarDeAlta)
+            return;
+
+        _errores.Clear();
+        _mensajeError = null;
+        var resultado = await EnviarAsync();
+        if (resultado is null)
+            return;
+
+        if (!resultado.EsExitoso)
+        {
+            // Los errores de identidad (CIF o razón social repetidos, de baja o de la Empresa propia) van a su campo.
+            var campo = resultado.Error.Codigo switch
+            {
+                "Empresa.CifDeBaja" or "Empresa.CifDuplicado" or "EmpresaContratista.EsEmpresaPropia" => CampoCif,
+                "Empresa.RazonSocialDuplicada" or "Empresa.RazonSocialDeBaja" => CampoRazonSocial,
+                _ => null,
+            };
+            if (campo is null)
+                _mensajeError = resultado.Error.Mensaje;
+            else
+                _errores[campo] = resultado.Error.Mensaje;
+            return;
+        }
+
+        Limpiar();
+        await OnDadaDeAlta.InvokeAsync(resultado.Valor);
+    }
+
+    // El alta en curso se avisa a quien lo incrusta y se da por terminada antes de devolver el resultado, para que al elegir la
+    // Empresa su pie ya esté activo otra vez.
+    private async Task<Result<EmpresaContratistaDadaDeAlta>?> EnviarAsync()
+    {
+        _guardando = true;
+        await OnEnCursoCambiado.InvokeAsync(true);
+        try
+        {
+            return await Mediator.Send(new DarDeAltaEmpresaContratistaCommand(_cif.Trim(), _razonSocial.Trim()));
+        }
+        catch (ValidationException ex)
+        {
+            foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
+                _errores[grupo.Key] = grupo.First().ErrorMessage;
+            _mensajeError = _errores.Count == 0 ? Textos["ErrorGuardar"].Value : null;
+            return null;
+        }
+        catch (Exception)
+        {
+            _mensajeError = Textos["ErrorGuardar"];
+            return null;
+        }
+        finally
+        {
+            _guardando = false;
+            await OnEnCursoCambiado.InvokeAsync(false);
+        }
+    }
+}
