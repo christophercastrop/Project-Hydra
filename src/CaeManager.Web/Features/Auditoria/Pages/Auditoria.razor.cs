@@ -361,20 +361,14 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             : null;
 
     /// <summary>
-    /// Hubo un Usuario simulado: el autor efectivo (<c>UsuarioId</c>) y quien estaba detrás del teclado son personas
-    /// distintas. Sin Actor real (filas anteriores a la columna) o sin autor no hay nada que separar.
-    /// </summary>
-    private static bool HayUsuarioSimulado(RegistroAuditoriaListaDto registro) =>
-        registro.ActorRealUsuarioId is { } real && registro.UsuarioId is { } efectivo && real != efectivo;
-
-    /// <summary>
-    /// El Actor real de una impersonación. Si Identity no lo resuelve desde esta organización (p. ej. una persona de
-    /// TALVEG que actuó con una Sesión Privilegiada) no se finge un «usuario eliminado»: se dice que no es visible.
+    /// El Actor real de una impersonación. Si Identity no lo resuelve (una persona de TALVEG que actuó con una Sesión
+    /// Privilegiada, o una cuenta que ya no existe: desde aquí no se distingue) no se finge un «usuario eliminado», que
+    /// afirmaría una causa sin comprobar: se dice solo que el nombre no está disponible.
     /// </summary>
     private string NombreActorReal(Guid? actorRealId) =>
         actorRealId is { } id && _usuariosPorId.GetValueOrDefault(id) is { } nombre && nombre != UsuarioNoEncontrado
             ? nombre
-            : Textos["ActorRealNoVisible"];
+            : Textos["ActorRealNombreNoDisponible"];
 
     /// <summary>Rótulo de las entidades del acceso físico; el resto de tipos se pinta con su nombre, como hasta ahora.</summary>
     private string EtiquetaEntidad(string entidadTipo) => entidadTipo switch

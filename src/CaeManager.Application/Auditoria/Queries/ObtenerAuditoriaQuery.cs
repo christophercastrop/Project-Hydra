@@ -76,7 +76,16 @@ public record RegistroAuditoriaListaDto(
     bool PuedeRestaurar,
     bool TieneArchivoAnterior,
     Guid? RolId = null,
-    Guid? ActorRealUsuarioId = null);
+    Guid? ActorRealUsuarioId = null)
+{
+    /// <summary>
+    /// Hubo un Usuario simulado: el autor efectivo (<see cref="UsuarioId"/>) y quien estaba detrás del teclado son personas
+    /// distintas. El interceptor escribe <c>UsuarioId = UsuarioSimulado ?? ActorReal</c>, así que un autor nulo no deja un
+    /// Actor real aparte, y una fila anterior a la columna (Actor real nulo) no tiene nada que separar. Una sola definición
+    /// para la pantalla y la exportación a Excel.
+    /// </summary>
+    public bool HayUsuarioSimulado => ActorRealUsuarioId is { } real && UsuarioId is { } efectivo && real != efectivo;
+}
 
 /// <summary>
 /// Detalle completo de una fila de auditoría, con el snapshot JSON —usado

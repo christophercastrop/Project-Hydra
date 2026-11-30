@@ -731,7 +731,7 @@ public class AuditoriaPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_Actor_real_que_esta_organizacion_no_resuelve_no_se_disfraza_de_usuario_eliminado()
+    public void Un_Actor_real_que_Identity_no_resuelve_no_se_disfraza_de_usuario_eliminado()
     {
         var simulado = Guid.NewGuid();
         _usuarios[simulado.ToString()] = new ApplicationUser { Id = simulado, NombreCompleto = "Marta Ruiz" };
@@ -739,13 +739,14 @@ public class AuditoriaPantallaTests : BunitContext
         var cut = Renderizar();
 
         var celda = FilasDeLaTabla(cut).Single().QuerySelectorAll("td")[3];
-        celda.TextContent.Should().Contain("Marta Ruiz").And.Contain("No visible desde tu organización");
+        celda.TextContent.Should().Contain("Marta Ruiz").And.Contain("Nombre no disponible");
         celda.TextContent.Should().NotContain("(usuario eliminado)");
     }
 
     [Fact]
-    public void La_pantalla_exige_el_rol_de_Administrador_y_es_lo_que_deja_sin_acceso_a_las_filas_nuevas()
+    public void La_pantalla_sigue_reservada_al_rol_de_Administrador_tambien_para_las_filas_nuevas()
     {
+        // Solo fija el atributo de la página: que la consulta no cruce organizaciones es de RLS y de la integración en CI.
         var atributo = typeof(Features.Auditoria.Pages.Auditoria)
             .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: false)
             .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Should().ContainSingle().Which;

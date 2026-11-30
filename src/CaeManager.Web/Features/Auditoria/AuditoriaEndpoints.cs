@@ -127,6 +127,9 @@ public static class AuditoriaEndpoints
         hoja.Cell(1, 2).Value = "Entidad";
         hoja.Cell(1, 3).Value = "Acción";
         hoja.Cell(1, 4).Value = "Usuario";
+        // Con una impersonación «Usuario» es el Usuario simulado; quien estaba detrás del teclado va aparte. Sin impersonación
+        // la celda queda vacía: el Actor real es el de «Usuario».
+        hoja.Cell(1, 5).Value = "Actor real";
         hoja.Row(1).Style.Font.Bold = true;
 
         // Pagina en lotes en vez de TamanoPagina: int.MaxValue (P2.7): no
@@ -156,10 +159,25 @@ public static class AuditoriaEndpoints
                 usuariosPorId[registro.UsuarioId.Value] = nombreUsuario;
             }
 
+            var actorReal = string.Empty;
+            if (registro.HayUsuarioSimulado)
+            {
+                var idActorReal = registro.ActorRealUsuarioId!.Value;
+                if (!usuariosPorId.TryGetValue(idActorReal, out var nombreActorReal))
+                {
+                    nombreActorReal = await NombreDeCuentaAsync(mediator, idActorReal, cancellationToken);
+                    usuariosPorId[idActorReal] = nombreActorReal;
+                }
+
+                // Una cuenta que Identity no devuelve no se declara «eliminada»: desde aquí no se distingue de otra organización.
+                actorReal = nombreActorReal == CuentaNoEncontrada ? "Nombre no disponible" : nombreActorReal;
+            }
+
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
             hoja.Cell(fila, 2).Value = registro.EntidadTipo;
             hoja.Cell(fila, 3).Value = registro.Accion;
             hoja.Cell(fila, 4).Value = nombreUsuario;
+            hoja.Cell(fila, 5).Value = actorReal;
             fila++;
         }
 
@@ -198,12 +216,14 @@ public static class AuditoriaEndpoints
     /// lectura no quedó registrada (issue #2001) el nombre no se sirve: la celda queda vacía en vez
     /// de tumbar la exportación con un 500. Pública para poder probarla (sin InternalsVisibleTo).
     /// </summary>
+    private const string CuentaNoEncontrada = "(usuario eliminado)";
+
     public static async Task<string> NombreDeCuentaAsync(IMediator mediator, Guid usuarioId, CancellationToken cancellationToken)
     {
         try
         {
             var usuario = await mediator.Send(new ObtenerNombreCuentaQuery(usuarioId), cancellationToken);
-            return usuario?.NombreCompleto ?? usuario?.Email ?? "(usuario eliminado)";
+            return usuario?.NombreCompleto ?? usuario?.Email ?? CuentaNoEncontrada;
         }
         catch (LecturaPrivilegiadaNoRegistradaException)
         {

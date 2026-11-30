@@ -57,7 +57,7 @@
   <data name="ActorReal" xml:space="preserve">
     <value>Actor real</value>
   </data>
-  <data name="ActorRealNoVisible" xml:space="preserve">
-    <value>No visible des de la teva organització</value>
+  <data name="ActorRealNombreNoDisponible" xml:space="preserve">
+    <value>Nom no disponible</value>
   </data>
 </root>

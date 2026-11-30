@@ -162,7 +162,7 @@
                             }
                         </td>
                         <td>
-                            @if (HayUsuarioSimulado(registro))
+                            @if (registro.HayUsuarioSimulado)
                             {
                                 @* Impersonación: la acción no se atribuye solo al simulado. Cada persona con su rótulo y en su
                                    línea (contrato de lenguaje: Actor real y Usuario simulado, separados). *@
