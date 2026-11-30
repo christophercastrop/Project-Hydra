@@ -28,7 +28,7 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// se leen de una vez.
 ///
 /// Las imágenes en línea (<see cref="AdjuntoMensaje.IsInline"/>: la firma, una captura pegada) no salen en el reparto. Se
-/// guardan igual, Vega las lee y siguen en el mensaje del hilo: un DNI pegado se reparte desde ese adjunto con «Actualizar
+/// guardan igual y siguen en el mensaje del hilo (Vega solo las lee a demanda): un DNI pegado se reparte desde ese adjunto con «Actualizar
 /// documentación», que lo lee por su Id (<see cref="RepartoAdjuntos.ObtenerAsync"/>, sin este filtro).
 /// </summary>
 public class ObtenerRepartoAdjuntosQueryHandler(

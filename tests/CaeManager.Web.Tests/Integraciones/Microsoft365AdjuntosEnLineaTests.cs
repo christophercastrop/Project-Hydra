@@ -10,7 +10,7 @@ namespace CaeManager.Web.Tests.Integraciones;
 
 /// <summary>
 /// La ingesta pide <c>isInline</c> de cada adjunto (propiedad del recurso attachment que ya se leía, sin permisos nuevos) y la
-/// trae a <c>AdjuntoGraphDto.IsInline</c>: con ella la lista y el reparto dejan fuera las imágenes en línea (una firma, una
+/// trae a <c>AdjuntoGraphDto.IsInline</c>: con ella la lista, el reparto y la lectura Vega en segundo plano dejan fuera las imágenes en línea (una firma, una
 /// captura pegada), que se siguen guardando. Sin red: un manejador anota la petición y responde con el mensaje fijado.
 /// </summary>
 public class Microsoft365AdjuntosEnLineaTests

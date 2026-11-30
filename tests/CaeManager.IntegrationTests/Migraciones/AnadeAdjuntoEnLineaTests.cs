@@ -10,7 +10,7 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// <summary>
 /// <c>AdjuntosMensaje.IsInline</c> contra PostgreSQL real. La columna nace NOT NULL y con DEFAULT false, sin relleno: es
 /// lo que deja a la ranura anterior de un relevo azul/verde insertar adjuntos sin conocerla, y lo que deja contando en la
-/// lista y en el reparto todo adjunto guardado antes de la columna. Un DEFAULT true los escondería a todos.
+/// lista y en el reparto todo adjunto guardado antes de la columna (lo garantiza ese DEFAULT; el test comprueba el DEFAULT, no siembra filas anteriores). Un DEFAULT true los escondería a todos.
 /// </summary>
 public class AnadeAdjuntoEnLineaTests : IAsyncLifetime
 {

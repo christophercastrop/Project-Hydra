@@ -32,7 +32,7 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 ///
 /// <para>
 /// Solo lee los adjuntos ingeridos en <see cref="VentanaDeLectura"/> (por <see cref="AdjuntoMensaje.FechaIngestaUtc"/>)
-/// y aún pendientes de reparto, y nunca usa la caché documental: cada lectura va al proveedor.
+/// y aún pendientes de reparto, que no son una imagen en línea (<see cref="AdjuntoMensaje.IsInline"/>), y nunca usa la caché documental: cada lectura va al proveedor.
 /// </para>
 ///
 /// <para>

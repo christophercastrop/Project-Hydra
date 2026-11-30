@@ -1055,6 +1055,8 @@ public class IngestaWebhookServiceTests
                 [], [
                     new AdjuntoGraphDto("adjunto-1", "firma.png", "image/png", 512, IsInline: true),
                     new AdjuntoGraphDto("adjunto-2", "informe.pdf", "application/pdf", 1024),
+                    // Graph también marca en línea un PDF real (correo en RTF, disposición inline): la ingesta lo guarda sin marca.
+                    new AdjuntoGraphDto("adjunto-3", "contrato.pdf", "application/pdf", 2048, IsInline: true),
                 ]),
             ContenidoAdjuntoADevolver = [1, 2, 3],
         };
@@ -1064,11 +1066,12 @@ public class IngestaWebhookServiceTests
 
         await servicio.ProcesarAsync(new EventoWebhook(conexion.Id, "{\"value\":[{}]}"), CancellationToken.None);
 
-        // Las dos se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee).
+        // Las tres se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
-        adjuntos.Should().HaveCount(2);
+        adjuntos.Should().HaveCount(3);
         adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue();
         adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
+        adjuntos.Single(a => a.NombreArchivo == "contrato.pdf").IsInline.Should().BeFalse("solo una imagen marcada en línea queda fuera; un PDF marcado cuenta como adjunto");
     }
 
     [Theory]
