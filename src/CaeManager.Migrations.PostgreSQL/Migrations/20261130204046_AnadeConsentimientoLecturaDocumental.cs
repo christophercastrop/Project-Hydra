@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
-    /// B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su revocación por Tenant TCE y la función con la que el Tenant
-    /// TCE sabe quién le deja leer. Solo añade: <c>AutorizacionesLecturaDocumental</c> la retira una PR posterior (B9-4).
+    /// B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE, y la función con
+    /// la que el Tenant TCE sabe quién le deja leer. Solo añade: <c>AutorizacionesLecturaDocumental</c> la retira una PR posterior (B9-4).
     /// </summary>
     public partial class AnadeConsentimientoLecturaDocumental : Migration
     {
@@ -32,6 +32,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT SELECT, INSERT ON TABLE public."RevocacionesLecturaTenantTce" TO cae_app_runtime;
             GRANT UPDATE ("RestablecidaPorUsuarioId", "RestablecidaEnUtc") ON TABLE public."RevocacionesLecturaTenantTce" TO cae_app_runtime;
             GRANT SELECT ON TABLE public."RevocacionesLecturaTenantTce" TO cae_app_soporte;
+
+            ALTER TABLE public."ConfirmacionesTenantTce" ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE ONLY public."ConfirmacionesTenantTce" FORCE ROW LEVEL SECURITY;
+            CREATE POLICY aislamiento_tenant ON public."ConfirmacionesTenantTce"
+                USING ("TenantId" = (SELECT public.app_ctx_tenant_id()))
+                WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
+            REVOKE ALL ON TABLE public."ConfirmacionesTenantTce" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            GRANT SELECT, INSERT ON TABLE public."ConfirmacionesTenantTce" TO cae_app_runtime;
+            GRANT UPDATE ("SustituidaPorUsuarioId", "SustituidaEnUtc") ON TABLE public."ConfirmacionesTenantTce" TO cae_app_runtime;
+            GRANT SELECT ON TABLE public."ConfirmacionesTenantTce" TO cae_app_soporte;
 
             CREATE FUNCTION public.consentimiento_lectura_inmutable() RETURNS trigger
                 LANGUAGE plpgsql
@@ -77,8 +87,32 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             END;
             $$;
 
+            CREATE FUNCTION public.confirmacion_tenant_tce_inmutable() RETURNS trigger
+                LANGUAGE plpgsql
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            BEGIN
+                IF OLD."SustituidaEnUtc" IS NOT NULL THEN
+                    RAISE EXCEPTION 'La decisión % sobre el Tenant TCE está sustituida: la fila ya no cambia.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW."Id" IS DISTINCT FROM OLD."Id"
+                   OR NEW."TenantId" IS DISTINCT FROM OLD."TenantId"
+                   OR NEW."TenantTceId" IS DISTINCT FROM OLD."TenantTceId"
+                   OR NEW."Estado" IS DISTINCT FROM OLD."Estado"
+                   OR NEW."DecididaPorUsuarioId" IS DISTINCT FROM OLD."DecididaPorUsuarioId"
+                   OR NEW."DecididaEnUtc" IS DISTINCT FROM OLD."DecididaEnUtc"
+                THEN
+                    RAISE EXCEPTION 'La decisión % sobre el Tenant TCE no cambia: se sustituye por otra fila.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END;
+            $$;
+
             CREATE TRIGGER "TR_ConsentimientosLectura_Inmutable" BEFORE UPDATE ON public."ConsentimientosLecturaDocumental" FOR EACH ROW EXECUTE FUNCTION public.consentimiento_lectura_inmutable();
             CREATE TRIGGER "TR_RevocacionesLecturaTce_Inmutable" BEFORE UPDATE ON public."RevocacionesLecturaTenantTce" FOR EACH ROW EXECUTE FUNCTION public.revocacion_lectura_tce_inmutable();
+            CREATE TRIGGER "TR_ConfirmacionesTenantTce_Inmutable" BEFORE UPDATE ON public."ConfirmacionesTenantTce" FOR EACH ROW EXECUTE FUNCTION public.confirmacion_tenant_tce_inmutable();
 
             CREATE FUNCTION public.app_inbound_tce_tenants_tec_con_lectura()
                 RETURNS TABLE("TenantTecId" uuid)
@@ -115,6 +149,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                       AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
                        AND EXISTS (SELECT 1 FROM public."ConsentimientosLecturaDocumental" co
                                     WHERE co."TenantId" = c."TenantContratistaId" AND co."RevocadoEnUtc" IS NULL)
+                       AND EXISTS (SELECT 1 FROM public."ConfirmacionesTenantTce" cf
+                                    WHERE cf."TenantId" = c."TenantContratistaId" AND cf."TenantTceId" = v_tce
+                                      AND cf."Estado" = 'Confirmado' AND cf."SustituidaEnUtc" IS NULL)
                        AND NOT EXISTS (SELECT 1 FROM public."RevocacionesLecturaTenantTce" r
                                         WHERE r."TenantId" = c."TenantContratistaId" AND r."TenantTceId" = v_tce
                                           AND r."RestablecidaEnUtc" IS NULL)
@@ -128,6 +165,28 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.CreateTable(
+                name: "ConfirmacionesTenantTce",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    TenantTceId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Estado = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    DecididaPorUsuarioId = table.Column<Guid>(type: "uuid", nullable: false),
+                    DecididaEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    SustituidaPorUsuarioId = table.Column<Guid>(type: "uuid", nullable: true),
+                    SustituidaEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    TenantId = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ConfirmacionesTenantTce", x => x.Id);
+                    table.CheckConstraint("CK_ConfirmacionesTenantTce_Estado", "\"Estado\" IN ('Confirmado', 'Rechazado')");
+                    table.CheckConstraint("CK_ConfirmacionesTenantTce_SustitucionEntera", "(\"SustituidaEnUtc\" IS NULL) = (\"SustituidaPorUsuarioId\" IS NULL)");
+                    table.CheckConstraint("CK_ConfirmacionesTenantTce_SustitucionNoAnterior", "\"SustituidaEnUtc\" IS NULL OR \"SustituidaEnUtc\" >= \"DecididaEnUtc\"");
+                    table.CheckConstraint("CK_ConfirmacionesTenantTce_TceAjeno", "\"TenantTceId\" <> \"TenantId\"");
+                });
+
             migrationBuilder.CreateTable(
                 name: "ConsentimientosLecturaDocumental",
                 columns: table => new
@@ -169,6 +228,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ConfirmacionesTenantTce_UnaVigentePorPar",
+                table: "ConfirmacionesTenantTce",
+                columns: new[] { "TenantId", "TenantTceId" },
+                unique: true,
+                filter: "\"SustituidaEnUtc\" IS NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ConsentimientosLectura_UnoSinRevocarPorTenant",
                 table: "ConsentimientosLecturaDocumental",
                 column: "TenantId",
@@ -193,8 +259,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // search_path fijo, falla cerrada sin propietario que evite la RLS, 42501 sin contexto firmado). Sin parámetros:
             // el Tenant TCE sale de app_ctx_tenant_id(). Devuelve los Tenants TEC con un contrato de acceso vinculado que pasa
             // el gate D10 (texto idéntico al de app_inbound_tec_requerimientos(): Activo, sin cierre, en fechas y con línea
-            // Inbound vigente, así que un Pendiente de confirmar o un Rechazado no cuentan), consentimiento sin revocar y sin
-            // revocación vigente para él; nada de quién, cuándo ni qué texto. VOLATILE por clock_timestamp(). Los
+            // Inbound vigente, así que un Pendiente de confirmar o un Rechazado no cuentan), consentimiento sin revocar,
+            // confirmación vigente en estado Confirmado del Tenant TEC hacia él y sin revocación vigente para él; nada de quién,
+            // cuándo ni qué texto. El contrato lo escribe el Tenant TCE (puede nacer Activo); la confirmación vive en el Tenant
+            // TEC (P-1), así que el Tenant TCE no puede fabricar su propia lectura. VOLATILE por clock_timestamp(). Los
             // Trabajadores asignados los comprueban los lectores de B-09b. EXECUTE solo para el runtime; nada la llama aún.
             migrationBuilder.Sql(Seguridad);
         }
@@ -205,6 +273,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_tce_tenants_tec_con_lectura();");
 
             migrationBuilder.DropTable(
+                name: "ConfirmacionesTenantTce");
+
+            migrationBuilder.DropTable(
                 name: "ConsentimientosLecturaDocumental");
 
             migrationBuilder.DropTable(
@@ -213,6 +284,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // Los disparadores caen con sus tablas; sus funciones, no.
             migrationBuilder.Sql(
                 """
+                DROP FUNCTION public.confirmacion_tenant_tce_inmutable();
                 DROP FUNCTION public.revocacion_lectura_tce_inmutable();
                 DROP FUNCTION public.consentimiento_lectura_inmutable();
                 """);

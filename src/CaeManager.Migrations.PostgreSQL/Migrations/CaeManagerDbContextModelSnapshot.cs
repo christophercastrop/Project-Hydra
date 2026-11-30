@@ -8580,6 +8580,54 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DecididaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecididaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("SustituidaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SustituidaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TenantTceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ConfirmacionesTenantTce_UnaVigentePorPar")
+                        .HasFilter("\"SustituidaEnUtc\" IS NULL");
+
+                    b.ToTable("ConfirmacionesTenantTce", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_Estado", "\"Estado\" IN ('Confirmado', 'Rechazado')");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_SustitucionEntera", "(\"SustituidaEnUtc\" IS NULL) = (\"SustituidaPorUsuarioId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_SustitucionNoAnterior", "\"SustituidaEnUtc\" IS NULL OR \"SustituidaEnUtc\" >= \"DecididaEnUtc\"");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_TceAjeno", "\"TenantTceId\" <> \"TenantId\"");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental", b =>
                 {
                     b.Property<Guid>("Id")

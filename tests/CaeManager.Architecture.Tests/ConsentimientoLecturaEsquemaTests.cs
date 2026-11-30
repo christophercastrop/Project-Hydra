@@ -9,8 +9,8 @@ namespace CaeManager.Architecture.Tests;
 /// Esquema del consentimiento único de lectura documental (B-09a, CA-22, D-5) sin base de datos: el texto de la migración que
 /// una revisión podría romper sin ponerla en rojo en local. En CI, <c>LecturaInboundBajoRuntimeTests</c> mide los
 /// privilegios, la volatilidad y el fallo cerrado de la función, y <c>CoberturaRlsDelModeloTests</c> la RLS de toda tabla con
-/// TenantId. Lo que devuelve bajo <c>cae_app_runtime</c> a cada Tenant aún no tiene test de comportamiento: llega con su
-/// primer lector (B-09b).
+/// TenantId (también <c>ConfirmacionesTenantTce</c>, por estar en el modelo), y prueba bajo <c>cae_app_runtime</c> que sin
+/// confirmación vigente en estado Confirmado del Tenant TEC el Tenant TCE no lee.
 /// </summary>
 public class ConsentimientoLecturaEsquemaTests
 {
@@ -32,6 +32,7 @@ public class ConsentimientoLecturaEsquemaTests
     [Theory]
     [InlineData("ConsentimientosLecturaDocumental", "\"RevocadoPorUsuarioId\", \"RevocadoEnUtc\"")]
     [InlineData("RevocacionesLecturaTenantTce", "\"RestablecidaPorUsuarioId\", \"RestablecidaEnUtc\"")]
+    [InlineData("ConfirmacionesTenantTce", "\"SustituidaPorUsuarioId\", \"SustituidaEnUtc\"")]
     public void Cada_tabla_es_del_Tenant_TEC_con_RLS_forzada_y_el_runtime_solo_escribe_su_transicion(string tabla, string columnas)
     {
         var t = $"public.\"{tabla}\"";
@@ -61,8 +62,10 @@ public class ConsentimientoLecturaEsquemaTests
             "Soporte TALVEG solo lee, y solo dentro de su Sesión Privilegiada sobre el Tenant TEC (aislamiento_tenant)");
         normalizado.Should().Contain("CREATE TRIGGER \"TR_ConsentimientosLectura_Inmutable\" BEFORE UPDATE ON public.\"ConsentimientosLecturaDocumental\"")
             .And.Contain("CREATE TRIGGER \"TR_RevocacionesLecturaTce_Inmutable\" BEFORE UPDATE ON public.\"RevocacionesLecturaTenantTce\"")
+            .And.Contain("CREATE TRIGGER \"TR_ConfirmacionesTenantTce_Inmutable\" BEFORE UPDATE ON public.\"ConfirmacionesTenantTce\"")
             .And.Contain("IF OLD.\"RevocadoEnUtc\" IS NOT NULL THEN")
-            .And.Contain("IF OLD.\"RestablecidaEnUtc\" IS NOT NULL THEN");
+            .And.Contain("IF OLD.\"RestablecidaEnUtc\" IS NOT NULL THEN")
+            .And.Contain("IF OLD.\"SustituidaEnUtc\" IS NOT NULL THEN");
         Up.Should().NotContain("current_setting(", "desde «contraer» se lee el contexto firmado, no el GUC suelto");
     }
 
@@ -92,16 +95,21 @@ public class ConsentimientoLecturaEsquemaTests
     }
 
     [Fact]
-    public void El_Tenant_TCE_sale_del_contexto_firmado_y_solo_ve_Tenants_TEC_con_contrato_consentimiento_y_sin_revocacion()
+    public void El_Tenant_TCE_sale_del_contexto_firmado_y_solo_ve_Tenants_TEC_con_contrato_consentimiento_confirmacion_y_sin_revocacion()
     {
         var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
 
         normalizado.Should().Contain("v_tce := public.app_ctx_tenant_id();")
             .And.Contain("FROM public.\"ContratosAcceso\" c WHERE c.\"TenantId\" = v_tce AND c.\"TenantContratistaId\" IS NOT NULL AND NOT c.\"EstaEliminado\"")
             .And.Contain("WHERE co.\"TenantId\" = c.\"TenantContratistaId\" AND co.\"RevocadoEnUtc\" IS NULL)")
+            // El contrato lo escribe el Tenant TCE; solo la confirmación vigente del Tenant TEC, en su propio Tenant, abre la
+            // lectura (cierra el hallazgo alto de la ronda 1: un contrato que nace Activo no basta).
+            .And.Contain("AND EXISTS (SELECT 1 FROM public.\"ConfirmacionesTenantTce\" cf " +
+                         "WHERE cf.\"TenantId\" = c.\"TenantContratistaId\" AND cf.\"TenantTceId\" = v_tce " +
+                         "AND cf.\"Estado\" = 'Confirmado' AND cf.\"SustituidaEnUtc\" IS NULL)")
             .And.Contain("AND NOT EXISTS (SELECT 1 FROM public.\"RevocacionesLecturaTenantTce\" r " +
                          "WHERE r.\"TenantId\" = c.\"TenantContratistaId\" AND r.\"TenantTceId\" = v_tce AND r.\"RestablecidaEnUtc\" IS NULL)");
-        Cuerpo.Should().NotContainAny(["UsuarioId", "VersionTexto", "OtorgadoEnUtc", "RevocadaEnUtc"],
+        Cuerpo.Should().NotContainAny(["UsuarioId", "VersionTexto", "OtorgadoEnUtc", "RevocadaEnUtc", "DecididaEnUtc"],
             "la función dice quién lee, no quién consintió ni cuándo ni qué texto");
     }
 
@@ -134,8 +142,13 @@ public class ConsentimientoLecturaEsquemaTests
             i => i.IsUnique && i.Filter == "\"RevocadoEnUtc\" IS NULL" && i.Columns.SequenceEqual(new[] { "TenantId" }));
         indices["IX_RevocacionesLecturaTce_UnaVigentePorPar"].Should().Match<CreateIndexOperation>(
             i => i.IsUnique && i.Filter == "\"RestablecidaEnUtc\" IS NULL" && i.Columns.SequenceEqual(new[] { "TenantId", "TenantTceId" }));
+        checks.Should().ContainKey("CK_ConfirmacionesTenantTce_TceAjeno").WhoseValue.Should().Be("\"TenantTceId\" <> \"TenantId\"");
+        checks.Should().ContainKey("CK_ConfirmacionesTenantTce_Estado").WhoseValue.Should().Be("\"Estado\" IN ('Confirmado', 'Rechazado')");
+        checks.Keys.Should().Contain(["CK_ConfirmacionesTenantTce_SustitucionEntera", "CK_ConfirmacionesTenantTce_SustitucionNoAnterior"]);
+        indices["IX_ConfirmacionesTenantTce_UnaVigentePorPar"].Should().Match<CreateIndexOperation>(
+            i => i.IsUnique && i.Filter == "\"SustituidaEnUtc\" IS NULL" && i.Columns.SequenceEqual(new[] { "TenantId", "TenantTceId" }));
         foreach (var columna in new[] { "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto", "TenantTceId",
-                     "RevocadaPorUsuarioId", "RevocadaEnUtc" })
+                     "RevocadaPorUsuarioId", "RevocadaEnUtc", "Estado", "DecididaPorUsuarioId", "DecididaEnUtc" })
             normalizado.Should().Contain($"OR NEW.\"{columna}\" IS DISTINCT FROM OLD.\"{columna}\"", "la columna de nacimiento no cambia");
     }
 

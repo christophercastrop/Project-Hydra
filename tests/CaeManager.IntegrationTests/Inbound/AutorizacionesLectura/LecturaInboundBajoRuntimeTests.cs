@@ -6,6 +6,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -668,6 +669,59 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             funciones.Add(filas.GetString(0), new FuncionInbound(filas.GetString(1), filas.GetString(2)));
         funciones.Should().HaveCount(3);
         return funciones;
+    }
+
+    [Fact]
+    public async Task Sin_confirmacion_o_con_un_rechazo_del_Tenant_TEC_el_Tenant_TCE_no_lee_y_con_la_confirmacion_vigente_si()
+    {
+        // B-09a: X (Tenant TCE) escribió contratos Activos vinculados con Y (Tenant TEC); Y consiente bajo el runtime.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
+            "sin confirmación del Tenant TEC, un contrato Activo escrito por el Tenant TCE no da lectura");
+
+        var rechazo = ConfirmacionTenantTce.Rechazar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            contexto.ConfirmacionesTenantTce.Add(rechazo);
+            await contexto.SaveChangesAsync();
+        }
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty("el Tenant TEC rechazó al Tenant TCE");
+
+        // Cambiar de decisión: primero se cierra el rechazo (una vigente por par en todo instante), luego la confirmación.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.Id == rechazo.Id);
+            var confirmacion = vigente.CambiarDecision(_usuarioContratista, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConfirmacionesTenantTce.Add(confirmacion);
+            await contexto.SaveChangesAsync();
+        }
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().Equal([_contratista.Id],
+            "control: con consentimiento y confirmación vigente, el mismo contrato sí da lectura");
+        (await TenantsTecConLecturaAsync(_otroLector.Id, _usuarioOtroLector)).Should().BeEmpty(
+            "Y confirmó a X, no a Z, aunque Z también tenga un contrato Activo vinculado con Y");
+
+        // El runtime no reescribe la decisión ni toca una fila sustituida.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "Estado" = 'Confirmado' WHERE "Id" = {rechazo.Id}"""))
+                .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+            (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "Id" = {rechazo.Id}"""))
+                .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        }
+    }
+
+    private async Task<List<Guid>> TenantsTecConLecturaAsync(Guid tenantTce, Guid usuario)
+    {
+        await using var contexto = Contexto(tenantTce, usuario);
+        return await contexto.Database.SqlQueryRaw<Guid>(
+            """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();
     }
 
     private static async Task EjecutarAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string sql)

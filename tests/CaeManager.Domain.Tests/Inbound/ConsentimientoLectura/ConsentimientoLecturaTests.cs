@@ -98,4 +98,60 @@ public class ConsentimientoLecturaTests
         FluentActions.Invoking(() => revocacion.Restablecer(usuario, Ahora.AddHours(2)))
             .Should().Throw<InvalidOperationException>("revocar de nuevo es otra fila");
     }
+
+    [Fact]
+    public void Confirmar_y_Rechazar_exigen_el_Tenant_TCE_y_el_autor_y_nacen_vigentes()
+    {
+        var tce = Guid.NewGuid();
+        var usuario = Guid.NewGuid();
+
+        foreach (var decidir in new Func<Guid, Guid, DateTime, ConfirmacionTenantTce>[] { ConfirmacionTenantTce.Confirmar, ConfirmacionTenantTce.Rechazar })
+        {
+            FluentActions.Invoking(() => decidir(Guid.Empty, usuario, Ahora))
+                .Should().Throw<ArgumentException>().WithParameterName("tenantTceId");
+            FluentActions.Invoking(() => decidir(tce, Guid.Empty, Ahora))
+                .Should().Throw<ArgumentException>().WithParameterName("decididaPorUsuarioId");
+        }
+
+        var confirmada = ConfirmacionTenantTce.Confirmar(tce, usuario, Ahora);
+        var rechazada = ConfirmacionTenantTce.Rechazar(tce, usuario, Ahora);
+
+        confirmada.Should().Match<ConfirmacionTenantTce>(c => c.TenantTceId == tce && c.DecididaPorUsuarioId == usuario
+            && c.DecididaEnUtc == Ahora && c.Estado == EstadoConfirmacionTenantTce.Confirmado && c.EstaVigente && c.DaLectura
+            && c.SustituidaEnUtc == null && c.SustituidaPorUsuarioId == null);
+        rechazada.Estado.Should().Be(EstadoConfirmacionTenantTce.Rechazado);
+        rechazada.EstaVigente.Should().BeTrue();
+        rechazada.DaLectura.Should().BeFalse("solo una confirmación vigente en estado Confirmado deja leer");
+    }
+
+    [Theory]
+    [InlineData(EstadoConfirmacionTenantTce.Confirmado, EstadoConfirmacionTenantTce.Rechazado)]
+    [InlineData(EstadoConfirmacionTenantTce.Rechazado, EstadoConfirmacionTenantTce.Confirmado)]
+    public void Cambiar_de_decision_cierra_la_vigente_una_vez_y_abre_la_contraria_en_otra_fila(
+        EstadoConfirmacionTenantTce inicial, EstadoConfirmacionTenantTce contraria)
+    {
+        var tce = Guid.NewGuid();
+        var decision = inicial == EstadoConfirmacionTenantTce.Confirmado
+            ? ConfirmacionTenantTce.Confirmar(tce, Guid.NewGuid(), Ahora)
+            : ConfirmacionTenantTce.Rechazar(tce, Guid.NewGuid(), Ahora);
+        var usuario = Guid.NewGuid();
+
+        FluentActions.Invoking(() => decision.CambiarDecision(Guid.Empty, Ahora)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => decision.CambiarDecision(usuario, Ahora.AddSeconds(-1))).Should().Throw<ArgumentException>();
+        decision.EstaVigente.Should().BeTrue("un intento fallido no deja nada a medias");
+
+        var nueva = decision.CambiarDecision(usuario, Ahora.AddHours(1));
+
+        decision.Estado.Should().Be(inicial, "la decisión de una fila no cambia");
+        decision.EstaVigente.Should().BeFalse();
+        decision.DaLectura.Should().BeFalse();
+        decision.SustituidaPorUsuarioId.Should().Be(usuario);
+        decision.SustituidaEnUtc.Should().Be(Ahora.AddHours(1));
+        nueva.Should().NotBeSameAs(decision);
+        nueva.Should().Match<ConfirmacionTenantTce>(c => c.TenantTceId == tce && c.Estado == contraria && c.EstaVigente
+            && c.DecididaPorUsuarioId == usuario && c.DecididaEnUtc == Ahora.AddHours(1));
+        nueva.DaLectura.Should().Be(contraria == EstadoConfirmacionTenantTce.Confirmado);
+        FluentActions.Invoking(() => decision.CambiarDecision(usuario, Ahora.AddHours(2)))
+            .Should().Throw<InvalidOperationException>("la fila sustituida ya no cambia");
+    }
 }
