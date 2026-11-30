@@ -136,16 +136,18 @@ public record ObtenerPresentesAhoraEnPorteriaQuery(Guid CentroId) : IRequest<Pre
 
 /// <summary>
 /// «Presentes ahora» para el rol de control de acceso: <see cref="CapacidadInbound.ControlarAcceso"/> (que no implica
-/// <see cref="CapacidadInbound.LeerInbound"/>) y un Centro que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>), el
-/// mismo criterio con el que opera la portería. La portería no tiene Asignación de Cartera: la acota el Centro asignado. El
-/// usuario es el actual, nunca un parámetro. Sin capacidad, sin usuario o con un Centro no asignado, el resultado es vacío,
-/// sin decir cuál falla. La proyección es la misma que la del Gestor CAE (nombre, Empresa contratista y hora de entrada).
+/// <see cref="CapacidadInbound.LeerInbound"/>) y el mismo criterio con el que opera la portería
+/// (<c>ComprobadorCredencialEnCentro.PuedeOperarElCentroAsync</c>): sin <see cref="CapacidadInbound.ValidarInbound"/>, el Centro
+/// que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>), porque ese rol no tiene Asignación de Cartera; con ella (un
+/// rol con escritura), el Centro dentro de su Asignación de Cartera. El usuario es el actual, nunca un parámetro. Sin capacidad,
+/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. La proyección es la misma que la del Gestor CAE (nombre, Empresa contratista y hora de entrada).
 /// </summary>
 public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
     IBitacoraAccesoQueryContext bitacora,
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IUsuarioControlAccesoCentroRepository centrosAsignados,
+    IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser,
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerPresentesAhoraEnPorteriaQuery, PresentesAhoraDto>
@@ -156,8 +158,13 @@ public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        var asignados = await centrosAsignados.ObtenerDeUsuarioAsync(usuarioId, cancellationToken);
-        if (!asignados.Any(a => a.CentroId == request.CentroId))
+        // Como ComprobadorCredencialEnCentro.PuedeOperarElCentroAsync: quien además puede validar (los roles con escritura, el Gestor
+        // CAE) opera dentro de su Asignación de Cartera, y una fila de asignación de un rol anterior no se la salta; solo el rol de
+        // control de acceso, sin ValidarInbound, queda acotado por el Centro asignado.
+        var puede = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken)
+            ? await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken)
+            : (await centrosAsignados.ObtenerDeUsuarioAsync(usuarioId, cancellationToken)).Any(a => a.CentroId == request.CentroId);
+        if (!puede)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
         return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);

@@ -280,12 +280,34 @@ public class ObtenerPresentesAhoraQueryTests
         soloLeer.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id), "LeerInbound no abre la puerta de la portería");
     }
 
+    [Fact]
+    public async Task Un_rol_con_escritura_no_se_salta_su_Asignacion_de_Cartera_con_una_fila_de_asignacion_de_porteria_obsoleta()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        var sinCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
+        var conCarteraA = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id]);
+
+        var fueraDeCartera = await PorteriaConEscritura(_portero, sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
+        var dentroDeCartera = await PorteriaConEscritura(_portero, conCarteraA).Handle(new(_centroA.Id), CancellationToken.None);
+        var soloControlAccesoSinCartera = await Porteria(_portero, alcance: sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
+
+        fueraDeCartera.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id), "la fila (usuario, Centro) es de un rol anterior y la cartera actual no incluye el Centro");
+        dentroDeCartera.Presentes.Should().ContainSingle("con el Centro en su Asignación de Cartera, el rol con escritura sí lo ve");
+        soloControlAccesoSinCartera.Presentes.Should().ContainSingle("el rol de control de acceso lo acota la tabla de asignación, no la cartera");
+    }
+
     private ObtenerPresentesAhoraDelCentroQueryHandler Gestor(
         CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null) =>
         new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad));
 
-    private ObtenerPresentesAhoraEnPorteriaQueryHandler Porteria(Guid? usuario, CapacidadInbound capacidad = CapacidadInbound.ControlarAcceso) =>
-        new(Bitacora(), _centros, _empresas, _asignaciones, new UsuarioActual(usuario), new Puerta(capacidad));
+    private ObtenerPresentesAhoraEnPorteriaQueryHandler Porteria(
+        Guid? usuario, CapacidadInbound capacidad = CapacidadInbound.ControlarAcceso, AlcanceDatosServiceFalso? alcance = null) =>
+        new(Bitacora(), _centros, _empresas, _asignaciones, alcance ?? new AlcanceDatosServiceFalso(), new UsuarioActual(usuario), new Puerta(capacidad));
+
+    /// <summary>Una persona con ControlarAcceso y además ValidarInbound: un rol con escritura, como el Gestor CAE.</summary>
+    private ObtenerPresentesAhoraEnPorteriaQueryHandler PorteriaConEscritura(Guid usuario, AlcanceDatosServiceFalso alcance) =>
+        new(Bitacora(), _centros, _empresas, _asignaciones, alcance, new UsuarioActual(usuario),
+            new Puerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound));
 
     private BitacoraAccesoQueryContextFalso Bitacora() => new(_registros);
 
@@ -314,9 +336,9 @@ public class ObtenerPresentesAhoraQueryTests
         public IQueryable<RegistroAcceso> RegistrosAcceso => new TestAsyncQueryable<RegistroAcceso>(lista.AsQueryable());
     }
 
-    private sealed class Puerta(CapacidadInbound concedida) : IAutorizacionInbound
+    private sealed class Puerta(params CapacidadInbound[] concedidas) : IAutorizacionInbound
     {
-        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(capacidad == concedida);
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(concedidas.Contains(capacidad));
     }
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
