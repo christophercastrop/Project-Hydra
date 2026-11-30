@@ -110,7 +110,7 @@ jobs:
     # conservarlo evita que la pestaña de checks de las PR ya abiertas
     # muestre un check nuevo sin historial en vez de continuar el mismo.
     name: "Gobernanza — metadatos de PR"
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 3
     permissions:
       pull-requests: read

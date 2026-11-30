@@ -128,7 +128,7 @@ jobs:
     name: Regresión de prompts de IA (Anthropic, clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 20
     # Para `aviso-sin-clave`: 'true' o 'false' según llegue la clave. Vacío si el
     # job no llegó a medirla (y entonces no se cierra ninguna issue).
@@ -153,7 +153,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -210,6 +210,15 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       - name: Restaurar y compilar los tests de integración
         if: steps.clave.outputs.hay_clave == 'true'
@@ -276,7 +285,7 @@ jobs:
   banco-modelos-ia-matriz:
     name: Banco de modelos de IA — matriz
     if: github.event_name == 'workflow_dispatch' && inputs.banco_modelos != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     outputs:
       matriz: ${{ steps.matriz.outputs.matriz }}
@@ -326,7 +335,7 @@ jobs:
   banco-modelos-ia:
     name: Banco de modelos de IA — ${{ matrix.modelo }} / ${{ matrix.esfuerzo || 'esfuerzo por defecto' }}
     needs: banco-modelos-ia-matriz
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 60
     environment: ci-integraciones
     strategy:
@@ -427,7 +436,7 @@ jobs:
     name: Stripe en modo prueba (clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 15
     environment: ci-integraciones
     outputs:
@@ -530,7 +539,7 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main'
       && (github.event_name == 'schedule' || inputs.banco_modelos == '')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: read

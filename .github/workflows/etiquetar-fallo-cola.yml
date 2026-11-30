@@ -51,7 +51,7 @@ permissions: {}
 jobs:
   etiquetar:
     name: Etiquetar la PR del grupo que falló
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 3
     if: >-
       github.event_name == 'workflow_dispatch' ||
