@@ -253,7 +253,7 @@
     <div class="previa-acuse" role="group" aria-label="@Textos["CajonAcusePreviaTitulo"]" data-testid="previa-acuse">
         <b>@Textos["CajonAcusePreviaTitulo"]</b>
         @* Constante del código (PlantillaAcuseBuzon.CuerpoHtml), sin ningún dato del correo recibido ni de la persona: no hay nada que escapar. *@
-        <div class="previa-acuse-texto">@((MarkupString)PlantillaAcuseBuzon.CuerpoHtml)</div>
+        <div class="previa-acuse-texto">@((MarkupString)CaeManager.Application.Integraciones.PlantillaAcuseBuzon.CuerpoHtml)</div>
         <p class="texto-descriptivo" data-testid="previa-acuse-fijo">@Textos["CajonAcuseTextoFijo"]</p>
     </div>
     @if (TextoDelAcuseEsBorrador)
