@@ -129,9 +129,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag "$DESTINO:$ETIQUETA" \
-            "$ORIGEN:$ETIQUETA@$DIGEST"
+          # ECR Public responde 429 («Rate exceeded») cuando la copia pide en
+          # paralelo los manifiestos de todas las arquitecturas del índice
+          # (2026-11-30). Lo que ya se copió no se repite: reintentar es barato.
+          for intento in 1 2 3 4 5; do
+            if docker buildx imagetools create \
+                --tag "$DESTINO:$ETIQUETA" \
+                "$ORIGEN:$ETIQUETA@$DIGEST"; then
+              exit 0
+            fi
+            echo "::warning::Copia fallida (intento $intento de 5); se reintenta en $((intento * 30)) s."
+            sleep $((intento * 30))
+          done
+          echo "::error::La copia falló cinco veces seguidas."
+          exit 1
 
       - name: Verificar digest y accesibilidad
         shell: bash
