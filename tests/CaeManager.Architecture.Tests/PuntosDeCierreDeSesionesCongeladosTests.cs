@@ -32,6 +32,18 @@ public class PuntosDeCierreDeSesionesCongeladosTests
         "src/CaeManager.Web/Components/Account/Pages/CambiarContrasena.razor: CerrarLasDemasAsync",
         // La misma cuenta, ya cambiada: segunda pasada, para lo abierto entre medias.
         "src/CaeManager.Web/Components/Account/Pages/CambiarContrasena.razor: CerrarLasDemasAsync",
+        // La propia cuenta autenticada (NameIdentifier de su cookie, cuenta releída), tras acertar un código
+        // de la clave TOTP recién enseñada, antes de activar el segundo factor (decisión de 2026-11-11);
+        // conserva su sesión por su talveg:sid.
+        "src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor: CerrarLasDemasAsync",
+        // La misma cuenta, ya activado: segunda pasada, para lo abierto entre medias.
+        "src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor: CerrarLasDemasAsync",
+        // La cuenta del paso a dos pasos que emitió el callback de Microsoft (cookie de Identity del segundo
+        // factor), tras acertar un código de la clave TOTP recién enseñada, antes de activarlo en el alta previa
+        // a la primera vinculación. Sin sesión que conservar: aún no se ha emitido.
+        "src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor: CerrarLasDemasAsync",
+        // La misma cuenta, ya activado: segunda pasada.
+        "src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor: CerrarLasDemasAsync",
     ];
 
     /// <summary>
