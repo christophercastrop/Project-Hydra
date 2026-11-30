@@ -67,6 +67,27 @@ public class TokenSesionExtensionTests
             .Should().NotBeNull("discrimina: la misma carga con una generación legible se acepta");
     }
 
+    /// <summary>
+    /// Decisión del módulo para el relevo azul/verde (#2294): no se aceptan los dos formatos. Un token de seis partes
+    /// emitido por la versión anterior lleva el mismo propósito de protector y se descifra sin error, así que es el
+    /// parseo, y solo él, el que lo deja fuera; si lo admitiera, ese token escaparía a la revocación por generación.
+    /// Se fabrica cifrado de verdad, como lo emitía la versión anterior, y no solo como cadena ya descifrada.
+    /// </summary>
+    [Fact]
+    public void Un_token_cifrado_del_formato_anterior_se_rechaza_al_leerlo()
+    {
+        var usuarioId = Guid.NewGuid();
+        var sid = Guid.NewGuid();
+        // El propósito es privado en TokenSesionExtension y no cambió con la generación: se repite aquí a propósito.
+        var protectorAnterior = _protector.CreateProtector("CaeManager.Extension.Sesion.v1").ToTimeLimitedDataProtector();
+        var cargaAnterior = $"{usuarioId:N}|STAMP|{sid:N}|{Segundos}|{Segundos}|30";
+
+        TokenSesionExtension.Leer(_protector, protectorAnterior.Protect(cargaAnterior, TimeSpan.FromHours(1)))
+            .Should().BeNull("el formato de seis partes no vale en la versión nueva, ni durante el relevo");
+        TokenSesionExtension.Leer(_protector, protectorAnterior.Protect(cargaAnterior + "|0", TimeSpan.FromHours(1)))
+            .Should().NotBeNull("discrimina: el mismo protector con la carga de siete partes se lee");
+    }
+
     [Fact]
     public void Emitir_con_una_generacion_negativa_no_esta_permitido()
     {
