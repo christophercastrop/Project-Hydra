@@ -1,6 +1,8 @@
 @page "/configuracion/plataforma"
 @* Sin prerender (R-01): OnInitializedAsync carga la identidad y la sesión y no persiste su estado; con prerender corría
-   dos veces. El token antifalsificación llega igual que en Mi trabajo (M-23). *@
+   dos veces. El token antifalsificación se lee igual que en Mi trabajo y CampanaAvisos (mismo patrón, ya en producción;
+   M-23). Un test bUnit fija que la página emite el token del proveedor en el formulario de cierre; ningún E2E observa
+   aún el token del circuito sin prerender. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize]
