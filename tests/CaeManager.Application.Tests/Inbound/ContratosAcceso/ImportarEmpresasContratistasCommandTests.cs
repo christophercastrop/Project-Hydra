@@ -1,0 +1,225 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.RelacionesEmpresariales;
+using FluentAssertions;
+using FluentValidation;
+using MediatR;
+using Xunit;
+using AlcanceDatosServiceFalso = CaeManager.Application.Tests.Clientes.AlcanceDatosServiceFalso;
+using EmpresaRepositorioFalso = CaeManager.Application.Tests.Clientes.EmpresaRepositorioFalso;
+using UnitOfWorkFalso = CaeManager.Application.Tests.Clientes.UnitOfWorkFalso;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// Importación masiva de Empresas contratistas (IN-34): cada fila pasa por el alta mínima real
+/// (<see cref="DarDeAltaEmpresaContratistaCommandHandler"/>, con su validador delante, como hace <c>ValidationBehavior</c>), y el
+/// informe dice qué pasó con cada una. El Tenant lo simula el repositorio falso, como en
+/// <see cref="DarDeAltaEmpresaContratistaCommandTests"/>; el aislamiento bajo <c>cae_app_runtime</c> del alta lo prueba
+/// <c>AltaEmpresaContratistaBajoRuntimeTests</c>.
+/// </summary>
+public class ImportarEmpresasContratistasCommandTests
+{
+    private const string CifLibre = "B10380186";
+    private const string CifContraparte = "B10380194";
+    private const string CifClienteFueraDeCartera = "B10380236";
+
+    private readonly Guid _tenant = Guid.NewGuid();
+    private readonly EmpresaRepositorioFalso _repositorio = new();
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly EmpresasQueryContextFalso _contexto = new();
+
+    public ImportarEmpresasContratistasCommandTests() => _repositorio.TenantPropietarioId = _tenant;
+
+    private Empresa Sembrar(Empresa empresa, Guid? tenantId = null)
+    {
+        typeof(EntidadConTenant).GetProperty(nameof(Empresa.TenantId))!.SetValue(empresa, tenantId ?? _tenant);
+        _repositorio.Empresas.Add(empresa);
+        _contexto.ListaEmpresas.Add(empresa);
+        return empresa;
+    }
+
+    private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
+        IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, params FilaEmpresaContratistaAImportar[] filas)
+    {
+        _sender = new AltaPorElPipeline(new DarDeAltaEmpresaContratistaCommandHandler(
+            _repositorio, _unitOfWork, new AutorizacionInboundQuePermite(), _contexto, new ContratosAccesoQueryContextFalso(),
+            alcance ?? new AlcanceDatosServiceFalso(), new GestorCaeDelTenantDeOrigen()));
+        return new ImportarEmpresasContratistasCommandHandler(autorizacion ?? new AutorizacionInboundQuePermite(), _sender)
+            .Handle(new ImportarEmpresasContratistasCommand(filas), CancellationToken.None);
+    }
+
+    /// <summary>El de la última importación: cuántas altas llegaron a enviarse.</summary>
+    private AltaPorElPipeline? _sender;
+
+    [Fact]
+    public async Task Sin_la_capacidad_de_gestionar_Inbound_no_envia_ningun_alta_ni_guarda()
+    {
+        Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte));
+        var autorizacion = new AutorizacionQueNiega();
+
+        var resultado = await ImportarAsync(autorizacion: autorizacion, filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "X"));
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        autorizacion.Pedidas.Should().Equal(CapacidadInbound.GestionarInbound);
+        _sender!.Enviadas.Should().Be(0, "sin capacidad no se lee ninguna fila");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Informa_fila_a_fila_creadas_reutilizadas_invalidas_y_repetidas_en_el_fichero_sin_parar_en_la_primera_rechazada()
+    {
+        var existente = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte));
+
+        var resultado = await ImportarAsync(filas:
+        [
+            new(2, "", "Sin identificación S.L."),
+            new(3, $" {CifLibre} ", "Montajes Moncayo S.L."),
+            new(4, "B10380187", "CIF con dígito de control erróneo S.L."),
+            new(5, CifContraparte, "Otro nombre escrito a mano"),
+            new(6, CifLibre.ToLowerInvariant(), "Montajes Moncayo repetida S.L."),
+            new(7, CifLibre, null),
+        ]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var informe = resultado.Valor;
+        var creada = _repositorio.Empresas.Single(e => e.Id != existente.Id);
+        informe.Filas.Select(f => (f.Fila, f.Resultado, f.EmpresaId)).Should().Equal(
+            (2, ResultadoFilaEmpresaContratista.Rechazada, (Guid?)null),
+            (3, ResultadoFilaEmpresaContratista.Creada, creada.Id),
+            (4, ResultadoFilaEmpresaContratista.Rechazada, null),
+            (5, ResultadoFilaEmpresaContratista.Reutilizada, existente.Id),
+            (6, ResultadoFilaEmpresaContratista.Rechazada, null),
+            (7, ResultadoFilaEmpresaContratista.Rechazada, null));
+        informe.Filas[0].Motivo.Should().Be("La identificación fiscal es obligatoria.");
+        informe.Filas[2].Motivo.Should().Be(Empresa.MensajeIdentificacionFiscalInvalida);
+        informe.Filas[4].Motivo.Should().Be("Esta identificación fiscal ya está en la fila 3 de este fichero.");
+        informe.Filas[5].Motivo.Should().Be("Esta identificación fiscal ya está en la fila 3 de este fichero.",
+            "el CIF repetido manda antes que la razón social que falta: la fila 3 ya resolvió esa Empresa contratista");
+        informe.Filas.Where(f => f.Resultado != ResultadoFilaEmpresaContratista.Rechazada).Should().OnlyContain(f => f.Motivo == null);
+        (informe.Creadas, informe.Reutilizadas, informe.Rechazadas).Should().Be((1, 1, 4));
+        _sender!.Enviadas.Should().Be(4, "las filas 6 y 7 se resuelven en el fichero, sin volver a enviar el alta");
+        _repositorio.Empresas.Should().HaveCount(2);
+        _unitOfWork.VecesGuardado.Should().Be(1, "solo la fila 3 crea algo; cada alta guarda la suya");
+        existente.RazonSocial.Should().Be("Excavaciones Ebro S.L.");
+    }
+
+    [Fact]
+    public async Task Una_fila_rechazada_no_reserva_su_CIF_y_la_siguiente_con_ese_CIF_se_da_de_alta()
+    {
+        var resultado = await ImportarAsync(filas:
+        [
+            new(2, CifLibre, " "),
+            new(3, CifLibre, "Montajes Moncayo S.L."),
+        ]);
+
+        resultado.Valor.Filas.Select(f => f.Resultado).Should().Equal(
+            ResultadoFilaEmpresaContratista.Rechazada, ResultadoFilaEmpresaContratista.Creada);
+        resultado.Valor.Filas[0].Motivo.Should().Be("La razón social es obligatoria.");
+    }
+
+    [Fact]
+    public async Task El_CIF_de_una_Empresa_fuera_del_alcance_se_rechaza_sin_reutilizarla_ni_nombrarla()
+    {
+        var clienteB = Sembrar(Empresa.CrearComoCliente("Beta Cliente S.A.", CifClienteFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
+        var subcontrataB = Sembrar(Empresa.CrearComoSubcontrata("Delta Subcontrata de B S.L.", "B10380251", "Gestionada"));
+        _contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataB.Id, clienteB.Id, DateTime.UtcNow));
+        var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
+
+        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteFueraDeCartera, "Nombre escrito a mano S.L."));
+
+        var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
+        fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
+        fila.EmpresaId.Should().BeNull("el Id de una Empresa que el Gestor CAE no puede elegir no sale de la importación");
+        fila.Motivo.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Mensaje,
+            "lo mismo que responde el alta mínima, y el alta de Empresa de Outbound, ante un CIF repetido");
+        fila.Motivo.Should().NotContain(clienteB.RazonSocial);
+        _repositorio.Empresas.Should().HaveCount(2);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_CIF_de_una_Empresa_de_otro_Tenant_crea_la_del_Tenant_actual_sin_devolver_la_ajena()
+    {
+        var ajena = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte), tenantId: Guid.NewGuid());
+
+        var resultado = await ImportarAsync(filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro Aragón S.L."));
+
+        var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
+        fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
+        fila.EmpresaId.Should().NotBeNull().And.NotBe(ajena.Id);
+        fila.Motivo.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public void El_validador_rechaza_un_fichero_vacio_y_uno_por_encima_del_tope()
+    {
+        var validador = new ImportarEmpresasContratistasCommandValidator();
+        static FilaEmpresaContratistaAImportar[] Filas(int n) =>
+            [.. Enumerable.Range(2, n).Select(i => new FilaEmpresaContratistaAImportar(i, CifLibre, "Montajes Moncayo S.L."))];
+
+        validador.Validate(new ImportarEmpresasContratistasCommand([])).Errors.Select(e => e.ErrorMessage)
+            .Should().Equal("El fichero no tiene ninguna Empresa contratista que importar.");
+        validador.Validate(new ImportarEmpresasContratistasCommand(Filas(ImportarEmpresasContratistasCommand.MaximoFilas + 1)))
+            .Errors.Select(e => e.ErrorMessage).Should().Equal("El fichero supera el máximo de 1000 filas por importación.");
+        validador.Validate(new ImportarEmpresasContratistasCommand(Filas(ImportarEmpresasContratistasCommand.MaximoFilas)))
+            .IsValid.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Lo que hace MediatR con el alta de cada fila: su validador (<c>ValidationBehavior</c>, que lanza) y su handler real. No
+    /// atiende ninguna otra petición: la importación no envía nada más.
+    /// </summary>
+    private sealed class AltaPorElPipeline(DarDeAltaEmpresaContratistaCommandHandler alta) : ISender
+    {
+        public int Enviadas { get; private set; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            var comando = request as DarDeAltaEmpresaContratistaCommand ?? throw new NotSupportedException(request.GetType().Name);
+            Enviadas++;
+            await new DarDeAltaEmpresaContratistaCommandValidator().ValidateAndThrowAsync(comando, cancellationToken);
+            return (TResponse)(object)await alta.Handle(comando, cancellationToken);
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class GestorCaeDelTenantDeOrigen : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+    }
+
+    private sealed class AutorizacionQueNiega : IAutorizacionInbound
+    {
+        public List<CapacidadInbound> Pedidas { get; } = [];
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            Pedidas.Add(capacidad);
+            return Task.FromResult(false);
+        }
+    }
+}

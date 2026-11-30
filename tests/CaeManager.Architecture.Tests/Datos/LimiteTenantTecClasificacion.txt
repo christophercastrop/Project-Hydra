@@ -248,6 +248,7 @@ GuardarPlataformaCaeClienteCommand	cerrado-behavior
 GuardarPreferenciaDashboardCommand	no-aplica
 GuardarSelloEmpresaCommand	no-aplica
 GuardarVistaRecordadaCommand	no-aplica
+ImportarEmpresasContratistasCommand	no-aplica	importación de Inbound (IN-34): cada fila es un DarDeAltaEmpresaContratistaCommand por el pipeline completo, con su propia clasificación
 IniciarLoteGeneracionDocumentosCommand	no-aplica
 IniciarTramitacionSolicitudDerechoCommand	no-aplica
 MarcarAcreditacionAceptadaCommand	no-aplica
