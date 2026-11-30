@@ -144,9 +144,12 @@ jobs:
     services:
       postgres:
         # Misma imagen (mismo digest) que el servicio db de producción, servida
-        # desde el espejo privado de GHCR y no desde Docker Hub: el motivo está en
+        # desde el espejo GHCR del repositorio (ni ECR Public ni Docker Hub): el motivo está en
         # el servicio postgres del job tests-integracion de ci.yml.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -158,6 +161,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # La clave entra en el paso SOLO por `env:` y solo se mide su forma; nunca
       # se imprime, ni completa ni en parte. GitHub la enmascara en los logs, pero
@@ -332,6 +337,8 @@ jobs:
       matrix: ${{ fromJSON(needs.banco-modelos-ia-matriz.outputs.matriz) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Comprobar la clave de Anthropic de CI
         id: clave
@@ -427,6 +434,8 @@ jobs:
       hay_clave: ${{ steps.clave.outputs.hay_clave }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Comprobar la clave de Stripe de CI
         id: clave

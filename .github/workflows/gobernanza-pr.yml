@@ -138,6 +138,7 @@ jobs:
       # siempre sigue en rojo, porque el guion que corre es el de la base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
 
       # REC-162, revertido a propósito. El job original en ci.yml leía

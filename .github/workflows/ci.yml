@@ -48,15 +48,28 @@ jobs:
   #   - sin la variable de repositorio RUNNER_PESADO corren en ubuntu-latest, como
   #     siempre (así el CI está en verde antes de que exista el runner propio);
   #   - con RUNNER_PESADO = ["self-hosted","linux","x64","rog-pesado"] van al runner
-  #     propio de la ROG. Un solo runner, así que esos jobs van de uno en uno: los
-  #     servicios publican 5432 en el host y dos a la vez chocarían.
+  #     propio de la ROG. Un solo runner, así que esos jobs van de uno en uno.
   # Quitar la variable devuelve todo a los alojados sin tocar este fichero.
+  #
+  # ANTES DE FIJAR RUNNER_PESADO (pendiente, sin resolver en este fichero):
+  #   - Los servicios de PostgreSQL publican `5432:5432` en el host. En la ROG,
+  #     todas las distros de WSL2 comparten la misma red, y en ella está el
+  #     clúster de desarrollo compartido entre worktrees: un servicio del CI
+  #     chocaría con él o, peor, los tests se conectarían a él. Hay que pasar
+  #     esos servicios a puerto dinámico (`- 5432` y
+  #     `job.services.<servicio>.ports['5432']` en la cadena de conexión) o
+  #     dar al runner una red propia antes de activar la variable.
+  #   - RUNNER_PESADO tiene que ser JSON válido (un array de etiquetas o una
+  #     cadena entre comillas). Con un valor inválido `fromJSON` falla y el
+  #     workflow entero no arranca: se nota enseguida, pero en rojo.
   #
   # Sin cola de fusión, ni protección de rama, ni rulesets (privado en Free): nada
   # impone que el agregador «Build, format y tests» esté en verde antes de
-  # fusionar. Es disciplina, no un control. Y sin `merge_group`, ci-alcance.sh nunca
-  # encuentra un grupo verde para el SHA de un push a main, así que en main los
-  # pesados corren siempre.
+  # fusionar. Es disciplina, no un control. Por eso, sin la variable de
+  # repositorio COLA_DE_FUSION=true, ci-alcance.sh corre TODO en `pull_request`:
+  # no hay grupo de fusión que pruebe después lo que la PR se saltara. Y sin
+  # `merge_group`, en un push a main nunca encuentra un grupo verde para su SHA,
+  # así que en main los pesados corren siempre.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -71,9 +84,10 @@ jobs:
   # pesadas de scripts/integracion-clases-fijadas.txt, que se fijan a un
   # bloque para que el hash no las junte.
   #
-  # Los minutos de Actions son gratis en un repositorio público, así que
-  # comprar tiempo de reloj con paralelismo aquí no cuesta dinero — al revés
-  # que apilar PRs, que sí multiplica ejecuciones completas (§ 22).
+  # En el repositorio privado los minutos de los runners alojados cuentan
+  # (2.000 al mes en Free): cuatro bloques en paralelo gastan cuatro veces el
+  # tiempo de reloj. Ese gasto es lo que lleva los jobs pesados al runner
+  # propio (RUNNER_PESADO, arriba); apilar PRs lo multiplica igual (§ 22).
   #
   # ALCANCE (2026-10-09). Este job, los E2E y la prueba de carga son los
   # «pesados»: el 74 % de los minutos de un run. Corrían tres veces por PR
@@ -84,8 +98,9 @@ jobs:
   #     a main pasa exactamente lo mismo que antes;
   #   - en `push` a main se saltan solo si la API confirma que ese mismo SHA ya
   #     pasó el CI completo en un grupo de fusión;
-  #   - en `pull_request` corren si el diff toca rutas sensibles o la PR lleva
-  #     la etiqueta «CI: completo».
+  #   - en `pull_request`, solo si la variable COLA_DE_FUSION es `true`, corren
+  #     si el diff toca rutas sensibles o la PR lleva la etiqueta «CI: completo».
+  #     Sin cola de fusión (el repositorio personal, 2026-11-30) corren siempre.
   #
   # La decisión vive en scripts/ci-alcance.sh (job `alcance`, abajo), y la
   # condición de cada job pesado está escrita para CORRER ante la duda: solo
@@ -110,6 +125,8 @@ jobs:
       carga: ${{ steps.decidir.outputs.carga }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Decidir qué jobs pesados corren en este run
         id: decidir
@@ -117,6 +134,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENTO: ${{ github.event_name }}
           PR_NUMERO: ${{ github.event.pull_request.number }}
+          # Solo `true` permite el alcance ligero en pull_request. Ponerla a
+          # `true` únicamente si main tiene cola de fusión con este workflow
+          # en `merge_group`.
+          COLA_DE_FUSION: ${{ vars.COLA_DE_FUSION }}
         run: bash scripts/ci-alcance.sh
 
   tests-integracion:
@@ -130,7 +151,9 @@ jobs:
     # --blame-hang (ver ese paso). Sin esto, el techo es el de GitHub, 6 h: el
     # 2026-10-26 (PR #1729) el bloque 1 estuvo 78 min colgado en ese paso
     # hasta que alguien canceló a mano.
-    timeout-minutes: 75
+    # 2026-11-30, repositorio personal: el paso sube de 40 a 60 min (ver allí),
+    # y el techo del job, de 75 a 95, para conservar el mismo margen.
+    timeout-minutes: 95
     needs: [alcance, compilacion-compartida]
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false') }}
     permissions:
@@ -152,18 +175,22 @@ jobs:
         # MismaVersionDePostgresTests (Architecture) en los tres servicios de
         # este fichero y en el resto de sitios del repositorio.
         #
-        # REPOSITORIO PERSONAL (2026-11-30): la imagen baja de Amazon ECR Public,
-        # fijada por el MISMO digest que el antiguo espejo de la organización
-        # (ghcr.io/hydraproyect/postgres), que desde este repositorio da 401: el
-        # paquete era privado de HydraProyect y el GITHUB_TOKEN de aquí no lo lee.
-        # Lo que identifica el contenido es el digest, no el registro.
-        # RIESGO CONOCIDO: ECR Public limita las descargas anónimas desde las IP
-        # compartidas de los runners alojados, y «Initialize containers» llegó a
-        # fallar con `toomanyrequests` (2026-10-09 y siguientes). Por eso este job
-        # está pensado para el runner propio (RUNNER_PESADO, ver la cabecera de
-        # «jobs:»), cuya IP no es compartida. espejo-postgres.yml sigue apuntando
-        # al espejo de HydraProyect y no se usa en este repositorio.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        # REPOSITORIO PERSONAL (2026-11-30): la imagen baja del espejo privado de
+        # este repositorio en GHCR (ghcr.io/christophercastrop/postgres), que
+        # publica espejo-postgres.yml copiando el manifiesto de Amazon ECR Public
+        # con el MISMO digest. Lo que identifica el contenido es el digest, no el
+        # registro. El runner lo lee con el GITHUB_TOKEN del run (`credentials`
+        # de cada servicio y `packages: read` en el job), sin secreto nuevo.
+        # Por qué no ECR Public directo: limita los datos de las descargas
+        # anónimas desde las IP compartidas de los runners alojados, y el mismo
+        # 2026-11-30 tumbó tres jobs en «Initialize containers» con «Data limit
+        # exceeded» (runs 46459601332 y 46460518864), igual que el 2026-10-09.
+        # El espejo antiguo de la organización (ghcr.io/hydraproyect/postgres) da
+        # 401 desde aquí.
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -175,6 +202,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # "10.0.x" (comodín de banda de features, no solo de parche) resolvió
       # hoy el SDK 10.0.400 nada más publicarse, cuyas referencias implícitas
@@ -357,11 +386,17 @@ jobs:
       # cierre del colector de cobertura tras el último test tarda 1 a 4 s;
       # si volviera a tardar minutos (ver coverlet.runsettings) y pasara de
       # 10, este corte daría un rojo falso. No cambia qué tests corren.
-      # El timeout del paso (40 min, ~2,7× el bloque más lento medido, 14,7)
-      # es la red si blame no llega a cortar; al ser del paso y no del job,
-      # los pasos de diagnóstico con failure() de abajo sí se ejecutan.
+      # El timeout del paso es la red si blame no llega a cortar; al ser del
+      # paso y no del job, los pasos de diagnóstico con failure() de abajo sí se
+      # ejecutan. Era de 40 min (~2,7× el bloque más lento medido, 14,7). En el
+      # runner alojado de 2 núcleos del repositorio personal (2026-11-30, run
+      # 46460518864) los bloques tardan 23,4 a 28,7 min, y el bloque 3 se cortó
+      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60:
+      # unas 2 veces el bloque más lento medido aquí. Un cuelgue real lo sigue
+      # cortando --blame-hang a los 10 min sin actividad. Con el runner propio
+      # (RUNNER_PESADO) habrá que volver a medir y bajarlo.
       - name: Ejecutar el bloque
-        timeout-minutes: 40
+        timeout-minutes: 60
         run: >
           dotnet test tests/CaeManager.IntegrationTests --no-build --logger "console;verbosity=normal"
           --logger "trx;LogFileName=bloque-${{ matrix.bloque }}.trx"
@@ -510,6 +545,8 @@ jobs:
       artefacto: compilacion-compartida-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -560,6 +597,8 @@ jobs:
     # PostgreSQL ni LibreOffice.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -646,6 +685,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -667,6 +708,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
 
       # Node fijado a parche exacto. Sin caché de paquetes: la caché de
       # Actions es compartida entre ramas y aquí no ahorra casi nada.
@@ -826,6 +868,7 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
 
       # Va en este job y no en uno propio porque este corre siempre, también
       # cuando `alcance` salta los tests: una PR ligera no se libra de la guarda.
@@ -1236,6 +1279,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
 
       # Copia temprana del paso «Comprobar el orden de las migraciones» de
       # «Build, format y tests», con la misma base: `merge_group.base_sha` en la
@@ -1288,6 +1332,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Desde el 2026-11-11 hay runners que no resuelven *.ubuntu.com y el
       # apt-get del Dockerfile falla con «Could not resolve 'archive.ubuntu.com'».
@@ -1505,6 +1551,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -1615,9 +1663,12 @@ jobs:
     # servicio que usa el job tests-integracion.
     services:
       postgres:
-        # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
+        # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -1629,6 +1680,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -1856,6 +1909,8 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Exigir que los bloques de E2E terminaron como deben
         id: exigir
@@ -1979,9 +2034,12 @@ jobs:
     continue-on-error: true
     services:
       postgres:
-        # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
+        # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -1993,6 +2051,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -2243,6 +2303,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: deploy/resolve-deploy-sha.tests.sh
         run: bash deploy/resolve-deploy-sha.tests.sh
@@ -2429,6 +2491,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # El guion se prueba a sí mismo primero, sin red: si el verificador no
       # sabe distinguir MediatR 12.5.0 de 13.0.0, su veredicto sobre el árbol
@@ -2469,6 +2533,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6

@@ -1,0 +1,41 @@
+# Configuración de zizmor (análisis estático de los workflows), job «zizmor» de
+# seguridad-codigo.yml. Sustituye al análisis `actions` de CodeQL, que no está
+# disponible en el repositorio personal privado: decisión de Chris del
+# 2026-11-30, «sí, acepto lo de CodeQL con zizmor» (DECISION_LOG de Negocio).
+#
+# El job bloquea con cualquier hallazgo de severidad media o mayor. Cada
+# excepción va aquí, con su motivo; una excepción nueva sin motivo no se acepta
+# en revisión.
+#
+# Excepciones que NO pueden ir en este fichero sin atarse a un número de línea,
+# y por eso van en un comentario `zizmor: ignore[artipacked]` sobre el propio
+# checkout (el motivo, aquí):
+#   - ci.yml, jobs extension-arneses, build-and-test y migraciones-pendientes:
+#     después del checkout hacen `git fetch` de la rama o del SHA base, y en un
+#     repositorio privado ese fetch necesita la credencial que deja el
+#     checkout. Ninguno de los tres sube el directorio de trabajo como
+#     artefacto (suben cobertura, informes o un zip de runner.temp), que es el
+#     riesgo que vigila `artipacked`. Al tocar las subidas de esos jobs, revisar
+#     que siga siendo así.
+rules:
+  dangerous-triggers:
+    ignore:
+      # workflow_run sobre CI: es el gate «desplegar solo tras CI verde en un
+      # push a main» (ver su cabecera). El job exige además
+      # workflow_run.event == 'push', no hace checkout del código de la PR, y
+      # desde 2026-11-30 está apagado sin DESPLIEGUE_DESDE_GITHUB=true.
+      - deploy.yml
+      # workflow_run sobre CI en merge_group: solo pone una etiqueta a la PR
+      # del grupo fallido. No hace checkout ni ejecuta código del grupo.
+      - etiquetar-fallo-cola.yml
+      # pull_request_target: necesita leer etiquetas y milestone de PR de forks
+      # y de Dependabot. Hace checkout SOLO de la base
+      # (pull_request.base.sha), nunca del código de la PR, y sin credenciales
+      # persistidas.
+      - gobernanza-pr.yml
+  github-env:
+    ignore:
+      # Añade a GITHUB_PATH el directorio de Trivy que el propio paso descarga y
+      # verifica por sha256 fijado (trivy_0.70.0_checksums.txt). Ningún dato del
+      # evento ni de la PR entra en esa ruta.
+      - deploy.yml
