@@ -762,14 +762,13 @@ public class Microsoft365GraphClient(
         // ObtenerContenidoAdjuntoAsync es una llamada aparte: descargar el
         // contenido de todos los adjuntos de un mensaje que quizás nadie
         // vaya a abrir sería desperdiciar ancho de banda en el caso común.
-        var url = $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}" +
+        var urlSinAdjuntos = $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}" +
             "?$select=subject,from,replyTo,toRecipients,ccRecipients,body,receivedDateTime,conversationId,hasAttachments,internetMessageHeaders" +
-            "&$expand=attachments($select=id,name,contentType,size,isInline,contentId)";
-        using var peticion = NuevaPeticionGraph(HttpMethod.Get, url, accessToken);
+            "&$expand=attachments($select=";
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarLecturaMensajeAsync(accessToken, urlSinAdjuntos, mensajeId, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 // Un 403, un 429 o un 5xx no dicen nada del mensaje, y tratarlos como borrado perdería la
@@ -869,6 +868,38 @@ public class Microsoft365GraphClient(
             // siga con los demás mensajes del lote y reintente este.
             logger.LogError(ex, "Microsoft Graph devolvió un mensaje {MensajeId} ilegible.", mensajeId);
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer el mensaje."));
+        }
+    }
+
+    /// <summary>
+    /// Campos que se piden de cada adjunto, del más completo al mínimo. <c>contentId</c> no es del tipo base
+    /// <c>microsoft.graph.attachment</c> sino de <c>fileAttachment</c>, y no se ha podido comprobar contra Graph real si el
+    /// <c>$select</c> dentro del <c>$expand</c> lo acepta con el nombre cualificado, sin cualificar o ninguna de las dos formas
+    /// (HIPÓTESIS, ver los huecos de la PR). Una lectura que Graph rechaza con 400 se repite con el siguiente nivel: el último
+    /// es el que ya funcionaba antes de pedir <c>contentId</c>, y sin <c>contentId</c> ningún adjunto es en línea (cuenta),
+    /// que es la dirección segura. Así un <c>$select</c> mal formado nunca deja sin ingerir los correos.
+    /// </summary>
+    private static readonly string[] SelectsAdjuntos =
+    [
+        "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId",
+        "id,name,contentType,size,isInline,contentId",
+        "id,name,contentType,size,isInline",
+    ];
+
+    private async Task<HttpResponseMessage> EnviarLecturaMensajeAsync(
+        string accessToken, string urlSinAdjuntos, string mensajeId, CancellationToken cancellationToken)
+    {
+        for (var nivel = 0; ; nivel++)
+        {
+            using var peticion = NuevaPeticionGraph(HttpMethod.Get, urlSinAdjuntos + SelectsAdjuntos[nivel] + ")", accessToken);
+            var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            if (respuesta.StatusCode != System.Net.HttpStatusCode.BadRequest || nivel == SelectsAdjuntos.Length - 1)
+                return respuesta;
+
+            logger.LogWarning(
+                "Microsoft Graph rechazó con 400 la lectura del mensaje {MensajeId} pidiendo {Campos}: se repite con menos campos de adjunto.",
+                mensajeId, SelectsAdjuntos[nivel]);
+            respuesta.Dispose();
         }
     }
 

@@ -1109,6 +1109,9 @@ public class IngestaWebhookServiceTests
     // La cita acaba donde acaba el identificador: un prefijo no cita al adjunto.
     [InlineData(true, "image/png", "firma001", CuerpoConFirma, false)]
     [InlineData(true, "image/png", "firma001@01D9", "<img src=\"cid:firma001@01D9-otra\">", false)]
+    [InlineData(true, "image/png", "logo", "<img src=\"cid:logo=v2\">", false)]
+    [InlineData(true, "image/png", "logo", "<img src=\"cid:logo/v2\">", false)]
+    [InlineData(true, "image/png", "logo", "<img src=\"cid:logo&quot;>", true)]
     // Sin el prefijo cid: el identificador suelto en el cuerpo no basta.
     [InlineData(true, "image/png", "firma001@01D9", "<p>firma001@01D9</p>", false)]
     public void Solo_una_imagen_marcada_en_linea_y_citada_por_el_cuerpo_es_imagen_en_linea(

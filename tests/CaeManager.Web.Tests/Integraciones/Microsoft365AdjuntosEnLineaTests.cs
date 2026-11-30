@@ -19,19 +19,28 @@ public class Microsoft365AdjuntosEnLineaTests
 {
     private static readonly BuzonGraph Propio = new("gestora@talveg.example", false);
 
-    private sealed class RespuestaFijaHandler(string cuerpo) : HttpMessageHandler
+    private sealed class RespuestaFijaHandler(string cuerpo, Func<string, bool>? rechazaConBadRequest = null) : HttpMessageHandler
     {
         public List<string> Urls { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Urls.Add(request.RequestUri!.ToString());
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(cuerpo, Encoding.UTF8, "application/json"),
-            });
+            var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
+            Urls.Add(url);
+            return Task.FromResult(rechazaConBadRequest?.Invoke(url) == true
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"error":{"code":"BadRequest"}}""", Encoding.UTF8, "application/json"),
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(cuerpo, Encoding.UTF8, "application/json"),
+                });
         }
     }
+
+    private const string AdjuntosConContentId =
+        """[{"id":"a-1","name":"firma.png","contentType":"image/png","size":10,"isInline":true,"contentId":"firma001@01D9"}]""";
 
     private static Microsoft365GraphClient Cliente(HttpMessageHandler handler) =>
         new(new HttpClient(handler), Options.Create(new Microsoft365GraphOptions()), NullLogger<Microsoft365GraphClient>.Instance);
@@ -49,8 +58,8 @@ public class Microsoft365AdjuntosEnLineaTests
         var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        Uri.UnescapeDataString(handler.Urls.Should().ContainSingle().Subject)
-            .Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline,contentId)");
+        handler.Urls.Should().ContainSingle().Which
+            .Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId)");
         resultado.Valor.Adjuntos.Should().HaveCount(2);
         var firma = resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-1");
         firma.IsInline.Should().BeTrue();
@@ -58,6 +67,47 @@ public class Microsoft365AdjuntosEnLineaTests
         var informe = resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-2");
         informe.IsInline.Should().BeFalse();
         informe.ContentId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Si_Graph_rechaza_el_nombre_cualificado_de_contentId_se_repite_con_el_nombre_sin_cualificar()
+    {
+        var handler = new RespuestaFijaHandler(Mensaje(AdjuntosConContentId), url => url.Contains("microsoft.graph.fileAttachment/contentId"));
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        handler.Urls.Should().HaveCount(2);
+        handler.Urls[1].Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline,contentId)");
+        resultado.Valor.Adjuntos.Should().ContainSingle().Which.ContentId.Should().Be("firma001@01D9");
+    }
+
+    [Fact]
+    public async Task Si_Graph_rechaza_contentId_en_el_select_la_lectura_sigue_sin_el_y_el_adjunto_cuenta()
+    {
+        // Peor caso de una propiedad mal pedida: no se pierde el correo, se pierde la capacidad de saber qué imagen es en línea.
+        var handler = new RespuestaFijaHandler(
+            Mensaje("""[{"id":"a-1","name":"firma.png","contentType":"image/png","size":10,"isInline":true}]"""),
+            url => url.Contains("contentId"));
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        handler.Urls.Should().HaveCount(3);
+        handler.Urls[2].Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline)");
+        resultado.Valor.Adjuntos.Should().ContainSingle().Which.ContentId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_400_que_persiste_sin_contentId_sigue_siendo_un_error_de_la_API()
+    {
+        var handler = new RespuestaFijaHandler(Mensaje("[]"), _ => true);
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.ErrorApi");
+        handler.Urls.Should().HaveCount(3);
     }
 
     [Theory]

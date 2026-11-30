@@ -508,7 +508,8 @@ public class IngestaWebhookService(
         return false;
     }
 
-    // Lo que puede seguir dentro de un Content-ID (image001.png@01D9...): una letra, un dígito o uno de estos signos. Cualquier
-    // otro carácter (comilla, espacio, paréntesis, ángulo) cierra la cita.
-    private static bool EsCaracterDeIdentificador(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '@' or '-' or '+' or '%' or '~';
+    // Un Content-ID admite casi cualquier signo de RFC 5322 (image001.png@01D9..., logo=v2, a/b): la cita solo acaba en un
+    // terminador explícito de HTML o CSS (comilla, espacio, paréntesis, ángulo, punto y coma, coma, & de una entidad). Cualquier
+    // otro carácter sigue siendo del identificador, y en la duda el adjunto no es en línea.
+    private static bool EsCaracterDeIdentificador(char c) => !(char.IsWhiteSpace(c) || c is '"' or '\'' or ')' or '<' or '>' or ';' or ',' or '&' or '\\');
 }
