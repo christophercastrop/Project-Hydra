@@ -153,8 +153,8 @@ public class AuditoriaPantallaTests : BunitContext
 
     private static RegistroAuditoriaListaDto Fila(
         string entidad, string accion, Guid? usuarioId = null, bool puedeRestaurar = false, bool archivoAnterior = false,
-        Guid? entidadId = null, Guid? rolId = null) =>
-        new(Guid.NewGuid(), entidad, entidadId ?? Guid.NewGuid(), accion, usuarioId, DateTime.UtcNow, puedeRestaurar, archivoAnterior, rolId);
+        Guid? entidadId = null, Guid? rolId = null, Guid? actorRealId = null) =>
+        new(Guid.NewGuid(), entidad, entidadId ?? Guid.NewGuid(), accion, usuarioId, DateTime.UtcNow, puedeRestaurar, archivoAnterior, rolId, actorRealId);
 
     private static IElement FilaDe(IRenderedComponent<Features.Auditoria.Pages.Auditoria> cut, string entidad) =>
         cut.FindAll("table.tabla-datos tbody tr").Single(tr => tr.QuerySelectorAll("td")[1].TextContent == entidad);
@@ -623,5 +623,133 @@ public class AuditoriaPantallaTests : BunitContext
 
         EntidadesEnfocadas(cut).Should().Equal(["Trabajador"], "el foco no se mueve");
         _mediador.Consultas.Count.Should().Be(enviadasAntes, "no se envía ninguna petición: ni restaurar, ni nada");
+    }
+
+    // ---- Control de acceso físico (O0-1): acciones propias, entidades con rótulo, filtro y Actor real separado ----
+
+    private static IReadOnlyList<IElement> FilasDeLaTabla(IRenderedComponent<Features.Auditoria.Pages.Auditoria> cut) =>
+        cut.FindAll("table.tabla-datos tbody tr");
+
+    /// <summary>
+    /// Cada acción nueva sale con su rótulo, no con el nombre interno del registro. Las seis son las que el backend deja
+    /// en la auditoría (credencial: emitir, regenerar, revocar; portería: entrada y salida; comprobación en el Centro).
+    /// </summary>
+    [Theory]
+    [InlineData("CredencialAcceso", "CredencialEmitida", "Credencial de acceso", "Credencial emitida")]
+    [InlineData("CredencialAcceso", "CredencialRegenerada", "Credencial de acceso", "Credencial regenerada")]
+    [InlineData("CredencialAcceso", "CredencialRevocada", "Credencial de acceso", "Credencial revocada")]
+    [InlineData("RegistroAcceso", "EntradaRegistrada", "Registro de acceso", "Entrada registrada")]
+    [InlineData("RegistroAcceso", "SalidaRegistrada", "Registro de acceso", "Salida registrada")]
+    [InlineData("ComprobacionCredencialAcceso", "CredencialComprobada", "Comprobación de credencial", "Credencial comprobada")]
+    public void Las_acciones_de_acceso_fisico_salen_con_su_rotulo_y_sin_jerga_interna(
+        string entidad, string accion, string rotuloEntidad, string rotuloAccion)
+    {
+        _mediador.Filas.Add(Fila(entidad, accion, usuarioId: Guid.NewGuid()));
+        var cut = Renderizar();
+
+        var celdas = FilasDeLaTabla(cut).Should().ContainSingle().Which.QuerySelectorAll("td");
+        celdas[1].TextContent.Trim().Should().Be(rotuloEntidad);
+        celdas[2].TextContent.Trim().Should().Be(rotuloAccion);
+        celdas[2].QuerySelector("[data-pieza='pastilla']").Should().NotBeNull("la acción sigue en su insignia");
+        FilasDeLaTabla(cut)[0].TextContent.Should().NotContain(entidad).And.NotContain(accion);
+    }
+
+    [Fact]
+    public void Una_accion_o_entidad_sin_rotulo_se_pinta_con_su_nombre_y_no_con_el_de_otra()
+    {
+        _mediador.Filas.Add(Fila("Trabajador", "Modificado"));
+        var cut = Renderizar();
+
+        var celdas = FilasDeLaTabla(cut).Single().QuerySelectorAll("td");
+        celdas[1].TextContent.Trim().Should().Be("Trabajador");
+        celdas[2].TextContent.Trim().Should().Be("Modificado");
+    }
+
+    [Fact]
+    public async Task El_filtro_ofrece_las_tres_entidades_de_acceso_fisico_con_rotulo_y_filtra_por_el_tipo_guardado()
+    {
+        _mediador.Filas.AddRange([
+            Fila("CredencialAcceso", "CredencialEmitida"), Fila("RegistroAcceso", "EntradaRegistrada"),
+            Fila("ComprobacionCredencialAcceso", "CredencialComprobada")]);
+        var cut = Renderizar();
+
+        var grupo = cut.FindAll("select optgroup").Single(g => g.GetAttribute("label") == "Acceso físico");
+        grupo.QuerySelectorAll("option").Select(o => (o.GetAttribute("value"), o.TextContent.Trim())).Should().Equal(
+            ("CredencialAcceso", "Credencial de acceso"),
+            ("RegistroAcceso", "Registro de acceso"),
+            ("ComprobacionCredencialAcceso", "Comprobación de credencial"));
+
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = "RegistroAcceso" });
+
+        _mediador.Consultas[^1].EntidadTipo.Should().Be("RegistroAcceso");
+        Navegacion.Uri.Should().Contain("entidad=RegistroAcceso");
+        FilasDeLaTabla(cut).Should().ContainSingle().Which.TextContent.Should().Contain("Entrada registrada");
+    }
+
+    [Fact]
+    public void Un_filtro_de_acceso_fisico_que_llega_por_la_url_no_se_duplica_en_el_desplegable()
+    {
+        var cut = Renderizar(entidad: "CredencialAcceso");
+
+        cut.FindAll("select option[value='CredencialAcceso']").Should().ContainSingle();
+        _mediador.Consultas[^1].EntidadTipo.Should().Be("CredencialAcceso");
+    }
+
+    [Fact]
+    public void Con_un_Usuario_simulado_la_fila_nombra_al_Actor_real_aparte_y_no_atribuye_la_accion_solo_al_simulado()
+    {
+        var simulado = Guid.NewGuid();
+        var real = Guid.NewGuid();
+        _usuarios[simulado.ToString()] = new ApplicationUser { Id = simulado, NombreCompleto = "Marta Ruiz" };
+        _usuarios[real.ToString()] = new ApplicationUser { Id = real, NombreCompleto = "Pablo Soto" };
+        _mediador.Filas.Add(Fila("RegistroAcceso", "EntradaRegistrada", usuarioId: simulado, actorRealId: real));
+        var cut = Renderizar();
+
+        var celda = FilasDeLaTabla(cut).Single().QuerySelectorAll("td")[3];
+        var lineas = celda.QuerySelectorAll(".actor-auditoria").Select(l => l.TextContent.Trim()).ToList();
+        lineas.Should().HaveCount(2, "una línea por persona");
+        lineas[0].Should().StartWith("Usuario simulado").And.EndWith("Marta Ruiz").And.NotContain("Pablo Soto");
+        lineas[1].Should().StartWith("Actor real").And.EndWith("Pablo Soto").And.NotContain("Marta Ruiz");
+    }
+
+    [Fact]
+    public void Sin_impersonacion_la_celda_de_usuario_no_cambia_ni_repite_al_actor()
+    {
+        var persona = Guid.NewGuid();
+        _usuarios[persona.ToString()] = new ApplicationUser { Id = persona, NombreCompleto = "Marta Ruiz" };
+        _mediador.Filas.AddRange([
+            Fila("Trabajador", "Creado", usuarioId: persona, actorRealId: persona),
+            Fila("Empresa", "Creado", usuarioId: persona, actorRealId: null)]);
+        var cut = Renderizar();
+
+        foreach (var entidad in new[] { "Trabajador", "Empresa" })
+        {
+            var celda = FilaDe(cut, entidad).QuerySelectorAll("td")[3];
+            celda.TextContent.Should().Be("Marta Ruiz");
+            celda.TextContent.Should().NotContain("Actor real").And.NotContain("Usuario simulado");
+        }
+    }
+
+    [Fact]
+    public void Un_Actor_real_que_esta_organizacion_no_resuelve_no_se_disfraza_de_usuario_eliminado()
+    {
+        var simulado = Guid.NewGuid();
+        _usuarios[simulado.ToString()] = new ApplicationUser { Id = simulado, NombreCompleto = "Marta Ruiz" };
+        _mediador.Filas.Add(Fila("CredencialAcceso", "CredencialRevocada", usuarioId: simulado, actorRealId: Guid.NewGuid()));
+        var cut = Renderizar();
+
+        var celda = FilasDeLaTabla(cut).Single().QuerySelectorAll("td")[3];
+        celda.TextContent.Should().Contain("Marta Ruiz").And.Contain("No visible desde tu organización");
+        celda.TextContent.Should().NotContain("(usuario eliminado)");
+    }
+
+    [Fact]
+    public void La_pantalla_exige_el_rol_de_Administrador_y_es_lo_que_deja_sin_acceso_a_las_filas_nuevas()
+    {
+        var atributo = typeof(Features.Auditoria.Pages.Auditoria)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: false)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Should().ContainSingle().Which;
+
+        atributo.Roles.Should().Be(Roles.Administrador);
     }
 }

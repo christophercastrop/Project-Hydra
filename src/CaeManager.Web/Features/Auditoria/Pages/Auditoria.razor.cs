@@ -11,6 +11,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
@@ -39,6 +40,18 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             // Adjuntos de correo: aparecen sobre todo por sus descargas.
             "AdjuntoMensaje" },
             .. EntidadTipoAuditoria.TodosLosDeIdentidad];
+
+    /// <summary>
+    /// Las tres entidades de auditoría del control de acceso físico (O0-1): la credencial, el registro de una entrada o
+    /// una salida y la comprobación de una credencial en el Centro. Se ofrecen con su rótulo (<see cref="EtiquetaEntidad"/>)
+    /// y su nombre de tipo como valor: el filtro de servidor compara <c>EntidadTipo</c> tal cual.
+    /// </summary>
+    private static readonly string[] TiposAccesoFisico =
+    [
+        nameof(CredencialAcceso),
+        nameof(RegistroAcceso),
+        RegistroAuditoria.EntidadTipoComprobacionCredencial,
+    ];
 
     [Inject] private IStringLocalizer<TextosAuditoria> Textos { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
@@ -166,8 +179,8 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             // podía responder el caso que la auditoría existe para responder.
             var idsFaltantes = resultado.Elementos
                 .SelectMany(r => EntidadTipoAuditoria.TodosLosDeIdentidad.Contains(r.EntidadTipo)
-                    ? new Guid?[] { r.UsuarioId, r.EntidadId }
-                    : new Guid?[] { r.UsuarioId })
+                    ? new Guid?[] { r.UsuarioId, r.EntidadId, r.ActorRealUsuarioId }
+                    : new Guid?[] { r.UsuarioId, r.ActorRealUsuarioId })
                 .Where(id => id is not null && !_usuariosPorId.ContainsKey(id.Value))
                 .Select(id => id!.Value)
                 .Distinct()
@@ -312,7 +325,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     /// diga «Todas» sobre una tabla filtrada.
     /// </summary>
     private bool FiltroFueraDelCatalogo =>
-        _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo);
+        _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo) && !TiposAccesoFisico.Contains(_filtroEntidadTipo);
 
     private string NombreUsuario(Guid? usuarioId) =>
         usuarioId is null ? "Sistema" : _usuariosPorId.GetValueOrDefault(usuarioId.Value, "—");
@@ -346,6 +359,51 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
         usuarioId is not null && _usuariosPorId.GetValueOrDefault(usuarioId.Value) == UsuarioNoEncontrado
             ? "usuario-no-resuelto"
             : null;
+
+    /// <summary>
+    /// Hubo un Usuario simulado: el autor efectivo (<c>UsuarioId</c>) y quien estaba detrás del teclado son personas
+    /// distintas. Sin Actor real (filas anteriores a la columna) o sin autor no hay nada que separar.
+    /// </summary>
+    private static bool HayUsuarioSimulado(RegistroAuditoriaListaDto registro) =>
+        registro.ActorRealUsuarioId is { } real && registro.UsuarioId is { } efectivo && real != efectivo;
+
+    /// <summary>
+    /// El Actor real de una impersonación. Si Identity no lo resuelve desde esta organización (p. ej. una persona de
+    /// TALVEG que actuó con una Sesión Privilegiada) no se finge un «usuario eliminado»: se dice que no es visible.
+    /// </summary>
+    private string NombreActorReal(Guid? actorRealId) =>
+        actorRealId is { } id && _usuariosPorId.GetValueOrDefault(id) is { } nombre && nombre != UsuarioNoEncontrado
+            ? nombre
+            : Textos["ActorRealNoVisible"];
+
+    /// <summary>Rótulo de las entidades del acceso físico; el resto de tipos se pinta con su nombre, como hasta ahora.</summary>
+    private string EtiquetaEntidad(string entidadTipo) => entidadTipo switch
+    {
+        nameof(CredencialAcceso) => Textos["EntidadCredencialAcceso"],
+        nameof(RegistroAcceso) => Textos["EntidadRegistroAcceso"],
+        RegistroAuditoria.EntidadTipoComprobacionCredencial => Textos["EntidadComprobacionCredencial"],
+        _ => entidadTipo,
+    };
+
+    /// <summary>
+    /// Rótulo de las acciones de negocio del acceso físico. Cada una lleva su clave en el resx; una acción que no figure
+    /// aquí se pinta con su nombre, nunca con el de otra.
+    /// </summary>
+    private string EtiquetaAccion(string accion) => accion switch
+    {
+        RegistroAuditoria.AccionCredencialEmitida => Textos["AccionCredencialEmitida"],
+        RegistroAuditoria.AccionCredencialRegenerada => Textos["AccionCredencialRegenerada"],
+        RegistroAuditoria.AccionCredencialRevocada => Textos["AccionCredencialRevocada"],
+        RegistroAuditoria.AccionEntradaRegistrada => Textos["AccionEntradaRegistrada"],
+        RegistroAuditoria.AccionSalidaRegistrada => Textos["AccionSalidaRegistrada"],
+        RegistroAuditoria.AccionCredencialComprobada => Textos["AccionCredencialComprobada"],
+        _ => accion,
+    };
+
+    private static bool EsAccionDeAccesoFisico(string accion) => accion is
+        RegistroAuditoria.AccionCredencialEmitida or RegistroAuditoria.AccionCredencialRegenerada
+        or RegistroAuditoria.AccionCredencialRevocada or RegistroAuditoria.AccionEntradaRegistrada
+        or RegistroAuditoria.AccionSalidaRegistrada or RegistroAuditoria.AccionCredencialComprobada;
 
     private bool EstaRestaurando(RegistroAuditoriaListaDto registro) => _restaurando.Contains(registro.Id);
 

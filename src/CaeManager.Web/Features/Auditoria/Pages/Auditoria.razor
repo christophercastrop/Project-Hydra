@@ -40,6 +40,14 @@
                         <option value="@tipo">@tipo</option>
                     }
                 </optgroup>
+                @* Control de acceso físico (O0-1): lo que la portería y la credencial dejan en la auditoría. El valor es el
+                   tipo guardado; el texto, el rótulo que ve la persona. *@
+                <optgroup label="@Textos["GrupoAccesoFisico"]">
+                    @foreach (var tipo in TiposAccesoFisico)
+                    {
+                        <option value="@tipo">@EtiquetaEntidad(tipo)</option>
+                    }
+                </optgroup>
                 @if (FiltroFueraDelCatalogo)
                 {
                     @* Un ?entidad= que no es de las principales (un enlace
@@ -105,12 +113,9 @@
                     <th>Fecha</th>
                     <th>Entidad</th>
                     <th>Acción</th>
-                    @* Hoy es el actor real: el interceptor escribe aquí
-                       UsuarioSimulado ?? ActorReal y la impersonación no
-                       existe (UsuarioSimulado siempre null). Cuando exista,
-                       esta columna sola pasará a nombrar al usuario simulado
-                       y hará falta proyectar ActorRealUsuarioId y ViaAcceso
-                       en RegistroAuditoriaListaDto para separarlos. *@
+                    @* El interceptor escribe aquí UsuarioSimulado ?? ActorReal. Sin impersonación es el Actor real; con ella
+                       la celda nombra al Usuario simulado Y al Actor real, cada uno con su rótulo (RegistroAuditoriaListaDto
+                       proyecta ActorRealUsuarioId). La vía de acceso sigue sin proyectarse. *@
                     <th>Usuario</th>
                     <th class="columna-acciones-auditoria">Acciones</th>
                 </tr>
@@ -121,7 +126,7 @@
                     <tr class="@ClaseFila(registro.Id)">
                         <td>@registro.FechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</td>
                         <td>
-                            @registro.EntidadTipo
+                            @EtiquetaEntidad(registro.EntidadTipo)
                             @* Sin esto, "RolDeUsuario / Creado" no dice a quién
                                se le concedió el rol — el registro es correcto
                                en base de datos, pero la pantalla no podía
@@ -138,11 +143,13 @@
                             }
                         </td>
                         <td>
+                            @* Las acciones de acceso físico son hechos de negocio, no cambios de datos: tono neutro (como en la maqueta). *@
                             <Badge Tono="@(registro.Accion switch {
                                 "Creado" => TonoBadge.Exito,
                                 "Eliminado" => TonoBadge.Peligro,
+                                _ when EsAccionDeAccesoFisico(registro.Accion) => TonoBadge.Neutro,
                                 _ => TonoBadge.Advertencia
-                            })">@registro.Accion</Badge>
+                            })">@EtiquetaAccion(registro.Accion)</Badge>
                             @* PuedeRestaurar es cierto cuando ESTE cambio puso
                                EstaEliminado a true en una de las cinco
                                entidades restaurables. Es un hecho del registro,
@@ -154,7 +161,19 @@
                                 <span class="detalle-baja-logica">↳ baja lógica en este cambio</span>
                             }
                         </td>
-                        <td><span class="@ClaseUsuario(registro.UsuarioId)">@NombreUsuario(registro.UsuarioId)</span></td>
+                        <td>
+                            @if (HayUsuarioSimulado(registro))
+                            {
+                                @* Impersonación: la acción no se atribuye solo al simulado. Cada persona con su rótulo y en su
+                                   línea (contrato de lenguaje: Actor real y Usuario simulado, separados). *@
+                                <span class="actor-auditoria"><span class="etiqueta-actor-auditoria">@Textos["UsuarioSimulado"]</span> <span class="@ClaseUsuario(registro.UsuarioId)">@NombreUsuario(registro.UsuarioId)</span></span>
+                                <span class="actor-auditoria actor-real-auditoria"><span class="etiqueta-actor-auditoria">@Textos["ActorReal"]</span> <span>@NombreActorReal(registro.ActorRealUsuarioId)</span></span>
+                            }
+                            else
+                            {
+                                <span class="@ClaseUsuario(registro.UsuarioId)">@NombreUsuario(registro.UsuarioId)</span>
+                            }
+                        </td>
                         <td class="celda-acciones-auditoria">
                             @if (registro.TieneArchivoAnterior)
                             {

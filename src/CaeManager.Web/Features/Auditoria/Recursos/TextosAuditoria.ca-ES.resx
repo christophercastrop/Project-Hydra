@@ -21,4 +21,43 @@
   <data name="SinFechaInicio" xml:space="preserve">
     <value>Sense data d'inici: es consulta tot l'historial i pot trigar.</value>
   </data>
+  <data name="GrupoAccesoFisico" xml:space="preserve">
+    <value>Accés físic</value>
+  </data>
+  <data name="EntidadCredencialAcceso" xml:space="preserve">
+    <value>Credencial d'accés</value>
+  </data>
+  <data name="EntidadRegistroAcceso" xml:space="preserve">
+    <value>Registre d'accés</value>
+  </data>
+  <data name="EntidadComprobacionCredencial" xml:space="preserve">
+    <value>Comprovació de credencial</value>
+  </data>
+  <data name="AccionCredencialEmitida" xml:space="preserve">
+    <value>Credencial emesa</value>
+  </data>
+  <data name="AccionCredencialRegenerada" xml:space="preserve">
+    <value>Credencial generada de nou</value>
+  </data>
+  <data name="AccionCredencialRevocada" xml:space="preserve">
+    <value>Credencial anul·lada</value>
+  </data>
+  <data name="AccionEntradaRegistrada" xml:space="preserve">
+    <value>Entrada anotada</value>
+  </data>
+  <data name="AccionSalidaRegistrada" xml:space="preserve">
+    <value>Sortida anotada</value>
+  </data>
+  <data name="AccionCredencialComprobada" xml:space="preserve">
+    <value>Credencial comprovada</value>
+  </data>
+  <data name="UsuarioSimulado" xml:space="preserve">
+    <value>Usuari simulat</value>
+  </data>
+  <data name="ActorReal" xml:space="preserve">
+    <value>Actor real</value>
+  </data>
+  <data name="ActorRealNoVisible" xml:space="preserve">
+    <value>No visible des de la teva organització</value>
+  </data>
 </root>
