@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using CaeManager.Application.Integraciones;
 using CaeManager.Infrastructure.Integraciones;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
