@@ -159,6 +159,21 @@ public class Empresa : EntidadBase
         return empresa;
     }
 
+    /// <summary>
+    /// Alta de una Empresa contraparte sin rol CAE en la propia fila (ADR-011 § 2.3): no es Empresa propia del Tenant
+    /// (<see cref="EsPropia"/> = <c>false</c>, no cuenta para D-P11) y deja nulos los dos discriminadores de deuda F3
+    /// (<see cref="EsCritico"/> y <see cref="NivelServicio"/>), así que no aparece como Cliente empresarial ni como
+    /// Subcontrata de Outbound. El papel lo da la relación que la nombra; hoy, la de Empresa contratista de un contrato de
+    /// acceso de Inbound (B-06). La identificación fiscal es obligatoria, con el mismo formato que el resto de altas.
+    /// </summary>
+    public static Empresa CrearComoContraparte(string razonSocial, string cif)
+    {
+        if (string.IsNullOrWhiteSpace(cif))
+            throw new ArgumentException("La identificación fiscal es obligatoria.", nameof(cif));
+
+        return new Empresa(razonSocial, cif) { EsPropia = false };
+    }
+
     public void Actualizar(string razonSocial, string? cif, string? cnae = null, string? convenioAplicable = null, bool esActividadAnexoI = false)
     {
         EstablecerRazonSocial(razonSocial);

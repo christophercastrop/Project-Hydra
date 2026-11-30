@@ -155,6 +155,27 @@ public class EmpresaTests
         empresa.EsActividadAnexoI.Should().BeTrue();
     }
 
+    // ── Contraparte sin rol (Empresa contratista de Inbound, B-06) ───────
+
+    [Fact]
+    public void Una_contraparte_nace_sin_ser_propia_y_sin_ningun_discriminador_de_rol()
+    {
+        var empresa = Empresa.CrearComoContraparte("  Andamios del Sur S.L. ", " " + CifValido.ToLowerInvariant() + " ");
+
+        empresa.RazonSocial.Should().Be("Andamios del Sur S.L.");
+        empresa.Cif.Should().Be(CifValido, "el CIF se normaliza igual que en el resto de altas");
+        empresa.EsPropia.Should().BeFalse("no es la Empresa propia del Tenant y no cuenta para D-P11");
+        empresa.EsCritico.Should().BeNull("no es Cliente empresarial de Outbound");
+        empresa.NivelServicio.Should().BeNull("no es Subcontrata de Outbound");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("B10380187")]
+    public void Una_contraparte_exige_una_identificacion_fiscal_valida(string cif) =>
+        FluentActions.Invoking(() => Empresa.CrearComoContraparte("Andamios del Sur S.L.", cif)).Should().Throw<ArgumentException>();
+
     // ── Nota interna ──────────────────────────────────────────────────────
 
     [Fact]
