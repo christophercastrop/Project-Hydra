@@ -10,9 +10,10 @@ using Xunit;
 namespace CaeManager.Web.Tests.Integraciones;
 
 /// <summary>
-/// La ingesta pide <c>isInline</c> de cada adjunto (propiedad del recurso attachment que ya se leía, sin permisos nuevos) y la
-/// trae a <c>AdjuntoGraphDto.IsInline</c>: con ella la lista, el reparto y la lectura Vega en segundo plano dejan fuera las imágenes en línea (una firma, una
-/// captura pegada), que se siguen guardando. Sin red: un manejador anota la petición y responde con el mensaje fijado.
+/// La ingesta pide <c>isInline</c> y <c>contentId</c> de cada adjunto (propiedades del recurso attachment que ya se leía, sin
+/// permisos nuevos) y las trae a <c>AdjuntoGraphDto</c>: con ellas, y con el cuerpo del mensaje, la ingesta decide qué imágenes
+/// son en línea (una firma, una captura pegada) y la lista, el reparto y la lectura Vega en segundo plano las dejan fuera;
+/// se siguen guardando. Sin red: un manejador anota la petición y responde con el mensaje fijado.
 /// </summary>
 public class Microsoft365AdjuntosEnLineaTests
 {
@@ -40,19 +41,23 @@ public class Microsoft365AdjuntosEnLineaTests
         + adjuntos + "}";
 
     [Fact]
-    public async Task La_lectura_del_mensaje_pide_isInline_y_lo_trae_en_cada_adjunto()
+    public async Task La_lectura_del_mensaje_pide_isInline_y_contentId_y_los_trae_en_cada_adjunto()
     {
         var handler = new RespuestaFijaHandler(Mensaje(
-            """[{"id":"a-1","name":"firma.png","contentType":"image/png","size":10,"isInline":true},{"id":"a-2","name":"informe.pdf","contentType":"application/pdf","size":20,"isInline":false}]"""));
+            """[{"id":"a-1","name":"firma.png","contentType":"image/png","size":10,"isInline":true,"contentId":"firma001@01D9"},{"id":"a-2","name":"informe.pdf","contentType":"application/pdf","size":20,"isInline":false,"contentId":null}]"""));
 
         var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         Uri.UnescapeDataString(handler.Urls.Should().ContainSingle().Subject)
-            .Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline)");
+            .Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline,contentId)");
         resultado.Valor.Adjuntos.Should().HaveCount(2);
-        resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-1").IsInline.Should().BeTrue();
-        resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-2").IsInline.Should().BeFalse();
+        var firma = resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-1");
+        firma.IsInline.Should().BeTrue();
+        firma.ContentId.Should().Be("firma001@01D9");
+        var informe = resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-2");
+        informe.IsInline.Should().BeFalse();
+        informe.ContentId.Should().BeNull();
     }
 
     [Theory]

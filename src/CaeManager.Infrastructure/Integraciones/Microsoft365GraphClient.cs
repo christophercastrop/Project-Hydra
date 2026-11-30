@@ -764,7 +764,7 @@ public class Microsoft365GraphClient(
         // vaya a abrir sería desperdiciar ancho de banda en el caso común.
         var url = $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeId)}" +
             "?$select=subject,from,replyTo,toRecipients,ccRecipients,body,receivedDateTime,conversationId,hasAttachments,internetMessageHeaders" +
-            "&$expand=attachments($select=id,name,contentType,size,isInline)";
+            "&$expand=attachments($select=id,name,contentType,size,isInline,contentId)";
         using var peticion = NuevaPeticionGraph(HttpMethod.Get, url, accessToken);
 
         try
@@ -835,7 +835,7 @@ public class Microsoft365GraphClient(
 
             var adjuntos = (mensaje.Attachments ?? [])
                 .Where(a => !string.IsNullOrWhiteSpace(a?.Id) && !string.IsNullOrWhiteSpace(a.Name))
-                .Select(a => new AdjuntoGraphDto(a!.Id!, a.Name!, a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline ?? false))
+                .Select(a => new AdjuntoGraphDto(a!.Id!, a.Name!, a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline ?? false, a.ContentId))
                 .ToList();
 
             return Result.Exito(new MensajeGraphDto(
@@ -1454,7 +1454,8 @@ public class Microsoft365GraphClient(
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("contentType")] string? ContentType,
         [property: JsonPropertyName("size")] long? Size,
-        [property: JsonPropertyName("isInline")] bool? IsInline);
+        [property: JsonPropertyName("isInline")] bool? IsInline,
+        [property: JsonPropertyName("contentId")] string? ContentId);
 
     private sealed record CarpetaDetalleGraph(
         [property: JsonPropertyName("id")] string? Id,

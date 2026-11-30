@@ -336,7 +336,7 @@ public class IngestaWebhookService(
         }
 
         foreach (var adjunto in mensaje.Adjuntos)
-            await DescargarYGuardarAdjuntoAsync(mensajeCreado, accessToken, BuzonGraph.De(conexion), mensaje.MensajeExternoId, adjunto, cancellationToken);
+            await DescargarYGuardarAdjuntoAsync(mensajeCreado, accessToken, BuzonGraph.De(conexion), mensaje.MensajeExternoId, adjunto, mensaje.CuerpoHtml, cancellationToken);
 
         // Gate compartido por todos los patrones de ruido de esta ronda — solo Correo tiene
         // dominio en el remitente (WhatsApp es un teléfono). Se calcula una vez aquí y queda
@@ -437,7 +437,7 @@ public class IngestaWebhookService(
     /// esencial). Se registra y se sigue con el resto.
     /// </summary>
     private async Task DescargarYGuardarAdjuntoAsync(
-        Mensaje mensaje, string accessToken, BuzonGraph buzon, string mensajeExternoId, AdjuntoGraphDto adjunto, CancellationToken cancellationToken)
+        Mensaje mensaje, string accessToken, BuzonGraph buzon, string mensajeExternoId, AdjuntoGraphDto adjunto, string? cuerpoHtml, CancellationToken cancellationToken)
     {
         if (adjunto.TamanoBytes > LimitesAdjuntosCorreo.TamanoMaximoDescargaBytes)
         {
@@ -461,15 +461,54 @@ public class IngestaWebhookService(
         _archivosGuardados.Add(archivoUrl);
         // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
         // línea se guarda igual que las demás: la lista, el reparto y la lectura Vega en segundo plano la dejan fuera, pero un DNI pegado se reparte desde su adjunto y Vega lo lee a demanda.
-        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, EsImagenEnLinea(adjunto))
+        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, EsImagenEnLinea(adjunto, cuerpoHtml))
             .RegistrarIngesta(DateTime.UtcNow);
     }
 
     /// <summary>
-    /// Imagen del cuerpo del correo (la firma, una captura pegada): Graph la marca con <c>isInline</c> y es una imagen. Graph
-    /// también marca en línea archivos que no lo son (un PDF de un correo en RTF o enviado con disposición inline); esos
-    /// cuentan como adjuntos, porque esconderlos dejaría un archivo real fuera de la lista y del reparto.
+    /// Imagen del cuerpo del correo (la firma, una captura pegada). Solo lo es si se cumplen las tres a la vez: Graph la marca
+    /// con <c>isInline</c>, es una imagen (<c>image/*</c>) y el HTML del cuerpo del mismo mensaje cita su <c>contentId</c> como
+    /// <c>cid:</c>. Ante la duda cuenta como adjunto, porque esconder un archivo real lo dejaría fuera de la lista y del reparto:
+    /// Graph marca en línea un PDF de un correo en RTF o enviado con disposición inline, y las fotos del iPhone llegan con
+    /// <c>isInline</c> sin que el cuerpo las cite. Sin <c>contentId</c> o sin cuerpo, tampoco es en línea.
     /// </summary>
-    internal static bool EsImagenEnLinea(AdjuntoGraphDto adjunto) =>
-        adjunto.IsInline && adjunto.TipoContenido.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+    internal static bool EsImagenEnLinea(AdjuntoGraphDto adjunto, string? cuerpoHtml) =>
+        adjunto.IsInline
+        && adjunto.TipoContenido.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+        && CuerpoCitaContentId(cuerpoHtml, adjunto.ContentId);
+
+    /// <summary>
+    /// El cuerpo contiene <c>cid:&lt;contentId&gt;</c>. El <c>contentId</c> se compara sin los ángulos <c>&lt;</c> <c>&gt;</c> y sin
+    /// distinguir mayúsculas. La cita acaba donde acaba el identificador: <c>cid:image001</c> no cita a <c>image0012</c>.
+    /// </summary>
+    private static bool CuerpoCitaContentId(string? cuerpoHtml, string? contentId)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpoHtml) || contentId is null)
+            return false;
+
+        var id = contentId.Trim().Trim('<', '>').Trim();
+        if (id.Length == 0)
+            return false;
+
+        var cita = "cid:" + id;
+        var desde = 0;
+        while (desde <= cuerpoHtml.Length - cita.Length)
+        {
+            var posicion = cuerpoHtml.IndexOf(cita, desde, StringComparison.OrdinalIgnoreCase);
+            if (posicion < 0)
+                return false;
+
+            var fin = posicion + cita.Length;
+            if (fin == cuerpoHtml.Length || !EsCaracterDeIdentificador(cuerpoHtml[fin]))
+                return true;
+
+            desde = posicion + 1;
+        }
+
+        return false;
+    }
+
+    // Lo que puede seguir dentro de un Content-ID (image001.png@01D9...): una letra, un dígito o uno de estos signos. Cualquier
+    // otro carácter (comilla, espacio, paréntesis, ángulo) cierra la cita.
+    private static bool EsCaracterDeIdentificador(char c) => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '@' or '-' or '+' or '%' or '~';
 }

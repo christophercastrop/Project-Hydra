@@ -106,7 +106,8 @@ public record ConversacionListaDto(
     // valor por defecto: quien construye el DTO sin ellos sigue compilando.
     //  - TotalAdjuntos: archivos adjuntos de todos los mensajes del hilo, de cualquier estado de reparto (el clip dice que
     //    el hilo trae archivos, no cuántos faltan por repartir). No cuenta las imágenes en línea (AdjuntoMensaje.IsInline: la
-    //    firma, una captura pegada), que se guardan igual. Los adjuntos ingeridos antes de existir la columna, sin relleno,
+    //    firma, una captura pegada), que se guardan igual. La ingesta solo marca en línea una imagen que Graph da por en línea
+    //    y cuyo contentId cita el cuerpo del mismo mensaje (cid:); una foto en línea que el cuerpo no cita cuenta. Los adjuntos ingeridos antes de existir la columna, sin relleno,
     //    nacen con IsInline = false y siguen contando la firma.
     //  - AccionPorAprobar: hay una propuesta de Vega sin resolver sobre el hilo (sugerencia de Visita pendiente o detalle de
     //    sugerencia de Gestión pendiente) que no sea ruido sin confirmar a mano; el detalle, en cambio, sigue mostrando esas

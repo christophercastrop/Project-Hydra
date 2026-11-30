@@ -1051,12 +1051,19 @@ public class IngestaWebhookServiceTests
         {
             MensajeIdsADevolver = ["graph-msg-1"],
             MensajeADevolver = new MensajeGraphDto(
-                "graph-msg-1", "graph-thread-1", "DNI", "cliente@ejemplo.com", "<p>hola</p>", DateTime.UtcNow,
+                "graph-msg-1", "graph-thread-1", "DNI", "cliente@ejemplo.com",
+                "<p>Saludos</p><img src=\"cid:firma001@01D9\"><img src=\"cid:contrato@01D9\">", DateTime.UtcNow,
                 [], [
-                    new AdjuntoGraphDto("adjunto-1", "firma.png", "image/png", 512, IsInline: true),
+                    // El cuerpo cita su contentId (con ángulos y otras mayúsculas): es la firma, queda fuera del recuento.
+                    new AdjuntoGraphDto("adjunto-1", "firma.png", "image/png", 512, IsInline: true, ContentId: "<FIRMA001@01d9>"),
                     new AdjuntoGraphDto("adjunto-2", "informe.pdf", "application/pdf", 1024),
-                    // Graph también marca en línea un PDF real (correo en RTF, disposición inline): la ingesta lo guarda sin marca.
-                    new AdjuntoGraphDto("adjunto-3", "contrato.pdf", "application/pdf", 2048, IsInline: true),
+                    // Graph también marca en línea un PDF real (correo en RTF, disposición inline): la ingesta lo guarda sin marca,
+                    // aunque el cuerpo cite su contentId.
+                    new AdjuntoGraphDto("adjunto-3", "contrato.pdf", "application/pdf", 2048, IsInline: true, ContentId: "contrato@01D9"),
+                    // Foto del iPhone: Graph la da en línea, pero el cuerpo no la cita. Cuenta como adjunto.
+                    new AdjuntoGraphDto("adjunto-4", "IMG_0001.jpg", "image/jpeg", 4096, IsInline: true, ContentId: "foto-iphone@01D9"),
+                    // Sin contentId no hay con qué buscarla en el cuerpo. Cuenta como adjunto.
+                    new AdjuntoGraphDto("adjunto-5", "captura.png", "image/png", 256, IsInline: true, ContentId: null),
                 ]),
             ContenidoAdjuntoADevolver = [1, 2, 3],
         };
@@ -1068,21 +1075,49 @@ public class IngestaWebhookServiceTests
 
         // Las tres se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
-        adjuntos.Should().HaveCount(3);
-        adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue();
+        adjuntos.Should().HaveCount(5);
+        adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue("la firma con isInline, imagen y cid citado en el cuerpo queda fuera del recuento");
         adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
         adjuntos.Single(a => a.NombreArchivo == "contrato.pdf").IsInline.Should().BeFalse("solo una imagen marcada en línea queda fuera; un PDF marcado cuenta como adjunto");
+        adjuntos.Single(a => a.NombreArchivo == "IMG_0001.jpg").IsInline.Should().BeFalse("una foto en línea que el cuerpo no cita cuenta como adjunto");
+        adjuntos.Single(a => a.NombreArchivo == "captura.png").IsInline.Should().BeFalse("sin contentId el adjunto cuenta");
     }
 
+    private const string CuerpoConFirma = "<p>Saludos</p><img src=\"cid:firma001@01D9\" alt=\"firma\">";
+
     [Theory]
-    [InlineData(true, "image/png", true)]
-    [InlineData(true, "IMAGE/JPEG", true)]
-    [InlineData(true, "application/pdf", false)]
-    [InlineData(false, "image/png", false)]
-    public void Solo_una_imagen_marcada_en_linea_es_imagen_en_linea(bool marcaGraph, string tipo, bool esperado)
+    // Las tres condiciones a la vez.
+    [InlineData(true, "image/png", "firma001@01D9", CuerpoConFirma, true)]
+    [InlineData(true, "IMAGE/JPEG", "firma001@01D9", CuerpoConFirma, true)]
+    // El contentId se compara sin ángulos y sin distinguir mayúsculas, en los dos lados.
+    [InlineData(true, "image/png", "<firma001@01D9>", CuerpoConFirma, true)]
+    [InlineData(true, "image/png", "FIRMA001@01d9", CuerpoConFirma, true)]
+    [InlineData(true, "image/png", "<Firma001@01d9>", "<IMG SRC='CID:FIRMA001@01D9'>", true)]
+    [InlineData(true, "image/png", "firma001@01D9", "<div style=\"background:url(cid:firma001@01D9)\"></div>", true)]
+    [InlineData(true, "image/png", "firma001@01D9", "<img src=cid:firma001@01D9>", true)]
+    [InlineData(true, "image/png", "firma001@01D9", "texto cid:firma001@01D9", true)]
+    // Falta una de las tres condiciones.
+    [InlineData(false, "image/png", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "application/pdf", "firma001@01D9", CuerpoConFirma, false)]
+    [InlineData(true, "image/png", "otra-imagen@01D9", CuerpoConFirma, false)]
+    // contentId ausente o vacío, o cuerpo ausente o vacío: no es en línea.
+    [InlineData(true, "image/png", null, CuerpoConFirma, false)]
+    [InlineData(true, "image/png", "", CuerpoConFirma, false)]
+    [InlineData(true, "image/png", "<>", CuerpoConFirma, false)]
+    [InlineData(true, "image/png", "firma001@01D9", null, false)]
+    [InlineData(true, "image/png", "firma001@01D9", "", false)]
+    // La cita acaba donde acaba el identificador: un prefijo no cita al adjunto.
+    [InlineData(true, "image/png", "firma001", CuerpoConFirma, false)]
+    [InlineData(true, "image/png", "firma001@01D9", "<img src=\"cid:firma001@01D9-otra\">", false)]
+    // Sin el prefijo cid: el identificador suelto en el cuerpo no basta.
+    [InlineData(true, "image/png", "firma001@01D9", "<p>firma001@01D9</p>", false)]
+    public void Solo_una_imagen_marcada_en_linea_y_citada_por_el_cuerpo_es_imagen_en_linea(
+        bool marcaGraph, string tipo, string? contentId, string? cuerpoHtml, bool esperado)
     {
-        // Un PDF que Graph marca en línea (correo en RTF, disposición inline) es un archivo real: cuenta como adjunto.
-        IngestaWebhookService.EsImagenEnLinea(new AdjuntoGraphDto("a-1", "archivo", tipo, 10, marcaGraph)).Should().Be(esperado);
+        // Un PDF que Graph marca en línea (correo en RTF, disposición inline) es un archivo real, y una foto del iPhone llega
+        // con isInline sin que el cuerpo la cite: las dos cuentan como adjuntos.
+        IngestaWebhookService.EsImagenEnLinea(new AdjuntoGraphDto("a-1", "archivo", tipo, 10, marcaGraph, contentId), cuerpoHtml)
+            .Should().Be(esperado);
     }
 
     [Fact]
