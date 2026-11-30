@@ -52,6 +52,8 @@ public class LimiteTenantTecBehaviorTests
         "Importacion.Commands.EjecutarImportacionMaestra.EjecutarImportacionMaestraCommand",
         "Importacion.Commands.EjecutarImportacionMaestra.PrevisualizarImportacionMaestraCommand",
         "Importacion.Commands.RegistrarHistorialImportacion.RegistrarHistorialImportacionCommand",
+        "Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommand",
+        "Documentos.Commands.ConfirmarSubidaDesdeExtension.DeshacerSubidaDesdeExtensionCommand",
     ];
 
     /// <summary>

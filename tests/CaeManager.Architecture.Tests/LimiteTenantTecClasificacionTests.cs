@@ -16,7 +16,8 @@ namespace CaeManager.Architecture.Tests;
 /// (<c>cerrado-behavior</c>, <c>cerrado-datos</c>, <c>cerrado-handler</c>, <c>pendiente</c> y el <c>abierto</c> por una
 /// decisión de <see cref="RegistroLimiteTenantTec.AbiertasAlTenantTec"/>, hoy las Subcontratas por D5, o de
 /// <see cref="RegistroLimiteTenantTec.BajasAbiertasDeOutbound"/>, las bajas de DN-7) se comprueban contra
-/// el código por reflexión; <c>abierto</c> exige motivo y <c>no-aplica</c> es lo que no es un alta de Outbound de D3. Un Command nuevo
+/// el código por reflexión; <c>abierto</c> exige motivo y <c>no-aplica</c> es lo que no es de Outbound, o lo es pero D3 lo deja
+/// pasar siempre (autoservicio, Inbound, actos globales del Actor de Plataforma TALVEG) o queda en Facturación. Un Command nuevo
 /// sin línea da rojo, y una línea que diga «cerrado» sin que el código lo cierre, también.</item>
 /// <item><b>Llamadores de las altas</b> (<see cref="Los_llamadores_de_las_altas_de_Outbound_son_los_congelados"/>): quién llama a
 /// las factorías de alta de Centros, Clientes empresariales, Relaciones Empresariales, delegaciones, Asignaciones de Operación

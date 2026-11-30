@@ -67,9 +67,11 @@ namespace CaeManager.Application.Common;
 /// peticiones de Outbound (<see cref="CierraPorAreaDeOutbound"/>, sobre <c>PeticionDeOutbound.Es</c>, la misma
 /// clasificación que cierra al Tenant solo Inbound): Visitas, Gestiones, Incidencias, Proyectos, Reclamaciones, Asistente IA
 /// (también el plan que ejecuta; sus Commands anidados vuelven a pasar por aquí), Contactos, Blindaje42, Reportes,
-/// Vigilancia normativa y la acreditación frente a plataformas CAE con sus conectores. Quedan fuera las Subcontratas
-/// (<see cref="AbiertasAlTenantTec"/>), Comunicaciones (<see cref="PendientesDeDecision"/>), las bajas de DN-7
-/// (<see cref="BajasAbiertasDeOutbound"/>), el autoservicio (la preferencia del panel), lo de Inbound y lo que
+/// Vigilancia normativa y la acreditación frente a plataformas CAE con sus conexiones (la de la extensión del navegador va en
+/// la lista explícita). Quedan fuera las Subcontratas (<see cref="AbiertasAlTenantTec"/>), Comunicaciones
+/// (<see cref="PendientesDeDecision"/>), las bajas de DN-7 (<see cref="BajasAbiertasDeOutbound"/>), los actos globales del
+/// Actor de Plataforma TALVEG (<see cref="ActosGlobalesDePlataforma"/>), el autoservicio (la preferencia del panel), lo de
+/// Inbound y lo que
 /// <c>PeticionDeOutbound</c> deja en Facturación (la tarifa del Operador CAE, que se cierra en su handler, y la reapertura
 /// del mes). Las lecturas de DN-8 (<c>ICriterioDeOutbound</c> en el alcance y en las páginas) todavía no miran esta
 /// condición: <c>ICriterioDeOutbound</c> solo cierra al Tenant solo Inbound, que es otra.
@@ -105,6 +107,11 @@ public static class RegistroLimiteTenantTec
 
         // Importaciones (área de Outbound): crean Centros, Clientes empresariales y Empresas sin sus Commands.
         "Importacion.Commands",
+
+        // Acreditación desde la extensión del navegador (diseño de D3, § 1.4): confirmar y deshacer la subida cambian el
+        // estado de la acreditación igual que MarcarAcreditacionSubida, pero PeticionDeOutbound no los cuenta como Outbound
+        // (su namespace no está en sus excepciones), así que el cierre por área no los ve.
+        "Documentos.Commands.ConfirmarSubidaDesdeExtension",
     ];
 
     /// <summary>
@@ -127,13 +134,15 @@ public static class RegistroLimiteTenantTec
     };
 
     /// <summary>
-    /// Las bajas de las áreas de Outbound que DN-7 deja abiertas («se permiten las bajas»): eliminar, cancelar, descartar o
-    /// retirar un registro que ya existía, sin dar de alta, restaurar, reactivar ni editar nada. Solo cuenta lo que retira
-    /// el registro entero: quitar un Trabajador de una Visita, quitar un requisito de un Proyecto, desasignar un técnico o
-    /// cerrar un Proyecto son ediciones de un registro que sigue vivo y se cierran con el resto del área. Se declaran por
-    /// tipo, nunca por prefijo del nombre, para que un Command nuevo que se llame «Eliminar…» no quede abierto sin que nadie
-    /// lo decida. Las bajas del Núcleo de EP-4 (Centros, canales, delegaciones, asignaciones, encargos) no están aquí porque
-    /// ninguna clave de <see cref="CerradasSinLinea"/> las nombra y no son peticiones de Outbound.
+    /// Las bajas de las áreas de Outbound que DN-7 deja abiertas. DN-7 acepta la recomendación del diseño de D3: «se permiten
+    /// las bajas, la desactivación y la revocación; se deniegan las altas, la restauración y la reactivación». Aquí cuenta lo
+    /// que solo retira algo que ya existía: eliminar o descartar un registro; desactivarlo (cancelar una Visita, cerrar un
+    /// Proyecto); o retirar una relación o una asignación (quitar un Trabajador de una Visita, quitar un requisito de un
+    /// Proyecto, desasignar un técnico, retirar la conexión con una plataforma CAE). Nada de lo que da de alta, edita, marca,
+    /// restaura, reabre o reactiva entra. Se declaran por tipo, nunca por prefijo del nombre, para que un Command nuevo que se
+    /// llame «Eliminar…» no quede abierto sin que nadie lo decida. Las bajas del Núcleo de EP-4 (Centros, canales,
+    /// delegaciones, asignaciones, encargos) no están aquí porque ninguna clave de <see cref="CerradasSinLinea"/> las nombra y
+    /// no son peticiones de Outbound.
     /// </summary>
     public static readonly IReadOnlyList<string> BajasAbiertasDeOutbound =
     [
@@ -150,15 +159,37 @@ public static class RegistroLimiteTenantTec
         "Incidencias.Commands.EliminarIncidencias.EliminarIncidenciasCommand",
         "Proyectos.Commands.EliminarProyecto.EliminarProyectoCommand",
 
-        // Visitas: no tienen eliminación; cancelar es su baja. Reactivarla (ReactivarVisitaCommand) se cierra por DN-7.
+        // Proyectos: cerrarlo es su desactivación (reabrirlo, ReabrirProyectoCommand, se cierra); desasignar un técnico y
+        // quitar un requisito de un evento retiran una asignación y una relación.
+        "Proyectos.Commands.CerrarProyecto.CerrarProyectoCommand",
+        "Proyectos.Commands.DesasignarTecnicoProyecto.DesasignarTecnicoProyectoCommand",
+        "Proyectos.Commands.RequisitosEvento.QuitarRequisitoEventoCommand",
+
+        // Visitas: no tienen eliminación; cancelar es su desactivación (reactivarla, ReactivarVisitaCommand, se cierra).
+        // Quitar un Trabajador de una Visita retira una relación.
         "Visitas.Commands.CancelarVisita.CancelarVisitaCommand",
         "Visitas.Commands.CancelarVisitas.CancelarVisitasCommand",
+        "Visitas.Commands.QuitarTrabajadorDeVisita.QuitarTrabajadorDeVisitaCommand",
 
         // Asistente IA: descartar una tarea, o un paso, sin ejecutarlo.
         "AsistenteIa.Tareas.Commands.DescartarTareaAsistenteCommand",
 
         // Acreditación frente a plataformas CAE: retirar la conexión con una plataforma.
         "Integraciones.Commands.RetirarConexionPlataformaCae.RetirarConexionPlataformaCaeCommand",
+    ];
+
+    /// <summary>
+    /// Commands de las áreas de Outbound que son actos globales del Actor de Plataforma TALVEG: su handler exige
+    /// <c>PuedeGlobalmenteAsync</c> y lo que cambian (el catálogo de proveedores de plataformas CAE, los avisos de revisión
+    /// normativa) no pertenece a ningún Tenant, así que no tienen Tenant beneficiario que cerrar. El diseño de D3 (§ 1.3)
+    /// trata esta clase de acto como «No: acto del Actor de Plataforma TALVEG», igual que <c>CrearClienteDeleganteCommand</c>
+    /// o <c>AbrirAccesoSoporteCommand</c>. Se declaran por tipo.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ActosGlobalesDePlataforma =
+    [
+        "Integraciones.Commands.CambiarActivoProveedorPlataforma.CambiarActivoProveedorPlataformaCommand",
+        "Integraciones.Commands.CambiarConectorApiProveedorPlataforma.CambiarConectorApiProveedorPlataformaCommand",
+        "VigilanciaNormativa.Commands.MarcarAvisoRevisionNormativaRevisado.MarcarAvisoRevisionNormativaRevisadoCommand",
     ];
 
     /// <summary>
@@ -173,7 +204,8 @@ public static class RegistroLimiteTenantTec
     /// DN-4 (a), «todo Outbound»: un Command de una petición de Outbound (<see cref="PeticionDeOutbound.Es"/>, la misma
     /// clasificación que cierra al Tenant solo Inbound) se cierra salvo que una decisión lo deje abierto: las áreas abiertas
     /// al Tenant TEC (<see cref="AbiertasAlTenantTec"/>, D5), lo pendiente (<see cref="PendientesDeDecision"/>, DN-5), las
-    /// bajas (<see cref="BajasAbiertasDeOutbound"/>, DN-7) y lo que el § 3 de D3 deja pasar siempre: el autoservicio
+    /// bajas (<see cref="BajasAbiertasDeOutbound"/>, DN-7), los actos globales del Actor de Plataforma TALVEG
+    /// (<see cref="ActosGlobalesDePlataforma"/>) y lo que el § 3 de D3 deja pasar siempre: el autoservicio
     /// (<see cref="IComandoDeAutoservicio"/>, datos del propio usuario) y lo de Inbound (<see cref="IComandoInbound"/>).
     /// </summary>
     public static bool CierraPorAreaDeOutbound(Type tipoComando) =>
@@ -183,7 +215,12 @@ public static class RegistroLimiteTenantTec
         && !typeof(IComandoInbound).IsAssignableFrom(tipoComando)
         && !AbiertasAlTenantTec.Keys.Any(clave => Casa(relativo, clave))
         && !PendientesDeDecision.Keys.Any(clave => Casa(relativo, clave))
-        && !BajasAbiertasDeOutbound.Any(clave => Casa(relativo, clave));
+        && !BajasAbiertasDeOutbound.Any(clave => Casa(relativo, clave))
+        && !ActosGlobalesDePlataforma.Any(clave => Casa(relativo, clave));
+
+    /// <summary>Si <paramref name="tipoComando"/> está en <see cref="ActosGlobalesDePlataforma"/>.</summary>
+    public static bool EsActoGlobalDePlataforma(Type tipoComando) =>
+        Relativo(tipoComando) is { } relativo && ActosGlobalesDePlataforma.Any(clave => Casa(relativo, clave));
 
     /// <summary>Si <paramref name="tipoComando"/> está en <see cref="PendientesDeDecision"/>.</summary>
     public static bool EstaPendiente(Type tipoComando) =>

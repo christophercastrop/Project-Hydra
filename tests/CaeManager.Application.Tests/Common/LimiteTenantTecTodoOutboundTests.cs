@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Tests.Comercial;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Domain.Common;
@@ -17,7 +18,8 @@ namespace CaeManager.Application.Tests.Common;
 /// D3, DN-4 opción (a) («todo Outbound», decisión de Chris del 2026-11-19): <see cref="LimiteTenantTecBehavior{TRequest,TResponse}"/>
 /// cierra al Tenant TEC participante sin línea Outbound vigente todos los Commands de las peticiones de Outbound
 /// (<see cref="PeticionDeOutbound.Es"/>), no solo la lista explícita de <see cref="RegistroLimiteTenantTec.CerradasSinLinea"/>.
-/// Quedan abiertas las bajas de DN-7, las Subcontratas (D5), Comunicaciones (DN-5), el autoservicio y lo de Inbound.
+/// Quedan abiertas las bajas de DN-7, las Subcontratas (D5), Comunicaciones (DN-5), los actos globales del Actor de
+/// Plataforma TALVEG, el autoservicio y lo de Inbound.
 ///
 /// <para>
 /// Las listas se escriben a mano, aparte del registro: si alguien saca un Command del cierre, añade una baja o mueve un área,
@@ -74,25 +76,19 @@ public class LimiteTenantTecTodoOutboundTests
         "Incidencias.Commands.CrearIncidencia.CrearIncidenciaCommand",
         "Incidencias.Commands.EditarIncidencia.EditarIncidenciaCommand",
         "Incidencias.Commands.MarcarResueltaIncidencia.MarcarResueltaIncidenciaCommand",
-        "Integraciones.Commands.CambiarActivoProveedorPlataforma.CambiarActivoProveedorPlataformaCommand",
-        "Integraciones.Commands.CambiarConectorApiProveedorPlataforma.CambiarConectorApiProveedorPlataformaCommand",
         "Integraciones.Commands.GuardarConexionPlataformaCae.GuardarConexionPlataformaCaeCommand",
         "Proyectos.Commands.ActualizarProyecto.ActualizarProyectoCommand",
         "Proyectos.Commands.AsignarTecnicoProyecto.AsignarTecnicoProyectoCommand",
-        "Proyectos.Commands.CerrarProyecto.CerrarProyectoCommand",
         "Proyectos.Commands.CrearProyecto.CrearProyectoCommand",
-        "Proyectos.Commands.DesasignarTecnicoProyecto.DesasignarTecnicoProyectoCommand",
         "Proyectos.Commands.ReabrirProyecto.ReabrirProyectoCommand",
         "Proyectos.Commands.RequisitosEvento.AnadirRequisitoEventoCommand",
         "Proyectos.Commands.RequisitosEvento.GuardarPlantillaRequisitosEventoCommand",
-        "Proyectos.Commands.RequisitosEvento.QuitarRequisitoEventoCommand",
         "Proyectos.Commands.RestaurarProyecto.RestaurarProyectoCommand",
         "Reclamaciones.Commands.EnviarReclamacion.EnviarReclamacionCommand",
         "Reclamaciones.Commands.EnviarReclamacionEmpresa.EnviarReclamacionEmpresaCommand",
         "Reclamaciones.Commands.EnviarReclamacionEmpresaEmpleadora.EnviarReclamacionEmpresaEmpleadoraCommand",
         "Reclamaciones.Commands.PrepararVistaPreviaReclamacion.PrepararVistaPreviaReclamacionCommand",
         "Reportes.Commands.RegistrarHistorialInforme.RegistrarHistorialInformeCommand",
-        "VigilanciaNormativa.Commands.MarcarAvisoRevisionNormativaRevisado.MarcarAvisoRevisionNormativaRevisadoCommand",
         "Visitas.Commands.AnadirTrabajadorAVisita.AnadirTrabajadorAVisitaCommand",
         "Visitas.Commands.CrearVisita.CrearVisitaCommand",
         "Visitas.Commands.EditarContactoVisita.EditarContactoVisitaCommand",
@@ -101,7 +97,6 @@ public class LimiteTenantTecTodoOutboundTests
         "Visitas.Commands.MarcarDocumentacionGestionada.MarcarDocumentacionGestionadaCommand",
         "Visitas.Commands.MarcarNotificadoCliente.MarcarNotificadoClienteCommand",
         "Visitas.Commands.QuitarMarcaDocumentacionGestionada.QuitarMarcaDocumentacionGestionadaCommand",
-        "Visitas.Commands.QuitarTrabajadorDeVisita.QuitarTrabajadorDeVisitaCommand",
         "Visitas.Commands.ReabrirExpedienteVisita.ReabrirExpedienteVisitaCommand",
         "Visitas.Commands.ReactivarVisita.ReactivarVisitaCommand",
     ];
@@ -117,9 +112,21 @@ public class LimiteTenantTecTodoOutboundTests
         "Incidencias.Commands.EliminarIncidencia.EliminarIncidenciaCommand",
         "Incidencias.Commands.EliminarIncidencias.EliminarIncidenciasCommand",
         "Integraciones.Commands.RetirarConexionPlataformaCae.RetirarConexionPlataformaCaeCommand",
+        "Proyectos.Commands.CerrarProyecto.CerrarProyectoCommand",
+        "Proyectos.Commands.DesasignarTecnicoProyecto.DesasignarTecnicoProyectoCommand",
         "Proyectos.Commands.EliminarProyecto.EliminarProyectoCommand",
+        "Proyectos.Commands.RequisitosEvento.QuitarRequisitoEventoCommand",
         "Visitas.Commands.CancelarVisita.CancelarVisitaCommand",
         "Visitas.Commands.CancelarVisitas.CancelarVisitasCommand",
+        "Visitas.Commands.QuitarTrabajadorDeVisita.QuitarTrabajadorDeVisitaCommand",
+    ];
+
+    /// <summary>Los actos globales del Actor de Plataforma TALVEG (<see cref="RegistroLimiteTenantTec.ActosGlobalesDePlataforma"/>).</summary>
+    private static readonly string[] NombresActosGlobales =
+    [
+        "Integraciones.Commands.CambiarActivoProveedorPlataforma.CambiarActivoProveedorPlataformaCommand",
+        "Integraciones.Commands.CambiarConectorApiProveedorPlataforma.CambiarConectorApiProveedorPlataformaCommand",
+        "VigilanciaNormativa.Commands.MarcarAvisoRevisionNormativaRevisado.MarcarAvisoRevisionNormativaRevisadoCommand",
     ];
 
     public static readonly TheoryData<string> CerradosPorArea = new(NombresCerradosPorArea);
@@ -163,10 +170,35 @@ public class LimiteTenantTecTodoOutboundTests
     }
 
     [Fact]
+    public void Los_actos_globales_del_Actor_de_Plataforma_son_exactamente_la_lista_y_no_se_cierran()
+    {
+        RegistroLimiteTenantTec.ActosGlobalesDePlataforma.Should().BeEquivalentTo(NombresActosGlobales,
+            "solo los actos sin Tenant beneficiario (catálogo de plataforma, avisos normativos) quedan fuera del límite");
+
+        foreach (var acto in NombresActosGlobales.Select(Tipo))
+        {
+            PeticionDeOutbound.Es(acto).Should().BeTrue($"{acto.Name} está en un área de Outbound");
+            RegistroLimiteTenantTec.CierraSinLinea(acto).Should().BeFalse(acto.Name);
+        }
+    }
+
+    [Fact]
+    public void Todo_cambio_de_estado_de_una_acreditacion_se_cierra()
+    {
+        // Diseño de D3, § 1.4: la acreditación frente a plataformas CAE se cierra entera, también la que llega desde la
+        // extensión del navegador (que PeticionDeOutbound no cuenta como Outbound).
+        var cambios = Commands.Where(typeof(ICambiaEstadoDeAcreditacion).IsAssignableFrom).ToList();
+        cambios.Should().HaveCountGreaterThanOrEqualTo(10, "control positivo: el detector ve los cambios de estado");
+
+        foreach (var cambio in cambios)
+            RegistroLimiteTenantTec.CierraSinLinea(cambio).Should().BeTrue(Relativo(cambio));
+    }
+
+    [Fact]
     public void Todo_Command_de_Outbound_esta_cerrado_o_abierto_por_una_decision_con_nombre()
     {
         // Cada Command de Outbound cae en exactamente una casilla: cerrado (por el registro o por área), o abierto por D5,
-        // DN-5, DN-7, autoservicio o Inbound, o en Facturación (fuera de PeticionDeOutbound). Ninguno queda «sin razón».
+        // DN-5, DN-7, por ser un acto global del Actor de Plataforma TALVEG, autoservicio o Inbound, o en Facturación (fuera de PeticionDeOutbound). Ninguno queda «sin razón».
         foreach (var comando in Commands.Where(PeticionDeOutbound.Es))
         {
             var casillas = new[]
@@ -175,6 +207,7 @@ public class LimiteTenantTecTodoOutboundTests
                 RegistroLimiteTenantTec.EstaAbiertaAlTenantTec(comando),
                 RegistroLimiteTenantTec.EstaPendiente(comando),
                 RegistroLimiteTenantTec.EsBajaAbiertaDeOutbound(comando),
+                RegistroLimiteTenantTec.EsActoGlobalDePlataforma(comando),
                 typeof(IComandoDeAutoservicio).IsAssignableFrom(comando) || typeof(IComandoInbound).IsAssignableFrom(comando),
             };
 
@@ -235,7 +268,9 @@ public class LimiteTenantTecTodoOutboundTests
     public async Task El_plan_del_Asistente_IA_y_los_Commands_que_envia_se_cierran_cada_uno()
     {
         // DN-4 cierra el plan entero (AsistenteIa es de Outbound). Los Commands que su handler envía por MediatR vuelven a
-        // pasar por el pipeline y también se cierran por sí mismos: así el plan no abre lo que el área ya cierra.
+        // pasar por el pipeline: los de Outbound se cierran también por sí mismos, así el plan no abre lo que el área ya
+        // cierra. Los de EP-3 (alta de Trabajador y su asignación) siguen abiertos fuera del plan; cerrar el plan entero
+        // significa que el Asistente IA tampoco los da de alta, aunque el Tenant TEC sí pueda hacerlo a mano.
         var limite = OutboundCerradoTenantTecFijo.Cerrado();
         var (respuesta, llego) = await EjecutarSoloElLimite("AsistenteIa.Edicion.EjecutarPlanTareaAsistenteCommand", limite);
 
@@ -249,6 +284,13 @@ public class LimiteTenantTecTodoOutboundTests
                      "Visitas.Commands.CrearVisita.CrearVisitaCommand",
                  })
             RegistroLimiteTenantTec.CierraSinLinea(Tipo(anidado)).Should().BeTrue(anidado);
+
+        foreach (var anidado in new[]
+                 {
+                     "Trabajadores.Commands.CrearTrabajador.CrearTrabajadorCommand",
+                     "Asignaciones.Commands.CrearAsignacion.CrearAsignacionCommand",
+                 })
+            RegistroLimiteTenantTec.CierraSinLinea(Tipo(anidado)).Should().BeFalse($"{anidado}: EP-3, abierto fuera del plan");
     }
 
     // ───────────── la matriz de D3 (§ 3, «Pruebas por capas») ─────────────
