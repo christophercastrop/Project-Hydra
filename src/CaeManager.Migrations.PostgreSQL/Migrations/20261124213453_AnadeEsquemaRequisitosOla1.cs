@@ -10,8 +10,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// (bloqueo de pago), B-16 («No aplica», <c>ExcepcionesRequisito</c>) e IN-07 (<c>EquivalenciasDocumentales</c>).
     /// <para>
     /// Nivel de origen de los requisitos que ya existen: se rellena con la regla de <c>RequisitoPlantilla.NivelDe</c> (legal o
-    /// base N1, N1; convenio o base N2, N2; el resto, N3). Nunca N1 por defecto: el 'N3' de la columna solo vive durante el
-    /// relleno y se quita después, para que una escritura que no lo calcule falle en vez de dejar un legal como N3.
+    /// base N1, N1; convenio o base N2, N2; el resto, N3). Sin valor por defecto permanente: el 'N3' de la columna solo vive durante el
+    /// relleno y se quita después, para que una escritura sin el nivel lo reciba del disparador con la misma regla (ver abajo)
+    /// en vez de quedarse un legal como N3.
     /// </para>
     /// <para>
     /// «No aplica» nunca en N1 (Q-9), también en la base: el CHECK <c>CK_ExcepcionesRequisito_NuncaN1</c> lee la copia del nivel,
@@ -20,9 +21,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// de la tabla y sin RLS forzada, así que la propagación no depende de los privilegios del runtime.
     /// </para>
     /// <para>
-    /// NO es compatible del todo con la ranura anterior mientras drena: no conoce <c>NivelOrigen</c> y, sin el valor por
-    /// defecto, añadir un requisito allí falla con NOT NULL (falla cerrado). Leer y editar siguen funcionando. Down revierte con
-    /// pérdida: borra las dos tablas y las cuatro columnas.
+    /// Compatible con la ranura anterior mientras drena: no conoce <c>NivelOrigen</c>, y el disparador
+    /// <c>requisito_plantilla_nivel_origen_ranura_anterior</c> lo calcula en el INSERT que llega sin él, con el mismo CASE del
+    /// relleno (<see cref="NivelSegunOrigenYBase"/>). Un valor explícito, el de la versión nueva, no se toca. Editar no lo
+    /// necesita: la ranura anterior tampoco cambia la base al editar y el dominio no deja subir el origen por encima de ella, así
+    /// que el nivel no cambia. Down revierte con pérdida: borra las dos tablas, las cuatro columnas y el disparador.
     /// </para>
     /// </summary>
     public partial class AnadeEsquemaRequisitosOla1 : Migration
@@ -38,6 +41,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
             END
             $$;
+            """;
+
+        /// <summary>
+        /// La regla de <c>RequisitoPlantilla.NivelDe</c> en SQL, con una sola definición para el relleno y para el disparador de
+        /// la ranura anterior: los dos la usan sobre el requisito <c>r</c> (su <c>Origen</c>) y su base <c>b</c> (su <c>Nivel</c>,
+        /// NULL si no adopta ninguna).
+        /// </summary>
+        private const string NivelSegunOrigenYBase =
+            """
+            CASE
+                WHEN r."Origen" = 'LegalN1' OR b."Nivel" = 'N1' THEN 'N1'
+                WHEN r."Origen" = 'Convenio' OR b."Nivel" = 'N2' THEN 'N2'
+                ELSE 'N3' END
             """;
 
         /// <inheritdoc />
@@ -73,16 +89,40 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 nullable: true);
 
             migrationBuilder.Sql(GuardiaMigrador);
-            migrationBuilder.Sql("""
+            migrationBuilder.Sql($"""
                 UPDATE public."RequisitosPlantilla" r
-                SET "NivelOrigen" = CASE
-                    WHEN r."Origen" = 'LegalN1' OR b."Nivel" = 'N1' THEN 'N1'
-                    WHEN r."Origen" = 'Convenio' OR b."Nivel" = 'N2' THEN 'N2'
-                    ELSE 'N3' END
+                SET "NivelOrigen" = {NivelSegunOrigenYBase}
                 FROM public."RequisitosPlantilla" r2
                 LEFT JOIN public."CatalogoRequisitosBase" b ON b."Id" = r2."RequisitoBaseId"
                 WHERE r2."Id" = r."Id";
                 ALTER TABLE public."RequisitosPlantilla" ALTER COLUMN "NivelOrigen" DROP DEFAULT;
+                """);
+
+            // shortcut: el disparador de NivelOrigen solo existe para la ranura anterior del relevo; lo retira una migración propia de la serie, detrás de la 8, que solo se fusiona cuando el despliegue de la ola 1 haya terminado en producción
+            // La ranura anterior no conoce la columna y su INSERT llega con NULL (ya sin valor por defecto): el disparador lo
+            // calcula con el mismo CASE del relleno, y un valor explícito, el de la versión nueva, no se toca. Corre como quien
+            // inserta (sin SECURITY DEFINER): el runtime lee el catálogo base, que es global y sin RLS
+            // (AnadeCatalogoBasePlataforma), así que ve el nivel de la base que adopta.
+            migrationBuilder.Sql($"""
+                CREATE FUNCTION public.requisito_plantilla_nivel_origen_ranura_anterior() RETURNS trigger
+                LANGUAGE plpgsql
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+                BEGIN
+                    IF NEW."NivelOrigen" IS NULL THEN
+                        NEW."NivelOrigen" := (
+                            SELECT {NivelSegunOrigenYBase}
+                            FROM (SELECT NEW."Origen" AS "Origen", NEW."RequisitoBaseId" AS "RequisitoBaseId") r
+                            LEFT JOIN public."CatalogoRequisitosBase" b ON b."Id" = r."RequisitoBaseId");
+                    END IF;
+                    RETURN NEW;
+                END
+                $$;
+                REVOKE ALL ON FUNCTION public.requisito_plantilla_nivel_origen_ranura_anterior() FROM PUBLIC;
+
+                CREATE TRIGGER requisito_plantilla_nivel_origen_ranura_anterior
+                    BEFORE INSERT ON public."RequisitosPlantilla"
+                    FOR EACH ROW EXECUTE FUNCTION public.requisito_plantilla_nivel_origen_ranura_anterior();
                 """);
 
             migrationBuilder.AddUniqueConstraint(
@@ -250,6 +290,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Primero el disparador y su función, antes de la columna que rellenan.
+            migrationBuilder.Sql("""
+                DROP TRIGGER IF EXISTS requisito_plantilla_nivel_origen_ranura_anterior ON public."RequisitosPlantilla";
+                DROP FUNCTION IF EXISTS public.requisito_plantilla_nivel_origen_ranura_anterior();
+                """);
+
             migrationBuilder.DropTable(
                 name: "EquivalenciasDocumentales");
 

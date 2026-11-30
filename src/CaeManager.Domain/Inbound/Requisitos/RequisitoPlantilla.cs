@@ -285,7 +285,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
     /// <summary>
     /// El nivel de origen (IN-05): el del origen declarado (legal N1, convenio N2, el resto N3) o el del requisito de base que
-    /// adopta, el más exigente de los dos. La migración <c>AnadeEsquemaRequisitosOla1</c> rellena con la misma regla.
+    /// adopta, el más exigente de los dos. La migración <c>AnadeEsquemaRequisitosOla1</c> rellena con la misma regla, y su
+    /// disparador la aplica al INSERT de la ranura anterior del relevo, que llega sin el nivel.
     /// </summary>
     internal static NivelExigencia NivelDe(OrigenRequisito origen, RequisitoBase? requisitoBase)
     {
