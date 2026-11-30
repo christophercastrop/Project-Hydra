@@ -1,6 +1,7 @@
 using CaeManager.Domain.Configuracion;
 using CaeManager.Infrastructure.Persistence.Seed;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Persistence.Configurations;
@@ -31,6 +32,13 @@ public class ParametroSistemaConfiguration : IEntityTypeConfiguration<ParametroS
             .HasDefaultValue(ParametroSistema.MinutosInactividadSesionPorDefecto);
         builder.Property(p => p.AniosRetencionDocumentos)
             .HasDefaultValue(CaeManager.Domain.Retencion.PlazoRetencionDocumentos.PorDefecto);
+
+        // La generación de la política de la extensión solo la sube la base (#2294,
+        // ParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync). Guardar la entidad rastreada no la
+        // escribe nunca, aunque su copia en memoria sea anterior a una subida: si la escribiera, la bajaría y revivirían
+        // las credenciales de la extensión que esa subida dejó vencidas.
+        builder.Property(p => p.GeneracionPoliticaExtension)
+            .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
 
         builder.HasData(new
         {

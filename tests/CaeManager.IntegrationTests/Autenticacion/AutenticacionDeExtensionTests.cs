@@ -298,15 +298,26 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         (await AutenticarAsync(tokenDelOtro)).Succeeded.Should().BeTrue("la generación de otro Tenant propietario no se mueve");
     }
 
+    /// <summary>
+    /// La misma secuencia que <c>ActualizarSeguridadAccesoCommandHandler</c>, con el repositorio y la transacción reales:
+    /// la base sube la generación si el plazo nuevo acorta el confirmado, y después se guarda el plazo.
+    /// </summary>
     private async Task CambiarPlazoAsync(Guid tenant, int minutos)
     {
         using var ambito = _servicios.CreateScope();
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var repositorio = new CaeManager.Infrastructure.Persistence.Repositories.ParametroSistemaRepository(contexto);
         using (AmbitoTenantExplicito.Establecer(tenant))
         {
-            var parametros = await contexto.ParametrosSistema.SingleAsync(p => p.TenantId == tenant);
-            parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
-            await contexto.SaveChangesAsync();
+            var resultado = await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
+            {
+                (await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(minutos, ct)).Should().BeTrue();
+                var parametros = await repositorio.ObtenerAsync(ct);
+                parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
+                await contexto.SaveChangesAsync(ct);
+                return CaeManager.Domain.Common.Result.Exito();
+            });
+            resultado.EsExitoso.Should().BeTrue();
         }
     }
 

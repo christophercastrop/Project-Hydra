@@ -1,0 +1,223 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autenticacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.IntegrationTests.Arranque;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Autenticacion;
+
+/// <summary>
+/// La generación de la política de la extensión (#2294, decisión del 2026-11-16) bajo la identidad de producción,
+/// <c>cae_app_runtime</c>, con los interceptores y la RLS reales. El lector de producción lee la generación del Tenant
+/// propietario que se le pasa y la de otro Tenant queda fuera de su alcance; acortar el plazo la sube en la base, en una
+/// sola sentencia que no pierde subidas concurrentes; y guardar una copia rastreada anterior a una subida no la baja.
+/// </summary>
+public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
+{
+    private ArnesDeArranqueRuntime _arnes = null!;
+    private Guid _tenantA;
+    private Guid _tenantB;
+    private Guid _sinAjustes;
+
+    public async Task InitializeAsync()
+    {
+        _arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+
+        var tenantActual = new TenantActualPorAmbito();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_arnes.CadenaPropietario, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
+            .Options;
+        await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+
+        var a = new Tenant("Tenant A");
+        var b = new Tenant("Tenant B");
+        var c = new Tenant("Tenant sin fila de ajustes");
+        propietario.Tenants.AddRange(a, b, c);
+        await propietario.SaveChangesAsync();
+        (_tenantA, _tenantB, _sinAjustes) = (a.Id, b.Id, c.Id);
+
+        foreach (var tenant in new[] { _tenantA, _tenantB })
+        {
+            using var _ = AmbitoTenantExplicito.Establecer(tenant);
+            var parametros = new ParametroSistema(30, 15);
+            parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: false);
+            propietario.ParametrosSistema.Add(parametros);
+            await propietario.SaveChangesAsync();
+        }
+
+        // El Tenant B parte de otra generación, para que leer la suya no se confunda con leer la del Tenant A.
+        await propietario.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE "ParametrosSistema" SET "GeneracionPoliticaExtension" = 7 WHERE "TenantId" = {_tenantB}""");
+    }
+
+    public async Task DisposeAsync() => await _arnes.DisposeAsync();
+
+    [Fact]
+    public async Task El_lector_de_produccion_lee_como_runtime_la_politica_del_Tenant_propietario()
+    {
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 60));
+        (await LeerAsync(_tenantB)).Should().Be(new PoliticaExtensionVigente(7, 60),
+            "cada Tenant propietario lee su propia fila, no la primera visible");
+        (await LeerAsync(_sinAjustes)).Should().BeNull("sin fila visible no hay generación que valga: fallo cerrado");
+    }
+
+    [Fact]
+    public async Task Como_runtime_un_Tenant_no_lee_ni_sube_la_generacion_de_otro()
+    {
+        using (var ambito = _arnes.Servicios.CreateScope())
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+
+            (await GeneracionesAsync(contexto, _tenantA)).Should().Equal(new[] { 0 }, "control positivo: el Tenant A ve la suya");
+            (await GeneracionesAsync(contexto, _tenantB)).Should().BeEmpty(
+                "sin el filtro de EF, la RLS oculta igualmente la fila del Tenant B al Tenant A");
+
+            var filas = await contexto.ParametrosSistema.IgnoreQueryFilters()
+                .Where(p => p.TenantId == _tenantB)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.GeneracionPoliticaExtension, p => p.GeneracionPoliticaExtension + 1));
+            filas.Should().Be(0, "el Tenant A no sube la generación del Tenant B");
+        }
+
+        (await LeerAsync(_tenantB))!.Generacion.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task Acortar_el_plazo_sube_la_generacion_en_la_base_y_ampliarlo_no()
+    {
+        await CambiarPlazoAsync(_tenantA, 90);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(0, 90), "ampliar el plazo no la sube");
+        await CambiarPlazoAsync(_tenantA, 90);
+        (await LeerAsync(_tenantA))!.Generacion.Should().Be(0, "dejarlo igual no la sube");
+
+        await CambiarPlazoAsync(_tenantA, 30);
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(1, 30), "acortarlo la sube");
+        await CambiarPlazoAsync(_tenantA, 480);
+        (await LeerAsync(_tenantA))!.Generacion.Should().Be(1, "volver a ampliarlo no la baja");
+
+        (await LeerAsync(_tenantB))!.Generacion.Should().Be(7, "la del otro Tenant propietario no se mueve");
+    }
+
+    /// <summary>
+    /// Una copia de la fila rastreada antes de la subida (el contexto de un circuito de Blazor vive todo el circuito) se
+    /// guarda después con la generación vieja marcada como cambiada. La base conserva la subida: la persistencia no
+    /// escribe nunca esa columna desde la entidad. Sin esa exclusión, el guardado escribiría 0 y revivirían los tokens.
+    /// </summary>
+    [Fact]
+    public async Task Guardar_una_copia_rastreada_anterior_a_la_subida_no_baja_la_generacion()
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+
+        ParametroSistema copia;
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+            copia = await new ParametroSistemaRepository(contexto).ObtenerAsync();
+        copia.GeneracionPoliticaExtension.Should().Be(0);
+
+        await CambiarPlazoAsync(_tenantA, 30);
+        (await LeerAsync(_tenantA))!.Generacion.Should().Be(1);
+
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+        {
+            copia.Actualizar(45, 20);
+            contexto.Entry(copia).Property(p => p.GeneracionPoliticaExtension).IsModified = true;
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerAsync(_tenantA))!.Generacion.Should().Be(1, "guardar la copia vieja no baja la generación");
+        using (var otro = _arnes.Servicios.CreateScope())
+        using (AmbitoTenantExplicito.Establecer(_tenantA))
+            (await otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>().ParametrosSistema.SingleAsync())
+                .UmbralAmbarDias.Should().Be(45, "control positivo: el resto del guardado sí se escribió");
+    }
+
+    /// <summary>
+    /// Dos acortamientos a la vez: el segundo espera el bloqueo de fila del primero, compara con el plazo que este
+    /// confirma y suma sobre su generación. Con la suma en memoria de antes, los dos habrían escrito la misma.
+    /// </summary>
+    [Fact]
+    public async Task Dos_acortamientos_a_la_vez_suben_dos_generaciones()
+    {
+        var bloqueada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var primero = Task.Run(async () =>
+        {
+            using var ambito = _arnes.Servicios.CreateScope();
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var repositorio = new ParametroSistemaRepository(contexto);
+            using var _ = AmbitoTenantExplicito.Establecer(_tenantA);
+            return await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
+            {
+                (await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(30, ct)).Should().BeTrue();
+                bloqueada.TrySetResult();
+                await soltar.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+                var parametros = await repositorio.ObtenerAsync(ct);
+                parametros.ActualizarSeguridadAcceso(30, exigeSegundoFactorTodosLosPerfiles: false);
+                await contexto.SaveChangesAsync(ct);
+                return Result.Exito();
+            });
+        });
+
+        await bloqueada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var segundo = Task.Run(() => CambiarPlazoAsync(_tenantA, 20));
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        segundo.IsCompleted.Should().BeFalse("el segundo espera el bloqueo de fila que dejó la subida del primero");
+
+        soltar.SetResult();
+        (await primero).EsExitoso.Should().BeTrue();
+        await segundo.WaitAsync(TimeSpan.FromSeconds(30));
+
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(2, 20), "no se pierde ninguna subida");
+    }
+
+    /// <summary>La secuencia de <c>ActualizarSeguridadAccesoCommandHandler</c>, con el repositorio y la transacción reales.</summary>
+    private async Task CambiarPlazoAsync(Guid tenant, int minutos)
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var repositorio = new ParametroSistemaRepository(contexto);
+        using var _ = AmbitoTenantExplicito.Establecer(tenant);
+
+        var resultado = await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
+        {
+            if (!await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(minutos, ct))
+                return Result.Fallo(Error.Crear("Prueba.SinFila", "Sin fila de ajustes visible."));
+            var parametros = await repositorio.ObtenerAsync(ct);
+            parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
+            await contexto.SaveChangesAsync(ct);
+            return Result.Exito();
+        });
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    private async Task<PoliticaExtensionVigente?> LeerAsync(Guid tenantPropietario)
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        var lector = new GeneracionPoliticaExtension(
+            ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>(), NullLogger<GeneracionPoliticaExtension>.Instance);
+        return await lector.LeerAsync(tenantPropietario);
+    }
+
+    private static Task<List<int>> GeneracionesAsync(CaeManagerDbContext contexto, Guid tenant) =>
+        contexto.ParametrosSistema.IgnoreQueryFilters()
+            .Where(p => p.TenantId == tenant)
+            .Select(p => p.GeneracionPoliticaExtension)
+            .ToListAsync();
+
+    private sealed class TenantActualPorAmbito : ITenantActual
+    {
+        public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual;
+    }
+}

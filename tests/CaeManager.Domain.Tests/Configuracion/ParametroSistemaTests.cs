@@ -45,40 +45,24 @@ public class ParametroSistemaTests
     }
 
     /// <summary>
-    /// #2294 (decisión del 2026-11-16): acortar el plazo de inactividad sube la generación de la política de la
-    /// extensión; ampliarlo, dejarlo igual o cambiar solo el segundo factor no la sube, y nunca baja.
+    /// #2294 (decisión del 2026-11-16): la generación de la política de la extensión nace en 0 y la entidad no la cambia
+    /// nunca, ni al acortar el plazo: la sube la base, en una sola sentencia
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>). Una suma en memoria
+    /// perdería subidas concurrentes y una copia rastreada anterior la bajaría al guardarse.
     /// </summary>
     [Fact]
-    public void Acortar_el_plazo_de_inactividad_sube_la_generacion_de_la_politica_de_la_extension()
+    public void La_entidad_no_cambia_la_generacion_de_la_politica_de_la_extension()
     {
         var parametros = new ParametroSistema(30, 15);
         parametros.GeneracionPoliticaExtension.Should().Be(0, "nace en 0");
 
         parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: false);
-        parametros.GeneracionPoliticaExtension.Should().Be(0, "ampliar el plazo no sube la generación");
-        parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: true);
-        parametros.GeneracionPoliticaExtension.Should().Be(0, "el mismo plazo con otro segundo factor no la sube");
-
-        parametros.ActualizarSeguridadAcceso(59, exigeSegundoFactorTodosLosPerfiles: true);
-        parametros.GeneracionPoliticaExtension.Should().Be(1, "acortar el plazo, aunque sea un minuto, la sube");
-        parametros.MinutosInactividadSesion.Should().Be(59);
-
-        parametros.ActualizarSeguridadAcceso(480, exigeSegundoFactorTodosLosPerfiles: true);
-        parametros.GeneracionPoliticaExtension.Should().Be(1, "volver a ampliarlo no la baja");
         parametros.ActualizarSeguridadAcceso(5, exigeSegundoFactorTodosLosPerfiles: true);
-        parametros.GeneracionPoliticaExtension.Should().Be(2);
-    }
 
-    [Fact]
-    public void Subir_la_generacion_de_la_politica_de_la_extension_solo_suma()
-    {
-        var parametros = new ParametroSistema(30, 15);
-
-        parametros.SubirGeneracionPoliticaExtension();
-        parametros.SubirGeneracionPoliticaExtension();
-
-        parametros.GeneracionPoliticaExtension.Should().Be(2);
-        parametros.MinutosInactividadSesion.Should().Be(30, "subir la generación no toca el ajuste");
+        parametros.MinutosInactividadSesion.Should().Be(5);
+        parametros.GeneracionPoliticaExtension.Should().Be(0, "ni acortar el plazo la sube en memoria");
+        typeof(ParametroSistema).GetProperty(nameof(ParametroSistema.GeneracionPoliticaExtension))!.SetMethod!.IsPublic
+            .Should().BeFalse("nadie fuera de la persistencia la escribe");
     }
 
     [Fact]

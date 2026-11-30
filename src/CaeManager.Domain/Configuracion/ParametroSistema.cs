@@ -81,8 +81,15 @@ public class ParametroSistema : EntidadConTenant
     /// <summary>
     /// Generación de la política de la extensión de navegador de este Tenant propietario (decisión del 2026-11-16,
     /// #2294). Cada credencial de la extensión lleva la generación vigente al emitirse y solo vale mientras siga siendo
-    /// la vigente. Solo sube (<see cref="SubirGeneracionPoliticaExtension"/>), así que subirla deja vencidas para siempre
-    /// todas las credenciales emitidas antes: ningún cambio posterior del ajuste las revive. Nace en 0.
+    /// la vigente. Solo sube, así que subirla deja vencidas para siempre todas las credenciales emitidas antes: ningún
+    /// cambio posterior del ajuste las revive. Nace en 0.
+    ///
+    /// <para>
+    /// La entidad no la escribe nunca: la sube la base, en una sola sentencia que compara el plazo confirmado y suma
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>), y la persistencia la
+    /// excluye de las actualizaciones de la entidad. Una suma en memoria perdería una subida ante dos acortamientos a la
+    /// vez, y guardar una copia rastreada anterior la bajaría.
+    /// </para>
     /// </summary>
     public int GeneracionPoliticaExtension { get; private set; }
 
@@ -154,28 +161,20 @@ public class ParametroSistema : EntidadConTenant
     public void FijarPlazoRetencionDocumentos(int anios) =>
         AniosRetencionDocumentos = Retencion.PlazoRetencionDocumentos.Validar(anios, nameof(anios));
 
-    /// <summary>
-    /// Deja vencidas para siempre todas las credenciales de la extensión emitidas hasta ahora para este Tenant
-    /// propietario (<see cref="GeneracionPoliticaExtension"/>). Monótona: no hay forma de bajarla.
-    /// </summary>
-    public void SubirGeneracionPoliticaExtension() =>
-        GeneracionPoliticaExtension = checked(GeneracionPoliticaExtension + 1);
-
     public static bool MinutosInactividadSesionValidos(int minutos) =>
         minutos is >= MinimoMinutosInactividadSesion and <= MaximoMinutosInactividadSesion;
 
+    /// <summary>
+    /// Cambia el plazo de inactividad y la exigencia de segundo factor. No toca
+    /// <see cref="GeneracionPoliticaExtension"/>: quien acorta el plazo la sube antes en la base, en la misma transacción
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>).
+    /// </summary>
     public void ActualizarSeguridadAcceso(int minutosInactividadSesion, bool exigeSegundoFactorTodosLosPerfiles)
     {
         if (!MinutosInactividadSesionValidos(minutosInactividadSesion))
             throw new ArgumentException(
                 $"Los minutos de inactividad deben estar entre {MinimoMinutosInactividadSesion} y {MaximoMinutosInactividadSesion}.",
                 nameof(minutosInactividadSesion));
-
-        // Acortar el plazo es lo único que deja una credencial de la extensión vencida que un cambio posterior podría
-        // revivir: rige el menor entre el plazo al emitir y el vigente, y volver a ampliarlo la haría valer otra vez.
-        // Subir la generación la deja vencida para siempre. Ampliarlo o dejarlo igual no sube nada.
-        if (minutosInactividadSesion < MinutosInactividadSesion)
-            SubirGeneracionPoliticaExtension();
 
         MinutosInactividadSesion = minutosInactividadSesion;
         ExigeSegundoFactorTodosLosPerfiles = exigeSegundoFactorTodosLosPerfiles;
