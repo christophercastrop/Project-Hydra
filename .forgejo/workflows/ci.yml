@@ -409,6 +409,11 @@ jobs:
       # se cortó a los 40 min sin cuelgue: el último test había pasado 8 min antes
       # y blame no saltó (run 13, tarea 131). Se sube a 65, por debajo de los 100
       # del job para que los pasos de diagnóstico sigan corriendo.
+      # En el run 15 (tarea 161) el mismo bloque mostró la causa: tras los 8 min de
+      # PilotoOutboundInterrupcionTests, ProximoCambioEl_nunca_llega_tarde (43
+      # recálculos completos por Tenant) pasó 10 min sin terminar y blame abortó el
+      # host. En el runner local se da a blame 25 min; si vuelve a saltar con ese
+      # margen, es un cuelgue y no lentitud.
       - name: Ejecutar el bloque
         timeout-minutes: 65
         run: >
@@ -417,7 +422,7 @@ jobs:
           --filter "${{ steps.reparto.outputs.filtro }}"
           --collect "XPlat Code Coverage" --results-directory ./coverage/integration
           --settings tests/CaeManager.IntegrationTests/coverlet.runsettings
-          --blame-hang --blame-hang-timeout 10min --blame-hang-dump-type none
+          --blame-hang --blame-hang-timeout 25min --blame-hang-dump-type none
           -- xUnit.MaxParallelThreads=8
 
       # Diagnostico para la PROXIMA vez que un bloque falle con algo raro
@@ -519,7 +524,7 @@ jobs:
         with:
           name: cobertura-integracion-${{ matrix.bloque }}
           path: coverage/integration
-          retention-days: 1
+          retention-days: 2
 
       # La lista de clases que ESTE bloque dijo suyas. "Build, format y tests"
       # junta las cuatro y comprueba que suman la suite entera: sin eso, una
@@ -531,7 +536,7 @@ jobs:
         with:
           name: reparto-bloque-${{ matrix.bloque }}
           path: reparto
-          retention-days: 1
+          retention-days: 2
 
   # COMPILACIÓN COMPARTIDA. Los cuatro bloques de integración, los cuatro de
   # E2E y k6 no compilan: esperan a este job y descargan su artefacto. Una
@@ -591,12 +596,16 @@ jobs:
             src/CaeManager.Web/obj/Debug/net10.0/compressed \
             src/CaeManager.Web/obj/Debug/net10.0/scopedcss/bundle
 
+      # Forgejo 15 guarda la caducidad un día antes de lo pedido: con
+      # retention-days: 1 el artefacto nace caducado, y el cron de las 00:00 lo
+      # borra aunque el run siga vivo (run 15: los E2E y k6 no pudieron
+      # descargarlo). En .forgejo los artefactos de un solo run piden 2 días.
       - name: Publicar compilación compartida
         uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
         with:
           name: compilacion-compartida-${{ github.run_attempt }}
           path: compilacion-compartida.tar
-          retention-days: 1
+          retention-days: 2
           if-no-files-found: error
 
   compilacion-y-unitarios:
@@ -662,7 +671,7 @@ jobs:
         with:
           name: cobertura-unitarios
           path: coverage
-          retention-days: 1
+          retention-days: 2
 
   # EL GATE FINAL. Conserva el nombre "Build, format y tests" a proposito.
   #
@@ -1619,7 +1628,7 @@ jobs:
         with:
           name: cobertura-web
           path: coverage/web
-          retention-days: 1
+          retention-days: 2
 
       # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
       # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
@@ -2369,13 +2378,12 @@ jobs:
     runs-on: ubuntu-latest
     # backup-borg.tests.sh prueba con `unshare -m` y `mount --bind` reales el
     # aislamiento de documentos/ (en CI no se puede omitir). En la VM de GitHub el
-    # job es root del host; en Forgejo corre en un contenedor sin CAP_SYS_ADMIN y
-    # `unshare` da «Operation not permitted». Se concede solo a este job, con la
-    # misma imagen que la etiqueta ubuntu-latest del runner. No amplía lo que ya
-    # tiene cualquier job del runner local, que monta el socket de Docker del host.
-    container:
-      image: ghcr.io/catthehacker/ubuntu:act-24.04@sha256:f195e42bedd719818f81f28c6e54c1d08c5a8400f3012aa187cb90df3823e59a
-      options: --cap-add=SYS_ADMIN --init --add-host=forgejo.interno:host-gateway
+    # job es root del host; en Forgejo corre en un contenedor, y sin CAP_SYS_ADMIN
+    # `unshare` da «Operation not permitted». forgejo-runner descarta el --cap-add
+    # de las options del container: de un job (sonda con `forgejo-runner exec`:
+    # CapEff sin el bit 21), así que la capacidad la da la configuración del runner
+    # local (container.options), no este fichero. No amplía lo que ya tiene
+    # cualquier job de ese runner, que monta el socket de Docker del host.
     permissions:
       contents: read
     steps:
