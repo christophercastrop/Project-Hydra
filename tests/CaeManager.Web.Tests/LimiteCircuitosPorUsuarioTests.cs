@@ -65,11 +65,34 @@ public class LimiteCircuitosPorUsuarioTests
         await rechazado.Invoking(h => h.OnCircuitOpenedAsync(null!, CancellationToken.None))
             .Should().ThrowAsync<LimiteCircuitosExcedidoException>();
 
-        // El framework cierra y desecha también el circuito cuya apertura falló.
+        // Se simula a mano lo que el framework hace al retirar el circuito cuya apertura falló: cerrarlo y desecharlo.
         await rechazado.OnCircuitClosedAsync(null!, CancellationToken.None);
         rechazado.Dispose();
 
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task El_circuito_rechazado_descarta_su_actividad_entrante_y_el_admitido_no()
+    {
+        var admitido = await AbrirAsync(Principal(UsuarioA));
+        await AbrirAsync(Principal(UsuarioA));
+        var rechazado = Handler(Principal(UsuarioA));
+        await rechazado.Invoking(h => h.OnCircuitOpenedAsync(null!, CancellationToken.None))
+            .Should().ThrowAsync<LimiteCircuitosExcedidoException>();
+
+        var llamadas = 0;
+        Task Siguiente(Microsoft.AspNetCore.Components.Server.Circuits.CircuitInboundActivityContext _)
+        {
+            llamadas++;
+            return Task.CompletedTask;
+        }
+
+        await rechazado.CreateInboundActivityHandler(Siguiente)(null!);
+        llamadas.Should().Be(0, "una actualización de componentes enviada a mano tras el rechazo no debe pintar nada");
+
+        await admitido.CreateInboundActivityHandler(Siguiente)(null!);
+        llamadas.Should().Be(1);
     }
 
     [Fact]

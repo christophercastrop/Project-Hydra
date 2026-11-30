@@ -38,6 +38,8 @@ public class LimitadorConexionesBlazorTests
         (await servidor.NegociarAsync(null)).Should().Be(HttpStatusCode.OK, "sin sesión, el cupo es el de la IP");
         (await servidor.NegociarAsync("a", ruta: "/_blazor/negotiate/")).Should().Be(HttpStatusCode.TooManyRequests,
             "la barra final no abre un cupo nuevo");
+        (await servidor.NegociarAsync("a", ruta: "/_BLAZOR/Negotiate")).Should().Be(HttpStatusCode.TooManyRequests,
+            "el enrutado no distingue mayúsculas y el limitador tampoco");
 
         for (var i = 0; i < 5; i++)
             (await servidor.Cliente.PostAsync("/_blazor/disconnect", null)).StatusCode.Should().Be(HttpStatusCode.OK,
@@ -70,6 +72,9 @@ public class LimitadorConexionesBlazorTests
         limitador.AttemptAcquire(Contexto("/_blazor")).IsAcquired.Should().BeTrue();
         limitador.AttemptAcquire(Contexto("/_blazor")).IsAcquired.Should().BeFalse("saltarse la negociación no esquiva el cupo");
         limitador.AttemptAcquire(Contexto("/_blazor/negotiate")).IsAcquired.Should().BeFalse("la negociación gasta el mismo cupo");
+        limitador.AttemptAcquire(Contexto("/_blazor?id=")).IsAcquired.Should().BeFalse("SignalR trata un id vacío como conexión nueva");
+        limitador.AttemptAcquire(Contexto("/_blazor?id")).IsAcquired.Should().BeFalse();
+        limitador.AttemptAcquire(Contexto("/_Blazor/")).IsAcquired.Should().BeFalse("ni mayúsculas ni barra final abren cupo");
 
         for (var i = 0; i < 3; i++)
         {

@@ -85,11 +85,11 @@ public static class LimitadorConexionesBlazor
         return ValueTask.CompletedTask;
     }
 
-    // Sin "id" solo hay dos casos: un WebSocket que se salta la negociación o una petición que SignalR rechaza con 400.
-    // No se mira si es WebSocket: el middleware de WebSockets va dentro del endpoint de SignalR, detrás del limitador,
-    // y aquí todavía no ha marcado la petición.
+    // Sin "id" (o con "id" vacío, que SignalR trata igual) solo hay dos casos: un WebSocket que se salta la negociación
+    // o una petición que SignalR rechaza con 400. No se mira si es WebSocket: el middleware de WebSockets va dentro del
+    // endpoint de SignalR, detrás del limitador, y aquí todavía no ha marcado la petición.
     private static bool EsConexionNueva(HttpContext contexto) =>
-        EsNegociacion(contexto) || (EsTransporte(contexto) && !contexto.Request.Query.ContainsKey("id"));
+        EsNegociacion(contexto) || (EsTransporte(contexto) && string.IsNullOrEmpty(contexto.Request.Query["id"]));
 
     private static bool EsNegociacion(HttpContext contexto) => RutaNormalizada(contexto).Equals(RutaNegociacion, StringComparison.OrdinalIgnoreCase);
 

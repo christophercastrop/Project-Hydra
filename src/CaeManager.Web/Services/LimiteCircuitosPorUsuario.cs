@@ -96,10 +96,13 @@ public sealed class RegistroCircuitosPorUsuario
 
 /// <summary>
 /// Rechaza el circuito que pasaría del tope de <see cref="OpcionesLimiteCircuitos.CircuitosPorUsuario"/>. Lanzar en
-/// <see cref="OnCircuitOpenedAsync"/> es el rechazo que ofrece el framework: no añade los componentes raíz, avisa al
-/// navegador y retira y desecha el circuito; una llamada posterior por esa conexión la aborta. El resto de handlers
-/// se abren y se cierran igual (el framework los recorre todos y reúne las excepciones), así que su contabilidad no
-/// se descuadra. Un circuito rechazado no se contó y su cierre no libera hueco.
+/// <see cref="OnCircuitOpenedAsync"/> es el rechazo que ofrece el framework: en ASP.NET Core 10 esos handlers corren en
+/// la primera actualización de componentes raíz, que con la excepción no añade ninguno, avisa al navegador y entrega el
+/// error al registro de circuitos para retirarlo. Como eso no se prueba en este repositorio y depende del orden en que
+/// el framework retira el circuito, el rechazado además descarta toda su actividad entrante
+/// (<see cref="CreateInboundActivityHandler"/>): una segunda actualización enviada a mano por la misma conexión no llega
+/// a pintar nada. El resto de handlers se abren y se cierran igual (el framework los recorre todos y reúne las
+/// excepciones), así que su contabilidad no se descuadra. Un circuito rechazado no se contó y su cierre no libera hueco.
 ///
 /// <para>
 /// Scoped, uno por circuito: lee el principal del propio circuito y recuerda si lo admitió. El cierre y el desechado
@@ -113,6 +116,11 @@ public sealed class LimiteCircuitosPorUsuarioHandler(
     ILogger<LimiteCircuitosPorUsuarioHandler> logger) : CircuitHandler, IDisposable
 {
     private string? _admitido;
+    private volatile bool _rechazado;
+
+    public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(
+        Func<CircuitInboundActivityContext, Task> next) =>
+        contexto => _rechazado ? Task.CompletedTask : next(contexto);
 
     public override async Task OnCircuitOpenedAsync(Circuit circuit, CancellationToken cancellationToken)
     {
@@ -123,6 +131,7 @@ public sealed class LimiteCircuitosPorUsuarioHandler(
         var tope = opciones.Value.CircuitosPorUsuario;
         if (!registro.TryAdmitir(clave, tope, out var abiertos))
         {
+            _rechazado = true;
             // Sin Id de usuario, de circuito ni IP: el registro dice que el tope actúa, no a quién.
             logger.LogWarning(
                 "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",

@@ -97,6 +97,12 @@ else
     // /cuenta/* (P0-2). Aquí el "ataque" es el propio harness.
     infoInicio.Environment["RateLimiting__Cuenta__LimiteAnonimo"] = "5000";
     infoInicio.Environment["RateLimiting__Cuenta__LimiteAutenticado"] = "5000";
+    // Y los topes de Blazor (OpcionesLimiteCircuitos): el harness reparte cientos de
+    // circuitos entre pocas cuentas, y medir el techo de RAM no es medir el tope por
+    // usuario. Con --attach-url mandan los topes del servidor al que se conecta.
+    infoInicio.Environment["RateLimiting__Blazor__CircuitosPorUsuario"] = "5000";
+    infoInicio.Environment["RateLimiting__Blazor__ConexionesSimultaneas"] = "10000";
+    infoInicio.Environment["RateLimiting__Blazor__NegociacionesPorMinuto"] = "100000";
 
     // Aproximación sin Docker/cgroups al presupuesto de 2 vCPU del VPS de
     // producción (ver ADR-008): DOTNET_PROCESSOR_COUNT limita cuántos
