@@ -23,6 +23,15 @@
 # milestone se da por número (1 en el repositorio personal desde 2026-11-30; era 12 en HydraProyect = "Mantenimiento de dependencias
 # (Dependabot)"), que es lo que admite Dependabot; si se cierra o se
 # renumera, las PR vuelven a nacer sin milestone.
+#
+# PAUSA (2026-11-30, repositorio personal privado en cuenta Free):
+# open-pull-requests-limit 0 en los tres ecosistemas. Cada PR de Dependabot
+# lanzaba CI, Seguridad del código y Gobernanza en runners alojados y gastaba
+# los 2.000 minutos del mes. Para reactivar, quitar las tres líneas
+# open-pull-requests-limit (vuelve el límite por defecto, 5) en una PR, cuando
+# el runner propio (variable RUNNER_PESADO) esté activo. Dependabot lee esta
+# configuración de la rama por defecto: la pausa solo rige una vez fusionada
+# en main.
 version: 2
 updates:
   - package-ecosystem: "nuget"
