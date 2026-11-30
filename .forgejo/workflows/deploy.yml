@@ -31,8 +31,23 @@
 #     · Hallazgo 2: todos los jobs del runner montan el socket Docker del host, así que un
 #       job de cualquier rama puede leer o alterar imágenes y contenedores de otros jobs
 #       (incluida la imagen que este workflow construye y firma) antes de que se firme.
-#     · Hallazgo 6: el VPS sigue haciendo `git fetch` a GitHub (deploy/ci-deploy.sh), no
-#       al Forgejo local, así que lo que verifica no es lo que este CI aprobó.
+#       Alcanza también a los checks de CI que usan Docker: docker-build lleva una
+#       etiqueta por run e intento y la borra al terminar (revisión r2), pero un job
+#       hostil del mismo runner podría reetiquetarla igual. Un verde de docker-build o
+#       de Trivy en este runner no prueba más que un runner aislado.
+#     · Hallazgo 6: el VPS hace `git fetch origin` (deploy/resolve-deploy-sha.sh), y
+#       `origin` lo fija la configuración del VPS, no este repositorio. El estado
+#       previsto es el del runbook de Forgejo, § C.3: `origin` apunta a un bare del
+#       VPS alimentado por la réplica de envío de Forgejo, así que «main» es la de
+#       Forgejo. Si C.3 no está aplicado, `origin` sigue en GitHub y lo que el VPS
+#       verifica no es lo que este CI aprobó. Desde aquí no se puede comprobar: solo
+#       Chris actúa en el VPS. La identidad de firma que exige ci-deploy.sh sigue
+#       siendo la de GitHub (ver cosign arriba).
+#     · Revisión r2, hallazgo 5: los estados de commit los puede escribir el token de
+#       cualquier rama, con un id mayor, sobre cualquier SHA. La puerta «Exigir CI
+#       verde» lee esos estados, así que no distingue un success publicado por un job
+#       hostil del de CI. La alternativa, por medir, es consultar la API de runs
+#       (evento push, head_sha y conclusión).
 #     Mientras sigan abiertos, ninguna firma hecha desde este runner prueba la procedencia.
 name: Desplegar
 
@@ -116,6 +131,12 @@ name: Desplegar
 # del run.
 #
 # --- Producción -------------------------------------------------------------
+#
+# FORGEJO: LO QUE SIGUE HASTA «La imagen se construye en el runner» DESCRIBE
+# GITHUB Y ES FALSO AQUÍ. En Forgejo ningún `environment:` exige aprobación ni
+# restringe secretos, y la transición a VPS_SSH_KEY no existe: cada job lee solo
+# su clave propia y falla cerrado si no está (ver la cabecera). Se conserva para
+# que el diff con .github/workflows/deploy.yml siga siendo legible.
 #
 # Producción entra en el mismo run que staging, pero su job usa
 # `environment: produccion`, que en la configuración del repo exige aprobación
@@ -502,6 +523,11 @@ jobs:
           # la descripción «Has been skipped»: eso cuenta como NO verde. Se exige que exista
           # el agregador «CI / Build, format y tests (push)». Solo se admiten saltados los dos
           # jobs de producción, que dentro del run de CI no corren nunca (producción no sale de CI).
+          # Se pagina hasta una página vacía y solo cuentan los contextos « (push)»: los
+          # « (pull_request)» del mismo SHA no deciden. k6 (informativo) no se exige.
+          # LÍMITE: cualquier rama puede publicar estados sobre cualquier SHA (ver la
+          # cabecera); el sufijo « (push)» y SALTABLES aún no se han visto en un push real
+          # a main: se miden en el primero.
           python3 - <<'PY'
           import json, os, sys, urllib.request
           base = f"{os.environ['GITHUB_SERVER_URL']}/api/v1/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['SHA_DESPLEGADO']}/statuses"
@@ -509,17 +535,20 @@ jobs:
           while True:
               req = urllib.request.Request(f"{base}?limit=50&page={pagina}", headers={"Authorization": f"token {os.environ['TOKEN_LECTURA']}"})
               lote = json.load(urllib.request.urlopen(req, timeout=30))
-              todos += lote
-              if len(lote) < 50:
+              if not lote:
                   break
+              todos += lote
               pagina += 1
               if pagina > 40:
                   sys.exit("::error::demasiadas páginas de estados; no se puede decidir")
           ultimo = {}
           for s in todos:
               c = s.get("context", "")
-              if c.startswith("CI / ") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
+              if c.startswith("CI / ") and c.endswith(" (push)") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
                   ultimo[c] = s
+          # k6 es informativo en ci.yml (continue-on-error): ni se exige ni bloquea.
+          for c in [c for c in ultimo if c.startswith("CI / Prueba de carga base")]:
+              del ultimo[c]
           SALTABLES = {"CI / Aprobar despliegue a producción (push)", "CI / Desplegar a producción (push)"}
           AGREGADOR = "CI / Build, format y tests (push)"
           malos = []
@@ -828,6 +857,11 @@ jobs:
           # la descripción «Has been skipped»: eso cuenta como NO verde. Se exige que exista
           # el agregador «CI / Build, format y tests (push)». Solo se admiten saltados los dos
           # jobs de producción, que dentro del run de CI no corren nunca (producción no sale de CI).
+          # Se pagina hasta una página vacía y solo cuentan los contextos « (push)»: los
+          # « (pull_request)» del mismo SHA no deciden. k6 (informativo) no se exige.
+          # LÍMITE: cualquier rama puede publicar estados sobre cualquier SHA (ver la
+          # cabecera); el sufijo « (push)» y SALTABLES aún no se han visto en un push real
+          # a main: se miden en el primero.
           python3 - <<'PY'
           import json, os, sys, urllib.request
           base = f"{os.environ['GITHUB_SERVER_URL']}/api/v1/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['SHA_DESPLEGADO']}/statuses"
@@ -835,17 +869,20 @@ jobs:
           while True:
               req = urllib.request.Request(f"{base}?limit=50&page={pagina}", headers={"Authorization": f"token {os.environ['TOKEN_LECTURA']}"})
               lote = json.load(urllib.request.urlopen(req, timeout=30))
-              todos += lote
-              if len(lote) < 50:
+              if not lote:
                   break
+              todos += lote
               pagina += 1
               if pagina > 40:
                   sys.exit("::error::demasiadas páginas de estados; no se puede decidir")
           ultimo = {}
           for s in todos:
               c = s.get("context", "")
-              if c.startswith("CI / ") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
+              if c.startswith("CI / ") and c.endswith(" (push)") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
                   ultimo[c] = s
+          # k6 es informativo en ci.yml (continue-on-error): ni se exige ni bloquea.
+          for c in [c for c in ultimo if c.startswith("CI / Prueba de carga base")]:
+              del ultimo[c]
           SALTABLES = {"CI / Aprobar despliegue a producción (push)", "CI / Desplegar a producción (push)"}
           AGREGADOR = "CI / Build, format y tests (push)"
           malos = []
@@ -896,20 +933,20 @@ jobs:
       - name: Preparar clave SSH
         # D6: clave PROPIA de staging (`--clave staging` en authorized_keys:
         # solo staging y muestreo-memoria, nunca producción), secreto de
-        # repositorio. Mientras VPS_SSH_KEY_STAGING no exista se usa la clave
-        # antigua, para no cortar el despliegue (ver "Las claves SSH").
+        # repositorio.
+        # FORGEJO: sin transición a la clave antigua. VPS_SSH_KEY admite los
+        # cuatro modos, producción incluida, y en Forgejo la leería cualquier
+        # rama: no se lee aquí. Sin VPS_SSH_KEY_STAGING el paso falla cerrado.
         env:
           CLAVE_NUEVA: ${{ secrets.VPS_SSH_KEY_STAGING }}
-          CLAVE_ANTIGUA: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          install -m 600 -D /dev/null ~/.ssh/id_ed25519
-          if [ -n "$CLAVE_NUEVA" ]; then
-            printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
-            echo "Clave SSH usada: VPS_SSH_KEY_STAGING"
-          else
-            printf '%s\n' "$CLAVE_ANTIGUA" > ~/.ssh/id_ed25519
-            echo "::warning::VPS_SSH_KEY_STAGING no está cargado: se usa VPS_SSH_KEY (transición D6, ver RUNBOOK-CLAVES-SSH-D6-P32)"
+          if [ -z "$CLAVE_NUEVA" ]; then
+            echo "::error::VPS_SSH_KEY_STAGING no está cargado; en Forgejo no hay transición a VPS_SSH_KEY"
+            exit 1
           fi
+          install -m 600 -D /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
+          echo "Clave SSH usada: VPS_SSH_KEY_STAGING"
           # Clave de host FIJADA, no aprendida. `ssh-keyscan` en cada ejecucion
           # confia en la primera clave que le contesten: si alguien se interpone
           # una sola vez, el despliegue le entrega la sesion sin distinguirlo de
@@ -957,19 +994,18 @@ jobs:
         # FORGEJO: aquí NO hay secretos de environment. Cualquier secreto es de
         # repositorio y lo lee cualquier job de cualquier rama; por eso ni
         # VPS_SSH_KEY_PRODUCCION ni VPS_SSH_KEY se cargan en Forgejo (ver la
-        # cabecera), y este paso falla sin clave, que es el lado seguro.
+        # cabecera). VPS_SSH_KEY no se lee aquí, y sin clave el paso falla
+        # cerrado en el acto.
         env:
           CLAVE_NUEVA: ${{ secrets.VPS_SSH_KEY_PRODUCCION }}
-          CLAVE_ANTIGUA: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          install -m 600 -D /dev/null ~/.ssh/id_ed25519
-          if [ -n "$CLAVE_NUEVA" ]; then
-            printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
-            echo "Clave SSH usada: VPS_SSH_KEY_PRODUCCION"
-          else
-            printf '%s\n' "$CLAVE_ANTIGUA" > ~/.ssh/id_ed25519
-            echo "::warning::VPS_SSH_KEY_PRODUCCION no está cargado: se usa VPS_SSH_KEY (transición D6, ver RUNBOOK-CLAVES-SSH-D6-P32)"
+          if [ -z "$CLAVE_NUEVA" ]; then
+            echo "::error::VPS_SSH_KEY_PRODUCCION no está cargado: en Forgejo producción no se despliega desde CI (ver la cabecera)"
+            exit 1
           fi
+          install -m 600 -D /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
+          echo "Clave SSH usada: VPS_SSH_KEY_PRODUCCION"
           echo "$VPS_HOST_KEY" >> ~/.ssh/known_hosts
 
       - name: Actualizar secretos de producción (REC-014/P37)
@@ -979,6 +1015,10 @@ jobs:
         # real sigue siendo la única fuente, exactamente como antes de este
         # cambio (ver deploy/ci-deploy.sh, actualizar_secretos_produccion, el
         # no-op con stdin vacío).
+        #
+        # FORGEJO: el párrafo siguiente describe GitHub y es falso aquí: en
+        # Forgejo `environment:` no da ni restringe acceso a secretos, y los
+        # secretos de aplicación de producción no se cargan (ver la cabecera).
         #
         # Corre en ESTE job — el único con `environment: produccion`, que es
         # lo que da acceso a estos secretos — y NO en el job "produccion" de
@@ -1101,19 +1141,18 @@ jobs:
         # en authorized_keys).
         # FORGEJO: `environment: produccion` no restringe secretos aquí; ni
         # VPS_SSH_KEY_PRODUCCION ni VPS_SSH_KEY se cargan en Forgejo (ver la
-        # cabecera), y sin ellas este paso falla, que es el lado seguro.
+        # cabecera). VPS_SSH_KEY no se lee aquí, y sin clave el paso falla
+        # cerrado en el acto.
         env:
           CLAVE_NUEVA: ${{ secrets.VPS_SSH_KEY_PRODUCCION }}
-          CLAVE_ANTIGUA: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          install -m 600 -D /dev/null ~/.ssh/id_ed25519
-          if [ -n "$CLAVE_NUEVA" ]; then
-            printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
-            echo "Clave SSH usada: VPS_SSH_KEY_PRODUCCION"
-          else
-            printf '%s\n' "$CLAVE_ANTIGUA" > ~/.ssh/id_ed25519
-            echo "::warning::VPS_SSH_KEY_PRODUCCION no está cargado: se usa VPS_SSH_KEY (transición D6, ver RUNBOOK-CLAVES-SSH-D6-P32)"
+          if [ -z "$CLAVE_NUEVA" ]; then
+            echo "::error::VPS_SSH_KEY_PRODUCCION no está cargado: en Forgejo producción no se despliega desde CI (ver la cabecera)"
+            exit 1
           fi
+          install -m 600 -D /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$CLAVE_NUEVA" > ~/.ssh/id_ed25519
+          echo "Clave SSH usada: VPS_SSH_KEY_PRODUCCION"
           # Clave de host FIJADA, no aprendida. `ssh-keyscan` en cada ejecucion
           # confia en la primera clave que le contesten: si alguien se interpone
           # una sola vez, el despliegue le entrega la sesion sin distinguirlo de

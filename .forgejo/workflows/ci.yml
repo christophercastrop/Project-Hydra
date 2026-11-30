@@ -12,7 +12,8 @@
 #     localhost:5432 (ver el paso «Puente…»).
 #   - Artefactos con las acciones de Forgejo (forgejo/upload-artifact y download-artifact
 #     v4, sin el chequeo GHES que rechaza cualquier servidor que no sea github.com).
-#   - Integración y E2E: 4 bloques cada uno, como mucho 2 a la vez (2 tandas).
+#   - Integración y E2E: 4 bloques cada uno; integración de uno en uno (max-parallel 1,
+#     contención medida en el run 22) y E2E como mucho 2 a la vez.
 # Los comentarios heredados que hablan de la cola de fusión describen el original.
 name: CI
 
@@ -32,12 +33,18 @@ on:
 # fuera a propósito: cada entrada tiene su propia referencia, y cancelar una
 # construcción de la cola la retiraría de la fila.
 concurrency:
-  # FORGEJO: en un PR se cancela lo obsoleto. En un push a main el grupo es por SHA, así
-  # que un push nuevo NUNCA cancela el run anterior: ese run lleva dentro el despliegue a
-  # staging (job `desplegar-staging`), y cortarlo a mitad dejaba staging a medio desplegar.
-  # Los despliegues los serializa la concurrencia propia de deploy.yml (sin cancelar).
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: true
+  # FORGEJO: grupo por ref. En un PR se cancela lo obsoleto. En un push a main NO se
+  # cancela: ese run lleva dentro el despliegue a staging (job `desplegar-staging`) y
+  # cortarlo a mitad dejaba staging a medio desplegar. Tampoco corre en paralelo: el run
+  # nuevo espera en cola a que termine el anterior (si llega un tercero, desplaza al que
+  # esperaba, que de todos modos ya no sería la punta; semántica de GitHub, sin medir en
+  # Forgejo, que solo se puede medir con dos push seguidos a main). Así nunca hay dos bloques de
+  # integración de main a la vez (contención del run 22) ni un run obsoleto ocupando el
+  # runner (revisión r2 de la PR #1, hallazgo 2). Que Forgejo serialice los despliegues
+  # con la concurrencia de deploy.yml es HIPÓTESIS, no medido; lo medido es el `flock`
+  # de ci-deploy.sh en el VPS.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   DOTNET_NOLOGO: true
@@ -1402,6 +1409,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # FORGEJO: el demonio Docker es el del host y lo comparten todos los jobs (hallazgo 2
+    # de la revisión de la PR #1). Con una etiqueta fija (`caemanager:ci`), dos runs a la
+    # vez examinaban uno la imagen del otro en los assets y en Trivy. La etiqueta lleva
+    # el run y el intento, y se borra al final (revisión r2, hallazgo 3).
+    env:
+      IMAGEN_CI: caemanager:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -1473,7 +1486,7 @@ jobs:
           file: Dockerfile
           push: false
           load: true
-          tags: caemanager:ci
+          tags: ${{ env.IMAGEN_CI }}
           build-args: ${{ steps.espejo-ubuntu.outputs.build-args }}
 
       - name: Elegir el espejo de reserva para el segundo intento
@@ -1502,7 +1515,7 @@ jobs:
           file: Dockerfile
           push: false
           load: true
-          tags: caemanager:ci
+          tags: ${{ env.IMAGEN_CI }}
           build-args: ${{ steps.espejo-reserva.outputs.build-args }}
 
       - name: Fallar si los dos intentos del build fallaron
@@ -1518,7 +1531,11 @@ jobs:
       - name: Comprobar los assets de Blazor en la imagen
         run: |
           set -euo pipefail
-          docker run --rm --entrypoint ls caemanager:ci /app/wwwroot/_framework | tee assets.txt
+          case "$IMAGEN_CI" in
+            caemanager:ci-[0-9]*-[0-9]*) ;;
+            *) echo "::error::Etiqueta de imagen sin run ni intento ($IMAGEN_CI): se compartiría con otros runs"; exit 1 ;;
+          esac
+          docker run --rm --entrypoint ls "$IMAGEN_CI" /app/wwwroot/_framework | tee assets.txt
           grep -qx 'blazor.web.js' assets.txt || { echo "::error::La imagen no trae _framework/blazor.web.js"; exit 1; }
 
       # P2 #25 de Project-Hydra-Negocio/MATURITY_REVIEW.md: escaneo de la imagen de
@@ -1614,7 +1631,11 @@ jobs:
           trivy image --skip-db-update --no-progress \
             --cache-dir "$CACHE_TRIVY" \
             --severity CRITICAL,HIGH --ignore-unfixed --ignorefile .trivyignore \
-            --format table --exit-code 1 caemanager:ci
+            --format table --exit-code 1 "$IMAGEN_CI"
+
+      - name: Borrar la imagen del run (Forgejo)
+        if: always()
+        run: docker rmi "$IMAGEN_CI" || true
 
   bunit-tests:
     name: Tests de componentes (bUnit)
