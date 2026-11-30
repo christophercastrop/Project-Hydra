@@ -71,7 +71,7 @@ public class ResponderConversacionUltimoEntranteTests
         UltimoMensajeEntrante.Elegir([]).Should().BeNull();
     }
 
-    /// <summary>Casos con el bit alto del primer byte y bytes que el orden por campos de .NET (little-endian) invertiría.</summary>
+    /// <summary>Casos que un orden por los bytes en memoria de .NET (little-endian, ToByteArray() sin bigEndian) invertiría respecto al de uuid.</summary>
     [Theory]
     [InlineData("80000000-0000-0000-0000-000000000000", "7fffffff-ffff-ffff-ffff-ffffffffffff")]
     [InlineData("01000000-0000-0000-0000-000000000000", "00ffffff-ffff-ffff-ffff-ffffffffffff")]

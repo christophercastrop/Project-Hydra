@@ -6,8 +6,9 @@ namespace CaeManager.Application.Comunicaciones;
 /// Elige «el último entrante» de un hilo con desempate determinista: FechaUtc descendente y, a igual FechaUtc,
 /// Id descendente con el orden de <c>uuid</c> de PostgreSQL (memcmp sobre los 16 bytes en orden de red). Es el mismo
 /// criterio que <c>ORDER BY "FechaUtc" DESC, "Id" DESC LIMIT 1</c> en la base de datos, así que el «Para» que
-/// anuncia la vista de propuestas y el destinatario real del envío coinciden. <see cref="Guid.CompareTo(Guid)"/> de .NET
-/// NO sirve: compara por campos (int, short, short, bytes) y ordena distinto.
+/// anuncia la vista de propuestas y el destinatario real del envío coinciden. La comparación se
+/// hace sobre los bytes en orden de red a propósito, sin depender del orden interno de <see cref="Guid"/>:
+/// <c>ToByteArray()</c> sin <c>bigEndian</c> (orden de memoria de .NET) sí ordenaría distinto.
 /// </summary>
 public static class UltimoMensajeEntrante
 {
