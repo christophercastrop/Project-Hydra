@@ -130,8 +130,8 @@ jobs:
     # --blame-hang (ver ese paso). Sin esto, el techo es el de GitHub, 6 h: el
     # 2026-10-26 (PR #1729) el bloque 1 estuvo 78 min colgado en ese paso
     # hasta que alguien canceló a mano.
-    # En Forgejo el paso sube a 65 min (ver «Ejecutar el bloque»), y el job a 100.
-    timeout-minutes: 100
+    # En Forgejo el paso sube a 110 min (ver «Ejecutar el bloque»), y el job a 140.
+    timeout-minutes: 140
     needs: [alcance, compilacion-compartida]
     if: ${{ !cancelled() && needs.compilacion-compartida.result == 'success' && (github.event_name == 'push' || needs.alcance.outputs.integracion != 'false') }}
     permissions:
@@ -414,15 +414,19 @@ jobs:
       # recálculos completos por Tenant) pasó 10 min sin terminar y blame abortó el
       # host. En el runner local se da a blame 25 min; si vuelve a saltar con ese
       # margen, es un cuelgue y no lentitud.
+      # Run 20 (tarea 194): no era un cuelgue. El test pasó en 25 min 29 s y el bloque
+      # seguía pasando tests cuando lo cortó el tope de 65 min, con 539 checkpoints
+      # forzados de postgres (contención de E/S). Blame sube a 40 min, el paso a 110
+      # y el job a 140, todo solo en el runner local.
       - name: Ejecutar el bloque
-        timeout-minutes: 65
+        timeout-minutes: 110
         run: >
           dotnet test tests/CaeManager.IntegrationTests --no-build --logger "console;verbosity=normal"
           --logger "trx;LogFileName=bloque-${{ matrix.bloque }}.trx"
           --filter "${{ steps.reparto.outputs.filtro }}"
           --collect "XPlat Code Coverage" --results-directory ./coverage/integration
           --settings tests/CaeManager.IntegrationTests/coverlet.runsettings
-          --blame-hang --blame-hang-timeout 25min --blame-hang-dump-type none
+          --blame-hang --blame-hang-timeout 40min --blame-hang-dump-type none
           -- xUnit.MaxParallelThreads=8
 
       # Diagnostico para la PROXIMA vez que un bloque falle con algo raro
