@@ -1073,7 +1073,7 @@ public class IngestaWebhookServiceTests
 
         await servicio.ProcesarAsync(new EventoWebhook(conexion.Id, "{\"value\":[{}]}"), CancellationToken.None);
 
-        // Las tres se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
+        // Las cinco se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee a demanda).
         var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
         adjuntos.Should().HaveCount(5);
         adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue("la firma con isInline, imagen y cid citado en el cuerpo queda fuera del recuento");
@@ -1109,6 +1109,9 @@ public class IngestaWebhookServiceTests
     // La cita acaba donde acaba el identificador: un prefijo no cita al adjunto.
     [InlineData(true, "image/png", "firma001", CuerpoConFirma, false)]
     [InlineData(true, "image/png", "firma001@01D9", "<img src=\"cid:firma001@01D9-otra\">", false)]
+    [InlineData(true, "image/png", "firma001@01D9", "<img src=\"cid:firma001@01D9-otra\"><img src=\"cid:firma001@01D9\">", true)]
+    [InlineData(true, "image/png", "<>", "<img src=\"cid:\">", false)]
+    [InlineData(true, "image/png", "", "<img src=\"cid:\"> cid: ", false)]
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo=v2\">", false)]
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo/v2\">", false)]
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo&quot;>", true)]

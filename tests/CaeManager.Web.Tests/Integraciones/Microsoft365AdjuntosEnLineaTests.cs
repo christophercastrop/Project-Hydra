@@ -111,6 +111,32 @@ public class Microsoft365AdjuntosEnLineaTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Solo_un_400_repite_la_lectura_con_menos_campos_de_adjunto(HttpStatusCode estado)
+    {
+        // Repetir de inmediato un 429 o un 503 agravaría el límite de Graph: el reintento es solo para el $select rechazado.
+        var peticiones = 0;
+        var handler = new EstadoFijoHandler(estado, () => peticiones++);
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        peticiones.Should().Be(1);
+    }
+
+    private sealed class EstadoFijoHandler(HttpStatusCode estado, Action alPedir) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            alPedir();
+            return Task.FromResult(new HttpResponseMessage(estado) { Content = new StringContent("{}", Encoding.UTF8, "application/json") });
+        }
+    }
+
+    [Theory]
     [InlineData("""[{"id":"a-1","name":"informe.pdf","contentType":"application/pdf","size":20}]""")]
     [InlineData("""[{"id":"a-1","name":"informe.pdf","contentType":"application/pdf","size":20,"isInline":null}]""")]
     public async Task Sin_isInline_el_adjunto_cuenta_como_adjunto_normal(string adjuntos)
