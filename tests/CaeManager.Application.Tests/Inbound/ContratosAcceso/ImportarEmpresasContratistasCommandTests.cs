@@ -105,7 +105,7 @@ public class ImportarEmpresasContratistasCommandTests
             "el CIF repetido manda antes que la razón social que falta: la fila 3 ya resolvió esa Empresa contratista");
         informe.Filas.Where(f => f.Resultado != ResultadoFilaEmpresaContratista.Rechazada).Should().OnlyContain(f => f.Motivo == null);
         (informe.Creadas, informe.Reutilizadas, informe.Rechazadas).Should().Be((1, 1, 4));
-        _sender!.Enviadas.Should().Be(4, "las filas 6 y 7 se resuelven en el fichero, sin volver a enviar el alta");
+        _sender!.Enviadas.Should().Be(2, "las filas 2 y 4 no pasan la validación del alta y las filas 6 y 7 se resuelven en el fichero: ninguna se envía");
         _repositorio.Empresas.Should().HaveCount(2);
         _unitOfWork.VecesGuardado.Should().Be(1, "solo la fila 3 crea algo; cada alta guarda la suya");
         existente.RazonSocial.Should().Be("Excavaciones Ebro S.L.");
@@ -172,6 +172,8 @@ public class ImportarEmpresasContratistasCommandTests
             .Errors.Select(e => e.ErrorMessage).Should().Equal("El fichero supera el máximo de 1000 filas por importación.");
         validador.Validate(new ImportarEmpresasContratistasCommand(Filas(ImportarEmpresasContratistasCommand.MaximoFilas)))
             .IsValid.Should().BeTrue();
+        validador.Validate(new ImportarEmpresasContratistasCommand([new(2, CifLibre, "Montajes Moncayo S.L."), null!]))
+            .Errors.Select(e => e.ErrorMessage).Should().Equal("El fichero trae una fila vacía.");
     }
 
     /// <summary>

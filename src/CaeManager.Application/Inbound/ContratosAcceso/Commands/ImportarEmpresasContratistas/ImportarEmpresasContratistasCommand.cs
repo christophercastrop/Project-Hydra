@@ -41,7 +41,8 @@ public sealed record InformeImportacionEmpresasContratistas(IReadOnlyList<FilaIm
 /// un CIF repetido que el alta de una en una. Esta importación no escribe nada por su cuenta.
 /// <para>
 /// Fila a fila, no todo o nada (decisión derivada de IN-34: el código vecino no fija la transaccionalidad de un alta masiva de
-/// Inbound): cada alta guarda su fila, una fila rechazada no deshace las anteriores y el informe dice qué pasó con cada una. Un
+/// Inbound): cada alta guarda su fila, una fila rechazada no deshace las anteriores y el informe dice qué pasó con cada una. Si una
+/// excepción inesperada corta el lote a medias, las filas ya guardadas persisten y el informe se pierde. Un
 /// segundo envío del mismo fichero no duplica nada: las filas ya creadas vuelven como reutilizadas.
 /// </para>
 /// <para>
@@ -70,12 +71,19 @@ public class ImportarEmpresasContratistasCommandValidator : AbstractValidator<Im
             .NotEmpty().WithMessage("El fichero no tiene ninguna Empresa contratista que importar.")
             .Must(f => f.Count <= ImportarEmpresasContratistasCommand.MaximoFilas)
             .WithMessage($"El fichero supera el máximo de {ImportarEmpresasContratistasCommand.MaximoFilas} filas por importación.");
+
+        RuleForEach(c => c.Filas).NotNull().WithMessage("El fichero trae una fila vacía.");
     }
 }
 
 public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound autorizacionInbound, ISender sender)
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
+    // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
+    // llegue al pipeline como excepción (LoggingBehavior la contaría como fallo de salud y la registraría con su traza). El
+    // pipeline sigue validando el alta al enviarla.
+    private static readonly DarDeAltaEmpresaContratistaCommandValidator ValidadorAlta = new();
+
     public async Task<Result<InformeImportacionEmpresasContratistas>> Handle(
         ImportarEmpresasContratistasCommand request, CancellationToken cancellationToken)
     {
@@ -109,14 +117,19 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
     private async Task<FilaImportadaEmpresaContratista> AltaAsync(
         FilaEmpresaContratistaAImportar fila, string cif, CancellationToken cancellationToken)
     {
+        var comando = new DarDeAltaEmpresaContratistaCommand(cif, fila.RazonSocial ?? string.Empty);
+        var validacion = await ValidadorAlta.ValidateAsync(comando, cancellationToken);
+        if (!validacion.IsValid)
+            return Rechazada(fila, cif, string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct()));
+
         Result<EmpresaContratistaDadaDeAlta> alta;
         try
         {
-            alta = await sender.Send(new DarDeAltaEmpresaContratistaCommand(cif, fila.RazonSocial ?? string.Empty), cancellationToken);
+            alta = await sender.Send(comando, cancellationToken);
         }
         catch (ValidationException invalida)
         {
-            // La validación del alta (ValidationBehavior) corre antes de su handler: la fila no ha escrito nada.
+            // Defensa: la validación del alta (ValidationBehavior) corre antes de su handler, así que la fila no ha escrito nada.
             return Rechazada(fila, cif, string.Join(" ", invalida.Errors.Select(e => e.ErrorMessage).Distinct()));
         }
 
