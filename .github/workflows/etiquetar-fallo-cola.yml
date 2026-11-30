@@ -19,7 +19,9 @@ name: Etiquetar fallo de la cola
 # varias construcciones especulativas, un grupo puede fallar por un defecto de una PR
 # que va delante (cascada); entonces la PR de detrás también recibe la etiqueta. Es un
 # falso positivo barato y a propósito: solo le cuesta una ejecución completa en su
-# siguiente push, y los minutos de Actions no se pagan en un repositorio público.
+# siguiente push. (Medido en HydraProyect, público, donde los minutos de Actions no
+# se pagaban. En el repositorio personal privado no hay cola de fusión, así que este
+# workflow no se dispara; si la cola vuelve, la ejecución extra sí gasta minutos.)
 # Distinguir el culpable exigiría reconstruir la cola, y equivocarse en el otro
 # sentido devuelve justo el fallo que este workflow quiere cortar.
 #

@@ -7,16 +7,15 @@
 # excepción va aquí, con su motivo; una excepción nueva sin motivo no se acepta
 # en revisión.
 #
-# Excepciones que NO pueden ir en este fichero sin atarse a un número de línea,
-# y por eso van en un comentario `zizmor: ignore[artipacked]` sobre el propio
-# checkout (el motivo, aquí):
-#   - ci.yml, jobs extension-arneses, build-and-test y migraciones-pendientes:
-#     después del checkout hacen `git fetch` de la rama o del SHA base, y en un
-#     repositorio privado ese fetch necesita la credencial que deja el
-#     checkout. Ninguno de los tres sube el directorio de trabajo como
-#     artefacto (suben cobertura, informes o un zip de runner.temp), que es el
-#     riesgo que vigila `artipacked`. Al tocar las subidas de esos jobs, revisar
-#     que siga siendo así.
+# Credencial del fetch. Todos los checkouts llevan `persist-credentials: false`,
+# sin excepción. Los tres pasos de ci.yml que después hacen `git fetch` de la
+# rama o del SHA base (jobs extension-arneses, build-and-test y
+# migraciones-pendientes) lo necesitan autenticado, porque el repositorio es
+# privado: reciben `github.token` en el `env:` de ese paso y lo pasan al fetch
+# con GIT_CONFIG_COUNT, sin escribirlo en .git/config ni en la línea de órdenes.
+# Así la credencial no queda en disco mientras corren después `npm ci`,
+# Playwright o `dotnet restore` (código de terceros). Hasta 2026-11-30 esos tres
+# checkouts persistían la credencial con `zizmor: ignore[artipacked]`.
 rules:
   dangerous-triggers:
     ignore:

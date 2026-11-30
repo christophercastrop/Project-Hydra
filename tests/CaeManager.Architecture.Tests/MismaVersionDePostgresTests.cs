@@ -37,7 +37,9 @@ namespace CaeManager.Architecture.Tests;
 /// desde cualquier otro registro se ve y cuenta como divergente, y producción misma
 /// se sigue exigiendo sin prefijo. En <c>.github/workflows/</c> el espejo es además
 /// obligatorio en todas las referencias: una sola que vuelva a Docker Hub devuelve
-/// el fallo a su job aunque el digest coincida.
+/// el fallo a su job aunque el digest coincida. Y los servicios (líneas
+/// <c>image:</c>) solo pueden bajar del espejo GHCR: ECR Public se admite como
+/// origen de la copia, no como registro de un servicio.
 /// </para>
 ///
 /// <para>
@@ -55,9 +57,15 @@ public class MismaVersionDePostgresTests
     // nombre, etiqueta y digest son la misma imagen (ver el resumen de la clase).
     private static readonly string[] EspejosPermitidos =
     {
-        "ghcr.io/christophercastrop/",
+        EspejoDeLosServicios,
         "public.ecr.aws/docker/library/",
     };
+
+    // Los servicios de la CI (líneas `image:` de .github/workflows/) bajan SOLO de
+    // aquí. ECR Public sigue permitido fuera de `image:` (el origen de la copia en
+    // espejo-postgres.yml), pero un servicio que bajara de ECR directo volvería al
+    // «Data limit exceeded» aunque etiqueta y digest coincidan.
+    private const string EspejoDeLosServicios = "ghcr.io/christophercastrop/";
 
     // Prefijo de registro y ruta delante del nombre (`docker.io/library/`,
     // `public.ecr.aws/docker/library/`, `localhost:5000/`…). Se captura
@@ -120,8 +128,20 @@ public class MismaVersionDePostgresTests
             .ToList();
 
         workflowsSinEspejo.Should().BeEmpty(
-            "los servicios de PostgreSQL de la CI se descargan de un espejo permitido (GHCR del repositorio o ECR Public) y no de Docker Hub, " +
+            "las referencias a PostgreSQL de la CI usan un espejo permitido (GHCR del repositorio o ECR Public) y no Docker Hub, " +
             "que limita las descargas sin autenticar desde las IP compartidas de los runners");
+
+        var serviciosDeLaCi = referencias
+            .Where(r => r.Fichero.StartsWith(".github/workflows/", StringComparison.Ordinal) && r.EsLineaDeImagen)
+            .ToList();
+        serviciosDeLaCi.Should().HaveCountGreaterThanOrEqualTo(6,
+            "hay seis servicios de PostgreSQL en los workflows (tres en ci.yml, uno en integraciones-con-clave.yml y dos en seguridad-codigo.yml)");
+        serviciosDeLaCi
+            .Where(r => !r.Imagen.StartsWith(EspejoDeLosServicios, StringComparison.Ordinal))
+            .Select(r => $"{r.Fichero}:{r.Linea}: {r.Imagen}")
+            .Should().BeEmpty(
+                $"los servicios de PostgreSQL de la CI bajan del espejo {EspejoDeLosServicios}: ECR Public directo da «Data limit exceeded» " +
+                "en los runners alojados (runs 46459601332, 46460518864 y 46464448142)");
 
         var divergentes = referencias
             .Where(r => SinEspejo(r.Imagen) != produccion)
@@ -187,12 +207,12 @@ public class MismaVersionDePostgresTests
             var deImagen = LineaDeImagen.Match(linea);
             if (deImagen.Success)
             {
-                yield return new Referencia(ficheroRelativo, i + 1, deImagen.Groups["ref"].Value);
+                yield return new Referencia(ficheroRelativo, i + 1, deImagen.Groups["ref"].Value, EsLineaDeImagen: true);
                 continue;
             }
 
             foreach (Match suelta in ReferenciaSuelta.Matches(linea))
-                yield return new Referencia(ficheroRelativo, i + 1, suelta.Groups["ref"].Value);
+                yield return new Referencia(ficheroRelativo, i + 1, suelta.Groups["ref"].Value, EsLineaDeImagen: false);
         }
     }
 
@@ -211,5 +231,5 @@ public class MismaVersionDePostgresTests
         return actual.FullName;
     }
 
-    private sealed record Referencia(string Fichero, int Linea, string Imagen);
+    private sealed record Referencia(string Fichero, int Linea, string Imagen, bool EsLineaDeImagen);
 }

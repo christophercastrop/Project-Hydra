@@ -24,6 +24,7 @@ using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -305,28 +306,33 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().NotContain("Más acciones del contrato", "sin Cancelar ni Eliminar posibles no hay menú vacío");
     }
 
+    // Los dos tests del menú «Más acciones» abren el menú con ClickAsync y no con Click(): Click() de bUnit es
+    // fire-and-forget (ver TiposDocumentoVacioPorFiltroTests). MediadorDePrueba.Send hace Task.Yield, así que las
+    // continuaciones de la carga vuelven al Dispatcher por el pool de hilos; si alguna sigue en cola cuando el test
+    // pulsa, Click() devuelve el control antes de que Alternar abra el panel y FindAll("[role=menuitem]") llega vacío
+    // (run 46489205667 de main, 1 fallo de 15.381). ClickAsync espera al manejador y al repintado.
     [Fact]
-    public void Un_contrato_Pendiente_que_aun_no_ha_empezado_se_puede_cancelar_y_eliminar_con_la_version_leida()
+    public async Task Un_contrato_Pendiente_que_aun_no_ha_empezado_se_puede_cancelar_y_eliminar_con_la_version_leida()
     {
         var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Finalizar");
         cut.Markup.Should().Contain("Más acciones del contrato");
-        cut.Find("button[aria-haspopup=menu]").Click();
+        await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
 
         cut.FindAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Contain("Cancelar contrato").And.Contain("Eliminar");
     }
 
     [Fact]
-    public void Eliminar_pide_confirmacion_y_envia_la_baja_con_la_version_leida()
+    public async Task Eliminar_pide_confirmacion_y_envia_la_baja_con_la_version_leida()
     {
         var mediador = Preparar(Contrato(EstadoContratoAcceso.PendienteDeConfirmar, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
-        cut.Find("button[aria-haspopup=menu]").Click();
-        cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").Click();
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").Click();
+        await cut.Find("button[aria-haspopup=menu]").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarContratoAccesoCommand>().Should().ContainSingle());
         var baja = mediador.Enviadas.OfType<EliminarContratoAccesoCommand>().Single();
