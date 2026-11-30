@@ -288,11 +288,12 @@ public class ObtenerPresentesAhoraQueryTests
         var conCarteraA = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id]);
 
         var fueraDeCartera = await PorteriaConEscritura(_portero, sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
-        var dentroDeCartera = await PorteriaConEscritura(_portero, conCarteraA).Handle(new(_centroA.Id), CancellationToken.None);
+        var sinFilaDeAsignacion = Guid.NewGuid();
+        var dentroDeCartera = await PorteriaConEscritura(sinFilaDeAsignacion, conCarteraA).Handle(new(_centroA.Id), CancellationToken.None);
         var soloControlAccesoSinCartera = await Porteria(_portero, alcance: sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
 
         fueraDeCartera.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id), "la fila (usuario, Centro) es de un rol anterior y la cartera actual no incluye el Centro");
-        dentroDeCartera.Presentes.Should().ContainSingle("con el Centro en su Asignación de Cartera, el rol con escritura sí lo ve");
+        dentroDeCartera.Presentes.Should().ContainSingle("con el Centro en su Asignación de Cartera basta, sin fila de asignación de portería");
         soloControlAccesoSinCartera.Presentes.Should().ContainSingle("el rol de control de acceso lo acota la tabla de asignación, no la cartera");
     }
 
