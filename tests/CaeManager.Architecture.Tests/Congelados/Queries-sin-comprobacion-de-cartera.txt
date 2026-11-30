@@ -75,6 +75,11 @@ Inbound.Comercial.Queries.LineaInboundVigente :: LineaInboundVigenteQueryHandler
 # GestionarInbound) y el nombre de esos Centros. Quién ve qué Centro lo decide la tabla de asignación, no la Asignación de
 # Cartera: el alcance de cartera no acota por Centro a un rol que no es de gestión.
 Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso :: ObtenerMisCentrosDeControlAccesoQueryHandler[Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQuery] = 1
+# AF-10 (presentes ahora, vista de porteria): lee los registros de acceso del Centro que la persona de ControlAcceso tiene asignado.
+# Quien ve que Centro lo decide la tabla de asignacion (IUsuarioControlAccesoCentroRepository), no la Asignacion de Cartera,
+# igual que la comprobacion de la credencial y el registro de entradas y salidas. La vista del Gestor CAE
+# (ObtenerPresentesAhoraDelCentroQueryHandler) si comprueba la cartera con CentroVisibleAsync.
+Inbound.AccesoFisico.Presentes :: ObtenerPresentesAhoraEnPorteriaQueryHandler[Inbound.AccesoFisico.Presentes.ObtenerPresentesAhoraEnPorteriaQuery] = 1
 Comunicaciones.Queries.ObtenerCompanerosGestorCae :: ObtenerCompanerosGestorCaeQueryHandler[Comunicaciones.Queries.ObtenerCompanerosGestorCae.ObtenerCompanerosGestorCaeQuery] = 1
 Comunicaciones.Queries.ObtenerMensajesBuzonPersonal :: ObtenerMensajesBuzonPersonalQueryHandler[Comunicaciones.Queries.ObtenerMensajesBuzonPersonal.ObtenerMensajesBuzonPersonalQuery] = 1
 Configuracion.Queries :: ObtenerFiltrosGuardadosQueryHandler[Configuracion.Queries.ObtenerFiltrosGuardadosQuery] = 1
