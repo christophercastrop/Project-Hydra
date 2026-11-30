@@ -141,8 +141,12 @@ jobs:
       # Un bloque que falla no cancela a los demás: de una ejecución interesa
       # ver TODOS los fallos, no solo el primero que aparezca.
       fail-fast: false
-      # FORGEJO: como mucho 2 bloques a la vez (2 tandas); el runner tiene capacidad 2.
-      max-parallel: 2
+      # FORGEJO: un bloque a la vez. Con dos a la vez (capacidad 2 del runner), el
+      # PostgreSQL de servicio de un bloque dejó de responder más de 30 s y 6 tests
+      # cayeron con un timeout de lectura de Npgsql en 10 s (run 22, bloque 2); el
+      # mismo bloque solo pasó entero (1.428 de 1.429, 53 min). La otra plaza del
+      # runner queda para E2E, k6 y el resto de jobs.
+      max-parallel: 1
       matrix:
         bloque: [1, 2, 3, 4]
     # Cada bloque levanta su propio PostgreSQL: son procesos distintos en
