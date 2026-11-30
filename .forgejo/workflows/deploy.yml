@@ -17,6 +17,23 @@
 #     github.com/.../deploy.yml@refs/heads/main, que es lo que el VPS verifica
 #     (deploy/ci-deploy.sh). Desde Forgejo no se puede obtener. El paso «Firmar el
 #     manifiesto» fallará y con él toda la cadena: es el lado seguro. No se relaja aquí.
+#   - SECRETOS DE PRODUCCIÓN: NO SE CARGAN EN FORGEJO (revisión de la PR #1, hallazgo 1).
+#     Forgejo no tiene secretos de environment: `environment: produccion` aquí es solo
+#     una etiqueta, y todo secreto es de repositorio u organización, legible por cualquier
+#     job de cualquier rama que se ejecute en este Forgejo. Por eso VPS_SSH_KEY_PRODUCCION,
+#     VPS_SSH_KEY (la clave antigua: su comando forzado admite los cuatro modos, producción
+#     incluida; staging usa solo VPS_SSH_KEY_STAGING) y los secretos de aplicación de
+#     producción no se cargan mientras no
+#     exista un control en el servidor que rechace lo no desplegable desde main (la firma
+#     verificada en el VPS). Sin ellos los jobs de producción fallan en «Preparar clave
+#     SSH»: es el lado seguro. Producción la despliega Chris a mano.
+#   - BLOQUEOS DE LA FIRMA, además del de cosign (revisión de la PR #1, sin corregir aún):
+#     · Hallazgo 2: todos los jobs del runner montan el socket Docker del host, así que un
+#       job de cualquier rama puede leer o alterar imágenes y contenedores de otros jobs
+#       (incluida la imagen que este workflow construye y firma) antes de que se firme.
+#     · Hallazgo 6: el VPS sigue haciendo `git fetch` a GitHub (deploy/ci-deploy.sh), no
+#       al Forgejo local, así que lo que verifica no es lo que este CI aprobó.
+#     Mientras sigan abiertos, ninguna firma hecha desde este runner prueba la procedencia.
 name: Desplegar
 
 # --- Qué dispara este workflow, y por qué así -------------------------------
@@ -411,7 +428,12 @@ jobs:
     timeout-minutes: 60
     # Único permiso del GITHUB_TOKEN en este workflow: el token OIDC que
     # certifica la firma. Ver "Permisos del GITHUB_TOKEN" en la cabecera.
+    # FORGEJO: más `contents: read`. El repositorio es privado y este job hace checkout
+    # y lee la API de estados de CI con el token del run; con solo `id-token`, el
+    # resto de permisos quedan en none y esas lecturas dependen de cómo interprete
+    # Forgejo un bloque `permissions` parcial (revisión de la PR #1, hallazgo 8).
     permissions:
+      contents: read
       id-token: write
     steps:
       - name: Break-glass — validar confirmación manual
@@ -475,16 +497,46 @@ jobs:
             echo "::error::la vía manual solo se lanza sobre main (se lanzó sobre $GITHUB_REF)"
             exit 1
           fi
-          estado="$(curl -fsS -H "Authorization: token $TOKEN_LECTURA" \
-            "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/commits/${SHA_DESPLEGADO}/status" \
-            | python3 -c 'import json,sys
-          ci=[s for s in json.load(sys.stdin).get("statuses") or [] if s.get("context","").startswith("CI / ")]
-          print("success" if ci and all(s.get("status") == "success" for s in ci) else "no-verde (%d estados de CI)" % len(ci))')"
-          if [ "$estado" != "success" ]; then
-            echo "::error::el CI de $SHA_DESPLEGADO no está en verde en Forgejo ($estado)"
-            exit 1
-          fi
-          echo "CI de $SHA_DESPLEGADO en verde en Forgejo"
+          # /statuses paginado (el estado combinado se corta en 30 contextos) y el último
+          # estado de cada contexto por id. Forgejo publica un job saltado como `success` con
+          # la descripción «Has been skipped»: eso cuenta como NO verde. Se exige que exista
+          # el agregador «CI / Build, format y tests (push)». Solo se admiten saltados los dos
+          # jobs de producción, que dentro del run de CI no corren nunca (producción no sale de CI).
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          base = f"{os.environ['GITHUB_SERVER_URL']}/api/v1/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['SHA_DESPLEGADO']}/statuses"
+          todos, pagina = [], 1
+          while True:
+              req = urllib.request.Request(f"{base}?limit=50&page={pagina}", headers={"Authorization": f"token {os.environ['TOKEN_LECTURA']}"})
+              lote = json.load(urllib.request.urlopen(req, timeout=30))
+              todos += lote
+              if len(lote) < 50:
+                  break
+              pagina += 1
+              if pagina > 40:
+                  sys.exit("::error::demasiadas páginas de estados; no se puede decidir")
+          ultimo = {}
+          for s in todos:
+              c = s.get("context", "")
+              if c.startswith("CI / ") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
+                  ultimo[c] = s
+          SALTABLES = {"CI / Aprobar despliegue a producción (push)", "CI / Desplegar a producción (push)"}
+          AGREGADOR = "CI / Build, format y tests (push)"
+          malos = []
+          for c, s in sorted(ultimo.items()):
+              saltado = "skipped" in (s.get("description") or "").lower()
+              if s.get("status") != "success" or (saltado and c not in SALTABLES):
+                  malos.append(f"{c}: {s.get('status')} ({s.get('description')})")
+          if AGREGADOR not in ultimo:
+              malos.append(f"falta el contexto {AGREGADOR}")
+          elif "skipped" in (ultimo[AGREGADOR].get("description") or "").lower():
+              malos.append(f"{AGREGADOR} se saltó")
+          if malos:
+              print("::error::el CI de %s no está en verde en Forgejo (%d contextos de CI):" % (os.environ["SHA_DESPLEGADO"], len(ultimo)))
+              print("\n".join(malos))
+              sys.exit(1)
+          print("CI de %s en verde en Forgejo (%d contextos de CI)" % (os.environ["SHA_DESPLEGADO"], len(ultimo)))
+          PY
 
       - name: Comprobar que el SHA sigue siendo la punta de main
         # Ver "Rechazo de runs obsoletos" en la cabecera. Solo aplica a la vía
@@ -613,7 +665,7 @@ jobs:
         with:
           name: imagen-despliegue
           path: imagen-despliegue
-          retention-days: 30
+          retention-days: 2
           compression-level: 0
           if-no-files-found: error
           # "Re-run all jobs" vuelve a subir el mismo nombre en el mismo run.
@@ -771,16 +823,46 @@ jobs:
             echo "::error::la vía manual solo se lanza sobre main (se lanzó sobre $GITHUB_REF)"
             exit 1
           fi
-          estado="$(curl -fsS -H "Authorization: token $TOKEN_LECTURA" \
-            "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/commits/${SHA_DESPLEGADO}/status" \
-            | python3 -c 'import json,sys
-          ci=[s for s in json.load(sys.stdin).get("statuses") or [] if s.get("context","").startswith("CI / ")]
-          print("success" if ci and all(s.get("status") == "success" for s in ci) else "no-verde (%d estados de CI)" % len(ci))')"
-          if [ "$estado" != "success" ]; then
-            echo "::error::el CI de $SHA_DESPLEGADO no está en verde en Forgejo ($estado)"
-            exit 1
-          fi
-          echo "CI de $SHA_DESPLEGADO en verde en Forgejo"
+          # /statuses paginado (el estado combinado se corta en 30 contextos) y el último
+          # estado de cada contexto por id. Forgejo publica un job saltado como `success` con
+          # la descripción «Has been skipped»: eso cuenta como NO verde. Se exige que exista
+          # el agregador «CI / Build, format y tests (push)». Solo se admiten saltados los dos
+          # jobs de producción, que dentro del run de CI no corren nunca (producción no sale de CI).
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          base = f"{os.environ['GITHUB_SERVER_URL']}/api/v1/repos/{os.environ['GITHUB_REPOSITORY']}/commits/{os.environ['SHA_DESPLEGADO']}/statuses"
+          todos, pagina = [], 1
+          while True:
+              req = urllib.request.Request(f"{base}?limit=50&page={pagina}", headers={"Authorization": f"token {os.environ['TOKEN_LECTURA']}"})
+              lote = json.load(urllib.request.urlopen(req, timeout=30))
+              todos += lote
+              if len(lote) < 50:
+                  break
+              pagina += 1
+              if pagina > 40:
+                  sys.exit("::error::demasiadas páginas de estados; no se puede decidir")
+          ultimo = {}
+          for s in todos:
+              c = s.get("context", "")
+              if c.startswith("CI / ") and (c not in ultimo or s["id"] > ultimo[c]["id"]):
+                  ultimo[c] = s
+          SALTABLES = {"CI / Aprobar despliegue a producción (push)", "CI / Desplegar a producción (push)"}
+          AGREGADOR = "CI / Build, format y tests (push)"
+          malos = []
+          for c, s in sorted(ultimo.items()):
+              saltado = "skipped" in (s.get("description") or "").lower()
+              if s.get("status") != "success" or (saltado and c not in SALTABLES):
+                  malos.append(f"{c}: {s.get('status')} ({s.get('description')})")
+          if AGREGADOR not in ultimo:
+              malos.append(f"falta el contexto {AGREGADOR}")
+          elif "skipped" in (ultimo[AGREGADOR].get("description") or "").lower():
+              malos.append(f"{AGREGADOR} se saltó")
+          if malos:
+              print("::error::el CI de %s no está en verde en Forgejo (%d contextos de CI):" % (os.environ["SHA_DESPLEGADO"], len(ultimo)))
+              print("\n".join(malos))
+              sys.exit(1)
+          print("CI de %s en verde en Forgejo (%d contextos de CI)" % (os.environ["SHA_DESPLEGADO"], len(ultimo)))
+          PY
 
       - name: Comprobar que el SHA sigue siendo la punta de main
         # Ver "Rechazo de runs obsoletos" en la cabecera. Solo aplica a la vía
@@ -871,10 +953,11 @@ jobs:
 
       - name: Preparar clave SSH
         # D6: clave PROPIA de producción (`--clave produccion` en
-        # authorized_keys: solo produccion y secretos), secreto del
-        # environment `produccion` — solo los jobs que declaran ese
-        # environment (este y `produccion`) pueden leerla. Mientras VPS_SSH_KEY_PRODUCCION no
-        # exista se usa la clave antigua (ver "Las claves SSH").
+        # authorized_keys: solo produccion y secretos).
+        # FORGEJO: aquí NO hay secretos de environment. Cualquier secreto es de
+        # repositorio y lo lee cualquier job de cualquier rama; por eso ni
+        # VPS_SSH_KEY_PRODUCCION ni VPS_SSH_KEY se cargan en Forgejo (ver la
+        # cabecera), y este paso falla sin clave, que es el lado seguro.
         env:
           CLAVE_NUEVA: ${{ secrets.VPS_SSH_KEY_PRODUCCION }}
           CLAVE_ANTIGUA: ${{ secrets.VPS_SSH_KEY }}
@@ -1015,9 +1098,10 @@ jobs:
     steps:
       - name: Preparar clave SSH
         # D6: misma clave que `aprobacion-produccion` (`--clave produccion`
-        # en authorized_keys), legible aquí por declarar este job
-        # `environment: produccion`. Mientras VPS_SSH_KEY_PRODUCCION no exista
-        # se usa la clave antigua, para no cortar el despliegue.
+        # en authorized_keys).
+        # FORGEJO: `environment: produccion` no restringe secretos aquí; ni
+        # VPS_SSH_KEY_PRODUCCION ni VPS_SSH_KEY se cargan en Forgejo (ver la
+        # cabecera), y sin ellas este paso falla, que es el lado seguro.
         env:
           CLAVE_NUEVA: ${{ secrets.VPS_SSH_KEY_PRODUCCION }}
           CLAVE_ANTIGUA: ${{ secrets.VPS_SSH_KEY }}

@@ -32,8 +32,11 @@ on:
 # fuera a propósito: cada entrada tiene su propia referencia, y cancelar una
 # construcción de la cola la retiraría de la fila.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  # FORGEJO: sin cola de fusión que proteger, se cancela siempre lo obsoleto.
+  # FORGEJO: en un PR se cancela lo obsoleto. En un push a main el grupo es por SHA, así
+  # que un push nuevo NUNCA cancela el run anterior: ese run lleva dentro el despliegue a
+  # staging (job `desplegar-staging`), y cortarlo a mitad dejaba staging a medio desplegar.
+  # Los despliegues los serializa la concurrencia propia de deploy.yml (sin cancelar).
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -200,17 +203,36 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y socat postgresql-client
 
+      # Que localhost:5432 responda no basta: si el puerto ya estuviera ocupado, socat
+      # moriría al no poder escuchar y pg_isready contestaría otro servidor. Se exige que
+      # socat siga vivo y que el clúster de localhost sea el mismo (system_identifier) que
+      # el del servicio `postgres` de este job.
       - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        env:
+          PGPASSWORD: postgres
         run: |
           set -euo pipefail
           nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
             > /tmp/puente-postgres.log 2>&1 &
+          pid=$!
+          listo=0
           for _ in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && exit 0
+            if pg_isready -h localhost -U postgres; then listo=1; break; fi
             sleep 1
           done
-          cat /tmp/puente-postgres.log
-          exit 1
+          if [ "$listo" -ne 1 ] || ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::el puente socat no está vivo o localhost:5432 no responde"
+            cat /tmp/puente-postgres.log
+            exit 1
+          fi
+          q="SELECT system_identifier FROM pg_control_system();"
+          id_local=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          id_servicio=$(psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          if [ -z "$id_local" ] || [ "$id_local" != "$id_servicio" ]; then
+            echo "::error::localhost:5432 ($id_local) no es el PostgreSQL del servicio ($id_servicio)"
+            exit 1
+          fi
+          echo "Puente vivo (pid $pid) hacia el clúster $id_servicio"
 
       # "10.0.x" (comodín de banda de features, no solo de parche) resolvió
       # hoy el SDK 10.0.400 nada más publicarse, cuyas referencias implícitas
@@ -480,7 +502,7 @@ jobs:
         with:
           name: postgres-log-bloque-${{ matrix.bloque }}
           path: postgres-bloque-${{ matrix.bloque }}.log
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: ignore
 
       # El .trx y, tras un cuelgue cortado por --blame-hang, el Sequence_*.xml
@@ -497,7 +519,7 @@ jobs:
           path: |
             coverage/integration/**/*.trx
             coverage/integration/**/Sequence_*.xml
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: warn
 
       # El paso de reparto garantiza que el FILTRO no este vacio, pero no que
@@ -607,7 +629,8 @@ jobs:
       # Forgejo 15 guarda la caducidad un día antes de lo pedido: con
       # retention-days: 1 el artefacto nace caducado, y el cron de las 00:00 lo
       # borra aunque el run siga vivo (run 15: los E2E y k6 no pudieron
-      # descargarlo). En .forgejo los artefactos de un solo run piden 2 días.
+      # descargarlo). En .forgejo todos los artefactos piden 2 días (revisión
+      # de la PR #1, hallazgo 9): el Forgejo local no es archivo de informes.
       - name: Publicar compilación compartida
         uses: https://code.forgejo.org/forgejo/upload-artifact@16871d9e8cfcf27ff31822cac382bbb5450f1e1e # v4.3.1 (FORGEJO)
         with:
@@ -809,7 +832,7 @@ jobs:
         with:
           name: talveg-extension-zip
           path: ${{ runner.temp }}/extension-zip/talveg-extension-*.zip
-          retention-days: 30
+          retention-days: 2
           if-no-files-found: error
 
       # Chromium real, DESPUÉS de generar y publicar el zip: así el código de
@@ -864,7 +887,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses]
+    # FORGEJO: también los jobs que en GitHub eran checks obligatorios sueltos, para que
+    # la protección de main exija un solo check (este). Ver «Exigir los checks sueltos…».
+    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses, docker-build, gitleaks, migraciones-pendientes, paquetes-vulnerables, licencias-dependencias, deploy-script-tests]
     # SIEMPRE se ejecuta, incluso si sus dependencias fallan. No es un detalle:
     # un job que se salta reporta su check como "skipped", y la proteccion de
     # rama trata un check obligatorio omitido como aprobado. Sin esto, un bloque
@@ -941,6 +966,31 @@ jobs:
           ALCANCE_INTEGRACION: ${{ needs.alcance.outputs.integracion }}
           ALCANCE_E2E: ${{ needs.alcance.outputs.e2e }}
         run: bash scripts/ci-exigir-dependencias.sh
+
+      # FORGEJO: estos jobs no dependen de `alcance` ni de nada (corren en todo evento),
+      # así que lo único aceptable es success: skipped, failure o cancelled es rojo.
+      # Va aparte de scripts/ci-exigir-dependencias.sh porque ese guion lo comparte
+      # el workflow de GitHub. bunit-tests ya estaba en `needs` sin que nadie mirara
+      # su resultado; se exige aquí también.
+      - name: Exigir los checks sueltos (Forgejo)
+        env:
+          R_DOCKER: ${{ needs.docker-build.result }}
+          R_GITLEAKS: ${{ needs.gitleaks.result }}
+          R_MIGRACIONES: ${{ needs.migraciones-pendientes.result }}
+          R_PAQUETES: ${{ needs.paquetes-vulnerables.result }}
+          R_LICENCIAS: ${{ needs.licencias-dependencias.result }}
+          R_DEPLOY_SCRIPTS: ${{ needs.deploy-script-tests.result }}
+          R_BUNIT: ${{ needs.bunit-tests.result }}
+        run: |
+          mal=0
+          for v in R_DOCKER R_GITLEAKS R_MIGRACIONES R_PAQUETES R_LICENCIAS R_DEPLOY_SCRIPTS R_BUNIT; do
+            echo "$v: ${!v:-<vacío>}"
+            if [ "${!v:-}" != "success" ]; then mal=1; fi
+          done
+          if [ "$mal" -ne 0 ]; then
+            echo "::error::Un check suelto no terminó en success."
+            exit 1
+          fi
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -1170,7 +1220,7 @@ jobs:
         with:
           name: informe-cobertura-por-capas
           path: informe-cobertura-por-capas.md
-          retention-days: 90
+          retention-days: 2
           if-no-files-found: warn
 
       # Ratchet de cobertura (§ 8 del plan de negocio, Horizonte transversal):
@@ -1628,7 +1678,7 @@ jobs:
         with:
           name: blame-bunit-intento-${{ github.run_attempt }}
           path: coverage/web/**/Sequence_*.xml
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: warn
 
       - name: Publicar la cobertura de la Web
@@ -1721,17 +1771,36 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y socat postgresql-client
 
+      # Que localhost:5432 responda no basta: si el puerto ya estuviera ocupado, socat
+      # moriría al no poder escuchar y pg_isready contestaría otro servidor. Se exige que
+      # socat siga vivo y que el clúster de localhost sea el mismo (system_identifier) que
+      # el del servicio `postgres` de este job.
       - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        env:
+          PGPASSWORD: postgres
         run: |
           set -euo pipefail
           nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
             > /tmp/puente-postgres.log 2>&1 &
+          pid=$!
+          listo=0
           for _ in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && exit 0
+            if pg_isready -h localhost -U postgres; then listo=1; break; fi
             sleep 1
           done
-          cat /tmp/puente-postgres.log
-          exit 1
+          if [ "$listo" -ne 1 ] || ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::el puente socat no está vivo o localhost:5432 no responde"
+            cat /tmp/puente-postgres.log
+            exit 1
+          fi
+          q="SELECT system_identifier FROM pg_control_system();"
+          id_local=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          id_servicio=$(psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          if [ -z "$id_local" ] || [ "$id_local" != "$id_servicio" ]; then
+            echo "::error::localhost:5432 ($id_local) no es el PostgreSQL del servicio ($id_servicio)"
+            exit 1
+          fi
+          echo "Puente vivo (pid $pid) hacia el clúster $id_servicio"
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -1878,7 +1947,7 @@ jobs:
         with:
           name: reparto-e2e-bloque-${{ matrix.bloque }}
           path: reparto-e2e/
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: error
 
       # WebAppFixture no reenvía stdout del proceso de CaeManager.Web (ver su
@@ -1937,7 +2006,7 @@ jobs:
             src/CaeManager.Web/bin/Debug/net10.0/App_Data/logs/
             tests/CaeManager.E2ETests/TestResults/
             /tmp/diagnostico-e2e/manifiesto.txt
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: warn
 
   # AGREGADOR DE LOS BLOQUES DE E2E. Conserva el nombre «Tests E2E
@@ -2116,17 +2185,36 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y socat postgresql-client
 
+      # Que localhost:5432 responda no basta: si el puerto ya estuviera ocupado, socat
+      # moriría al no poder escuchar y pg_isready contestaría otro servidor. Se exige que
+      # socat siga vivo y que el clúster de localhost sea el mismo (system_identifier) que
+      # el del servicio `postgres` de este job.
       - name: Puente localhost:5432 al PostgreSQL del job (Forgejo)
+        env:
+          PGPASSWORD: postgres
         run: |
           set -euo pipefail
           nohup socat TCP-LISTEN:5432,bind=127.0.0.1,fork,reuseaddr TCP:postgres:5432 \
             > /tmp/puente-postgres.log 2>&1 &
+          pid=$!
+          listo=0
           for _ in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && exit 0
+            if pg_isready -h localhost -U postgres; then listo=1; break; fi
             sleep 1
           done
-          cat /tmp/puente-postgres.log
-          exit 1
+          if [ "$listo" -ne 1 ] || ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::el puente socat no está vivo o localhost:5432 no responde"
+            cat /tmp/puente-postgres.log
+            exit 1
+          fi
+          q="SELECT system_identifier FROM pg_control_system();"
+          id_local=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          id_servicio=$(psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "$q")
+          if [ -z "$id_local" ] || [ "$id_local" != "$id_servicio" ]; then
+            echo "::error::localhost:5432 ($id_local) no es el PostgreSQL del servicio ($id_servicio)"
+            exit 1
+          fi
+          echo "Puente vivo (pid $pid) hacia el clúster $id_servicio"
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
