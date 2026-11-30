@@ -60,6 +60,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL")));
 
         servicios.AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        servicios.AddScoped<IGeneracionPoliticaExtension, GeneracionPoliticaExtension>();
 
         // La factory REAL, la misma que registra Program.cs — mismo criterio
         // que ClaimDeActivacionDeCuentaTests: sustituirla sería probar el test.
@@ -90,7 +91,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
     public async Task Un_token_recien_emitido_trae_el_rol_y_el_tenant_reales_del_usuario()
     {
         var usuario = await CrearUsuarioAsync("gestor@x.test", Roles.GestorCae);
-        var resultado = await AutenticarAsync(Emitir(usuario));
+        var resultado = await AutenticarAsync(await EmitirAsync(usuario));
 
         resultado.Succeeded.Should().BeTrue();
 
@@ -110,7 +111,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
     public async Task La_identidad_no_se_hace_pasar_por_una_sesion_de_cookie()
     {
         var usuario = await CrearUsuarioAsync("marca@x.test", Roles.CoordinadorCae);
-        var resultado = await AutenticarAsync(Emitir(usuario));
+        var resultado = await AutenticarAsync(await EmitirAsync(usuario));
 
         var identidad = (ClaimsIdentity)resultado.Principal!.Identity!;
         identidad.AuthenticationType.Should().Be(ExtensionAuthenticationSchemeOptions.NombreEsquema);
@@ -127,7 +128,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
     public async Task Invalidar_el_security_stamp_revoca_los_tokens_ya_emitidos()
     {
         var usuario = await CrearUsuarioAsync("revocado@x.test", Roles.GestorCae);
-        var token = Emitir(usuario);
+        var token = await EmitirAsync(usuario);
 
         (await AutenticarAsync(token)).Succeeded.Should().BeTrue("el token vale antes de revocar");
 
@@ -146,7 +147,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
     public async Task Una_cuenta_bloqueada_no_autentica()
     {
         var usuario = await CrearUsuarioAsync("bloqueado@x.test", Roles.GestorCae);
-        var token = Emitir(usuario);
+        var token = await EmitirAsync(usuario);
 
         using (var ambito = _servicios.CreateScope())
         {
@@ -168,7 +169,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         var usuario = await CrearUsuarioAsync(
             "temporal@x.test", Roles.GestorCae, debeCambiarContrasena: true);
 
-        (await AutenticarAsync(Emitir(usuario))).Succeeded.Should().BeFalse(
+        (await AutenticarAsync(await EmitirAsync(usuario))).Succeeded.Should().BeFalse(
             "la extensión no puede ser la puerta que se salta lo que la UI exige en cada navegación");
     }
 
@@ -176,7 +177,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
     public async Task Un_token_manipulado_no_autentica()
     {
         var usuario = await CrearUsuarioAsync("manipulado@x.test", Roles.GestorCae);
-        var token = Emitir(usuario);
+        var token = await EmitirAsync(usuario);
 
         var alterado = token[..^2] + (token.EndsWith("aa", StringComparison.Ordinal) ? "bb" : "aa");
 
@@ -220,12 +221,62 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         var largo = await CrearUsuarioAsync("plazo-largo@x.test", Roles.GestorCae, tenant: otroTenant);
         var ahora = DateTimeOffset.UtcNow;
 
-        (await AutenticarAsync(Emitir(corto, ultimaInteraccion: ahora.AddMinutes(-4)))).Succeeded.Should().BeTrue(
+        (await AutenticarAsync(await EmitirAsync(corto, ultimaInteraccion: ahora.AddMinutes(-4)))).Succeeded.Should().BeTrue(
             "dentro de los 5 minutos de su Tenant propietario");
-        (await AutenticarAsync(Emitir(corto, ultimaInteraccion: ahora.AddMinutes(-6)))).Succeeded.Should().BeFalse(
+        (await AutenticarAsync(await EmitirAsync(corto, ultimaInteraccion: ahora.AddMinutes(-6)))).Succeeded.Should().BeFalse(
             "seis minutos sin interacción vencen la sesión de origen con el plazo de su Tenant propietario");
-        (await AutenticarAsync(Emitir(largo, ultimaInteraccion: ahora.AddMinutes(-6)))).Succeeded.Should().BeTrue(
+        (await AutenticarAsync(await EmitirAsync(largo, ultimaInteraccion: ahora.AddMinutes(-6)))).Succeeded.Should().BeTrue(
             "la cuenta del otro Tenant se rige por su propio plazo de 480 minutos");
+    }
+
+    /// <summary>
+    /// #2294 (decisión del 2026-11-16): acortar el plazo de inactividad sube la generación de la política de la
+    /// extensión del Tenant propietario, y el token emitido antes queda vencido para siempre, también cuando el plazo
+    /// vuelve a ampliarse. El de la generación nueva vale, y el de otro Tenant propietario no se ve afectado. Contra la
+    /// base real: la generación se lee con el lector de producción en el ámbito del Tenant propietario de la cuenta.
+    /// </summary>
+    [Fact]
+    public async Task Subir_la_generacion_de_la_politica_vence_para_siempre_los_tokens_emitidos_antes()
+    {
+        Guid otroTenant;
+        using (var ambito = _servicios.CreateScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var otro = new Tenant("Tenant que no cambia su ajuste");
+            contexto.Tenants.Add(otro);
+            await contexto.SaveChangesAsync();
+            otroTenant = otro.Id;
+        }
+        await FijarPlazoAsync(_tenant, minutos: 60);
+        await FijarPlazoAsync(otroTenant, minutos: 60);
+
+        var cuenta = await CrearUsuarioAsync("generacion@x.test", Roles.GestorCae);
+        var delOtro = await CrearUsuarioAsync("generacion-otro@x.test", Roles.GestorCae, tenant: otroTenant);
+        var anterior = await EmitirAsync(cuenta);
+        var tokenDelOtro = await EmitirAsync(delOtro);
+        (await AutenticarAsync(anterior)).Succeeded.Should().BeTrue("ampliar el plazo de 30 a 60 no sube la generación");
+
+        await CambiarPlazoAsync(_tenant, minutos: 10);
+        var tras = await AutenticarAsync(anterior);
+        tras.Succeeded.Should().BeFalse("acortar el plazo sube la generación y el token es de la anterior");
+        tras.Failure!.Message.Should().Be("Token inválido o caducado.");
+
+        await CambiarPlazoAsync(_tenant, minutos: 60);
+        (await AutenticarAsync(anterior)).Succeeded.Should().BeFalse("volver a ampliar el plazo no revive el token");
+        (await AutenticarAsync(await EmitirAsync(cuenta))).Succeeded.Should().BeTrue("el token de la generación vigente vale");
+        (await AutenticarAsync(tokenDelOtro)).Succeeded.Should().BeTrue("la generación de otro Tenant propietario no se mueve");
+    }
+
+    private async Task CambiarPlazoAsync(Guid tenant, int minutos)
+    {
+        using var ambito = _servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        using (AmbitoTenantExplicito.Establecer(tenant))
+        {
+            var parametros = await contexto.ParametrosSistema.SingleAsync(p => p.TenantId == tenant);
+            parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
+            await contexto.SaveChangesAsync();
+        }
     }
 
     private async Task FijarPlazoAsync(Guid tenant, int minutos)
@@ -276,11 +327,18 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         return (await userManager.FindByIdAsync(usuario.Id.ToString()))!;
     }
 
-    private string Emitir(ApplicationUser usuario, DateTimeOffset? ultimaInteraccion = null)
+    private async Task<string> EmitirAsync(ApplicationUser usuario, DateTimeOffset? ultimaInteraccion = null)
     {
         var interaccion = ultimaInteraccion ?? DateTimeOffset.UtcNow;
+
+        // Con la generación vigente del Tenant propietario de la cuenta, leída de la base como hace EmisorTokenExtension.
+        int generacion;
+        using (var ambito = _servicios.CreateScope())
+            generacion = (await ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>().LeerAsync(usuario.TenantId))!.Value;
+
         return TokenSesionExtension.Proteger(
-            _protector, usuario.Id, usuario.SecurityStamp!, Guid.NewGuid(), new MarcasSesionOrigen(interaccion.AddMinutes(-1), interaccion, TimeSpan.FromMinutes(480)));
+            _protector, usuario.Id, usuario.SecurityStamp!, Guid.NewGuid(), new MarcasSesionOrigen(interaccion.AddMinutes(-1), interaccion, TimeSpan.FromMinutes(480)),
+            generacion);
     }
 
     private async Task<AuthenticateResult> AutenticarAsync(string? token)
@@ -297,7 +355,8 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
             proveedor.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>(),
             new SesionesExtensionFalsas(),
             new EstadoOperativoActivo(),
-            new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
+            new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System),
+            proveedor.GetRequiredService<IGeneracionPoliticaExtension>());
 
         var contexto = new DefaultHttpContext { RequestServices = proveedor };
         if (token is not null)

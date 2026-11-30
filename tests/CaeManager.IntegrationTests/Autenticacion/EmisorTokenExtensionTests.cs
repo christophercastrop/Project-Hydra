@@ -78,7 +78,7 @@ public class EmisorTokenExtensionTests : IAsyncLifetime
         using var ambito = _servicios.CreateScope();
         var userManager = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(usuario.Id, Guid.NewGuid(), usuario.SecurityStamp, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)));
+        var resultado = await EmisorTokenExtension.EmitirAsync(usuario.Id, Guid.NewGuid(), usuario.SecurityStamp, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)), ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>());
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.ExpiraEnUtc.Should().BeCloseTo(DateTime.UtcNow.Add(TokenSesionExtension.Vigencia), TimeSpan.FromSeconds(5));
@@ -95,7 +95,7 @@ public class EmisorTokenExtensionTests : IAsyncLifetime
         using var ambito = _servicios.CreateScope();
         var userManager = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(Guid.NewGuid(), Guid.NewGuid(), null, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)));
+        var resultado = await EmisorTokenExtension.EmitirAsync(Guid.NewGuid(), Guid.NewGuid(), null, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)), ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>());
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Extension.UsuarioNoEncontrado");
@@ -117,7 +117,7 @@ public class EmisorTokenExtensionTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
 
         var userManager = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var resultado = await EmisorTokenExtension.EmitirAsync(usuario.Id, Guid.NewGuid(), usuario.SecurityStamp, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)));
+        var resultado = await EmisorTokenExtension.EmitirAsync(usuario.Id, Guid.NewGuid(), usuario.SecurityStamp, userManager, _protector, new SesionesExtensionFalsas(), ambito.ServiceProvider.GetRequiredService<ISelloSeguridadCuenta>(), new SeleccionSinSesion(), NullLoggerFactory.Instance, new MarcasSesionOrigen(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)), ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>());
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Extension.CuentaAMedioActivar");

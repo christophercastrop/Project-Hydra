@@ -2732,6 +2732,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<bool>("ExigeSegundoFactorTodosLosPerfiles")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("GeneracionPoliticaExtension")
+                        .HasColumnType("integer");
+
                     b.Property<TimeOnly>("HoraFinJornada")
                         .HasColumnType("time without time zone");
 
@@ -2778,6 +2781,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("ParametrosSistema", null, t =>
                         {
                             t.HasCheckConstraint("CK_ParametrosSistema_AniosRetencionDocumentos", "\"AniosRetencionDocumentos\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ParametrosSistema_GeneracionPoliticaExtension", "\"GeneracionPoliticaExtension\" >= 0");
                         });
 
                     b.HasData(
@@ -2787,6 +2792,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             AniosRetencionDocumentos = 5,
                             ExcluirFueraDeJornadaEnMetricas = true,
                             ExigeSegundoFactorTodosLosPerfiles = false,
+                            GeneracionPoliticaExtension = 0,
                             HoraFinJornada = new TimeOnly(18, 0, 0),
                             HoraInicioJornada = new TimeOnly(8, 0, 0),
                             HorasAvisoVisita = 48,

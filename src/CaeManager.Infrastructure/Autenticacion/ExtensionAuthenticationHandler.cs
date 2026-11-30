@@ -42,7 +42,7 @@ public class ExtensionAuthenticationSchemeOptions : AuthenticationSchemeOptions
 /// </para>
 ///
 /// <para>
-/// <b>Seis motivos de rechazo</b>, cinco de ellos que la cookie no comprueba en
+/// <b>Siete motivos de rechazo</b>, seis de ellos que la cookie no comprueba en
 /// cada petición y aquí sí, deliberadamente, porque este credencial vive fuera
 /// del navegador y de sus protecciones:
 /// </para>
@@ -62,6 +62,9 @@ public class ExtensionAuthenticationSchemeOptions : AuthenticationSchemeOptions
 ///   extensión sería la puerta que se salta esa exigencia.</item>
 ///   <item>Tenant de la cuenta en suspensión operativa (decisión D-3): la cookie
 ///   tarda hasta la siguiente revalidación; este credencial se corta al instante.</item>
+///   <item>Generación de la política de la extensión distinta de la vigente en el Tenant propietario de la cuenta, o
+///   ilegible (<see cref="IGeneracionPoliticaExtension"/>, #2294). Al subirla, todo token emitido antes queda
+///   vencido para siempre.</item>
 /// </list>
 /// </summary>
 public class ExtensionAuthenticationHandler(
@@ -73,7 +76,8 @@ public class ExtensionAuthenticationHandler(
     IUserClaimsPrincipalFactory<ApplicationUser> fabricaPrincipal,
     IRegistroSesionesUsuario sesiones,
     IEstadoOperativoTenant estadoOperativo,
-    ISesionOrigenExtension sesionOrigen)
+    ISesionOrigenExtension sesionOrigen,
+    IGeneracionPoliticaExtension generaciones)
     : AuthenticationHandler<ExtensionAuthenticationSchemeOptions>(options, logger, encoder)
 {
     private const string EsquemaCabecera = "Extension";
@@ -118,6 +122,13 @@ public class ExtensionAuthenticationHandler(
 
         if (await estadoOperativo.EstaSuspendidoAsync(usuario.TenantId, Context.RequestAborted))
             return AuthenticateResult.Fail("La organización está suspendida.");
+
+        // La generación es la del Tenant propietario de la cuenta del token, leída ahora de la base, nunca la de una
+        // coordenada de la petición. Solo vale la vigente: una menor quedó vencida para siempre al subirla, y una mayor
+        // no la ha podido emitir este Tenant. Sin poder leerla, fallo cerrado.
+        if (await generaciones.LeerAsync(usuario.TenantId, Context.RequestAborted) is not { } generacionVigente
+            || carga.GeneracionPolitica != generacionVigente)
+            return AuthenticateResult.Fail("Token inválido o caducado.");
 
         var principal = await fabricaPrincipal.CreateAsync(usuario);
 

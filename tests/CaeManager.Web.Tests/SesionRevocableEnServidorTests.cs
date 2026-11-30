@@ -42,13 +42,13 @@ public class SesionRevocableEnServidorTests
         var (gestor, _, sesiones, cuenta) = Montar(estadoOperativo: estado);
         var protector = new EphemeralDataProtectionProvider();
         var sid = Guid.NewGuid();
-        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, MarcasSesionDePrueba.Recientes());
+        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, MarcasSesionDePrueba.Recientes(), 0);
         async Task<AuthenticateResult> Autenticar(string valor)
         {
             var handler = new ExtensionAuthenticationHandler(
                 new MonitorExtension(), NullLoggerFactory.Instance, UrlEncoder.Default, protector,
                 gestor.UserManager, new UserClaimsPrincipalFactory<ApplicationUser>(gestor.UserManager, Opciones.Create(new IdentityOptions())), sesiones, estado,
-                new SesionOrigenExtension(new ActividadSesiones(), TimeProvider.System));
+                new SesionOrigenExtension(new ActividadSesiones(), TimeProvider.System), new GeneracionPoliticaExtensionFalsa());
             var http = new DefaultHttpContext();
             http.Request.Headers.Authorization = $"Extension {valor}";
             await handler.InitializeAsync(new AuthenticationScheme("Extension", null, typeof(ExtensionAuthenticationHandler)), http);
@@ -64,7 +64,7 @@ public class SesionRevocableEnServidorTests
         estado.Suspendido = null;
         await sesiones.RevocarAsync(cuenta.Id, sid);
         (await Autenticar(token)).Succeeded.Should().BeFalse();
-        var otroToken = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, Guid.NewGuid(), MarcasSesionDePrueba.Recientes());
+        var otroToken = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, Guid.NewGuid(), MarcasSesionDePrueba.Recientes(), 0);
         (await Autenticar(otroToken)).Succeeded.Should().BeTrue();
         cuenta.SecurityStamp = "sello-rotado";
         (await Autenticar(otroToken)).Succeeded.Should().BeFalse();
@@ -84,13 +84,13 @@ public class SesionRevocableEnServidorTests
         var reloj = new RelojFijo(DateTimeOffset.UtcNow);
         var sid = Guid.NewGuid();
         var emision = reloj.Ahora;
-        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(emision.AddMinutes(-1), emision, TimeSpan.FromMinutes(5)));
+        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(emision.AddMinutes(-1), emision, TimeSpan.FromMinutes(5)), 0);
         var fabrica = new FabricaConPlazo(gestor.UserManager, minutos: 5);
         async Task<AuthenticateResult> Autenticar()
         {
             var handler = new ExtensionAuthenticationHandler(
                 new MonitorExtension(), NullLoggerFactory.Instance, UrlEncoder.Default, protector,
-                gestor.UserManager, fabrica, sesiones, new EstadoOperativoFalso(), new SesionOrigenExtension(actividad, reloj));
+                gestor.UserManager, fabrica, sesiones, new EstadoOperativoFalso(), new SesionOrigenExtension(actividad, reloj), new GeneracionPoliticaExtensionFalsa());
             var http = new DefaultHttpContext();
             http.Request.Headers.Authorization = $"Extension {token}";
             await handler.InitializeAsync(new AuthenticationScheme("Extension", null, typeof(ExtensionAuthenticationHandler)), http);
@@ -116,7 +116,7 @@ public class SesionRevocableEnServidorTests
         reloj.Ahora = emision.AddMinutes(8);
         (await Autenticar()).Succeeded.Should().BeFalse("la interacción de otra sesión no cuenta");
 
-        var emitidoCon30 = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(reloj.Ahora.AddMinutes(-6), reloj.Ahora.AddMinutes(-6), TimeSpan.FromMinutes(30)));
+        var emitidoCon30 = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(reloj.Ahora.AddMinutes(-6), reloj.Ahora.AddMinutes(-6), TimeSpan.FromMinutes(30)), 0);
         token = emitidoCon30;
         (await Autenticar()).Succeeded.Should().BeFalse("acortar el plazo del Tenant rige ya para el token emitido con uno más largo");
         fabrica.Minutos = 30;
@@ -133,13 +133,13 @@ public class SesionRevocableEnServidorTests
         var sid = Guid.NewGuid();
         var actividad = new ActividadSesiones();
         var inicio = reloj.Ahora.AddHours(-12).AddMinutes(1);
-        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(inicio, reloj.Ahora, TimeSpan.FromMinutes(480)));
+        var token = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, new MarcasSesionOrigen(inicio, reloj.Ahora, TimeSpan.FromMinutes(480)), 0);
         async Task<AuthenticateResult> Autenticar()
         {
             var handler = new ExtensionAuthenticationHandler(
                 new MonitorExtension(), NullLoggerFactory.Instance, UrlEncoder.Default, protector,
                 gestor.UserManager, new FabricaConPlazo(gestor.UserManager, minutos: 480), sesiones, new EstadoOperativoFalso(),
-                new SesionOrigenExtension(actividad, reloj));
+                new SesionOrigenExtension(actividad, reloj), new GeneracionPoliticaExtensionFalsa());
             var http = new DefaultHttpContext();
             http.Request.Headers.Authorization = $"Extension {token}";
             await handler.InitializeAsync(new AuthenticationScheme("Extension", null, typeof(ExtensionAuthenticationHandler)), http);
@@ -173,6 +173,80 @@ public class SesionRevocableEnServidorTests
         }
     }
 
+    /// <summary>
+    /// #2294 (decisión del 2026-11-16): el token emitido en la generación N de la política del Tenant propietario de
+    /// la cuenta deja de autenticar al subirla a N+1 y no vuelve a valer; el emitido en N+1 sí vale. La generación que
+    /// se consulta es siempre la del Tenant propietario de la cuenta, y subir la de otro Tenant no afecta. Si no se
+    /// puede leer, se rechaza.
+    /// </summary>
+    [Fact]
+    public async Task El_token_de_extension_vence_para_siempre_al_subir_la_generacion_de_la_politica()
+    {
+        var (gestor, _, sesiones, cuenta) = Montar();
+        var protector = new EphemeralDataProtectionProvider();
+        var generaciones = new GeneracionPoliticaExtensionFalsa();
+        var sid = Guid.NewGuid();
+        var deN = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, MarcasSesionDePrueba.Recientes(), 0);
+        async Task<AuthenticateResult> Autenticar(string valor)
+        {
+            var handler = new ExtensionAuthenticationHandler(
+                new MonitorExtension(), NullLoggerFactory.Instance, UrlEncoder.Default, protector,
+                gestor.UserManager, new UserClaimsPrincipalFactory<ApplicationUser>(gestor.UserManager, Opciones.Create(new IdentityOptions())), sesiones,
+                new EstadoOperativoFalso(), new SesionOrigenExtension(new ActividadSesiones(), TimeProvider.System), generaciones);
+            var http = new DefaultHttpContext();
+            http.Request.Headers.Authorization = $"Extension {valor}";
+            await handler.InitializeAsync(new AuthenticationScheme("Extension", null, typeof(ExtensionAuthenticationHandler)), http);
+            return await handler.AuthenticateAsync();
+        }
+
+        (await Autenticar(deN)).Succeeded.Should().BeTrue("la generación del token es la vigente");
+
+        generaciones.Subir(Guid.NewGuid());
+        (await Autenticar(deN)).Succeeded.Should().BeTrue("subir la generación de otro Tenant no afecta a esta cuenta");
+        generaciones.Consultados.Should().OnlyContain(t => t == cuenta.TenantId, "solo cuenta la del Tenant propietario de la cuenta");
+
+        generaciones.Subir(cuenta.TenantId);
+        var vencido = await Autenticar(deN);
+        vencido.Succeeded.Should().BeFalse("el token es de una generación anterior a la vigente");
+        vencido.Failure!.Message.Should().Be("Token inválido o caducado.");
+
+        var deN1 = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, MarcasSesionDePrueba.Recientes(), 1);
+        (await Autenticar(deN1)).Succeeded.Should().BeTrue("el token de la generación nueva vale");
+        (await Autenticar(deN)).Succeeded.Should().BeFalse("el de la anterior no revive aunque se emita otro");
+
+        var deFuturo = TokenSesionExtension.Proteger(protector, cuenta.Id, cuenta.SecurityStamp!, sid, MarcasSesionDePrueba.Recientes(), 2);
+        (await Autenticar(deFuturo)).Succeeded.Should().BeFalse("una generación que el Tenant aún no tiene no se admite");
+
+        generaciones.HacerIlegible(cuenta.TenantId);
+        (await Autenticar(deN1)).Succeeded.Should().BeFalse("sin poder leer la generación, fallo cerrado");
+        generaciones.HacerLegible(cuenta.TenantId);
+        (await Autenticar(deN1)).Succeeded.Should().BeTrue("discrimina: el rechazo anterior era por la lectura");
+    }
+
+    /// <summary>#2294: la emisión lleva la generación vigente del Tenant propietario de la cuenta, y sin poder leerla no emite.</summary>
+    [Fact]
+    public async Task Emision_lleva_la_generacion_vigente_del_Tenant_propietario_y_no_emite_sin_ella()
+    {
+        var sellos = new SellosFalsos();
+        var (gestor, _, sesiones, cuenta) = Montar(sellos: sellos);
+        var protector = new EphemeralDataProtectionProvider();
+        var generaciones = new GeneracionPoliticaExtensionFalsa();
+        generaciones.Subir(cuenta.TenantId);
+        generaciones.Subir(cuenta.TenantId);
+        generaciones.Subir(Guid.NewGuid());
+        var sid = Guid.NewGuid();
+
+        var emitido = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), generaciones);
+        emitido.EsExitoso.Should().BeTrue();
+        TokenSesionExtension.Leer(protector, emitido.Valor.Token)!.GeneracionPolitica.Should().Be(2);
+        generaciones.Consultados.Should().Equal(cuenta.TenantId);
+
+        generaciones.HacerIlegible(cuenta.TenantId);
+        var sinGeneracion = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), generaciones);
+        sinGeneracion.EsFallido.Should().BeTrue();
+        sinGeneracion.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
+    }
+
     [Fact]
     public async Task Emision_rechaza_sesion_ausente_o_revocada()
     {
@@ -180,13 +254,13 @@ public class SesionRevocableEnServidorTests
         var (gestor, _, sesiones, cuenta) = Montar(sellos: sellos);
         var protector = new EphemeralDataProtectionProvider();
         var sid = Guid.NewGuid();
-        (await EmisorTokenExtension.EmitirAsync(cuenta.Id, null, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes())).EsFallido.Should().BeTrue();
+        (await EmisorTokenExtension.EmitirAsync(cuenta.Id, null, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa())).EsFallido.Should().BeTrue();
         // Issue #1891: sin marcas, la sesión de origen ya venció por su tope o por inactividad.
-        var sinMarcas = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, null);
+        var sinMarcas = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, null, new GeneracionPoliticaExtensionFalsa());
         sinMarcas.EsFallido.Should().BeTrue();
         sinMarcas.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
         var marcas = new MarcasSesionOrigen(DateTimeOffset.UtcNow.AddMinutes(-7), DateTimeOffset.UtcNow.AddMinutes(-2), TimeSpan.FromMinutes(30));
-        var emitido = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, marcas);
+        var emitido = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, marcas, new GeneracionPoliticaExtensionFalsa());
         emitido.EsExitoso.Should().BeTrue();
         TokenSesionExtension.Leer(protector, emitido.Valor.Token)!.Marcas.Should().Be(
             new MarcasSesionOrigen(
@@ -195,7 +269,7 @@ public class SesionRevocableEnServidorTests
                 TimeSpan.FromMinutes(30)),
             "el token lleva las marcas de la sesión de origen que se le pasan, al segundo");
         await sesiones.RevocarAsync(cuenta.Id, sid);
-        (await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes())).EsFallido.Should().BeTrue();
+        (await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa())).EsFallido.Should().BeTrue();
     }
 
     [Theory]
@@ -207,7 +281,7 @@ public class SesionRevocableEnServidorTests
         var (gestor, _, sesiones, cuenta) = Montar(sellos: sellos);
         var protector = new EphemeralDataProtectionProvider();
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloDeLaCookie, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloDeLaCookie, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsFallido.Should().BeTrue("el token saldría con el sello nuevo para una sesión que no lo ha visto");
         resultado.Error.Codigo.Should().Be("Extension.SesionNoVigente");
@@ -225,7 +299,7 @@ public class SesionRevocableEnServidorTests
         var selloEnLaCookie = cuenta.SecurityStamp;
         sellos.EnBase = "sello-del-restablecimiento";
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloEnLaCookie, gestor.UserManager, new EphemeralDataProtectionProvider(), sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloEnLaCookie, gestor.UserManager, new EphemeralDataProtectionProvider(), sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Extension.SesionNoVigente");
@@ -241,7 +315,7 @@ public class SesionRevocableEnServidorTests
         const string selloVigente = "sello-del-restablecimiento";
         sellos.EnBase = selloVigente;
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloVigente, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, Guid.NewGuid(), selloVigente, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsExitoso.Should().BeTrue();
         TokenSesionExtension.Leer(protector, resultado.Valor.Token)!.SecurityStamp.Should().Be(selloVigente);

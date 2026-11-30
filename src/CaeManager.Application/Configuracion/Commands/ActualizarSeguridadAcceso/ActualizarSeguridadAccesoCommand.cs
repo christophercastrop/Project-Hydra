@@ -12,7 +12,9 @@ namespace CaeManager.Application.Configuracion.Commands.ActualizarSeguridadAcces
 /// Plazo de inactividad y exigencia de segundo factor del Tenant actual (decisión del 2026-10-28;
 /// ASVS 4.0.3 V3.3.2, V2.8). Va aparte del resto de <c>/configuracion</c> porque desde aquí solo lo
 /// puede cambiar el Administrador del Tenant (<see cref="AutoridadSeguridadAcceso"/>). Las sesiones
-/// lo reciben en la siguiente revalidación de su sello, en un minuto como mucho.
+/// lo reciben en la siguiente revalidación de su sello, en un minuto como mucho. Acortar el plazo sube además la
+/// generación de la política de la extensión (<see cref="ParametroSistema.GeneracionPoliticaExtension"/>, #2294): todas
+/// las credenciales de la extensión emitidas antes para este Tenant quedan vencidas para siempre, en su siguiente uso.
 ///
 /// <para>
 /// No es el único escritor de la exigencia de segundo factor: un Actor de Plataforma TALVEG la cambia

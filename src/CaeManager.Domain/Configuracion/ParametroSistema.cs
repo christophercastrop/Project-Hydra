@@ -78,6 +78,14 @@ public class ParametroSistema : EntidadConTenant
     /// </summary>
     public int AniosRetencionDocumentos { get; private set; } = Retencion.PlazoRetencionDocumentos.PorDefecto;
 
+    /// <summary>
+    /// Generación de la política de la extensión de navegador de este Tenant propietario (decisión del 2026-11-16,
+    /// #2294). Cada credencial de la extensión lleva la generación vigente al emitirse y solo vale mientras siga siendo
+    /// la vigente. Solo sube (<see cref="SubirGeneracionPoliticaExtension"/>), así que subirla deja vencidas para siempre
+    /// todas las credenciales emitidas antes: ningún cambio posterior del ajuste las revive. Nace en 0.
+    /// </summary>
+    public int GeneracionPoliticaExtension { get; private set; }
+
     private ParametroSistema()
     {
     }
@@ -146,6 +154,13 @@ public class ParametroSistema : EntidadConTenant
     public void FijarPlazoRetencionDocumentos(int anios) =>
         AniosRetencionDocumentos = Retencion.PlazoRetencionDocumentos.Validar(anios, nameof(anios));
 
+    /// <summary>
+    /// Deja vencidas para siempre todas las credenciales de la extensión emitidas hasta ahora para este Tenant
+    /// propietario (<see cref="GeneracionPoliticaExtension"/>). Monótona: no hay forma de bajarla.
+    /// </summary>
+    public void SubirGeneracionPoliticaExtension() =>
+        GeneracionPoliticaExtension = checked(GeneracionPoliticaExtension + 1);
+
     public static bool MinutosInactividadSesionValidos(int minutos) =>
         minutos is >= MinimoMinutosInactividadSesion and <= MaximoMinutosInactividadSesion;
 
@@ -155,6 +170,12 @@ public class ParametroSistema : EntidadConTenant
             throw new ArgumentException(
                 $"Los minutos de inactividad deben estar entre {MinimoMinutosInactividadSesion} y {MaximoMinutosInactividadSesion}.",
                 nameof(minutosInactividadSesion));
+
+        // Acortar el plazo es lo único que deja una credencial de la extensión vencida que un cambio posterior podría
+        // revivir: rige el menor entre el plazo al emitir y el vigente, y volver a ampliarlo la haría valer otra vez.
+        // Subir la generación la deja vencida para siempre. Ampliarlo o dejarlo igual no sube nada.
+        if (minutosInactividadSesion < MinutosInactividadSesion)
+            SubirGeneracionPoliticaExtension();
 
         MinutosInactividadSesion = minutosInactividadSesion;
         ExigeSegundoFactorTodosLosPerfiles = exigeSegundoFactorTodosLosPerfiles;

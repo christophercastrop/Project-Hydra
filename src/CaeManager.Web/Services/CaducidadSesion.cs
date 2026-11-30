@@ -86,12 +86,12 @@ namespace CaeManager.Web.Services;
 /// Usar la extensión no cuenta como interacción. Por eso vencer por inactividad no revoca el
 /// identificador de sesión: sin una señal de la interfaz web, que la cookie ya caducada no
 /// admite, ninguna marca avanza, tampoco tras un reinicio, que solo vacía la memoria, y ampliar
-/// el plazo del Tenant no alarga el del token. Queda un caso, el mismo que tiene una copia de la
-/// cookie: el plazo se acorta por debajo del que regía al emitir, la sesión vence y luego el plazo
-/// vuelve a ampliarse; el token vuelve a valer hasta el plazo con que se emitió, y la copia de la
-/// cookie, que toma el plazo vigente en su revalidación, también. Ninguna de las dos credenciales
-/// guarda que su sesión venció. Cerrarlo exige que vencer sea irreversible para la sesión entera, no
-/// solo para el token, y eso queda fuera de este cambio, pendiente de decisión.
+/// el plazo del Tenant no alarga el del token. El caso de acortar el plazo por debajo del que regía
+/// al emitir, vencer y volver a ampliarlo lo cierra para el token la generación de la política de la
+/// extensión (#2294, decisión del 2026-11-16): acortar el plazo la sube, y todo token emitido antes
+/// queda vencido para siempre (<c>ParametroSistema.GeneracionPoliticaExtension</c>). La copia de la
+/// cookie, que toma el plazo vigente en su revalidación, conserva ese caso: no guarda que su sesión
+/// venció, y cerrarlo para la cookie queda fuera de este cambio.
 /// </para>
 ///
 /// <para>
