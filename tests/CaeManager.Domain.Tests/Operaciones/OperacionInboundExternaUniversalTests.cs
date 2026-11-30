@@ -5,10 +5,11 @@ using Xunit;
 namespace CaeManager.Domain.Tests.Operaciones;
 
 /// <summary>
-/// Q25 (decisión de Chris del 2026-11-30): una Asignación de Operación Inbound de un Operador CAE externo sobre un Tenant TCE
-/// es siempre del Tenant entero. Dentro de un Tenant TCE no hay reparto por Clientes empresariales, Centros, Trabajadores ni
-/// Proyectos, así que <see cref="AsignacionOperacion.Externa"/> no la construye con ninguna dimensión de ámbito. La línea
-/// Outbound no cambia: su Asignación de Operación externa acotada sigue siendo legítima.
+/// Q25 (DECISION_LOG del 2026-11-25): dentro de un Tenant TCE no hay reparto por Clientes empresariales, Centros, Trabajadores
+/// ni Proyectos. Forma técnica (opción B del diseño del módulo Outbound): una Asignación de Operación Inbound de un Operador CAE
+/// externo sobre un Tenant TCE es siempre del Tenant entero, así que <see cref="AsignacionOperacion.Externa"/> no la construye
+/// con ninguna dimensión de ámbito. La línea Outbound no cambia («Solo Inbound», decisión de Chris del 2026-11-30): su
+/// Asignación de Operación externa acotada sigue siendo legítima.
 /// </summary>
 public class OperacionInboundExternaUniversalTests
 {

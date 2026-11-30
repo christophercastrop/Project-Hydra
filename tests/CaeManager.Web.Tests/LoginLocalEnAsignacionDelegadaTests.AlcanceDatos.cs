@@ -308,30 +308,37 @@ public partial class LoginLocalEnAsignacionDelegadaTests
     }
 
     /// <summary>
-    /// Q25 vale solo para la línea Inbound (decisión de Chris del 2026-11-30, «Solo Inbound»): en Outbound la Asignación de
-    /// Cartera sigue limitando la autorización. Un Gestor CAE con papel Outbound y su cartera bajo una Asignación de Operación
-    /// Outbound acotada a un Cliente empresarial no ve otro Cliente empresarial del Tenant beneficiario, aunque exista y aunque
-    /// su Operador CAE tenga otra Asignación de Operación Outbound acotada a ese otro Cliente empresarial sin cartera suya. Fija
-    /// que tocar el servicio compartido para Inbound (PR-2 y PR-3 de Q25) no amplía Outbound.
+    /// «Solo Inbound» (decisión de Chris del 2026-11-30): Q25 vale solo para la línea Inbound, y en Outbound la Asignación de
+    /// Cartera sigue limitando la autorización. Un Gestor CAE que entra por la vía de Operación con papel Outbound, con su
+    /// cartera bajo una Asignación de Operación Outbound acotada a un Cliente empresarial, no ve otro Cliente empresarial del
+    /// Tenant beneficiario, aunque su Operador CAE tenga otra Asignación de Operación Outbound acotada a ese otro Cliente
+    /// empresarial sin cartera suya. Fija que tocar el servicio compartido para Inbound (PR-2 y PR-3 de Q25), por ejemplo dando
+    /// el Tenant entero al Gestor CAE que opera por Asignación de Operación, no amplía Outbound.
     /// </summary>
     [Fact]
     public async Task Con_papel_Outbound_el_Gestor_CAE_con_cartera_acotada_no_ve_Clientes_empresariales_fuera_de_su_cartera()
     {
-        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.GestorCae);
-        await escenario.AplicarMiddlewareAsync();
-        var tenantActual = new TenantActualAmbiental { TenantId = escenario.TenantVisitado };
-        var ahora = DateTime.UtcNow;
         var deSuCartera = Guid.NewGuid();
         var fueraDeSuCartera = Guid.NewGuid();
-        var suOperacion = AsignacionOperacion.Externa(escenario.TenantVisitado, escenario.TenantOrigen,
-            ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(deSuCartera), ahora.AddHours(-1), null, ahora);
+        using var escenario = await Escenario.CrearAsync(Roles.GestorCae, Roles.GestorCae, esSso: true, porOperacion: true,
+            conCartera: true, ambitoOperacion: AmbitoAsignacion.DeRelacionCliente(deSuCartera));
+        await escenario.AplicarMiddlewareAsync();
+        (await escenario.Servicio.ObtenerPapelActivoAsync()).Should().Be(PapelActivo.Outbound);
+        (await escenario.Servicio.OperaPorAsignacionDeOperacionAsync()).Should().BeTrue();
+
+        var tenantActual = new TenantActualAmbiental { TenantId = escenario.TenantVisitado };
+        var ahora = DateTime.UtcNow;
+        var suOperacion = escenario.Operacion;
         var otraOperacion = AsignacionOperacion.Externa(escenario.TenantVisitado, escenario.TenantOrigen,
             ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(fueraDeSuCartera), ahora.AddHours(-1), null, ahora);
+        otraOperacion.FijarOrigen(escenario.DelegacionDelPar);
         var suCartera = AsignacionCartera.Externa(suOperacion, escenario.Usuario,
             Roles.GestorCae, AmbitoAsignacion.Universal, ahora.AddHours(-1), null, ahora);
         var usuarios = new[] { new ApplicationUser { Id = escenario.Usuario } };
 
-        await using var db = new ContextoDeCarteras(escenario, tenantActual, [suOperacion, otraOperacion], [suCartera], usuarios);
+        // Las dos operaciones nacen de la misma DelegacionTenant del par, la que ampara la selección del escenario.
+        await using var db = new ContextoDeCarteras(escenario, tenantActual, [suOperacion, otraOperacion], [suCartera], usuarios,
+            null, [escenario.DelegacionDelPar]);
         var alcance = new AlcanceDatosService(db, escenario.Servicio, tenantActual, new SesionPrivilegiadaAusente());
 
         (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();

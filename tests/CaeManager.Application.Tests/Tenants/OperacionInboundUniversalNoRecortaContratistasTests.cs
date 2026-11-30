@@ -9,11 +9,12 @@ using Xunit;
 namespace CaeManager.Application.Tests.Tenants;
 
 /// <summary>
-/// Q25, PR-1, inferencia (i) del diseño técnico: con la Asignación de Operación Inbound externa siempre del Tenant entero, el
-/// alcance de datos con papel Inbound no trae una lista de Clientes empresariales recortada por la operación, y
-/// <c>AlcanceEmpresasContratistas.IdsElegiblesAsync</c> no recorta por Cliente empresarial. Aquí se fija la mitad de
-/// Application: dado el alcance del Tenant entero, en sus dos formas, no se pierde ninguna Empresa contratista. La mitad de
-/// Infrastructure (qué lista devuelve <c>AlcanceDatosService</c> a cada perfil con papel Inbound) es de la PR-3.
+/// Q25, PR-1 (§ 2.2 del diseño técnico): con la Asignación de Operación Inbound externa siempre del Tenant entero, el alcance de
+/// datos con papel Inbound no trae una lista de Clientes empresariales recortada por la operación, y
+/// <c>AlcanceEmpresasContratistas.IdsElegiblesAsync</c> no recorta por Cliente empresarial. Es una caracterización de la mitad
+/// de Application, que no ejecuta código de la PR-1: dado el alcance del Tenant entero, en sus dos formas, no se pierde ninguna
+/// Empresa contratista. La mitad de Infrastructure (qué lista devuelve <c>AlcanceDatosService</c> a cada perfil con papel
+/// Inbound) es de la PR-3.
 /// </summary>
 public class OperacionInboundUniversalNoRecortaContratistasTests
 {

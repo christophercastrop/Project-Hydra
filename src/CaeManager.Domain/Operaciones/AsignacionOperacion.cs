@@ -133,10 +133,11 @@ public class AsignacionOperacion : AsignacionResponsabilidad
     /// consultora, que es lo que hoy representa una <c>DelegacionTenant</c>
     /// Comercial.
     /// <para>
-    /// En Inbound el ámbito es siempre universal (Q25, decisión de Chris del 2026-11-30): cada Gestor CAE del Operador CAE
+    /// En Inbound el ámbito es siempre universal. Q25 (DECISION_LOG del 2026-11-25) fija que cada Gestor CAE del Operador CAE
     /// externo tiene capacidad completa sobre los Tenants TCE que opera su organización, y dentro de un Tenant TCE no hay
-    /// reparto por Clientes empresariales, Centros, Trabajadores ni Proyectos. Una Asignación de Operación Inbound externa
-    /// acotada no se puede construir, y la vía de Operación Inbound (<c>TenantsBeneficiariosAutorizados</c>) ignora, para
+    /// reparto por Clientes empresariales, Centros, Trabajadores ni Proyectos; la forma técnica (la Asignación de Operación
+    /// Inbound externa es del Tenant entero) es la opción B del diseño del módulo Outbound. Una Asignación de Operación Inbound
+    /// externa acotada no se puede construir, y la vía de Operación Inbound (<c>TenantsBeneficiariosAutorizados</c>) ignora, para
     /// todos los perfiles, cualquier fila Inbound con dimensión de ámbito que llegue a la base por otra vía. En Outbound el
     /// ámbito acotado sigue siendo legítimo.
     /// </para>

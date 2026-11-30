@@ -230,6 +230,12 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         private ServiceProvider proveedor = null!;
         private AsignacionOperacion operacion = null!;
 
+        /// <summary>La Asignación de Operación Outbound del escenario, por la que entra la selección con <c>porOperacion</c>.</summary>
+        public AsignacionOperacion Operacion => operacion;
+
+        /// <summary>La DelegacionTenant de Operador CAE externo del par, origen de <see cref="Operacion"/>.</summary>
+        public DelegacionTenant DelegacionDelPar => delegacionDelPar;
+
         public IQueryable<Tenant> Tenants => Consulta(Array.Empty<Tenant>());
         public IQueryable<RegistroActividadSoporte> RegistrosActividadSoporte => throw new NotSupportedException();
         // La vía de Operación exige la DelegacionTenant de Operador CAE externo del par vigente (PR #2223);
@@ -244,9 +250,10 @@ public partial class LoginLocalEnAsignacionDelegadaTests
 
         /// <param name="conCartera">Da al usuario una Asignación de Cartera vigente bajo la Asignación de Operación.</param>
         /// <param name="deOtroTenant">La cuenta es de un Tenant propietario distinto del declarado.</param>
+        /// <param name="ambitoOperacion">Ámbito de la Asignación de Operación Outbound del escenario; por omisión, el Tenant entero.</param>
         public static async Task<Escenario> CrearAsync(string rolOrigen, string rolAsignado, bool entraConfigurado = true,
             bool esSso = false, bool porOperacion = false, bool privilegiada = false, bool conCartera = false,
-            bool deOtroTenant = false)
+            bool deOtroTenant = false, AmbitoAsignacion? ambitoOperacion = null)
         {
             var escenario = new Escenario();
             if (deOtroTenant) escenario.TenantOrigen = Guid.NewGuid();
@@ -256,7 +263,7 @@ public partial class LoginLocalEnAsignacionDelegadaTests
             escenario.Asignaciones.Add(new AsignacionOperadorDelegado(escenario.Delegacion.Id, escenario.Usuario, rolAsignado));
             escenario.delegacionDelPar = new DelegacionTenant(escenario.TenantOrigen, escenario.TenantVisitado);
             escenario.operacion = AsignacionOperacion.Externa(escenario.TenantVisitado, escenario.TenantOrigen,
-                ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora.AddHours(-1), null, ahora);
+                ServicioCae.Outbound, ambitoOperacion ?? AmbitoAsignacion.Universal, ahora.AddHours(-1), null, ahora);
             // Nace de la delegación del par: la vía de Operación exige su DelegacionTenant de origen.
             escenario.operacion.FijarOrigen(escenario.delegacionDelPar);
             // La vía heredada no debe encontrar una operación alternativa en el fan-out.
