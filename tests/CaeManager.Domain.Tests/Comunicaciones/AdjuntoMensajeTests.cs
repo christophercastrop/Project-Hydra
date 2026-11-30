@@ -19,6 +19,20 @@ public class AdjuntoMensajeTests
         adjunto.TipoContenido.Should().Be("application/pdf");
         adjunto.TamanoBytes.Should().Be(12_345);
         adjunto.ArchivoUrl.Should().Be("storage-key-1");
+        adjunto.IsInline.Should().BeFalse("sin decirlo, un adjunto no es una imagen en línea");
+    }
+
+    [Fact]
+    public void La_marca_de_imagen_en_linea_se_fija_al_crear_el_adjunto()
+    {
+        var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente@ejemplo.test", "<p>Firma</p>", DateTime.UtcNow);
+
+        var enLinea = mensaje.AgregarAdjunto("firma.png", "image/png", 2_048, "storage-key-2", isInline: true);
+        var adjuntado = mensaje.AgregarAdjunto("dni.pdf", "application/pdf", 4_096, "storage-key-3");
+
+        enLinea.IsInline.Should().BeTrue();
+        adjuntado.IsInline.Should().BeFalse();
+        new AdjuntoMensaje(mensaje.Id, "captura.png", "image/png", 10, "storage-key-4", isInline: true).IsInline.Should().BeTrue();
     }
 
     [Theory]

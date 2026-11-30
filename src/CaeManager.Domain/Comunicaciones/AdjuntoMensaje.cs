@@ -24,6 +24,13 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     public string ArchivoUrl { get; private set; } = string.Empty;
 
     /// <summary>
+    /// El proveedor de correo lo marcó como imagen en línea del cuerpo (una firma, una captura pegada), no como un
+    /// adjunto que el remitente adjuntó. Se fija al crearlo y no cambia; false en los salientes, en los sembrados y en
+    /// los ingeridos antes de que existiera. Un adjunto en línea se guarda igual que cualquier otro.
+    /// </summary>
+    public bool IsInline { get; private set; }
+
+    /// <summary>
     /// Quien reparte y quien da el alta pueden coincidir: la transición a Asignado se guarda con el Documento, y este
     /// token decide ese guardado. Si el adjunto cambió desde que se leyó, no queda ni transición ni Documento.
     /// </summary>
@@ -66,7 +73,8 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     {
     }
 
-    public AdjuntoMensaje(Guid mensajeId, string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl)
+    public AdjuntoMensaje(
+        Guid mensajeId, string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl, bool isInline = false)
     {
         if (mensajeId == Guid.Empty)
             throw new ArgumentException("El adjunto debe pertenecer a un mensaje.", nameof(mensajeId));
@@ -90,6 +98,7 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
         TipoContenido = tipoContenido.Trim();
         TamanoBytes = tamanoBytes;
         ArchivoUrl = archivoUrl;
+        IsInline = isInline;
     }
 
     public void FijarDestino(Guid? trabajadorId, Guid? empresaId, Guid? tipoDocumentoId)

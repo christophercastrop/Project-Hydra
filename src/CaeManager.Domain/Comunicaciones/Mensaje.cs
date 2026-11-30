@@ -168,9 +168,10 @@ public class Mensaje : EntidadConTenant
             throw new InvalidOperationException("El origen del contenido de un mensaje se fija una sola vez.");
     }
 
-    public AdjuntoMensaje AgregarAdjunto(string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl)
+    public AdjuntoMensaje AgregarAdjunto(
+        string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl, bool isInline = false)
     {
-        var adjunto = new AdjuntoMensaje(Id, nombreArchivo, tipoContenido, tamanoBytes, archivoUrl);
+        var adjunto = new AdjuntoMensaje(Id, nombreArchivo, tipoContenido, tamanoBytes, archivoUrl, isInline);
         _adjuntos.Add(adjunto);
         return adjunto;
     }

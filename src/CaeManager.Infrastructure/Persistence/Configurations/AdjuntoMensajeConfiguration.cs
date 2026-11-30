@@ -15,6 +15,9 @@ public class AdjuntoMensajeConfiguration : IEntityTypeConfiguration<AdjuntoMensa
         builder.Property(a => a.TipoContenido).IsRequired().HasMaxLength(AdjuntoMensaje.LongitudMaximaTipoContenido);
         builder.Property(a => a.ArchivoUrl).IsRequired().HasMaxLength(AdjuntoMensaje.LongitudMaximaArchivoUrl);
 
+        // Aditiva: las filas anteriores a la columna quedan como no en línea, que es lo que eran para la bandeja.
+        builder.Property(a => a.IsInline).IsRequired().HasDefaultValue(false);
+
         builder.Property(a => a.EstadoReparto).HasConversion<int>();
         builder.Property(a => a.MotivoRechazo).HasMaxLength(AdjuntoMensaje.LongitudMaximaMotivoRechazo);
 

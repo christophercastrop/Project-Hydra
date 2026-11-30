@@ -1600,6 +1600,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("FechaIngestaUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsInline")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("MensajeId")
                         .HasColumnType("uuid");
 
