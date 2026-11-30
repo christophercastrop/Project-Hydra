@@ -333,6 +333,7 @@ async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
 
 module.exports = {
   ETIQUETA,
+  DESCRIPCION_ETIQUETA,
   marcador,
   claveDe,
   escaparCelda,

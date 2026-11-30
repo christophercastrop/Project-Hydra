@@ -30,8 +30,9 @@ namespace CaeManager.Web.Services;
 ///
 /// <para>
 /// <b>De qué depende entonces que la IP del cliente sea auténtica</b> (REC-019,
-/// medido el 2026-09-18 contra <c>caddy:2.11.4-alpine</c>, el mismo digest que
-/// fija el compose de producción). De dos supuestos, ninguno de ellos garantizado
+/// medido el 2026-09-18 contra <c>caddy:2.11.4-alpine</c>, el digest que entonces
+/// fijaba el compose de producción; hoy fija 2.11.7-alpine y la medición no se ha
+/// repetido con ella). De dos supuestos, ninguno de ellos garantizado
 /// por este código:
 /// </para>
 /// <list type="number">

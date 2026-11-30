@@ -173,6 +173,7 @@ async function aplicar({ github, owner, repo, plan, fecha, urlEjecucion }) {
 
 module.exports = {
   ETIQUETA,
+  DESCRIPCION_ETIQUETA,
   MARCADOR,
   TITULO,
   INTEGRACIONES,

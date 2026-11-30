@@ -14,7 +14,8 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// <b>Medido el 2026-09-18</b> contra <c>caddy:2.11.4-alpine</c> con el digest
-/// que fija el compose de producción: con el Caddyfile tal cual está, una
+/// que entonces fijaba el compose de producción (hoy fija 2.11.7-alpine y la
+/// medición no se ha repetido con ella): con el Caddyfile tal cual está, una
 /// petición que llega con <c>X-Forwarded-For: 1.2.3.4</c> alcanza al backend
 /// con la IP real del cliente y sin rastro del valor falsificado —igual con una
 /// cadena de varios saltos y con la cabecera repetida—. La mutación

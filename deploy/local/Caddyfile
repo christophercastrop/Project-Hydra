@@ -43,7 +43,8 @@
 #   una parada de 1 s dio 502 durante ~10 s; con 2s, la misma petición
 #   esperó y respondió 200 en 2,05 s (antes de este cambio, 502 inmediato).
 #
-# Medido el 2026-09-26 con caddy:2.11.4-alpine (el digest del compose) en
+# Medido el 2026-09-26 con caddy:2.11.4-alpine (el digest del compose de
+# entonces; hoy es 2.11.7-alpine y no se ha repetido la medición) en
 # WSL: con stream_close_delay el WebSocket abierto sigue en la saliente tras
 # la recarga y solo se corta al parar la saliente; sin ella, cierre 1001 en la
 # recarga. La cookie vieja va a la saliente, una petición sin cookie a la
