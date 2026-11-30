@@ -136,7 +136,7 @@ public sealed class LimiteCircuitosPorUsuarioHandler(
             logger.LogWarning(
                 "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",
                 abiertos, tope);
-            throw new LimiteCircuitosExcedidoException();
+            throw new LimiteCircuitosExcedidoException("Tope de circuitos por usuario alcanzado.");
         }
 
         _admitido = clave;
@@ -157,6 +157,8 @@ public sealed class LimiteCircuitosPorUsuarioHandler(
     }
 }
 
-/// <summary>El usuario ya tiene abiertos tantos circuitos como admite <see cref="OpcionesLimiteCircuitos"/>.</summary>
-public sealed class LimiteCircuitosExcedidoException()
-    : Exception("Se ha alcanzado el máximo de pestañas abiertas a la vez para este usuario.");
+/// <summary>
+/// El usuario ya tiene abiertos tantos circuitos como admite <see cref="OpcionesLimiteCircuitos"/>. El mensaje es para
+/// el registro del framework, no para la interfaz: sin errores detallados, el navegador solo ve la banda genérica.
+/// </summary>
+public sealed class LimiteCircuitosExcedidoException(string message) : Exception(message);
