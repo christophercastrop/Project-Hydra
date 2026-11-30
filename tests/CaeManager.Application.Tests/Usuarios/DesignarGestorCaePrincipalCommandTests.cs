@@ -551,7 +551,98 @@ public class DesignarGestorCaePrincipalCommandTests
     // ---------- Lectura ----------
 
     private static ObtenerPersonasConCarteraQueryHandler Lectura(Escenario e) => new(
-        new CurrentUserServicePorAmbito(e.ActorId, e.TenantOrigen, e.RolDeSesion), e.Roles, e.Catalogo, e.Outbound);
+        new CurrentUserServicePorAmbito(e.ActorId, e.TenantOrigen, e.RolDeSesion), e.Roles, e.Catalogo, e.Outbound,
+        new EquipoDesdeCuentas(e.Cuentas));
+
+    /// <summary>El equipo de un Coordinador CAE tal y como lo da Identity: los Gestores CAE que le reportan.</summary>
+    private sealed class EquipoDesdeCuentas(DirectorioPorUsuario cuentas) : CaeManager.Application.Usuarios.IDirectorioEquipoCoordinador
+    {
+        public Task<IReadOnlyList<CaeManager.Application.Usuarios.MiembroDeEquipo>> ObtenerEquipoAsync(
+            Guid coordinadorUsuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaeManager.Application.Usuarios.MiembroDeEquipo>>(cuentas.Cuentas
+                .Where(c => c.Value.CoordinadorUsuarioId == coordinadorUsuarioId && c.Value.RolEfectivo == "GestorCae")
+                .Select(c => new CaeManager.Application.Usuarios.MiembroDeEquipo(c.Key, $"{c.Key:N}@prueba.test", "Gestor CAE", c.Value.Activa, false))
+                .ToList());
+    }
+
+    private static readonly Guid OtroPropietario = Guid.Parse("7a1d0000-0000-0000-0000-0000000000c1");
+    private static readonly Guid OperacionDelOtro = Guid.Parse("7a1d0000-0000-0000-0000-0000000000c2");
+
+    /// <summary>
+    /// Dos Tenants propietarios: «Talleres Norte» con las carteras de partida (GestorA principal, GestorB y GestorC de
+    /// apoyo) y «Montajes del Sur», donde solo tiene cartera GestorC, del equipo de Coordinador2.
+    /// </summary>
+    private static Escenario ConDosTenants(Guid actor, string rol)
+    {
+        var e = new Escenario { ActorId = actor, RolDeSesion = rol };
+        e.Catalogo.CarterasVivas.Add((Operador, new CarteraVivaDeOperacion(
+            OperacionDelOtro, OtroPropietario, "Montajes del Sur", GestorC, "GestorCae", true, null)));
+        return e;
+    }
+
+    // ---------- Recorte por Asignación de Cartera en la lectura (Outbound, DECISION_LOG 2026-11-30) ----------
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    public async Task Administrador_y_Direccion_CAE_leen_todos_los_Tenants_que_opera_su_organizacion(string rol)
+    {
+        var e = ConDosTenants(Actor, rol).ActorConRol(rol);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().BeEquivalentTo([Propietario, OtroPropietario]);
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_lee_solo_los_Tenants_de_su_cartera_viva_tambien_con_la_union_pedida()
+    {
+        var e = ConDosTenants(GestorA, "GestorCae");
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().Equal([Propietario], "la marca abre la union, no el recorte");
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(OtroPropietario), default)).Should().BeEmpty(
+            "nombrar un Tenant propietario fuera de su cartera no lo trae");
+
+        var operacion = (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Single();
+        operacion.Apoyos.Select(a => a.UsuarioId).Should().BeEquivalentTo([GestorB, GestorC],
+            "de un Tenant que alcanza ve a todas las personas con cartera viva");
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_fuera_de_cartera_no_lee_nada()
+    {
+        var fuera = Guid.NewGuid();
+        var e = ConDosTenants(fuera, "GestorCae");
+        e.Cuenta(fuera, "GestorCae", Coordinador1);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// El Coordinador CAE conserva para leer el alcance de las carteras de su equipo (AlcanceDatosService en su Tenant
+    /// de origen, decisión del 2026-10-20), y nunca el Tenant entero: Coordinador1 (GestorA y GestorB) no ve «Montajes del
+    /// Sur», donde solo tiene cartera GestorC; Coordinador2 (GestorC) ve los dos.
+    /// </summary>
+    [Fact]
+    public async Task El_Coordinador_CAE_lee_los_Tenants_de_la_cartera_viva_de_su_equipo_y_no_los_de_otro_equipo()
+    {
+        (await Lectura(ConDosTenants(Coordinador1, "CoordinadorCae"))
+                .Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().Equal([Propietario]);
+        (await Lectura(ConDosTenants(Coordinador2, "CoordinadorCae"))
+                .Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().BeEquivalentTo([Propietario, OtroPropietario]);
+
+        var sinEquipo = Guid.NewGuid();
+        var e = ConDosTenants(sinEquipo, "CoordinadorCae");
+        e.Cuenta(sinEquipo, "CoordinadorCae", null);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty(
+            "sin cartera propia ni de su equipo, ninguno");
+        e.Cartera(sinEquipo, rol: "CoordinadorCae");
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().Equal([Propietario], "su cartera propia cuenta");
+    }
 
     /// <summary>
     /// D3, R1 (DECISION_LOG 2026-11-20, punto 5): la lectura de la que sale el diálogo «Asignar empresas» dice, de una
@@ -714,7 +805,7 @@ public class DesignarGestorCaePrincipalCommandTests
                      new CurrentUserServicePorAmbito(e.ActorId, null, "Administrador"),
                  })
         {
-            var sinIdentidad = new ObtenerPersonasConCarteraQueryHandler(sesion, e.Roles, e.Catalogo, e.Outbound);
+            var sinIdentidad = new ObtenerPersonasConCarteraQueryHandler(sesion, e.Roles, e.Catalogo, e.Outbound, new EquipoDesdeCuentas(e.Cuentas));
             (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
             (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
         }
@@ -738,6 +829,8 @@ public class DesignarGestorCaePrincipalCommandTests
         var origen = dondeTieneElRol == "talveg" ? TenantTalveg : Operador;
         var e = new Escenario { TenantOrigen = origen, RolDeSesion = rolDeSesion };
         e.Roles.Asignar(Actor, dondeTieneElRol == "otro-tenant" ? OtroOperador : origen, rolEnIdentity);
+        // Con cartera viva propia, para que al Gestor CAE no lo vacíe el recorte por cartera: aquí se prueba el rol.
+        e.Cartera(Actor);
 
         var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default);
 

@@ -1,8 +1,8 @@
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 using MediatR;
 
 namespace CaeManager.Application.Usuarios.Queries.ObtenerPersonasConCartera;
@@ -53,15 +53,24 @@ public record CarterasDeOperacion(
 /// <paramref name="TenantId"/>, solo las de ese Tenant propietario; sin él, la unión de todos los
 /// Tenants operados solo si se pide de forma explícita con <paramref name="TodosLosTenantsOperados"/>
 /// (la usa <c>/usuarios</c> en «Asignar empresas»). Sin Tenant y sin esa marca, vacía: olvidar el
-/// Tenant falla cerrado en vez de abrir la unión. Hoy no recorta por Asignación de Cartera; si en
-/// Outbound debe hacerlo para Gestor CAE y Coordinador CAE está pendiente de decisión (DECISION_LOG
-/// 2026-11-30: la lectura de Q25 vale solo para Inbound). Acotada al propio Operador
+/// Tenant falla cerrado en vez de abrir la unión. Acotada al propio Operador
 /// CAE: el Tenant de origen de la sesión, nunca un dato de la petición. Vacía si quien pregunta
 /// no tiene, como rol efectivo de la sesión en el Tenant de origen, un rol de gestión CAE que
 /// Identity confirme sobre la cuenta activa del Operador CAE
-/// (<see cref="AutoridadSobreCarteraDeGestorCae.RolDeAutoridadAsync"/>); en particular, vacía para un usuario del propio Tenant propietario, cuya
+/// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>); en particular, vacía para un usuario del propio Tenant propietario, cuya
 /// lectura es <c>ObtenerOperadoresCaeDeMiTenantQuery</c>. Es lectura: quién puede cambiar el
 /// principal lo decide <c>DesignarGestorCaePrincipalCommand</c>.
+///
+/// <para>
+/// Recorte por Asignación de Cartera (Outbound, donde la cartera limita la autorización: DECISION_LOG
+/// 2026-11-30, «Solo Inbound»): Administrador y Dirección CAE ven todos los Tenants que opera su
+/// organización; el Gestor CAE, solo los Tenants propietarios de su cartera viva; el Coordinador CAE,
+/// los de su cartera viva y los de la de los Gestores CAE de su equipo. También con
+/// <paramref name="TodosLosTenantsOperados"/>: la marca abre la unión, no el recorte. De cada Tenant
+/// que alcanza se ven todas las personas con cartera viva, que es lo que pinta quién responde de él.
+/// Sigue en la lista congelada de la red de lectura: la comprobación de <c>IAlcanceDatosService</c>
+/// acota Clientes empresariales del Tenant activo, y aquí se acotan Tenants propietarios desde el de origen.
+/// </para>
 ///
 /// <para>
 /// D3, R1 (DECISION_LOG 2026-11-20, punto 5): para las operaciones sin principal dice si Outbound
@@ -79,11 +88,10 @@ public class ObtenerPersonasConCarteraQueryHandler(
     ICurrentUserService currentUserService,
     IDirectorioUsuariosService directorioUsuarios,
     ICatalogoIncorporacionCartera catalogo,
-    IOutboundCerradoTenantTec outboundCerrado)
+    IOutboundCerradoTenantTec outboundCerrado,
+    IDirectorioEquipoCoordinador equipoCoordinador)
     : IRequestHandler<ObtenerPersonasConCarteraQuery, IReadOnlyList<CarterasDeOperacion>>
 {
-    private static readonly string[] RolesQueLeen = ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae"];
-
     public async Task<IReadOnlyList<CarterasDeOperacion>> Handle(
         ObtenerPersonasConCarteraQuery request, CancellationToken cancellationToken)
     {
@@ -92,20 +100,19 @@ public class ObtenerPersonasConCarteraQueryHandler(
         if (request.TenantId is null && !request.TodosLosTenantsOperados)
             return [];
 
-        var actorId = await currentUserService.ObtenerUsuarioActualIdAsync();
-        var origen = await currentUserService.ObtenerTenantOrigenIdAsync();
-        if (actorId is null || origen is null)
+        // Rol efectivo de la sesión en el Tenant de origen, confirmado en Identity, y su recorte por
+        // cartera viva. Sin rol de negocio falla cerrado: Soporte TALVEG nunca es Operador CAE.
+        var alcance = await EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync(
+            request.TenantId, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, cancellationToken);
+        if (alcance is null)
             return [];
+        var origen = alcance.OrigenTenantId;
 
-        using (AmbitoTenantExplicito.Establecer(origen.Value))
+        using (AmbitoTenantExplicito.Establecer(origen))
         {
-            // Rol efectivo de la sesión en el Tenant de origen, confirmado en Identity. Sin rol de
-            // negocio falla cerrado: Soporte TALVEG nunca es Operador CAE.
-            if (await AutoridadSobreCarteraDeGestorCae.RolDeAutoridadAsync(
-                    actorId.Value, origen.Value, RolesQueLeen, currentUserService, directorioUsuarios, cancellationToken) is null)
-                return [];
-
-            var carteras = await catalogo.ObtenerCarterasVivasAsync(origen.Value, request.TenantId, cancellationToken);
+            var carteras = (await catalogo.ObtenerCarterasVivasAsync(origen, request.TenantId, cancellationToken))
+                .Where(c => alcance.Alcanza(c.PropietarioTenantId))
+                .ToList();
             if (carteras.Count == 0)
                 return [];
 
@@ -123,7 +130,7 @@ public class ObtenerPersonasConCarteraQueryHandler(
             var abiertos = await EscaladoDePrincipalDeCartera.BeneficiariosDondeSePuedeAsumirAsync(
                 outboundCerrado,
                 operaciones.Where(g => !g.Any(c => c.EsPrincipal)).Select(g => g.First().PropietarioTenantId),
-                origen.Value, cancellationToken);
+                origen, cancellationToken);
 
             return operaciones
                 .Select(g =>

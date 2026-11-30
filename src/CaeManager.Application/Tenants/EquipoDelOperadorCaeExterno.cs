@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Usuarios;
 
 namespace CaeManager.Application.Tenants;
 
@@ -98,4 +99,76 @@ public static class EquipoDelOperadorCaeExterno
             return propietarios.Select(p => (origen.Value, p)).ToHashSet();
         }
     }
+
+    /// <summary>
+    /// Qué Tenants propietarios del Operador CAE externo de origen puede <b>leer</b> el usuario actual en las
+    /// pantallas de Outbound que listan los Tenants que opera (<c>ObtenerDelegacionesQuery</c>,
+    /// <c>ObtenerPersonasConCarteraQuery</c>). En Outbound la Asignación de Cartera limita la autorización (DECISION_LOG
+    /// 2026-11-30, «Solo Inbound»: la Q25 que la convierte en responsabilidad y no en límite vale solo para Inbound).
+    ///
+    /// <para>
+    /// El rol y su confirmación son los de <see cref="PuedeEnLoteAsync"/>: rol efectivo de la sesión con el ámbito del
+    /// Tenant de origen (nulo en una Sesión Privilegiada de plataforma, Consulta en una sesión limitada a Consulta) y
+    /// cuenta activa con ese mismo rol en Identity. Sin usuario, sin Tenant de origen o sin uno de los cuatro roles del
+    /// equipo, <c>null</c>: la lectura falla cerrado.
+    /// </para>
+    /// <para>
+    /// El alcance: Administrador y Dirección CAE, toda la organización (<see cref="AlcanceDeLectura.TodoElOrigen"/>). El
+    /// Gestor CAE, los Tenants propietarios con una Asignación de Cartera viva propia. El Coordinador CAE, los de su
+    /// cartera viva y los de la cartera viva de los Gestores CAE de su equipo (<see cref="IDirectorioEquipoCoordinador"/>,
+    /// la jerarquía <c>CoordinadorUsuarioId</c>): es la regla de lectura de <c>AlcanceDatosService</c> en su Tenant de
+    /// origen (decisión del 2026-10-20, «el Coordinador CAE conserva el alcance de las carteras de su equipo»), más
+    /// estrecha que el Tenant entero y más ancha que la de revocar, que es escritura y exige cartera propia. Las
+    /// carteras salen de <see cref="ICatalogoIncorporacionCartera.ObtenerCarterasVivasAsync"/>: solo Outbound, bajo
+    /// una Asignación de Operación vigente en estado y fechas.
+    /// </para>
+    /// </summary>
+    internal static async Task<AlcanceDeLectura?> AlcanceDeLecturaAsync(
+        Guid? tenantPropietarioId,
+        ICurrentUserService currentUserService, IDirectorioUsuariosService directorioUsuarios,
+        ICatalogoIncorporacionCartera catalogo, IDirectorioEquipoCoordinador equipoCoordinador,
+        CancellationToken cancellationToken)
+    {
+        var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
+        var origen = await currentUserService.ObtenerTenantOrigenIdAsync();
+        if (usuarioId is null || origen is null)
+            return null;
+
+        // Como al revocar: la autoridad se lee en la casa del Operador CAE externo, nunca en el Tenant activo.
+        using (AmbitoTenantExplicito.Establecer(origen.Value))
+        {
+            var rol = await currentUserService.ObtenerRolEfectivoAsync();
+            if (rol is not (Administrador or DireccionCae or CoordinadorCae or GestorCae)
+                || !await directorioUsuarios.EsCuentaActivaConRolAsync(
+                    usuarioId.Value, origen.Value, rol, cancellationToken))
+                return null;
+
+            if (rol is Administrador or DireccionCae)
+                return new AlcanceDeLectura(origen.Value, null);
+
+            var personas = new HashSet<Guid> { usuarioId.Value };
+            if (rol is CoordinadorCae)
+                personas.UnionWith((await equipoCoordinador.ObtenerEquipoAsync(usuarioId.Value, cancellationToken))
+                    .Select(m => m.Id));
+
+            var carteras = await catalogo.ObtenerCarterasVivasAsync(origen.Value, tenantPropietarioId, cancellationToken);
+            return new AlcanceDeLectura(origen.Value, carteras
+                .Where(c => personas.Contains(c.UsuarioId))
+                .Select(c => c.PropietarioTenantId)
+                .ToHashSet());
+        }
+    }
+}
+
+/// <summary>
+/// Lo que alcanza una lectura de Outbound desde el Operador CAE externo de origen
+/// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>): <see cref="TenantsPropietarios"/> nulo es toda la
+/// organización; si no, solo esos Tenants propietarios (vacío: ninguno).
+/// </summary>
+internal sealed record AlcanceDeLectura(Guid OrigenTenantId, IReadOnlySet<Guid>? TenantsPropietarios)
+{
+    public bool TodoElOrigen => TenantsPropietarios is null;
+
+    public bool Alcanza(Guid tenantPropietarioId) =>
+        TenantsPropietarios is null || TenantsPropietarios.Contains(tenantPropietarioId);
 }

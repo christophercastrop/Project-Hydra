@@ -814,7 +814,7 @@ public partial class UsuariosGen2Tests : BunitContext
                 cuentas, usuarioActual, tenantActual, new TransaccionQueDeshaceSiFalla(_identidad), new SinBloqueoCartera(), _catalogo, directorioCartera, directorioCartera,
                 new OtroAdministradorSiempre(), _aviso, new OutboundTenantTecAbiertoWeb()).Handle(c, ct),
             ObtenerPersonasConCarteraQuery q => await new ObtenerPersonasConCarteraQueryHandler(
-                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(q, ct),
+                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados), directorioCartera).Handle(q, ct),
             DesignarGestorCaePrincipalCommand c => await new DesignarGestorCaePrincipalCommandHandler(
                 usuarioActual, directorioCartera, directorioCartera, _catalogo, new TransaccionDirecta(), new SinBloqueoCartera(),
                 new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(c, ct),

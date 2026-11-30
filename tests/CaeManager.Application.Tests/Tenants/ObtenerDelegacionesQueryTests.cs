@@ -4,6 +4,8 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Queries.ObtenerDelegaciones;
 using CaeManager.Application.Tests.Comercial;
 using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using FluentAssertions;
@@ -39,9 +41,30 @@ public class ObtenerDelegacionesQueryTests
 
     private readonly List<AsignacionOperacion> _operaciones = [];
 
+    private readonly CatalogoIncorporacionCarteraFalso _catalogo = new();
+    private readonly DirectorioRolesEnOrigen _identity = new();
+    private readonly EquipoFalso _equipo = new();
+
     private Task<IReadOnlyList<DelegacionDto>> ConsultarAsync(Guid? tenantAfectadoId, Guid? origen = null) =>
-        new ObtenerDelegacionesQueryHandler(_contexto, new Sesion(origen ?? _operador.Id), new Operaciones(_operaciones), null)
+        Handler(new Sesion(origen ?? _operador.Id, "Administrador"), null)
             .Handle(new ObtenerDelegacionesQuery(tenantAfectadoId), CancellationToken.None);
+
+    /// <summary>
+    /// El handler con la sesión dada. Identity confirma por defecto el rol efectivo de la sesión en su Tenant de
+    /// origen (una sesión normal); los tests que van de lo contrario pasan otro <paramref name="rolEnIdentity"/>.
+    /// </summary>
+    private ObtenerDelegacionesQueryHandler Handler(
+        Sesion sesion, CaeManager.Application.Plataforma.IAutorizacionAdminPlataforma? plataforma, string? rolEnIdentity = null)
+    {
+        if (sesion.Origen is { } origen)
+            _identity.Asignar(sesion.Usuario, origen, rolEnIdentity ?? sesion.RolEfectivo);
+        return new ObtenerDelegacionesQueryHandler(
+            _contexto, sesion, new Operaciones(_operaciones), _identity, _catalogo, _equipo, plataforma);
+    }
+
+    private void CarteraViva(Guid usuarioId, Guid propietarioTenantId, Guid? operadorTenantId = null) =>
+        _catalogo.CarterasVivas.Add((operadorTenantId ?? _operador.Id, new CarteraVivaDeOperacion(
+            Guid.NewGuid(), propietarioTenantId, "Empresa gestionada", usuarioId, "GestorCae", false, null)));
 
     [Fact]
     public async Task Con_el_Tenant_seleccionado_en_el_extremo_del_Operador_CAE_tambien_sale()
@@ -122,24 +145,96 @@ public class ObtenerDelegacionesQueryTests
     }
 
     private Task<IReadOnlyList<DelegacionDto>> ConsultarComoAsync(
-        Guid? origen, string? perfil, bool conUsuario = true, bool adminPlataforma = false, bool conServicioPlataforma = true) =>
-        new ObtenerDelegacionesQueryHandler(
-                _contexto, new Sesion(origen, perfil, conUsuario), new Operaciones(_operaciones),
-                conServicioPlataforma ? new PlataformaFalsa(adminPlataforma) : null)
+        Guid? origen, string? rolEfectivo, bool conUsuario = true, bool adminPlataforma = false, bool conServicioPlataforma = true,
+        Guid? usuario = null, string? perfil = null, string? rolEnIdentity = null) =>
+        Handler(new Sesion(origen, rolEfectivo, conUsuario, perfil, usuario),
+                conServicioPlataforma ? new PlataformaFalsa(adminPlataforma) : null, rolEnIdentity)
             .Handle(new ObtenerDelegacionesQuery(), CancellationToken.None);
+
+    // ---------- Recorte por Asignación de Cartera (Outbound, DECISION_LOG 2026-11-30) ----------
 
     [Theory]
     [InlineData("Administrador")]
     [InlineData("DireccionCae")]
-    [InlineData("CoordinadorCae")]
-    [InlineData("GestorCae")]
-    public async Task El_Operador_CAE_externo_que_recibe_la_delegacion_ve_solo_las_suyas(string perfil)
+    public async Task Administrador_y_Direccion_CAE_del_Operador_CAE_externo_ven_todas_las_suyas(string rol)
     {
-        var delegaciones = await ConsultarComoAsync(_operador.Id, perfil);
+        var delegaciones = await ConsultarComoAsync(_operador.Id, rol);
 
         delegaciones.Select(d => d.Id).Should().BeEquivalentTo([_haciaBeneficiario.Id, _haciaOtra.Id],
-            "comportamiento de hoy, sin recorte por Asignacion de Cartera (pendiente de decision en Outbound, DECISION_LOG 2026-11-30); la de Soporte TALVEG no es suya");
+            "alcanzan toda la organizacion sin cartera; la de Soporte TALVEG no es suya");
         delegaciones.Should().OnlyContain(d => d.SomosLaConsultora);
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_ve_solo_las_de_los_Tenants_propietarios_de_su_cartera_viva()
+    {
+        var gestor = Guid.NewGuid();
+        CarteraViva(gestor, _beneficiario.Id);
+        // La de otra persona sobre la otra Empresa gestionada, y la suya bajo otro Operador CAE, no cuentan.
+        CarteraViva(Guid.NewGuid(), _otraGestionada.Id);
+        CarteraViva(gestor, _otraGestionada.Id, operadorTenantId: Guid.NewGuid());
+
+        var delegaciones = await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor);
+
+        delegaciones.Select(d => d.Id).Should().Equal([_haciaBeneficiario.Id]);
+    }
+
+    [Fact]
+    public async Task El_Gestor_CAE_fuera_de_cartera_no_ve_ninguna()
+    {
+        var gestor = Guid.NewGuid();
+        CarteraViva(Guid.NewGuid(), _beneficiario.Id);
+
+        (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Should().BeEmpty(
+            "en Outbound la Asignacion de Cartera limita la lectura, igual que revocar");
+        // Control positivo: con cartera viva propia sobre ese Tenant propietario, la ve.
+        CarteraViva(gestor, _beneficiario.Id);
+        (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task El_Coordinador_CAE_ve_las_de_su_cartera_y_las_de_la_cartera_de_su_equipo_y_no_las_de_otro_equipo()
+    {
+        var coordinador = Guid.NewGuid();
+        var deSuEquipo = Guid.NewGuid();
+        var deOtroEquipo = Guid.NewGuid();
+        _equipo.Equipos[coordinador] = [deSuEquipo];
+        CarteraViva(deSuEquipo, _otraGestionada.Id);
+        CarteraViva(deOtroEquipo, _beneficiario.Id);
+
+        var delegaciones = await ConsultarComoAsync(_operador.Id, "CoordinadorCae", usuario: coordinador);
+
+        delegaciones.Select(d => d.Id).Should().Equal([_haciaOtra.Id],
+            "conserva el alcance de las carteras de su equipo (AlcanceDatosService, decision del 2026-10-20), nunca el Tenant entero");
+
+        CarteraViva(coordinador, _beneficiario.Id);
+        (await ConsultarComoAsync(_operador.Id, "CoordinadorCae", usuario: coordinador)).Select(d => d.Id)
+            .Should().BeEquivalentTo([_haciaOtra.Id, _haciaBeneficiario.Id], "su cartera propia tambien cuenta");
+    }
+
+    [Fact]
+    public async Task El_equipo_de_un_Coordinador_CAE_no_amplia_al_Gestor_CAE()
+    {
+        var gestor = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        _equipo.Equipos[gestor] = [otro]; // aunque el directorio respondiera, solo el Coordinador CAE lo pregunta
+        CarteraViva(otro, _beneficiario.Id);
+
+        (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("CoordinadorCae")]
+    public async Task Desde_el_Tenant_propietario_Gestor_y_Coordinador_CAE_no_ven_las_que_concede(string rol)
+    {
+        var usuario = Guid.NewGuid();
+        // Aun con una cartera viva de su propio Tenant sobre si mismo: lo que su Tenant concede como Tenant propietario
+        // no es de su cartera de Operador CAE externo.
+        CarteraViva(usuario, _beneficiario.Id, operadorTenantId: _beneficiario.Id);
+
+        (await ConsultarComoAsync(_beneficiario.Id, rol, usuario: usuario)).Should().BeEmpty();
+        (await ConsultarComoAsync(_beneficiario.Id, "Administrador")).Should().NotBeEmpty("control positivo del mismo extremo");
     }
 
     [Fact]
@@ -166,12 +261,38 @@ public class ObtenerDelegacionesQueryTests
     [InlineData("Cliente")]
     [InlineData("ControlAcceso")]
     [InlineData(null)]
-    public async Task Sin_un_rol_con_autoridad_sobre_la_pantalla_no_ve_nada(string? perfil)
+    public async Task Sin_un_rol_con_autoridad_sobre_la_pantalla_no_ve_nada(string? rol)
     {
         // Control: con el mismo origen y un rol que lee, la lista no esta vacia.
-        (await ConsultarComoAsync(_operador.Id, "GestorCae")).Should().NotBeEmpty();
+        (await ConsultarComoAsync(_operador.Id, "Administrador")).Should().NotBeEmpty();
 
-        (await ConsultarComoAsync(_operador.Id, perfil)).Should().BeEmpty();
+        (await ConsultarComoAsync(_operador.Id, rol, rolEnIdentity: rol ?? "Consulta")).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Hallazgo bajo 4 de la ronda 1: decide el rol efectivo de la sesión en el Tenant de origen, no el perfil. En una
+    /// Sesión Privilegiada de plataforma el rol efectivo es nulo aunque el perfil que decide el alcance sea el del Actor
+    /// real; en una sesión limitada a Consulta es Consulta aunque la cuenta sea Administrador. Y la cuenta tiene que
+    /// seguir activa con ese rol en Identity.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "Administrador", "Administrador")]      // Sesión Privilegiada: sin rol de negocio
+    [InlineData("Consulta", "Administrador", "Administrador")] // sesión limitada a Consulta
+    [InlineData("Administrador", "Administrador", "GestorCae")] // Identity ya no le da ese rol
+    [InlineData("Administrador", "Administrador", null)]      // cuenta sin rol (o desactivada) en Identity
+    public async Task Decide_el_rol_efectivo_confirmado_en_Identity_y_no_el_perfil(
+        string? rolEfectivo, string perfil, string? rolEnIdentity)
+    {
+        (await ConsultarComoAsync(_operador.Id, "Administrador", perfil: "Administrador")).Should().NotBeEmpty(
+            "control positivo: sesion normal de Administrador confirmada en Identity");
+
+        var usuario = Guid.NewGuid();
+        _identity.Asignar(usuario, _operador.Id, rolEnIdentity);
+        var sesion = new Sesion(_operador.Id, rolEfectivo, perfil: perfil, usuario: usuario);
+        var handler = new ObtenerDelegacionesQueryHandler(
+            _contexto, sesion, new Operaciones(_operaciones), _identity, _catalogo, _equipo, new PlataformaFalsa(false));
+
+        (await handler.Handle(new ObtenerDelegacionesQuery(), CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -184,12 +305,12 @@ public class ObtenerDelegacionesQueryTests
     [Fact]
     public async Task La_concesion_AdminPlataforma_global_lee_sin_rol_de_Tenant_y_sin_el_servicio_no()
     {
-        var delegaciones = await ConsultarComoAsync(_plataforma.Id, perfil: null, adminPlataforma: true);
+        var delegaciones = await ConsultarComoAsync(_plataforma.Id, rolEfectivo: null, adminPlataforma: true);
         delegaciones.Select(d => d.Id).Should().Equal([_soporteAjenoSobreBeneficiario.Id],
             "acotada igual al Tenant de origen: la plataforma solo ve las delegaciones en las que participa");
 
-        (await ConsultarComoAsync(_plataforma.Id, perfil: null, adminPlataforma: false)).Should().BeEmpty();
-        (await ConsultarComoAsync(_plataforma.Id, perfil: null, conServicioPlataforma: false)).Should().BeEmpty(
+        (await ConsultarComoAsync(_plataforma.Id, rolEfectivo: null, adminPlataforma: false)).Should().BeEmpty();
+        (await ConsultarComoAsync(_plataforma.Id, rolEfectivo: null, conServicioPlataforma: false)).Should().BeEmpty(
             "sin el servicio de autorizacion de plataforma la entrada queda cerrada");
     }
 
@@ -202,17 +323,33 @@ public class ObtenerDelegacionesQueryTests
             Task.FromResult(global);
     }
 
-    /// <summary>
-    /// El perfil de la sesión en origen sale por la implementación por defecto de
-    /// <see cref="ICurrentUserService.ObtenerPerfilQueDecideAlcanceAsync"/>, que devuelve este rol.
-    /// </summary>
-    private sealed class Sesion(Guid? origen, string? perfil = "GestorCae", bool conUsuario = true) : ICurrentUserService
+    private sealed class EquipoFalso : IDirectorioEquipoCoordinador
     {
-        private readonly Guid _usuario = Guid.NewGuid();
+        public Dictionary<Guid, List<Guid>> Equipos { get; } = [];
 
-        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(conUsuario ? _usuario : null);
-        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(perfil);
-        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<IReadOnlyList<MiembroDeEquipo>> ObtenerEquipoAsync(Guid coordinadorUsuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<MiembroDeEquipo>>(Equipos.GetValueOrDefault(coordinadorUsuarioId, [])
+                .Select(id => new MiembroDeEquipo(id, $"{id:N}@prueba.test", "Gestor CAE de prueba", true, false))
+                .ToList());
+    }
+
+    /// <summary>
+    /// <paramref name="rolEfectivo"/> es el rol de la sesión en origen (<see cref="ICurrentUserService.ObtenerRolEfectivoAsync"/>);
+    /// <paramref name="perfil"/>, el que daría <see cref="ICurrentUserService.ObtenerPerfilQueDecideAlcanceAsync"/>, que por
+    /// defecto coincide y que la lectura no debe usar.
+    /// </summary>
+    private sealed class Sesion(
+        Guid? origen, string? rolEfectivo = "Administrador", bool conUsuario = true, string? perfil = null, Guid? usuario = null)
+        : ICurrentUserService
+    {
+        public Guid Usuario { get; } = usuario ?? Guid.NewGuid();
+        public Guid? Origen => origen;
+        public string? RolEfectivo => rolEfectivo;
+
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(conUsuario ? Usuario : null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(rolEfectivo);
+        public Task<string?> ObtenerPerfilQueDecideAlcanceAsync() => Task.FromResult(perfil ?? rolEfectivo);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult(perfil ?? rolEfectivo);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(origen);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }

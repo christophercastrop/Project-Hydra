@@ -1171,7 +1171,7 @@ public class PrincipalDeCarteraBajoRuntimeTests : IAsyncLifetime
         EnArnes(usuarioId, rolDeSesion, origen, (usuario, contexto, directorio, _) =>
             new ObtenerPersonasConCarteraQueryHandler(
                     usuario, directorio, new CatalogoIncorporacionCartera(contexto, usuario),
-                    CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia)
+                    CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia, directorio)
                 .Handle(new ObtenerPersonasConCarteraQuery(tenantId), CancellationToken.None));
 
     private Task<IReadOnlyList<CarterasDeOperacion>> OperadoresDeMiTenant(Guid usuarioId, string rolDeSesion, Guid origen) =>
