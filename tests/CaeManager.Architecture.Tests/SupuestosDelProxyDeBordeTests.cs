@@ -45,11 +45,12 @@ public class SupuestosDelProxyDeBordeTests
     /// <summary>
     /// La compresión del borde (ver la cabecera del snippet <c>comprimir</c> en el
     /// Caddyfile): un solo <c>encode</c>, el del snippet, que no comprime las
-    /// peticiones con <c>Range</c> ni nada bajo <c>/cuenta</c>, importado en el
+    /// peticiones con <c>Range</c>, ni las cross-site o same-site (<c>Sec-Fetch-Site</c>),
+    /// ni nada bajo <c>/cuenta</c>, importado en el
     /// nivel del sitio de los tres que sirven contenido. Un <c>encode</c> suelto en
     /// otro bloque comprimiría los 206 parciales, cuyo <c>Content-Range</c> cuenta
-    /// bytes sin comprimir, y la clave TOTP de <c>/cuenta/configurar-2fa</c>, que
-    /// convive con el <c>ReturnUrl</c> reflejado (BREACH).
+    /// bytes sin comprimir, y el HTML con datos estables junto a la consulta reflejada
+    /// (BREACH).
     /// </summary>
     [Theory]
     [InlineData("{$DOMINIO} {")]
@@ -65,10 +66,15 @@ public class SupuestosDelProxyDeBordeTests
         DirectivasDelNivel(SubBloque(snippet, "@comprimible {")).Should()
             .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range")
             .And.Contain("not path /cuenta /cuenta/*",
-                "/cuenta/configurar-2fa pinta la clave TOTP estable junto al ReturnUrl reflejado (BREACH)");
+                "las pantallas de credenciales de /cuenta llevan secretos estables junto a la consulta reflejada (BREACH)")
+            .And.Contain("not header Sec-Fetch-Site cross-site",
+                "una navegación desde otro sitio lleva la cookie Lax y es la que mediría un atacante (BREACH)")
+            .And.Contain("not header Sec-Fetch-Site same-site",
+                "staging.talveg.es y talveg.es son del mismo sitio que la aplicación y también llevan la cookie Lax");
 
-        lineas.Count(l => l.TrimStart().StartsWith("encode ", StringComparison.Ordinal)).Should().Be(1,
-            "el único encode es el del snippet: uno suelto en un sitio no llevaría las exclusiones");
+        var sinComentarios = lineas.Select(l => l.Trim()).Where(l => !l.StartsWith('#'));
+        sinComentarios.Count(l => Regex.IsMatch(l, @"^encode(\s|$)")).Should().Be(1,
+            "el único encode es el del snippet (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
 
         DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio)).Should().Contain("import comprimir",
             $"el sitio '{cabeceraDelSitio}' tiene que importar el snippet en su propio nivel: dentro de " +

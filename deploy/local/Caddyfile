@@ -99,8 +99,9 @@
 # - @comprimible, primera condición: una petición con Range (visor de PDF,
 #   reanudar una descarga) no se comprime. Encode no distingue un 206: comprimiría el trozo, y su
 #   Content-Range, que cuenta bytes sin comprimir, dejaría de cuadrar. Afecta
-#   a un adjunto de Comunicaciones de tipo text/* o JSON, que se sirve con
-#   enableRangeProcessing.
+#   a los adjuntos y ficheros que se sirven con enableRangeProcessing
+#   (Comunicaciones, requisitos documentales, Subcontratas) cuando su tipo es
+#   text/* o JSON.
 #
 # BREACH y CRIME (OWASP ASVS 4.0.3 V9.1, V14.4; WSTG-CRYP-01). BREACH extrae
 # un secreto ESTABLE de una respuesta comprimida que además refleja entrada
@@ -110,30 +111,46 @@
 # Data Protection genera un modificador de clave y un IV aleatorios en cada
 # llamada, así que cambia en cada respuesta. Lo mismo vale para los
 # marcadores de componente de Blazor y el estado persistido, y para los retos
-# antiabuso del alta autónoma (Protect con carga aleatoria). La cookie de
-# sesión SameSite=Lax es solo una defensa parcial: un subrecurso entre sitios
-# (img, script, fetch) no la lleva, pero una navegación de nivel superior sí.
+# antiabuso del alta autónoma (Protect con carga aleatoria). El HTML de las
+# páginas autenticadas lleva, en cambio, datos ESTABLES de la persona usuaria
+# (el Id y el nombre de los Tenants beneficiarios que puede elegir, en
+# SelectorClienteActivo, que se prerenderiza) junto a entrada reflejada (el
+# returnUrl con la ruta y la consulta, en SelectorIdioma y SelectorClienteActivo).
+# No son credenciales, pero sí información de la cartera. La cookie de sesión
+# SameSite=Lax no es defensa suficiente: un subrecurso entre sitios (img,
+# script, fetch) no la lleva, pero una navegación de nivel superior sí, y el
+# sitio hermano (staging.talveg.es, talveg.es) es del mismo sitio que la
+# aplicación. Por eso @comprimible, tercera condición, no comprime una petición
+# que el navegador declara cross-site o same-site (Sec-Fetch-Site): la
+# navegación desde otro sitio, la que mediría un atacante, sale sin comprimir.
+# La navegación dentro de la aplicación (same-origin), la barra de direcciones
+# o un marcador (none) y los clientes sin esa cabecera (curl, comprobaciones
+# de salud) siguen comprimiendo. Lo único que se pierde es la compresión del
+# primer HTML cuando se llega desde un enlace de otro sitio.
 #
-# @comprimible, segunda condición: nada bajo /cuenta se comprime. Ahí SÍ hay
-# un secreto estable junto a entrada reflejada: /cuenta/configurar-2fa pinta
-# la clave TOTP del autenticador, que no cambia entre cargas
-# (GetAuthenticatorKeyAsync), y en la misma respuesta refleja el ReturnUrl de
-# la consulta; con autenticación reciente basta un GET, y una navegación de
-# nivel superior lleva la cookie Lax. Es el patrón de BREACH. Se excluye todo
-# /cuenta, y no solo esa página, porque es donde viven las pantallas de
-# credenciales; pesan poco y comprimirlas no compensa el riesgo. El path de
-# Caddy compara sin distinguir mayúsculas, igual que el enrutado de ASP.NET
-# Core, así que /Cuenta/... tampoco se comprime. La corrección en la pantalla
-# (no reflejar ReturnUrl junto a la clave, o no enseñarla en un GET) va
-# aparte, en su issue.
-#
-# CRIME, en sentido estricto, ataca la compresión de TLS o de cabeceras, que
+# @comprimible, segunda condición: nada bajo /cuenta se comprime. Es donde
+# viven las pantallas de credenciales (clave TOTP del autenticador, códigos de
+# recuperación, restablecer contraseña con su token en la URL), con la consulta
+# (ReturnUrl) reflejada en la misma respuesta. Hoy /cuenta/configurar-2fa solo
+# enseña la clave TOTP en la respuesta a un POST con antiforgery, no en un GET
+# (#2125), pero la exclusión se mantiene como defensa en profundidad: esas
+# pantallas pesan poco y comprimirlas no compensa el riesgo. Las páginas fuera
+# de /cuenta con un secreto (claves de la API pública, credenciales de
+# Inbound, alta de Tenant, conectar extensión) no se prerenderizan: su secreto
+# viaja por el circuito de Blazor, no en una respuesta HTTP comprimible. Si una
+# página nueva fuera de /cuenta pinta un secreto estable en una respuesta HTTP,
+# hay que añadir su ruta a este matcher. El path de Caddy compara sin
+# distinguir mayúsculas, igual que el enrutado de ASP.NET Core, así que
+# /Cuenta/... tampoco se comprime.
+## CRIME, en sentido estricto, ataca la compresión de TLS o de cabeceras, que
 # Caddy no hace; el oráculo de compresión de los marcos del WebSocket
 # (permessage-deflate) es otra superficie, de Kestrel, que este bloque no toca.
 (comprimir) {
 	@comprimible {
 		not header Range *
 		not path /cuenta /cuenta/*
+		not header Sec-Fetch-Site cross-site
+		not header Sec-Fetch-Site same-site
 	}
 	encode @comprimible zstd gzip
 }
