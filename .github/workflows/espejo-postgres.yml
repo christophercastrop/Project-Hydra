@@ -79,7 +79,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGEN_ORIGEN: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+      IMAGEN_ORIGEN: public.ecr.aws/docker/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
       DESTINO: ghcr.io/christophercastrop/postgres
       # Sin etiqueta ni digest: se toman de IMAGEN_ORIGEN (ver «Copiar»).
       ORIGEN_RESERVA: docker.io/library/postgres

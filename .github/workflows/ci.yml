@@ -187,7 +187,7 @@ jobs:
         # exceeded» (runs 46459601332 y 46460518864), igual que el 2026-10-09.
         # El espejo antiguo de la organización (ghcr.io/hydraproyect/postgres) da
         # 401 desde aquí.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -1665,7 +1665,7 @@ jobs:
       postgres:
         # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -2036,7 +2036,7 @@ jobs:
       postgres:
         # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
