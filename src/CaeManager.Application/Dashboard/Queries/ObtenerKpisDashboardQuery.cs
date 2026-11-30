@@ -194,22 +194,15 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
     public record RecuentoVisitas(int Programadas, int Urgentes);
 
     /// <summary>
-    /// Los dos recuentos de Trabajadores sobre <paramref name="trabajadores"/> (ya filtrados por alcance) en una sola
-    /// sentencia, agrupando por una constante. Público para comprobar sin conexión que se traduce a una sola SQL.
+    /// Los dos recuentos sobre las filas ya filtradas por alcance (y, en Visitas, por actividad), en una sola sentencia
+    /// agrupando por una constante. Públicos para comprobar sin conexión que cada par se traduce a una sola SQL.
     /// </summary>
     public static IQueryable<RecuentoTrabajadores> RecuentoDeTrabajadores(IQueryable<Trabajador> trabajadores, DateTime inicioDeMes) =>
-        trabajadores
-            .GroupBy(_ => 1)
-            .Select(g => new RecuentoTrabajadores(g.Count(), g.Count(t => t.CreadoEnUtc >= inicioDeMes)));
+        trabajadores.GroupBy(_ => 1).Select(g => new RecuentoTrabajadores(g.Count(), g.Count(t => t.CreadoEnUtc >= inicioDeMes)));
 
-    /// <summary>
-    /// Los dos recuentos de Visitas sobre <paramref name="visitasActivas"/> (ya filtradas por actividad y alcance) en una
-    /// sola sentencia, agrupando por una constante.
-    /// </summary>
+    /// <inheritdoc cref="RecuentoDeTrabajadores"/>
     public static IQueryable<RecuentoVisitas> RecuentoDeVisitas(IQueryable<Visita> visitasActivas, DateOnly limiteAvisoVisita) =>
-        visitasActivas
-            .GroupBy(_ => 1)
-            .Select(g => new RecuentoVisitas(g.Count(), g.Count(v => v.FechaInicio <= limiteAvisoVisita)));
+        visitasActivas.GroupBy(_ => 1).Select(g => new RecuentoVisitas(g.Count(), g.Count(v => v.FechaInicio <= limiteAvisoVisita)));
 
     /// <summary>
     /// El estado de cada Centro del alcance: el guardado en <c>EstadosEntidad</c> cuando el Tenant está completo y la fila es

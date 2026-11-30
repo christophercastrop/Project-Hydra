@@ -15,9 +15,8 @@ using FluentAssertions;
 namespace CaeManager.Application.Tests.Dashboard;
 
 /// <summary>
-/// R-04: los recuentos de Trabajadores, Centros y Visitas de los KPI de Inicio salen agregados (una fila por tabla) y dan
-/// las mismas cifras que contarlos por separado, con y sin alcance acotado, y 0 cuando no hay ninguna fila que agrupar.
-/// El filtro de Tenant y el número de sentencias se prueban contra PostgreSQL en <c>RecuentosDeKpisDeInicioBajoRlsTests</c>.
+/// R-04: los recuentos agregados de los KPI de Inicio dan las cifras de la siembra, con y sin alcance, y 0 sin filas que
+/// agrupar. Tenant y número de sentencias, contra PostgreSQL en <c>RecuentosDeKpisDeInicioBajoRlsTests</c>.
 /// </summary>
 public class RecuentosDeKpisDashboardTests
 {
@@ -27,45 +26,28 @@ public class RecuentosDeKpisDashboardTests
         var kpis = await Handler(new MundoAcreditaciones(), new VisitasFalsas(), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
 
-        kpis.TrabajadoresActivos.Should().Be(0);
-        kpis.TrabajadoresNuevosEsteMes.Should().Be(0);
-        kpis.Centros.Should().Be(0);
-        kpis.ClientesEmpresarialesEnAlcance.Should().Be(0);
-        kpis.VisitasProgramadas.Should().Be(0);
-        kpis.VisitasUrgentes.Should().Be(0);
+        Recuentos(kpis).Should().Equal(0, 0, 0, 0, 0, 0);
     }
 
-    [Fact]
-    public async Task Sin_acotar_cuentan_todos_los_activos_y_los_Clientes_empresariales_distintos()
-    {
-        var (mundo, visitas, _) = Sembrar();
+    private static int[] Recuentos(KpisDashboardDto kpis) =>
+        [kpis.TrabajadoresActivos, kpis.TrabajadoresNuevosEsteMes, kpis.Centros, kpis.ClientesEmpresarialesEnAlcance,
+            kpis.VisitasProgramadas, kpis.VisitasUrgentes];
 
-        var kpis = await Handler(mundo, visitas, new AlcanceDatosServiceFalso())
-            .Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
-
-        kpis.TrabajadoresActivos.Should().Be(3);
-        kpis.TrabajadoresNuevosEsteMes.Should().Be(2, "el antiguo se dio de alta hace dos meses");
-        kpis.Centros.Should().Be(3);
-        kpis.ClientesEmpresarialesEnAlcance.Should().Be(2, "tres Centros de dos Clientes empresariales");
-        kpis.VisitasProgramadas.Should().Be(3, "ni la cancelada ni la pasada");
-        kpis.VisitasUrgentes.Should().Be(2, "mañana y la que está en curso, con aviso de 48 horas");
-    }
-
-    [Fact]
-    public async Task Con_alcance_acotado_los_dos_recuentos_de_cada_tabla_respetan_el_mismo_alcance()
+    [Theory]
+    [InlineData(true, 3, 2, 3, 2, 3, 2)]
+    [InlineData(false, 2, 1, 1, 1, 2, 1)]
+    public async Task Los_dos_recuentos_de_cada_tabla_respetan_el_mismo_alcance(bool sinAcotar,
+        int activos, int nuevos, int centros, int clientes, int programadas, int urgentes)
     {
         var (mundo, visitas, ids) = Sembrar();
-        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [ids.ClienteA1],
-            trabajadorIdsVisibles: [ids.Nuevo, ids.Antiguo], centroIdsVisibles: [ids.CentroA1]);
+        var alcance = sinAcotar ? new AlcanceDatosServiceFalso() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [ids.ClienteA1], trabajadorIdsVisibles: [ids.Nuevo, ids.Antiguo], centroIdsVisibles: [ids.CentroA1]);
 
         var kpis = await Handler(mundo, visitas, alcance).Handle(new ObtenerKpisDashboardQuery(), CancellationToken.None);
 
-        kpis.TrabajadoresActivos.Should().Be(2);
-        kpis.TrabajadoresNuevosEsteMes.Should().Be(1);
-        kpis.Centros.Should().Be(1);
-        kpis.ClientesEmpresarialesEnAlcance.Should().Be(1, "con alcance acotado es la lista de Clientes empresariales");
-        kpis.VisitasProgramadas.Should().Be(2, "las del Centro del alcance");
-        kpis.VisitasUrgentes.Should().Be(1);
+        // Sin acotar, los Clientes empresariales distintos de los tres Centros; acotado, la lista. Ni la Visita cancelada ni
+        // la pasada; urgentes, las que empiezan antes del límite de aviso de 48 horas.
+        Recuentos(kpis).Should().Equal(activos, nuevos, centros, clientes, programadas, urgentes);
     }
 
     private sealed record Ids(Guid ClienteA1, Guid CentroA1, Guid Nuevo, Guid Antiguo);

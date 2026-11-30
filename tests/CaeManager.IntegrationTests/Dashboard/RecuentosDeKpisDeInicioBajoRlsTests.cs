@@ -1,4 +1,5 @@
 using CaeManager.Domain.Common;
+using System.Collections.Concurrent;
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
@@ -26,20 +27,11 @@ namespace CaeManager.IntegrationTests.Dashboard;
 
 /// <summary>
 /// R-04: los recuentos propios de los KPI de Inicio (<see cref="ObtenerKpisDashboardQuery"/>) van en una sentencia por
-/// tabla: Trabajadores activos y nuevos este mes en una, los Centros del alcance y sus Clientes empresariales en otra, y
-/// Visitas programadas y urgentes en otra. Antes eran seis en el camino sin acotar (dos por tabla) y cinco con alcance
-/// acotado, que no cuenta los Clientes empresariales en SQL.
-///
-/// <para>
-/// Qué se mide: las sentencias que llevan la etiqueta SQL de cada recuento
-/// (<see cref="ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoTrabajadores"/> y sus hermanas), con un interceptor en la
-/// conexión de lectura; la evaluación de acceso y el estado de los Centros también leen esas tablas, pero sin etiqueta. Y
-/// que las cifras son las de la siembra, que cubre cada caso contado y descartado (Trabajador dado de baja, Visita
-/// cancelada o pasada, fuera de alcance) y un segundo Tenant con un registro de cada tipo que no debe contar nunca, ni
-/// con sus identificadores en la lista de alcance. La lectura va como <c>cae_app_runtime</c> con los interceptores de
-/// sellado y de sesión RLS de producción (mismo arnés que <c>ConsultasKpiAcotadasBajoRlsTests</c>); la siembra va como
-/// propietario de la base.
-/// </para>
+/// tabla (Trabajadores, Centros con sus Clientes empresariales, Visitas); antes eran seis sin acotar y cinco acotado. Se
+/// cuentan las sentencias con la etiqueta SQL de cada recuento (la evaluación de acceso y el estado de los Centros leen
+/// esas tablas sin ella) y se comprueban las cifras de una siembra con cada caso contado y descartado y un segundo Tenant
+/// que no debe contar nunca, ni con sus identificadores en el alcance. Lectura como <c>cae_app_runtime</c> con los
+/// interceptores de sellado y de sesión RLS de producción (arnés de <c>ConsultasKpiAcotadasBajoRlsTests</c>).
 /// </summary>
 public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
 {
@@ -48,13 +40,7 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
     private readonly MedidorDeEtiquetas _medidor = new();
     private CaeManagerDbContext _propietario = null!;
     private CaeManagerDbContext _runtime = null!;
-    private Guid _tenant;
-    private Guid _clienteA1;
-    private Guid _centroA1;
-    private Guid _centroB;
-    private Guid _trabajadorNuevo;
-    private Guid _trabajadorAntiguo;
-    private Guid _trabajadorB;
+    private Guid _tenant, _clienteA1, _centroA1, _centroB, _trabajadorNuevo, _trabajadorAntiguo, _trabajadorB;
 
     public async Task InitializeAsync()
     {
@@ -66,8 +52,7 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         _propietario = new CaeManagerDbContext(opcionesPropietario, new EphemeralDataProtectionProvider(), tenantPorAmbito);
         await _propietario.Database.MigrateAsync();
 
-        var tenant = new Tenant("Tenant beneficiario medido");
-        var otro = new Tenant("Otro Tenant beneficiario");
+        Tenant tenant = new("Tenant beneficiario medido"), otro = new("Otro Tenant beneficiario");
         _propietario.Tenants.AddRange(tenant, otro);
         await _propietario.SaveChangesAsync();
         _tenant = tenant.Id;
@@ -115,14 +100,9 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task Con_alcance_acotado_se_conservan_el_alcance_y_el_Tenant_en_la_sentencia_agregada()
     {
-        // Los identificadores del otro Tenant en la lista de alcance no lo abren: el filtro de Tenant y la RLS siguen
-        // dentro de la sentencia agregada.
-        var alcance = new AlcanceDatosServiceFalso(
-            clienteIds: [_clienteA1],
-            centroIds: [_centroA1, _centroB],
-            trabajadorIds: [_trabajadorNuevo, _trabajadorAntiguo, _trabajadorB]);
-
-        var kpis = await LeerAsync(alcance);
+        // Los identificadores del otro Tenant en el alcance no lo abren: el filtro de Tenant y la RLS siguen en la sentencia.
+        var kpis = await LeerAsync(new AlcanceDatosServiceFalso(clienteIds: [_clienteA1], centroIds: [_centroA1, _centroB],
+            trabajadorIds: [_trabajadorNuevo, _trabajadorAntiguo, _trabajadorB]));
 
         kpis.TrabajadoresActivos.Should().Be(2, "los dos del alcance del Tenant medido");
         kpis.TrabajadoresNuevosEsteMes.Should().Be(1);
@@ -167,10 +147,7 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         return await proveedor.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
     }
 
-    /// <summary>
-    /// Dos Clientes empresariales con tres Centros (uno de ellos con dos), tres Trabajadores activos (uno dado de alta hace
-    /// dos meses) más uno dado de baja, y cinco Visitas: mañana, dentro de diez días, en curso, cancelada y pasada.
-    /// </summary>
+    /// <summary>Dos Clientes empresariales con tres Centros; tres Trabajadores (uno antiguo) y uno de baja; cinco Visitas.</summary>
     private async Task SembrarTenantMedidoAsync()
     {
         using var ambito = AmbitoTenantExplicito.Establecer(_tenant);
@@ -240,36 +217,23 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
     /// <summary>Cuenta las sentencias SQL de la conexión de lectura y, por etiqueta, las que llevan cada una.</summary>
     private sealed class MedidorDeEtiquetas : DbCommandInterceptor
     {
-        private readonly List<string> _textos = [];
+        private ConcurrentQueue<string> _textos = new();
 
-        public int Ordenes { get { lock (_textos) return _textos.Count; } }
-
-        public int SentenciasCon(string etiqueta)
-        {
-            lock (_textos) return _textos.Count(t => t.Contains("-- " + etiqueta, StringComparison.Ordinal));
-        }
-
-        public void Reiniciar()
-        {
-            lock (_textos) _textos.Clear();
-        }
-
-        private void Anotar(DbCommand command)
-        {
-            lock (_textos) _textos.Add(command.CommandText);
-        }
+        public int Ordenes => _textos.Count;
+        public int SentenciasCon(string etiqueta) => _textos.Count(t => t.Contains("-- " + etiqueta, StringComparison.Ordinal));
+        public void Reiniciar() => _textos = new();
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            Anotar(command);
+            _textos.Enqueue(command.CommandText);
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
 
         public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
         {
-            Anotar(command);
+            _textos.Enqueue(command.CommandText);
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
         }
     }

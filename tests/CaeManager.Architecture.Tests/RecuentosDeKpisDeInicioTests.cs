@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -9,9 +10,8 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// Sin conexión, sobre el modelo real de PostgreSQL: los dos recuentos de Trabajadores y los dos de Visitas de los KPI de
-/// Inicio se traducen cada par a una sola sentencia, con el filtro de Tenant del modelo dentro. El número de sentencias
-/// emitidas contra PostgreSQL real lo mide <c>RecuentosDeKpisDeInicioBajoRlsTests</c> en la suite de integración.
+/// Sin conexión, sobre el modelo real de PostgreSQL: cada par de recuentos de los KPI de Inicio (Trabajadores, Visitas) se
+/// traduce a una sola sentencia con el filtro de Tenant dentro. Contra PostgreSQL: <c>RecuentosDeKpisDeInicioBajoRlsTests</c>.
 /// </summary>
 public class RecuentosDeKpisDeInicioTests
 {
@@ -48,15 +48,7 @@ public class RecuentosDeKpisDeInicioTests
         sql.Should().Contain("-- " + etiqueta, "la etiqueta identifica la sentencia en los tests de integración");
         sql.Should().Contain(tabla).And.Contain("\"TenantId\"", "el filtro de Tenant del modelo sigue dentro de la sentencia agregada");
         sql.Trim().TrimEnd(';').Should().NotContain(";", "los dos recuentos van en una sola sentencia");
-        CuantasVeces(sql.ToLowerInvariant(), "count(").Should().Be(2, "dos recuentos en la misma fila agregada");
-    }
-
-    private static int CuantasVeces(string texto, string patron)
-    {
-        var veces = 0;
-        for (var i = texto.IndexOf(patron, StringComparison.Ordinal); i >= 0; i = texto.IndexOf(patron, i + patron.Length, StringComparison.Ordinal))
-            veces++;
-        return veces;
+        Regex.Matches(sql, @"count\(", RegexOptions.IgnoreCase).Should().HaveCount(2, "dos recuentos en la misma fila agregada");
     }
 
     private static CaeManagerDbContext CrearContextoSinConexion()
