@@ -7,7 +7,9 @@ namespace CaeManager.Infrastructure.Autenticacion;
 /// (<see cref="TokenSesionExtension"/>): su hora de inicio y su última interacción conocida al
 /// emitir, las mismas que lleva la cookie de esa sesión, y el plazo de inactividad que regía al
 /// emitir. Ese plazo se guarda para que ampliarlo después no reviva un token cuya sesión de origen
-/// ya había vencido: rige el menor entre él y el vigente.
+/// ya había vencido: rige el menor entre él y el vigente. Al emitir, el plazo es el menor entre el del
+/// principal y el vigente en la base (<c>EmisorTokenExtension</c>, #2294): el del principal de un
+/// circuito puede ser anterior a un acortamiento.
 /// </summary>
 public sealed record MarcasSesionOrigen(DateTimeOffset Inicio, DateTimeOffset UltimaInteraccion, TimeSpan PlazoInactividad);
 

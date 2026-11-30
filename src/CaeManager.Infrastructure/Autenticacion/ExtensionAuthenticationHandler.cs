@@ -126,8 +126,8 @@ public class ExtensionAuthenticationHandler(
         // La generación es la del Tenant propietario de la cuenta del token, leída ahora de la base, nunca la de una
         // coordenada de la petición. Solo vale la vigente: una menor quedó vencida para siempre al subirla, y una mayor
         // no la ha podido emitir este Tenant. Sin poder leerla, fallo cerrado.
-        if (await generaciones.LeerAsync(usuario.TenantId, Context.RequestAborted) is not { } generacionVigente
-            || carga.GeneracionPolitica != generacionVigente)
+        if (await generaciones.LeerAsync(usuario.TenantId, Context.RequestAborted) is not { } politica
+            || carga.GeneracionPolitica != politica.Generacion)
             return AuthenticateResult.Fail("Token inválido o caducado.");
 
         var principal = await fabricaPrincipal.CreateAsync(usuario);

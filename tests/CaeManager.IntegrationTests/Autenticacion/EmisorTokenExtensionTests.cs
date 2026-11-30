@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
@@ -41,6 +42,7 @@ public class EmisorTokenExtensionTests : IAsyncLifetime
         servicios.AddSingleton<ITenantActual>(new TenantActualFijo());
         servicios.AddScoped<PuertaAccesoDatos>();
         servicios.AddScoped<ISelloSeguridadCuenta, SelloSeguridadCuenta>();
+        servicios.AddScoped<IGeneracionPoliticaExtension, GeneracionPoliticaExtension>();
 
         servicios.AddDbContext<CaeManagerDbContext>(opciones => opciones
             .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL")));
@@ -62,6 +64,15 @@ public class EmisorTokenExtensionTests : IAsyncLifetime
         contexto.Tenants.Add(tenant);
         await contexto.SaveChangesAsync();
         _tenant = tenant.Id;
+
+        // Toda alta de Tenant crea su fila de ajustes; sin ella no hay generación de la política y no se emite (#2294).
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            var parametros = new ParametroSistema(30, 15);
+            contexto.ParametrosSistema.Add(parametros);
+            contexto.Entry(parametros).Property(p => p.TenantId).CurrentValue = _tenant;
+            await contexto.SaveChangesAsync();
+        }
 
         var roleManager = ambito.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         foreach (var rol in Roles.Todos)

@@ -83,9 +83,40 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         var roleManager = ambito.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
         foreach (var rol in Roles.Todos)
             await roleManager.CreateAsync(new IdentityRole<Guid>(rol));
+
+        await FijarPlazoAsync(_tenant, ParametroSistema.MinutosInactividadSesionPorDefecto);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+
+    /// <summary>
+    /// #2294: sin fila de ajustes visible para el Tenant propietario de la cuenta no hay generación que comparar, y el
+    /// token se rechaza. No vale por la generación 0: una fila invisible no debe confundirse con una inexistente.
+    /// </summary>
+    [Fact]
+    public async Task Sin_fila_de_ajustes_del_Tenant_propietario_el_token_se_rechaza()
+    {
+        Guid sinAjustes;
+        using (var ambito = _servicios.CreateScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var otro = new Tenant("Tenant sin fila de ajustes");
+            contexto.Tenants.Add(otro);
+            await contexto.SaveChangesAsync();
+            sinAjustes = otro.Id;
+        }
+        var cuenta = await CrearUsuarioAsync("sin-ajustes@x.test", Roles.GestorCae, tenant: sinAjustes);
+
+        using (var ambito = _servicios.CreateScope())
+            (await ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>().LeerAsync(sinAjustes)).Should().BeNull();
+
+        var token = TokenSesionExtension.Proteger(
+            _protector, cuenta.Id, cuenta.SecurityStamp!, Guid.NewGuid(),
+            new MarcasSesionOrigen(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow, TimeSpan.FromMinutes(30)), 0);
+        var resultado = await AutenticarAsync(token);
+        resultado.Succeeded.Should().BeFalse();
+        resultado.Failure!.Message.Should().Be("Token inválido o caducado.");
+    }
 
     [Fact]
     public async Task Un_token_recien_emitido_trae_el_rol_y_el_tenant_reales_del_usuario()
@@ -279,17 +310,25 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Crea la fila de ajustes del Tenant con el plazo dado, o la ajusta si ya existe. Toda alta de Tenant la crea, y sin
+    /// ella el lector de la política rechaza la credencial (#2294).
+    /// </summary>
     private async Task FijarPlazoAsync(Guid tenant, int minutos)
     {
         using var ambito = _servicios.CreateScope();
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         using (AmbitoTenantExplicito.Establecer(tenant))
         {
-            var parametros = new ParametroSistema(30, 15);
+            var parametros = await contexto.ParametrosSistema.SingleOrDefaultAsync(p => p.TenantId == tenant);
+            if (parametros is null)
+            {
+                parametros = new ParametroSistema(30, 15);
+                contexto.ParametrosSistema.Add(parametros);
+                // Este contexto no lleva TenantSelladoInterceptor: como en ClaimDeActivacionDeCuentaTests, se sella a mano.
+                contexto.Entry(parametros).Property(p => p.TenantId).CurrentValue = tenant;
+            }
             parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
-            contexto.ParametrosSistema.Add(parametros);
-            // Este contexto no lleva TenantSelladoInterceptor: como en ClaimDeActivacionDeCuentaTests, se sella a mano.
-            contexto.Entry(parametros).Property(p => p.TenantId).CurrentValue = tenant;
             await contexto.SaveChangesAsync();
         }
     }
@@ -334,7 +373,7 @@ public class AutenticacionDeExtensionTests : IAsyncLifetime
         // Con la generación vigente del Tenant propietario de la cuenta, leída de la base como hace EmisorTokenExtension.
         int generacion;
         using (var ambito = _servicios.CreateScope())
-            generacion = (await ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>().LeerAsync(usuario.TenantId))!.Value;
+            generacion = (await ambito.ServiceProvider.GetRequiredService<IGeneracionPoliticaExtension>().LeerAsync(usuario.TenantId))!.Generacion;
 
         return TokenSesionExtension.Proteger(
             _protector, usuario.Id, usuario.SecurityStamp!, Guid.NewGuid(), new MarcasSesionOrigen(interaccion.AddMinutes(-1), interaccion, TimeSpan.FromMinutes(480)),

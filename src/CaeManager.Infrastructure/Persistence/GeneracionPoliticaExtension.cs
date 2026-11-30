@@ -15,7 +15,7 @@ namespace CaeManager.Infrastructure.Persistence;
 public class GeneracionPoliticaExtension(CaeManagerDbContext dbContext, ILogger<GeneracionPoliticaExtension> registro)
     : IGeneracionPoliticaExtension
 {
-    public async Task<int?> LeerAsync(Guid tenantPropietarioId, CancellationToken cancellationToken = default)
+    public async Task<PoliticaExtensionVigente?> LeerAsync(Guid tenantPropietarioId, CancellationToken cancellationToken = default)
     {
         if (tenantPropietarioId == Guid.Empty)
             return null;
@@ -23,19 +23,22 @@ public class GeneracionPoliticaExtension(CaeManagerDbContext dbContext, ILogger<
         try
         {
             using var enTenantPropietario = AmbitoTenantExplicito.Establecer(tenantPropietarioId);
-            var generaciones = await dbContext.ParametrosSistema
+            var politicas = await dbContext.ParametrosSistema
                 .AsNoTracking()
                 .Where(p => p.TenantId == tenantPropietarioId)
-                .Select(p => p.GeneracionPoliticaExtension)
+                .Select(p => new PoliticaExtensionVigente(p.GeneracionPoliticaExtension, p.MinutosInactividadSesion))
+                .Take(2)
                 .ToListAsync(cancellationToken);
 
-            // Fila única por Tenant (índice único). Más de una no debería existir; si existe, no se elige ninguna.
-            return generaciones.Count switch
-            {
-                0 => 0,
-                1 => generaciones[0],
-                _ => null,
-            };
+            // Fila única por Tenant (índice único) y creada en toda alta de Tenant. Ninguna visible o más de una: no se
+            // elige nada. Ninguna no vale por la generación 0: podría ser una fila invisible, no inexistente.
+            if (politicas.Count == 1)
+                return politicas[0];
+
+            registro.LogWarning(
+                "El Tenant propietario {TenantId} tiene {Filas} filas de ajustes visibles: se rechaza la credencial de la extensión.",
+                tenantPropietarioId, politicas.Count);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

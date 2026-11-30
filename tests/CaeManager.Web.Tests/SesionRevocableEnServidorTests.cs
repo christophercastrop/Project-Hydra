@@ -247,6 +247,45 @@ public class SesionRevocableEnServidorTests
         sinGeneracion.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
     }
 
+    /// <summary>
+    /// #2294: el plazo de las marcas sale del principal del circuito, que puede ser anterior a un acortamiento. El token
+    /// sale con el menor entre ese plazo y el de la base, leído en la misma fila que la generación; si no, un token de la
+    /// generación nueva llevaría el plazo largo y volvería a valer al ampliarlo. Ampliar en la base no alarga el del
+    /// principal, y una sesión que ya venció con el plazo de la base no emite.
+    /// </summary>
+    [Fact]
+    public async Task Emision_no_lleva_un_plazo_mas_largo_que_el_vigente_en_la_base()
+    {
+        var sellos = new SellosFalsos();
+        var (gestor, _, sesiones, cuenta) = Montar(sellos: sellos);
+        var protector = new EphemeralDataProtectionProvider();
+        var generaciones = new GeneracionPoliticaExtensionFalsa();
+        var sid = Guid.NewGuid();
+        var ahora = DateTimeOffset.UtcNow;
+        var conPlazoDelPrincipal = new MarcasSesionOrigen(ahora.AddMinutes(-3), ahora.AddMinutes(-1), TimeSpan.FromMinutes(30));
+
+        // Acortado a 10 en la base; el principal del circuito aún dice 30.
+        generaciones.Subir(cuenta.TenantId);
+        generaciones.FijarMinutos(cuenta.TenantId, 10);
+        var acortado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, conPlazoDelPrincipal, generaciones);
+        acortado.EsExitoso.Should().BeTrue();
+        var carga = TokenSesionExtension.Leer(protector, acortado.Valor.Token)!;
+        carga.Marcas.PlazoInactividad.Should().Be(TimeSpan.FromMinutes(10), "rige el plazo de la base, no el del principal");
+        carga.GeneracionPolitica.Should().Be(1);
+
+        // Ampliado a 60 en la base: el del principal, 30, sigue siendo el menor.
+        generaciones.FijarMinutos(cuenta.TenantId, 60);
+        var ampliado = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance, conPlazoDelPrincipal, generaciones);
+        TokenSesionExtension.Leer(protector, ampliado.Valor.Token)!.Marcas.PlazoInactividad.Should().Be(TimeSpan.FromMinutes(30));
+
+        // Última interacción hace 15 minutos: vigente con 30, vencida con los 10 de la base.
+        generaciones.FijarMinutos(cuenta.TenantId, 10);
+        var vencida = await EmisorTokenExtension.EmitirAsync(cuenta.Id, sid, cuenta.SecurityStamp, gestor.UserManager, protector, sesiones, sellos, new SeleccionFalsa(null), NullLoggerFactory.Instance,
+            conPlazoDelPrincipal with { UltimaInteraccion = ahora.AddMinutes(-15) }, generaciones);
+        vencida.EsFallido.Should().BeTrue();
+        vencida.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
+    }
+
     [Fact]
     public async Task Emision_rechaza_sesion_ausente_o_revocada()
     {
