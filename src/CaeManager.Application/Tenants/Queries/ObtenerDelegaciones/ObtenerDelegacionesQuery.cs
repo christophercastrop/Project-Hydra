@@ -95,10 +95,12 @@ public record DelegacionDto(
 /// desde esta pantalla. Sin el servicio (dobles de prueba), esa entrada queda cerrada.
 /// </para>
 /// <para>
-/// No se recorta por Asignación de Cartera (DECISION_LOG 2026-11-25, Q25: la cartera marca de quién
-/// es la responsabilidad, no un límite de autorización): un Gestor CAE del Operador CAE externo ve
-/// todas las delegaciones de su organización. Por eso la Query no llama a la comprobación de
-/// cartera y sigue en la lista congelada de la red de lectura, con este motivo.
+/// Hoy no recorta por Asignación de Cartera: un Gestor CAE o un Coordinador CAE del Operador CAE
+/// externo ve todas las delegaciones de su organización, aunque revocar ya se acote a su cartera viva
+/// (<see cref="EquipoDelOperadorCaeExterno"/>). Si la lectura debe acotarse igual está pendiente de
+/// decisión: la lectura de Q25 que quita la cartera como límite vale solo para Inbound (DECISION_LOG
+/// 2026-11-30). Por eso la Query no llama a la comprobación de cartera y sigue en la lista congelada
+/// de la red de lectura, con este motivo.
 /// </para>
 /// </summary>
 public class ObtenerDelegacionesQueryHandler(

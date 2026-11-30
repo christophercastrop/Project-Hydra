@@ -53,8 +53,9 @@ public record CarterasDeOperacion(
 /// <paramref name="TenantId"/>, solo las de ese Tenant propietario; sin él, la unión de todos los
 /// Tenants operados solo si se pide de forma explícita con <paramref name="TodosLosTenantsOperados"/>
 /// (la usa <c>/usuarios</c> en «Asignar empresas»). Sin Tenant y sin esa marca, vacía: olvidar el
-/// Tenant falla cerrado en vez de abrir la unión. No se recorta por Asignación de Cartera
-/// (DECISION_LOG 2026-11-25, Q25). Acotada al propio Operador
+/// Tenant falla cerrado en vez de abrir la unión. Hoy no recorta por Asignación de Cartera; si en
+/// Outbound debe hacerlo para Gestor CAE y Coordinador CAE está pendiente de decisión (DECISION_LOG
+/// 2026-11-30: la lectura de Q25 vale solo para Inbound). Acotada al propio Operador
 /// CAE: el Tenant de origen de la sesión, nunca un dato de la petición. Vacía si quien pregunta
 /// no tiene, como rol efectivo de la sesión en el Tenant de origen, un rol de gestión CAE que
 /// Identity confirme sobre la cuenta activa del Operador CAE

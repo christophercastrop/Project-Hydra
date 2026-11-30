@@ -11,7 +11,7 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 /// El buzón personal se lee solo como el propio usuario y con un rol de gestión de Comunicaciones: sin usuario en la
 /// sesión la lista sale vacía (antes el filtro por propietario se volvía <c>IS NULL</c> y traía los buzones compartidos
 /// del Tenant), y sin un rol de <c>AccesoATriage.Roles</c> también, incluido el rol nulo de una Sesión Privilegiada de
-/// plataforma. No se recorta por Asignación de Cartera (DECISION_LOG 2026-11-25, Q25).
+/// plataforma. Son datos del propio usuario: no hay nada que recortar por Asignación de Cartera.
 /// </summary>
 public class ObtenerMensajesBuzonPersonalQueryTests
 {

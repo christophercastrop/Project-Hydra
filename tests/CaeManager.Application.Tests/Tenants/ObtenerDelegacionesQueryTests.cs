@@ -138,7 +138,7 @@ public class ObtenerDelegacionesQueryTests
         var delegaciones = await ConsultarComoAsync(_operador.Id, perfil);
 
         delegaciones.Select(d => d.Id).Should().BeEquivalentTo([_haciaBeneficiario.Id, _haciaOtra.Id],
-            "sin recorte por Asignacion de Cartera (Q25 del 2026-11-25), y la de Soporte TALVEG no es suya");
+            "comportamiento de hoy, sin recorte por Asignacion de Cartera (pendiente de decision en Outbound, DECISION_LOG 2026-11-30); la de Soporte TALVEG no es suya");
         delegaciones.Should().OnlyContain(d => d.SomosLaConsultora);
     }
 

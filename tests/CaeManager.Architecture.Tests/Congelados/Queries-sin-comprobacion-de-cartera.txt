@@ -78,7 +78,7 @@ Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso :: ObtenerMisCent
 Comunicaciones.Queries.ObtenerCompanerosGestorCae :: ObtenerCompanerosGestorCaeQueryHandler[Comunicaciones.Queries.ObtenerCompanerosGestorCae.ObtenerCompanerosGestorCaeQuery] = 1
 # Datos del propio usuario: lee solo los mensajes entrantes de las conexiones cuyo GestorPropietarioId es el usuario de
 # la sesion. Falla cerrado sin usuario (el filtro ya no se vuelve IS NULL sobre los buzones compartidos) y sin un rol de
-# AccesoATriage.Roles (incluido el rol nulo de una Sesion Privilegiada). Q25 (DECISION_LOG 2026-11-25): no se recorta por cartera.
+# AccesoATriage.Roles (incluido el rol nulo de una Sesion Privilegiada).
 Comunicaciones.Queries.ObtenerMensajesBuzonPersonal :: ObtenerMensajesBuzonPersonalQueryHandler[Comunicaciones.Queries.ObtenerMensajesBuzonPersonal.ObtenerMensajesBuzonPersonalQuery] = 1
 Configuracion.Queries :: ObtenerFiltrosGuardadosQueryHandler[Configuracion.Queries.ObtenerFiltrosGuardadosQuery] = 1
 Configuracion.Queries :: ObtenerOrdenCajasFichaQueryHandler[Configuracion.Queries.ObtenerOrdenCajasFichaQuery] = 1
@@ -164,7 +164,9 @@ Tenants.Queries.ObtenerActividadSoporte :: ObtenerActividadSoporteQueryHandler[T
 Tenants.Queries.ObtenerClientesAutorizados :: ObtenerClientesAutorizadosQueryHandler[Tenants.Queries.ObtenerClientesAutorizados.ObtenerClientesAutorizadosQuery] = 1
 # Plano de Operador CAE y de Tenant propietario: lee las DelegacionTenant del Tenant de origen en sus dos extremos, cada
 # uno solo las suyas. Falla cerrado sin usuario o sin Tenant de origen, y sin un perfil de EquipoDelOperadorCaeExterno
-# (Administrador, DireccionCae, CoordinadorCae, GestorCae) salvo la concesion AdminPlataforma global. Q25: no se recorta por cartera.
+# (Administrador, DireccionCae, CoordinadorCae, GestorCae) salvo la concesion AdminPlataforma global. Si
+# Gestor CAE y Coordinador CAE deben verla recortada por cartera viva (Outbound; DECISION_LOG 2026-11-30: Q25 solo vale para
+# Inbound) esta pendiente de decision; hasta entonces no recorta.
 Tenants.Queries.ObtenerDelegaciones :: ObtenerDelegacionesQueryHandler[Tenants.Queries.ObtenerDelegaciones.ObtenerDelegacionesQuery] = 1
 Tenants.Queries.ObtenerEncargosAdministracion :: ObtenerEncargosAdministracionQueryHandler[Tenants.Queries.ObtenerEncargosAdministracion.ObtenerEncargosAdministracionQuery] = 1
 Tenants.Queries.ObtenerEncargosAdministracion :: ObtenerOperacionesEncargablesQueryHandler[Tenants.Queries.ObtenerEncargosAdministracion.ObtenerOperacionesEncargablesQuery] = 1
@@ -187,7 +189,8 @@ Usuarios.Queries.ObtenerOperacionesSinPrincipal :: ObtenerOperacionesSinPrincipa
 Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant :: ObtenerOperadoresCaeDeMiTenantQueryHandler[Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant.ObtenerOperadoresCaeDeMiTenantQuery] = 1
 # Plano de Operador CAE: quien tiene cartera viva en los Tenants que opera el Operador CAE del Tenant de origen. Falla
 # cerrado sin Tenant y sin pedir la union de forma explicita (TodosLosTenantsOperados), sin usuario o sin Tenant de origen,
-# y sin un rol de gestion CAE confirmado en Identity. Q25: la cartera es el dato que lee, no un recorte de autorizacion.
+# y sin un rol de gestion CAE confirmado en Identity. Si debe
+# recortar por cartera viva a Gestor CAE y Coordinador CAE (Outbound; DECISION_LOG 2026-11-30) esta pendiente de decision.
 Usuarios.Queries.ObtenerPersonasConCartera :: ObtenerPersonasConCarteraQueryHandler[Usuarios.Queries.ObtenerPersonasConCartera.ObtenerPersonasConCarteraQuery] = 1
 Usuarios.Queries.ObtenerRestablecimientoPorSoporte :: ObtenerRestablecimientoPorSoporteQueryHandler[Usuarios.Queries.ObtenerRestablecimientoPorSoporte.ObtenerRestablecimientoPorSoporteQuery] = 1
 Usuarios.Queries.ObtenerRolesNoAsignables :: ObtenerRolesNoAsignablesQueryHandler[Usuarios.Queries.ObtenerRolesNoAsignables.ObtenerRolesNoAsignablesQuery] = 1
