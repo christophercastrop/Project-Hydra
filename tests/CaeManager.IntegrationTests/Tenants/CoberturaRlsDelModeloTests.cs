@@ -993,6 +993,7 @@ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relrowsecurity;";
         alta.WithCheck.Should().NotBeNull();
         alta.WithCheck!.Should().Contain("app_es_admin_plataforma_global(").And.Contain("app_ctx_usuario_id()")
             .And.Contain("\"ActorUsuarioId\"", "el alta es a nombre del Actor real que firma el contexto, no de otro")
+            .And.Contain("\"FechaUtc\"", "el rastro no admite filas antedatadas ni postdatadas")
             .And.NotContain("current_setting(");
         InspeccionTextoPoliticaRls.TieneDisyuncion(alta.WithCheck).Should().BeFalse();
     }

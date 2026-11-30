@@ -18,13 +18,15 @@ namespace CaeManager.Domain.Plataforma;
 /// Solo se añade, nunca se reescribe ni se borra. En la base (migración
 /// <c>AnadeRegistrosAuditoriaPlataforma</c>): RLS con FORCE, lectura y alta solo para quien tenga la
 /// concesión AdminPlataforma global vigente sobre la identidad del contexto RLS firmado, el alta solo a su
-/// propio nombre, y <c>cae_app_runtime</c> con SELECT e INSERT y sin UPDATE, DELETE ni TRUNCATE.
+/// propio nombre y con <see cref="FechaUtc"/> a menos de cinco minutos de <c>now()</c>, y
+/// <c>cae_app_runtime</c> con SELECT e INSERT y sin UPDATE, DELETE ni TRUNCATE.
 /// </para>
 ///
 /// <para>
-/// Sin datos personales ni secretos: <see cref="ActorUsuarioId"/> es un Guid suelto hacia la cuenta, y
-/// <see cref="Detalle"/> es para identificadores técnicos (por ejemplo el kid nuevo y el retirado), nunca
-/// para material de clave ni para texto libre de terceros.
+/// Sin datos de ningún Tenant ni secretos. <see cref="ActorUsuarioId"/> es el seudónimo (Guid suelto hacia la
+/// cuenta) del Actor real, una persona física, así que la tabla sí trata un dato personal suyo, y
+/// <see cref="Motivo"/> es texto libre suyo. <see cref="Detalle"/> es para identificadores técnicos (por
+/// ejemplo el kid nuevo y el retirado), nunca para material de clave ni para texto libre de terceros.
 /// </para>
 /// </summary>
 public class RegistroAuditoriaPlataforma : Entity

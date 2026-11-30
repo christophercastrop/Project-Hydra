@@ -12,7 +12,7 @@ namespace CaeManager.IntegrationTests.Plataforma;
 /// <summary>
 /// Auditoría de plataforma (<c>RegistrosAuditoriaPlataforma</c>, O0-2) contra los roles restringidos con
 /// <c>SET ROLE</c>: como superusuario las políticas no se evalúan. Se afirma que solo un AdminPlataforma
-/// global vigente la lee y la registra, y solo a su propio nombre; que ni él puede reescribirla ni
+/// global vigente la lee y la registra, solo a su propio nombre y con la fecha de ahora; que ni él puede reescribirla ni
 /// borrarla (42501 del privilegio, no un UPDATE de cero filas); que Soporte TALVEG y Aprovisionamiento no
 /// tienen ningún privilegio sobre ella; y que la base rechaza una acción desconocida o un motivo vacío.
 /// </summary>
@@ -108,25 +108,78 @@ public class AuditoriaPlataformaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("cae_app_soporte", "SELECT count(*) FROM \"RegistrosAuditoriaPlataforma\"")]
-    [InlineData("cae_app_aprovisionamiento", "SELECT count(*) FROM \"RegistrosAuditoriaPlataforma\"")]
-    [InlineData("cae_app_soporte", "INSERT")]
-    [InlineData("cae_app_aprovisionamiento", "INSERT")]
-    public async Task Soporte_y_Aprovisionamiento_no_tienen_privilegio_alguno(string rol, string sql)
+    [InlineData("now() - interval '6 minutes'")]
+    [InlineData("now() + interval '6 minutes'")]
+    [InlineData("now() - interval '30 days'")]
+    public async Task Ni_el_AdminPlataforma_global_registra_con_fecha_antedatada_o_postdatada(string fecha)
     {
-        await using var conexion = await AbrirRestringidaComoAsync(_adminPlataformaGlobal, _tenantPlataforma, rol);
+        await using var conexion = await AbrirRestringidaComoAsync(_adminPlataformaGlobal, _tenantPlataforma);
 
-        Func<Task> intento = sql == "INSERT"
-            ? () => InsertarAsync(conexion, _adminPlataformaGlobal)
-            : () => EjecutarAsync(conexion, sql);
+        var intento = () => InsertarAsync(conexion, _adminPlataformaGlobal, fechaSql: fecha);
 
         (await intento.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501",
-            $"{rol} no recibe la lectura por defecto de la línea base: la migración retira todo privilegio");
+            "el WITH CHECK acota FechaUtc a cinco minutos alrededor de now(); el alta con now() de " +
+            "El_AdminPlataforma_global_registra_a_su_nombre_y_lee_la_auditoria es el control positivo");
+    }
+
+    [Fact]
+    public async Task Soporte_y_Aprovisionamiento_no_leen_la_auditoria()
+    {
+        foreach (var rol in new[] { "cae_app_soporte", "cae_app_aprovisionamiento" })
+        {
+            await using var conexion = await AbrirRestringidaComoAsync(_adminPlataformaGlobal, _tenantPlataforma, rol);
+
+            var intento = () => ContarAsync(conexion);
+
+            (await intento.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501",
+                $"{rol} no recibe la lectura por defecto de la línea base: la migración retira todo privilegio");
+        }
+    }
+
+    /// <summary>
+    /// Fija los privilegios por catálogo y no por el error de una orden: con FORCE y las dos políticas solo
+    /// para <c>cae_app_runtime</c>, un INSERT de Soporte con privilegio también daría 42501 (por RLS), y
+    /// TRUNCATE es el único verbo que RLS no frena. Así, un GRANT posterior a cualquiera de los tres roles
+    /// pone esto en rojo aunque las órdenes sigan fallando por otra causa.
+    /// </summary>
+    [Theory]
+    [InlineData("cae_app_runtime", "SELECT", true)]
+    [InlineData("cae_app_runtime", "INSERT", true)]
+    [InlineData("cae_app_runtime", "UPDATE", false)]
+    [InlineData("cae_app_runtime", "DELETE", false)]
+    [InlineData("cae_app_runtime", "TRUNCATE", false)]
+    [InlineData("cae_app_runtime", "REFERENCES", false)]
+    [InlineData("cae_app_runtime", "TRIGGER", false)]
+    [InlineData("cae_app_soporte", "SELECT", false)]
+    [InlineData("cae_app_soporte", "INSERT", false)]
+    [InlineData("cae_app_soporte", "UPDATE", false)]
+    [InlineData("cae_app_soporte", "DELETE", false)]
+    [InlineData("cae_app_soporte", "TRUNCATE", false)]
+    [InlineData("cae_app_soporte", "REFERENCES", false)]
+    [InlineData("cae_app_soporte", "TRIGGER", false)]
+    [InlineData("cae_app_aprovisionamiento", "SELECT", false)]
+    [InlineData("cae_app_aprovisionamiento", "INSERT", false)]
+    [InlineData("cae_app_aprovisionamiento", "UPDATE", false)]
+    [InlineData("cae_app_aprovisionamiento", "DELETE", false)]
+    [InlineData("cae_app_aprovisionamiento", "TRUNCATE", false)]
+    [InlineData("cae_app_aprovisionamiento", "REFERENCES", false)]
+    [InlineData("cae_app_aprovisionamiento", "TRIGGER", false)]
+    public async Task Los_privilegios_sobre_la_auditoria_son_solo_select_e_insert_del_runtime(
+        string rol, string privilegio, bool esperado)
+    {
+        await using var propietario = await AbrirAsync();
+        await using var consulta = new NpgsqlCommand(
+            """SELECT has_table_privilege(@rol, 'public."RegistrosAuditoriaPlataforma"', @privilegio)""", propietario);
+        consulta.Parameters.AddWithValue("rol", rol);
+        consulta.Parameters.AddWithValue("privilegio", privilegio);
+
+        ((bool)(await consulta.ExecuteScalarAsync())!).Should().Be(esperado, $"{rol} sobre {privilegio}");
     }
 
     [Theory]
     [InlineData("AccionInventada", "Motivo")]
     [InlineData("RotacionClaveFirmaCredenciales", "   ")]
+    [InlineData("RotacionClaveFirmaCredenciales", "\t\n")]
     public async Task La_base_rechaza_una_accion_desconocida_o_un_motivo_vacio(string accion, string motivo)
     {
         await using var propietario = await AbrirAsync();
@@ -138,13 +191,14 @@ public class AuditoriaPlataformaBajoRuntimeTests : IAsyncLifetime
 
     private static async Task<int> InsertarAsync(
         NpgsqlConnection conexion, Guid actor, string accion = "RotacionEmergenciaClaveFirmaCredenciales",
-        string motivo = "Clave comprometida")
+        string motivo = "Clave comprometida", string fechaSql = "now()")
     {
+        // fechaSql solo llega de los InlineData de esta clase, nunca de una entrada externa.
         await using var comando = new NpgsqlCommand(
-            """
+            $"""
             INSERT INTO "RegistrosAuditoriaPlataforma"
                 ("Id", "FechaUtc", "ActorUsuarioId", "Accion", "Motivo", "SegundoFactorVerificado", "TenantObjetivoId", "Detalle")
-            VALUES (@id, now(), @actor, @accion, @motivo, true, NULL, NULL)
+            VALUES (@id, {fechaSql}, @actor, @accion, @motivo, true, NULL, NULL)
             """, conexion);
         comando.Parameters.AddWithValue("id", Guid.CreateVersion7());
         comando.Parameters.AddWithValue("actor", actor);

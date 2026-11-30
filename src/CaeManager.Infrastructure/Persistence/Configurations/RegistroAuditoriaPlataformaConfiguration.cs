@@ -9,13 +9,14 @@ public class RegistroAuditoriaPlataformaConfiguration : IEntityTypeConfiguration
     public void Configure(EntityTypeBuilder<RegistroAuditoriaPlataforma> builder)
     {
         // Las mismas reglas que el agregado, también para lo que no pasa por el dominio (SQL directo,
-        // siembras, migraciones futuras), como CK_IncidentesSeguridadSospechados_Senal.
+        // siembras, migraciones futuras), como CK_IncidentesSeguridadSospechados_Senal. El motivo necesita
+        // un carácter que no sea espacio en blanco, como string.Trim(): btrim solo quitaría espacios.
         builder.ToTable("RegistrosAuditoriaPlataforma", t =>
         {
             t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_Accion",
                 "\"Accion\" IN ('RotacionClaveFirmaCredenciales', 'RotacionEmergenciaClaveFirmaCredenciales')");
             t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado",
-                "btrim(\"Motivo\") <> ''");
+                "\"Motivo\" ~ '[^[:space:]]'");
         });
         builder.HasKey(r => r.Id);
 

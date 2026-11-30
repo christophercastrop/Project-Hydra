@@ -11319,7 +11319,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_Accion", "\"Accion\" IN ('RotacionClaveFirmaCredenciales', 'RotacionEmergenciaClaveFirmaCredenciales')");
 
-                            t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado", "btrim(\"Motivo\") <> ''");
+                            t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado", "\"Motivo\" ~ '[^[:space:]]'");
                         });
                 });
 

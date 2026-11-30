@@ -28,7 +28,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     table.PrimaryKey("PK_RegistrosAuditoriaPlataforma", x => x.Id);
                     table.CheckConstraint("CK_RegistrosAuditoriaPlataforma_Accion", "\"Accion\" IN ('RotacionClaveFirmaCredenciales', 'RotacionEmergenciaClaveFirmaCredenciales')");
-                    table.CheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado", "btrim(\"Motivo\") <> ''");
+                    table.CheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado", "\"Motivo\" ~ '[^[:space:]]'");
                 });
 
             migrationBuilder.CreateIndex(
@@ -51,7 +51,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // RLS firmado). Como quien escribe es el propio Actor de Plataforma TALVEG, y no cualquier usuario,
             // el alta va por EF con una política de INSERT, como OrdenMenuLateral y AvisosCambioSubencargado, y
             // no por una función SECURITY DEFINER: actor_de_plataforma_registra exige la misma concesión global
-            // y que ActorUsuarioId sea la identidad del contexto firmado (el Actor real, nunca otro).
+            // y que ActorUsuarioId sea la identidad del contexto firmado (el Actor real, nunca otro). La fecha
+            // queda en la ventana de cinco minutos alrededor de now() de VigenciaProductoContratadoNuncaFutura:
+            // el rastro no admite filas antedatadas ni postdatadas.
             //
             // Append-only por las dos capas: ninguna política de UPDATE ni de DELETE, y cae_app_runtime solo con
             // SELECT e INSERT. REVOKE ALL primero porque la línea base concede por defecto SELECT, INSERT,
@@ -67,7 +69,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 CREATE POLICY actor_de_plataforma_registra ON public."RegistrosAuditoriaPlataforma"
                     FOR INSERT TO cae_app_runtime
                     WITH CHECK ((SELECT public.app_es_admin_plataforma_global((SELECT public.app_ctx_usuario_id())))
-                                AND "ActorUsuarioId" = (SELECT public.app_ctx_usuario_id()));
+                                AND "ActorUsuarioId" = (SELECT public.app_ctx_usuario_id())
+                                AND "FechaUtc" >= now() - interval '5 minutes'
+                                AND "FechaUtc" <= now() + interval '5 minutes');
                 REVOKE ALL ON TABLE public."RegistrosAuditoriaPlataforma" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
                 GRANT SELECT, INSERT ON TABLE public."RegistrosAuditoriaPlataforma" TO cae_app_runtime;
                 """);
