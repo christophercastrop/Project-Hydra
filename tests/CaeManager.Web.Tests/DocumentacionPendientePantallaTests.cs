@@ -239,6 +239,38 @@ public class DocumentacionPendientePantallaTests : BunitContext
         detalle.Should().Contain("Vencido el 20/11/2026, en tolerancia").And.Contain("Sin acreditar");
     }
 
+    [Fact]
+    public void Un_certificado_de_aptitud_en_tolerancia_sin_causa_ni_fecha_solo_dice_vencido_en_tolerancia()
+    {
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
+        [
+            Pendiente("Certificado de aptitud médica", AptitudId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", LuisId, enTolerancia: true, causa: null, vencimiento: null),
+        ]));
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]").TextContent;
+        detalle.Should().Contain("Vencido, en tolerancia").And.NotContain("Sin acreditar").And.NotContain("Vencido el");
+    }
+
+    [Fact]
+    public void Los_botones_de_cada_fila_dicen_de_que_Empresa_contratista_son_y_el_de_ver_documentos_dice_si_esta_abierto()
+    {
+        Preparar(Moncayo());
+
+        var cut = Cargada();
+
+        var ver = cut.FindAll("tbody[data-empresa] button").First();
+        ver.GetAttribute("aria-label").Should().Be("Ver documentos de Montajes Moncayo S.L.");
+        ver.GetAttribute("aria-expanded").Should().Be("false");
+        ver.Click();
+        var abierto = cut.FindAll("tbody[data-empresa] button").First();
+        abierto.GetAttribute("aria-expanded").Should().Be("true");
+        abierto.GetAttribute("aria-label").Should().Be("Ocultar documentos de Montajes Moncayo S.L.");
+        cut.FindAll("tbody[data-empresa] button").Last().GetAttribute("aria-label").Should().Be("Reclamar documentación a Montajes Moncayo S.L.");
+    }
+
     // ------------------------------------------------------------ Las olas
 
     [Fact]

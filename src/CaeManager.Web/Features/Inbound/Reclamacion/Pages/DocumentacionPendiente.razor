@@ -62,9 +62,10 @@
                         @foreach (var empresa in Visibles)
                         {
                             var abierta = _abiertas.Contains(empresa.EmpresaContratistaId);
+                            var nombre = string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["SujetoEmpresa"].Value : empresa.EmpresaContratista;
                             <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
                                 <tr>
-                                    <td><span class="dpe-empresa">@(string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["SujetoEmpresa"].Value : empresa.EmpresaContratista)</span></td>
+                                    <td><span class="dpe-empresa">@nombre</span></td>
                                     <td data-celda="pendientes">
                                         @if (empresa.Pendientes.Count == 0)
                                         {
@@ -88,8 +89,10 @@
                                     <td>
                                         <div class="dpe-acciones">
                                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(abierta ? "true" : "false")"
+                                                   aria-label="@(abierta ? Textos["OcultarDocumentosDe", nombre].Value : Textos["VerDocumentosDe", nombre].Value)"
                                                    OnClick="() => Alternar(empresa.EmpresaContratistaId)">@(abierta ? Textos["OcultarDocumentos"] : Textos["VerDocumentos"])</Boton>
-                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="true" title="@Textos["AvisoSinEnvio"]">@Textos["Reclamar"]</Boton>
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="true" title="@Textos["AvisoSinEnvio"]"
+                                                   aria-label="@Textos["ReclamarA", nombre].Value">@Textos["Reclamar"]</Boton>
                                         </div>
                                     </td>
                                 </tr>

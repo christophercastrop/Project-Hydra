@@ -63,6 +63,15 @@
   <data name="OcultarDocumentos" xml:space="preserve">
     <value>Amagar documents</value>
   </data>
+  <data name="VerDocumentosDe" xml:space="preserve">
+    <value>Veure documents de {0}</value>
+  </data>
+  <data name="OcultarDocumentosDe" xml:space="preserve">
+    <value>Amagar documents de {0}</value>
+  </data>
+  <data name="ReclamarA" xml:space="preserve">
+    <value>Reclamar documentació a {0}</value>
+  </data>
   <data name="Reclamar" xml:space="preserve">
     <value>Reclamar documentació</value>
   </data>
