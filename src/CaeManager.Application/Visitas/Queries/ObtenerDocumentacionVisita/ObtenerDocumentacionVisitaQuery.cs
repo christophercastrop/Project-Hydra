@@ -28,6 +28,8 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 /// CalculoEstadoCentroService, que solo lo calculan para Trabajador; aquí sí
 /// se extiende a Empresa a petición explícita del usuario para esta vista.
 ///
+/// Un Documento en renuncia no cuenta como Documento del requisito: si el Tipo es exigido, sale «Faltante».
+///
 /// Cada sección viene pre-ordenada por severidad (Faltante, Vencido,
 /// Urgente, Próximo, Vigente) y sin SinCaducidad — es el orden en el que el
 /// Gestor quiere verlos, y el peor estado de la sección es el primer
@@ -149,8 +151,11 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         if (tiposPorId.Count == 0)
             return new SeccionDocumentacionDto(EstadoDocumento.Vigente, []);
 
+        // Una renuncia (Documento.EsRenuncia, decisión del 2026-10-17) nunca es conforme ni sustituye al apto: ni se lista
+        // ni cubre el requisito, que queda como sin documento. Es el criterio de la evaluación de acceso del Centro y del
+        // plan de la Visita (PlanAltaVisita), de modo que el detalle coincide con la Gestión que esa renuncia dispara.
         var documentos = await documentosDelPropietario
-            .Where(d => tiposPorId.Keys.Contains(d.TipoDocumentoId))
+            .Where(d => tiposPorId.Keys.Contains(d.TipoDocumentoId) && !d.EsRenuncia)
             .Select(d => new { d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl })
             .ToListAsync(cancellationToken);
 
