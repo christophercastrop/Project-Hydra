@@ -54,6 +54,17 @@ rojo() { c 31; }; verde() { c 32; }; ambar() { c 33; }; gris() { c 90; }; fin() 
 AMB=""; OFF=""
 if [ $hay_color -eq 1 ]; then printf -v AMB '\033[33m'; printf -v OFF '\033[0m'; fi
 
+# Antes que la versión: que git resuelva el repositorio. El `bash` que encuentra
+# PowerShell puede ser el de WSL, y su git no entiende el `gitdir: C:/...` de un
+# worktree creado desde Windows; sin esta guarda el fallo salía disfrazado de
+# «git >= 2.41» (medido el 2026-11-30 con git 2.53).
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "git no resuelve el repositorio desde $(pwd)." >&2
+  echo "Si estás en un worktree de Windows, usa Git Bash, no el bash de WSL:" >&2
+  echo "  & 'C:\\Program Files\\Git\\bin\\bash.exe' scripts/estado-ramas.sh" >&2
+  exit 1
+fi
+
 # %(ahead-behind:) es de git 2.41. Sin él el inventario volvería a costar una
 # invocación por ref: se para antes de prometer un informe que no llegaría.
 if ! git for-each-ref --count=1 --format='%(ahead-behind:HEAD)' refs/heads >/dev/null 2>&1; then
@@ -64,8 +75,11 @@ fi
 
 if [ $SIN_FETCH -eq 0 ]; then
   echo "Actualizando referencias remotas..."
-  if ! git fetch --all --prune --quiet; then
-    echo "fetch falló: el resto del informe miraría referencias obsoletas." >&2
+  # Solo origin: es la base (origin/main) y donde se mira si una rama está
+  # empujada. Con --all, un remoto caído o deshabilitado (HydraProyect, el
+  # Forgejo sin credencial) tumbaba el informe entero.
+  if ! git fetch --prune --quiet origin; then
+    echo "fetch de origin falló: el resto del informe miraría referencias obsoletas." >&2
     exit 1
   fi
 fi
