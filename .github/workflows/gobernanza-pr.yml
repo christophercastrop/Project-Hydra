@@ -103,6 +103,8 @@ permissions: {}
 
 jobs:
   gobernanza-pr:
+    # (Medido en HydraProyect; en el repositorio personal no hay protección de
+    # rama ni cola de fusión, 2026-11-30.)
     # Nombre sin cambios a propósito: nada en la protección de rama, la cola
     # de fusión o Project-Hydra-Negocio/tecnico/CONVENCION-METADATOS-PR.md depende de él (medido:
     # `required_status_checks.contexts` de main y el ruleset de la cola no lo

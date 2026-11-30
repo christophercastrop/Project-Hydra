@@ -74,9 +74,11 @@ public class MismaVersionDePostgresTests
     private const string PrefijoDeRegistro = @"(?:[\w.\-]+(?::\d+)?/)*";
 
     // Línea `image: postgres…` (con o sin prefijo de registro y con o sin
-    // etiqueta: una imagen sin etiqueta es `latest` y también diverge).
+    // etiqueta: una imagen sin etiqueta es `latest` y también diverge). Admite un
+    // comentario al final: sin él, `image: postgres:18 # nota` caería en
+    // ReferenciaSuelta y escaparía a la exigencia del espejo de los servicios.
     private static readonly Regex LineaDeImagen = new(
-        @"^\s*-?\s*image:\s*[""']?(?<ref>" + PrefijoDeRegistro + @"postgres(?:[:@][^\s""'}]*)?)[""']?\s*$",
+        @"^\s*-?\s*image:\s*[""']?(?<ref>" + PrefijoDeRegistro + @"postgres(?:[:@][^\s""'}#]*)?)[""']?\s*(?:#.*)?$",
         RegexOptions.Compiled);
 
     // Cualquier otra referencia con etiqueta numérica fuera de `image:`, como el
@@ -142,6 +144,16 @@ public class MismaVersionDePostgresTests
             .Should().BeEmpty(
                 $"los servicios de PostgreSQL de la CI bajan del espejo {EspejoDeLosServicios}: ECR Public directo da «Data limit exceeded» " +
                 "en los runners alojados (runs 46459601332, 46460518864 y 46464448142)");
+
+        // vigilancia-imagenes.yml no tiene línea `image:`: escanea PostgreSQL por
+        // digest con Trivy, y esa referencia (`postgres@$digest`) no la ve el
+        // recorrido de arriba. Se fija aparte que lea del mismo espejo y no de
+        // ECR Public, que agota la cuota anónima de los runners igual que un servicio.
+        var vigilancia = File.ReadAllText(Path.Combine(RaizDelRepositorio(), ".github/workflows/vigilancia-imagenes.yml"));
+        vigilancia.Should().Contain($"\"{EspejoDeLosServicios}postgres@$digest\"",
+            "la vigilancia de imágenes escanea PostgreSQL desde el espejo GHCR de los servicios de la CI");
+        vigilancia.Should().NotContain("public.ecr.aws",
+            "ECR Public sin autenticar da «Data limit exceeded» en los runners alojados");
 
         var divergentes = referencias
             .Where(r => SinEspejo(r.Imagen) != produccion)

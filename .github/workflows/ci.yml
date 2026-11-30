@@ -71,6 +71,12 @@ jobs:
   # `merge_group`, en un push a main nunca encuentra un grupo verde para su SHA,
   # así que en main los pesados corren siempre.
   #
+  # Los comentarios de este fichero que hablan de «required status checks», de
+  # «checks obligatorios», de la «protección de rama» o de la cola de fusión
+  # describen el diseño medido en HydraProyect, donde las tres existían. En el
+  # repositorio personal no hay ninguna: ese razonamiento solo vale si vuelven,
+  # y un job saltado o en rojo hoy no bloquea nada por sí mismo.
+  #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
   # 84%— y el job más largo del workflow con diferencia, así que marcaba el

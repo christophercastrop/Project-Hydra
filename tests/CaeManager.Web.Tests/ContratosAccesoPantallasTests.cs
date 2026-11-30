@@ -192,12 +192,12 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Con_un_filtro_sin_resultados_no_invita_a_crear_el_primero()
+    public async Task Con_un_filtro_sin_resultados_no_invita_a_crear_el_primero()
     {
         Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        cut.FindAll(".franja-estado-boton").First(b => b.TextContent.Contains("Rechazado")).Click();
+        await cut.FindAll(".franja-estado-boton").First(b => b.TextContent.Contains("Rechazado")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Ningún contrato de acceso coincide con los filtros.");
         cut.Markup.Should().NotContain("Aún no hay contratos de acceso");
@@ -267,14 +267,14 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Finalizar_pide_confirmacion_y_envia_el_cierre_con_la_version_leida()
+    public async Task Finalizar_pide_confirmacion_y_envia_el_cierre_con_la_version_leida()
     {
         var mediador = Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
         cut.Markup.Should().Contain("Finalizar contrato");
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").Click();
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle());
         var cierre = mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Single();
@@ -306,11 +306,12 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().NotContain("Más acciones del contrato", "sin Cancelar ni Eliminar posibles no hay menú vacío");
     }
 
-    // Los dos tests del menú «Más acciones» abren el menú con ClickAsync y no con Click(): Click() de bUnit es
-    // fire-and-forget (ver TiposDocumentoVacioPorFiltroTests). MediadorDePrueba.Send hace Task.Yield, así que las
-    // continuaciones de la carga vuelven al Dispatcher por el pool de hilos; si alguna sigue en cola cuando el test
-    // pulsa, Click() devuelve el control antes de que Alternar abra el panel y FindAll("[role=menuitem]") llega vacío
-    // (run 46489205667 de main, 1 fallo de 15.381). ClickAsync espera al manejador y al repintado.
+    // Toda esta clase pulsa con ClickAsync y cambia con ChangeAsync, nunca con Click() ni Change(): los síncronos de
+    // bUnit son fire-and-forget (ver TiposDocumentoVacioPorFiltroTests). MediadorDePrueba.Send hace Task.Yield, así
+    // que las continuaciones de la carga vuelven al Dispatcher por el pool de hilos; si alguna sigue en cola cuando el
+    // test pulsa, Click() devuelve el control antes de que el manejador corra y la aserción siguiente mira el DOM de
+    // antes. Pasó en el menú «Más acciones» (run 46489205667 de main: FindAll("[role=menuitem]") llegó vacío, 1 fallo
+    // de 15.381 tests). ClickAsync y ChangeAsync esperan al manejador y al repintado.
     [Fact]
     public async Task Un_contrato_Pendiente_que_aun_no_ha_empezado_se_puede_cancelar_y_eliminar_con_la_version_leida()
     {
@@ -365,12 +366,12 @@ public class ContratosAccesoPantallasTests : BunitContext
     // ------------------------------------------------------------ Alta (tarjetas 1 a 3)
 
     [Fact]
-    public void El_alta_va_en_tres_pasos_y_declara_lo_que_llega_mas_adelante()
+    public async Task El_alta_va_en_tres_pasos_y_declara_lo_que_llega_mas_adelante()
     {
         Preparar();
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
         Cargada(cut);
 
         cut.Markup.Should().Contain("Dar de alta un contrato de acceso");
@@ -380,8 +381,8 @@ public class ContratosAccesoPantallasTests : BunitContext
         var botonContinuar = cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar");
         botonContinuar.HasAttribute("disabled").Should().BeTrue("sin Empresa contratista no se continúa");
 
-        cut.Find("select").Change(EmpresaId.ToString());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar").Click();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Tipo de contrato").And.Contain("Cupo de Trabajadores");
         cut.Find("[data-pieza=aviso-alta-agrupada]").TextContent.Should().Contain("Próximamente");
@@ -389,11 +390,11 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");
     }
 
-    private IRenderedComponent<ContratosAccesoLista> AbrirAlta(MediadorDePrueba? mediador = null)
+    private async Task<IRenderedComponent<ContratosAccesoLista>> AbrirAltaAsync(MediadorDePrueba? mediador = null)
     {
         Preparar(mediador ?? new MediadorDePrueba());
         var cut = Cargada(Render<ContratosAccesoLista>());
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
         return Cargada(cut);
     }
 
@@ -409,9 +410,9 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void El_paso_1_lista_las_Empresas_contratistas_del_Tenant_y_ofrece_darlas_de_alta_sin_Proximamente()
+    public async Task El_paso_1_lista_las_Empresas_contratistas_del_Tenant_y_ofrece_darlas_de_alta_sin_Proximamente()
     {
-        var cut = AbrirAlta();
+        var cut = await AbrirAltaAsync();
 
         cut.FindAll("select option").Select(o => o.TextContent.Trim())
             .Should().Equal("Elige una Empresa contratista", "Montajes Moncayo S.L. (B12345674)");
@@ -424,9 +425,9 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Sin_Empresas_contratistas_el_paso_1_lo_dice_y_deja_dar_de_alta_la_primera()
+    public async Task Sin_Empresas_contratistas_el_paso_1_lo_dice_y_deja_dar_de_alta_la_primera()
     {
-        var cut = AbrirAlta(new MediadorDePrueba { EmpresasContratistas = [] });
+        var cut = await AbrirAltaAsync(new MediadorDePrueba { EmpresasContratistas = [] });
 
         cut.FindAll("select").Should().BeEmpty("no hay nada que elegir");
         cut.Markup.Should().Contain("No hay Empresas contratistas para elegir");
@@ -437,20 +438,20 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task Dar_de_alta_una_Empresa_contratista_la_deja_elegida_y_continua_al_paso_2()
     {
         var mediador = new MediadorDePrueba();
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeTrue("CIF y razón social son obligatorios");
         await EscribirEnAltaEmpresaAsync(cut, 0, " B10380186 ");
         BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeTrue("falta la razón social");
         await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
         cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
-        BotonAltaEmpresa(cut).Click();
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
         mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
             .Which.Should().Be(new DarDeAltaEmpresaContratistaCommand("B10380186", "Andamios Aragón S.L."));
 
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Atrás").Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Atrás").ClickAsync(new MouseEventArgs());
         cut.Find("select").GetAttribute("value").Should().Be(EmpresaNuevaId.ToString());
         cut.FindAll("select option").Select(o => o.TextContent.Trim()).Should().Equal(
             "Elige una Empresa contratista", "Andamios Aragón S.L. (B10380186)", "Montajes Moncayo S.L. (B12345674)");
@@ -466,12 +467,12 @@ public class ContratosAccesoPantallasTests : BunitContext
             RespuestaAltaEmpresa = Result.Fallo<EmpresaContratistaDadaDeAlta>(
                 Error.Crear("Empresa.CifDeBaja", "Ya existe una empresa dada de baja con este CIF.")),
         };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, "B10380186");
         await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
         cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
-        BotonAltaEmpresa(cut).Click();
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ya existe una empresa dada de baja con este CIF."), TimeSpan.FromSeconds(5));
         cut.Markup.Should().NotContain("Tipo de contrato", "sin Empresa contratista no se pasa al paso 2");
@@ -496,10 +497,10 @@ public class ContratosAccesoPantallasTests : BunitContext
             RespuestaAltaEmpresa = Result.Fallo<EmpresaContratistaDadaDeAlta>(
                 Error.Crear("Inbound.SinCapacidad", "No puedes gestionar contratos de acceso.")),
         };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEmpresaNuevaAsync(cut);
-        BotonAltaEmpresa(cut).Click();
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-error]").TextContent.Should().Be("No puedes gestionar contratos de acceso."),
             TimeSpan.FromSeconds(5));
@@ -511,31 +512,31 @@ public class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task Salir_del_paso_1_con_una_Empresa_contratista_escrita_sin_dar_de_alta_avisa_y_no_cambia_de_paso()
     {
-        var cut = AbrirAlta();
-        cut.Find("select").Change(EmpresaId.ToString());
+        var cut = await AbrirAltaAsync();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
         await EscribirEmpresaNuevaAsync(cut);
 
-        BotonPie(cut, "Continuar").Click();
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
 
         cut.Find("[data-pieza=alta-empresa-sin-terminar]").TextContent.Should().Contain("sin dar de alta");
         cut.Markup.Should().NotContain("Tipo de contrato", "lo escrito se perdería al dejar el paso 1");
 
-        cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").Click();
+        await cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").ClickAsync(new MouseEventArgs());
         cut.FindAll("[data-pieza=alta-empresa-sin-terminar]").Should().BeEmpty();
         cut.FindAll("[data-pieza=alta-empresa-contratista] input").Should().OnlyContain(i => string.IsNullOrEmpty(i.GetAttribute("value")),
             "descartar vacía el formulario");
 
-        BotonPie(cut, "Continuar").Click();
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
     }
 
     [Fact]
-    public void Salir_del_paso_1_sin_nada_escrito_en_el_alta_de_Empresa_contratista_no_avisa()
+    public async Task Salir_del_paso_1_sin_nada_escrito_en_el_alta_de_Empresa_contratista_no_avisa()
     {
-        var cut = AbrirAlta();
-        cut.Find("select").Change(EmpresaId.ToString());
+        var cut = await AbrirAltaAsync();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
 
-        BotonPie(cut, "Continuar").Click();
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
         cut.FindAll("[data-pieza=alta-empresa-sin-terminar]").Should().BeEmpty();
@@ -545,11 +546,12 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task Mientras_se_da_de_alta_la_Empresa_contratista_el_pie_del_cajon_queda_desactivado()
     {
         var espera = new TaskCompletionSource();
-        var cut = AbrirAlta(new MediadorDePrueba { EsperaAltaEmpresa = espera });
-        cut.Find("select").Change(EmpresaId.ToString());
+        var cut = await AbrirAltaAsync(new MediadorDePrueba { EsperaAltaEmpresa = espera });
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
         await EscribirEmpresaNuevaAsync(cut);
 
-        BotonAltaEmpresa(cut).Click();
+        // Sin esperar: el alta queda en curso hasta espera.SetResult(), y ClickAsync no volvería antes.
+        var pulsacion = BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() =>
         {
@@ -559,6 +561,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         }, TimeSpan.FromSeconds(5));
 
         espera.SetResult();
+        await pulsacion;
 
         // Al terminar, el cajón continúa solo al paso 2: si el alta siguiera «en curso», SiguienteAsync no cambiaría de paso. Allí
         // el pie sigue desactivado porque falta el Centro, pero ya no por el alta.
