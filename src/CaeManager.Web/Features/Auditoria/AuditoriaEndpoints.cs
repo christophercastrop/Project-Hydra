@@ -170,7 +170,9 @@ public static class AuditoriaEndpoints
                 }
 
                 // Una cuenta que Identity no devuelve no se declara «eliminada»: desde aquí no se distingue de otra organización.
-                actorReal = nombreActorReal == CuentaNoEncontrada ? "Nombre no disponible" : nombreActorReal;
+                // Una lectura privilegiada sin registrar devuelve cadena vacía: con impersonación eso tampoco puede leerse
+                // como «sin impersonación», así que se rotula igual.
+                actorReal = nombreActorReal is CuentaNoEncontrada or "" ? "Nombre no disponible" : nombreActorReal;
             }
 
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
@@ -211,13 +213,13 @@ public static class AuditoriaEndpoints
             "auditoria.xlsx");
     }
 
+    private const string CuentaNoEncontrada = "(usuario eliminado)";
+
     /// <summary>
     /// Nombre para la columna «Usuario» de la exportación. Bajo una Sesión Privilegiada cuya
     /// lectura no quedó registrada (issue #2001) el nombre no se sirve: la celda queda vacía en vez
     /// de tumbar la exportación con un 500. Pública para poder probarla (sin InternalsVisibleTo).
     /// </summary>
-    private const string CuentaNoEncontrada = "(usuario eliminado)";
-
     public static async Task<string> NombreDeCuentaAsync(IMediator mediator, Guid usuarioId, CancellationToken cancellationToken)
     {
         try
