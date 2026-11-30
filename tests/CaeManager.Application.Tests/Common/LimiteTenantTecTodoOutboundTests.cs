@@ -314,10 +314,16 @@ public class LimiteTenantTecTodoOutboundTests
     {
         var datos = new TheoryData<bool, EstadoLineaOutbound, PapelActivo, string>();
         foreach (var marcado in new[] { true, false })
-        foreach (var estado in Enum.GetValues<EstadoLineaOutbound>())
-        foreach (var papel in new[] { PapelActivo.TenantDeOrigen, PapelActivo.Outbound, PapelActivo.SinPapel })
-        foreach (var (clase, _, _) in Clases)
-            datos.Add(marcado, estado, papel, clase);
+        {
+            foreach (var estado in Enum.GetValues<EstadoLineaOutbound>())
+            {
+                foreach (var papel in new[] { PapelActivo.TenantDeOrigen, PapelActivo.Outbound, PapelActivo.SinPapel })
+                {
+                    foreach (var (clase, _, _) in Clases)
+                        datos.Add(marcado, estado, papel, clase);
+                }
+            }
+        }
         return datos;
     }
 
