@@ -3,20 +3,13 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 /// <summary>
-/// Revocación de la lectura documental para un Tenant TCE concreto (CA-22, D-5; B-09a). La decide siempre el Tenant TEC,
-/// que es su Tenant propietario: vive en él, con RLS por <c>TenantId</c>, y el Tenant TCE nunca la ve. Mientras esté vigente
-/// (sin restablecer), ese Tenant TCE no lee aunque el <see cref="ConsentimientoLecturaDocumental"/> siga sin revocar.
-///
+/// Revocación de la lectura documental para un Tenant TCE (CA-22, D-5; B-09a). La decide siempre el Tenant TEC, su Tenant
+/// propietario; el Tenant TCE nunca la ve (RLS). Mientras esté vigente, ese Tenant TCE no lee aunque el
+/// <see cref="ConsentimientoLecturaDocumental"/> siga sin revocar. Es independiente de la fila del consentimiento y
+/// sobrevive a un consentimiento nuevo. <see cref="TenantTceId"/> es de otro Tenant: sin FK posible.
 /// <para>
-/// Es independiente de la fila del consentimiento: revocar para un Tenant TCE no exige consentimiento previo y sobrevive a
-/// una revocación global seguida de un consentimiento nuevo. <see cref="TenantTceId"/> es un identificador de otro Tenant:
-/// no hay FK posible hacia él.
-/// </para>
-///
-/// <para>
-/// <b>Solo añade (append-only).</b> La única transición es <see cref="Restablecer"/>, una sola vez: revocar de nuevo es otra
-/// fila. Un índice único filtrado deja una sola revocación vigente por par (Tenant TEC, Tenant TCE), y un disparador repite
-/// la inmutabilidad para cualquier rol.
+/// Solo añade: la única transición es <see cref="Restablecer"/>, una vez; revocar de nuevo es otra fila. Un índice único
+/// filtrado (una vigente por par) y un disparador lo repiten en la base.
 /// </para>
 /// </summary>
 public class RevocacionLecturaTenantTce : EntidadConTenant

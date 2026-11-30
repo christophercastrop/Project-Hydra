@@ -3,23 +3,14 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 /// <summary>
-/// Consentimiento único de lectura documental (CA-22, D-5; B-09a): el acto con el que el Tenant TEC, Tenant propietario de
-/// sus Documentos, deja que los lean todos los Tenants TCE con los que tenga un contrato de acceso en TALVEG, también los
-/// futuros. Se da una vez, al iniciar sesión por primera vez, y no se presume aunque el Tenant TEC use Acredita. No incluye
-/// ninguna conexión por API, que es de Outbound.
-///
+/// Consentimiento único de lectura documental (CA-22, D-5; B-09a): el Tenant TEC, Tenant propietario de sus Documentos, deja
+/// que los lean todos los Tenants TCE con los que tenga un contrato de acceso en TALVEG, también los futuros. No incluye
+/// ninguna conexión por API. Esta fila sola no da lectura: cuentan además <see cref="RevocacionLecturaTenantTce"/>, el
+/// contrato de acceso y los Trabajadores asignados. El Tenant TCE nunca la ve (RLS); solo sabe si lee por
+/// <c>app_inbound_tce_tenants_tec_con_lectura()</c>.
 /// <para>
-/// <b>Esta fila sola no da lectura.</b> Lo que el Tenant TCE lee lo deciden además la revocación por Tenant TCE
-/// (<see cref="RevocacionLecturaTenantTce"/>), el contrato de acceso y los Trabajadores asignados a él y a su Centro. El
-/// Tenant TCE nunca ve esta fila: RLS solo la enseña al Tenant TEC, y el Tenant TCE solo sabe si tiene lectura por la
-/// función <c>app_inbound_tce_tenants_tec_con_lectura()</c> (migración <c>AnadeConsentimientoLecturaDocumental</c>).
-/// </para>
-///
-/// <para>
-/// <b>Solo añade (append-only).</b> Ningún método cambia lo que se aceptó (quién, cuándo y qué versión del texto). La única
-/// transición es <see cref="Revocar"/>, global, una sola vez y definitiva: volver a consentir es otra fila. Un índice único
-/// filtrado deja un solo consentimiento sin revocar por Tenant TEC, y un disparador repite la inmutabilidad para cualquier
-/// rol. El texto legal no vive aquí (B9-1): solo la versión que se aceptó.
+/// Solo añade: la única transición es <see cref="Revocar"/>, global, una vez y definitiva; volver a consentir es otra fila.
+/// Un índice único filtrado y un disparador lo repiten en la base. El texto legal no vive aquí (B9-1), solo su versión.
 /// </para>
 /// </summary>
 public class ConsentimientoLecturaDocumental : EntidadConTenant

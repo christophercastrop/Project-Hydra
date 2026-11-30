@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
-    /// B-09a (CA-22, D-5): esquema del consentimiento único de lectura documental del Tenant TEC
-    /// (<c>ConsentimientosLecturaDocumental</c>), de su revocación por Tenant TCE (<c>RevocacionesLecturaTenantTce</c>) y de la
-    /// función con la que el Tenant TCE sabe qué Tenants TEC le dejan leer. Solo añade: no toca
-    /// <c>AutorizacionesLecturaDocumental</c> ni ninguna función de lectura existente, que retira o reescribe una PR posterior.
+    /// B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su revocación por Tenant TCE y la función con la que el Tenant
+    /// TCE sabe quién le deja leer. Solo añade: <c>AutorizacionesLecturaDocumental</c> la retira una PR posterior (B9-4).
     /// </summary>
     public partial class AnadeConsentimientoLecturaDocumental : Migration
     {
@@ -174,31 +172,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 unique: true,
                 filter: "\"RestablecidaEnUtc\" IS NULL");
 
-            // Las dos tablas son del Tenant TEC (Tenant propietario): RLS estándar por TenantId con el contexto firmado, como
-            // PlantillasCredencial y RegistrosAcceso. Una sola política por tabla: ninguna deja ver la fila al Tenant TCE, que
-            // solo sabe si lee por app_inbound_tce_tenants_tec_con_lectura().
+            // Tablas del Tenant TEC con RLS estándar por contexto firmado (patrón de PlantillasCredencial); una sola política,
+            // así que el Tenant TCE nunca ve la fila. Runtime: SELECT, INSERT y UPDATE solo de las columnas de la única
+            // transición; sin DELETE. Sin IVersionable: el disparador rechaza la segunda transición. Soporte TALVEG: solo
+            // SELECT (patrón de ContratosAcceso), dentro del Tenant de su contexto, que solo abre una Sesión Privilegiada.
+            // Aprovisionamiento: nada. Disparadores sin SECURITY DEFINER, para cualquier rol: una fila revocada o restablecida
+            // no cambia, y las columnas de nacimiento nunca.
             //
-            // Privilegios (todo se revoca primero, también a PUBLIC):
-            //   cae_app_runtime: SELECT e INSERT, y UPDATE solo de las dos columnas de la única transición (revocar el
-            //     consentimiento; restablecer la revocación). Sin DELETE: se revoca o se restablece, no se borra. Las
-            //     entidades no son IVersionable: la transición es única y el disparador rechaza la segunda, así que dos
-            //     escrituras simultáneas no pasan las dos.
-            //   cae_app_soporte: solo SELECT, como ContratosAcceso y AutorizacionesLecturaDocumental. Bajo aislamiento_tenant
-            //     solo ve filas del Tenant de su contexto firmado, que únicamente abre una Sesión Privilegiada.
-            //   cae_app_aprovisionamiento: nada. La retirada de un Tenant de demo borra con la identidad de bootstrap.
-            //
-            // Disparadores (plpgsql, sin SECURITY DEFINER, search_path fijo; valen para cualquier rol, también para el
-            // propietario): una fila ya revocada o restablecida no cambia en nada, y las columnas de nacimiento nunca cambian.
-            //
-            // app_inbound_tce_tenants_tec_con_lectura(): mismo contrato que app_inbound_tec_credenciales(). plpgsql SECURITY
-            // DEFINER con el propietario de las migraciones, search_path fijo y nombres cualificados; si su propietario no
-            // evita la RLS, falla cerrada; sin contexto firmado con Tenant y usuario lanza 42501. Sin parámetros: el Tenant
-            // TCE sale de app_ctx_tenant_id(), nunca de un argumento ni del GUC suelto. Devuelve solo los Tenants TEC que
-            // (1) tienen un contrato de acceso vinculado y no eliminado en el Tenant TCE, (2) un consentimiento sin revocar y
-            // (3) ninguna revocación vigente para ese Tenant TCE. No dice quién consintió, cuándo ni con qué texto, y no
-            // enseña nada de un Tenant TEC sin contrato con quien pregunta. No es la lectura: el estado y la vigencia del
-            // contrato, la línea Inbound y los Trabajadores asignados los comprueban los lectores de B-09b. STABLE: no lee
-            // el reloj. EXECUTE solo para cae_app_runtime. Nada la llama todavía: compatible con la ranura anterior.
+            // app_inbound_tce_tenants_tec_con_lectura(): contrato de app_inbound_tec_credenciales() (SECURITY DEFINER,
+            // search_path fijo, falla cerrada sin propietario que evite la RLS, 42501 sin contexto firmado). Sin parámetros:
+            // el Tenant TCE sale de app_ctx_tenant_id(). Devuelve los Tenants TEC con contrato de acceso vinculado y no
+            // eliminado en el Tenant TCE, consentimiento sin revocar y sin revocación vigente para él; nada de quién, cuándo
+            // ni qué texto. No es la lectura: estado y vigencia del contrato, línea Inbound y Trabajadores asignados los
+            // comprueban los lectores de B-09b. EXECUTE solo para el runtime; nada la llama todavía.
             migrationBuilder.Sql(Seguridad);
         }
 
