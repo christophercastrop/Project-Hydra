@@ -112,6 +112,56 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Con_la_misma_hora_de_evento_manda_la_hora_de_registro_y_una_salida_registrada_despues_cierra_la_entrada()
+    {
+        var entrada = Entrada(_contratoA, _ana, A(9), registradoEnUtc: A(9).AddMinutes(1));
+        Salida(entrada, A(9), registradoEnUtc: A(9).AddMinutes(2));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().BeEmpty("la salida ocurrió a la misma hora pero se registró después: es la última fila");
+    }
+
+    [Fact]
+    public async Task Con_la_misma_hora_de_evento_una_entrada_registrada_despues_de_la_salida_deja_al_Trabajador_presente()
+    {
+        var primera = Entrada(_contratoA, _ana, A(8));
+        Salida(primera, A(9), registradoEnUtc: A(9).AddMinutes(1));
+        Entrada(_contratoA, _ana, A(9), "Ana Pérez Gil", registradoEnUtc: A(9).AddMinutes(2));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().ContainSingle().Which.Trabajador.Should().Be("Ana Pérez Gil");
+    }
+
+    [Fact]
+    public async Task Con_dos_entradas_de_la_misma_hora_de_evento_sale_la_registrada_la_ultima()
+    {
+        Entrada(_contratoA, _ana, A(9), "Ana Pérez Gil", registradoEnUtc: A(9).AddMinutes(3));
+        Entrada(_contratoA, _ana, A(9), "Ana Pérez", registradoEnUtc: A(9).AddMinutes(1));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Total.Should().Be(1);
+        resultado.Presentes.Single().Trabajador.Should().Be("Ana Pérez Gil");
+    }
+
+    [Fact]
+    public async Task Un_Centro_visible_sin_nadie_dentro_sale_con_su_nombre_y_el_no_visible_sin_nada()
+    {
+        var visible = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+        var sinCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
+        var noVisible = await Gestor(alcance: sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
+        var porteria = await Porteria(_portero).Handle(new(_centroA.Id), CancellationToken.None);
+
+        (visible.Centro, visible.Total).Should().Be(("Nave logística norte", 0));
+        visible.Presentes.Should().BeEmpty();
+        visible.PorEmpresaContratista.Should().BeEmpty();
+        (porteria.Centro, porteria.Total).Should().Be(("Nave logística norte", 0));
+        noVisible.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id), "sin alcance el resultado no lleva el nombre del Centro");
+    }
+
+    [Fact]
     public async Task La_presencia_es_por_Centro_y_una_entrada_de_dias_atras_sigue_presente_mientras_no_haya_salida()
     {
         Entrada(_contratoA, _ana, A(8).AddDays(-3));
@@ -241,22 +291,23 @@ public class ObtenerPresentesAhoraQueryTests
 
     private static DateTime A(int hora, int minuto = 0) => DiaDeNegocio.InicioEnUtc(Lunes).AddHours(hora).AddMinutes(minuto);
 
-    private RegistroAcceso Entrada(ContratoAcceso contrato, Guid trabajador, DateTime utc, string nombre = "Ana Pérez", Guid? tenantTec = null)
+    private RegistroAcceso Entrada(
+        ContratoAcceso contrato, Guid trabajador, DateTime utc, string nombre = "Ana Pérez", Guid? tenantTec = null, DateTime? registradoEnUtc = null)
     {
         var lugar = new RegistroAcceso.LugarRegistroAcceso(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
         var entrada = RegistroAcceso.Registrar(
             TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar,
             new RegistroAcceso.Sujeto(Guid.NewGuid(), tenantTec ?? _tenantTec, trabajador, nombre),
-            VeredictoRegistroAcceso.Autorizado, utc, utc, Guid.NewGuid(), null, Guid.NewGuid());
+            VeredictoRegistroAcceso.Autorizado, utc, registradoEnUtc ?? utc, Guid.NewGuid(), null, Guid.NewGuid());
         _registros.Add(entrada);
         return entrada;
     }
 
-    private void Salida(RegistroAcceso entrada, DateTime utc) =>
+    private void Salida(RegistroAcceso entrada, DateTime utc, DateTime? registradoEnUtc = null) =>
         _registros.Add(RegistroAcceso.RegistrarSalida(
             entrada, MedioRegistroAcceso.PorteriaWeb,
             new RegistroAcceso.Sujeto(entrada.CredencialId, entrada.TenantOrigenId, entrada.TrabajadorOrigenId, entrada.SujetoNombre),
-            VeredictoRegistroAcceso.Autorizado, utc, utc, Guid.NewGuid(), null, Guid.NewGuid()));
+            VeredictoRegistroAcceso.Autorizado, utc, registradoEnUtc ?? utc, Guid.NewGuid(), null, Guid.NewGuid()));
 
     private sealed class BitacoraAccesoQueryContextFalso(List<RegistroAcceso> lista) : IBitacoraAccesoQueryContext
     {

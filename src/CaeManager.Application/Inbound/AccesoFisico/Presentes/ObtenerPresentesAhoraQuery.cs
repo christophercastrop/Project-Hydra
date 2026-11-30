@@ -38,7 +38,8 @@ public sealed record PresentesAhoraDto(
 /// fila de su registro en él es una entrada. El orden es el del comando de salida (<c>UltimoDelTrabajadorEnCentroAsync</c>: hora
 /// del evento y después hora de registro), así que quien tiene una entrada abierta que el comando admitiría cerrar es el que sale
 /// aquí. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
-/// «Sin salida», y el Trabajador no está dos veces dentro.
+/// «Sin salida», y el Trabajador no está dos veces dentro. Precondición: el llamador ya comprobó la capacidad y el alcance del
+/// Centro; aquí no se vuelve a decidir quién puede verlo, y por eso nada de él (ni su nombre) se lee antes.
 /// </summary>
 internal static class PresentesAhora
 {
@@ -63,8 +64,11 @@ internal static class PresentesAhora
             .GroupBy(c => (c.TenantOrigenId, c.TrabajadorOrigenId))
             .Select(g => g.OrderByDescending(c => c.OcurridoEnUtc).ThenByDescending(c => c.RegistradoEnUtc).ThenByDescending(c => c.Id).First())
             .ToList();
+        // El nombre se lee aquí, tras la capacidad y el alcance que ya comprobó el manejador, y también cuando no hay nadie dentro:
+        // un Centro visible y vacío sale con su nombre y Total 0, no como el resultado vacío de quien no puede verlo.
+        var nombreCentro = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken);
         if (presentes.Count == 0)
-            return PresentesAhoraDto.Vacio(centroId);
+            return new PresentesAhoraDto(centroId, nombreCentro, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
         var razonesSociales = (await empresas.Empresas
@@ -72,7 +76,6 @@ internal static class PresentesAhora
                 .Select(e => new { e.Id, e.RazonSocial })
                 .ToListAsync(cancellationToken))
             .ToDictionary(e => e.Id, e => e.RazonSocial);
-        var nombreCentro = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken);
 
         string? Empresa(Guid id) => razonesSociales.GetValueOrDefault(id);
 
