@@ -353,7 +353,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.Find("[data-testid=interruptor-acuse]").GetAttribute("aria-checked").Should().Be("false");
     }
 
-    /// <summary>Si el servidor rechaza el cambio, el cajón se cierra y la fila enseña el estado guardado, con el error a la vista.</summary>
+    /// <summary>Si el servidor rechaza el cambio, el cajón se cierra, como el Modal anterior, y la fila enseña el estado guardado; el error sale en un aviso.</summary>
     [Fact]
     public void Si_el_servidor_rechaza_Guardar_acuse_se_avisa_y_la_fila_sigue_desactivada()
     {
