@@ -554,7 +554,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         await FijarAcuseAsync(conexion, activo: false);
     }
 
-    private Task CerrarModalAcuse(bool visible)
+    private Task CerrarCajonAcuse(bool visible)
     {
         if (visible || _guardandoAcuse) return Task.CompletedTask;
         _acuseAActivar = null;

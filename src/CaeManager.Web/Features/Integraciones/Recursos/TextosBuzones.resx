@@ -120,37 +120,43 @@
   <data name="PieBuzones" xml:space="preserve">
     <value>Cada conversación que abre un hilo nuevo se asigna al Responsable del buzón; queda sin asignar si el buzón no tiene Responsable o si este ya no puede atenderla. Si el correo continúa un hilo cerrado, la conversación nueva conserva a la persona que tenía asignada la anterior. Administrador, Dirección CAE y Consulta ven las conversaciones sin necesitar empresas asignadas; Coordinador CAE y Gestor CAE, según las empresas que tengan asignadas o que su organización opere.</value>
   </data>
-  <data name="ModalAcuseTitulo" xml:space="preserve">
+  <data name="CajonAcuseTitulo" xml:space="preserve">
     <value>Acuse automático al recibir un correo</value>
   </data>
-  <data name="ModalAcuseIntro" xml:space="preserve">
+  <data name="CajonAcuseIntro" xml:space="preserve">
     <value>Desactivado por defecto. Al activarlo, TALVEG enviará desde este buzón un acuse de recibo al remitente de algunas conversaciones nuevas: solo las que cumplan las condiciones siguientes.</value>
   </data>
-  <data name="ModalAcuseReglasTitulo" xml:space="preserve">
+  <data name="CajonAcuseReglasTitulo" xml:space="preserve">
     <value>Cuándo se envía</value>
   </data>
-  <data name="ModalAcuseRegla1" xml:space="preserve">
+  <data name="CajonAcuseRegla1" xml:space="preserve">
     <value>Solo se envía en el primer correo de una conversación nueva y, como mucho, un acuse cada 24 horas por remitente.</value>
   </data>
-  <data name="ModalAcuseRegla2" xml:space="preserve">
+  <data name="CajonAcuseRegla2" xml:space="preserve">
     <value>Solo si el correo llegó hace menos de una hora, la autenticación del correo es válida y no pide que se responda a otra dirección.</value>
   </data>
-  <data name="ModalAcuseRegla3" xml:space="preserve">
+  <data name="CajonAcuseRegla3" xml:space="preserve">
     <value>Se omite ante lo que parece una respuesta automática, un mensaje de fuera de oficina o una lista de distribución. Esa detección se apoya en cabeceras, asunto y remitente, y puede fallar.</value>
   </data>
-  <data name="ModalAcuseRegla4" xml:space="preserve">
+  <data name="CajonAcuseRegla4" xml:space="preserve">
     <value>Se omite ante remitentes no-reply (noreply, no-reply, donotreply) y ante los de una Plataforma CAE. Tampoco se envía desde buzones personales.</value>
   </data>
-  <data name="ModalAcuseBorrador" xml:space="preserve">
+  <data name="CajonAcuseBorrador" xml:space="preserve">
     <value>El texto del acuse es fijo y todavía provisional: está pendiente de aprobación.</value>
   </data>
-  <data name="ModalAcuseAviso" xml:space="preserve">
+  <data name="CajonAcuseAviso" xml:space="preserve">
     <value>Se aplicará a los correos que lleguen a este buzón desde ahora.</value>
   </data>
-  <data name="ModalAcuseGuardar" xml:space="preserve">
+  <data name="CajonAcusePreviaTitulo" xml:space="preserve">
+    <value>Vista previa del acuse</value>
+  </data>
+  <data name="CajonAcuseTextoFijo" xml:space="preserve">
+    <value>Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta, y todavía no se puede editar.</value>
+  </data>
+  <data name="CajonAcuseGuardar" xml:space="preserve">
     <value>Guardar acuse</value>
   </data>
-  <data name="ModalAcuseCancelar" xml:space="preserve">
+  <data name="CajonAcuseCancelar" xml:space="preserve">
     <value>Cancelar</value>
   </data>
   <data name="ToastAcuseActivado" xml:space="preserve">
