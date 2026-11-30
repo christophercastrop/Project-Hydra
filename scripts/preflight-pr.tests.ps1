@@ -269,16 +269,21 @@ Test-Remoto 'checkout de CI: origin al vivo sin .git -> origin' @((New-Remoto 'o
 Test-Remoto 'remoto vivo por SSH con otro nombre -> ese' @($hydraOrg, (New-Remoto 'gh' 'git@github.com:christophercastrop/Project-Hydra.git')) 'gh'
 Test-Remoto 'personal con otra URL y ninguno vivo -> personal' @($hydraOrg, (New-Remoto 'personal' 'https://example.invalid/otro.git')) 'personal'
 Test-Remoto 'solo HydraProyect y Forgejo -> ninguno' @($hydraOrg, $forgejo) ''
-Test-Remoto 'un fork con el mismo nombre de repositorio no cuenta' @((New-Remoto 'fork' 'https://github.com/otra/christophercastrop/Project-Hydra-copia.git')) ''
+Test-Remoto 'un repositorio de nombre parecido no cuenta' @((New-Remoto 'fork' 'https://github.com/christophercastrop/Project-Hydra-copia.git')) ''
+Test-Remoto 'la misma ruta en otro servidor no cuenta' @((New-Remoto 'ajeno' 'https://evil.example/otra/christophercastrop/Project-Hydra.git')) ''
+Test-Remoto 'la misma ruta bajo otra ruta de github.com no cuenta' @((New-Remoto 'ajeno' 'https://github.com/x/christophercastrop/Project-Hydra')) ''
+Test-Remoto 'https con usuario en la URL cuenta' @((New-Remoto 'conusuario' 'https://x-access-token@github.com/christophercastrop/Project-Hydra.git/')) 'conusuario'
+Test-Remoto 'ssh:// cuenta' @((New-Remoto 'ssh' 'ssh://git@github.com/christophercastrop/Project-Hydra.git')) 'ssh'
 
-# Ninguna orden git del cuerpo del script vuelve a nombrar origin: todas pasan por el remoto resuelto.
+# Ratchet de lineas: ninguna linea con una orden git y la palabra origin (fuera de comentario). No cubre una
+# orden partida en varias lineas ni origin dentro de una variable: solo impide volver al patron literal de antes.
 $pruebas++
 $conOrigin = @(($fuente -split "`n") | Where-Object { $_ -match '^\s*[^#]*\bgit\b[^#]*\borigin\b' })
 if ($conOrigin.Count -gt 0) {
     Write-Host "FALLO: ordenes git que aun nombran origin: $($conOrigin -join ' | ')" -ForegroundColor Red
     $fallos++
 }
-else { Write-Host 'OK: ninguna orden git del script nombra origin' }
+else { Write-Host 'OK: ninguna linea del script con una orden git nombra origin' }
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''

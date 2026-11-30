@@ -253,7 +253,7 @@ function Resolve-RemotoDelRepositorio([object[]]$Remotos) {
     # una referencia local que ya no se actualiza, sin avisar. Primero el remoto cuya URL es el repositorio
     # vivo (en CI es `origin`, el del checkout); si ninguno lo es, el remoto llamado `personal`; si tampoco
     # existe, $null y quien llama corta. $Remotos: objetos con Nombre y Url (ver Get-RemotosGit).
-    $vivo = @($Remotos | Where-Object { "$($_.Url)" -match '(?i)[/:]christophercastrop/Project-Hydra(\.git)?/?$' })
+    $vivo = @($Remotos | Where-Object { "$($_.Url)" -match '(?i)^(https://([^/@]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)christophercastrop/Project-Hydra(\.git)?/?$' })
     if ($vivo.Count -gt 0) { return $vivo[0].Nombre }
     if (@($Remotos | Where-Object { $_.Nombre -eq 'personal' }).Count -gt 0) { return 'personal' }
     return $null
