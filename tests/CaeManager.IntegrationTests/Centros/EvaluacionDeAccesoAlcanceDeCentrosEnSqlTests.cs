@@ -47,7 +47,7 @@ public class EvaluacionDeAccesoAlcanceDeCentrosEnSqlTests : IAsyncLifetime
     private Escenario _sesion = null!;
     private Escenario _ajeno = null!;
 
-    private sealed record Escenario(Guid Norte, Guid Sur, Guid Relleno);
+    private sealed record Escenario(Guid Norte, Guid Sur, Guid Relleno, Guid Ana, Guid Beto);
 
     public async Task InitializeAsync()
     {
@@ -143,8 +143,38 @@ public class EvaluacionDeAccesoAlcanceDeCentrosEnSqlTests : IAsyncLifetime
             "de la sesión, Norte (3), Sur (2) y relleno; ninguno del Tenant ajeno, por RLS");
         filasConNorte.Should().Be(3,
             "medida «después»: solo los de Norte (Formación, Seguro e ITV; la ITV se descarta después por su ámbito)");
-        conNorte.Sql.Should().Contain("\"CentroId\"", "el predicado de Centro va en el SQL");
+        conNorte.Parametros.Should().Contain(p => LlevaElCentro(p, _sesion.Norte), "el Centro pedido viaja como parámetro de la consulta");
+        sinCentros.Parametros.Should().NotContain(p => LlevaElCentro(p, _sesion.Norte), "control: sin Centros pedidos no hay parámetro de Centro");
     }
+
+    [Fact]
+    public async Task Con_el_alcance_de_una_cartera_la_carga_trae_solo_las_filas_de_sus_Centros_visibles()
+    {
+        _captura.Reiniciar();
+        var evaluacion = await new EvaluacionDeAccesoPorCentroService(
+                _runtime, _runtime, _runtime, _runtime, _runtime, new AlcanceDatosServiceFalso(centroIds: [_sesion.Norte]))
+            .EvaluarAsync(null, CancellationToken.None);
+
+        evaluacion.Requisitos.Should().NotBeEmpty().And.OnlyContain(r => r.CentroId == _sesion.Norte);
+        (await FilasQueTraeAsync(_captura.Consultas.Should().ContainSingle().Subject)).Should().Be(3,
+            "Mi trabajo, la Bandeja y los KPIs piden todos los Centros visibles: con una cartera de un Centro, solo sus filas");
+    }
+
+    [Fact]
+    public async Task El_sello_de_la_Visita_trae_solo_las_filas_del_Centro_de_la_Visita()
+    {
+        _captura.Reiniciar();
+        var requisitos = await Evaluacion().EvaluarTrabajadoresEnCentroAsync(
+            _sesion.Norte, [_sesion.Ana, _sesion.Beto], CancellationToken.None);
+
+        requisitos.Should().NotBeEmpty().And.OnlyContain(r => r.CentroId == _sesion.Norte);
+        (await FilasQueTraeAsync(_captura.Consultas.Should().ContainSingle().Subject)).Should().Be(3,
+            "los requisitos de Norte, no los de Sur ni los del relleno, aunque Beto esté asignado a Sur");
+    }
+
+    /// <summary>Un parámetro de colección (<c>= ANY</c>) o escalar (<c>IN (@p1, …)</c>): según la traducción del proveedor.</summary>
+    private static bool LlevaElCentro(NpgsqlParameter parametro, Guid centroId) =>
+        parametro.Value is Guid id ? id == centroId : parametro.Value is IEnumerable<Guid> ids && ids.Contains(centroId);
 
     private async Task<int> FilasQueTraeAsync(ConsultaCapturada consulta)
     {
@@ -214,7 +244,7 @@ public class EvaluacionDeAccesoAlcanceDeCentrosEnSqlTests : IAsyncLifetime
         _propietario.TiposDocumentoCentros.AddRange(deRelleno.Select(t => new TipoDocumentoCentro(t.Id, relleno.Id, bloqueaAcceso: true)));
         await _propietario.SaveChangesAsync();
 
-        return new Escenario(norte.Id, sur.Id, relleno.Id);
+        return new Escenario(norte.Id, sur.Id, relleno.Id, ana.Id, beto.Id);
     }
 
     private static TipoDocumento Tipo(string nombre, AmbitoAplicacion ambito) =>

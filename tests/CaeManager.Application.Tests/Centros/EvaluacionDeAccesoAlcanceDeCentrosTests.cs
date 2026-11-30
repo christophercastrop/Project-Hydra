@@ -113,8 +113,12 @@ public class EvaluacionDeAccesoAlcanceDeCentrosTests
             .Should().BeSameAs(EvaluacionDeAccesoPorCentro.Vacia, "sin Centros visibles no hay nada que evaluar");
     }
 
+    /// <summary>
+    /// Solo el resultado: que la evaluación de Trabajadores en un Centro no <b>trae</b> filas de otros Centros no se ve en
+    /// el resultado (se cruzan por el Centro del participante) y lo mide el test de integración por su etiqueta SQL.
+    /// </summary>
     [Fact]
-    public async Task La_evaluacion_del_Tenant_por_Centros_y_la_de_Trabajadores_en_un_Centro_solo_leen_ese_Centro()
+    public async Task La_evaluacion_del_Tenant_por_Centros_y_la_de_Trabajadores_en_un_Centro_solo_devuelven_ese_Centro()
     {
         var completa = await Servicio().EvaluarAsync(null, CancellationToken.None);
         var servicio = Servicio(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []));
