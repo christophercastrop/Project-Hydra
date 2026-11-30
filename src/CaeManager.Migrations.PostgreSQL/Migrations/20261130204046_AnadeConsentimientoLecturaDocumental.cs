@@ -158,14 +158,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     SELECT DISTINCT c."TenantContratistaId"
                       FROM public."ContratosAcceso" c
                      WHERE c."TenantId" = v_tce
-                       AND c."TenantContratistaId" IS NOT NULL
                        AND NOT c."EstaEliminado"
-                       AND c."Estado" = 'Activo'
-                       AND c."FechaCierreReal" IS NULL
+                       AND c."Estado" IN ('Activo', 'Finalizado')
                        AND c."FechaInicio" <= v_hoy
                        AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
+                       AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")
+                       AND c."TenantContratistaId" IS NOT NULL
                        AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
-                                    WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                    WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'
                                       AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
                                       AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
                        AND EXISTS (SELECT 1 FROM public."ConsentimientosLecturaDocumental" co
@@ -280,8 +280,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // app_inbound_tce_tenants_tec_con_lectura(): contrato de app_inbound_tec_credenciales() (SECURITY DEFINER,
             // search_path fijo, falla cerrada sin propietario que evite la RLS, 42501 sin contexto firmado). Sin parámetros:
             // el Tenant TCE sale de app_ctx_tenant_id(). Devuelve los Tenants TEC con un contrato de acceso vinculado que pasa
-            // el gate D10 (texto idéntico al de app_inbound_tec_requerimientos(): Activo, sin cierre, en fechas y con línea
-            // Inbound vigente, así que un Pendiente de confirmar o un Rechazado no cuentan), consentimiento sin revocar,
+            // el gate D10 con el mismo predicado de contrato que app_inbound_tenant_contratista_del_contrato() tal como la
+            // deja GateInboundConRelojDeEvaluacion (no eliminado, Activo o Finalizado, en fechas, sin cierre real o con uno de
+            // hoy o futuro, vinculado y con línea Inbound vigente del Tenant TCE), con el reloj v_hoy de Europe/Madrid: un
+            // Pendiente de confirmar, un Suspendido, un Cancelado, un Rechazado o un cierre real de ayer no cuentan, sea cual
+            // sea su estado. Además: consentimiento sin revocar,
             // confirmación vigente en estado Confirmado del Tenant TEC hacia él y sin revocación vigente para él; nada de quién,
             // cuándo ni qué texto. El contrato lo escribe el Tenant TCE (puede nacer Activo); la confirmación vive en el Tenant
             // TEC (P-1), así que el Tenant TCE no puede fabricar su propia lectura. VOLATILE por clock_timestamp(). Los

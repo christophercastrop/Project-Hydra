@@ -119,7 +119,8 @@ public class ConsentimientoLecturaEsquemaTests
         var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
 
         normalizado.Should().Contain("v_tce := public.app_ctx_tenant_id();")
-            .And.Contain("FROM public.\"ContratosAcceso\" c WHERE c.\"TenantId\" = v_tce AND c.\"TenantContratistaId\" IS NOT NULL AND NOT c.\"EstaEliminado\"")
+            .And.Contain("FROM public.\"ContratosAcceso\" c WHERE c.\"TenantId\" = v_tce AND NOT c.\"EstaEliminado\"")
+            .And.Contain("AND c.\"TenantContratistaId\" IS NOT NULL")
             .And.Contain("WHERE co.\"TenantId\" = c.\"TenantContratistaId\" AND co.\"RevocadoEnUtc\" IS NULL)")
             // El contrato lo escribe el Tenant TCE; solo la confirmación vigente del Tenant TEC, en su propio Tenant, abre la
             // lectura (cierra el hallazgo alto de la ronda 1: un contrato que nace Activo no basta).
@@ -133,13 +134,20 @@ public class ConsentimientoLecturaEsquemaTests
     }
 
     [Fact]
-    public void El_gate_D10_es_el_mismo_texto_que_el_de_los_requerimientos_y_la_funcion_es_VOLATILE()
+    public void El_gate_D10_es_el_predicado_de_contrato_de_app_inbound_tenant_contratista_del_contrato_y_la_funcion_es_VOLATILE()
     {
-        var p0a = new AnadeLecturaRequerimientosTec().UpOperations.OfType<SqlOperation>().Single().Sql;
-        var inicio = p0a.IndexOf("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal);
+        // El texto vigente del gate entre Tenants: el que deja GateInboundConRelojDeEvaluacion. Allí el Tenant lector y el día
+        // llegan como p_lector y p_hoy; aquí salen del contexto firmado (v_tce) y del reloj de Europe/Madrid (v_hoy).
+        var reloj = new GateInboundConRelojDeEvaluacion().UpOperations.OfType<SqlOperation>().Single().Sql;
+        var referencia = GateD10(reloj).Replace("p_lector", "v_tce", StringComparison.Ordinal)
+            .Replace("p_hoy", "v_hoy", StringComparison.Ordinal);
 
-        GateD10(Cuerpo).Should().Be(GateD10(p0a[inicio..p0a.IndexOf("$$;", inicio, StringComparison.Ordinal)]),
-            "un contrato Pendiente de confirmar, Rechazado, cerrado, fuera de fechas o sin línea Inbound no da lectura");
+        GateD10(Cuerpo).Should().Be(referencia,
+            "solo un contrato Activo o Finalizado, no eliminado, en fechas, sin cierre real anterior a hoy, vinculado y con la " +
+            "línea Inbound vigente del Tenant TCE da lectura: el mismo gate que la lectura de Documentos entre Tenants");
+        referencia.Should().Contain("c.\"Estado\" IN ('Activo', 'Finalizado')")
+            .And.Contain("(c.\"FechaCierreReal\" IS NULL OR v_hoy <= c.\"FechaCierreReal\")",
+                "control: la normalización no vació la referencia");
         Cuerpo.Should().Contain("LANGUAGE plpgsql VOLATILE SECURITY DEFINER")
             .And.Contain("v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;");
     }

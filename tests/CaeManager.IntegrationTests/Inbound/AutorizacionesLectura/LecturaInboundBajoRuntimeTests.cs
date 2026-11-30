@@ -719,9 +719,11 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
                     $"""UPDATE public."ConfirmacionesTenantTce" SET "Estado" = 'Confirmado' WHERE "Id" = {rechazo.Id}"""))
                 .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-            (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
+            var segunda = (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
                     $"""UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "Id" = {rechazo.Id}"""))
-                .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+                .Should().ThrowAsync<PostgresException>()).Which;
+            segunda.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            segunda.MessageText.Should().Contain("ya no cambia", "lo rechaza el disparador, no un CHECK");
         }
     }
 
