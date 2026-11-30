@@ -4,11 +4,17 @@ name: Seguridad del código
 # Advanced Security, así que CodeQL no puede subir el SARIF (code scanning no
 # existe aquí) y su licencia no cubre el análisis de repositorios privados sin
 # GHAS. La matriz de CodeQL solo corre si la variable de repositorio
-# GHAS_DISPONIBLE vale `true`. Sin ella, «CodeQL (resultado)» NO da verde en
-# silencio: lo publica en verde, pero con un aviso visible de que no hubo análisis
-# estático. Si se sustituye por otro SAST o se acepta no tenerlo, es una DECISIÓN
-# NECESARIA de Chris, no un cambio técnico. ZAP corre en el runner pesado si existe
-# (RUNNER_PESADO, ver ci.yml).
+# GHAS_DISPONIBLE vale `true`, y no la vale.
+#
+# DECISIÓN de Chris del 2026-11-30 (DECISION_LOG de Negocio), literal: «sí,
+# acepto lo de CodeQL con zizmor». Se acepta perder el análisis estático de C# y
+# de JavaScript/TypeScript, y el análisis de los workflows (lo que hacía el
+# lenguaje `actions` de CodeQL) pasa al job `zizmor`, que bloquea con cualquier
+# hallazgo de severidad media o mayor (excepciones y motivos en
+# .github/zizmor.yml). «CodeQL (resultado)» agrega los dos: sale en rojo si
+# zizmor no pasa, y deja un aviso visible y una línea en el resumen cada vez que
+# CodeQL no corre. Así ningún verde esconde que falta CodeQL. ZAP corre en el
+# runner pesado si existe (RUNNER_PESADO, ver ci.yml).
 # Pruebas de código seguro que no caben en el CI obligatorio: análisis estático
 # (CodeQL), inventario de dependencias (SBOM CycloneDX) y escaneo pasivo de la
 # aplicación en marcha (ZAP baseline). Solo `CodeQL (resultado)` es `required`
@@ -32,8 +38,9 @@ name: Seguridad del código
 # nunca contra staging: staging envía correo real por SMTP y un escáner que
 # recorre formularios podría disparar envíos.
 #
-# El repositorio es público y sus artefactos, logs y resúmenes de run se descargan
-# sin cuenta. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
+# Los artefactos, logs y resúmenes de run los descarga cualquiera con acceso al
+# repositorio (sin cuenta mientras fue público, y lo sería otra vez si vuelve a
+# serlo): se escribe como si fueran públicos. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
 # riesgo y por nombre de alerta. El informe completo y el log de la aplicación se
 # quedan en el runner y mueren con él; para ver un detalle se repite el escaneo en
 # local.
@@ -98,6 +105,8 @@ jobs:
         lenguaje: [csharp, javascript-typescript, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Inicializar CodeQL
         uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
@@ -113,13 +122,53 @@ jobs:
           # En merge_group no se sube el SARIF (ver cabecera del fichero).
           upload: ${{ github.event_name == 'merge_group' && 'never' || 'always' }}
 
-  # Check obligatorio de la rama main. Falla si algún lenguaje de CodeQL falla o
-  # se cancela; pasa si todos terminan bien o si la matriz se saltó (PR de fork
-  # o de Dependabot, que no pueden subir el SARIF y se analizan en el push a
-  # main). No ejecuta código del repositorio ni usa secretos.
+  # Análisis estático de los workflows (sustituye al lenguaje `actions` de
+  # CodeQL: ver la cabecera). Corre en todos los eventos, también en
+  # merge_group, porque lo exige el agregador. Barato: un binario de unos 10 MB
+  # y un par de segundos de análisis.
+  #   - Versión fijada por la rueda de PyPI y su sha256 (licencia MIT,
+  #     comprobada en el LICENSE del tag v1.32.0 y en los metadatos de PyPI, § 23).
+  #     Al subirla, volver a mirar la licencia antes que las notas de la versión.
+  #   - --offline: sin llamadas a la API de GitHub (deterministas y sin token).
+  #     Quedan fuera las auditorías que necesitan red (impostor-commit,
+  #     ref-confusion, known-vulnerable-actions): las acciones ya van fijadas
+  #     por SHA y Dependabot vigila sus versiones.
+  #   - --min-severity medium: medio o mayor bloquea. Lo bajo no se mira.
+  zizmor:
+    name: zizmor (workflows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # La rueda de PyPI lleva el binario compilado: se descarga, se comprueba
+      # su sha256 y se extrae sin pip (el Python del runner es «externally
+      # managed», PEP 668) y sin tocar GITHUB_PATH.
+      - name: Instalar zizmor 1.32.0 y analizar los workflows
+        run: |
+          set -euo pipefail
+          rueda="$RUNNER_TEMP/zizmor.whl"
+          curl -fsSL --retry 3 -o "$rueda" \
+            https://files.pythonhosted.org/packages/py3/z/zizmor/zizmor-1.32.0-py3-none-manylinux_2_28_x86_64.whl
+          echo "84a6acb975accc13408786a2bd274b572537ca19c933ebbc13e78f3988562071  $rueda" | sha256sum -c -
+          python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); n = [x for x in z.namelist() if x.endswith("/scripts/zizmor")]; assert len(n) == 1, n; open(sys.argv[2], "wb").write(z.read(n[0]))' \
+            "$rueda" "$RUNNER_TEMP/zizmor"
+          chmod +x "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor" --version
+          "$RUNNER_TEMP/zizmor" --offline --min-severity medium --config .github/zizmor.yml --format plain .github/workflows
+
+  # Check obligatorio de la rama main. Falla si zizmor no pasa, o si algún
+  # lenguaje de CodeQL falla o se cancela. Pasa si zizmor pasa y CodeQL termina
+  # bien o se salta (sin GHAS, siempre; antes también en las PR de fork o de
+  # Dependabot, que no pueden subir el SARIF). No ejecuta código del repositorio
+  # ni usa secretos.
   codeql-resultado:
     name: CodeQL (resultado)
-    needs: codeql
+    needs: [codeql, zizmor]
     # No `always()`: en una ejecución cancelada (push nuevo a la PR) el run está
     # obsoleto y no debe publicar un rojo sobre su SHA.
     if: ${{ !cancelled() }}
@@ -127,15 +176,20 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Comprobar el resultado de la matriz de CodeQL
+      - name: Comprobar zizmor y la matriz de CodeQL
         env:
           RESULTADO: ${{ needs.codeql.result }}
+          ZIZMOR: ${{ needs.zizmor.result }}
           GHAS: ${{ vars.GHAS_DISPONIBLE }}
         run: |
-          echo "Resultado de la matriz de CodeQL: $RESULTADO"
+          echo "zizmor: $ZIZMOR · matriz de CodeQL: $RESULTADO"
+          if [ "$ZIZMOR" != "success" ]; then
+            echo "::error::zizmor no pasó ($ZIZMOR): hallazgos de severidad media o mayor en los workflows, o el análisis no terminó."
+            exit 1
+          fi
           if [ "$GHAS" != "true" ]; then
-            echo "::warning::Sin análisis estático: CodeQL no corre en este repositorio (privado sin GHAS; GHAS_DISPONIBLE no es true). Decisión pendiente de Chris."
-            echo "### CodeQL NO se ejecutó: repositorio privado sin GHAS" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Sin CodeQL: no corre en este repositorio (privado sin GHAS). Aceptado por Chris el 2026-11-30; los workflows los analiza zizmor y C#/JS quedan sin análisis estático."
+            echo "### CodeQL NO se ejecutó: repositorio privado sin GHAS (aceptado el 2026-11-30; workflows con zizmor)" >> "$GITHUB_STEP_SUMMARY"
           fi
           case "$RESULTADO" in
             success|skipped) exit 0 ;;
@@ -149,6 +203,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Trivy (la misma versión fijada que escanea la imagen en ci.yml) lee los
       # packages.lock.json de cada proyecto: el inventario sale de las
@@ -184,10 +240,9 @@ jobs:
     runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     permissions:
       contents: read
-      packages: read
     services:
       postgres:
-        # Espejo GHCR, mismo digest que producción: ver el servicio postgres del
+        # Amazon ECR Public, mismo digest que producción: ver el servicio postgres del
         # job tests-integracion en ci.yml.
         image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
@@ -201,6 +256,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
@@ -300,7 +357,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: read
     env:
       ZAP_BASE: http://127.0.0.1:5080
       ZAP_API: http://127.0.0.1:8090
@@ -312,7 +368,7 @@ jobs:
       ZAP_SONDA: /extension/acreditaciones-pendientes
     services:
       postgres:
-        # Espejo GHCR, mismo digest que producción: ver el job zap-baseline.
+        # Amazon ECR Public, mismo digest que producción: ver el job zap-baseline.
         image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
@@ -325,6 +381,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Instalar .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
