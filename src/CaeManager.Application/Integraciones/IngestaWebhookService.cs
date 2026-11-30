@@ -461,7 +461,15 @@ public class IngestaWebhookService(
         _archivosGuardados.Add(archivoUrl);
         // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
         // línea se guarda igual que las demás (un DNI pegado se reparte y Vega lo lee); solo la lista y el reparto la dejan fuera.
-        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, adjunto.IsInline)
+        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, EsImagenEnLinea(adjunto))
             .RegistrarIngesta(DateTime.UtcNow);
     }
+
+    /// <summary>
+    /// Imagen del cuerpo del correo (la firma, una captura pegada): Graph la marca con <c>isInline</c> y es una imagen. Graph
+    /// también marca en línea archivos que no lo son (un PDF de un correo en RTF o enviado con disposición inline); esos
+    /// cuentan como adjuntos, porque esconderlos dejaría un archivo real fuera de la lista y del reparto.
+    /// </summary>
+    internal static bool EsImagenEnLinea(AdjuntoGraphDto adjunto) =>
+        adjunto.IsInline && adjunto.TipoContenido.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
 }

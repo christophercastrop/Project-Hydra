@@ -1071,6 +1071,17 @@ public class IngestaWebhookServiceTests
         adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true, "image/png", true)]
+    [InlineData(true, "IMAGE/JPEG", true)]
+    [InlineData(true, "application/pdf", false)]
+    [InlineData(false, "image/png", false)]
+    public void Solo_una_imagen_marcada_en_linea_es_imagen_en_linea(bool marcaGraph, string tipo, bool esperado)
+    {
+        // Un PDF que Graph marca en línea (correo en RTF, disposición inline) es un archivo real: cuenta como adjunto.
+        IngestaWebhookService.EsImagenEnLinea(new AdjuntoGraphDto("a-1", "archivo", tipo, 10, marcaGraph)).Should().Be(esperado);
+    }
+
     [Fact]
     public async Task Registra_el_fallo_sin_marcar_procesado_si_falla_el_refresco_del_token()
     {

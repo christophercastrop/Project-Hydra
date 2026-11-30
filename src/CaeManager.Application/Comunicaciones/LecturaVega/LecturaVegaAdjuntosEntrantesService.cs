@@ -105,6 +105,9 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
                       && adjunto.FechaIngestaUtc != null
                       && adjunto.FechaIngestaUtc >= desde
                       && adjunto.EstadoReparto == EstadoRepartoAdjunto.Pendiente
+                      // Solo la lee el reparto, que no muestra las imágenes en línea: un DNI pegado lo lee Vega a demanda
+                      // desde el adjunto del mensaje (DetectarActualizacionDocumentoDesdeAdjunto), no aquí.
+                      && !adjunto.IsInline
                       && !comunicacionesContext.LecturasVegaAdjunto.Any(l => l.AdjuntoMensajeId == adjunto.Id)
                 orderby adjunto.FechaIngestaUtc
                 select new { adjunto.Id, adjunto.ArchivoUrl, adjunto.NombreArchivo })

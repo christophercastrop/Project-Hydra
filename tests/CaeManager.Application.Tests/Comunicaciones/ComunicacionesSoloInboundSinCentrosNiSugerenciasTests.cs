@@ -75,6 +75,24 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         }
     }
 
+    /// <summary>
+    /// La lista y el reparto dejan fuera las imágenes en línea, pero el detalle del hilo no: desde el adjunto del mensaje
+    /// («Actualizar documentación») se reparte un DNI pegado. Filtrarlas aquí lo dejaría sin camino.
+    /// </summary>
+    [Fact]
+    public async Task El_detalle_del_hilo_trae_la_imagen_en_linea_del_mensaje_para_poder_repartirla()
+    {
+        var escenario = new Escenario();
+        var mensaje = escenario.HiloConEmpresaYMensaje();
+        var enLinea = new AdjuntoMensaje(mensaje.Id, "dni.png", "image/png", 10, "clave-dni", isInline: true);
+        escenario.Comunicaciones.ListaAdjuntosMensaje.Add(enLinea);
+
+        var resultado = await escenario.Detalle().Handle(new ObtenerConversacionPorIdQuery(mensaje.ConversacionId), CancellationToken.None);
+
+        resultado.Should().NotBeNull().And.Subject.As<ConversacionDetalleDto>().Mensajes.Should().ContainSingle()
+            .Which.Adjuntos.Should().ContainSingle().Which.Id.Should().Be(enLinea.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

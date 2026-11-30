@@ -78,12 +78,12 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     /// </summary>
     private async Task<AdjuntoMensaje> AdjuntoAsync(
         DireccionMensaje direccion = DireccionMensaje.Entrante, TimeSpan? haceIngesta = null, TimeSpan haceEnvio = default,
-        bool sinIngesta = false)
+        bool sinIngesta = false, bool isInline = false)
     {
         var mensaje = new Mensaje(
             Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", _ahora - haceEnvio);
         var url = await _almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "reconocimiento.pdf");
-        var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url);
+        var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url, isInline);
         if (!sinIngesta)
             adjunto.RegistrarIngesta(_ahora - (haceIngesta ?? TimeSpan.Zero));
         _comunicaciones.ListaMensajes.Add(mensaje);
@@ -257,6 +257,24 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(3);
         _logger.Avisos.Should().BeEmpty("el tope no ha dejado ningún adjunto sin leer");
+    }
+
+    /// <summary>
+    /// La lectura en segundo plano solo la consume el reparto, que deja fuera las imágenes en línea: leerlas gastaría el tope
+    /// diario en firmas sin que nadie viera el resultado. Un DNI pegado lo lee Vega a demanda, al pulsar «Actualizar
+    /// documentación» en el adjunto del mensaje (DetectarActualizacionDocumentoDesdeAdjunto).
+    /// </summary>
+    [Fact]
+    public async Task No_lee_las_imagenes_en_linea_y_no_gasta_el_tope_en_ellas()
+    {
+        _tope = 3;
+        await AdjuntoAsync(isInline: true);
+        var adjuntado = await AdjuntoAsync();
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _router.Llamadas.Should().Be(1);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.AdjuntoMensajeId.Should().Be(adjuntado.Id);
     }
 
     [Fact]
