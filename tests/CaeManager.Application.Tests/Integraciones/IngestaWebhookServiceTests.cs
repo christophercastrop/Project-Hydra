@@ -1041,6 +1041,37 @@ public class IngestaWebhookServiceTests
     }
 
     [Fact]
+    public async Task Guarda_la_imagen_en_linea_como_adjunto_con_su_marca_y_el_adjuntado_sin_ella()
+    {
+        var conexion = ConexionHabilitada();
+        var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
+        conexionRepositorio.Agregar(conexion);
+        var conversacionRepositorio = new ConversacionRepositorioFalso();
+        var graphClient = new Microsoft365GraphClientFalso
+        {
+            MensajeIdsADevolver = ["graph-msg-1"],
+            MensajeADevolver = new MensajeGraphDto(
+                "graph-msg-1", "graph-thread-1", "DNI", "cliente@ejemplo.com", "<p>hola</p>", DateTime.UtcNow,
+                [], [
+                    new AdjuntoGraphDto("adjunto-1", "firma.png", "image/png", 512, IsInline: true),
+                    new AdjuntoGraphDto("adjunto-2", "informe.pdf", "application/pdf", 1024),
+                ]),
+            ContenidoAdjuntoADevolver = [1, 2, 3],
+        };
+        var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
+        credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+
+        await servicio.ProcesarAsync(new EventoWebhook(conexion.Id, "{\"value\":[{}]}"), CancellationToken.None);
+
+        // Las dos se guardan: el filtro es de la lista y del reparto, no de la ingesta (un DNI pegado se reparte y Vega lo lee).
+        var adjuntos = conversacionRepositorio.Conversaciones.Should().ContainSingle().Subject.Mensajes.Should().ContainSingle().Subject.Adjuntos;
+        adjuntos.Should().HaveCount(2);
+        adjuntos.Single(a => a.NombreArchivo == "firma.png").IsInline.Should().BeTrue();
+        adjuntos.Single(a => a.NombreArchivo == "informe.pdf").IsInline.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Registra_el_fallo_sin_marcar_procesado_si_falla_el_refresco_del_token()
     {
         var conexion = ConexionHabilitada();

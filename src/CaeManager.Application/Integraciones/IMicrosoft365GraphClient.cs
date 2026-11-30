@@ -25,7 +25,11 @@ public record SuscripcionGraphDto(string GraphSubscriptionId, DateTime FechaExpi
 
 public record ParticipanteGraphDto(string Email, RolParticipante Rol);
 
-public record AdjuntoGraphDto(string AdjuntoExternoId, string NombreArchivo, string TipoContenido, long TamanoBytes);
+/// <summary>
+/// Metadatos de un adjunto recibido. <paramref name="IsInline"/> es la marca <c>isInline</c> del recurso attachment de Graph:
+/// una imagen del cuerpo (firma, captura pegada). Sin la marca, o con ella nula, vale false y el archivo cuenta como adjunto.
+/// </summary>
+public record AdjuntoGraphDto(string AdjuntoExternoId, string NombreArchivo, string TipoContenido, long TamanoBytes, bool IsInline = false);
 
 /// <summary>Entrada para enviar un adjunto — el contenido va inline en base64 (límite de Graph sin sesión de subida, ver <see cref="IMicrosoft365GraphClient"/>).</summary>
 public record AdjuntoParaEnviarDto(string NombreArchivo, string TipoContenido, byte[] Contenido);

@@ -459,8 +459,9 @@ public class IngestaWebhookService(
         using var flujo = new MemoryStream(contenidoResultado.Valor);
         var archivoUrl = await almacenamiento.GuardarAsync(flujo, adjunto.NombreArchivo, cancellationToken);
         _archivosGuardados.Add(archivoUrl);
-        // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo.
-        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl)
+        // La hora de ingesta mide la ventana de la lectura por Vega (DN-K), no la fecha de envío del correo. Una imagen en
+        // línea se guarda igual que las demás (un DNI pegado se reparte y Vega lo lee); solo la lista y el reparto la dejan fuera.
+        mensaje.AgregarAdjunto(adjunto.NombreArchivo, adjunto.TipoContenido, adjunto.TamanoBytes, archivoUrl, adjunto.IsInline)
             .RegistrarIngesta(DateTime.UtcNow);
     }
 }

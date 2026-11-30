@@ -105,14 +105,13 @@ public record ConversacionListaDto(
     // Los cinco últimos campos son datos de la fila del lienzo «Pulida: bandeja de la cartera» (L-12). Van al final y con
     // valor por defecto: quien construye el DTO sin ellos sigue compilando.
     //  - TotalAdjuntos: archivos adjuntos de todos los mensajes del hilo, de cualquier estado de reparto (el clip dice que
-    //    el hilo trae archivos, no cuántos faltan por repartir).
+    //    el hilo trae archivos, no cuántos faltan por repartir). No cuenta las imágenes en línea (AdjuntoMensaje.IsInline: la
+    //    firma, una captura pegada), que se guardan igual.
     //  - AccionPorAprobar: hay una propuesta de Vega sin resolver sobre el hilo (sugerencia de Visita pendiente o detalle de
     //    sugerencia de Gestión pendiente) que no sea ruido sin confirmar a mano; el detalle, en cambio, sigue mostrando esas
     //    propuestas como pendientes (agrupadas aparte como ruido). Siempre false para el Tenant solo Inbound (D6=a), que no
     //    recibe sugerencias de Outbound. Solo puede ser true en una conversación abierta (DN-L, 2026-11-20): una Resuelta o Cerrada
     //    nunca la enciende, aunque conserve una propuesta sin resolver.
-    //  - TotalAdjuntos cuenta también las imágenes en línea (la firma): AdjuntoMensaje no distingue «en línea» y la ingesta
-    //    de Graph no pide isInline. Hueco conocido, ver la PR.
     //  - BuzonNombre / BuzonEsPersonal: nombre de la conexión por la que entró el hilo y si es el buzón personal de un
     //    Gestor CAE (la lista solo trae el del usuario actual: los de otros quedan fuera por R-3a). Null si el hilo no está
     //    atado a ninguna conexión (creado a mano o sembrado).
@@ -492,7 +491,10 @@ public class ObtenerConversacionesQueryHandler(
             .ToDictionary(g => g.Key, g => g.Count());
     }
 
-    /// <summary>Archivos adjuntos por conversación (todos los estados de reparto), en una sola consulta agrupada por mensaje.</summary>
+    /// <summary>
+    /// Archivos adjuntos por conversación (todos los estados de reparto, sin las imágenes en línea), en una sola consulta
+    /// agrupada por mensaje.
+    /// </summary>
     private async Task<Dictionary<Guid, int>> ContarAdjuntosPorConversacionAsync(
         IReadOnlyDictionary<Guid, Guid> conversacionPorMensaje, CancellationToken cancellationToken)
     {
@@ -500,7 +502,7 @@ public class ObtenerConversacionesQueryHandler(
         if (mensajeIds.Count == 0) return [];
 
         var porMensaje = await comunicacionesContext.AdjuntosMensaje
-            .Where(a => mensajeIds.Contains(a.MensajeId))
+            .Where(a => mensajeIds.Contains(a.MensajeId) && !a.IsInline)
             .GroupBy(a => a.MensajeId)
             .Select(g => new { MensajeId = g.Key, Total = g.Count() })
             .ToListAsync(cancellationToken);

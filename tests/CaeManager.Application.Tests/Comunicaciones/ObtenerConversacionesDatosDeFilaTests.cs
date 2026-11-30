@@ -53,6 +53,19 @@ public class ObtenerConversacionesDatosDeFilaTests
     }
 
     [Fact]
+    public async Task TotalAdjuntos_no_cuenta_una_imagen_en_linea_aunque_se_haya_guardado()
+    {
+        // Un mismo mensaje con la firma en línea y un PDF adjuntado: el clip dice «1 adjunto». Sin el filtro dice 2.
+        var banda = new Banda();
+        var hilo = banda.Hilo("Firma y PDF");
+        banda.Adjunto(hilo, "firma.png", isInline: true);
+        banda.Adjunto(hilo, "aptitud.pdf");
+
+        (await banda.Lista()).Single().TotalAdjuntos.Should().Be(1);
+        banda.Comunicaciones.ListaAdjuntosMensaje.Should().HaveCount(2, "la imagen en línea se sigue guardando");
+    }
+
+    [Fact]
     public async Task AccionPorAprobar_es_true_con_una_sugerencia_de_Visita_pendiente_y_false_si_ya_se_resolvio()
     {
         var banda = new Banda();
@@ -367,9 +380,10 @@ public class ObtenerConversacionesDatosDeFilaTests
         public Conversacion Conversacion(Mensaje hilo) =>
             Comunicaciones.ListaConversaciones.Single(c => c.Id == hilo.ConversacionId);
 
-        public AdjuntoMensaje Adjunto(Mensaje mensaje, string nombre)
+        public AdjuntoMensaje Adjunto(Mensaje mensaje, string nombre, bool isInline = false)
         {
-            var adjunto = new AdjuntoMensaje(mensaje.Id, nombre, "application/pdf", 1024, $"almacen/{Guid.NewGuid():N}");
+            var adjunto = new AdjuntoMensaje(
+                mensaje.Id, nombre, isInline ? "image/png" : "application/pdf", 1024, $"almacen/{Guid.NewGuid():N}", isInline);
             Comunicaciones.ListaAdjuntosMensaje.Add(adjunto);
             return adjunto;
         }

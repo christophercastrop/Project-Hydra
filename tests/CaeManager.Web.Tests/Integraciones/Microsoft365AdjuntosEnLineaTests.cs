@@ -1,0 +1,69 @@
+using System.Net;
+using System.Text;
+using CaeManager.Infrastructure.Integraciones;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace CaeManager.Web.Tests.Integraciones;
+
+/// <summary>
+/// La ingesta pide <c>isInline</c> de cada adjunto (propiedad del recurso attachment que ya se leía, sin permisos nuevos) y la
+/// trae a <c>AdjuntoGraphDto.IsInline</c>: con ella la lista y el reparto dejan fuera las imágenes en línea (una firma, una
+/// captura pegada), que se siguen guardando. Sin red: un manejador anota la petición y responde con el mensaje fijado.
+/// </summary>
+public class Microsoft365AdjuntosEnLineaTests
+{
+    private static readonly BuzonGraph Propio = new("gestora@talveg.example", false);
+
+    private sealed class RespuestaFijaHandler(string cuerpo) : HttpMessageHandler
+    {
+        public List<string> Urls { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Urls.Add(request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(cuerpo, Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private static Microsoft365GraphClient Cliente(HttpMessageHandler handler) =>
+        new(new HttpClient(handler), Options.Create(new Microsoft365GraphOptions()), NullLogger<Microsoft365GraphClient>.Instance);
+
+    private static string Mensaje(string adjuntos) =>
+        """{"id":"mensaje-1","conversationId":"hilo-1","subject":"DNI","from":{"emailAddress":{"address":"remitente@tenant.com"}},"body":{"contentType":"html","content":"<p>hola</p>"},"receivedDateTime":"2026-11-30T10:00:00Z","hasAttachments":true,"attachments":"""
+        + adjuntos + "}";
+
+    [Fact]
+    public async Task La_lectura_del_mensaje_pide_isInline_y_lo_trae_en_cada_adjunto()
+    {
+        var handler = new RespuestaFijaHandler(Mensaje(
+            """[{"id":"a-1","name":"firma.png","contentType":"image/png","size":10,"isInline":true},{"id":"a-2","name":"informe.pdf","contentType":"application/pdf","size":20,"isInline":false}]"""));
+
+        var resultado = await Cliente(handler).ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        Uri.UnescapeDataString(handler.Urls.Should().ContainSingle().Subject)
+            .Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline)");
+        resultado.Valor.Adjuntos.Should().HaveCount(2);
+        resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-1").IsInline.Should().BeTrue();
+        resultado.Valor.Adjuntos.Single(a => a.AdjuntoExternoId == "a-2").IsInline.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""[{"id":"a-1","name":"informe.pdf","contentType":"application/pdf","size":20}]""")]
+    [InlineData("""[{"id":"a-1","name":"informe.pdf","contentType":"application/pdf","size":20,"isInline":null}]""")]
+    public async Task Sin_isInline_el_adjunto_cuenta_como_adjunto_normal(string adjuntos)
+    {
+        // Ante la duda, el archivo se ve en la lista y en el reparto: ocultarlo sin la marca podría esconder un adjunto real.
+        var resultado = await Cliente(new RespuestaFijaHandler(Mensaje(adjuntos)))
+            .ObtenerMensajeAsync("token", Propio, "mensaje-1", CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Adjuntos.Should().ContainSingle().Which.IsInline.Should().BeFalse();
+    }
+}

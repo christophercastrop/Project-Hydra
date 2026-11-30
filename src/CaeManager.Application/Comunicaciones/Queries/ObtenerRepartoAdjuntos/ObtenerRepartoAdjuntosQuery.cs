@@ -26,6 +26,10 @@ public record ObtenerRepartoAdjuntosQuery(Guid ConversacionId) : IRequest<IReadO
 /// Documento que esta sesión no alcanza, y esos Ids salen vacíos. La fila se queda, porque el adjunto es del hilo. Las
 /// listas de alcance se resuelven una vez por ámbito, así que comprobar fila a fila no consulta por fila; los Documentos
 /// se leen de una vez.
+///
+/// Las imágenes en línea (<see cref="AdjuntoMensaje.IsInline"/>: la firma, una captura pegada) no salen en el reparto. Se
+/// guardan igual, Vega las lee y siguen en el mensaje del hilo: un DNI pegado se reparte desde ese adjunto con «Actualizar
+/// documentación», que lo lee por su Id (<see cref="RepartoAdjuntos.ObtenerAsync"/>, sin este filtro).
 /// </summary>
 public class ObtenerRepartoAdjuntosQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna,
@@ -41,7 +45,7 @@ public class ObtenerRepartoAdjuntosQueryHandler(
         var filas = await (
             from a in comunicacionesContext.AdjuntosMensaje
             join m in comunicacionesContext.Mensajes on a.MensajeId equals m.Id
-            where m.ConversacionId == request.ConversacionId && m.Direccion == DireccionMensaje.Entrante
+            where m.ConversacionId == request.ConversacionId && m.Direccion == DireccionMensaje.Entrante && !a.IsInline
             orderby m.FechaUtc, a.NombreArchivo, a.Id
             select new AdjuntoRepartoDto(
                 a.Id, a.MensajeId, a.NombreArchivo, a.TipoContenido, a.TamanoBytes, a.EstadoReparto,
