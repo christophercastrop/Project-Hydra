@@ -251,6 +251,35 @@ if (($proyectosEjecutados -join ',') -ne ($esperados -join ',') -or $faltan.Coun
 }
 else { Write-Host 'OK: el script ejecuta exactamente Domain, Application, Architecture y Web, y existen' }
 
+# Remoto del repositorio: el de la URL viva gana a `origin` de HydraProyect; sin ninguno, `personal`; sin ambos, nada.
+function Test-Remoto([string]$Descripcion, [object[]]$Remotos, $Esperado) {
+    $script:pruebas++
+    $r = Resolve-RemotoDelRepositorio $Remotos
+    if ("$r" -ne "$Esperado") {
+        Write-Host "FALLO: $Descripcion -> '$r' (se esperaba '$Esperado')" -ForegroundColor Red
+        $script:fallos++
+    }
+    else { Write-Host "OK: $Descripcion" }
+}
+function New-Remoto([string]$Nombre, [string]$Url) { [pscustomobject]@{ Nombre = $Nombre; Url = $Url } }
+$hydraOrg = New-Remoto 'origin' 'https://github.com/HydraProyect/Project-Hydra.git'
+$forgejo = New-Remoto 'forgejo' 'http://forgejo.interno:3000/HydraProyect/Project-Hydra.git'
+Test-Remoto 'clon de la ROG: origin a HydraProyect y personal al vivo -> personal' @($forgejo, $hydraOrg, (New-Remoto 'personal' 'https://github.com/christophercastrop/Project-Hydra.git')) 'personal'
+Test-Remoto 'checkout de CI: origin al vivo sin .git -> origin' @((New-Remoto 'origin' 'https://github.com/christophercastrop/Project-Hydra')) 'origin'
+Test-Remoto 'remoto vivo por SSH con otro nombre -> ese' @($hydraOrg, (New-Remoto 'gh' 'git@github.com:christophercastrop/Project-Hydra.git')) 'gh'
+Test-Remoto 'personal con otra URL y ninguno vivo -> personal' @($hydraOrg, (New-Remoto 'personal' 'https://example.invalid/otro.git')) 'personal'
+Test-Remoto 'solo HydraProyect y Forgejo -> ninguno' @($hydraOrg, $forgejo) ''
+Test-Remoto 'un fork con el mismo nombre de repositorio no cuenta' @((New-Remoto 'fork' 'https://github.com/otra/christophercastrop/Project-Hydra-copia.git')) ''
+
+# Ninguna orden git del cuerpo del script vuelve a nombrar origin: todas pasan por el remoto resuelto.
+$pruebas++
+$conOrigin = @(($fuente -split "`n") | Where-Object { $_ -match '^\s*[^#]*\bgit\b[^#]*\borigin\b' })
+if ($conOrigin.Count -gt 0) {
+    Write-Host "FALLO: ordenes git que aun nombran origin: $($conOrigin -join ' | ')" -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: ninguna orden git del script nombra origin' }
+
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host "Pruebas: $pruebas . Fallos: $fallos$(if ($ContraSh) { ' (con paridad contra el .sh)' } else { ' (sin paridad: use -ContraSh donde haya bash)' })"
