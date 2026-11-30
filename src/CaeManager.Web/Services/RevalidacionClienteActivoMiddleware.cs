@@ -59,13 +59,16 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
         // trajera cookie no es la suya: ni se lee ni se borra.
         //
         // Un recurso estático de MapStaticAssets (CSS, JS, fuentes, imágenes)
-        // tampoco revalida: no lleva datos de ningún Tenant, ya se sirve a
-        // anónimos y no lee la selección, así que revalidar ahí eran de una a
-        // tres consultas por asset en cada carga fría sin proteger nada. La
-        // revalidación, su aviso y la retirada de la cookie quedan para la
-        // siguiente petición que no lo sea, que es la que sí lee el Tenant. Se
-        // reconoce por el metadato del endpoint, nunca por la ruta (ver
-        // RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico).
+        // tampoco revalida: sale del manifiesto de compilación, no lleva datos
+        // de ningún Tenant, ya se sirve a anónimos y su respuesta no depende de
+        // la selección, así que revalidar ahí eran de una a tres consultas por
+        // asset en cada carga fría sin proteger nada. La revalidación, su aviso
+        // y la retirada de la cookie quedan para la siguiente petición que no lo
+        // sea, que es la que sí lee el Tenant. Lo único que sigue leyendo la
+        // selección en un asset es el enriquecimiento de Serilog (Program.cs),
+        // que puede registrar el Tenant de una selección aún no retirada: es
+        // diagnóstico, no acceso. Se reconoce por el metadato del endpoint,
+        // nunca por la ruta (ver RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico).
         if (ContextoExtension.Es(contexto)
             || string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie])
             || RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico(contexto))
@@ -130,8 +133,10 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
 
             if (!sigueAutorizado && !PuedePintarElAviso(contexto.Request))
             {
-                // Petición que no pinta una página (módulo JS, imagen,
-                // /_blazor/initializers...): la selección se retira en ella
+                // Petición que no pinta una página (/_blazor/initializers, una
+                // descarga, un JS o una imagen que no sirva MapStaticAssets...;
+                // los assets de MapStaticAssets ya salieron arriba sin
+                // revalidar): la selección se retira en ella
                 // igual —el acceso ya está decidido y no se debilita—, pero la
                 // cookie se conserva para que la próxima página vuelva a
                 // revalidar, la retire allí y cuente por qué. Borrarla aquí
@@ -439,6 +444,16 @@ public static class RevalidacionClienteActivoMiddlewareExtensions
     /// sean un agujero de autorización. Lo que se pierde en el hueco es
     /// diagnóstico y limpieza de cookie, no la comprobación que decide el
     /// acceso.
+    /// </para>
+    ///
+    /// <para>
+    /// Excepción a «en cada petición»: en un asset de <c>MapStaticAssets</c>
+    /// (endpoint con <c>StaticAssetDescriptor</c>) no actúa ninguno de los dos
+    /// —tampoco antes en <c>/_framework</c> y <c>/_content</c> el del rol—, y el
+    /// principal conserva en esa petición el rol del Tenant de origen. No concede
+    /// nada: esos endpoints son <c>AllowAnonymous()</c>, sirven ficheros del
+    /// manifiesto de compilación y ninguno lleva <c>[Authorize(Roles = …)]</c> ni
+    /// lee datos del Tenant (R-05).
     /// </para>
     /// </summary>
     public static IApplicationBuilder UseRevalidacionClienteActivo(this IApplicationBuilder app) =>
