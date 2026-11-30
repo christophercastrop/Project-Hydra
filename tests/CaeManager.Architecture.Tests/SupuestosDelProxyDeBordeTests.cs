@@ -84,10 +84,17 @@ public class SupuestosDelProxyDeBordeTests
         sinComentarios.Count(l => Regex.IsMatch(l, @"^encode(\s|$)")).Should().Be(2,
             "solo los encode de los dos snippets (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
 
-        DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio)).Should().Contain($"import {snippetDelSitio}",
-            $"el sitio '{cabeceraDelSitio}' tiene que importar '{snippetDelSitio}' en su propio nivel: dentro de " +
-            "reverse_proxy o de un handle no vale (Caddy lo rechaza, o solo comprime esa rama)");
+        var importsDelSitio = DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio))
+            .Where(d => d.StartsWith("import comprimir", StringComparison.Ordinal)).ToList();
+        importsDelSitio.Should().Equal(new[] { $"import {snippetDelSitio}" },
+            $"el sitio '{cabeceraDelSitio}' tiene que importar solo '{snippetDelSitio}' y en su propio nivel: dentro de " +
+            "reverse_proxy o de un handle no vale (Caddy lo rechaza, o solo comprime esa rama), y un segundo snippet " +
+            "volvería a comprimir lo que el de la aplicación excluye (BREACH)");
+
+        sinComentarios.Count(l => Regex.IsMatch(l, @"^import comprimir(_publica)?$")).Should().Be(3,
+            "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque");
     }
+
     /// <summary>
     /// Las directivas del primer nivel de un bloque (sin las de sus subbloques),
     /// recortadas y sin comentarios. La profundidad se cuenta por llaves, no por

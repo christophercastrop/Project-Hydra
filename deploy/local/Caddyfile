@@ -68,7 +68,8 @@
 }
 
 # Compresión de las respuestas (HTML, JSON, CSS, JS) de la aplicación, en
-# producción y en staging, y de la web pública de talveg.es. Sin ella, el HTML
+# producción y en staging, y (con su propio snippet, comprimir_publica, más abajo)
+# de la web pública de talveg.es. Sin ella, el HTML
 # de una página de la aplicación salía en claro (~84 KB); comprimido, ~10 KB.
 # Kestrel no comprime (no hay UseResponseCompression): lo hace este borde.
 #
@@ -158,7 +159,7 @@
 	encode @comprimible zstd gzip
 }
 
-# Compresión de la web pública (talveg.es): HTML y CSS estáticos, sin sesión ni
+# Compresión de la web pública (talveg.es): HTML, CSS y JS estáticos, sin sesión ni
 # secretos, así que BREACH no tiene nada que extraer y no hace falta excluir
 # /cuenta (no existe ahí) ni las peticiones cross-site: la mayoría de sus visitas
 # llegan desde un buscador o un enlace externo, y sin compresión perdería el
@@ -207,7 +208,7 @@ staging.talveg.es {
 # Estos dos bloques solo añaden nombres de sitio nuevos, con su certificado
 # propio, y no comparten cabeceras ni rutas con los de la aplicación
 # ({$DOMINIO} y staging.talveg.es). La web comprime con su propio snippet
-# (comprimir_publica, solo con la excepción de Range): es HTML y CSS estáticos,
+# (comprimir_publica, solo con la excepción de Range): es HTML, CSS y JS estáticos,
 # sin sesión ni secretos, así que BREACH no tiene nada que extraer.
 #
 # Cabeceras de seguridad aquí y no en los HTML, para que valgan también en
