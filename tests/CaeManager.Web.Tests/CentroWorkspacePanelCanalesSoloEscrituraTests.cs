@@ -7,6 +7,7 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Queries.ObtenerProveedoresPlataformaCae;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerLoteReclamacion;
 using CaeManager.Application.Reclamaciones.Queries.ObtenerUltimaReclamacionCliente;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
