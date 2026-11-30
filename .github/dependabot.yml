@@ -20,7 +20,7 @@
 # etiquetarla a mano. Declarar `labels` SUSTITUYE las etiquetas por defecto
 # de Dependabot, por eso se repiten "dependencies" y la del ecosistema
 # (".NET", "docker", "github_actions"), que son las que ya llevaban. El
-# milestone se da por número (12 = "Mantenimiento de dependencias
+# milestone se da por número (1 en el repositorio personal desde 2026-11-30; era 12 en HydraProyect = "Mantenimiento de dependencias
 # (Dependabot)"), que es lo que admite Dependabot; si se cierra o se
 # renumera, las PR vuelven a nacer sin milestone.
 version: 2
@@ -34,7 +34,7 @@ updates:
       - ".NET"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
     # Un grupo por paquete que usan varios proyectos (medido 2026-10-09 con
     # grep de PackageReference): cada grupo da UN PR que actualiza ese paquete
     # en todos sus proyectos. Solo minor y patch: un salto de versión mayor
@@ -130,7 +130,7 @@ updates:
       - "docker"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
     ignore:
       # La imagen sdk va a la par con global.json y con el lock de
       # CaeManager.Web, que registra la versión de ASP.NET Core del SDK
@@ -148,4 +148,4 @@ updates:
       - "github_actions"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"

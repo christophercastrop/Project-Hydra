@@ -41,6 +41,23 @@ env:
   MINIMO_CLASES: "120"
 
 jobs:
+  # RUNNER PESADO (repositorio personal, 2026-11-30). La cuenta Free da 2.000
+  # minutos al mes de runners alojados en repositorios privados. Los jobs
+  # pesados (integración, compilación compartida, imagen Docker, E2E por bloques
+  # y k6) llevan `runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}`:
+  #   - sin la variable de repositorio RUNNER_PESADO corren en ubuntu-latest, como
+  #     siempre (así el CI está en verde antes de que exista el runner propio);
+  #   - con RUNNER_PESADO = ["self-hosted","linux","x64","rog-pesado"] van al runner
+  #     propio de la ROG. Un solo runner, así que esos jobs van de uno en uno: los
+  #     servicios publican 5432 en el host y dos a la vez chocarían.
+  # Quitar la variable devuelve todo a los alojados sin tocar este fichero.
+  #
+  # Sin cola de fusión, ni protección de rama, ni rulesets (privado en Free): nada
+  # impone que el agregador «Build, format y tests» esté en verde antes de
+  # fusionar. Es disciplina, no un control. Y sin `merge_group`, ci-alcance.sh nunca
+  # encuentra un grupo verde para el SHA de un push a main, así que en main los
+  # pesados corren siempre.
+  #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
   # 84%— y el job más largo del workflow con diferencia, así que marcaba el
@@ -104,7 +121,7 @@ jobs:
 
   tests-integracion:
     name: Tests de integración (bloque ${{ matrix.bloque }} de 4)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     # Techo del job entero, preparación incluida. Medido en los runs verdes
     # del 2026-10-26: 8 a 18 min por bloque, pero uno tardó 37,2 min porque
     # «Instalar LibreOffice» se quedó 27,7 min en apt. Con 40 ese run se
@@ -135,24 +152,18 @@ jobs:
         # MismaVersionDePostgresTests (Architecture) en los tres servicios de
         # este fichero y en el resto de sitios del repositorio.
         #
-        # La imagen sale del espejo privado de la organización en GHCR
-        # (ghcr.io/hydraproyect/postgres): la misma imagen y el mismo digest que
-        # servía Amazon ECR Public, que ahora solo es el origen de la copia
-        # (espejo-postgres.yml, IMAGEN_ORIGEN). No se baja de ECR Public ni de
-        # Docker Hub: los dos limitan las descargas anónimas desde las IP
-        # compartidas de los runners, y «Initialize containers» fallaba con
-        # `toomanyrequests` antes de arrancar un solo test (2026-10-09 y
-        # siguientes). El paquete es PRIVADO: el runner lo lee con el
-        # GITHUB_TOKEN del propio run (bloque `credentials` de cada servicio y
-        # `packages: read` en el job), sin secreto nuevo. Cambia de dónde se
-        # descarga, no qué se ejecuta: lo que identifica el contenido es el
-        # digest. Al subir la versión de PostgreSQL, lanzar antes el workflow
-        # espejo-postgres.yml con la nueva IMAGEN_ORIGEN y comprobar su resultado;
-        # solo después se cambian estas referencias, nunca al revés.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        # REPOSITORIO PERSONAL (2026-11-30): la imagen baja de Amazon ECR Public,
+        # fijada por el MISMO digest que el antiguo espejo de la organización
+        # (ghcr.io/hydraproyect/postgres), que desde este repositorio da 401: el
+        # paquete era privado de HydraProyect y el GITHUB_TOKEN de aquí no lo lee.
+        # Lo que identifica el contenido es el digest, no el registro.
+        # RIESGO CONOCIDO: ECR Public limita las descargas anónimas desde las IP
+        # compartidas de los runners alojados, y «Initialize containers» llegó a
+        # fallar con `toomanyrequests` (2026-10-09 y siguientes). Por eso este job
+        # está pensado para el runner propio (RUNNER_PESADO, ver la cabecera de
+        # «jobs:»), cuya IP no es compartida. espejo-postgres.yml sigue apuntando
+        # al espejo de HydraProyect y no se usa en este repositorio.
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -489,7 +500,7 @@ jobs:
   # subió, mientras que github.run_attempt en el consumidor ya sería otro.
   compilacion-compartida:
     name: Compilación compartida (integración, E2E y k6)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     timeout-minutes: 20
     needs: alcance
     if: ${{ !cancelled() && (github.event_name == 'merge_group' || needs.alcance.outputs.integracion != 'false' || needs.alcance.outputs.e2e != 'false' || needs.alcance.outputs.carga != 'false') }}
@@ -1272,7 +1283,7 @@ jobs:
 
   docker-build:
     name: Build de la imagen de despliegue
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -1578,7 +1589,7 @@ jobs:
   # comprueba que entre los cuatro ejecutaron la suite entera, una sola vez.
   e2e-bloques:
     name: Tests E2E (bloque ${{ matrix.bloque }} de 4)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     # Techo del job entero, preparación incluida. Medido en los runs verdes
     # del 2026-10-26: 9 a 19,2 min por bloque; el de 19,2 pasó 7,6 min en
     # «Instalar navegadores de Playwright», que suele tardar 0,4. Mismo
@@ -1606,10 +1617,7 @@ jobs:
       postgres:
         # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -1949,7 +1957,7 @@ jobs:
 
   load-test:
     name: Prueba de carga base (k6)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     # Ver el bloque ALCANCE sobre el job `alcance`: en una PR solo corre con
     # la etiqueta «CI: completo» o si cambia la infraestructura de CI.
     needs: [alcance, compilacion-compartida]
@@ -1973,10 +1981,7 @@ jobs:
       postgres:
         # Espejo GHCR, mismo digest que producción y mismas credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
         ports:

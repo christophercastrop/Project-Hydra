@@ -208,7 +208,7 @@ jobs:
             digest="${ref#*@}"
             case "$nombre" in
               postgres|postgres:*|docker.io/library/postgres|docker.io/library/postgres:*)
-                escanear "$nombre" remoto "ghcr.io/hydraproyect/postgres@$digest" ;;
+                escanear "$nombre" remoto "public.ecr.aws/docker/library/postgres@$digest" ;;
               *)
                 escanear "$nombre" remoto "$ref" ;;
             esac

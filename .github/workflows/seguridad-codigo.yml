@@ -1,5 +1,14 @@
 name: Seguridad del código
 
+# REPOSITORIO PERSONAL (2026-11-30). Privado en una cuenta Free: no hay GitHub
+# Advanced Security, así que CodeQL no puede subir el SARIF (code scanning no
+# existe aquí) y su licencia no cubre el análisis de repositorios privados sin
+# GHAS. La matriz de CodeQL solo corre si la variable de repositorio
+# GHAS_DISPONIBLE vale `true`. Sin ella, «CodeQL (resultado)» NO da verde en
+# silencio: lo publica en verde, pero con un aviso visible de que no hubo análisis
+# estático. Si se sustituye por otro SAST o se acepta no tenerlo, es una DECISIÓN
+# NECESARIA de Chris, no un cambio técnico. ZAP corre en el runner pesado si existe
+# (RUNNER_PESADO, ver ci.yml).
 # Pruebas de código seguro que no caben en el CI obligatorio: análisis estático
 # (CodeQL), inventario de dependencias (SBOM CycloneDX) y escaneo pasivo de la
 # aplicación en marcha (ZAP baseline). Solo `CodeQL (resultado)` es `required`
@@ -69,9 +78,10 @@ jobs:
     # la subida del SARIF fallaría sin que el código tenga nada. Sus cambios se
     # analizan igualmente en el push a main.
     if: >-
-      github.event_name != 'pull_request' ||
+      vars.GHAS_DISPONIBLE == 'true' &&
+      (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.actor != 'dependabot[bot]')
+       github.actor != 'dependabot[bot]'))
     permissions:
       contents: read
       actions: read
@@ -120,8 +130,13 @@ jobs:
       - name: Comprobar el resultado de la matriz de CodeQL
         env:
           RESULTADO: ${{ needs.codeql.result }}
+          GHAS: ${{ vars.GHAS_DISPONIBLE }}
         run: |
           echo "Resultado de la matriz de CodeQL: $RESULTADO"
+          if [ "$GHAS" != "true" ]; then
+            echo "::warning::Sin análisis estático: CodeQL no corre en este repositorio (privado sin GHAS; GHAS_DISPONIBLE no es true). Decisión pendiente de Chris."
+            echo "### CodeQL NO se ejecutó: repositorio privado sin GHAS" >> "$GITHUB_STEP_SUMMARY"
+          fi
           case "$RESULTADO" in
             success|skipped) exit 0 ;;
             *) echo "::error::CodeQL no terminó correctamente ($RESULTADO)."; exit 1 ;;
@@ -166,7 +181,7 @@ jobs:
     name: ZAP baseline (instancia local)
     # No es obligatorio: en la cola de fusión solo corre CodeQL.
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     permissions:
       contents: read
       packages: read
@@ -174,10 +189,7 @@ jobs:
       postgres:
         # Espejo GHCR, mismo digest que producción: ver el servicio postgres del
         # job tests-integracion en ci.yml.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -284,7 +296,7 @@ jobs:
   zap-autenticado:
     name: ZAP autenticado (instancia local)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_PESADO || '"ubuntu-latest"') }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -301,10 +313,7 @@ jobs:
     services:
       postgres:
         # Espejo GHCR, mismo digest que producción: ver el job zap-baseline.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        image: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_PASSWORD: postgres
         ports:

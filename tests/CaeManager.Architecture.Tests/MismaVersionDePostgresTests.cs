@@ -21,13 +21,14 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// <b>Registro de origen.</b> Los servicios de CI descargan esa misma imagen del
-/// espejo privado de la organización en GHCR (<c>ghcr.io/hydraproyect/postgres</c>),
-/// copia del mismo digest que se sirve desde Amazon ECR Public
-/// (<c>public.ecr.aws/docker/library/</c>), que es el origen de la copia. Ni ECR
-/// Public ni Docker Hub se usan en los servicios: ambos limitan las descargas
-/// anónimas desde las IP compartidas de los runners («Initialize containers» con
-/// <c>toomanyrequests</c>, 2026-10-09). El digest identifica el contenido con
+/// <b>Registro de origen.</b> Los servicios de CI descargan esa misma imagen de
+/// Amazon ECR Public (<c>public.ecr.aws/docker/library/</c>). Desde el traslado al
+/// repositorio personal (2026-11-30), el espejo privado de la organización en GHCR
+/// (<c>ghcr.io/hydraproyect/postgres</c>, copia del mismo digest) da 401 y no se
+/// usa, aunque sigue permitido. Docker Hub no se usa: limita las descargas anónimas
+/// desde las IP compartidas de los runners, y ECR Public también lo hizo
+/// («Initialize containers» con <c>toomanyrequests</c>, 2026-10-09). Por eso los
+/// jobs con PostgreSQL van al runner propio cuando existe (RUNNER_PESADO). El digest identifica el contenido con
 /// independencia del registro que lo sirva, así que el prefijo de los espejos
 /// permitidos —y solo ese— se retira antes de comparar: la etiqueta y el digest
 /// tienen que seguir siendo los de producción. Una referencia desde cualquier otro
