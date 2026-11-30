@@ -167,6 +167,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
         builder.Services.AddSingleton<SignInManager<ApplicationUser>>(_signIn);
         builder.Services.AddSingleton<MediatR.IMediator>(_mediador);
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        builder.Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         builder.Services.AddSingleton<CaeManager.Infrastructure.Coordinacion.IEleccionLiderService>(_cerrojo);
         builder.Services.AddSingleton<CaeManager.Application.Common.IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba());
         var app = builder.Build();

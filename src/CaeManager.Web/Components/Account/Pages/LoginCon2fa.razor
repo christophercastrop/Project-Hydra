@@ -13,6 +13,7 @@
 @using Microsoft.Extensions.Localization
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IEleccionLiderService CerrojoVerificacion
+@inject IRegistroSesionesUsuario Sesiones
 @inject NavigationManager Navigation
 @inject ILoggerFactory LoggerFactory
 @inject IStringLocalizer<TextosCuenta> Textos
@@ -242,12 +243,17 @@
             return;
         }
 
+        // Activar el segundo factor revoca las demás sesiones de la cuenta (decisión de 2026-11-11), antes y
+        // después de activarlo, como ConfigurarAutenticadorDosFactores. Aquí todavía no hay sesión de la cuenta
+        // que conservar: la emite la verificación del código que sigue. Un fallo se propaga.
+        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
         var activacion = await userManager.SetTwoFactorEnabledAsync(_usuarioPendiente, true);
         if (!activacion.Succeeded)
         {
             mensajeError = string.Join(" ", activacion.Errors.Select(e => e.Description));
             return;
         }
+        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
 
         LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
             .LogInformation("2FA activado antes de la primera vinculación de Microsoft: {UsuarioId}", _usuarioPendiente.Id);

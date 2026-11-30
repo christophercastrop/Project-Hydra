@@ -108,6 +108,45 @@ public class MarcaAutenticacionRecienteTests
         anteriorLlamado.Should().BeTrue();
     }
 
+    // #1831 (decisión de 2026-11-11): la marca solo la concede un inicio interactivo o una reautenticación explícita.
+
+    private static readonly Claim Contrasena = new("amr", "pwd");
+    private static readonly Claim ProveedorMicrosoft = new(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema);
+    private static readonly Claim MarcaSso = new(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
+        RestriccionLoginLocalClaimsTransformation.MetodoLoginSso);
+
+    [Fact]
+    public void El_inicio_con_contrasena_concede_la_marca()
+    {
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([Contrasena], reautenticacionExplicita: false, totpEnEstaPeticion: false)
+            .Should().BeTrue();
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa")], false, totpEnEstaPeticion: true)
+            .Should().BeTrue("contraseña y TOTP de TALVEG");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Un_inicio_con_Microsoft_sin_reautenticacion_ni_TOTP_no_concede_la_marca(bool conProveedor, bool conMarcaSso)
+    {
+        List<Claim> claims = [];
+        if (conProveedor) claims.Add(ProveedorMicrosoft);
+        if (conMarcaSso) claims.Add(MarcaSso);
+
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente(claims, reautenticacionExplicita: false, totpEnEstaPeticion: false)
+            .Should().BeFalse("puede ser un SSO silencioso de un navegador desatendido");
+    }
+
+    [Fact]
+    public void Un_inicio_con_Microsoft_concede_la_marca_tras_una_reautenticacion_explicita_o_el_TOTP_de_TALVEG()
+    {
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([MarcaSso], reautenticacionExplicita: true, totpEnEstaPeticion: false)
+            .Should().BeTrue();
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa"), ProveedorMicrosoft], false, totpEnEstaPeticion: true)
+            .Should().BeTrue();
+    }
+
     private static Func<SecurityStampRefreshingPrincipalContext, Task> Gancho()
     {
         var opciones = new SecurityStampValidatorOptions();

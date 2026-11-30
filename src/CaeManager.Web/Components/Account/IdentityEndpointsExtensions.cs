@@ -320,8 +320,15 @@ public static class IdentityEndpointsExtensions
                 return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=fallo");
             }
 
-            await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false,
-                additionalClaims: [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)]);
+            // La marca de autenticación reciente solo la lleva la vuelta de una reautenticación explícita: un
+            // inicio sin ella puede ser un SSO silencioso de un navegador desatendido (#1831).
+            Claim[] marcaSso = [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)];
+            if (signInManager is SignInManagerCuentaDesactivada propio)
+                await propio.SignInConMicrosoftAsync(usuario,
+                    InicioSesionMicrosoft.ReautenticacionReciente(infoExterna.AuthenticationProperties, infoExterna.Principal, DateTimeOffset.UtcNow),
+                    marcaSso);
+            else
+                await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false, additionalClaims: marcaSso);
 
             // SignInWithClaimsAsync no devuelve nada: un cambio de credencial durante este inicio deja sin
             // cookie, y seguir de largo lo daría por correcto. Otro tipo de SignInManager no sabría decirlo,

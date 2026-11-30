@@ -262,6 +262,65 @@ public class InicioSesionMicrosoftTests
         sesiones.Registradas.Should().Be(1);
     }
 
+    // ── #1831 (decisión de 2026-11-11): un SSO silencioso no concede la marca de autenticación reciente ──
+
+    private static string? MarcaReciente(List<ClaimsPrincipal> emitidas) =>
+        emitidas.Should().ContainSingle().Subject.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)?.Value;
+
+    [Fact]
+    public async Task El_callback_sin_reautenticacion_emite_la_sesion_sin_la_marca_de_autenticacion_reciente()
+    {
+        var emitidas = new List<ClaimsPrincipal>();
+
+        var (destino, _) = await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), emitidas: emitidas);
+
+        destino.Should().Be("/documentos", "control: la sesión se emite");
+        MarcaReciente(emitidas).Should().BeNull("Microsoft pudo reutilizar su sesión sin que nadie se autenticara");
+    }
+
+    [Fact]
+    public async Task El_callback_de_una_reautenticacion_explicita_emite_la_sesion_con_la_marca()
+    {
+        var emitidas = new List<ClaimsPrincipal>();
+        var antes = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), reautenticado: true, emitidas: emitidas);
+
+        long.Parse(MarcaReciente(emitidas)!, System.Globalization.CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(antes);
+    }
+
+    [Theory]
+    [InlineData(-60, false)]
+    [InlineData(-2, true)]
+    [InlineData(null, true)]
+    public async Task Con_auth_time_la_reautenticacion_solo_cuenta_si_es_reciente(int? minutos, bool conMarca)
+    {
+        var emitidas = new List<ClaimsPrincipal>();
+        (string, string)[] token = minutos is { } m
+            ? TokenVinculado(("amr", "mfa"), ("auth_time", DateTimeOffset.UtcNow.AddMinutes(m).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            : TokenVinculado(("amr", "mfa"));
+
+        await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), token, reautenticado: true, emitidas: emitidas);
+
+        (MarcaReciente(emitidas) is not null).Should().Be(conMarca);
+    }
+
+    [Theory]
+    [InlineData("no-es-un-instante")]
+    [InlineData("99999999999999999999")]
+    public void Un_auth_time_ilegible_no_cuenta_como_reautenticacion(string valor)
+    {
+        var propiedades = new AuthenticationProperties();
+        propiedades.Items[InicioSesionMicrosoft.ItemReautenticacion] = "1";
+
+        InicioSesionMicrosoft.ReautenticacionReciente(propiedades, Externo(("auth_time", valor)), DateTimeOffset.UtcNow).Should().BeFalse();
+        InicioSesionMicrosoft.ReautenticacionReciente(new AuthenticationProperties(), Externo(("oid", OidPrueba)), DateTimeOffset.UtcNow)
+            .Should().BeFalse("sin la marca del state no hay reautenticación");
+    }
+
     // ── Login corporativo: MFA probada en el token y vínculo por oid + tid (D-L6) ──
 
     private static (string, string)[] TokenVinculado(params (string, string)[] extra) =>
@@ -476,7 +535,8 @@ public class InicioSesionMicrosoftTests
     /// </summary>
     private static async Task<(string Destino, List<string> Cookies)> PedirCallbackDirectoAsync<TSignInManager>(
         bool selloVigente, VigilanciaDePrueba vigilancia, SesionesDePrueba sesiones,
-        (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null)
+        (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null,
+        bool reautenticado = false, List<ClaimsPrincipal>? emitidas = null)
         where TSignInManager : SignInManager<ApplicationUser>
     {
         var cuenta = new ApplicationUser { TenantId = TenantDestino, SecurityStamp = "sello-cargado-antes-del-cambio" };
@@ -492,7 +552,11 @@ public class InicioSesionMicrosoftTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
-            .AddCookie(IdentityConstants.ApplicationScheme)
+            .AddCookie(IdentityConstants.ApplicationScheme, o => o.Events.OnSigningIn = c =>
+            {
+                emitidas?.Add(c.Principal!);
+                return Task.CompletedTask;
+            })
             .AddCookie(IdentityConstants.ExternalScheme)
             .AddCookie(IdentityConstants.TwoFactorUserIdScheme);
         builder.Services.AddIdentityCore<ApplicationUser>().AddSignInManager<TSignInManager>();
@@ -516,6 +580,8 @@ public class InicioSesionMicrosoftTests
         {
             var propiedades = new AuthenticationProperties();
             propiedades.Items["LoginProvider"] = IdentityEndpointsExtensions.EsquemaMicrosoft;
+            if (reautenticado)
+                propiedades.Items[InicioSesionMicrosoft.ItemReautenticacion] = "1";
             await contexto.SignInAsync(IdentityConstants.ExternalScheme, Externo(token), propiedades);
         });
         app.MapGet("/sesion-previa-de-prueba", (HttpContext contexto) =>
@@ -525,6 +591,7 @@ public class InicioSesionMicrosoftTests
         using var cliente = new HttpClient(manejador) { BaseAddress = new Uri(app.Urls.Single()) };
         using var externa = await cliente.GetAsync("/externa-de-prueba");
         using var sesionPrevia = await cliente.GetAsync("/sesion-previa-de-prueba");
+        emitidas?.Clear();
         using var peticion = new HttpRequestMessage(HttpMethod.Get, "/cuenta/microsoft-callback?returnUrl=%2Fdocumentos");
         peticion.Headers.Add("Cookie",
             $"{externa.Headers.GetValues("Set-Cookie").Single().Split(';')[0]}; {sesionPrevia.Headers.GetValues("Set-Cookie").Single().Split(';')[0]}");

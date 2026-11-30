@@ -32,10 +32,12 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
 
     private readonly SignInManagerFalso _signIn = new();
     private readonly RegistroCapturado _registro = new();
+    private readonly RevocacionesCapturadas _revocaciones = new();
 
     public VerificacionDosPasosBloqueoTests()
     {
         Services.AddSingleton<SignInManager<ApplicationUser>>(_signIn);
+        Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         Services.AddSingleton<ILoggerFactory>(new LoggerFactory([_registro]));
         Services.AddSingleton<IEleccionLiderService>(new CerrojoSiempreConcedidoFalso());
         Services.AddLocalization();
@@ -296,6 +298,42 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
         _signIn.Usuarios.Activaciones.Should().Be(1);
         _signIn.Usuarios.Vinculos.Should().BeEmpty("el vínculo se guarda solo al superar la verificación");
         _signIn.LlamadasVerificacion.Should().Be(0, "activar no emite sesión");
+    }
+
+    /// <summary>
+    /// Decisión de 2026-11-11: activar el segundo factor revoca las demás sesiones de la cuenta. En el alta
+    /// previa a la primera vinculación todavía no hay sesión que conservar, así que caen todas, antes y
+    /// después de activarlo.
+    /// </summary>
+    [Fact]
+    public async Task Activar_el_TOTP_del_alta_revoca_todas_las_sesiones_de_la_cuenta_antes_y_despues()
+    {
+        _signIn.Usuarios.TotpActivado = false;
+        var activoAlRevocar = new List<bool>();
+        _revocaciones.AlCerrarLasDemas = () => activoAlRevocar.Add(_signIn.Usuarios.TotpActivado);
+        var cut = RenderizarAlta("GET");
+
+        await EnviarCodigoAltaAsync(cut, "000000");
+        _revocaciones.DemasCerradas.Should().BeEmpty("un código incorrecto no revoca nada");
+
+        await EnviarCodigoAltaAsync(cut, UsuariosConBloqueoFalso.CodigoValido);
+
+        _revocaciones.DemasCerradas.Should().Equal([(_signIn.Pendiente.Id, (Guid?)null), (_signIn.Pendiente.Id, (Guid?)null)]);
+        activoAlRevocar.Should().Equal([false, true]);
+    }
+
+    [Fact]
+    public async Task Si_la_revocacion_previa_del_alta_falla_el_TOTP_no_se_activa()
+    {
+        _signIn.Usuarios.TotpActivado = false;
+        _revocaciones.LanzaEnNumero = 1;
+        var cut = RenderizarAlta("GET");
+
+        var enviar = () => EnviarCodigoAltaAsync(cut, UsuariosConBloqueoFalso.CodigoValido);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>("un fallo de la revocación se propaga");
+        _signIn.Usuarios.Activaciones.Should().Be(0);
+        _signIn.Usuarios.TotpActivado.Should().BeFalse();
     }
 
     [Fact]

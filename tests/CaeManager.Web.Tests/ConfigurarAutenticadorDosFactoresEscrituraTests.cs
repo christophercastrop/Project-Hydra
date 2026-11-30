@@ -59,6 +59,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         Services.AddSingleton<MediatR.IMediator>(_mediador);
         Services.AddSingleton<AuthenticationStateProvider>(_autenticacion);
         Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         Services.AddSingleton<CaeManager.Infrastructure.Coordinacion.IEleccionLiderService>(_cerrojo);
         Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
@@ -67,6 +68,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     private readonly CerrojoVerificacionFalso _cerrojo = new();
     private readonly AutenticacionFalsa _autenticacion = new(UsuarioId) { Sello = SelloVigente };
     private readonly SellosFalsos _sellos = new();
+    private readonly RevocacionesCapturadas _revocaciones = new();
 
     private const string ContrasenaCorrecta = "Contrasena-De-Prueba-1";
 
@@ -614,6 +616,40 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     }
 
     /// <summary>
+    /// Decisión de 2026-11-11: activar el segundo factor revoca las demás sesiones de la cuenta y conserva
+    /// la de esta cookie, que se reemite. Dos pasadas, como el cambio de contraseña: antes de activarlo
+    /// (si falla, el segundo factor queda sin activar) y después (lo abierto en la ventana intermedia).
+    /// </summary>
+    [Fact]
+    public async Task Activar_el_segundo_factor_revoca_las_demas_sesiones_y_conserva_la_actual()
+    {
+        var activoAlRevocar = new List<bool>();
+        _revocaciones.AlCerrarLasDemas = () => activoAlRevocar.Add(_almacen.DosFactoresActivo);
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        await EnviarCodigoAsync(cut);
+
+        _revocaciones.DemasCerradas.Should().Equal([(UsuarioId, (Guid?)_autenticacion.Sid), (UsuarioId, (Guid?)_autenticacion.Sid)],
+            "la sesión de esta cookie sigue viva y las demás caen");
+        activoAlRevocar.Should().Equal([false, true]);
+        _signIn.SesionReemitida.Should().BeTrue("la sesión actual se reemite con el sello nuevo");
+    }
+
+    [Fact]
+    public async Task Si_la_revocacion_previa_falla_el_segundo_factor_no_se_activa()
+    {
+        _revocaciones.LanzaEnNumero = 1;
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        var enviar = () => EnviarCodigoAsync(cut);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>("un fallo de la revocación se propaga");
+        _almacen.DosFactoresActivo.Should().BeFalse("sin revocar las demás sesiones no se activa");
+        _signIn.SesionReemitida.Should().BeFalse();
+        _registro.Mensajes.Should().NotContain(m => m.Contains("2FA activado"));
+    }
+
+    /// <summary>
     /// P0-8 (FS-01): los códigos de recuperación nacen con la 2FA y se enseñan
     /// una sola vez, en esta misma respuesta. La salida a "/" ya no es automática:
     /// es el enlace de continuar, con carga completa (ver la página).
@@ -911,9 +947,13 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         public bool Microsoft { get; set; }
         public string? Sello { get; set; }
 
+        /// <summary>La sesión de esta cookie, la que activar el segundo factor conserva.</summary>
+        public Guid Sid { get; } = Guid.NewGuid();
+
         public override Task<AuthenticationState> GetAuthenticationStateAsync()
         {
-            var identidad = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString())], "prueba");
+            var identidad = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString()),
+                new Claim(SignInManagerCuentaDesactivada.ClaimSid, Sid.ToString("N"))], "prueba");
             if (Sello is not null)
                 identidad.AddClaim(new Claim(new IdentityOptions().ClaimsIdentity.SecurityStampClaimType, Sello));
             var inicio = Reciente ? DateTimeOffset.UtcNow : DateTimeOffset.UtcNow.AddHours(-1);
