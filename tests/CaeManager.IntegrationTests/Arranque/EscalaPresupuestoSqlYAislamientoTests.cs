@@ -594,7 +594,9 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Conversación", 22, true }, // medido: 20
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
         { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector); sin alertas en el Tenant medido
-        { "Inicio: KPIs", 26, true }, // medido: 24 (23 + sondeo)
+        // Antes medido: 24 (23 + sondeo), techo 26. R-04 junta en una sentencia los dos recuentos de Trabajadores y los dos de
+        // Visitas (−2 con la cartera del Gestor CAE; sin acotar, también el de Clientes empresariales, −3). Esperado: 22.
+        { "Inicio: KPIs", 24, true },
         { "Inicio: próximas visitas", 10, true }, // medido: 8
         { "Inicio: bandeja agrupada", 33, true }, // medido: 31 (30 + sondeo)
         { "Buscador global", 8, true }, // medido: 6 en CI, donde «ser» sí encuentra resultados en el Tenant medido
