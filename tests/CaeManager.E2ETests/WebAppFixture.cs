@@ -194,6 +194,14 @@ public class WebAppFixture : IAsyncLifetime
         infoInicio.Environment["RateLimiting__Cuenta__LimiteAnonimo"] = "1000";
         infoInicio.Environment["RateLimiting__Cuenta__LimiteAutenticado"] = "1000";
 
+        // Mismo motivo para los topes de Blazor (OpcionesLimiteCircuitos): la suite
+        // entra con los mismos usuarios desde 127.0.0.1, y un contexto de Playwright
+        // que se cierra sin descargar la página deja su circuito retenido unos
+        // minutos, contando contra el tope de su usuario.
+        infoInicio.Environment["RateLimiting__Blazor__CircuitosPorUsuario"] = "1000";
+        infoInicio.Environment["RateLimiting__Blazor__ConexionesSimultaneas"] = "2000";
+        infoInicio.Environment["RateLimiting__Blazor__NegociacionesPorMinuto"] = "100000";
+
         // REC-216: un fichero de log propio por fixture. xUnit paraleliza por
         // colección y cada colección arranca su propio proceso de
         // CaeManager.Web; con la ruta por defecto (App_Data/logs/log-.txt)

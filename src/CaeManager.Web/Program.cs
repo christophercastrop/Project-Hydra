@@ -626,10 +626,10 @@ builder.Services.AddOpenApi("v1", options =>
 // runner de CI (o un usuario real detrás de un NAT/proxy compartido) hace
 // varias cargas de página desde la misma IP y se quedaba sin poder ni ver el
 // formulario de login (regresión real, encontrada en los E2E de este mismo
-// cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico de
-// la aplicación Blazor no se limita: con sesión iniciada, el
-// tráfico útil viaja por el circuito SignalR, no por peticiones HTTP
-// repetidas. Limitador en memoria: suficiente mientras el techo sea 1
+// cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico
+// dentro del circuito SignalR no se limita aquí; sí sus conexiones en /_blazor
+// (LimitadorConexionesBlazor, encadenado al final de este bloque) y el número de
+// circuitos por usuario (LimiteCircuitosPorUsuarioHandler). Limitador en memoria: suficiente mientras el techo sea 1
 // réplica (autodocumentado en Project-Hydra-Negocio/tecnico/ARCHITECTURE.md); con multi-réplica habría que
 // moverlo a un almacén compartido, igual que el resto de estado de proceso.
 // Techos configurables con los mismos valores de siempre por defecto: la
@@ -647,7 +647,7 @@ builder.Services.AddRateLimiter(opciones =>
 {
     opciones.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     opciones.OnRejected = LimitadorExtension.RechazarAsync;
-    opciones.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(contexto =>
+    var limitadorGeneral = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(contexto =>
     {
         // Techo por IP bajo /api/v1, delante del cupo por clave de la política ApiPublica.
         if (LimitadorApiPublica.ParticionGlobal(contexto, rateLimitPorMinutoPorIp) is { } particionApi)
@@ -700,6 +700,12 @@ builder.Services.AddRateLimiter(opciones =>
                 QueueLimit = 0
             });
     });
+
+    // Conexiones de Blazor Server en /_blazor (OWASP API4:2023): conexiones nuevas por
+    // minuto y peticiones de transporte abiertas a la vez, por usuario o por IP. El
+    // limitador general devuelve sin-limite para /_blazor; este es el que actúa ahí.
+    opciones.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.CreateChained(
+        limitadorGeneral, LimitadorConexionesBlazor.Crear());
 });
 
 // Formulario «Pedir una demo» de la web pública talveg.es: CORS solo para
@@ -782,6 +788,18 @@ builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CaeManage
 // conexión). Sin esto, un cierre a mitad de una consulta corrompe el protocolo
 // de la conexión y la deja en el pool: ver la clase.
 builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDeAccesoADatosAlCerrarCircuito>();
+
+// Tope de circuitos vivos por usuario autenticado (ASVS V11.1.4, API4:2023): sin él,
+// una sola sesión abría circuitos hasta agotar el contenedor de todos los Tenants.
+// Cuenta el Actor real y rechaza al abrir el que pasa del tope; las conexiones de
+// /_blazor las acota LimitadorConexionesBlazor (limitador global). Cifras y motivo:
+// OpcionesLimiteCircuitos, configurables en RateLimiting:Blazor.
+builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimiteCircuitos>()
+    .Bind(builder.Configuration.GetSection(CaeManager.Web.Services.OpcionesLimiteCircuitos.Seccion))
+    .Validate(o => o.SonValidas())
+    .ValidateOnStart();
+builder.Services.AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>();
+builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LimiteCircuitosPorUsuarioHandler>();
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo
