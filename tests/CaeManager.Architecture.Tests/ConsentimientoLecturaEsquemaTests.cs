@@ -7,9 +7,10 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// Esquema del consentimiento único de lectura documental (B-09a, CA-22, D-5) sin base de datos: el texto de la migración que
-/// una revisión podría romper sin ponerla en rojo en local. Qué ve cada rol bajo RLS (el Tenant TCE, 0 filas; otro Tenant
-/// TEC, 0 filas; sin contexto firmado, 42501) lo mide la suite de integración, solo en CI, y la cobertura RLS de toda tabla
-/// con TenantId la vigila <c>CoberturaRlsDelModeloTests</c>, también en CI.
+/// una revisión podría romper sin ponerla en rojo en local. En CI, <c>LecturaInboundBajoRuntimeTests</c> mide los
+/// privilegios, la volatilidad y el fallo cerrado de la función, y <c>CoberturaRlsDelModeloTests</c> la RLS de toda tabla con
+/// TenantId. Lo que devuelve bajo <c>cae_app_runtime</c> a cada Tenant aún no tiene test de comportamiento: llega con su
+/// primer lector (B-09b).
 /// </summary>
 public class ConsentimientoLecturaEsquemaTests
 {
@@ -102,5 +103,51 @@ public class ConsentimientoLecturaEsquemaTests
                          "WHERE r.\"TenantId\" = c.\"TenantContratistaId\" AND r.\"TenantTceId\" = v_tce AND r.\"RestablecidaEnUtc\" IS NULL)");
         Cuerpo.Should().NotContainAny(["UsuarioId", "VersionTexto", "OtorgadoEnUtc", "RevocadaEnUtc"],
             "la función dice quién lee, no quién consintió ni cuándo ni qué texto");
+    }
+
+    [Fact]
+    public void El_gate_D10_es_el_mismo_texto_que_el_de_los_requerimientos_y_la_funcion_es_VOLATILE()
+    {
+        var p0a = new AnadeLecturaRequerimientosTec().UpOperations.OfType<SqlOperation>().Single().Sql;
+        var inicio = p0a.IndexOf("CREATE FUNCTION public.app_inbound_tec_requerimientos()", StringComparison.Ordinal);
+
+        GateD10(Cuerpo).Should().Be(GateD10(p0a[inicio..p0a.IndexOf("$$;", inicio, StringComparison.Ordinal)]),
+            "un contrato Pendiente de confirmar, Rechazado, cerrado, fuera de fechas o sin línea Inbound no da lectura");
+        Cuerpo.Should().Contain("LANGUAGE plpgsql VOLATILE SECURITY DEFINER")
+            .And.Contain("v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;");
+    }
+
+    [Fact]
+    public void Los_CHECK_los_indices_unicos_filtrados_y_las_columnas_de_nacimiento_del_disparador_estan_en_la_migracion()
+    {
+        var migracion = new AnadeConsentimientoLecturaDocumental();
+        var checks = migracion.UpOperations.OfType<CreateTableOperation>()
+            .SelectMany(t => t.CheckConstraints).ToDictionary(c => c.Name, c => c.Sql);
+        var indices = migracion.UpOperations.OfType<CreateIndexOperation>().ToDictionary(i => i.Name);
+        var normalizado = Regex.Replace(Up, @"\s+", " ");
+
+        checks.Should().ContainKey("CK_RevocacionesLecturaTce_TceAjeno").WhoseValue.Should().Be("\"TenantTceId\" <> \"TenantId\"");
+        checks.Keys.Should().Contain(["CK_ConsentimientosLectura_VersionTextoNoVacia", "CK_ConsentimientosLectura_RevocacionEntera",
+            "CK_ConsentimientosLectura_RevocacionNoAnterior", "CK_RevocacionesLecturaTce_RestablecimientoEntero",
+            "CK_RevocacionesLecturaTce_RestablecimientoNoAnterior"]);
+        indices["IX_ConsentimientosLectura_UnoSinRevocarPorTenant"].Should().Match<CreateIndexOperation>(
+            i => i.IsUnique && i.Filter == "\"RevocadoEnUtc\" IS NULL" && i.Columns.SequenceEqual(new[] { "TenantId" }));
+        indices["IX_RevocacionesLecturaTce_UnaVigentePorPar"].Should().Match<CreateIndexOperation>(
+            i => i.IsUnique && i.Filter == "\"RestablecidaEnUtc\" IS NULL" && i.Columns.SequenceEqual(new[] { "TenantId", "TenantTceId" }));
+        foreach (var columna in new[] { "TenantId", "OtorgadoPorUsuarioId", "OtorgadoEnUtc", "VersionTexto", "TenantTceId",
+                     "RevocadaPorUsuarioId", "RevocadaEnUtc" })
+            normalizado.Should().Contain($"OR NEW.\"{columna}\" IS DISTINCT FROM OLD.\"{columna}\"", "la columna de nacimiento no cambia");
+    }
+
+    // Del filtro de baja del contrato al cierre del EXISTS de la línea Inbound, con los espacios normalizados.
+    private static string GateD10(string cuerpo)
+    {
+        const string desde = "AND NOT c.\"EstaEliminado\"";
+        const string hasta = "pg_catalog.clock_timestamp())";
+        var inicio = cuerpo.IndexOf(desde, StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1);
+        var fin = cuerpo.IndexOf(hasta, inicio, StringComparison.Ordinal);
+        fin.Should().BeGreaterThan(inicio);
+        return Regex.Replace(cuerpo[inicio..(fin + hasta.Length)], @"\s+", " ");
     }
 }

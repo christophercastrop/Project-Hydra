@@ -82,12 +82,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             CREATE FUNCTION public.app_inbound_tce_tenants_tec_con_lectura()
                 RETURNS TABLE("TenantTecId" uuid)
-                LANGUAGE plpgsql STABLE SECURITY DEFINER
+                LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             #variable_conflict use_column
             DECLARE
                 v_tce uuid;
+                v_hoy date;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -97,12 +98,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
                 END IF;
                 v_tce := public.app_ctx_tenant_id();
+                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
                 RETURN QUERY
                     SELECT DISTINCT c."TenantContratistaId"
                       FROM public."ContratosAcceso" c
                      WHERE c."TenantId" = v_tce
                        AND c."TenantContratistaId" IS NOT NULL
                        AND NOT c."EstaEliminado"
+                       AND c."Estado" = 'Activo'
+                       AND c."FechaCierreReal" IS NULL
+                       AND c."FechaInicio" <= v_hoy
+                       AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
+                       AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                    WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                      AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                      AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
                        AND EXISTS (SELECT 1 FROM public."ConsentimientosLecturaDocumental" co
                                     WHERE co."TenantId" = c."TenantContratistaId" AND co."RevocadoEnUtc" IS NULL)
                        AND NOT EXISTS (SELECT 1 FROM public."RevocacionesLecturaTenantTce" r
@@ -181,10 +191,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             //
             // app_inbound_tce_tenants_tec_con_lectura(): contrato de app_inbound_tec_credenciales() (SECURITY DEFINER,
             // search_path fijo, falla cerrada sin propietario que evite la RLS, 42501 sin contexto firmado). Sin parámetros:
-            // el Tenant TCE sale de app_ctx_tenant_id(). Devuelve los Tenants TEC con contrato de acceso vinculado y no
-            // eliminado en el Tenant TCE, consentimiento sin revocar y sin revocación vigente para él; nada de quién, cuándo
-            // ni qué texto. No es la lectura: estado y vigencia del contrato, línea Inbound y Trabajadores asignados los
-            // comprueban los lectores de B-09b. EXECUTE solo para el runtime; nada la llama todavía.
+            // el Tenant TCE sale de app_ctx_tenant_id(). Devuelve los Tenants TEC con un contrato de acceso vinculado que pasa
+            // el gate D10 (texto idéntico al de app_inbound_tec_requerimientos(): Activo, sin cierre, en fechas y con línea
+            // Inbound vigente, así que un Pendiente de confirmar o un Rechazado no cuentan), consentimiento sin revocar y sin
+            // revocación vigente para él; nada de quién, cuándo ni qué texto. VOLATILE por clock_timestamp(). Los
+            // Trabajadores asignados los comprueban los lectores de B-09b. EXECUTE solo para el runtime; nada la llama aún.
             migrationBuilder.Sql(Seguridad);
         }
 
