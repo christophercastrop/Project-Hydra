@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion.Commands.ActualizarSeguridadAcceso;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Tenants;
@@ -143,11 +145,16 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Dos acortamientos a la vez: el segundo espera el bloqueo de fila del primero, compara con el plazo que este
-    /// confirma y suma sobre su generación. Con la suma en memoria de antes, los dos habrían escrito la misma.
+    /// Dos cambios del plazo a la vez, partiendo de 60: el segundo espera el bloqueo de fila del primero, compara con el
+    /// plazo que este confirma y suma sobre su generación. Dos acortamientos suben dos (con la suma en memoria de antes,
+    /// los dos habrían escrito la misma). Una ampliación también bloquea la fila: el cambio que llega detrás acorta
+    /// respecto de lo que ella confirma y sube; si la sentencia solo bloqueara al acortar, compararía con el 60 de
+    /// antes, no subiría nada y el plazo bajaría de 480 a 100 con los tokens emitidos a 480 vivos.
     /// </summary>
-    [Fact]
-    public async Task Dos_acortamientos_a_la_vez_suben_dos_generaciones()
+    [Theory]
+    [InlineData(30, 20, 2)]
+    [InlineData(480, 100, 1)]
+    public async Task Dos_cambios_del_plazo_a_la_vez_no_pierden_ninguna_subida(int primerPlazo, int segundoPlazo, int generacionFinal)
     {
         var bloqueada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -160,46 +167,59 @@ public class GeneracionPoliticaExtensionBajoRolRuntimeTests : IAsyncLifetime
             using var _ = AmbitoTenantExplicito.Establecer(_tenantA);
             return await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
             {
-                (await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(30, ct)).Should().BeTrue();
+                (await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(primerPlazo, ct)).Should().BeTrue();
                 bloqueada.TrySetResult();
                 await soltar.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
                 var parametros = await repositorio.ObtenerAsync(ct);
-                parametros.ActualizarSeguridadAcceso(30, exigeSegundoFactorTodosLosPerfiles: false);
+                parametros.ActualizarSeguridadAcceso(primerPlazo, exigeSegundoFactorTodosLosPerfiles: false);
                 await contexto.SaveChangesAsync(ct);
                 return Result.Exito();
             });
         });
 
         await bloqueada.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var segundo = Task.Run(() => CambiarPlazoAsync(_tenantA, 20));
+        var segundo = Task.Run(() => CambiarPlazoAsync(_tenantA, segundoPlazo));
         await Task.Delay(TimeSpan.FromMilliseconds(500));
-        segundo.IsCompleted.Should().BeFalse("el segundo espera el bloqueo de fila que dejó la subida del primero");
+        segundo.IsCompleted.Should().BeFalse("el segundo espera el bloqueo de fila que dejó la sentencia del primero");
 
         soltar.SetResult();
         (await primero).EsExitoso.Should().BeTrue();
         await segundo.WaitAsync(TimeSpan.FromSeconds(30));
 
-        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(2, 20), "no se pierde ninguna subida");
+        (await LeerAsync(_tenantA)).Should().Be(new PoliticaExtensionVigente(generacionFinal, segundoPlazo),
+            "no se pierde ninguna subida");
     }
 
-    /// <summary>La secuencia de <c>ActualizarSeguridadAccesoCommandHandler</c>, con el repositorio y la transacción reales.</summary>
+    /// <summary>
+    /// El comando real, <see cref="ActualizarSeguridadAccesoCommandHandler"/>, con el repositorio, la unidad de trabajo y
+    /// la transacción de producción sobre el mismo contexto de <c>cae_app_runtime</c>. Solo la autoridad es un doble: se
+    /// prueba aparte (SeguridadAccesoTests) y exigiría sembrar la cuenta del Administrador del Tenant.
+    /// </summary>
     private async Task CambiarPlazoAsync(Guid tenant, int minutos)
     {
         using var ambito = _arnes.Servicios.CreateScope();
-        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-        var repositorio = new ParametroSistemaRepository(contexto);
+        var proveedor = ambito.ServiceProvider;
+        var contexto = proveedor.GetRequiredService<CaeManagerDbContext>();
         using var _ = AmbitoTenantExplicito.Establecer(tenant);
 
-        var resultado = await new TransaccionDeComando(contexto).EjecutarAsync(async ct =>
-        {
-            if (!await repositorio.SubirGeneracionPoliticaExtensionSiAcortaAsync(minutos, ct))
-                return Result.Fallo(Error.Crear("Prueba.SinFila", "Sin fila de ajustes visible."));
-            var parametros = await repositorio.ObtenerAsync(ct);
-            parametros.ActualizarSeguridadAcceso(minutos, exigeSegundoFactorTodosLosPerfiles: false);
-            await contexto.SaveChangesAsync(ct);
-            return Result.Exito();
-        });
+        var manejador = new ActualizarSeguridadAccesoCommandHandler(
+            proveedor.GetRequiredService<ITenantActual>(),
+            new CurrentUserServiceFalso(usuarioId: Guid.NewGuid()),
+            new AdministradorDeCualquierTenant(),
+            proveedor.GetRequiredService<ITenantsQueryContext>(),
+            new ParametroSistemaRepository(contexto),
+            contexto,
+            new TransaccionDeComando(contexto));
+
+        var resultado = await manejador.Handle(
+            new ActualizarSeguridadAccesoCommand(minutos, ExigeSegundoFactorTodosLosPerfiles: false), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
+    }
+
+    private sealed class AdministradorDeCualquierTenant : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     private async Task<PoliticaExtensionVigente?> LeerAsync(Guid tenantPropietario)

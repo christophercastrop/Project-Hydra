@@ -47,7 +47,7 @@ public class ActualizarSeguridadAccesoCommandHandler(
     : IRequestHandler<ActualizarSeguridadAccesoCommand, Result>
 {
     public static readonly Error SinAjustes = Error.Crear(
-        "ParametroSistema.SinFila", "No se encuentran los ajustes de seguridad de este Tenant.");
+        "ParametroSistema.SinFila", "No se encuentran los ajustes de seguridad de esta organización.");
 
     public async Task<Result> Handle(ActualizarSeguridadAccesoCommand request, CancellationToken cancellationToken)
     {
