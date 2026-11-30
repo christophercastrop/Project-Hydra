@@ -691,19 +691,27 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
         (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty("el Tenant TEC rechazó al Tenant TCE");
 
-        // Cambiar de decisión: primero se cierra el rechazo (una vigente por par en todo instante), luego la confirmación.
-        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        // Cambiar de decisión: primero se cierra la vigente (una vigente por par en todo instante), luego la contraria.
+        async Task<Guid> CambiarDecisionAsync(Guid vigenteId)
         {
-            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.Id == rechazo.Id);
-            var confirmacion = vigente.CambiarDecision(_usuarioContratista, DateTime.UtcNow);
+            await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.Id == vigenteId);
+            var contraria = vigente.CambiarDecision(_usuarioContratista, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
-            contexto.ConfirmacionesTenantTce.Add(confirmacion);
+            contexto.ConfirmacionesTenantTce.Add(contraria);
             await contexto.SaveChangesAsync();
+            return contraria.Id;
         }
+
+        var confirmacion = await CambiarDecisionAsync(rechazo.Id);
         (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().Equal([_contratista.Id],
             "control: con consentimiento y confirmación vigente, el mismo contrato sí da lectura");
         (await TenantsTecConLecturaAsync(_otroLector.Id, _usuarioOtroLector)).Should().BeEmpty(
             "Y confirmó a X, no a Z, aunque Z también tenga un contrato Activo vinculado con Y");
+
+        await CambiarDecisionAsync(confirmacion);
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
+            "una confirmación sustituida no da lectura aunque siga diciendo Confirmado");
 
         // El runtime no reescribe la decisión ni toca una fila sustituida.
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))

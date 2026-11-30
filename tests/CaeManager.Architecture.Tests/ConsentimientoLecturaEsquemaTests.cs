@@ -9,8 +9,8 @@ namespace CaeManager.Architecture.Tests;
 /// Esquema del consentimiento único de lectura documental (B-09a, CA-22, D-5) sin base de datos: el texto de la migración que
 /// una revisión podría romper sin ponerla en rojo en local. En CI, <c>LecturaInboundBajoRuntimeTests</c> mide los
 /// privilegios, la volatilidad y el fallo cerrado de la función, y <c>CoberturaRlsDelModeloTests</c> la RLS de toda tabla con
-/// TenantId (también <c>ConfirmacionesTenantTce</c>, por estar en el modelo), y prueba bajo <c>cae_app_runtime</c> que sin
-/// confirmación vigente en estado Confirmado del Tenant TEC el Tenant TCE no lee.
+/// TenantId (también <c>ConfirmacionesTenantTce</c>, por estar en el modelo). <c>LecturaInboundBajoRuntimeTests</c> prueba
+/// además bajo <c>cae_app_runtime</c> que sin confirmación vigente en estado Confirmado del Tenant TEC el Tenant TCE no lee.
 /// </summary>
 public class ConsentimientoLecturaEsquemaTests
 {
