@@ -11277,6 +11277,52 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Accion")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("ActorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Detalle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("FechaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("SegundoFactorVerificado")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("TenantObjetivoId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Accion", "FechaUtc");
+
+                    b.HasIndex("ActorUsuarioId", "FechaUtc");
+
+                    b.ToTable("RegistrosAuditoriaPlataforma", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_Accion", "\"Accion\" IN ('RotacionClaveFirmaCredenciales', 'RotacionEmergenciaClaveFirmaCredenciales')");
+
+                            t.HasCheckConstraint("CK_RegistrosAuditoriaPlataforma_MotivoInformado", "btrim(\"Motivo\") <> ''");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Plataforma.SesionPrivilegiada", b =>
                 {
                     b.Property<Guid>("Id")
