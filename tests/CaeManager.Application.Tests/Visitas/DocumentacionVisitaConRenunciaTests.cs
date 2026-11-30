@@ -82,11 +82,26 @@ public class DocumentacionVisitaConRenunciaTests
     [Fact]
     public async Task Un_requisito_cuyo_unico_documento_es_una_renuncia_sale_Faltante()
     {
-        Documento(esRenuncia: true);
+        var renuncia = Documento(esRenuncia: true);
 
         var item = (await DocumentosDelTrabajador()).Should().ContainSingle(d => d.TipoDocumentoId == _tipo.Id).Subject;
         item.Estado.Should().Be(EstadoDocumento.Faltante);
-        item.DocumentoId.Should().BeNull();
+        item.DocumentoId.Should().Be(renuncia.Id, "el Gestor CAE sigue viendo el Documento en renuncia");
+    }
+
+    [Fact]
+    public async Task Una_renuncia_en_un_Tipo_no_exigido_no_se_marca_Faltante()
+    {
+        var noExigido = new TipoDocumento(
+            "Otro apto", vigenciaMeses: null, aplicaVencimientoAutomatico: false, orden: 2,
+            AmbitoAplicacion.Trabajador, RequisitoDocumental.No);
+        noExigido.EstablecerDatosAdicionales(DatosAdicionalesDocumento.Renuncia);
+        _tipos.ListaTiposDocumento.Add(noExigido);
+        var renuncia = Domain.Documentos.Documento.DeTrabajador(_trabajador.Id, noExigido.Id, Hoy, VigenciaDocumento.NoCaduca);
+        renuncia.EstablecerDatosAdicionales(noExigido, horas: null, nivel: null, esRenuncia: true);
+        _documentos.ListaDocumentos.Add(renuncia);
+
+        (await DocumentosDelTrabajador()).Should().NotContain(d => d.Estado == EstadoDocumento.Faltante && d.TipoDocumentoId == noExigido.Id);
     }
 
     [Fact]
