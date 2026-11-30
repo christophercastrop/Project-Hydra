@@ -417,8 +417,8 @@
 
     // Vuelve aquí, con la misma consulta (motivo, returnUrl), tras el inicio con Microsoft. reautenticar=true
     // pide a Microsoft que vuelva a pedir las credenciales (prompt=login) en vez de reutilizar su sesión en
-    // silencio, y solo esa vuelta lleva la marca de inicio reciente: un inicio con Microsoft sin ella no la
-    // lleva (#1831, SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente).
+    // silencio, y solo esa vuelta lleva la marca de inicio reciente, y solo si el token trae un auth_time de
+    // la ventana: un inicio con Microsoft sin ella no la lleva (#1831, InicioSesionMicrosoft.ReautenticacionReciente).
     private string EnlaceReautenticacionMicrosoft =>
         "/cuenta/iniciar-sesion-microsoft?reautenticar=true&returnUrl="
         + Uri.EscapeDataString("/" + NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
@@ -631,6 +631,9 @@
         }
 
         mensajeError = null;
+        // Se audita antes de la segunda pasada: si esa falla, el factor ya está activo y tiene que constar.
+        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
+            .LogInformation("2FA activado: {UsuarioId}", _usuario.Id);
         await Sesiones.CerrarLasDemasAsync(_usuario.Id, sidConservada);
 
         // Reemite el ticket de autenticación, y hacen falta las dos cosas que
@@ -648,9 +651,6 @@
         //    validador periódico de AddIdentityCookies habría cerrado la sesión
         //    dentro de su ventana. Eso pasaba ya antes de este cambio.
         await SignInManager.RefreshSignInAsync(_usuario);
-
-        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
-            .LogInformation("2FA activado: {UsuarioId}", _usuario.Id);
 
         // Los códigos de recuperación nacen con la 2FA (P0-8, FS-01): sin ellos,
         // perder el móvil deja la cuenta fuera. Se muestran aquí una sola vez, y

@@ -279,28 +279,35 @@ public class InicioSesionMicrosoftTests
         MarcaReciente(emitidas).Should().BeNull("Microsoft pudo reutilizar su sesión sin que nadie se autenticara");
     }
 
+    private static string HaceMinutos(int minutos) =>
+        DateTimeOffset.UtcNow.AddMinutes(-minutos).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     [Fact]
     public async Task El_callback_de_una_reautenticacion_explicita_emite_la_sesion_con_la_marca()
     {
         var emitidas = new List<ClaimsPrincipal>();
         var antes = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
-            selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), reautenticado: true, emitidas: emitidas);
+        await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(selloVigente: true, new VigilanciaDePrueba(),
+            new SesionesDePrueba(), TokenVinculado(("amr", "mfa"), ("auth_time", HaceMinutos(2))), reautenticado: true, emitidas: emitidas);
 
         long.Parse(MarcaReciente(emitidas)!, System.Globalization.CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(antes);
     }
 
+    /// <summary>
+    /// Sin auth_time, la marca del state solo prueba que TALVEG pidió prompt=login, y quien tiene el navegador
+    /// puede quitarlo de la URL: falla en cerrado. Con MapInboundClaims el manejador lo entrega renombrado.
+    /// </summary>
     [Theory]
-    [InlineData(-60, false)]
-    [InlineData(-2, true)]
-    [InlineData(null, true)]
-    public async Task Con_auth_time_la_reautenticacion_solo_cuenta_si_es_reciente(int? minutos, bool conMarca)
+    [InlineData("auth_time", 60, false)]
+    [InlineData("auth_time", 2, true)]
+    [InlineData(ClaimTypes.AuthenticationInstant, 2, true)]
+    [InlineData(ClaimTypes.AuthenticationInstant, 60, false)]
+    [InlineData(null, 0, false)]
+    public async Task La_reautenticacion_solo_cuenta_con_un_auth_time_reciente(string? tipo, int minutos, bool conMarca)
     {
         var emitidas = new List<ClaimsPrincipal>();
-        (string, string)[] token = minutos is { } m
-            ? TokenVinculado(("amr", "mfa"), ("auth_time", DateTimeOffset.UtcNow.AddMinutes(m).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)))
-            : TokenVinculado(("amr", "mfa"));
+        (string, string)[] token = tipo is null ? TokenVinculado(("amr", "mfa")) : TokenVinculado(("amr", "mfa"), (tipo, HaceMinutos(minutos)));
 
         await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
             selloVigente: true, new VigilanciaDePrueba(), new SesionesDePrueba(), token, reautenticado: true, emitidas: emitidas);
@@ -317,7 +324,9 @@ public class InicioSesionMicrosoftTests
         propiedades.Items[InicioSesionMicrosoft.ItemReautenticacion] = "1";
 
         InicioSesionMicrosoft.ReautenticacionReciente(propiedades, Externo(("auth_time", valor)), DateTimeOffset.UtcNow).Should().BeFalse();
-        InicioSesionMicrosoft.ReautenticacionReciente(new AuthenticationProperties(), Externo(("oid", OidPrueba)), DateTimeOffset.UtcNow)
+        InicioSesionMicrosoft.ReautenticacionReciente(propiedades, Externo(("auth_time", HaceMinutos(1)), (ClaimTypes.AuthenticationInstant, HaceMinutos(30))),
+            DateTimeOffset.UtcNow).Should().BeFalse("dos instantes distintos no dicen cuál es el bueno");
+        InicioSesionMicrosoft.ReautenticacionReciente(new AuthenticationProperties(), Externo(("auth_time", HaceMinutos(1))), DateTimeOffset.UtcNow)
             .Should().BeFalse("sin la marca del state no hay reautenticación");
     }
 

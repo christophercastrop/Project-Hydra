@@ -649,6 +649,19 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         _registro.Mensajes.Should().NotContain(m => m.Contains("2FA activado"));
     }
 
+    [Fact]
+    public async Task Si_la_segunda_revocacion_falla_la_activacion_ya_hecha_consta_en_la_auditoria()
+    {
+        _revocaciones.LanzaEnNumero = 2;
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        var enviar = () => EnviarCodigoAsync(cut);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>("un fallo de la revocación se propaga");
+        _almacen.DosFactoresActivo.Should().BeTrue("la escritura ya ocurrió");
+        _registro.Mensajes.Should().ContainSingle(m => m.Contains("2FA activado"), "un factor activo sin rastro en la auditoría no se ve");
+    }
+
     /// <summary>
     /// P0-8 (FS-01): los códigos de recuperación nacen con la 2FA y se enseñan
     /// una sola vez, en esta misma respuesta. La salida a "/" ya no es automática:

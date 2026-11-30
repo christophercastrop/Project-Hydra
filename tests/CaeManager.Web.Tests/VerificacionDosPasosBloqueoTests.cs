@@ -337,6 +337,20 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_la_segunda_revocacion_del_alta_falla_la_activacion_ya_hecha_consta_en_la_auditoria()
+    {
+        _signIn.Usuarios.TotpActivado = false;
+        _revocaciones.LanzaEnNumero = 2;
+        var cut = RenderizarAlta("GET");
+
+        var enviar = () => EnviarCodigoAltaAsync(cut, UsuariosConBloqueoFalso.CodigoValido);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>();
+        _signIn.Usuarios.TotpActivado.Should().BeTrue("la escritura ya ocurrió");
+        _registro.Mensajes.Should().ContainSingle(m => m.Contains("2FA activado"));
+    }
+
+    [Fact]
     public void El_POST_del_alta_no_cambia_la_clave_enseñada()
     {
         _signIn.Usuarios.TotpActivado = false;

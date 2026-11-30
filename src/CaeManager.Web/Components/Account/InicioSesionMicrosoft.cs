@@ -198,20 +198,27 @@ public static class InicioSesionMicrosoft
     public static bool VieneDeReautenticacion(AuthenticationProperties? propiedadesExternas) =>
         propiedadesExternas?.Items.TryGetValue(ItemReautenticacion, out var valor) == true && valor == "1";
 
+    private static readonly string[] TiposClaimAuthTime = ["auth_time", ClaimTypes.AuthenticationInstant];
+
     /// <summary>
     /// Si la sesión directa de este callback cuenta como reautenticación explícita y lleva la marca de
     /// autenticación reciente (#1831): vuelve de un desafío con <c>prompt=login</c>
-    /// (<see cref="VieneDeReautenticacion"/>) y, si el token trae <c>auth_time</c>, ese instante cae dentro de
-    /// <see cref="SignInManagerCuentaDesactivada.VentanaAutenticacionReciente"/>. Un <c>auth_time</c> que no es
-    /// un instante cuenta como antiguo. Sin <c>auth_time</c> solo queda la marca del <c>state</c>, que prueba que
-    /// TALVEG pidió la reautenticación, no que Microsoft la hiciera.
+    /// (<see cref="VieneDeReautenticacion"/>) y el <c>auth_time</c> del token cae dentro de
+    /// <see cref="SignInManagerCuentaDesactivada.VentanaAutenticacionReciente"/>. Falla en cerrado: sin
+    /// <c>auth_time</c> solo queda la marca del <c>state</c>, que prueba que TALVEG pidió la reautenticación, no
+    /// que Microsoft la hiciera (quien tiene el navegador puede quitar <c>prompt=login</c> de la URL y Microsoft
+    /// reutilizaría su sesión en silencio). Entra solo emite <c>auth_time</c> como claim opcional del registro de
+    /// la aplicación. Un <c>auth_time</c> que no es un instante cuenta como antiguo.
     /// </summary>
     public static bool ReautenticacionReciente(AuthenticationProperties? propiedadesExternas, ClaimsPrincipal? externo, DateTimeOffset ahora)
     {
         if (!VieneDeReautenticacion(propiedadesExternas))
             return false;
-        if (externo?.FindFirst("auth_time")?.Value is not { } valor)
-            return true;
+        // Con MapInboundClaims (el valor por defecto) el manejador lo renombra a AuthenticationInstant. Dos
+        // valores distintos no dicen cuál es el bueno: tampoco cuentan.
+        if (externo?.Claims.Where(c => TiposClaimAuthTime.Contains(c.Type, StringComparer.Ordinal))
+                .Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList() is not [var valor])
+            return false;
         return long.TryParse(valor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var segundos)
             && segundos <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
             && DateTimeOffset.FromUnixTimeSeconds(segundos) is var autenticado

@@ -253,10 +253,10 @@
             mensajeError = string.Join(" ", activacion.Errors.Select(e => e.Description));
             return;
         }
-        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
-
+        // Se audita antes de la segunda pasada: si esa falla, el factor ya está activo y tiene que constar.
         LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
             .LogInformation("2FA activado antes de la primera vinculación de Microsoft: {UsuarioId}", _usuarioPendiente.Id);
+        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
         Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
     }
 

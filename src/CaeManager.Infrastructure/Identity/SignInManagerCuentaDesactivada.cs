@@ -211,7 +211,8 @@ public class SignInManagerCuentaDesactivada(
     /// tanto la marca de autenticación reciente. Un inicio sin Microsoft es el de la contraseña (con o sin
     /// segundo factor) y lo es siempre. Uno con Microsoft (el proveedor externo, o la marca de inicio con SSO)
     /// solo lo es si vuelve de una reautenticación explícita o si la persona acaba de superar el TOTP de
-    /// TALVEG en esta misma petición. Falla en cerrado: sin ninguna de las dos, no hay marca.
+    /// TALVEG en esta misma petición; sin ninguna de las dos, no hay marca. Solo decide sobre una sesión
+    /// nueva: un refresco no la crea nunca (<see cref="RefreshSignInAsync"/>).
     /// </summary>
     public static bool InicioConcedeMarcaReciente(IEnumerable<Claim> claims, bool reautenticacionExplicita, bool totpEnEstaPeticion)
     {
@@ -270,6 +271,12 @@ public class SignInManagerCuentaDesactivada(
     private string? _marcaAutenticacionConservada;
 
     /// <summary>
+    /// Mientras <see cref="RefreshSignInAsync"/> reemite: un refresco no crea nunca la marca de autenticación
+    /// reciente, tampoco si su cookie no llevaba un <c>talveg:sid</c> legible y se registra como sesión nueva.
+    /// </summary>
+    private bool _refrescando;
+
+    /// <summary>
     /// <c>RefreshSignInAsync</c> (cambiar la contraseña, activar el segundo factor, generar la clave del
     /// autenticador) reemite la cookie conservando solo <c>amr</c> y el método de autenticación: perdía la marca
     /// <see cref="RestriccionLoginLocalClaimsTransformation.MetodoLoginSso"/> y un Gestor CAE del Tenant
@@ -291,12 +298,14 @@ public class SignInManagerCuentaDesactivada(
         // revocación). Sin cookie de la misma cuenta, la emisión registra una sesión nueva.
         _sidConservado = mismaCuenta ? LeerSid(autenticada.Principal) : null;
         _selloDeLaCookie = mismaCuenta ? LeerSello(autenticada.Principal) : null;
+        _refrescando = true;
         try
         {
             await base.RefreshSignInAsync(user);
         }
         finally
         {
+            _refrescando = false;
             _conservarMarcaSso = false;
             _marcaTotpConservada = null;
             _marcaAutenticacionConservada = null;
@@ -515,9 +524,10 @@ public class SignInManagerCuentaDesactivada(
         var sid = _sidConservado;
         // La marca de inicio de sesión acompaña al identificador: una sesión nueva de un inicio interactivo
         // la pone con el instante de ahora, y un refresco conserva la de su cookie (o su ausencia), sin
-        // rejuvenecerla. Un inicio con Microsoft sin reautenticación explícita no la pone (#1831).
+        // rejuvenecerla. Un inicio con Microsoft sin reautenticación explícita no la pone, y un refresco sin
+        // sid legible tampoco (#1831).
         var marcaAutenticacion = sid is null
-            ? InicioConcedeMarcaReciente(additionalClaims, _reautenticacionExplicita, _verificandoTotp)
+            ? !_refrescando && InicioConcedeMarcaReciente(additionalClaims, _reautenticacionExplicita, _verificandoTotp)
                 ? DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)
                 : null
             : _marcaAutenticacionConservada;
