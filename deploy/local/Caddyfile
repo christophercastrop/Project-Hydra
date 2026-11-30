@@ -113,10 +113,12 @@
 # marcadores de componente de Blazor y el estado persistido, y para los retos
 # antiabuso del alta autónoma (Protect con carga aleatoria). El HTML de las
 # páginas autenticadas lleva, en cambio, datos ESTABLES de la persona usuaria
-# (el Id y el nombre de los Tenants beneficiarios que puede elegir, en
-# SelectorClienteActivo, que se prerenderiza) junto a entrada reflejada (el
-# returnUrl con la ruta y la consulta, en SelectorIdioma y SelectorClienteActivo).
-# No son credenciales, pero sí información de la cartera. La cookie de sesión
+# (los Id de los Tenants beneficiarios que puede elegir y el nombre del activo,
+# en SelectorClienteActivo, que se prerenderiza) y, cuando está habilitado el
+# catalán, el SelectorIdioma refleja la ruta y la consulta (PathAndQuery) en
+# un campo oculto. No son credenciales, pero sí información de la cartera, y
+# basta con que un día se refleje más entrada o se pinten más datos estables.
+# La cookie de sesión
 # SameSite=Lax no es defensa suficiente: un subrecurso entre sitios (img,
 # script, fetch) no la lleva, pero una navegación de nivel superior sí, y el
 # sitio hermano (staging.talveg.es, talveg.es) es del mismo sitio que la
@@ -142,7 +144,8 @@
 # hay que añadir su ruta a este matcher. El path de Caddy compara sin
 # distinguir mayúsculas, igual que el enrutado de ASP.NET Core, así que
 # /Cuenta/... tampoco se comprime.
-## CRIME, en sentido estricto, ataca la compresión de TLS o de cabeceras, que
+#
+# CRIME, en sentido estricto, ataca la compresión de TLS o de cabeceras, que
 # Caddy no hace; el oráculo de compresión de los marcos del WebSocket
 # (permessage-deflate) es otra superficie, de Kestrel, que este bloque no toca.
 (comprimir) {
@@ -153,6 +156,19 @@
 		not header Sec-Fetch-Site same-site
 	}
 	encode @comprimible zstd gzip
+}
+
+# Compresión de la web pública (talveg.es): HTML y CSS estáticos, sin sesión ni
+# secretos, así que BREACH no tiene nada que extraer y no hace falta excluir
+# /cuenta (no existe ahí) ni las peticiones cross-site: la mayoría de sus visitas
+# llegan desde un buscador o un enlace externo, y sin compresión perdería el
+# beneficio justo donde más pesa. Solo conserva la exclusión de Range, por lo
+# mismo que (comprimir): un 206 comprimido no cuadra con su Content-Range.
+(comprimir_publica) {
+	@comprimible_publica {
+		not header Range *
+	}
+	encode @comprimible_publica zstd gzip
 }
 
 {$DOMINIO} {
@@ -190,9 +206,9 @@ staging.talveg.es {
 #
 # Estos dos bloques solo añaden nombres de sitio nuevos, con su certificado
 # propio, y no comparten cabeceras ni rutas con los de la aplicación
-# ({$DOMINIO} y staging.talveg.es). Solo comparten la compresión (snippet
-# comprimir, con su excepción de Range): la web es HTML y CSS estáticos, sin
-# sesión ni secretos, así que BREACH no tiene nada que extraer.
+# ({$DOMINIO} y staging.talveg.es). La web comprime con su propio snippet
+# (comprimir_publica, solo con la excepción de Range): es HTML y CSS estáticos,
+# sin sesión ni secretos, así que BREACH no tiene nada que extraer.
 #
 # Cabeceras de seguridad aquí y no en los HTML, para que valgan también en
 # fuentes, imágenes y la página de error. Sin Content-Security-Policy de
@@ -213,7 +229,7 @@ staging.talveg.es {
 
 talveg.es {
 	root * /srv/talveg-web
-	import comprimir
+	import comprimir_publica
 	import cabeceras_web_publica
 
 	# Caché larga solo para /estatico/ (fuentes, imágenes, JS). Lo demás (el

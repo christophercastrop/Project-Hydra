@@ -44,26 +44,28 @@ public class SupuestosDelProxyDeBordeTests
 
     /// <summary>
     /// La compresión del borde (ver la cabecera del snippet <c>comprimir</c> en el
-    /// Caddyfile): un solo <c>encode</c>, el del snippet, que no comprime las
-    /// peticiones con <c>Range</c>, ni las cross-site o same-site (<c>Sec-Fetch-Site</c>),
-    /// ni nada bajo <c>/cuenta</c>, importado en el
-    /// nivel del sitio de los tres que sirven contenido. Un <c>encode</c> suelto en
-    /// otro bloque comprimiría los 206 parciales, cuyo <c>Content-Range</c> cuenta
-    /// bytes sin comprimir, y el HTML con datos estables junto a la consulta reflejada
-    /// (BREACH).
+    /// Caddyfile): dos <c>encode</c>, uno por snippet y ninguno suelto. El de la
+    /// aplicación (<c>comprimir</c>) no comprime las peticiones con <c>Range</c>, ni
+    /// las cross-site o same-site (<c>Sec-Fetch-Site</c>), ni nada bajo
+    /// <c>/cuenta</c> (BREACH: datos estables junto a la consulta reflejada); el de la
+    /// web pública (<c>comprimir_publica</c>) solo excluye <c>Range</c>. Cada sitio
+    /// importa el suyo en su propio nivel. Un <c>encode</c> suelto en otro bloque
+    /// comprimiría los 206 parciales, cuyo <c>Content-Range</c> cuenta bytes sin
+    /// comprimir, y sin las exclusiones de la aplicación.
     /// </summary>
     [Theory]
-    [InlineData("{$DOMINIO} {")]
-    [InlineData("staging.talveg.es {")]
-    [InlineData("talveg.es {")]
-    public void El_sitio_comprime_con_el_snippet_que_excluye_Range_y_cuenta(string cabeceraDelSitio)
+    [InlineData("{$DOMINIO} {", "comprimir")]
+    [InlineData("staging.talveg.es {", "comprimir")]
+    [InlineData("talveg.es {", "comprimir_publica")]
+    public void El_sitio_comprime_con_el_snippet_que_le_corresponde_y_con_sus_exclusiones(
+        string cabeceraDelSitio, string snippetDelSitio)
     {
         var lineas = File.ReadAllText(RutaDeDespliegue("Caddyfile")).Replace("\r\n", "\n").Split('\n');
 
-        var snippet = BloqueDeNivelSuperior(lineas, "(comprimir) {");
-        DirectivasDelNivel(snippet).Should().Contain("encode @comprimible zstd gzip",
-            "el encode del snippet tiene que ir condicionado por el matcher que excluye Range y /cuenta");
-        DirectivasDelNivel(SubBloque(snippet, "@comprimible {")).Should()
+        var aplicacion = BloqueDeNivelSuperior(lineas, "(comprimir) {");
+        DirectivasDelNivel(aplicacion).Should().Contain("encode @comprimible zstd gzip",
+            "el encode del snippet tiene que ir condicionado por el matcher que excluye Range, /cuenta y lo cross-site");
+        DirectivasDelNivel(SubBloque(aplicacion, "@comprimible {")).Should()
             .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range")
             .And.Contain("not path /cuenta /cuenta/*",
                 "las pantallas de credenciales de /cuenta llevan secretos estables junto a la consulta reflejada (BREACH)")
@@ -72,15 +74,20 @@ public class SupuestosDelProxyDeBordeTests
             .And.Contain("not header Sec-Fetch-Site same-site",
                 "staging.talveg.es y talveg.es son del mismo sitio que la aplicación y también llevan la cookie Lax");
 
-        var sinComentarios = lineas.Select(l => l.Trim()).Where(l => !l.StartsWith('#'));
-        sinComentarios.Count(l => Regex.IsMatch(l, @"^encode(\s|$)")).Should().Be(1,
-            "el único encode es el del snippet (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
+        var publica = BloqueDeNivelSuperior(lineas, "(comprimir_publica) {");
+        DirectivasDelNivel(publica).Should().Contain("encode @comprimible_publica zstd gzip",
+            "el encode de la web pública también va condicionado, al menos por Range");
+        DirectivasDelNivel(SubBloque(publica, "@comprimible_publica {")).Should()
+            .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range");
 
-        DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio)).Should().Contain("import comprimir",
-            $"el sitio '{cabeceraDelSitio}' tiene que importar el snippet en su propio nivel: dentro de " +
+        var sinComentarios = lineas.Select(l => l.Trim()).Where(l => !l.StartsWith('#'));
+        sinComentarios.Count(l => Regex.IsMatch(l, @"^encode(\s|$)")).Should().Be(2,
+            "solo los encode de los dos snippets (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
+
+        DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio)).Should().Contain($"import {snippetDelSitio}",
+            $"el sitio '{cabeceraDelSitio}' tiene que importar '{snippetDelSitio}' en su propio nivel: dentro de " +
             "reverse_proxy o de un handle no vale (Caddy lo rechaza, o solo comprime esa rama)");
     }
-
     /// <summary>
     /// Las directivas del primer nivel de un bloque (sin las de sus subbloques),
     /// recortadas y sin comentarios. La profundidad se cuenta por llaves, no por
