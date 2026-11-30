@@ -2,6 +2,7 @@ using CaeManager.Domain.Common;
 using System.Collections.Concurrent;
 using System.Data.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Centros;
@@ -88,8 +89,8 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         kpis.TrabajadoresNuevosEsteMes.Should().Be(2, "el antiguo se dio de alta antes del día 1 del mes");
         kpis.Centros.Should().Be(3, "los tres del Tenant medido; el del otro Tenant no");
         kpis.ClientesEmpresarialesEnAlcance.Should().Be(2, "tres Centros de dos Clientes empresariales, sin repetir el que tiene dos");
-        kpis.VisitasProgramadas.Should().Be(3, "mañana, dentro de diez días y la que está en curso; ni la cancelada ni la pasada");
-        kpis.VisitasUrgentes.Should().Be(2, "mañana y la que está en curso empiezan antes del límite de aviso de 48 horas");
+        kpis.VisitasProgramadas.Should().Be(4, "mañana, de mañana a cinco días, dentro de diez y en curso; ni la cancelada ni la pasada");
+        kpis.VisitasUrgentes.Should().Be(3, "las que empiezan antes del límite de aviso de 48 horas, acaben cuando acaben");
 
         _medidor.Ordenes.Should().BeGreaterThan(0, "control: el medidor observa las sentencias de la lectura");
         _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoTrabajadores).Should().Be(1, "antes: 2 (activos y nuevos este mes)");
@@ -108,8 +109,8 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         kpis.TrabajadoresNuevosEsteMes.Should().Be(1);
         kpis.Centros.Should().Be(1, "el Centro del otro Tenant está en la lista y no cuenta");
         kpis.ClientesEmpresarialesEnAlcance.Should().Be(1, "con alcance acotado es la lista de Clientes empresariales");
-        kpis.VisitasProgramadas.Should().Be(2, "mañana y dentro de diez días, en el Centro del alcance");
-        kpis.VisitasUrgentes.Should().Be(1);
+        kpis.VisitasProgramadas.Should().Be(3, "las tres activas del Centro del alcance");
+        kpis.VisitasUrgentes.Should().Be(2);
 
         _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoTrabajadores).Should().Be(1, "antes: 2");
         _medidor.SentenciasCon(ObtenerKpisDashboardQueryHandler.EtiquetaRecuentoCentros).Should().Be(1, "con alcance acotado ya era 1");
@@ -178,6 +179,7 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         _propietario.Visitas.AddRange(
             new Visita(centroA1.Id, hoy.AddDays(1), hoy.AddDays(1), notas: null),
             new Visita(centroA1.Id, hoy.AddDays(10), hoy.AddDays(10), notas: null),
+            new Visita(centroA1.Id, hoy.AddDays(1), hoy.AddDays(5), notas: null), // empieza antes del límite y acaba después
             new Visita(centroA3.Id, hoy.AddDays(-1), hoy.AddDays(1), notas: null),
             cancelada,
             new Visita(centroA1.Id, hoy.AddDays(-5), hoy.AddDays(-3), notas: null));
@@ -189,6 +191,10 @@ public class RecuentosDeKpisDeInicioBajoRlsTests : IAsyncLifetime
         var actualizados = await _propietario.Trabajadores.Where(t => t.Id == antiguo.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, haceDosMeses));
         actualizados.Should().Be(1, "control de la siembra: el alta del antiguo se mueve al pasado");
+        var (anyo, mes) = CorteDeMesDeNegocio.MesDe(DateTime.UtcNow);
+        var corte = CorteDeMesDeNegocio.InicioEnUtc(anyo, mes); // justo en el corte del mes: cuenta como nuevo
+        (await _propietario.Trabajadores.Where(t => t.Id == otroNuevo.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.CreadoEnUtc, corte))).Should().Be(1);
     }
 
     /// <summary>Un registro de cada tipo contado, en el otro Tenant: ninguno debe aparecer en las cifras del medido.</summary>

@@ -707,7 +707,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         foreach (var (pantalla, maximo) in new (string, int)[]
         {
             ("Alertas", 7),
-            ("Inicio: KPIs", 12),
+            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos)
             ("Inicio: bandeja agrupada", 28),
             ("Mi trabajo", 244),
             ("Empresas", 21),

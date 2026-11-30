@@ -250,7 +250,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
 
         var centrosQuery = centrosContext.Centros.TagWith(EtiquetaRecuentoCentros);
         if (centroIdsVisibles is not null) centrosQuery = centrosQuery.Where(c => centroIdsVisibles.Contains(c.Id));
-        var centrosDelAlcance = await centrosQuery.Select(c => new { c.Id, Cliente = c.ClienteId }).ToListAsync(cancellationToken);
+        var centrosDelAlcance = await centrosQuery.Select(c => new { c.Id, ClienteEmpresarial = c.ClienteId }).ToListAsync(cancellationToken);
         var centroIds = centrosDelAlcance.Select(c => c.Id).ToList();
         var centros = centroIds.Count;
 
@@ -258,7 +258,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         // usuario de Cliente empresarial ve siempre el suyo). Con alcance acotado es su lista; sin acotar, los Clientes
         // empresariales con algún Centro de Trabajo, contados sobre los Centros ya leídos y no con otra sentencia.
         var clientesEmpresariales = clienteIdsVisibles?.Count
-            ?? centrosDelAlcance.Select(c => c.Cliente).Distinct().Count();
+            ?? centrosDelAlcance.Select(c => c.ClienteEmpresarial).Distinct().Count();
 
         // D-7: una acreditación Rechazada aplicable (y cualquier otra causa
         // bloqueante) pone el Centro en Bloqueado. Mismo servicio, sin copiar

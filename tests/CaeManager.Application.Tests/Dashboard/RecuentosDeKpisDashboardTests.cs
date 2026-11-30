@@ -1,4 +1,5 @@
 using CaeManager.Application.Centros;
+using CaeManager.Application.Dashboard;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -34,8 +35,8 @@ public class RecuentosDeKpisDashboardTests
             kpis.VisitasProgramadas, kpis.VisitasUrgentes];
 
     [Theory]
-    [InlineData(true, 3, 2, 3, 2, 3, 2)]
-    [InlineData(false, 2, 1, 1, 1, 2, 1)]
+    [InlineData(true, 3, 2, 3, 2, 4, 3)]
+    [InlineData(false, 2, 1, 1, 1, 3, 2)]
     public async Task Los_dos_recuentos_de_cada_tabla_respetan_el_mismo_alcance(bool sinAcotar,
         int activos, int nuevos, int centros, int clientes, int programadas, int urgentes)
     {
@@ -69,8 +70,11 @@ public class RecuentosDeKpisDashboardTests
 
         var nuevo = mundo.Trabajador("12345678Z");
         var antiguo = mundo.Trabajador("87654321X");
-        mundo.Trabajador("11111111H");
-        typeof(EntidadBase).GetProperty(nameof(EntidadBase.CreadoEnUtc))!.SetValue(antiguo, DateTime.UtcNow.AddMonths(-2));
+        var enElCorte = mundo.Trabajador("11111111H");
+        var alta = typeof(EntidadBase).GetProperty(nameof(EntidadBase.CreadoEnUtc))!;
+        alta.SetValue(antiguo, DateTime.UtcNow.AddMonths(-2));
+        var (anyo, mes) = CorteDeMesDeNegocio.MesDe(DateTime.UtcNow);
+        alta.SetValue(enElCorte, CorteDeMesDeNegocio.InicioEnUtc(anyo, mes)); // justo en el corte: cuenta como nuevo
 
         var visitas = new VisitasFalsas();
         var cancelada = new Visita(centroA1.Id, hoy.AddDays(1), hoy.AddDays(1), notas: null);
@@ -78,6 +82,7 @@ public class RecuentosDeKpisDashboardTests
         visitas.Lista.AddRange([
             new Visita(centroA1.Id, hoy.AddDays(1), hoy.AddDays(1), notas: null),
             new Visita(centroA1.Id, hoy.AddDays(10), hoy.AddDays(10), notas: null),
+            new Visita(centroA1.Id, hoy.AddDays(1), hoy.AddDays(5), notas: null), // empieza antes del límite y acaba después
             new Visita(centroA3.Id, hoy.AddDays(-1), hoy.AddDays(1), notas: null),
             cancelada,
             new Visita(centroA1.Id, hoy.AddDays(-5), hoy.AddDays(-3), notas: null)]);
