@@ -224,6 +224,36 @@ public class CarteraYFilaHeredadaSoloOutboundTests
     }
 
     /// <summary>
+    /// La misma guarda cuando la fila de la cartera de apoyo cuelga de una operación distinta de la de su propuesta
+    /// (estado que el dominio no deja crear, <see cref="PropuestaApoyoCartera.Aceptar"/>; se fabrica con la fila
+    /// divergida): si esa operación es Inbound, la retirada falla cerrado y la cartera sigue vigente.
+    /// </summary>
+    [Fact]
+    public async Task Retirar_un_apoyo_cuya_cartera_cuelga_de_una_operacion_Inbound_falla_cerrado()
+    {
+        var outbound = Operacion(_propietario, ServicioCae.Outbound);
+        var inbound = Operacion(_propietario, ServicioCae.Inbound);
+        var apoyado = Guid.NewGuid();
+        var carteraApoyo = Cartera(outbound, apoyado);
+        var propuesta = PropuestaApoyoCartera.Crear(outbound, _gestor, apoyado, null, Desde);
+        propuesta.Aceptar(apoyado, carteraApoyo, null, Ahora);
+        typeof(AsignacionCartera).GetProperty(nameof(AsignacionCartera.AsignacionOperacionId))!.SetValue(carteraApoyo, inbound.Id);
+
+        await using var db = new ContextoEnMemoria()
+            .Con(outbound, inbound)
+            .Con(carteraApoyo)
+            .Con(propuesta)
+            .Con(_operador, _propietario)
+            .Con(Amparar(outbound, inbound));
+        var catalogo = new CatalogoIncorporacionCartera(db, null!);
+
+        await catalogo.Invoking(c => c.RetirarCarteraDeApoyoAsync(propuesta, Guid.NewGuid(), exigirProponentePrincipal: false))
+            .Should().ThrowAsync<InvalidOperationException>("la cartera de una operación Inbound no se cierra desde Outbound");
+        carteraApoyo.Estado.Should().Be(EstadoAsignacion.Vigente);
+        propuesta.Estado.Should().Be(EstadoPropuestaApoyoCartera.Aceptada);
+    }
+
+    /// <summary>
     /// Medio previo de la PR #2215: quien retira lo que concedió lo hace con su marca de principal, y esa marca solo
     /// autoriza bajo una operación Outbound vigente en estado y en fechas y amparada por su origen, como al proponer
     /// el apoyo. Bajo una operación caducada (aún sin cerrar por el job), suspendida, cerrada o sin origen, la
