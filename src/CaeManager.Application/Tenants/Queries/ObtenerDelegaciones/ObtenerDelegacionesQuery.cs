@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Tenants;
 using MediatR;
@@ -77,15 +78,47 @@ public record DelegacionDto(
     public bool AccesoVigente => Activa && !VentanaCaducada;
 }
 
+/// <summary>
+/// <para>
+/// <b>Quién lee.</b> La lista sale siempre acotada al Tenant de origen: cada extremo de la
+/// DelegacionTenant (el Tenant propietario y el Operador CAE externo que la recibe) ve solo las
+/// suyas, y un tercero no ve ninguna. Además, sin usuario o sin Tenant de origen, vacía; y vacía
+/// también si el perfil de la sesión en el Tenant de origen
+/// (<see cref="ICurrentUserService.ObtenerPerfilQueDecideAlcanceAsync"/>, la sesión y no Identity)
+/// no es uno de los cuatro roles que tienen alguna autoridad sobre lo que la pantalla enseña:
+/// Administrador, Dirección CAE, Coordinador CAE y Gestor CAE (los de
+/// <see cref="EquipoDelOperadorCaeExterno"/>, que revocan; el Administrador del Tenant propietario
+/// es además quien reactiva y retira personas). Consulta, Cliente, Control de acceso o un rol nulo
+/// no leen la lista. La única otra entrada es la concesión AdminPlataforma global vigente
+/// (<see cref="IAutorizacionAdminPlataforma"/>, el mismo predicado que <c>EsAdministradorPlataformaQuery</c>):
+/// una sesión de plataforma puede no llevar el rol Administrador y es quien crea delegaciones
+/// desde esta pantalla. Sin el servicio (dobles de prueba), esa entrada queda cerrada.
+/// </para>
+/// <para>
+/// No se recorta por Asignación de Cartera (DECISION_LOG 2026-11-25, Q25: la cartera marca de quién
+/// es la responsabilidad, no un límite de autorización): un Gestor CAE del Operador CAE externo ve
+/// todas las delegaciones de su organización. Por eso la Query no llama a la comprobación de
+/// cartera y sigue en la lista congelada de la red de lectura, con este motivo.
+/// </para>
+/// </summary>
 public class ObtenerDelegacionesQueryHandler(
-    ITenantsQueryContext dbContext, ICurrentUserService currentUserService, IOperacionesQueryContext operaciones)
+    ITenantsQueryContext dbContext, ICurrentUserService currentUserService, IOperacionesQueryContext operaciones,
+    IAutorizacionAdminPlataforma? autorizacionPlataforma = null)
     : IRequestHandler<ObtenerDelegacionesQuery, IReadOnlyList<DelegacionDto>>
 {
+    private static readonly string[] RolesQueLeen =
+    [
+        EquipoDelOperadorCaeExterno.Administrador, EquipoDelOperadorCaeExterno.DireccionCae,
+        EquipoDelOperadorCaeExterno.CoordinadorCae, EquipoDelOperadorCaeExterno.GestorCae,
+    ];
+
     public async Task<IReadOnlyList<DelegacionDto>> Handle(
         ObtenerDelegacionesQuery request, CancellationToken cancellationToken)
     {
+        var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         var tenantOrigenId = await currentUserService.ObtenerTenantOrigenIdAsync();
-        if (tenantOrigenId is null) return [];
+        if (usuarioId is null || tenantOrigenId is null) return [];
+        if (!await PuedeLeerAsync(usuarioId.Value, cancellationToken)) return [];
 
         var tenantAfectadoId = request.TenantAfectadoId;
         var delegaciones = await (
@@ -146,4 +179,8 @@ public class ObtenerDelegacionesQueryHandler(
             d.Proposito, d.MotivoActivacion, d.ExpiraEnUtc,
             operacionesDelTenantEntero.Contains((d.TenantConsultoraId, d.BeneficiarioId)))).ToList();
     }
+
+    private async Task<bool> PuedeLeerAsync(Guid usuarioId, CancellationToken cancellationToken) =>
+        await currentUserService.ObtenerPerfilQueDecideAlcanceAsync() is { } perfil && RolesQueLeen.Contains(perfil)
+        || autorizacionPlataforma is not null && await autorizacionPlataforma.PuedeGlobalmenteAsync(usuarioId, cancellationToken);
 }

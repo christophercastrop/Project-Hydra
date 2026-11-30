@@ -629,7 +629,7 @@ public class DesignarGestorCaePrincipalCommandTests
         e.Catalogo.CarterasVivas.Add((Operador, new CarteraVivaDeOperacion(
             otraOperacion, otroPropietario, "Montajes del Sur", GestorB, "GestorCae", false, null)));
 
-        var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(), default);
+        var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default);
 
         var cerrada = operaciones.Single(o => o.TenantId == Propietario);
         var abierta = operaciones.Single(o => o.TenantId == otroPropietario);
@@ -686,9 +686,38 @@ public class DesignarGestorCaePrincipalCommandTests
     {
         var e = new Escenario { TenantOrigen = mismoOperador ? Operador : OtroOperador, RolDeSesion = rol }.ActorConRol(rol);
 
-        var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(), default);
+        // Con la unión pedida y con el Tenant propietario: ninguna de las dos entradas abre la lectura sin el rol.
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
+    }
 
-        operaciones.Should().BeEmpty();
+    /// <summary>
+    /// Fallo cerrado ante el nulo: sin Tenant propietario y sin pedir la unión, la lectura sale vacía también para un
+    /// Administrador del Operador CAE con carteras vivas (control positivo: con la unión pedida, o con el Tenant, sí
+    /// las ve). Sin usuario o sin Tenant de origen, vacía con cualquiera de las dos entradas.
+    /// </summary>
+    [Fact]
+    public async Task La_lectura_sin_Tenant_y_sin_pedir_la_union_sale_vacia_y_sin_identidad_tambien()
+    {
+        var e = new Escenario().ActorConRol("Administrador");
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(), default)).Should().BeEmpty(
+            "olvidar el Tenant no devuelve todos los Tenants operados");
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(null, TodosLosTenantsOperados: false), default)).Should().BeEmpty();
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().NotBeEmpty(
+            "control positivo: la unión pedida de forma explícita sí llega");
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().NotBeEmpty();
+
+        foreach (var sesion in new ICurrentUserService[]
+                 {
+                     new CurrentUserServicePorAmbito(null, e.TenantOrigen, "Administrador"),
+                     new CurrentUserServicePorAmbito(e.ActorId, null, "Administrador"),
+                 })
+        {
+            var sinIdentidad = new ObtenerPersonasConCarteraQueryHandler(sesion, e.Roles, e.Catalogo, e.Outbound);
+            (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
+            (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
+        }
     }
 
     /// <summary>
@@ -710,7 +739,7 @@ public class DesignarGestorCaePrincipalCommandTests
         var e = new Escenario { TenantOrigen = origen, RolDeSesion = rolDeSesion };
         e.Roles.Asignar(Actor, dondeTieneElRol == "otro-tenant" ? OtroOperador : origen, rolEnIdentity);
 
-        var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(), default);
+        var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default);
 
         if (ve)
             operaciones.Should().ContainSingle().Which.Principal!.UsuarioId.Should().Be(GestorA);

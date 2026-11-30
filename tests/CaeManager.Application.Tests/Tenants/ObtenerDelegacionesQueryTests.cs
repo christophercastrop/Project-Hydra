@@ -40,7 +40,7 @@ public class ObtenerDelegacionesQueryTests
     private readonly List<AsignacionOperacion> _operaciones = [];
 
     private Task<IReadOnlyList<DelegacionDto>> ConsultarAsync(Guid? tenantAfectadoId, Guid? origen = null) =>
-        new ObtenerDelegacionesQueryHandler(_contexto, new Sesion(origen ?? _operador.Id), new Operaciones(_operaciones))
+        new ObtenerDelegacionesQueryHandler(_contexto, new Sesion(origen ?? _operador.Id), new Operaciones(_operaciones), null)
             .Handle(new ObtenerDelegacionesQuery(tenantAfectadoId), CancellationToken.None);
 
     [Fact]
@@ -121,12 +121,99 @@ public class ObtenerDelegacionesQueryTests
             new TestAsyncQueryable<AsignacionCartera>(new List<AsignacionCartera>().AsQueryable());
     }
 
-    private sealed class Sesion(Guid origen) : ICurrentUserService
+    private Task<IReadOnlyList<DelegacionDto>> ConsultarComoAsync(
+        Guid? origen, string? perfil, bool conUsuario = true, bool adminPlataforma = false, bool conServicioPlataforma = true) =>
+        new ObtenerDelegacionesQueryHandler(
+                _contexto, new Sesion(origen, perfil, conUsuario), new Operaciones(_operaciones),
+                conServicioPlataforma ? new PlataformaFalsa(adminPlataforma) : null)
+            .Handle(new ObtenerDelegacionesQuery(), CancellationToken.None);
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    public async Task El_Operador_CAE_externo_que_recibe_la_delegacion_ve_solo_las_suyas(string perfil)
     {
-        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
-        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        var delegaciones = await ConsultarComoAsync(_operador.Id, perfil);
+
+        delegaciones.Select(d => d.Id).Should().BeEquivalentTo([_haciaBeneficiario.Id, _haciaOtra.Id],
+            "sin recorte por Asignacion de Cartera (Q25 del 2026-11-25), y la de Soporte TALVEG no es suya");
+        delegaciones.Should().OnlyContain(d => d.SomosLaConsultora);
+    }
+
+    [Fact]
+    public async Task El_Tenant_propietario_ve_solo_las_que_le_afectan()
+    {
+        var delegaciones = await ConsultarComoAsync(_beneficiario.Id, "Administrador");
+
+        delegaciones.Select(d => d.Id).Should().BeEquivalentTo([_haciaBeneficiario.Id, _soporteAjenoSobreBeneficiario.Id],
+            "las dos tienen al Tenant propietario como beneficiario; la del Operador CAE hacia otra Empresa gestionada no");
+        delegaciones.Should().OnlyContain(d => !d.SomosLaConsultora);
+    }
+
+    [Fact]
+    public async Task Un_tercero_sin_delegaciones_no_ve_ninguna()
+    {
+        var tercero = new Tenant("Tenant sin relacion");
+        _contexto.ListaTenants.Add(tercero);
+
+        (await ConsultarComoAsync(tercero.Id, "Administrador")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Consulta")]
+    [InlineData("Cliente")]
+    [InlineData("ControlAcceso")]
+    [InlineData(null)]
+    public async Task Sin_un_rol_con_autoridad_sobre_la_pantalla_no_ve_nada(string? perfil)
+    {
+        // Control: con el mismo origen y un rol que lee, la lista no esta vacia.
+        (await ConsultarComoAsync(_operador.Id, "GestorCae")).Should().NotBeEmpty();
+
+        (await ConsultarComoAsync(_operador.Id, perfil)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_usuario_o_sin_Tenant_de_origen_falla_cerrado()
+    {
+        (await ConsultarComoAsync(_operador.Id, "Administrador", conUsuario: false, adminPlataforma: true)).Should().BeEmpty();
+        (await ConsultarComoAsync(null, "Administrador", adminPlataforma: true)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_concesion_AdminPlataforma_global_lee_sin_rol_de_Tenant_y_sin_el_servicio_no()
+    {
+        var delegaciones = await ConsultarComoAsync(_plataforma.Id, perfil: null, adminPlataforma: true);
+        delegaciones.Select(d => d.Id).Should().Equal([_soporteAjenoSobreBeneficiario.Id],
+            "acotada igual al Tenant de origen: la plataforma solo ve las delegaciones en las que participa");
+
+        (await ConsultarComoAsync(_plataforma.Id, perfil: null, adminPlataforma: false)).Should().BeEmpty();
+        (await ConsultarComoAsync(_plataforma.Id, perfil: null, conServicioPlataforma: false)).Should().BeEmpty(
+            "sin el servicio de autorizacion de plataforma la entrada queda cerrada");
+    }
+
+    private sealed class PlataformaFalsa(bool global) : CaeManager.Application.Plataforma.IAutorizacionAdminPlataforma
+    {
+        public Task<bool> PuedeSobreTenantAsync(Guid usuarioId, Guid tenantObjetivoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(global);
+
+        public Task<bool> PuedeGlobalmenteAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(global);
+    }
+
+    /// <summary>
+    /// El perfil de la sesión en origen sale por la implementación por defecto de
+    /// <see cref="ICurrentUserService.ObtenerPerfilQueDecideAlcanceAsync"/>, que devuelve este rol.
+    /// </summary>
+    private sealed class Sesion(Guid? origen, string? perfil = "GestorCae", bool conUsuario = true) : ICurrentUserService
+    {
+        private readonly Guid _usuario = Guid.NewGuid();
+
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(conUsuario ? _usuario : null);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult(perfil);
         public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
-        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(origen);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(origen);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 }

@@ -49,8 +49,12 @@ public record CarterasDeOperacion(
 
 /// <summary>
 /// Las personas con cartera viva en los Tenants que opera el Operador CAE de quien pregunta,
-/// por Asignación de Operación (ADR-011 § 2.7, enmienda 2026-10-08); con
-/// <paramref name="TenantId"/>, solo las de ese Tenant propietario. Acotada al propio Operador
+/// por Asignación de Operación (ADR-011 § 2.7, enmienda 2026-10-08): con
+/// <paramref name="TenantId"/>, solo las de ese Tenant propietario; sin él, la unión de todos los
+/// Tenants operados solo si se pide de forma explícita con <paramref name="TodosLosTenantsOperados"/>
+/// (la usa <c>/usuarios</c> en «Asignar empresas»). Sin Tenant y sin esa marca, vacía: olvidar el
+/// Tenant falla cerrado en vez de abrir la unión. No se recorta por Asignación de Cartera
+/// (DECISION_LOG 2026-11-25, Q25). Acotada al propio Operador
 /// CAE: el Tenant de origen de la sesión, nunca un dato de la petición. Vacía si quien pregunta
 /// no tiene, como rol efectivo de la sesión en el Tenant de origen, un rol de gestión CAE que
 /// Identity confirme sobre la cuenta activa del Operador CAE
@@ -67,7 +71,8 @@ public record CarterasDeOperacion(
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
-public record ObtenerPersonasConCarteraQuery(Guid? TenantId = null) : IRequest<IReadOnlyList<CarterasDeOperacion>>;
+public record ObtenerPersonasConCarteraQuery(Guid? TenantId = null, bool TodosLosTenantsOperados = false)
+    : IRequest<IReadOnlyList<CarterasDeOperacion>>;
 
 public class ObtenerPersonasConCarteraQueryHandler(
     ICurrentUserService currentUserService,
@@ -81,6 +86,11 @@ public class ObtenerPersonasConCarteraQueryHandler(
     public async Task<IReadOnlyList<CarterasDeOperacion>> Handle(
         ObtenerPersonasConCarteraQuery request, CancellationToken cancellationToken)
     {
+        // Sin Tenant propietario y sin pedir la unión, vacía: un llamador que olvida el Tenant no
+        // recibe todos los Tenants operados y sus responsables.
+        if (request.TenantId is null && !request.TodosLosTenantsOperados)
+            return [];
+
         var actorId = await currentUserService.ObtenerUsuarioActualIdAsync();
         var origen = await currentUserService.ObtenerTenantOrigenIdAsync();
         if (actorId is null || origen is null)
