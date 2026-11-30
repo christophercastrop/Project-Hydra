@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Documentació pendent</value>
+  </data>
+  <data name="Grupo" xml:space="preserve">
+    <value>Validació</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>Allò que falta a cada Empresa contractista i allò que venç els propers 30 dies.</value>
+  </data>
+  <data name="Resumen" xml:space="preserve">
+    <value>Documents pendents: {0} · Propers a vèncer: {1}</value>
+  </data>
+  <data name="AvisoSinEnvio" xml:space="preserve">
+    <value>L&apos;enviament de la reclamació per correu arribarà més endavant. Avui pots veure aquí allò que falta a cada Empresa contractista.</value>
+  </data>
+  <data name="BuscadorPlaceholder" xml:space="preserve">
+    <value>Filtrar per Empresa contractista</value>
+  </data>
+  <data name="ColEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="ColPendientes" xml:space="preserve">
+    <value>Pendents</value>
+  </data>
+  <data name="ColProximos" xml:space="preserve">
+    <value>Propers a vèncer</value>
+  </data>
+  <data name="ColAcciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="PendientesUno" xml:space="preserve">
+    <value>1 document obligatori</value>
+  </data>
+  <data name="PendientesVarios" xml:space="preserve">
+    <value>{0} documents obligatoris</value>
+  </data>
+  <data name="PendientesEnTolerancia" xml:space="preserve">
+    <value>{0} en tolerància</value>
+  </data>
+  <data name="Ninguno" xml:space="preserve">
+    <value>Cap</value>
+  </data>
+  <data name="ProximosOla" xml:space="preserve">
+    <value>{0} en {1} dies</value>
+  </data>
+  <data name="VerDocumentos" xml:space="preserve">
+    <value>Veure documents</value>
+  </data>
+  <data name="OcultarDocumentos" xml:space="preserve">
+    <value>Amagar documents</value>
+  </data>
+  <data name="Reclamar" xml:space="preserve">
+    <value>Reclamar documentació</value>
+  </data>
+  <data name="DetallePendientes" xml:space="preserve">
+    <value>Documents pendents</value>
+  </data>
+  <data name="DetalleProximos" xml:space="preserve">
+    <value>Propers a vèncer</value>
+  </data>
+  <data name="SujetoEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="SujetoTrabajador" xml:space="preserve">
+    <value>Treballador: {0}</value>
+  </data>
+  <data name="TrabajadorSinNombre" xml:space="preserve">
+    <value>Treballador sense nom disponible</value>
+  </data>
+  <data name="CausaSinDocumento" xml:space="preserve">
+    <value>Sense document validat</value>
+  </data>
+  <data name="CausaVencido" xml:space="preserve">
+    <value>Vençut</value>
+  </data>
+  <data name="CausaVencidoEl" xml:space="preserve">
+    <value>Vençut el {0}</value>
+  </data>
+  <data name="CausaSinFecha" xml:space="preserve">
+    <value>Sense data de venciment</value>
+  </data>
+  <data name="CausaSinAcreditar" xml:space="preserve">
+    <value>Sense acreditar</value>
+  </data>
+  <data name="ToleranciaEl" xml:space="preserve">
+    <value>Vençut el {0}, en tolerància</value>
+  </data>
+  <data name="Tolerancia" xml:space="preserve">
+    <value>Vençut, en tolerància</value>
+  </data>
+  <data name="VenceEl" xml:space="preserve">
+    <value>Venç el {0}</value>
+  </data>
+  <data name="EnDias" xml:space="preserve">
+    <value>D&apos;aquí a {0} dies</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut carregar la documentació pendent</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Torna-ho a provar d&apos;aquí a uns segons.</value>
+  </data>
+  <data name="BotonReintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>No hi ha documentació pendent</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Quan a una Empresa contractista li falti un document obligatori o estigui a punt de vèncer, apareixerà aquí.</value>
+  </data>
+  <data name="SinCoincidenciaTitulo" xml:space="preserve">
+    <value>Cap Empresa contractista coincideix amb el filtre</value>
+  </data>
+  <data name="SinCoincidenciaDescripcion" xml:space="preserve">
+    <value>Prova amb un altre nom o treu el filtre.</value>
+  </data>
+  <data name="QuitarFiltros" xml:space="preserve">
+    <value>Treure els filtres</value>
+  </data>
+</root>

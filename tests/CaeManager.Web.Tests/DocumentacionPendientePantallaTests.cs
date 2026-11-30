@@ -1,0 +1,403 @@
+using System.Reflection;
+using System.Security.Claims;
+using Bunit;
+using CaeManager.Application.Comercial.LineaOutbound;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.Reclamacion.Pages;
+using CaeManager.Web.Services.Autorizacion;
+using FluentAssertions;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// Pantalla «Documentación pendiente» (reclamación de documentación a las Empresas contratistas, maqueta Reclamar): pinta lo que
+/// devuelve <see cref="ObtenerReclamacionRequisitosInboundQuery"/> agrupado por Empresa contratista, con las olas de aviso a 30, 15 y
+/// 7 días, y no envía nada (no hay contacto de reclamación legible ni envío todavía). Los datos son de prueba.
+/// </summary>
+public class DocumentacionPendientePantallaTests : BunitContext
+{
+    private static readonly Guid MoncayoId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
+    private static readonly Guid GallegoId = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
+    private static readonly Guid TgssId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
+    private static readonly Guid FormacionId = Guid.Parse("dddddddd-0000-0000-0000-000000000002");
+    private static readonly Guid AptitudId = Guid.Parse("dddddddd-0000-0000-0000-000000000003");
+    private static readonly Guid PolizaId = Guid.Parse("dddddddd-0000-0000-0000-000000000004");
+    private static readonly Guid LuisId = Guid.Parse("eeeeeeee-0000-0000-0000-000000000001");
+
+    public DocumentacionPendientePantallaTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        this.ConRolDeEscritura();
+    }
+
+    private static RequisitoPendienteDto Pendiente(
+        string requisito, Guid tipo, SujetoDelRequisitoInbound sujeto = SujetoDelRequisitoInbound.EmpresaContratista, string? trabajador = null,
+        Guid? trabajadorId = null, bool enTolerancia = false, CausaNoAptitudInbound? causa = CausaNoAptitudInbound.SinDocumentoValidado,
+        DateOnly? vencimiento = null, Guid? contrato = null) =>
+        new(contrato ?? Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, sujeto, trabajadorId, trabajador, enTolerancia, causa, vencimiento);
+
+    private static AvisoVencimientoDto Aviso(string requisito, Guid tipo, OlaAvisoVencimientoInbound ola, DateOnly vencimiento) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, SujetoDelRequisitoInbound.EmpresaContratista, null, null, ola, vencimiento);
+
+    private static ReclamacionEmpresaContratistaDto Empresa(
+        Guid id, string nombre, IReadOnlyList<RequisitoPendienteDto>? pendientes = null, IReadOnlyList<AvisoVencimientoDto>? avisos = null) =>
+        new(id, nombre, pendientes ?? [], avisos ?? []);
+
+    private sealed class MediadorDePrueba(ReclamacionRequisitosInboundDto datos) : IMediator
+    {
+        public bool Falla { get; set; }
+
+        /// <summary>Retiene la respuesta hasta que el test la suelta.</summary>
+        public TaskCompletionSource? Compuerta { get; set; }
+
+        public ListaSegura<object> Enviadas { get; } = [];
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            Enviadas.Add(request);
+            if (Compuerta is not null)
+                await Compuerta.Task;
+            return (TResponse)(request switch
+            {
+                ObtenerReclamacionRequisitosInboundQuery when Falla => throw new InvalidOperationException("sin selector"),
+                ObtenerReclamacionRequisitosInboundQuery => (object)datos,
+                _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
+            });
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            Task.CompletedTask;
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult<object?>(null);
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Task.CompletedTask;
+    }
+
+    private sealed class UsuarioActualFalso : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("Administrador");
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    private MediadorDePrueba Preparar(params ReclamacionEmpresaContratistaDto[] empresas)
+    {
+        var mediador = new MediadorDePrueba(new ReclamacionRequisitosInboundDto(empresas));
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<ToastService>();
+        Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
+        Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
+        return mediador;
+    }
+
+    private IRenderedComponent<DocumentacionPendiente> Cargada()
+    {
+        var cut = Render<DocumentacionPendiente>();
+        cut.WaitForState(() => !cut.Markup.Contains("esqueleto-lista"), TimeSpan.FromSeconds(5));
+        return cut;
+    }
+
+    // El campo del buscador espera a que se deje de escribir: el test entrega el valor ya, como lo haría al terminar la espera.
+    private static Task Buscar(IRenderedComponent<DocumentacionPendiente> cut, string texto) =>
+        cut.InvokeAsync(() => cut.FindComponent<CampoTexto>().Instance.ValorChanged.InvokeAsync(texto));
+
+    private static ReclamacionEmpresaContratistaDto Moncayo() => Empresa(
+        MoncayoId, "Montajes Moncayo S.L.",
+        [
+            Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31)),
+            Pendiente("Formación en prevención de riesgos", FormacionId, SujetoDelRequisitoInbound.Trabajador, "Ana Bielsa", Guid.NewGuid()),
+        ],
+        [Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7))]);
+
+    // ------------------------------------------------------------ Lectura
+
+    [Fact]
+    public void Pinta_cada_Empresa_contratista_con_lo_que_le_falta_y_los_totales()
+    {
+        Preparar(
+            Empresa(GallegoId, "Limpiezas Gállego S.L.", [Pendiente("Hojas de seguridad", PolizaId)]),
+            Moncayo());
+
+        var cut = Cargada();
+
+        var filas = cut.FindAll("tbody[data-empresa]");
+        filas.Should().HaveCount(2);
+        // La que más debe va primero, aunque la consulta la traiga después.
+        filas[0].TextContent.Should().Contain("Montajes Moncayo S.L.").And.Contain("2 documentos obligatorios");
+        filas[1].TextContent.Should().Contain("Limpiezas Gállego S.L.").And.Contain("1 documento obligatorio");
+        cut.Find("[data-pieza=resumen]").TextContent.Should().Contain("Documentos pendientes: 3").And.Contain("Próximos a vencer: 1");
+        cut.Find("h1").TextContent.Should().Contain("Documentación pendiente");
+    }
+
+    [Fact]
+    public void Pide_a_la_consulta_el_dia_de_hoy_y_no_deja_enviar_nada()
+    {
+        var mediador = Preparar(Moncayo());
+
+        var cut = Cargada();
+
+        mediador.Enviadas.Should().ContainSingle().Which.Should().Be(new ObtenerReclamacionRequisitosInboundQuery());
+        var reclamar = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reclamar documentación");
+        reclamar.HasAttribute("disabled").Should().BeTrue();
+        reclamar.GetAttribute("title").Should().Contain("llegará más adelante");
+        cut.Find("[data-pieza=aviso-sin-envio]").TextContent.Should().Contain("llegará más adelante");
+    }
+
+    [Fact]
+    public void Sin_nada_que_reclamar_lo_dice()
+    {
+        Preparar();
+
+        var cut = Cargada();
+
+        cut.Markup.Should().Contain("No hay documentación pendiente");
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        cut.FindComponents<CampoTexto>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Una_Empresa_sin_pendientes_ni_avisos_no_sale_en_la_lista()
+    {
+        Preparar(Empresa(GallegoId, "Limpiezas Gállego S.L."), Moncayo());
+
+        var cut = Cargada();
+
+        cut.FindAll("tbody[data-empresa]").Should().ContainSingle().Which.TextContent.Should().Contain("Montajes Moncayo S.L.");
+    }
+
+    // ------------------------------------------------------------ Una Empresa agrupa sus pendientes
+
+    [Fact]
+    public void Una_Empresa_contratista_agrupa_sus_pendientes_y_cada_documento_sale_una_vez_aunque_venga_de_dos_contratos()
+    {
+        var repetido = Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31));
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
+        [
+            repetido,
+            repetido with { ContratoAccesoId = Guid.NewGuid(), CentroId = Guid.NewGuid() },
+            Pendiente("Formación en prevención de riesgos", FormacionId, SujetoDelRequisitoInbound.Trabajador, "Ana Bielsa", LuisId),
+            Pendiente("Formación en prevención de riesgos", FormacionId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", Guid.NewGuid()),
+        ]));
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] td[data-celda=pendientes]").TextContent.Should().Contain("3 documentos obligatorios");
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]");
+        detalle.QuerySelectorAll("li").Should().HaveCount(3);
+        detalle.TextContent.Should().Contain("Vencido el 31/10/2026").And.Contain("Trabajador: Ana Bielsa").And.Contain("Trabajador: Luis Ferrer");
+        detalle.TextContent.Split("Certificado de estar al corriente con la TGSS").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Si_un_documento_repetido_esta_en_tolerancia_en_un_contrato_y_no_en_otro_manda_el_que_no_lo_esta()
+    {
+        var enTolerancia = Pendiente("Póliza de responsabilidad civil", PolizaId, enTolerancia: true, causa: null, vencimiento: new DateOnly(2026, 11, 20));
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", [enTolerancia, enTolerancia with { EnTolerancia = false, Causa = CausaNoAptitudInbound.Vencido }]));
+
+        var cut = Cargada();
+
+        var celda = cut.Find("td[data-celda=pendientes]").TextContent;
+        celda.Should().Contain("1 documento obligatorio").And.NotContain("tolerancia");
+    }
+
+    [Fact]
+    public void Los_pendientes_en_tolerancia_y_sin_causa_se_dicen_sin_inventar_un_motivo()
+    {
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
+        [
+            Pendiente("Póliza de responsabilidad civil", PolizaId, enTolerancia: true, causa: null, vencimiento: new DateOnly(2026, 11, 20)),
+            Pendiente("Certificado de aptitud médica", AptitudId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", LuisId, causa: null),
+        ]));
+
+        var cut = Cargada();
+
+        cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("2 documentos obligatorios").And.Contain("1 en tolerancia");
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]").TextContent;
+        detalle.Should().Contain("Vencido el 20/11/2026, en tolerancia").And.Contain("Sin acreditar");
+    }
+
+    // ------------------------------------------------------------ Las olas
+
+    [Fact]
+    public void Las_olas_de_aviso_se_cuentan_de_la_mas_cercana_a_la_mas_lejana_y_el_detalle_dice_cuando_vence()
+    {
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
+        [
+            Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias30, new DateOnly(2026, 12, 30)),
+            Aviso("Certificado de estar al corriente con la TGSS", TgssId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7)),
+            Aviso("Formación en prevención de riesgos", FormacionId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7)),
+            Aviso("Evaluación de riesgos", AptitudId, OlaAvisoVencimientoInbound.Dias15, new DateOnly(2026, 12, 15)),
+        ]));
+
+        var cut = Cargada();
+
+        var celda = cut.Find("td[data-celda=proximos]").TextContent;
+        celda.Should().Contain("2 en 7 días · 1 en 15 días · 1 en 30 días");
+        cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("Ninguno");
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]").TextContent;
+        detalle.Should().Contain("Vence el 30/12/2026").And.Contain("En 30 días").And.Contain("En 15 días").And.Contain("En 7 días");
+    }
+
+    // ------------------------------------------------------------ Estados
+
+    [Fact]
+    public void Mientras_carga_enseña_el_esqueleto_y_despues_la_lista()
+    {
+        var mediador = Preparar(Moncayo());
+        mediador.Compuerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cut = Render<DocumentacionPendiente>();
+
+        cut.Markup.Should().Contain("esqueleto-lista");
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        mediador.Compuerta.SetResult();
+        cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void Si_la_lectura_falla_lo_dice_sin_pintar_datos_y_reintentar_vuelve_a_pedirla()
+    {
+        var mediador = Preparar(Moncayo());
+        mediador.Falla = true;
+
+        var cut = Cargada();
+
+        cut.Markup.Should().Contain("No se pudo cargar la documentación pendiente");
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        mediador.Falla = false;
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task El_filtro_busca_por_nombre_sin_mayusculas_ni_tildes_y_se_puede_quitar()
+    {
+        Preparar(Empresa(GallegoId, "Limpiezas Gállego S.L.", [Pendiente("Hojas de seguridad", PolizaId)]), Moncayo());
+        var cut = Cargada();
+
+        await Buscar(cut, "GALLEGO");
+
+        cut.FindAll("tbody[data-empresa]").Should().ContainSingle().Which.TextContent.Should().Contain("Limpiezas Gállego S.L.");
+
+        await Buscar(cut, "zzz");
+
+        cut.Markup.Should().Contain("Ninguna Empresa contratista coincide con el filtro");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Quitar los filtros").Click();
+        cut.FindAll("tbody[data-empresa]").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Sin_capacidad_la_consulta_devuelve_vacio_y_la_pantalla_no_pinta_ninguna_Empresa()
+    {
+        // Sin ValidarInbound, sin lado de gestión o fuera de la Asignación de Cartera la consulta devuelve el vacío, no un error.
+        Preparar();
+
+        var cut = Cargada();
+
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+        cut.Markup.Should().Contain("No hay documentación pendiente").And.NotContain("Reintentar");
+    }
+
+    [Fact]
+    public void Ni_el_texto_ni_las_etiquetas_llevan_jerga_ni_valores_en_crudo()
+    {
+        Preparar(Moncayo());
+        var cut = Cargada();
+        cut.Find("tbody[data-empresa] button").Click();
+
+        var visible = cut.Find(".contenedor-pagina").TextContent;
+
+        foreach (var prohibido in new[] { "Tenant", "TCE", "TEC", "Inbound", "Outbound", "Dias7", "SinDocumentoValidado", "EmpresaContratista" })
+            visible.Should().NotContain(prohibido);
+    }
+
+    // ------------------------------------------------------------ Autorización
+
+    private static readonly string[] RolesPermitidos = [Roles.Administrador, Roles.DireccionCae, Roles.CoordinadorCae, Roles.GestorCae];
+
+    [Fact]
+    public void La_pagina_solo_admite_los_roles_de_Documentos_por_validar_y_cuelga_de_su_ruta()
+    {
+        var roles = typeof(DocumentacionPendiente).GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>()
+            .SelectMany(a => (a.Roles ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .ToArray();
+
+        roles.Should().BeEquivalentTo(RolesPermitidos);
+        typeof(DocumentacionPendiente).GetCustomAttributes<RouteAttribute>(true).Select(r => r.Template).Should().Equal("/inbound/documentacion-pendiente");
+    }
+
+    // La evaluación que hace AuthorizeRouteView al navegar: la política combinada de sus [Authorize] con la ruta como recurso. Un rol
+    // sin capacidad de validar no la pasa y Routes.razor lo lleva a «Acceso denegado» sin pintar la página ni consultar nada.
+    [Theory]
+    [InlineData(Roles.Administrador, true)]
+    [InlineData(Roles.DireccionCae, true)]
+    [InlineData(Roles.CoordinadorCae, true)]
+    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.Consulta, false)]
+    [InlineData(Roles.ControlAcceso, false)]
+    [InlineData(Roles.Cliente, false)]
+    public async Task Al_navegar_la_autorizacion_admite_a_quien_puede_validar_y_niega_a_los_demas(string rol, bool admitido)
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddAuthorizationCore();
+        servicios.AddSingleton<ICurrentUserService>(new UsuarioConPapel(rol));
+        servicios.AddSingleton<ITenantActual>(new SeleccionEmpresaGestionadaDePrueba());
+        servicios.AddSingleton<ITenantSoloInbound>(new NoSoloInbound());
+        servicios.AddScoped<ICriterioDeOutbound, CriterioDeOutbound>();
+        servicios.AddScoped<IAuthorizationHandler, PaginaDeOutboundPorPapelAuthorizationHandler>();
+        servicios.AddScoped<IAuthorizationHandler, NucleoCerradoConPapelInboundAuthorizationHandler>();
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var politica = await AuthorizationPolicy.CombineAsync(
+            ambito.ServiceProvider.GetRequiredService<IAuthorizationPolicyProvider>(),
+            typeof(DocumentacionPendiente).GetCustomAttributes(true).OfType<IAuthorizeData>());
+        var usuario = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba"));
+
+        var resultado = await ambito.ServiceProvider.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(usuario, new RouteData(typeof(DocumentacionPendiente), new Dictionary<string, object?>()), politica!);
+
+        politica.Should().NotBeNull("la página declara [Authorize]");
+        resultado.Succeeded.Should().Be(admitido, rol);
+    }
+
+    private sealed class UsuarioConPapel(string rol) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+    }
+
+    private sealed class NoSoloInbound : ITenantSoloInbound
+    {
+        public Task<bool> EsSoloInboundAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    }
+}
