@@ -13,7 +13,8 @@
     QUIÉN RECIBE DATOS lo deciden las consultas, como en CabeceraGestorCae:
     - ObtenerPersonasConCarteraQuery: cuenta activa del Operador CAE externo que gestiona este Tenant
       con rol Administrador, Dirección CAE, Coordinador CAE o Gestor CAE: decide el rol efectivo de la
-      sesión en su Tenant de origen e Identity lo confirma.
+      sesión en su Tenant de origen e Identity lo confirma. Gestor CAE solo si este Tenant está en su
+      cartera viva; Coordinador CAE si está en la suya o en la de un Gestor CAE de su equipo.
     - ObtenerOperadoresCaeDeMiTenantQuery: el Administrador del Tenant propietario.
     Con las dos vacías (Consulta, Usuario de Cliente, un Tenant de operación interna, Soporte TALVEG)
     la fila no se pinta.
