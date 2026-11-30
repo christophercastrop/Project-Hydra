@@ -272,7 +272,8 @@ public static class TenantsBeneficiariosAutorizados
 
     /// <summary>
     /// Operación del Tenant entero: sin ninguna dimensión de ámbito. Una sola definición para la vía sin cartera de
-    /// Outbound (<see cref="OperacionesDelTenantEntero"/>) y de Inbound (<see cref="OperacionesInboundQueAutorizan"/>).
+    /// Outbound (<see cref="OperacionesDelTenantEntero"/>) y para toda la vía de Inbound, con cartera o sin ella
+    /// (<see cref="OperacionesInboundQueAutorizan"/>, Q25).
     /// </summary>
     private static readonly System.Linq.Expressions.Expression<Func<AsignacionOperacion, bool>> SinDimensionDeAmbito =
         operacion => operacion.AmbitoRelacionClienteId == null
@@ -343,6 +344,8 @@ public static class TenantsBeneficiariosAutorizados
     /// <item><see cref="RolAcotadoPorCartera"/>: solo aquellas bajo las que tiene Asignación de Cartera vigente.</item>
     /// <item>Cualquier otro perfil, o ninguno: ninguna (fallo cerrado).</item>
     /// </list>
+    /// En los dos casos, solo operaciones del Tenant entero (<see cref="SinDimensionDeAmbito"/>, Q25): una Asignación de
+    /// Operación Inbound con dimensión de ámbito no autoriza a nadie, con cartera o sin ella.
     /// Sin DelegacionTenant: la ampara la línea Inbound vigente del Tenant propietario
     /// (<see cref="IOperacionesQueryContext.OperacionesInboundAmparadas"/>), y se revoca cerrando la operación. Tampoco
     /// abre un Tenant en suspensión operativa ni se abre desde un Operador CAE suspendido (decisión D-3).
@@ -356,11 +359,13 @@ public static class TenantsBeneficiariosAutorizados
     private static IQueryable<AsignacionOperacion> OperacionesInboundPorPerfil(
         IOperacionesQueryContext operaciones, Guid usuarioId, Guid tenantOrigenId, string? rolDeOrigen, DateTime ahora)
     {
-        var vigentes = OperacionesInboundVigentesDeLaOrganizacion(operaciones, tenantOrigenId, ahora);
+        // Q25: una Asignación de Operación Inbound externa es siempre del Tenant entero (AsignacionOperacion.Externa no la
+        // construye acotada). Una fila Inbound con dimensión de ámbito que llegue a la base por otra vía no abre el Tenant TCE a
+        // ningún perfil, tampoco al Gestor CAE con cartera bajo ella: fallo cerrado.
+        var vigentes = OperacionesInboundVigentesDeLaOrganizacion(operaciones, tenantOrigenId, ahora).Where(SinDimensionDeAmbito);
 
         if (rolDeOrigen is not null && RolesConAccesoPorOperacion.Contains(rolDeOrigen))
-            // Del Tenant entero: una operación acotada no se abre sin cartera, como en Outbound.
-            return vigentes.Where(SinDimensionDeAmbito);
+            return vigentes;
 
         if (rolDeOrigen == RolAcotadoPorCartera)
             // La cartera, por el Servicio de su propia Asignación de Operación (ADR-013 § 4.6), y esa operación tiene que
