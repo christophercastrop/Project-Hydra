@@ -35,10 +35,11 @@
 
     Quién recibe datos lo deciden las consultas, no este componente:
     - ObtenerPersonasConCarteraQuery responde a una cuenta activa del Operador CAE externo que
-      gestiona este Tenant (Administrador, Dirección CAE, Coordinador CAE o Gestor CAE de esa
+      gestiona este Tenant (Administrador, Dirección CAE, Coordinador CAE, Consulta o Gestor CAE de esa
       organización): ve a los suyos, sin nombrarle su propia organización. Administrador y Dirección
-      CAE lo reciben siempre; Gestor CAE solo si el Tenant está en su cartera viva, y Coordinador CAE
-      si está en la suya o en la de un Gestor CAE de su equipo.
+      CAE lo reciben siempre; Coordinador CAE y Consulta si su organización opera el Tenant entero;
+      Coordinador CAE, además, si está en su cartera viva o en la de un Gestor CAE de su equipo; Gestor
+      CAE solo si el Tenant está en su cartera viva.
     - ObtenerOperadoresCaeDeMiTenantQuery responde al Administrador del Tenant propietario: ve,
       por cada Asignación de Operación, qué Operador CAE lo gestiona y quién es el principal. Una
       operación sin principal se dice junto a su organización.

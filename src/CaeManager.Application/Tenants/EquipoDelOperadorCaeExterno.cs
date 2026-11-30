@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Usuarios;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Tenants;
 
@@ -107,19 +108,32 @@ public static class EquipoDelOperadorCaeExterno
     /// 2026-11-30, «Solo Inbound»: la Q25 que la convierte en responsabilidad y no en límite vale solo para Inbound).
     ///
     /// <para>
-    /// El rol y su confirmación son los de <see cref="PuedeEnLoteAsync"/>: rol efectivo de la sesión con el ámbito del
-    /// Tenant de origen (nulo en una Sesión Privilegiada de plataforma, Consulta en una sesión limitada a Consulta) y
-    /// cuenta activa con ese mismo rol en Identity. Sin usuario, sin Tenant de origen o sin uno de los cuatro roles del
-    /// equipo, <c>null</c>: la lectura falla cerrado.
+    /// Quién lee: los mismos perfiles que abren un Tenant beneficiario por la vía de Operación
+    /// (<see cref="TenantsBeneficiariosAutorizados.RolesConAccesoPorOperacion"/> y
+    /// <see cref="TenantsBeneficiariosAutorizados.RolAcotadoPorCartera"/>, decisión de Chris del 2026-10-20), como rol
+    /// efectivo de la sesión con el ámbito del Tenant de origen (nulo en una Sesión Privilegiada de plataforma, Consulta
+    /// en una sesión limitada a Consulta) y con la cuenta activa y ese mismo rol en Identity, como en
+    /// <see cref="PuedeEnLoteAsync"/>. Sin usuario, sin Tenant de origen o sin uno de esos perfiles, <c>null</c>: la
+    /// lectura falla cerrado. Leer no es revocar: Consulta lee, pero <see cref="PuedeEnLoteAsync"/> sigue sin ella.
     /// </para>
     /// <para>
-    /// El alcance: Administrador y Dirección CAE, toda la organización (<see cref="AlcanceDeLectura.TodoElOrigen"/>). El
-    /// Gestor CAE, los Tenants propietarios con una Asignación de Cartera viva propia. El Coordinador CAE, los de su
-    /// cartera viva y los de la cartera viva de los Gestores CAE de su equipo (<see cref="IDirectorioEquipoCoordinador"/>,
-    /// la jerarquía <c>CoordinadorUsuarioId</c>): es la regla de lectura de <c>AlcanceDatosService</c> en su Tenant de
-    /// origen (decisión del 2026-10-20, «el Coordinador CAE conserva el alcance de las carteras de su equipo»), más
-    /// estrecha que el Tenant entero y más ancha que la de revocar, que es escritura y exige cartera propia. Las
-    /// carteras salen de <see cref="ICatalogoIncorporacionCartera.ObtenerCarterasVivasAsync"/>: solo Outbound, bajo
+    /// El alcance:
+    /// <list type="bullet">
+    /// <item>Administrador y Dirección CAE: toda la organización (<see cref="AlcanceDeLectura.TodoElOrigen"/>), sin
+    /// cambios.</item>
+    /// <item>Coordinador CAE y Consulta: los Tenants propietarios que su organización opera enteros
+    /// (<see cref="TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion"/>: Asignación de Operación
+    /// de Outbound vigente, externa, no raíz, amparada por su origen y sin ninguna dimensión de ámbito), la misma
+    /// consulta que les abre esos Tenants sin Asignación de Cartera. Una operación acotada no abre su Tenant por esta
+    /// vía: fallo cerrado.</item>
+    /// <item>Coordinador CAE, además: los de su cartera viva y los de la cartera viva de los Gestores CAE de su equipo
+    /// (<see cref="IDirectorioEquipoCoordinador"/>, la jerarquía <c>CoordinadorUsuarioId</c>), que es la regla de
+    /// lectura de <c>AlcanceDatosService</c> en su Tenant de origen (decisión del 2026-10-20, «el Coordinador CAE
+    /// conserva el alcance de las carteras de su equipo»). Así entran los Tenants de una operación acotada.</item>
+    /// <item>Gestor CAE: solo los Tenants propietarios con una Asignación de Cartera viva propia. En Outbound la
+    /// Asignación de Cartera limita su autorización (DECISION_LOG 2026-11-30: la Q25 vale solo para Inbound).</item>
+    /// </list>
+    /// Las carteras salen de <see cref="ICatalogoIncorporacionCartera.ObtenerCarterasVivasAsync"/>: solo Outbound, bajo
     /// una Asignación de Operación vigente en estado y fechas.
     /// </para>
     /// </summary>
@@ -127,6 +141,7 @@ public static class EquipoDelOperadorCaeExterno
         Guid? tenantPropietarioId,
         ICurrentUserService currentUserService, IDirectorioUsuariosService directorioUsuarios,
         ICatalogoIncorporacionCartera catalogo, IDirectorioEquipoCoordinador equipoCoordinador,
+        IOperacionesQueryContext operaciones, ITenantsQueryContext tenants,
         CancellationToken cancellationToken)
     {
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
@@ -138,7 +153,9 @@ public static class EquipoDelOperadorCaeExterno
         using (AmbitoTenantExplicito.Establecer(origen.Value))
         {
             var rol = await currentUserService.ObtenerRolEfectivoAsync();
-            if (rol is not (Administrador or DireccionCae or CoordinadorCae or GestorCae)
+            var porOperacion = rol is not null && TenantsBeneficiariosAutorizados.RolesConAccesoPorOperacion.Contains(rol);
+            if (rol is null
+                || !(porOperacion || rol == TenantsBeneficiariosAutorizados.RolAcotadoPorCartera)
                 || !await directorioUsuarios.EsCuentaActivaConRolAsync(
                     usuarioId.Value, origen.Value, rol, cancellationToken))
                 return null;
@@ -146,16 +163,31 @@ public static class EquipoDelOperadorCaeExterno
             if (rol is Administrador or DireccionCae)
                 return new AlcanceDeLectura(origen.Value, null);
 
-            var personas = new HashSet<Guid> { usuarioId.Value };
-            if (rol is CoordinadorCae)
-                personas.UnionWith((await equipoCoordinador.ObtenerEquipoAsync(usuarioId.Value, cancellationToken))
-                    .Select(m => m.Id));
+            var alcanzados = new HashSet<Guid>();
+            if (porOperacion)
+            {
+                // Coordinador CAE y Consulta: los Tenants operados enteros, por la consulta que define ese universo.
+                var enteros = TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion(
+                    operaciones, tenants, origen.Value, DateTime.UtcNow);
+                if (tenantPropietarioId is { } pedido)
+                    enteros = enteros.Where(o => o.PropietarioTenantId == pedido);
+                alcanzados.UnionWith(await enteros.Select(o => o.PropietarioTenantId).Distinct().ToListAsync(cancellationToken));
+            }
 
-            var carteras = await catalogo.ObtenerCarterasVivasAsync(origen.Value, tenantPropietarioId, cancellationToken);
-            return new AlcanceDeLectura(origen.Value, carteras
-                .Where(c => personas.Contains(c.UsuarioId))
-                .Select(c => c.PropietarioTenantId)
-                .ToHashSet());
+            if (rol is CoordinadorCae or GestorCae)
+            {
+                var personas = new HashSet<Guid> { usuarioId.Value };
+                if (rol is CoordinadorCae)
+                    personas.UnionWith((await equipoCoordinador.ObtenerEquipoAsync(usuarioId.Value, cancellationToken))
+                        .Select(m => m.Id));
+
+                var carteras = await catalogo.ObtenerCarterasVivasAsync(origen.Value, tenantPropietarioId, cancellationToken);
+                alcanzados.UnionWith(carteras
+                    .Where(c => personas.Contains(c.UsuarioId))
+                    .Select(c => c.PropietarioTenantId));
+            }
+
+            return new AlcanceDeLectura(origen.Value, alcanzados);
         }
     }
 }

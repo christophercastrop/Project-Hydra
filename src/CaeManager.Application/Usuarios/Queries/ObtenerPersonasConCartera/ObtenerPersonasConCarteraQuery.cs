@@ -55,17 +55,21 @@ public record CarterasDeOperacion(
 /// (la usa <c>/usuarios</c> en «Asignar empresas»). Sin Tenant y sin esa marca, vacía: olvidar el
 /// Tenant falla cerrado en vez de abrir la unión. Acotada al propio Operador
 /// CAE: el Tenant de origen de la sesión, nunca un dato de la petición. Vacía si quien pregunta
-/// no tiene, como rol efectivo de la sesión en el Tenant de origen, un rol de gestión CAE que
-/// Identity confirme sobre la cuenta activa del Operador CAE
+/// no tiene, como rol efectivo de la sesión en el Tenant de origen, uno de los perfiles de la vía de
+/// Operación (Administrador, Dirección CAE, Coordinador CAE, Consulta o Gestor CAE) que Identity
+/// confirme sobre la cuenta activa del Operador CAE
 /// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>); en particular, vacía para un usuario del propio Tenant propietario, cuya
 /// lectura es <c>ObtenerOperadoresCaeDeMiTenantQuery</c>. Es lectura: quién puede cambiar el
 /// principal lo decide <c>DesignarGestorCaePrincipalCommand</c>.
 ///
 /// <para>
-/// Recorte por Asignación de Cartera (Outbound, donde la cartera limita la autorización: DECISION_LOG
-/// 2026-11-30, «Solo Inbound»): Administrador y Dirección CAE ven todos los Tenants que opera su
-/// organización; el Gestor CAE, solo los Tenants propietarios de su cartera viva; el Coordinador CAE,
-/// los de su cartera viva y los de la de los Gestores CAE de su equipo. También con
+/// Recorte (Outbound; <see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>): Administrador y
+/// Dirección CAE ven todos los Tenants que opera su organización; Coordinador CAE y Consulta, los que
+/// opera enteros (decisión de Chris del 2026-10-20: una Asignación de Operación del Tenant entero, nunca
+/// una acotada); el Coordinador CAE, además, los de su cartera viva y los de la de los Gestores CAE de su
+/// equipo; el Gestor CAE, solo los Tenants propietarios de su cartera viva, porque en Outbound la
+/// Asignación de Cartera limita su autorización (DECISION_LOG 2026-11-30, «Solo Inbound»). Es lectura:
+/// Consulta no designa principal (<c>DesignarGestorCaePrincipalCommand</c> no la admite). También con
 /// <paramref name="TodosLosTenantsOperados"/>: la marca abre la unión, no el recorte. De cada Tenant
 /// que alcanza se ven todas las personas con cartera viva, que es lo que pinta quién responde de él.
 /// Sigue en la lista congelada de la red de lectura: la comprobación de <c>IAlcanceDatosService</c>
@@ -89,7 +93,9 @@ public class ObtenerPersonasConCarteraQueryHandler(
     IDirectorioUsuariosService directorioUsuarios,
     ICatalogoIncorporacionCartera catalogo,
     IOutboundCerradoTenantTec outboundCerrado,
-    IDirectorioEquipoCoordinador equipoCoordinador)
+    IDirectorioEquipoCoordinador equipoCoordinador,
+    IOperacionesQueryContext operaciones,
+    ITenantsQueryContext tenants)
     : IRequestHandler<ObtenerPersonasConCarteraQuery, IReadOnlyList<CarterasDeOperacion>>
 {
     public async Task<IReadOnlyList<CarterasDeOperacion>> Handle(
@@ -103,7 +109,8 @@ public class ObtenerPersonasConCarteraQueryHandler(
         // Rol efectivo de la sesión en el Tenant de origen, confirmado en Identity, y su recorte por
         // cartera viva. Sin rol de negocio falla cerrado: Soporte TALVEG nunca es Operador CAE.
         var alcance = await EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync(
-            request.TenantId, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, cancellationToken);
+            request.TenantId, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, operaciones, tenants,
+            cancellationToken);
         if (alcance is null)
             return [];
         var origen = alcance.OrigenTenantId;

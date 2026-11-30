@@ -226,6 +226,7 @@ public class ObtenerDelegacionesQueryTests
     [Theory]
     [InlineData("GestorCae")]
     [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
     public async Task Desde_el_Tenant_propietario_Gestor_y_Coordinador_CAE_no_ven_las_que_concede(string rol)
     {
         var usuario = Guid.NewGuid();
@@ -256,8 +257,116 @@ public class ObtenerDelegacionesQueryTests
         (await ConsultarComoAsync(tercero.Id, "Administrador")).Should().BeEmpty();
     }
 
+    // ---------- Opción B: Tenant operado entero (decisión de Chris del 2026-10-20) ----------
+
+    private void Operacion(Guid propietario, AmbitoAsignacion? ambito = null, Guid? operador = null,
+        ServicioCae servicio = ServicioCae.Outbound)
+    {
+        var ahora = DateTime.UtcNow;
+        _operaciones.Add(AsignacionOperacion.Externa(
+            propietario, operador ?? _operador.Id, servicio, ambito ?? AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+    }
+
+    /// <summary>
+    /// Coordinador CAE y Consulta (TenantsBeneficiariosAutorizados.RolesConAccesoPorOperacion) leen, sin Asignación de
+    /// Cartera, las delegaciones hacia los Tenants propietarios que su organización opera enteros en Outbound. La
+    /// operación del Tenant entero de otro Operador CAE sobre la otra Empresa gestionada no la abre.
+    /// </summary>
     [Theory]
+    [InlineData("CoordinadorCae")]
     [InlineData("Consulta")]
+    public async Task Coordinador_CAE_y_Consulta_ven_sin_cartera_las_de_los_Tenants_que_su_organizacion_opera_enteros(string rol)
+    {
+        (await ConsultarComoAsync(_operador.Id, rol)).Should().BeEmpty("control: sin operacion del Tenant entero, ninguna");
+
+        Operacion(_beneficiario.Id);
+        Operacion(_otraGestionada.Id, operador: Guid.NewGuid());
+
+        var delegaciones = await ConsultarComoAsync(_operador.Id, rol);
+
+        delegaciones.Select(d => d.Id).Should().Equal([_haciaBeneficiario.Id]);
+        delegaciones.Single().OperacionDelTenantEntero.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Condición 1 de Outbound: el Tenant entero solo se abre con una Asignación de Operación del Tenant entero. Ni una
+    /// acotada a un Cliente empresarial ni una Inbound del Tenant entero abren la lista a Coordinador CAE o a Consulta.
+    /// </summary>
+    [Theory]
+    [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
+    public async Task Una_operacion_acotada_o_Inbound_no_abre_el_Tenant_entero(string rol)
+    {
+        Operacion(_beneficiario.Id, AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()));
+        Operacion(_otraGestionada.Id, servicio: ServicioCae.Inbound);
+
+        (await ConsultarComoAsync(_operador.Id, rol)).Should().BeEmpty();
+
+        Operacion(_beneficiario.Id);
+        (await ConsultarComoAsync(_operador.Id, rol)).Select(d => d.Id).Should().Equal([_haciaBeneficiario.Id],
+            "control positivo: con la del Tenant entero, si");
+    }
+
+    /// <summary>
+    /// Condición 3 de Outbound: en operaciones acotadas, el Coordinador CAE ve las de su cartera y la de su equipo, nada
+    /// más: ni la Empresa gestionada acotada donde solo tiene cartera un Gestor CAE de otro equipo.
+    /// </summary>
+    [Fact]
+    public async Task El_Coordinador_CAE_en_operaciones_acotadas_ve_solo_su_cartera_y_la_de_su_equipo()
+    {
+        var coordinador = Guid.NewGuid();
+        var deSuEquipo = Guid.NewGuid();
+        _equipo.Equipos[coordinador] = [deSuEquipo];
+        Operacion(_beneficiario.Id, AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()));
+        Operacion(_otraGestionada.Id, AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()));
+        CarteraViva(deSuEquipo, _otraGestionada.Id);
+        CarteraViva(Guid.NewGuid(), _beneficiario.Id);
+
+        (await ConsultarComoAsync(_operador.Id, "CoordinadorCae", usuario: coordinador)).Select(d => d.Id)
+            .Should().Equal([_haciaOtra.Id]);
+    }
+
+    /// <summary>
+    /// No se amplía nada al Gestor CAE: aunque su organización opere entero el Tenant propietario, sin cartera viva
+    /// propia no ve su delegación; con ella, sí (control positivo).
+    /// </summary>
+    [Fact]
+    public async Task El_Gestor_CAE_no_ve_el_Tenant_operado_entero_sin_cartera_propia()
+    {
+        var gestor = Guid.NewGuid();
+        Operacion(_beneficiario.Id);
+
+        (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Should().BeEmpty(
+            "en Outbound la Asignacion de Cartera limita la autorizacion del Gestor CAE (DECISION_LOG 2026-11-30)");
+
+        CarteraViva(gestor, _beneficiario.Id);
+        (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Select(d => d.Id)
+            .Should().Equal([_haciaBeneficiario.Id]);
+    }
+
+    /// <summary>
+    /// Condición 2 de Outbound: la regla de lectura no da a Consulta ninguna capacidad de escritura. Lee la delegación
+    /// del Tenant operado entero, pero «Revocar acceso» (EquipoDelOperadorCaeExterno.PuedeAsync) sigue denegado; el
+    /// Administrador del mismo Operador CAE externo, sí (control positivo).
+    /// </summary>
+    [Fact]
+    public async Task Consulta_lee_el_Tenant_operado_entero_pero_no_revoca()
+    {
+        Operacion(_beneficiario.Id);
+        var consulta = new Sesion(_operador.Id, "Consulta");
+        var administrador = new Sesion(_operador.Id, "Administrador");
+        _identity.Asignar(consulta.Usuario, _operador.Id, "Consulta");
+        _identity.Asignar(administrador.Usuario, _operador.Id, "Administrador");
+
+        (await Handler(consulta, null).Handle(new ObtenerDelegacionesQuery(), CancellationToken.None))
+            .Select(d => d.Id).Should().Equal([_haciaBeneficiario.Id]);
+        (await EquipoDelOperadorCaeExterno.PuedeAsync(
+            _operador.Id, _beneficiario.Id, consulta, _identity, _catalogo, CancellationToken.None)).Should().BeFalse();
+        (await EquipoDelOperadorCaeExterno.PuedeAsync(
+            _operador.Id, _beneficiario.Id, administrador, _identity, _catalogo, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("Cliente")]
     [InlineData("ControlAcceso")]
     [InlineData(null)]

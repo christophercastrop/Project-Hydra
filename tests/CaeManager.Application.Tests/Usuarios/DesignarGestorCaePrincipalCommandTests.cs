@@ -47,6 +47,9 @@ public class DesignarGestorCaePrincipalCommandTests
         public BloqueoCarteraUsuarioFalso Bloqueo { get; } = new();
         public DirectorioRolesEnOrigen Roles { get; } = new();
         public DirectorioPorUsuario Cuentas { get; } = new();
+
+        /// <summary>Asignaciones de Operación que leen los perfiles de la vía sin cartera (Coordinador CAE, Consulta).</summary>
+        public List<Domain.Operaciones.AsignacionOperacion> Operaciones { get; } = [];
         public OutboundCerradoTenantTecFijo Outbound { get; init; } = OutboundCerradoTenantTecFijo.Abierto();
         public Guid ActorId { get; init; } = Actor;
         public Guid TenantOrigen { get; init; } = Operador;
@@ -550,9 +553,22 @@ public class DesignarGestorCaePrincipalCommandTests
 
     // ---------- Lectura ----------
 
-    private static ObtenerPersonasConCarteraQueryHandler Lectura(Escenario e) => new(
-        new CurrentUserServicePorAmbito(e.ActorId, e.TenantOrigen, e.RolDeSesion), e.Roles, e.Catalogo, e.Outbound,
-        new EquipoDesdeCuentas(e.Cuentas));
+    private static ObtenerPersonasConCarteraQueryHandler Lectura(Escenario e) => Lectura(
+        e, new CurrentUserServicePorAmbito(e.ActorId, e.TenantOrigen, e.RolDeSesion));
+
+    private static ObtenerPersonasConCarteraQueryHandler Lectura(Escenario e, Application.Common.ICurrentUserService sesion) => new(
+        sesion, e.Roles, e.Catalogo, e.Outbound, new EquipoDesdeCuentas(e.Cuentas),
+        new Integraciones.OperacionesEnMemoria(e.Operaciones, []), new TenantsQueryContextFalso());
+
+    private static void OperacionOutbound(Escenario e, Guid propietario, bool delTenantEntero = true, Guid? operador = null)
+    {
+        var ahora = DateTime.UtcNow;
+        e.Operaciones.Add(Domain.Operaciones.AsignacionOperacion.Externa(
+            propietario, operador ?? Operador, Domain.Operaciones.ServicioCae.Outbound,
+            delTenantEntero ? Domain.Operaciones.AmbitoAsignacion.Universal
+                : Domain.Operaciones.AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()),
+            ahora.AddDays(-1), null, ahora));
+    }
 
     /// <summary>El equipo de un Coordinador CAE tal y como lo da Identity: los Gestores CAE que le reportan.</summary>
     private sealed class EquipoDesdeCuentas(DirectorioPorUsuario cuentas) : CaeManager.Application.Usuarios.IDirectorioEquipoCoordinador
@@ -769,8 +785,101 @@ public class DesignarGestorCaePrincipalCommandTests
         operacion.Apoyos.Single(a => a.UsuarioId == GestorB).Avatar.Should().BeNull();
     }
 
+    // ---------- Opción B: Tenant operado entero (decisión de Chris del 2026-10-20) ----------
+
+    /// <summary>
+    /// Coordinador CAE y Consulta leen, sin Asignación de Cartera, los Tenants propietarios que su organización opera
+    /// enteros en Outbound: «Talleres Norte» sí; «Montajes del Sur», sin operación del Tenant entero de este Operador CAE
+    /// externo (solo la de otro), no. Nombrar «Montajes del Sur» no lo trae.
+    /// </summary>
     [Theory]
-    [InlineData("Consulta", true)]
+    [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
+    public async Task Coordinador_CAE_y_Consulta_leen_sin_cartera_los_Tenants_que_su_organizacion_opera_enteros(string rol)
+    {
+        var actor = Guid.NewGuid();
+        var e = ConDosTenants(actor, rol).ActorConRol(rol);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty(
+            "control: sin cartera ni operacion del Tenant entero, ninguno");
+
+        OperacionOutbound(e, Propietario);
+        OperacionOutbound(e, OtroPropietario, operador: OtroOperador);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().Equal([Propietario]);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().ContainSingle()
+            .Which.Principal!.UsuarioId.Should().Be(GestorA);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(OtroPropietario), default)).Should().BeEmpty();
+    }
+
+    /// <summary>Condición 1 de Outbound: una operación acotada no abre el Tenant entero a Coordinador CAE ni a Consulta.</summary>
+    [Theory]
+    [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
+    public async Task Una_operacion_acotada_no_abre_el_Tenant_sin_cartera(string rol)
+    {
+        var actor = Guid.NewGuid();
+        var e = ConDosTenants(actor, rol).ActorConRol(rol);
+        OperacionOutbound(e, Propietario, delTenantEntero: false);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Condición 3 de Outbound: con operaciones acotadas en los dos Tenants, Coordinador1 ve el de la cartera de su
+    /// equipo (GestorA y GestorB en «Talleres Norte») y nada más: no «Montajes del Sur», donde solo tiene cartera GestorC,
+    /// de otro equipo.
+    /// </summary>
+    [Fact]
+    public async Task El_Coordinador_CAE_en_operaciones_acotadas_lee_solo_su_cartera_y_la_de_su_equipo()
+    {
+        var e = ConDosTenants(Coordinador1, "CoordinadorCae");
+        OperacionOutbound(e, Propietario, delTenantEntero: false);
+        OperacionOutbound(e, OtroPropietario, delTenantEntero: false);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default))
+            .Select(o => o.TenantId).Should().Equal([Propietario]);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(OtroPropietario), default)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Al Gestor CAE no se le amplía nada: con su organización operando entero «Talleres Norte», fuera de cartera no lee
+    /// nada; con cartera viva propia, sí (control positivo).
+    /// </summary>
+    [Fact]
+    public async Task El_Gestor_CAE_fuera_de_cartera_no_lee_el_Tenant_operado_entero()
+    {
+        var fuera = Guid.NewGuid();
+        var e = ConDosTenants(fuera, "GestorCae");
+        e.Cuenta(fuera, "GestorCae", Coordinador1);
+        OperacionOutbound(e, Propietario);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty(
+            "en Outbound la Asignacion de Cartera limita la autorizacion del Gestor CAE (DECISION_LOG 2026-11-30)");
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
+
+        e.Cartera(fuera);
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Condición 2 de Outbound: la regla de lectura no da a Consulta ninguna capacidad de escritura. Lee a quién responde
+    /// de «Talleres Norte», operado entero, pero designar principal se le deniega y nada cambia.
+    /// </summary>
+    [Fact]
+    public async Task Consulta_lee_el_Tenant_operado_entero_pero_no_designa_principal()
+    {
+        var e = new Escenario().ActorConRol("Consulta");
+        OperacionOutbound(e, Propietario);
+
+        (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().ContainSingle();
+
+        (await e.Designar(GestorC)).EsExitoso.Should().BeFalse();
+        e.NadaCambio();
+    }
+
+    [Theory]
     [InlineData("Cliente", true)]
     [InlineData("Administrador", false)] // de otro Operador CAE
     public async Task La_lectura_sale_vacia_para_quien_no_gestiona_o_no_es_de_ese_Operador_CAE(string rol, bool mismoOperador)
@@ -799,13 +908,13 @@ public class DesignarGestorCaePrincipalCommandTests
             "control positivo: la unión pedida de forma explícita sí llega");
         (await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().NotBeEmpty();
 
-        foreach (var sesion in new ICurrentUserService[]
+        foreach (var sesion in new Application.Common.ICurrentUserService[]
                  {
                      new CurrentUserServicePorAmbito(null, e.TenantOrigen, "Administrador"),
                      new CurrentUserServicePorAmbito(e.ActorId, null, "Administrador"),
                  })
         {
-            var sinIdentidad = new ObtenerPersonasConCarteraQueryHandler(sesion, e.Roles, e.Catalogo, e.Outbound, new EquipoDesdeCuentas(e.Cuentas));
+            var sinIdentidad = Lectura(e, sesion);
             (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default)).Should().BeEmpty();
             (await sinIdentidad.Handle(new ObtenerPersonasConCarteraQuery(Propietario), default)).Should().BeEmpty();
         }
@@ -829,8 +938,10 @@ public class DesignarGestorCaePrincipalCommandTests
         var origen = dondeTieneElRol == "talveg" ? TenantTalveg : Operador;
         var e = new Escenario { TenantOrigen = origen, RolDeSesion = rolDeSesion };
         e.Roles.Asignar(Actor, dondeTieneElRol == "otro-tenant" ? OtroOperador : origen, rolEnIdentity);
-        // Con cartera viva propia, para que al Gestor CAE no lo vacíe el recorte por cartera: aquí se prueba el rol.
+        // Con cartera viva propia, para que al Gestor CAE no lo vacíe el recorte por cartera: aquí se prueba el rol. Y con
+        // el Tenant operado entero: la sesión limitada a Consulta tampoco lo lee por esa vía, porque Identity no la confirma.
         e.Cartera(Actor);
+        OperacionOutbound(e, Propietario);
 
         var operaciones = await Lectura(e).Handle(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), default);
 

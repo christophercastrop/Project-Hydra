@@ -83,21 +83,23 @@ public record DelegacionDto(
 /// <b>Quién lee.</b> La lista sale siempre acotada al Tenant de origen: cada extremo de la
 /// DelegacionTenant (el Tenant propietario y el Operador CAE externo que la recibe) ve solo las
 /// suyas, y un tercero no ve ninguna. Sin usuario o sin Tenant de origen, vacía. Lee quien tiene
-/// uno de los cuatro roles de <see cref="EquipoDelOperadorCaeExterno"/> (Administrador, Dirección
-/// CAE, Coordinador CAE y Gestor CAE) como rol efectivo de la sesión en el Tenant de origen,
-/// confirmado en Identity sobre la cuenta activa
-/// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>, el mismo criterio que revocar):
-/// una Sesión Privilegiada de plataforma no tiene rol de negocio y una sesión limitada a Consulta es
-/// Consulta, aunque el perfil de la cuenta sea otro. Consulta, Cliente, Control de acceso o un rol
-/// nulo no leen la lista.
+/// uno de los perfiles que abren un Tenant beneficiario por la vía de Operación (Administrador,
+/// Dirección CAE, Coordinador CAE, Consulta y Gestor CAE; decisión de Chris del 2026-10-20) como rol
+/// efectivo de la sesión en el Tenant de origen, confirmado en Identity sobre la cuenta activa
+/// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>): una Sesión Privilegiada de
+/// plataforma no tiene rol de negocio, y una sesión limitada a Consulta sobre una cuenta de otro perfil
+/// no la confirma Identity. Cliente, Control de acceso o un rol nulo no leen la lista. Leer no es
+/// revocar: «Revocar acceso» sigue sin Consulta (<see cref="EquipoDelOperadorCaeExterno.PuedeAsync"/>).
 /// </para>
 /// <para>
-/// <b>Recorte por Asignación de Cartera (Outbound).</b> En Outbound la cartera limita la
-/// autorización (DECISION_LOG 2026-11-30, «Solo Inbound»). Administrador y Dirección CAE ven todas
-/// las del Tenant de origen. Gestor CAE y Coordinador CAE solo las que su organización recibe como
-/// Operador CAE externo hacia un Tenant propietario de su cartera viva (el Coordinador CAE, también
-/// la de los Gestores CAE de su equipo); las que su Tenant de origen concede como Tenant propietario
-/// no las ven, igual que no las revocan ni las reactivan.
+/// <b>Recorte (Outbound).</b> Administrador y Dirección CAE ven todas las del Tenant de origen.
+/// Coordinador CAE y Consulta, las que su organización recibe como Operador CAE externo hacia un
+/// Tenant propietario que opera entero (Asignación de Operación del Tenant entero; una acotada no lo
+/// abre). El Coordinador CAE, además, las de los Tenants propietarios de su cartera viva y de la de los
+/// Gestores CAE de su equipo. El Gestor CAE, solo las de su cartera viva: en Outbound la Asignación de
+/// Cartera limita su autorización (DECISION_LOG 2026-11-30, «Solo Inbound»). Las que su Tenant de
+/// origen concede como Tenant propietario no las ven estos tres perfiles, igual que no las revocan ni
+/// las reactivan.
 /// </para>
 /// <para>
 /// La única otra entrada es la concesión AdminPlataforma global vigente
@@ -127,7 +129,7 @@ public class ObtenerDelegacionesQueryHandler(
         if (usuarioId is null || tenantOrigenId is null) return [];
 
         var alcance = await EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync(
-            null, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, cancellationToken);
+            null, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, operaciones, dbContext, cancellationToken);
         if (alcance is not { TodoElOrigen: true }
             && autorizacionPlataforma is not null
             && await autorizacionPlataforma.PuedeGlobalmenteAsync(usuarioId.Value, cancellationToken))
@@ -158,7 +160,7 @@ public class ObtenerDelegacionesQueryHandler(
             })
             .ToListAsync(cancellationToken);
 
-        // Gestor CAE y Coordinador CAE: solo como Operador CAE externo y hacia un Tenant propietario de su cartera viva.
+        // Coordinador CAE, Consulta y Gestor CAE: solo como Operador CAE externo y hacia un Tenant propietario que alcanzan.
         if (!alcance.TodoElOrigen)
             delegaciones = delegaciones
                 .Where(d => d.TenantConsultoraId == tenantOrigenId.Value && alcance.Alcanza(d.TenantClienteId))
