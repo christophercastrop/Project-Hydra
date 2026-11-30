@@ -1,5 +1,7 @@
 @page "/vision-cartera"
-@rendermode InteractiveServer
+@* Sin prerender (R-01): OnInitializedAsync carga los KPI de la cartera y no persiste su estado; con prerender corría dos
+   veces. El token antifalsificación llega igual que en Mi trabajo (M-23). *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae}")]
 @attribute [CaeManager.Web.Services.Autorizacion.PaginaDeOutbound]
@@ -7,6 +9,7 @@
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
 
 @*
     Visión de cartera contra su mockup Gen 2 («Vision Cartera TALVEG.dc.html»).

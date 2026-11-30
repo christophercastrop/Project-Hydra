@@ -1,5 +1,7 @@
 @page "/configuracion/plataforma"
-@rendermode InteractiveServer
+@* Sin prerender (R-01): OnInitializedAsync carga la identidad y la sesión y no persiste su estado; con prerender corría
+   dos veces. El token antifalsificación llega igual que en Mi trabajo (M-23). *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize]
 @using CaeManager.Application.Plataforma.Commands.AutoConcederPrivilegio
@@ -23,6 +25,7 @@
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>Administración global — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"Administración global — {Marca.Nombre}")" />
 
 <div class="contenedor-pagina administracion-global">
     <a href="/configuracion" class="enlace-volver-configuracion">
