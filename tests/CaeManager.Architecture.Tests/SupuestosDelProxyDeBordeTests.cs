@@ -108,9 +108,7 @@ public class SupuestosDelProxyDeBordeTests
     [InlineData("import \t comprimir_publica\r")]
     [InlineData("import comprimir_publica # y un comentario")]
     [InlineData("import comprimir_publica #sin espacio tras la almohadilla")]
-    [InlineData("import \"comprimir_publica\"")]
-    [InlineData("import `comprimir_publica`")]
-    public void La_normalizacion_unifica_el_separador_y_descarta_comentarios_y_comillas(string linea)
+    public void La_normalizacion_unifica_el_separador_y_descarta_comentarios(string linea)
     {
         LineasNormalizadas(linea).Should().Equal("import comprimir_publica");
         EsImportDeCompresion(LineasNormalizadas(linea).Single()).Should().BeTrue();
@@ -124,27 +122,88 @@ public class SupuestosDelProxyDeBordeTests
     }
 
     /// <summary>
+    /// Este trinquete lee el Caddyfile línea a línea, y Caddy lo lee por tokens:
+    /// lo que hace que un token no sea lo que parece en su línea (una barra
+    /// invertida que une la línea siguiente, un heredoc, unas comillas que
+    /// agrupan o abarcan líneas, una sustitución en tiempo de carga como
+    /// <c>{$VAR:valor}</c> o <c>{args[0]}</c>) no se puede ver desde aquí. Esas
+    /// construcciones están prohibidas en el Caddyfile, salvo las dos
+    /// sustituciones de entorno que ya usa. Cada elemento devuelto describe una.
+    /// </summary>
+    private static List<string> ConstruccionesQueElAnalisisNoVe(string caddyfile)
+    {
+        var problemas = new List<string>();
+
+        foreach (var cruda in caddyfile.Split('\n').Select(l => l.TrimEnd()))
+            if (cruda.EndsWith('\\'))
+                problemas.Add($"barra invertida al final de línea (también en un comentario): {cruda.Trim()}");
+
+        string[] sustitucionesPermitidas = ["{$DOMINIO} {", "email {$ACME_EMAIL}"];
+        foreach (var linea in LineasNormalizadas(caddyfile))
+        {
+            if (linea.Contains("<<"))
+                problemas.Add($"heredoc: {linea}");
+            if (linea.Contains('\\'))
+                problemas.Add($"barra invertida: {linea}");
+            if (linea.Count(c => c == '"') % 2 != 0 || linea.Count(c => c == '`') % 2 != 0)
+                problemas.Add($"comillas sin cerrar en la línea: {linea}");
+            if (Regex.IsMatch(linea, @"\{(\$|env\.|file\.|args)") && !sustitucionesPermitidas.Contains(linea))
+                problemas.Add($"sustitución en tiempo de carga: {linea}");
+            if (Regex.IsMatch(linea, @"import|encode|comprimir|^not |^@", RegexOptions.IgnoreCase)
+                && linea.IndexOfAny(['"', '`']) >= 0)
+                problemas.Add($"comillas en una directiva de compresión o de matcher: {linea}");
+        }
+        return problemas;
+    }
+
+    [Fact]
+    public void El_Caddyfile_no_usa_construcciones_que_el_analisis_por_lineas_no_ve()
+    {
+        ConstruccionesQueElAnalisisNoVe(File.ReadAllText(RutaDeDespliegue("Caddyfile"))).Should().BeEmpty(
+            "Caddy lee tokens y este trinquete lee líneas: cualquiera de estas construcciones permitiría " +
+            "importar un segundo compresor o vaciar @comprimible sin que las aserciones lo vean");
+    }
+
+    [Theory]
+    [InlineData("import \\\n\tcomprimir_publica")]
+    [InlineData("import {$NO_DEFINIDA:comprimir_publica}")]
+    [InlineData("{$NO_DEFINIDA:encode} zstd gzip")]
+    [InlineData("(z) {\n\timport {args[0]}\n}")]
+    [InlineData("not path \"/cuenta /cuenta/*\"")]
+    [InlineData("not header \"Sec-Fetch-Site cross-site\"")]
+    [InlineData("import \"comprimir_publica\"")]
+    [InlineData("import `comprimir_publica`")]
+    [InlineData("not header X-Nada <<TXT")]
+    [InlineData("not header X-Nada \"")]
+    [InlineData("not path /cuenta /cuenta/* # \\")]
+    [InlineData("# comentario con barra \\")]
+    public void Las_construcciones_que_el_analisis_por_lineas_no_ve_se_detectan(string caddyfile)
+    {
+        ConstruccionesQueElAnalisisNoVe(caddyfile).Should().NotBeEmpty();
+    }
+
+    /// <summary>
     /// Cada línea con cualquier espacio en blanco colapsado a un único espacio y
-    /// recortada, sin el comentario final, sin comillas (Caddy quita las comillas
-    /// del token: <c>import "comprimir_publica"</c> es el mismo import) y sin las
-    /// líneas vacías o solo de comentario. Todas las comparaciones de directivas
-    /// de este fichero se hacen sobre esta forma y no sobre el texto crudo.
+    /// recortada, sin el comentario final y sin las líneas vacías o solo de
+    /// comentario. Todas las comparaciones de directivas de este fichero se hacen
+    /// sobre esta forma y no sobre el texto crudo. Las comillas NO se quitan: dan
+    /// rojo en <see cref="ConstruccionesQueElAnalisisNoVe"/>.
     /// </summary>
     private static string[] LineasNormalizadas(string caddyfile) =>
         caddyfile.Split('\n')
-            .Select(l => Regex.Replace(l, "[\"`]", ""))
             .Select(l => Regex.Replace(l, @"(^|\s)#.*$", ""))
             .Select(l => Regex.Replace(l, @"\s+", " ").Trim())
             .Where(l => l.Length > 0)
             .ToArray();
 
     /// <summary>
-    /// Un <c>import</c> cuyo destino empieza por <c>comprimir</c>: sin distinguir
-    /// mayúsculas (más estricto que Caddy, así que ante la duda da rojo) y con
-    /// cualquier argumento de más, que tampoco lo deja pasar.
+    /// Un <c>import</c> que nombra <c>comprimir</c> en cualquier posición (también
+    /// como argumento de otro snippet): sin distinguir mayúsculas (más estricto
+    /// que Caddy, así que ante la duda da rojo) y con cualquier argumento de más,
+    /// que tampoco lo deja pasar.
     /// </summary>
     private static bool EsImportDeCompresion(string directiva) =>
-        Regex.IsMatch(directiva, @"^import comprimir", RegexOptions.IgnoreCase);
+        Regex.IsMatch(directiva, @"^import .*comprimir", RegexOptions.IgnoreCase);
 
     private static int Llaves(string linea) => linea.Count(c => c == '{') - linea.Count(c => c == '}');
 
