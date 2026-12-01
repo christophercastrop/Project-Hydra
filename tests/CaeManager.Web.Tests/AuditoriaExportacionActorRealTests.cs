@@ -1,6 +1,7 @@
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Web.Features.Auditoria;
 using ClosedXML.Excel;
 using FluentAssertions;
@@ -19,6 +20,7 @@ public class AuditoriaExportacionActorRealTests
     private static readonly Guid Simulado = Guid.NewGuid();
     private static readonly Guid Real = Guid.NewGuid();
     private static readonly Guid Ajeno = Guid.NewGuid();
+    private static readonly Guid SinLecturaRegistrada = Guid.NewGuid();
 
     [Fact]
     public async Task Con_un_Usuario_simulado_el_Excel_nombra_al_Actor_real_en_su_propia_columna()
@@ -42,6 +44,24 @@ public class AuditoriaExportacionActorRealTests
         hoja.Cell(2, 5).GetString().Should().Be("Nombre no disponible");
     }
 
+    [Fact]
+    public async Task Un_Actor_real_cuya_lectura_privilegiada_no_quedo_registrada_sale_como_nombre_no_disponible_y_no_vacio()
+    {
+        var hoja = await ExportarAsync(Fila("RegistroAcceso", "SalidaRegistrada", Simulado, SinLecturaRegistrada));
+
+        hoja.Cell(2, 5).GetString().Should().Be("Nombre no disponible", "una celda vacía se leería como «sin impersonación»");
+    }
+
+    [Fact]
+    public async Task Filtrar_por_la_comprobacion_de_credencial_consta_en_el_rastro_con_su_tipo_y_no_como_otro()
+    {
+        var registro = new RegistroExportacionFalso();
+
+        await AuditoriaEndpoints.ExportarAsync(RegistroAuditoria.EntidadTipoComprobacionCredencial, null, null, new Mediador([]), registro, default);
+
+        registro.Criterios.Should().Contain(new KeyValuePair<string, string>("entidad", RegistroAuditoria.EntidadTipoComprobacionCredencial));
+    }
+
     private static RegistroAuditoriaListaDto Fila(string entidad, string accion, Guid? usuario, Guid? actorReal) =>
         new(Guid.NewGuid(), entidad, Guid.NewGuid(), accion, usuario, DateTime.UtcNow, false, false, null, actorReal);
 
@@ -57,8 +77,14 @@ public class AuditoriaExportacionActorRealTests
 
     private sealed class RegistroExportacionFalso : IRegistroExportacionService
     {
+        public IReadOnlyDictionary<string, string> Criterios { get; private set; } = new Dictionary<string, string>();
+
         public Task RegistrarAsync(string entidadTipo, int filas, IReadOnlyDictionary<string, string> criterios,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            Criterios = criterios;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class Mediador(RegistroAuditoriaListaDto[] filas) : IMediator
@@ -76,7 +102,8 @@ public class AuditoriaExportacionActorRealTests
         }
 
         private static NombreCuentaDto? NombreDe(Guid id) =>
-            id == Simulado ? new NombreCuentaDto("Marta Ruiz", "marta@example.test")
+            id == SinLecturaRegistrada ? throw new LecturaPrivilegiadaNoRegistradaException("test")
+            : id == Simulado ?new NombreCuentaDto("Marta Ruiz", "marta@example.test")
             : id == Real ? new NombreCuentaDto("Pablo Soto", "pablo@example.test")
             : null;
 

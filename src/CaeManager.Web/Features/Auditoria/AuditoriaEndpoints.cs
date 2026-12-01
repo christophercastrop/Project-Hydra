@@ -107,8 +107,10 @@ public static class AuditoriaEndpoints
     private static string? EntidadParaElRastro(string? entidad) =>
         string.IsNullOrWhiteSpace(entidad) ? null : EntidadesDelDominio.Contains(entidad) ? entidad : "otro";
 
+    // La comprobación de credencial guarda un tipo de entidad que no es una clase del Domain: el filtro de la pantalla lo ofrece.
     private static readonly HashSet<string> EntidadesDelDominio =
-        typeof(RegistroAuditoria).Assembly.GetExportedTypes().Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        typeof(RegistroAuditoria).Assembly.GetExportedTypes().Select(t => t.Name)
+            .Append(RegistroAuditoria.EntidadTipoComprobacionCredencial).ToHashSet(StringComparer.Ordinal);
 
     public static async Task<IResult> ExportarAsync(
         string? entidad, string? desde, string? hasta, IMediator mediator, [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion, CancellationToken cancellationToken)

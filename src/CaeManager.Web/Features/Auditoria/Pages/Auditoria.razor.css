@@ -27,7 +27,7 @@
 }
 
 .etiqueta-actor-auditoria {
-    font-size: var(--font-caption);
+    font: var(--font-caption);
     color: var(--color-text-muted);
 }
 
