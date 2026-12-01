@@ -1,0 +1,357 @@
+using System.Reflection;
+using System.Security.Claims;
+using CaeManager.Web.Services;
+using FluentAssertions;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+using HubDeBlazor = Microsoft.AspNetCore.Components.Server.ComponentHub;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// <see cref="FiltroCircuitosBlazor"/> con el tope de <see cref="AdmisionDelCircuito"/>. El hub se simula como en
+/// ASP.NET Core 10.0.15: <c>StartCircuit</c>/<c>ResumeCircuit</c> crean un scope (el circuito), le instalan el principal
+/// de la conexión (<c>SetCircuitUser</c>) y devuelven el secreto; <c>ConnectCircuit</c> traspasa el transporte, instala
+/// el principal y envía los renders pendientes. Lo que el test observa de la simulación es si el hub llegó a invocarse.
+/// Ningún scope se desecha: es lo que pasa cuando el framework retira un circuito reanudado sin <c>DisposeAsync</c>.
+/// </summary>
+public sealed class FiltroCircuitosBlazorTests : IDisposable
+{
+    private const int Tope = 2;
+    private static readonly TimeSpan Retencion = TimeSpan.FromMinutes(3);
+    private static readonly Guid UsuarioA = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000a");
+    private static readonly Guid UsuarioB = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000b");
+
+    private readonly ServiceProvider _raiz;
+    private readonly RegistroCircuitosPorUsuario _registro = new();
+    private readonly RelojManual _reloj = new();
+    private readonly FiltroCircuitosBlazor _filtro;
+    private readonly Dictionary<string, IServiceScope> _circuitos = new(StringComparer.Ordinal);
+    private readonly List<string> _traspasos = [];
+
+    public FiltroCircuitosBlazorTests()
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddHttpContextAccessor();
+        servicios.AddSingleton(_registro);
+        servicios.Configure<OpcionesLimiteCircuitos>(o => o.CircuitosPorUsuario = Tope);
+        servicios.AddScoped<AdmisionDelCircuito>();
+        servicios.AddScoped<AuthenticationStateProvider, ProveedorAutenticacionRevalidada>();
+        _raiz = servicios.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        _filtro = new FiltroCircuitosBlazor(
+            Options.Create(new CircuitOptions { DisconnectedCircuitRetentionPeriod = Retencion }),
+            NullLogger<FiltroCircuitosBlazor>.Instance, _reloj);
+    }
+
+    [Fact]
+    public async Task Un_ResumeCircuit_que_se_desconecta_antes_de_UpdateRootComponents_devuelve_el_hueco_al_vencer_la_retencion()
+    {
+        // Codex r2, hallazgo 1: el framework lo expulsa sin DisposeAsync, así que ni el scope ni los handlers liberan.
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion, "ResumeCircuit");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1);
+
+        await Desconectar(conexion);
+        _reloj.Avanzar(Retencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "mientras puede reconectarse, sigue contado");
+
+        _reloj.Avanzar(FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0, "fuera del registro del framework, el hueco vuelve sin desechar el scope");
+
+        (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
+        _traspasos.Should().BeEmpty("vencido, su secreto ya no recupera el circuito sin contarlo");
+    }
+
+    [Fact]
+    public async Task ConnectCircuit_con_la_cookie_de_otro_Actor_real_se_rechaza_antes_de_traspasar_el_transporte()
+    {
+        // Codex r2, hallazgo 2: si el hub llega a invocarse, SendPendingBatches envía a B los renders pendientes de A.
+        var secretoDeA = await NacerAdmitido(Conexion(UsuarioA));
+
+        (await Reconectar(Conexion(UsuarioB), secretoDeA)).Should().Be(false);
+        (await Reconectar(ConexionSinSesion(), secretoDeA)).Should().Be(false);
+
+        _traspasos.Should().BeEmpty("el hub de Blazor no llega a ver la reconexión");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1);
+        _registro.Abiertos(Clave(UsuarioB)).Should().Be(0);
+        var proveedor = (ISesionDeCircuitoInvalidable)_circuitos[secretoDeA].ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        proveedor.SesionInvalidada.Should().BeFalse("el circuito de A sigue intacto para A");
+    }
+
+    [Fact]
+    public async Task Un_circuito_nacido_sin_sesion_no_lo_toma_una_conexion_con_sesion()
+    {
+        var secreto = await NacerAdmitido(ConexionSinSesion());
+
+        (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
+
+        _traspasos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_conexion_con_circuito_no_puede_conectarse_a_otro_y_ningun_circuito_queda_huerfano()
+    {
+        // Codex r2, hallazgo 3: S1 con C1 que se conecta a C0 dejaba C1 en ConnectedCircuits sin conexión, contado siempre.
+        var s0 = Conexion(UsuarioA);
+        var s1 = Conexion(UsuarioA);
+        var c0 = await NacerAdmitido(s0);
+        await Nacer(s1);
+
+        (await Reconectar(s1, c0)).Should().Be(false);
+        _traspasos.Should().BeEmpty("la conexión ya tiene su circuito: no se sustituye");
+
+        await Desconectar(s0);
+        await Desconectar(s1);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0, "cada circuito se fue con su conexión: ninguno queda contado");
+    }
+
+    [Fact]
+    public async Task Reconectar_con_el_mismo_Actor_real_pasa_y_el_cierre_tardio_de_la_conexion_antigua_no_libera()
+    {
+        var antigua = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(antigua);
+        var nueva = Conexion(UsuarioA);
+
+        (await Reconectar(nueva, secreto)).Should().Be(true);
+        _traspasos.Should().ContainSingle();
+
+        // El cierre de la conexión antigua llega después de la reconexión (CircuitRegistry.DisconnectCore lo ignora).
+        await Desconectar(antigua);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el circuito sigue vivo en la conexión nueva");
+
+        await Desconectar(nueva);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_reconexion_en_curso_aplaza_la_devolucion_del_hueco()
+    {
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion);
+        await Desconectar(conexion);
+        var respuestaDelHub = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var reconexion = _filtro.InvokeMethodAsync(
+            Invocacion(Conexion(UsuarioA), "ConnectCircuit", secreto), _ => new ValueTask<object?>(respuestaDelHub.Task));
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el hub aún puede devolver el circuito a la conexión nueva");
+
+        respuestaDelHub.SetResult(false);
+        (await reconexion).Should().Be(false);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Desechar_el_circuito_y_vencer_la_retencion_devuelven_un_solo_hueco()
+    {
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion);
+        await Nacer(Conexion(UsuarioA));
+
+        _circuitos[secreto].Dispose();
+        await Desconectar(conexion);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el otro circuito sigue contado");
+    }
+
+    [Fact]
+    public async Task Un_StartCircuit_rechazado_por_el_tope_no_queda_conocido_ni_contado()
+    {
+        await Nacer(Conexion(UsuarioA));
+        await Nacer(Conexion(UsuarioA));
+        var rechazada = Conexion(UsuarioA);
+
+        (await Nacer(rechazada)).Should().BeNull();
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(Tope);
+        await Desconectar(rechazada);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(Tope, "el rechazado no devuelve un hueco que no ocupó");
+    }
+
+    [Fact]
+    public async Task Un_circuito_que_nace_en_una_conexion_ya_cerrandose_tambien_devuelve_el_hueco()
+    {
+        // OnDisconnectedAsync pudo correr antes de que el filtro ligara el circuito a la conexión.
+        var principal = Conexion(UsuarioA).User!;
+        await NacerAdmitido(new ConexionDePrueba(principal, abortada: true));
+
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_secreto_que_el_filtro_no_emitio_no_llega_al_hub()
+    {
+        (await Reconectar(Conexion(UsuarioA), "secreto-de-otro-proceso")).Should().Be(false);
+
+        _traspasos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Otro_hub_no_pasa_por_el_filtro()
+    {
+        var invocado = false;
+        var contexto = new HubInvocationContext(Conexion(UsuarioB), _raiz, new OtroHub(),
+            typeof(OtroHub).GetMethod(nameof(OtroHub.ConnectCircuit))!, ["desconocido"]);
+
+        await _filtro.InvokeMethodAsync(contexto, _ =>
+        {
+            invocado = true;
+            return new ValueTask<object?>(true);
+        });
+
+        invocado.Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_nombre_del_hub_de_Blazor_es_el_del_framework()
+    {
+        // Solo una comprobación del nombre que usa el filtro; el filtro no usa reflexión.
+        var tipo = typeof(CircuitOptions).Assembly.GetType(FiltroCircuitosBlazor.NombreDelHubDeBlazor);
+
+        tipo.Should().NotBeNull("si el framework lo renombra, el filtro dejaría de actuar sin fallar");
+        tipo!.IsSubclassOf(typeof(Hub)).Should().BeTrue();
+    }
+
+    public void Dispose()
+    {
+        foreach (var circuito in _circuitos.Values)
+            circuito.Dispose();
+        _raiz.Dispose();
+    }
+
+    /// <summary><see cref="Nacer"/> de un circuito que el tope admite: devuelve su secreto.</summary>
+    private async Task<string> NacerAdmitido(ConexionDePrueba conexion, string metodo = "StartCircuit")
+    {
+        var secreto = await Nacer(conexion, metodo);
+        secreto.Should().NotBeNull();
+        return secreto!;
+    }
+
+    /// <summary>Simula <c>StartCircuit</c> o <c>ResumeCircuit</c>: devuelve el secreto, o nulo si el nacimiento lanza.</summary>
+    private async Task<string?> Nacer(ConexionDePrueba conexion, string metodo = "StartCircuit")
+    {
+        var resultado = await _filtro.InvokeMethodAsync(Invocacion(conexion, metodo), _ =>
+        {
+            var circuito = _raiz.CreateScope();
+            try
+            {
+                Instalar(circuito, conexion.User!);
+            }
+            catch (LimiteCircuitosExcedidoException)
+            {
+                // StartCircuit captura la excepción, aborta la conexión y devuelve nulo sin registrar el circuito.
+                circuito.Dispose();
+                return new ValueTask<object?>((object?)null);
+            }
+
+            var secreto = Guid.NewGuid().ToString("N");
+            _circuitos[secreto] = circuito;
+            return new ValueTask<object?>(secreto);
+        });
+        return (string?)resultado;
+    }
+
+    /// <summary>Simula <c>ConnectCircuit</c>: traspasa el transporte, instala el principal y envía lo pendiente.</summary>
+    private async Task<object?> Reconectar(ConexionDePrueba conexion, string secreto) =>
+        await _filtro.InvokeMethodAsync(Invocacion(conexion, "ConnectCircuit", secreto), _ =>
+        {
+            if (!_circuitos.TryGetValue(secreto, out var circuito))
+                return new ValueTask<object?>(false);
+
+            _traspasos.Add(secreto);
+            Instalar(circuito, conexion.User!);
+            return new ValueTask<object?>(true);
+        });
+
+    private Task Desconectar(ConexionDePrueba conexion) =>
+        _filtro.OnDisconnectedAsync(new HubLifetimeContext(conexion, _raiz, new HubDeBlazor()), null, (_, _) => Task.CompletedTask);
+
+    private HubInvocationContext Invocacion(ConexionDePrueba conexion, string metodo, params object?[] argumentos) =>
+        new(conexion, _raiz, new HubDeBlazor(), typeof(HubDeBlazor).GetMethod(metodo)!, argumentos);
+
+    private static void Instalar(IServiceScope circuito, ClaimsPrincipal principal) =>
+        ((IHostEnvironmentAuthenticationStateProvider)circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>())
+            .SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+
+    private static string Clave(Guid usuario) => usuario.ToString("N");
+
+    private static ConexionDePrueba Conexion(Guid usuario) =>
+        new(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuario.ToString())], "Identity.Application")));
+
+    private static ConexionDePrueba ConexionSinSesion() => new(new ClaimsPrincipal(new ClaimsIdentity()));
+
+    private sealed class ConexionDePrueba(ClaimsPrincipal usuario, bool abortada = false) : HubCallerContext
+    {
+        public override string ConnectionId { get; } = Guid.NewGuid().ToString("N");
+        public override string? UserIdentifier => null;
+        public override ClaimsPrincipal? User => usuario;
+        public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
+        public override IFeatureCollection Features { get; } = new FeatureCollection();
+        public override CancellationToken ConnectionAborted => abortada ? new CancellationToken(true) : CancellationToken.None;
+        public override void Abort() { }
+    }
+
+    private sealed class OtroHub : Hub
+    {
+        public bool ConnectCircuit(string secreto) => secreto.Length > 0;
+    }
+
+    /// <summary>Reloj que solo avanza a mano y dispara los temporizadores vencidos.</summary>
+    private sealed class RelojManual : TimeProvider
+    {
+        private readonly List<Temporizador> _temporizadores = [];
+        private DateTimeOffset _ahora = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _ahora;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var temporizador = new Temporizador(callback, state, _ahora + dueTime);
+            _temporizadores.Add(temporizador);
+            return temporizador;
+        }
+
+        public void Avanzar(TimeSpan tiempo)
+        {
+            _ahora += tiempo;
+            while (_temporizadores.FirstOrDefault(t => !t.Anulado && t.Vence <= _ahora) is { } vencido)
+            {
+                vencido.Anulado = true;
+                vencido.Disparar();
+            }
+        }
+
+        private sealed class Temporizador(TimerCallback callback, object? state, DateTimeOffset vence) : ITimer
+        {
+            public DateTimeOffset Vence { get; } = vence;
+            public bool Anulado { get; set; }
+
+            public void Disparar() => callback(state);
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+
+            public void Dispose() => Anulado = true;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+}

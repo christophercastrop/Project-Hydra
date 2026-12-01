@@ -1,0 +1,263 @@
+using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
+
+namespace CaeManager.Web.Services;
+
+/// <summary>
+/// Filtro de SignalR sobre el hub de Blazor Server (<c>ComponentHub</c>, en <c>/_blazor</c>) que completa el tope de
+/// circuitos por usuario de <see cref="AdmisionDelCircuito"/> en lo que el proveedor de autenticación no ve: qué conexión
+/// lleva qué circuito, a quién se admitió cada uno antes de que el framework lo traspase, y cuándo deja de poder volver.
+/// Singleton: lo comparten todas las conexiones del proceso. Se registra en las <c>HubOptions</c> globales porque
+/// <c>ComponentHub</c> es interno del framework; solo actúa si el hub es ese.
+///
+/// <para>
+/// <b>Por qué hace falta</b> (ASP.NET Core 10.0.15, <c>ComponentHub</c> y <c>CircuitRegistry</c>):
+/// <list type="number">
+/// <item><c>ConnectCircuit</c> traspasa el transporte (<c>ConnectAsync</c> → <c>Client.Transfer</c>), luego instala el
+/// principal y llama a <c>SendPendingBatches</c>: si el proveedor deja el circuito anónimo, los renders pendientes de
+/// A ya salen hacia la conexión de B. Hay que rechazar la reconexión de otro Actor real antes de llamar al hub.</item>
+/// <item><c>ConnectCircuit</c>, a diferencia de <c>StartCircuit</c> y <c>ResumeCircuit</c>, no comprueba si la conexión
+/// ya tenía circuito: el anterior se queda en <c>ConnectedCircuits</c> sin conexión que lo retire, contado para
+/// siempre. Una conexión con circuito no se conecta a otro.</item>
+/// <item>Un circuito reanudado (<c>ResumeCircuit</c>) que se desconecta antes de su primera <c>UpdateRootComponents</c>
+/// conserva el estado persistido pendiente; al expirar su retención, <c>PauseAndDisposeCircuitEntry</c> lo descarta
+/// sin <c>DisposeAsync</c>, así que su scope nunca se desecha y el hueco no volvía. Lo mismo si la pausa del circuito
+/// falla antes de desecharlo. Por eso el hueco se devuelve también aquí: cuando la última conexión que tuvo el
+/// circuito se cierra y pasa la retención de circuitos desconectados (más un margen) sin que otra lo reconecte, el
+/// circuito ya no está en el registro del framework. A partir de ahí su secreto deja de valer en este filtro, de modo
+/// que ningún <c>ConnectCircuit</c> tardío lo recupera sin contar. Si el framework sí lo desechó, la liberación es la
+/// misma de <see cref="AdmisionDelCircuito.Liberar"/>, que devuelve el hueco una sola vez.</item>
+/// </list>
+/// </para>
+///
+/// <para>
+/// Los secretos se comparan tal cual los devolvió <c>StartCircuit</c> o <c>ResumeCircuit</c>: uno que este filtro no
+/// emitió (de otro proceso, caducado o codificado de otra forma) se rechaza como si el circuito no existiera, que es lo
+/// que el framework contesta para un circuito que ya no tiene. Las conexiones de un mismo cliente se procesan de una en
+/// una (<c>MaximumParallelInvocationsPerClient = 1</c>, que Blazor exige), así que los <c>Items</c> de la conexión no
+/// tienen carreras; el estado compartido va bajo cerrojo.
+/// </para>
+/// </summary>
+public sealed class FiltroCircuitosBlazor(
+    IOptions<CircuitOptions> opcionesCircuito,
+    ILogger<FiltroCircuitosBlazor> logger,
+    TimeProvider? reloj = null) : IHubFilter
+{
+    /// <summary>Nombre completo de <c>ComponentHub</c>, interno en <c>Microsoft.AspNetCore.Components.Server</c>.</summary>
+    public const string NombreDelHubDeBlazor = "Microsoft.AspNetCore.Components.Server.ComponentHub";
+
+    /// <summary>
+    /// Tiempo que se espera, además de <see cref="CircuitOptions.DisconnectedCircuitRetentionPeriod"/>, antes de dar por
+    /// retirado un circuito desconectado: cubre el salto al grupo de hilos con que la caché de memoria expulsa la entrada.
+    /// </summary>
+    public static readonly TimeSpan MargenTrasLaRetencion = TimeSpan.FromSeconds(30);
+
+    private static readonly object ClaveDelVinculo = new();
+
+    private readonly Dictionary<string, CircuitoConocido> _conocidos = new(StringComparer.Ordinal);
+    private readonly Lock _cerrojo = new();
+    private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
+
+    public async ValueTask<object?> InvokeMethodAsync(
+        HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
+    {
+        if (!EsElHubDeBlazor(invocationContext.Hub))
+            return await next(invocationContext);
+
+        return invocationContext.HubMethodName switch
+        {
+            "StartCircuit" or "ResumeCircuit" => await NacerAsync(invocationContext, next),
+            "ConnectCircuit" => await ReconectarAsync(invocationContext, next),
+            _ => await next(invocationContext),
+        };
+    }
+
+    public async Task OnDisconnectedAsync(
+        HubLifetimeContext context, Exception? exception, Func<HubLifetimeContext, Exception?, Task> next)
+    {
+        try
+        {
+            // El hub pasa antes el circuito a retenido (DisconnectAsync): la retención empieza antes que el plazo de aquí.
+            await next(context, exception);
+        }
+        finally
+        {
+            if (EsElHubDeBlazor(context.Hub)
+                && context.Context.Items.TryGetValue(ClaveDelVinculo, out var valor)
+                && valor is Vinculo vinculo)
+                Programar(vinculo);
+        }
+    }
+
+    private async ValueTask<object?> NacerAsync(
+        HubInvocationContext contexto, Func<HubInvocationContext, ValueTask<object?>> siguiente)
+    {
+        var nacimiento = new NacimientoDeCircuito();
+        var anterior = NacimientoDeCircuito.Actual;
+        NacimientoDeCircuito.Actual = nacimiento;
+        object? resultado;
+        try
+        {
+            resultado = await siguiente(contexto);
+        }
+        finally
+        {
+            NacimientoDeCircuito.Actual = anterior;
+        }
+
+        if (resultado is not string { Length: > 0 } secreto)
+        {
+            // Sin secreto no hay circuito registrado al que volver: si llegó a admitirse, el hueco no se queda ocupado.
+            nacimiento.Admision?.Liberar();
+            return resultado;
+        }
+
+        var circuito = new CircuitoConocido(
+            secreto, RegistroCircuitosPorUsuario.ClaveDelActorReal(contexto.Context.User), nacimiento.Admision);
+        lock (_cerrojo)
+            _conocidos[secreto] = circuito;
+
+        Ligar(contexto.Context, new Vinculo(circuito, 0));
+        return resultado;
+    }
+
+    private async ValueTask<object?> ReconectarAsync(
+        HubInvocationContext contexto, Func<HubInvocationContext, ValueTask<object?>> siguiente)
+    {
+        if (contexto.Context.Items.ContainsKey(ClaveDelVinculo))
+        {
+            // Sin Id de usuario, de circuito ni de conexión, igual que el resto de avisos del tope.
+            logger.LogWarning("ConnectCircuit rechazado: la conexión ya tiene un circuito.");
+            return false;
+        }
+
+        var secreto = contexto.HubMethodArguments is [string texto] ? texto : null;
+        var clave = RegistroCircuitosPorUsuario.ClaveDelActorReal(contexto.Context.User);
+        CircuitoConocido? circuito;
+        bool deOtroActorReal;
+        lock (_cerrojo)
+        {
+            _conocidos.TryGetValue(secreto ?? string.Empty, out circuito);
+            deOtroActorReal = circuito is not null && !string.Equals(circuito.Propietario, clave, StringComparison.Ordinal);
+            if (circuito is not null && !deOtroActorReal)
+                circuito.ReconexionesEnCurso++;
+        }
+
+        if (circuito is null)
+        {
+            logger.LogDebug("ConnectCircuit rechazado: circuito desconocido en este proceso.");
+            return false;
+        }
+
+        if (deOtroActorReal)
+        {
+            logger.LogWarning("ConnectCircuit rechazado: el circuito se abrió con otro Actor real.");
+            return false;
+        }
+
+        object? resultado = null;
+        Vinculo? vinculo = null;
+        try
+        {
+            resultado = await siguiente(contexto);
+        }
+        finally
+        {
+            lock (_cerrojo)
+            {
+                circuito.ReconexionesEnCurso--;
+                if (resultado is true)
+                    vinculo = new Vinculo(circuito, ++circuito.Generacion);
+            }
+        }
+
+        if (vinculo is not null)
+            Ligar(contexto.Context, vinculo);
+        return resultado;
+    }
+
+    private void Ligar(HubCallerContext conexion, Vinculo vinculo)
+    {
+        conexion.Items[ClaveDelVinculo] = vinculo;
+        // Si la conexión ya se está cerrando, su OnDisconnectedAsync puede haber corrido antes de este vínculo y no
+        // programaría nada: se programa aquí. Un segundo vencimiento de la misma generación no libera dos veces.
+        if (conexion.ConnectionAborted.IsCancellationRequested)
+            Programar(vinculo);
+    }
+
+    private void Programar(Vinculo vinculo)
+    {
+        var plazo = opcionesCircuito.Value.DisconnectedCircuitRetentionPeriod + MargenTrasLaRetencion;
+        // Un temporizador de TimeProvider queda enraizado mientras está programado; es de un solo disparo.
+        _reloj.CreateTimer(static estado => ((Vencimiento)estado!).Vencer(), new Vencimiento(this, vinculo),
+            plazo, Timeout.InfiniteTimeSpan);
+    }
+
+    private void Vencer(Vinculo vinculo)
+    {
+        var circuito = vinculo.Circuito;
+        bool reprogramar;
+        lock (_cerrojo)
+        {
+            // Otra conexión lo tomó después de esta: su propio cierre decidirá.
+            if (circuito.Generacion != vinculo.Generacion)
+                return;
+
+            reprogramar = circuito.ReconexionesEnCurso > 0;
+            if (!reprogramar && _conocidos.TryGetValue(circuito.Secreto, out var actual) && ReferenceEquals(actual, circuito))
+                _conocidos.Remove(circuito.Secreto);
+        }
+
+        if (reprogramar)
+            Programar(vinculo);
+        else
+            circuito.Admision?.Liberar();
+    }
+
+    private static bool EsElHubDeBlazor(Hub? hub) =>
+        string.Equals(hub?.GetType().FullName, NombreDelHubDeBlazor, StringComparison.Ordinal);
+
+    private sealed class CircuitoConocido(string secreto, string? propietario, AdmisionDelCircuito? admision)
+    {
+        public string Secreto { get; } = secreto;
+
+        /// <summary>Actor real con que nació (<see cref="RegistroCircuitosPorUsuario.ClaveDelActorReal"/>; nulo sin sesión).</summary>
+        public string? Propietario { get; } = propietario;
+
+        public AdmisionDelCircuito? Admision { get; } = admision;
+
+        /// <summary>Cuántas veces una conexión lo ha tomado; cambia con cada reconexión que el hub acepta.</summary>
+        public int Generacion { get; set; }
+
+        public int ReconexionesEnCurso { get; set; }
+    }
+
+    /// <summary>La conexión lleva este circuito desde la generación indicada.</summary>
+    private sealed record Vinculo(CircuitoConocido Circuito, int Generacion);
+
+    private sealed class Vencimiento(FiltroCircuitosBlazor filtro, Vinculo vinculo)
+    {
+        public void Vencer() => filtro.Vencer(vinculo);
+    }
+}
+
+/// <summary>
+/// Enlaza, dentro de una invocación de <c>StartCircuit</c> o <c>ResumeCircuit</c>, el circuito que nace con el
+/// <see cref="FiltroCircuitosBlazor"/> que la envuelve: <see cref="AdmisionDelCircuito"/> se apunta aquí al admitirse,
+/// en la misma llamada (<c>CircuitFactory.CreateCircuitHostAsync</c> → <c>SetCircuitUser</c>).
+/// </summary>
+internal sealed class NacimientoDeCircuito
+{
+    private static readonly AsyncLocal<NacimientoDeCircuito?> EnCurso = new();
+
+    public static NacimientoDeCircuito? Actual
+    {
+        get => EnCurso.Value;
+        set => EnCurso.Value = value;
+    }
+
+    public AdmisionDelCircuito? Admision { get; private set; }
+
+    public void Registrar(AdmisionDelCircuito admision) => Admision ??= admision;
+}

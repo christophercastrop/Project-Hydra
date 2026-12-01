@@ -29,6 +29,18 @@ public class LimiteCircuitosRegistradoEnProgramTests
     }
 
     [Fact]
+    public void Program_registra_el_filtro_del_hub_de_Blazor_singleton_en_las_HubOptions()
+    {
+        var codigo = ProgramSinComentarios();
+
+        codigo.Should().Contain("AddSingleton<CaeManager.Web.Services.FiltroCircuitosBlazor>",
+            "lleva los secretos emitidos y su Actor real: una instancia por conexión no vería los circuitos de las demás");
+        Regex.IsMatch(codigo, @"Configure<Microsoft\.AspNetCore\.SignalR\.HubOptions>\(\s*(\w+)\s*=>\s*Microsoft\.AspNetCore\.SignalR\.HubOptionsExtensions\.AddFilter<CaeManager\.Web\.Services\.FiltroCircuitosBlazor>\(\1\)\)")
+            .Should().BeTrue("sin el filtro, ConnectCircuit traspasa el transporte a otro Actor real y los circuitos " +
+                             "que el framework retira sin desecharse no devuelven su hueco");
+    }
+
+    [Fact]
     public void El_limitador_global_encadena_el_limitador_de_blazor()
     {
         Regex.IsMatch(ProgramSinComentarios(),

@@ -69,8 +69,9 @@ public sealed class LimiteCircuitosPorUsuarioTests : IDisposable
     [Fact]
     public void Un_circuito_huerfano_tras_ConnectCircuit_a_otro_circuito_sigue_contado_hasta_desecharse()
     {
-        // S0 crea C0; S1 crea C1; S1 se reconecta a C0 y ambas conexiones se cierran. C1 queda registrado sin conexión
-        // que lo retire: con el tope contado al nacer, sigue ocupando su hueco en vez de quedar fuera de la cuenta.
+        // Solo el proveedor, sin el filtro del hub: si S1, con C1, llegara a reconectarse a C0, C1 seguiría contado
+        // (nunca fuera de la cuenta). Que S1 no pueda hacerlo, y que el hueco vuelva sin desechar el scope, lo fija
+        // FiltroCircuitosBlazorTests.
         var c0 = Nacer(Principal(UsuarioA));
         var c1 = Nacer(Principal(UsuarioA));
         Instalar(c0, Principal(UsuarioA))();

@@ -48,9 +48,11 @@ namespace CaeManager.Web.Services;
 /// al nacer (<c>StartCircuit</c>, <c>ResumeCircuit</c>) y al reconectarse
 /// (<c>ConnectCircuit</c>). Antes de instalarlo se consulta
 /// <see cref="AdmisionDelCircuito"/>: al nacer, el circuito que pasa del tope por
-/// usuario se rechaza sin instalar nada; al reconectarse con otro Actor real, el
-/// circuito queda anónimo y con la sesión invalidada en vez de pasar a ese otro
-/// usuario. Las llamadas internas del bucle de revalidación no pasan por aquí.
+/// usuario se rechaza sin instalar nada. La reconexión con otro Actor real la
+/// rechaza antes <see cref="FiltroCircuitosBlazor"/>, sin que el framework traspase el
+/// transporte ni envíe los renders pendientes; si aun así llegara aquí, el circuito
+/// queda anónimo y con la sesión invalidada en vez de pasar a ese otro usuario. Las
+/// llamadas internas del bucle de revalidación no pasan por aquí.
 /// </para>
 /// </summary>
 public sealed class ProveedorAutenticacionRevalidada(
@@ -74,6 +76,7 @@ public sealed class ProveedorAutenticacionRevalidada(
         if (admision?.AlFijarPrincipal(authenticationStateTask) == ResultadoAdmision.ActorRealDistinto)
         {
             _sesionInvalidada = true;
+            // Segunda línea: FiltroCircuitosBlazor ya rechaza este ConnectCircuit antes de traspasar el transporte.
             // Sin Id de usuario ni de circuito, igual que el resto de avisos de este proveedor.
             _logger.LogWarning("Reconexión de un circuito con otro Actor real; el circuito queda sin sesión.");
             SetAuthenticationState(Task.FromResult(new AuthenticationState(new System.Security.Claims.ClaimsPrincipal(

@@ -127,9 +127,17 @@ public enum ResultadoAdmision
 /// </para>
 ///
 /// <para>
-/// <b>Una reconexión no cambia de Actor real.</b> Un circuito admitido como A que se reconecta con la cookie de B no se
-/// traspasa ni se recuenta: el proveedor lo deja anónimo y con la sesión invalidada, el mismo camino que una sesión que
-/// deja de valer. Así B no usa un circuito contado contra A ni el estado de componentes que cargó A.
+/// <b>Una reconexión no cambia de Actor real.</b> <see cref="FiltroCircuitosBlazor"/> rechaza el <c>ConnectCircuit</c>
+/// de otro Actor real antes de que el framework traspase el transporte, que es lo que impide que B reciba los renders
+/// pendientes de A. Si aun así llegara aquí (sin el filtro), el proveedor no traspasa ni recuenta el circuito: lo deja
+/// anónimo y con la sesión invalidada, el mismo camino que una sesión que deja de valer.
+/// </para>
+///
+/// <para>
+/// <b>Devolución del hueco.</b> Una sola vez (<see cref="Liberar"/>), por el primero de tres caminos: el desechado del
+/// scope, que el framework hace al retirar el circuito con <c>DisposeAsync</c>; <see cref="LiberacionDelCupoAlCerrarCircuito"/>
+/// en los circuitos que resolvieron sus handlers; y <see cref="FiltroCircuitosBlazor"/> cuando el circuito sale del
+/// registro sin <c>DisposeAsync</c> (reanudado sin <c>UpdateRootComponents</c> que expira, o pausa fallida).
 /// </para>
 ///
 /// <para>
@@ -172,20 +180,24 @@ public sealed class AdmisionDelCircuito(
                     : ResultadoAdmision.ActorRealDistinto;
 
             _nacido = true;
-            if (clave is null)
-                return ResultadoAdmision.Admitido;
-
-            var tope = opciones.Value.CircuitosPorUsuario;
-            if (!registro.TryAdmitir(clave, tope, out var abiertos))
+            if (clave is not null)
             {
-                // Sin Id de usuario, de circuito ni IP: el registro dice que el tope actúa, no a quién.
-                logger.LogWarning(
-                    "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",
-                    abiertos, tope);
-                throw new LimiteCircuitosExcedidoException("Tope de circuitos por usuario alcanzado.");
+                var tope = opciones.Value.CircuitosPorUsuario;
+                if (!registro.TryAdmitir(clave, tope, out var abiertos))
+                {
+                    // Sin Id de usuario, de circuito ni IP: el registro dice que el tope actúa, no a quién.
+                    logger.LogWarning(
+                        "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",
+                        abiertos, tope);
+                    throw new LimiteCircuitosExcedidoException("Tope de circuitos por usuario alcanzado.");
+                }
+
+                _admitido = clave;
             }
 
-            _admitido = clave;
+            // El filtro del hub que envuelve este nacimiento devuelve el hueco si el framework retira el circuito sin
+            // desechar su scope (ver FiltroCircuitosBlazor).
+            NacimientoDeCircuito.Actual?.Registrar(this);
             return ResultadoAdmision.Admitido;
         }
     }
@@ -195,7 +207,7 @@ public sealed class AdmisionDelCircuito(
 
     /// <summary>
     /// Devuelve el hueco una sola vez, la llame quien la llame: <see cref="LiberacionDelCupoAlCerrarCircuito"/> al cerrar
-    /// el circuito o el desechado del scope.
+    /// el circuito, el desechado del scope o <see cref="FiltroCircuitosBlazor"/> cuando el circuito ya no puede volver.
     /// </summary>
     public void Liberar()
     {
