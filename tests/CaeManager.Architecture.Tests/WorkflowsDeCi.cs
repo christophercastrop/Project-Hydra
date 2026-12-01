@@ -10,7 +10,7 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 internal static class WorkflowsDeCi
 {
-    private static readonly Regex InicioDeJob = new(@"^  [A-Za-z0-9_-]+:\s*(#.*)?$", RegexOptions.Compiled);
+    private static readonly Regex InicioDeJob = new(@"^  [""']?[A-Za-z0-9_-]+[""']?:\s*(#.*)?$", RegexOptions.Compiled);
 
     private static readonly Regex InicioDeJobs = new(@"^jobs:\s*(#.*)?$", RegexOptions.Compiled);
 
@@ -47,7 +47,7 @@ internal static class WorkflowsDeCi
             {
                 if (actual is not null)
                     yield return new Job(actual, bloque);
-                actual = linea.Split('#')[0].Trim().TrimEnd(':');
+                actual = linea.Split('#')[0].Trim().TrimEnd(':').Trim('"', '\'');
                 bloque = [];
                 continue;
             }

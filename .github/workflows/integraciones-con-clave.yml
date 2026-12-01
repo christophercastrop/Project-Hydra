@@ -213,6 +213,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
 
       # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
       # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
@@ -394,6 +396,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
 
       - name: Restaurar y compilar los tests de la Web
         if: steps.clave.outputs.hay_clave == 'true'
@@ -501,6 +505,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
 
       - name: Restaurar y compilar los tests de la Web
         if: steps.clave.outputs.hay_clave == 'true'

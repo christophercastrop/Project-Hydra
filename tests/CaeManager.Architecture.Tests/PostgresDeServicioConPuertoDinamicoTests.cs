@@ -84,7 +84,7 @@ public class PostgresDeServicioConPuertoDinamicoTests
         FallosDe("c2.yml", Workflow("postgres", ["          - 5432"], sigueSiFalla, usoDePg))
             .Fallos.Should().ContainSingle().Which.Should().Contain("continue-on-error");
 
-        var otroPuerto =PasoBueno("postgres").Replace("ports['5432']", "ports['5433']");
+        var otroPuerto = PasoBueno("postgres").Replace("ports['5432']", "ports['5433']");
         FallosDe("d.yml", Workflow("postgres", ["          - 5432"], otroPuerto, usoDePg))
             .Fallos.Should().ContainSingle().Which.Should().Contain("no lee");
 

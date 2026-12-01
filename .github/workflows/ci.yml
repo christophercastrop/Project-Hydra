@@ -75,10 +75,12 @@ jobs:
   # de una acción), y no se intenta enumerarlos. En su lugar, ningún job
   # sensible restaura caché: ningún job de deploy.yml, ni con `environment:`,
   # secretos distintos del GITHUB_TOKEN, escritura o `pull_request_target`,
-  # usa actions/cache*, un `cache:` distinto de false, cache-from/cache-to, ni
-  # una acción con caché implícita sin apagarla (trivy-action sin
-  # `cache: false`, setup-node sin `package-manager-cache: false`, setup-go
-  # sin `cache: false`). El test de arriba lo exige.
+  # usa actions/cache*, un `cache:` distinto de false ni cache-from/cache-to, y
+  # solo usa acciones de una lista cerrada del test de arriba, cada una con su
+  # caché apagada de forma explícita aunque hoy venga apagada por defecto
+  # (setup-dotnet, setup-trivy y trivy-action con `cache: false`, codeql init
+  # sin dependency-caching ni trap-caching). Una acción nueva en un job
+  # sensible deja el test en rojo hasta que se revisa si restaura caché.
   # Riesgo residual declarado (Chris, 2026-12-01, «cerrar por consumidor»): el
   # runner es persistente y comparte el ámbito de caché, en un repositorio
   # privado con solo ramas propias. deploy.yml arranca staging por

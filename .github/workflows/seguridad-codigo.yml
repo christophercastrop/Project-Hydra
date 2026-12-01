@@ -117,6 +117,10 @@ jobs:
           languages: ${{ matrix.lenguaje }}
           build-mode: none
           queries: security-extended
+          # Job con escritura: sin las cachés de dependencias ni TRAP, que saldrían
+          # de la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          dependency-caching: false
+          trap-caching: false
 
       - name: Analizar
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3

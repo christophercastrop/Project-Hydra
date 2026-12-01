@@ -17,7 +17,8 @@ namespace CaeManager.Architecture.Tests;
 /// repositorio), ni vive en un workflow <c>pull_request_target</c>.</item>
 /// <item>Un job sensible (de deploy.yml, o con environment, secretos, escritura o
 /// <c>pull_request_target</c>) no consume la caché de Actions, ni explícita ni la
-/// implícita de una acción (trivy-action, setup-node, setup-go), porque la del
+/// de una acción: solo usa acciones de una lista cerrada, con su caché apagada de
+/// forma explícita, porque la del
 /// ámbito de main la puede escribir cualquier job del runner propio. Se cierra
 /// por el consumidor, sin enumerar productores (Chris, 2026-12-01).</item>
 /// </list>
@@ -47,21 +48,37 @@ public class RunnerPropioSinSecretosNiEscrituraTests
         @"^(ubuntu-(latest|\d{2}\.\d{2})(-arm)?|windows-(latest|\d{4})(-arm)?|macos-(latest|\d{2})(-large|-xlarge)?)$",
         RegexOptions.Compiled);
 
+    /// <summary>
+    /// Caché declarada a mano: actions/cache*, una clave <c>cache</c> (en bloque, en
+    /// flujo o entre comillas) distinta de false, o cache-from/cache-to.
+    /// </summary>
     private static readonly Regex UsaCacheExplicita = new(
-        @"uses:\s*actions/cache\b|^\s*cache:\s*(?!false\s*(#.*)?$)\S|cache-from:|cache-to:", RegexOptions.Compiled);
+        @"uses:\s*[""']?actions/cache\b|^\s*-?\s*[""']?cache[""']?\s*:\s*(?!false\s*(#.*)?$)\S|[{,]\s*[""']?cache[""']?\s*:\s*(?!false\b)|cache-from|cache-to",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    private static readonly Regex AccionDelPaso = new(@"uses:\s*(?<accion>[^@\s]+)", RegexOptions.Compiled);
+    private static readonly Regex AccionDelPaso = new(@"uses:\s*[""']?(?<accion>[^@\s""']+)", RegexOptions.Compiled);
 
     /// <summary>
-    /// Acciones que restauran la caché de Actions por defecto, con la línea que la
-    /// apaga. Un job sensible que las use sin esa línea consume la caché del ámbito
-    /// de main, que también escriben jobs del runner propio.
+    /// Lista CERRADA de acciones que un job sensible puede usar, cada una con las
+    /// líneas que apagan su caché de Actions cuando la tiene (aunque hoy venga
+    /// apagada por defecto: setup-node y setup-go la encendieron en una versión
+    /// mayor, y Dependabot sube versiones solo). Una acción que no esté aquí deja
+    /// el test en rojo: antes de añadirla hay que mirar si restaura caché.
     /// </summary>
-    private static readonly Dictionary<string, string> CacheImplicita = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string[]> AccionesPermitidasEnJobsSensibles = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["aquasecurity/trivy-action"] = "cache: false",
-        ["actions/setup-node"] = "package-manager-cache: false",
-        ["actions/setup-go"] = "cache: false",
+        ["actions/checkout"] = [],
+        ["actions/upload-artifact"] = [],
+        ["actions/download-artifact"] = [],
+        ["actions/github-script"] = [],
+        ["grafana/setup-k6-action"] = [],
+        ["github/codeql-action/analyze"] = [],
+        ["github/codeql-action/init"] = ["dependency-caching: false", "trap-caching: false"],
+        ["actions/setup-dotnet"] = ["cache: false"],
+        ["actions/setup-node"] = ["package-manager-cache: false"],
+        ["actions/setup-go"] = ["cache: false"],
+        ["aquasecurity/setup-trivy"] = ["cache: false"],
+        ["aquasecurity/trivy-action"] = ["cache: false"],
     };
 
     [Fact]
@@ -193,6 +210,28 @@ public class RunnerPropioSinSecretosNiEscrituraTests
         FallosDe("deploy.yml", Workflow("image-ref: x", apagado + "  # comentario")).Fallos.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("      - uses: docker/login-action@abc", "no está en la lista de acciones permitidas")]
+    [InlineData("      - uses: ./.github/actions/apt-acotado", "no está en la lista de acciones permitidas")]
+    [InlineData("      - uses: \"actions/cache/restore@abc\"", "actions/cache")]
+    [InlineData("      - uses: Actions/Cache@abc", "Actions/Cache")]
+    [InlineData("      - uses: aquasecurity/setup-trivy@abc\n        with: { cache: true }", "cache: true")]
+    [InlineData("      - uses: aquasecurity/setup-trivy@abc\n        with:\n          \"cache\": true", "\"cache\": true")]
+    [InlineData("      - uses: 'aquasecurity/trivy-action@abc'", "aquasecurity/trivy-action sin «cache: false»")]
+    [InlineData("      - uses: actions/setup-dotnet@abc\n        with:\n          global-json-file: global.json", "actions/setup-dotnet sin «cache: false»")]
+    [InlineData("      - uses: github/codeql-action/init@abc\n        with:\n          dependency-caching: false", "github/codeql-action/init sin «trap-caching: false»")]
+    [InlineData("    - uses: actions/checkout@abc", "pasos que el detector no reconoce")]
+    [InlineData("      - uses: actions/checkout@abc\n        uses: actions/setup-dotnet@abc", "varios uses:")]
+    [InlineData("        - uses: actions/checkout@abc\n        - uses: actions/setup-dotnet@abc", "actions/setup-dotnet sin «cache: false»")]
+    public void El_detector_cierra_la_cache_en_jobs_sensibles_con_una_lista_cerrada(string paso, string motivo)
+    {
+        var workflow = new List<string> { "on: push", "jobs:", "  sensible:", "    runs-on: ubuntu-latest", "    environment: produccion", "    steps:" };
+        workflow.AddRange(paso.Split('\n'));
+
+        var resultado = FallosDe("i.yml", workflow);
+        resultado.Fallos.Should().ContainSingle().Which.Should().Contain(motivo);
+    }
+
     [Fact]
     public void El_detector_avisa_de_un_workflow_cuyos_jobs_no_reconoce()
     {
@@ -269,7 +308,11 @@ public class RunnerPropioSinSecretosNiEscrituraTests
         foreach (var linea in fueraDeSteps.Where(l => UsaCacheExplicita.IsMatch(l)))
             yield return $"«{linea.Trim()}»";
 
-        foreach (var paso in PasosDe(lineasDelJob))
+        var pasos = PasosDe(steps).ToList();
+        if (pasos.Count == 0 && lineasDelJob.Any(l => l.TrimStart().StartsWith("steps:", StringComparison.Ordinal)))
+            yield return "pasos que el detector no reconoce (¿sangría distinta?)";
+
+        foreach (var paso in pasos)
         {
             var explicita = paso.FirstOrDefault(l => UsaCacheExplicita.IsMatch(l));
             if (explicita is not null)
@@ -278,26 +321,46 @@ public class RunnerPropioSinSecretosNiEscrituraTests
                 continue;
             }
 
-            var accion = paso.Select(l => AccionDelPaso.Match(l)).FirstOrDefault(m => m.Success)?.Groups["accion"].Value;
-            if (accion is not null && CacheImplicita.TryGetValue(accion, out var apagado) && !paso.Any(l => l.Split('#')[0].Trim() == apagado))
-                yield return $"{accion} sin «{apagado}», que restaura caché por defecto";
+            var usos = paso.Select(l => AccionDelPaso.Match(l)).Where(m => m.Success).Select(m => m.Groups["accion"].Value).ToList();
+            if (usos.Count > 1)
+            {
+                yield return "un paso con varios uses: (¿pasos a otra sangría?)";
+                continue;
+            }
+
+            if (usos.Count == 0)
+                continue;
+
+            var accion = usos[0];
+            if (!AccionesPermitidasEnJobsSensibles.TryGetValue(accion, out var apagados))
+            {
+                yield return $"{accion}, que no está en la lista de acciones permitidas en jobs sensibles";
+                continue;
+            }
+
+            foreach (var apagado in apagados.Where(a => !paso.Any(l => l.Split('#')[0].Trim() == a)))
+                yield return $"{accion} sin «{apagado}»";
         }
     }
 
-    /// <summary>Pasos del bloque <c>steps:</c> del job, cada uno con sus líneas.</summary>
-    private static IEnumerable<List<string>> PasosDe(List<string> lineasDelJob)
+    /// <summary>
+    /// Pasos de un bloque <c>steps:</c>, cada uno con sus líneas. La sangría de los
+    /// pasos es la del primer «- » del bloque.
+    /// </summary>
+    private static IEnumerable<List<string>> PasosDe(List<string> steps)
     {
-        var steps = Bloque(lineasDelJob, "steps", 4);
+        var sangriaDePaso = steps.Skip(1).Where(l => l.TrimStart().StartsWith('-')).Select(Sangria).DefaultIfEmpty(-1).First();
         var paso = new List<string>();
         foreach (var linea in steps.Skip(1))
         {
-            if (linea.TrimStart().StartsWith("- ", StringComparison.Ordinal) && Sangria(linea) <= 6 && paso.Count > 0)
+            if (Sangria(linea) == sangriaDePaso && linea.TrimStart().StartsWith('-') && paso.Count > 0)
             {
                 yield return paso;
                 paso = [];
             }
 
-            paso.Add(linea);
+            if (sangriaDePaso >= 0)
+                paso.Add(linea);
         }
 
         if (paso.Count > 0)
