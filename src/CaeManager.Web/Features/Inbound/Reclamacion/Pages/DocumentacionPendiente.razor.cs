@@ -11,7 +11,7 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 /// y lo que vence a 30, 15 y 7 días (<see cref="ReclamacionEmpresaContratistaDto.Avisos"/>). La pantalla no calcula nada: la autoridad
 /// es la de <see cref="ObtenerReclamacionRequisitosInboundQuery"/> (ValidarInbound y Asignación de Cartera), y solo agrupa por
 /// documento y filtra por nombre. Huecos declarados: sin contacto de reclamación legible ni historial de reclamaciones (Comunicaciones),
-/// no hay envío, «Última reclamación», «Cuenta» ni CIF; el selector de Cliente de la maqueta es el contexto de la cabecera, no una columna.
+/// no hay envío, «Última reclamación», «Cuenta» ni CIF; el selector de Cliente empresarial de la maqueta falta: el DTO solo trae el Centro, no el Cliente empresarial de cada fila.
 /// </summary>
 public partial class DocumentacionPendiente
 {
@@ -95,7 +95,7 @@ public partial class DocumentacionPendiente
     {
         var fecha = pendiente.Vencimiento is { } vence ? MascaraFecha.Formatear(vence) : null;
         if (pendiente.EnTolerancia)
-            return fecha is null ? Textos["Tolerancia"].Value : Textos["ToleranciaEl", fecha].Value;
+            return Textos["ToleranciaEl", fecha ?? string.Empty].Value;
         return pendiente.Causa switch
         {
             CausaNoAptitudInbound.SinDocumentoValidado => Textos["CausaSinDocumento"].Value,

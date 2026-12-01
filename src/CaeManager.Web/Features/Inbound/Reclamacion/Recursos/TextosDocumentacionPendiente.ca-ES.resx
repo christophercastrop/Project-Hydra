@@ -27,6 +27,9 @@
   <data name="AvisoSinEnvio" xml:space="preserve">
     <value>L&apos;enviament de la reclamació per correu arribarà més endavant. Avui pots veure aquí allò que falta a cada Empresa contractista.</value>
   </data>
+  <data name="BuscadorEtiqueta" xml:space="preserve">
+    <value>Cercar Empresa contractista</value>
+  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar per Empresa contractista</value>
   </data>
@@ -107,9 +110,6 @@
   </data>
   <data name="ToleranciaEl" xml:space="preserve">
     <value>Vençut el {0}, en tolerància</value>
-  </data>
-  <data name="Tolerancia" xml:space="preserve">
-    <value>Vençut, en tolerància</value>
   </data>
   <data name="VenceEl" xml:space="preserve">
     <value>Venç el {0}</value>

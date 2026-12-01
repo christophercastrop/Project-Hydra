@@ -27,6 +27,9 @@
   <data name="AvisoSinEnvio" xml:space="preserve">
     <value>El envío de la reclamación por correo llegará más adelante. Hoy puedes ver aquí lo que le falta a cada Empresa contratista.</value>
   </data>
+  <data name="BuscadorEtiqueta" xml:space="preserve">
+    <value>Buscar Empresa contratista</value>
+  </data>
   <data name="BuscadorPlaceholder" xml:space="preserve">
     <value>Filtrar por Empresa contratista</value>
   </data>
@@ -107,9 +110,6 @@
   </data>
   <data name="ToleranciaEl" xml:space="preserve">
     <value>Vencido el {0}, en tolerancia</value>
-  </data>
-  <data name="Tolerancia" xml:space="preserve">
-    <value>Vencido, en tolerancia</value>
   </data>
   <data name="VenceEl" xml:space="preserve">
     <value>Vence el {0}</value>

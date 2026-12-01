@@ -240,8 +240,9 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Un_certificado_de_aptitud_en_tolerancia_sin_causa_ni_fecha_solo_dice_vencido_en_tolerancia()
+    public void Un_pendiente_en_tolerancia_sin_fecha_no_dice_que_esta_vencido_ni_cuenta_como_tolerado()
     {
+        // Un tipo que revela salud llega sin causa ni vencimiento (art. 9 RGPD): la pantalla no lo da por vencido aunque venga marcado.
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
         [
             Pendiente("Certificado de aptitud médica", AptitudId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", LuisId, enTolerancia: true, causa: null, vencimiento: null),
@@ -249,9 +250,44 @@ public class DocumentacionPendientePantallaTests : BunitContext
 
         var cut = Cargada();
 
+        cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("1 documento obligatorio").And.NotContain("tolerancia");
         cut.Find("tbody[data-empresa] button").Click();
         var detalle = cut.Find("tr[data-detalle]").TextContent;
-        detalle.Should().Contain("Vencido, en tolerancia").And.NotContain("Sin acreditar").And.NotContain("Vencido el");
+        detalle.Should().Contain("Sin acreditar").And.NotContain("Vencido").And.NotContain("tolerancia");
+    }
+
+    [Fact]
+    public void Si_un_documento_repetido_oculta_la_causa_en_un_contrato_manda_esa_fila()
+    {
+        var conCausa = Pendiente("Certificado de aptitud médica", AptitudId, SujetoDelRequisitoInbound.Trabajador, "Luis Ferrer", LuisId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31));
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", [conCausa, conCausa with { ContratoAccesoId = Guid.NewGuid(), Causa = null, Vencimiento = null }]));
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]");
+        detalle.QuerySelectorAll("li").Should().ContainSingle();
+        detalle.TextContent.Should().Contain("Sin acreditar").And.NotContain("Vencido");
+    }
+
+    [Fact]
+    public void Cada_causa_se_dice_con_su_texto_y_un_aviso_repetido_entre_contratos_sale_una_vez()
+    {
+        var aviso = Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7));
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
+        [
+            Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.SinDocumentoValidado),
+            Pendiente("Formación en prevención de riesgos", FormacionId, causa: CausaNoAptitudInbound.SinFechaDeVencimiento),
+        ],
+        [aviso, aviso with { ContratoAccesoId = Guid.NewGuid() }]));
+
+        var cut = Cargada();
+
+        cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en 7 días");
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]");
+        detalle.TextContent.Should().Contain("Sin documento validado").And.Contain("Sin fecha de vencimiento");
+        detalle.QuerySelectorAll("li").Where(li => li.TextContent.Contains("Póliza")).Should().ContainSingle();
     }
 
     [Fact]
@@ -344,9 +380,11 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_capacidad_la_consulta_devuelve_vacio_y_la_pantalla_no_pinta_ninguna_Empresa()
+    public void Si_la_consulta_devuelve_vacio_por_falta_de_capacidad_la_pantalla_no_pinta_ninguna_Empresa_ni_un_error()
     {
         // Sin ValidarInbound, sin lado de gestión o fuera de la Asignación de Cartera la consulta devuelve el vacío, no un error.
+        // La autoridad es la de la consulta (la prueban sus tests de Application) y la de los roles (la teoría de más abajo); aquí solo
+        // se fija lo que la pantalla hace con ese vacío.
         Preparar();
 
         var cut = Cargada();

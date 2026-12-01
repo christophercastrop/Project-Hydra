@@ -23,10 +23,14 @@ public static class LogicaDocumentacionPendiente
             .ThenBy(e => e.EmpresaContratistaId),
     ];
 
+    // Una tolerancia siempre trae el vencimiento que la origina: sin fecha no se da por tolerada ni se dice que esté vencida (un tipo que
+    // revela salud llega sin causa ni fecha, art. 9 RGPD) y queda como «Sin acreditar». Al repetirse, manda la fila que no está en
+    // tolerancia y, entre esas, la que oculta la causa.
     private static IReadOnlyList<RequisitoPendienteDto> Unicos(IReadOnlyList<RequisitoPendienteDto> filas) =>
     [
-        .. filas.GroupBy(f => (f.Sujeto, f.TipoDocumentoId, f.TrabajadorOrigenId))
-            .Select(g => g.OrderBy(f => f.EnTolerancia).First()),
+        .. filas.Select(f => f.EnTolerancia && f.Vencimiento is null ? f with { EnTolerancia = false } : f)
+            .GroupBy(f => (f.Sujeto, f.TipoDocumentoId, f.TrabajadorOrigenId))
+            .Select(g => g.OrderBy(f => f.EnTolerancia).ThenBy(f => f.Causa is null ? 0 : 1).First()),
     ];
 
     private static IReadOnlyList<AvisoVencimientoDto> Unicos(IReadOnlyList<AvisoVencimientoDto> filas) =>

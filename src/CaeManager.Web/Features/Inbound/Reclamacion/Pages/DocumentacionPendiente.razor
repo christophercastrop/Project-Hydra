@@ -38,8 +38,11 @@
     }
     else
     {
-        <BarraFiltros Busqueda="@_busqueda" BusquedaChanged="v => _busqueda = v" PlaceholderBuscador="@Textos["BuscadorPlaceholder"]"
-                      HayFiltrosActivos="HayFiltro" OnLimpiarTodo="QuitarFiltro" />
+        @* Buscador propio y no BarraFiltros: la barra obliga a recordar la vista y a guardar filtros (ratchets de listados con barra), que
+           necesitan una Pantalla admitida en Application; aquí solo se busca por nombre sobre lo ya cargado. *@
+        <div class="dpe-buscador">
+            <CampoTexto Etiqueta="@Textos["BuscadorEtiqueta"]" Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v" />
+        </div>
         <p class="inbound-secundario" data-pieza="resumen">@Textos["Resumen", TotalPendientes, TotalProximos]</p>
 
         @if (Visibles.Count == 0)
