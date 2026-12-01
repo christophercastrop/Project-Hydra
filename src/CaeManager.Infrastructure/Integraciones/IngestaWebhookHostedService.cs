@@ -92,6 +92,9 @@ public class IngestaWebhookHostedService(
                 logger.LogError(ex,
                     "Falló el sondeo de la cola de ingesta de webhooks del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
                     tenantId);
+
+                // Pudo fallar con un evento ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
+                huboTrabajo = true;
             }
         }
 
@@ -183,7 +186,7 @@ public class IngestaWebhookHostedService(
         }
 
         // Se registra "última ejecución" solo cuando hubo algo que
-        // procesar — el sondeo corre cada 10s indefinidamente, y marcar
+        // procesar — el sondeo corre cada 10 s (hasta 60 s en reposo) indefinidamente, y marcar
         // "ejecutado" en cada tick vacío no aportaría nada a la pantalla
         // de Automatizaciones, solo ruido en la fecha.
         if (huboActividad)

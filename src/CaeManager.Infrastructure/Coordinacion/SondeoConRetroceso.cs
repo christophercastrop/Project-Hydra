@@ -6,14 +6,20 @@ namespace CaeManager.Infrastructure.Coordinacion;
 /// periodo fijo de esos servicios.
 ///
 /// <para>
-/// <b>Qué cuenta como trabajo.</b> Solo lo que devuelve <c>ciclo</c>. Si esta réplica no es líder, el ciclo falla o
-/// se cancela, no hubo trabajo: la réplica que no es líder también retrocede, y su tope acota cuánto tarda en tomar el
-/// relevo. La elección de líder no cambia: un cerrojo por ciclo, como antes; solo hay menos ciclos.
+/// <b>Qué cuenta como trabajo.</b> Solo lo que devuelve <c>ciclo</c>. Si esta réplica no es líder, o el ciclo entero
+/// falla o se cancela, no hubo trabajo: la réplica que no es líder también retrocede, y su tope acota cuánto tarda en
+/// tomar el relevo; una base de datos caída se reintenta cada vez más despacio, hasta el tope. Los servicios, en cambio,
+/// cuentan como trabajo el fallo de un Tenant concreto, porque pudo ocurrir con un trabajo ya reclamado: mientras un
+/// Tenant falle, su servicio sondea a la cadencia base de antes. La elección de líder no cambia: un cerrojo por ciclo,
+/// como antes; solo hay menos ciclos.
 /// </para>
 ///
 /// <para>
 /// <b>Cadencia.</b> La espera se cuenta desde el inicio del ciclo, no desde su final, igual que el <c>PeriodicTimer</c>
-/// al que sustituye: un ciclo más largo que la espera deja el siguiente para enseguida.
+/// de la IA y de Microsoft 365: un ciclo más largo que la espera deja el siguiente para enseguida. La ingesta de
+/// WhatsApp esperaba antes los 10 s completos después de cada ciclo; ahora también los cuenta desde el inicio, así que
+/// tras un ciclo de más de la espera no hace pausa. Solo pasa con trabajo o con una base de datos lenta, y la latencia
+/// no empeora.
 /// </para>
 /// </summary>
 public static class SondeoConRetroceso

@@ -1,10 +1,19 @@
+using System.Collections;
+using System.Linq.Expressions;
+using System.Reflection;
 using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
+using CaeManager.Application.Tenants;
+using CaeManager.Domain.DocumentosIa;
+using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.DocumentosIa;
 using CaeManager.Infrastructure.Integraciones;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
+using TenantDominio = CaeManager.Domain.Tenants.Tenant;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -80,6 +89,92 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
         reloj.Esperas.Select(e => e.TotalSeconds).Should().Equal(10, 20, 40, 60);
     }
 
+    [Fact]
+    public async Task La_espera_descuenta_lo_que_tardo_el_ciclo_y_un_ciclo_que_falla_entero_cuenta_como_reposo()
+    {
+        var reloj = new RelojQueAvanzaAlEsperar();
+        using var parada = new CancellationTokenSource();
+        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: true);
+        var esperas = new List<TimeSpan>();
+        var fallos = 0;
+        var ciclos = 0;
+
+        // Ciclo 1: trabajo y tarda 3 s. Ciclo 2: trabajo y tarda 8 s, más que la base. Ciclos 3 y 4: fallan enteros.
+        Task<bool> Ciclo(CancellationToken _)
+        {
+            ciclos++;
+            if (ciclos == 1) reloj.Avanzar(TimeSpan.FromSeconds(3));
+            if (ciclos == 2) reloj.Avanzar(TimeSpan.FromSeconds(8));
+            if (ciclos is 3 or 4) throw new InvalidOperationException("base de datos inalcanzable");
+            if (ciclos == 5) parada.Cancel();
+            return Task.FromResult(true);
+        }
+
+        Task Esperar(TimeSpan espera, CancellationToken cancelacion)
+        {
+            cancelacion.ThrowIfCancellationRequested();
+            esperas.Add(espera);
+            reloj.Avanzar(espera);
+            return Task.CompletedTask;
+        }
+
+        await SondeoConRetroceso.EjecutarAsync(
+            lider, "prueba", Ciclo, new RetrocesoSondeo(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)), reloj,
+            _ => fallos++, parada.Token, Esperar);
+
+        esperas.Select(e => e.TotalSeconds).Should().Equal(2, 0, 5, 10);
+        fallos.Should().Be(2);
+    }
+
+    [Theory]
+    [MemberData(nameof(Servicios))]
+    public async Task El_lider_con_la_cola_vacia_recorre_los_Tenants_y_retrocede_hasta_el_tope(string nombre)
+    {
+        var (reloj, servicio, tope, _) = await EjecutarComoLiderAsync(nombre, tenantFalla: false);
+
+        reloj.Esperas.Count(e => e == tope).Should().BeGreaterThan(5, $"{servicio} sin trabajo debe llegar al tope");
+        reloj.Esperas.Should().OnlyContain(e => e <= tope);
+    }
+
+    [Theory]
+    [MemberData(nameof(Servicios))]
+    public async Task Un_Tenant_que_falla_cuenta_como_trabajo_y_el_servicio_no_retrocede(string nombre)
+    {
+        var (reloj, servicio, _, intervaloBase) = await EjecutarComoLiderAsync(nombre, tenantFalla: true);
+
+        reloj.Esperas.Should().NotBeEmpty().And.OnlyContain(e => e == intervaloBase,
+            $"{servicio} pudo fallar con trabajo ya reclamado y no puede retrasarlo");
+    }
+
+    private static async Task<(RelojQueAvanzaAlEsperar Reloj, string Servicio, TimeSpan Tope, TimeSpan Base)> EjecutarComoLiderAsync(
+        string nombre, bool tenantFalla)
+    {
+        var reloj = new RelojQueAvanzaAlEsperar();
+        using var parada = new CancellationTokenSource();
+        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: true, ventana: Ventana);
+
+        // Un Tenant activo con la cola vacía, o cuyo reclamo falla. Todo lo demás responde vacío.
+        Func<MethodInfo, object?> reclamo = m => tenantFalla && m.Name == "ReclamarSiguientePendienteAsync"
+            ? throw new InvalidOperationException("fallo del Tenant")
+            : (object?)null;
+        var ambitos = new ServiceCollection()
+            .AddSingleton(Doble<ITenantsQueryContext>.Crear(m => m.Name == "get_Tenants"
+                ? new ConsultaAsincrona<TenantDominio>(new[] { new TenantDominio("Tenant propietario de prueba") }.AsQueryable())
+                : null))
+            .AddSingleton(Doble<ITrabajoAnalisisDocumentoRepository>.Crear(reclamo))
+            .AddSingleton(Doble<IEventoWebhookRepository>.Crear(reclamo))
+            .AddSingleton(Doble<IRegistroAutomatizacionesService>.Crear(m => m.Name == "EstaActivoAsync" ? Task.FromResult(true) : null))
+            .AddSingleton(Doble<IUnitOfWork>.Crear())
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        var (servicio, intervaloBase, tope) = Crear(nombre, lider, reloj, ambitos);
+
+        await servicio.StartAsync(parada.Token);
+        await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        return (reloj, nombre, tope, intervaloBase);
+    }
+
     public static TheoryData<string> Servicios => new() { "ProcesadorAnalisisDocumento", "IngestaWebhookMicrosoft365", "IngestaWebhookWhatsApp" };
 
     [Theory]
@@ -108,10 +203,10 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
     }
 
     private static (BackgroundService Servicio, TimeSpan Base, TimeSpan Tope) Crear(
-        string nombre, IEleccionLiderService lider, RelojQueAvanzaAlEsperar reloj)
+        string nombre, IEleccionLiderService lider, RelojQueAvanzaAlEsperar reloj, IServiceScopeFactory? ambitos = null)
     {
-        // El líder contable no ejecuta el trabajo, así que el ámbito no se llega a pedir: un proveedor vacío basta.
-        var ambitos = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        // Sin ámbitos, el líder contable no ejecuta el trabajo y el ámbito no se llega a pedir: un proveedor vacío basta.
+        ambitos ??= new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         return nombre switch
         {
@@ -188,6 +283,12 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
 
         public override long GetTimestamp() => Transcurrido.Ticks;
 
+        /// <summary>Simula lo que tarda un ciclo: avanza el reloj sin anotarlo como espera.</summary>
+        public void Avanzar(TimeSpan duracion)
+        {
+            lock (_cerrojo) _transcurrido += duracion.Ticks;
+        }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             lock (_cerrojo)
@@ -209,5 +310,64 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
+    }
+
+    /// <summary>
+    /// Doble genérico de una interfaz: responde lo que diga <c>respuesta</c> y, si devuelve null, vacío (tarea
+    /// completada, lista vacía, null o el valor por defecto).
+    /// </summary>
+    public class Doble<T> : DispatchProxy where T : class
+    {
+        private Func<MethodInfo, object?>? _respuesta;
+
+        public static T Crear(Func<MethodInfo, object?>? respuesta = null)
+        {
+            var doble = Create<T, Doble<T>>();
+            ((Doble<T>)(object)doble)._respuesta = respuesta;
+            return doble;
+        }
+
+        protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
+        {
+            if (_respuesta?.Invoke(metodo!) is { } propia) return propia;
+
+            var tipo = metodo!.ReturnType;
+            if (tipo == typeof(Task)) return Task.CompletedTask;
+            if (!tipo.IsGenericType || tipo.GetGenericTypeDefinition() != typeof(Task<>))
+                return tipo.IsValueType && tipo != typeof(void) ? Activator.CreateInstance(tipo) : null;
+
+            var resultado = tipo.GetGenericArguments()[0];
+            var valor = resultado.IsGenericType && resultado.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)
+                ? Array.CreateInstance(resultado.GetGenericArguments()[0], 0)
+                : resultado.IsValueType ? Activator.CreateInstance(resultado) : null;
+            return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(resultado).Invoke(null, [valor]);
+        }
+    }
+
+    private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    {
+        public Type ElementType => typeof(T);
+        public Expression Expression => interna.Expression;
+        public IQueryProvider Provider => new ProveedorAsincrono(interna.Provider);
+        public IEnumerator<T> GetEnumerator() => interna.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => new EnumeradorAsincrono(GetEnumerator());
+
+        private sealed class EnumeradorAsincrono(IEnumerator<T> interno) : IAsyncEnumerator<T>
+        {
+            public T Current => interno.Current;
+            public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(interno.MoveNext());
+            public ValueTask DisposeAsync() { interno.Dispose(); return ValueTask.CompletedTask; }
+        }
+    }
+
+    private sealed class ProveedorAsincrono(IQueryProvider interno) : IAsyncQueryProvider
+    {
+        public IQueryable CreateQuery(Expression expression) => throw new NotSupportedException();
+        public IQueryable<TElement> CreateQuery<TElement>(Expression expression) => new ConsultaAsincrona<TElement>(interno.CreateQuery<TElement>(expression));
+        public object? Execute(Expression expression) => interno.Execute(expression);
+        public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
+        public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

@@ -92,7 +92,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
     private static readonly TimeSpan UmbralColaEstancada = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// Sin esto, cada sondeo (cada 5 s) mientras la cola sigue estancada
+    /// Sin esto, cada sondeo (cada 5 s, hasta 20 s en reposo) mientras la cola sigue estancada
     /// generaría un evento de Sentry nuevo — mismo problema en miniatura que
     /// el propio dead man's switch busca evitar en el sentido contrario:
     /// ruido en vez de silencio. Un aviso cada media hora mientras la
@@ -103,13 +103,14 @@ public class ProcesadorAnalisisDocumentoHostedService(
 
     /// <summary>
     /// Cada cuánto se recalcula <see cref="MedirProfundidadColaAsync"/>, por
-    /// separado del <see cref="IntervaloSondeo"/> de 5 s que sí necesita esa
-    /// cadencia para no dejar trabajo real sin procesar.
+    /// separado del <see cref="IntervaloSondeo"/> de 5 s (hasta
+    /// <see cref="TopeSondeo"/> en reposo) que sí necesita esa cadencia para
+    /// no dejar trabajo real sin procesar.
     ///
     /// La medición no reclama nada — es <see cref="ITrabajoAnalisisDocumentoRepository.ContarActivosAsync"/>
     /// + <see cref="ITrabajoAnalisisDocumentoRepository.ObtenerSiguientePendienteAsync"/>
     /// por cada tenant activo, es decir ~2N consultas puramente de
-    /// observación en cada tick. A 5 s eso crece sin límite con el número de
+    /// observación en cada tick. A 5 s (con trabajo) eso crece sin límite con el número de
     /// tenants activos y compite por conexiones con el reclamo real
     /// (<see cref="ReclamarSiguientePendienteAsync"/>) sin que nadie lo esté
     /// pidiendo: ni el gauge de profundidad ni la alerta de
@@ -196,7 +197,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // ExecuteAsync y aborta el tick entero, dejando sin procesar a
             // k+1..N. Como el orden de tenantsActivos es estable, el mismo
             // tenant vuelve a fallar en el mismo punto en cada sondeo (cada 5
-            // s) y bloquea a los mismos siguientes indefinidamente.
+            // s; el fallo cuenta como trabajo y no retrocede) y bloquea a los mismos siguientes indefinidamente.
             try
             {
                 huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
@@ -210,6 +211,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 logger.LogError(ex,
                     "Falló el sondeo de la cola de análisis IA del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
                     tenantId);
+
+                // Pudo fallar con un trabajo ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
+                huboTrabajo = true;
             }
         }
 
@@ -298,7 +302,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
         // indefinidamente. Con el tope, el resto de tenantsActivos se atiende
         // en el mismo tick tras este; lo que quede pendiente de este tenant
         // sigue ahí (ordenado por CreadoEnUtc) para el siguiente tick, 5 s
-        // después — no se pierde nada, solo se reparte.
+        // después (un tick con trabajo no retrocede) — no se pierde nada, solo se reparte.
         var procesadosEnEsteTick = 0;
 
         while (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant)

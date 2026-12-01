@@ -41,7 +41,7 @@ public class IngestaWebhookWhatsAppHostedService(
     /// <summary>
     /// Tope del retroceso con la cola vacía (<see cref="RetrocesoSondeo"/>, R-16): 10, 20, 40, 60, 60… s. Solo alarga
     /// la red de seguridad: con la señal, un mensaje se ingiere en cuanto se persiste. Sin señal (reinicio, réplica no
-    /// líder), espera como mucho 60 s más lo que tarde el ciclo, 50 s más que con el tick fijo de 10 s.
+    /// líder), espera como mucho 60 s desde el inicio del último ciclo, 50 s más que con el tick fijo de 10 s.
     /// </summary>
     internal static readonly TimeSpan TopeSondeo = TimeSpan.FromSeconds(60);
 
@@ -102,6 +102,9 @@ public class IngestaWebhookWhatsAppHostedService(
                 logger.LogError(ex,
                     "Falló el sondeo de la cola de ingesta de webhooks de WhatsApp del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
                     tenantId);
+
+                // Pudo fallar con un evento ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
+                huboTrabajo = true;
             }
         }
 
@@ -200,7 +203,7 @@ public class IngestaWebhookWhatsAppHostedService(
 
         // Igual que IngestaWebhookHostedService: solo se registra "última
         // ejecución" cuando hubo algo que procesar, para no ensuciar la
-        // pantalla de Automatizaciones con un tick vacío cada 10 s.
+        // pantalla de Automatizaciones con un tick vacío cada 10 a 60 s.
         if (huboActividad)
             await RegistrarEjecucionAsync(tenantId, exitosa: true, stoppingToken, elementosAfectados: procesadosEnEsteTick);
 
