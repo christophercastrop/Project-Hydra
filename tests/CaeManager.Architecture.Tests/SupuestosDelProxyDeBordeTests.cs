@@ -151,8 +151,10 @@ public class SupuestosDelProxyDeBordeTests
     [InlineData("{$DOMINIO} › import /etc/caddy/ranuras/extra.caddy",
         "{$DOMINIO} {\n\timport comprimir\n", "{$DOMINIO} {\n\timport comprimir\n\timport /etc/caddy/ranuras/extra.caddy\n")]
     // Una variable autorizada con valor por defecto, y una no autorizada (ronda 2, hallazgo 3).
-    [InlineData("{$ACME_EMAIL:encode}", "www.talveg.es {\n", "www.talveg.es {\n\t{$ACME_EMAIL:encode} zstd gzip\n")]
-    [InlineData("{$NO_DEFINIDA}", "www.talveg.es {\n", "www.talveg.es {\n\t{$NO_DEFINIDA}\n")]
+    // El último, en un comentario: solo lo ve la regla de variables, porque Caddy sustituye antes del lexer.
+    [InlineData("una variable con valor por defecto o desconocida", "www.talveg.es {\n", "www.talveg.es {\n\t{$ACME_EMAIL:encode} zstd gzip\n")]
+    [InlineData("una variable con valor por defecto o desconocida", "www.talveg.es {\n", "www.talveg.es {\n\t{$NO_DEFINIDA}\n")]
+    [InlineData("una variable con valor por defecto o desconocida", "www.talveg.es {\n", "www.talveg.es {\n\t# {$ACME_EMAIL:x}\n")]
     // order + invoke con una ruta con nombre, order + handle_path, y route (ronda 2, hallazgo 4).
     [InlineData("{opciones globales} › order",
         "\temail {$ACME_EMAIL}\n", "\temail {$ACME_EMAIL}\n\torder invoke before encode\n",
@@ -165,6 +167,8 @@ public class SupuestosDelProxyDeBordeTests
         "\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy", "\troute {\n\t\trequest_header -Sec-Fetch-Site\n\t}\n\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy")]
     // Una clave vacía en la dirección de un sitio (ronda 2, hallazgo 6).
     [InlineData("talveg.es \"\" › root", "\ntalveg.es {", "\ntalveg.es \"\" {")]
+    // Unas claves que imitan una ruta admitida con el separador «›» (ronda 3).
+    [InlineData("(comprimir) \"›\" encode", "(relevo_app) {", "(comprimir) › encode {\n}\n\n(relevo_app) {")]
     // Otras directivas y otros imports fuera de la lista.
     [InlineData("staging.talveg.es › request_header",
         "\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy", "\trequest_header -Sec-Fetch-Site\n\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy")]
@@ -262,8 +266,13 @@ public class SupuestosDelProxyDeBordeTests
     private static string Firma(SegmentoCaddyfile segmento) =>
         string.Join(' ', segmento.Tokens.Select(t => Literal(t.Texto))) + (segmento.Bloques.Count > 0 ? " {…}" : "");
 
+    /// <summary>
+    /// El texto de un token, entre comillas y escapado si está vacío o lleva espacio, comillas,
+    /// barra invertida o el separador «›» de las rutas: así unas claves <c>X › d</c> no pueden
+    /// imitar una ruta de <see cref="ListaCerrada"/>.
+    /// </summary>
     private static string Literal(string texto) =>
-        texto.Length > 0 && !texto.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\')
+        texto.Length > 0 && !texto.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\' or '›')
             ? texto
             : "\"" + texto.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
