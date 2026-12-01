@@ -56,8 +56,8 @@
          de .NET 10 (grupo `dotnet-10` de .github/dependabot.yml). -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <PackageReference Include="PDFtoImage" Version="5.4.0" />
-    <PackageReference Include="SkiaSharp" Version="4.158.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
+    <PackageReference Include="SkiaSharp" Version="4.151.2" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.151.2" />
   </ItemGroup>
 
   <PropertyGroup>
