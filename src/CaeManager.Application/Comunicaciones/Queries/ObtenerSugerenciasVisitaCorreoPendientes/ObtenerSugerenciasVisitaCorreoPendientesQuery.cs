@@ -59,19 +59,28 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
         if (pendientes.Count == 0) return [];
 
         var centroIds = pendientes.Where(p => p.sugerencia.CentroId is not null).Select(p => p.sugerencia.CentroId!.Value).Distinct().ToList();
-        var nombresCentro = await centrosContext.Centros
-            .Where(c => centroIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.Nombre })
-            .ToDictionaryAsync(c => c.Id, c => c.Nombre, cancellationToken);
-
         // Centro.ClienteId repunta contra Empresas desde F3b: "Cliente" es una
-        // Empresa contraparte (Empresa.CrearComoCliente).
-        var clientesPorCentro = await (
+        // Empresa contraparte (Empresa.CrearComoCliente). Nombre y Cliente del
+        // Centro en una sola ida (R-09): el left join conserva el Centro aunque
+        // su Cliente no se vea, que se queda sin Cliente como con la lectura
+        // aparte de antes.
+        var centrosConCliente = await (
             from centro in centrosContext.Centros
             where centroIds.Contains(centro.Id)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
-            select new { centro.Id, ClienteId = cliente.Id, cliente.RazonSocial })
-            .ToDictionaryAsync(x => x.Id, x => (x.ClienteId, x.RazonSocial), cancellationToken);
+            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id into clientesDelCentro
+            from cliente in clientesDelCentro.DefaultIfEmpty()
+            select new
+            {
+                centro.Id,
+                centro.Nombre,
+                ClienteId = cliente == null ? (Guid?)null : cliente.Id,
+                RazonSocial = cliente == null ? null : cliente.RazonSocial
+            })
+            .ToListAsync(cancellationToken);
+        var nombresCentro = centrosConCliente.ToDictionary(c => c.Id, c => c.Nombre);
+        var clientesPorCentro = centrosConCliente
+            .Where(c => c.ClienteId is not null)
+            .ToDictionary(c => c.Id, c => (c.ClienteId, c.RazonSocial));
 
         return pendientes
             .Select(p =>
