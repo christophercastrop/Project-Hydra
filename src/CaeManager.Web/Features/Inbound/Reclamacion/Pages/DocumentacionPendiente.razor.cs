@@ -26,8 +26,6 @@ public partial class DocumentacionPendiente
 
     private bool HayDatos => !_cargando && !_error && _empresas.Count > 0;
 
-    private bool HayFiltro => !string.IsNullOrWhiteSpace(_busqueda);
-
     private IReadOnlyList<ReclamacionEmpresaContratistaDto> Visibles =>
         [.. _empresas.Where(e => LogicaDocumentacionPendiente.Coincide(e.EmpresaContratista, _busqueda))];
 
@@ -94,8 +92,8 @@ public partial class DocumentacionPendiente
     private string? CausaDe(RequisitoPendienteDto pendiente)
     {
         var fecha = pendiente.Vencimiento is { } vence ? MascaraFecha.Formatear(vence) : null;
-        if (pendiente.EnTolerancia)
-            return Textos["ToleranciaEl", fecha ?? string.Empty].Value;
+        if (pendiente.EnTolerancia && fecha is not null)
+            return Textos["ToleranciaEl", fecha].Value;
         return pendiente.Causa switch
         {
             CausaNoAptitudInbound.SinDocumentoValidado => Textos["CausaSinDocumento"].Value,
