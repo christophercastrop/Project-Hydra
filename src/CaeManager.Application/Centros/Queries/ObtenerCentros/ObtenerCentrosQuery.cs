@@ -236,8 +236,12 @@ public class ObtenerCentrosQueryHandler(
             // Tipo anónimo intermedio: EF solo lee las columnas que use la proyección final de cada rama.
             var candidatos = consulta.Select(x => new
             {
-                x.centro.Id, ClienteEmpresarialId = x.centro.ClienteId, x.centro.Nombre, x.centro.CodigoCentro,
-                ClienteRazonSocial = x.cliente.RazonSocial, EmpresaRazonSocial = x.empresa.RazonSocial
+                x.centro.Id,
+                ClienteEmpresarialId = x.centro.ClienteId,
+                x.centro.Nombre,
+                x.centro.CodigoCentro,
+                ClienteRazonSocial = x.cliente.RazonSocial,
+                EmpresaRazonSocial = x.empresa.RazonSocial
             });
             var todas = await (request.OrdenarPor switch
             {
