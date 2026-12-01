@@ -22,6 +22,10 @@ namespace CaeManager.Web.Features.Comunicaciones.Components;
 /// periféricos (ver <c>wwwroot/js/medidor-tiempo.js</c>).</item>
 /// </list>
 ///
+/// Los segundos visibles los avanza el navegador (<c>MedidorTiempoGestion.razor.js</c>), no el
+/// servidor: el componente solo renderiza al cambiar de estado o al guardar el tiempo, nunca por
+/// segundo ni en pausa (R-12). Lo medido y lo guardado se siguen calculando aquí, sin cambios.
+///
 /// Todo el componente se desactiva con <c>ParametroSistema.MedicionTiempoActiva</c>:
 /// apagado no se carga el módulo JS ni se escribe una sola fila.
 /// </summary>
@@ -29,10 +33,16 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+    [Inject] private TimeProvider Time { get; set; } = default!;
 
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
 
+    private const string ModuloReloj = "./Features/Comunicaciones/Components/MedidorTiempoGestion.razor.js";
+
     private IJSObjectReference? _modulo;
+    private IJSObjectReference? _moduloReloj;
+    private bool _cargandoModulos;
+    private ElementReference _valor;
     private DotNetObjectReference<MedidorTiempoGestion>? _referencia;
 
     private bool _medicionActiva;
@@ -49,10 +59,10 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     private bool _pausaEntorno;
     private string? _motivoPausaEntorno;
 
-    private PeriodicTimer? _reloj;
-    private CancellationTokenSource? _cancelacionReloj;
-
     private bool EnPausa => _pausaManual || _pausaEntorno;
+
+    /// <summary>El tiempo avanza ahora mismo: ni pausado ni congelado a la espera de un tramo nuevo.</summary>
+    private bool Corriendo => !EnPausa && _ultimoReanudadoUtc is not null;
 
     private string TextoEstado => _pausaManual
         ? "En pausa — tarea externa"
@@ -105,60 +115,72 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool primeraVez)
     {
-        if (!_medicionActiva || _modulo is not null || !RendererInfo.IsInteractive) return;
+        if (!_medicionActiva || !RendererInfo.IsInteractive) return;
 
-        _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/medidor-tiempo.js");
-        _referencia = DotNetObjectReference.Create(this);
-        await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad);
+        // Un render que llegue mientras se cargan los módulos no los carga dos veces: el que los
+        // carga sincroniza el reloj al terminar con el estado de ese momento.
+        if (_cargandoModulos) return;
+
+        if (_modulo is null || _moduloReloj is null)
+        {
+            _cargandoModulos = true;
+            try
+            {
+                if (_modulo is null)
+                {
+                    _modulo = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./js/medidor-tiempo.js");
+                    _referencia = DotNetObjectReference.Create(this);
+                    await _modulo.InvokeVoidAsync("iniciar", ClaveJs, _referencia, _segundosInactividad);
+                }
+
+                _moduloReloj ??= await JsRuntime.InvokeAsync<IJSObjectReference>("import", ModuloReloj);
+            }
+            finally
+            {
+                _cargandoModulos = false;
+            }
+        }
+
+        await SincronizarRelojAsync();
+    }
+
+    /// <summary>
+    /// Le da al navegador lo que necesita para avanzar los segundos visibles por su cuenta: la base
+    /// (lo mismo que <see cref="TextoTiempo"/> pinta ahora), si corre y el tope del tramo. El servidor
+    /// solo renderiza al cambiar de estado o al guardar el tiempo; entre renders no manda nada.
+    /// </summary>
+    private async Task SincronizarRelojAsync()
+    {
+        if (_moduloReloj is null) return;
+
+        var baseSegundos = _segundosPrevios + SegundosDelTramoAhora();
+        var tope = _segundosPrevios + RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo;
+
+        try
+        {
+            await _moduloReloj.InvokeVoidAsync("sincronizar", _valor, baseSegundos, Corriendo, tope);
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se fue; no queda reloj que pintar.
+        }
     }
 
     private string ClaveJs => $"medidor-{_conversacionMedida}";
 
     private Task ArrancarTramoAsync()
     {
-        var ahora = DateTime.UtcNow;
+        var ahora = Time.GetUtcNow().UtcDateTime;
         _tramoInicioUtc = ahora;
         _ultimoReanudadoUtc = ahora;
         _segundosAcumuladosDelTramo = 0;
-        ArrancarReloj();
         return Task.CompletedTask;
-    }
-
-    /// <summary>Refresco del contador visible, una vez por segundo. No escribe nada — solo hace visible lo que ya se está midiendo.</summary>
-    private void ArrancarReloj()
-    {
-        DetenerReloj();
-        _cancelacionReloj = new CancellationTokenSource();
-        var token = _cancelacionReloj.Token;
-        _reloj = new PeriodicTimer(TimeSpan.FromSeconds(1));
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                while (await _reloj.WaitForNextTickAsync(token))
-                    await InvokeAsync(StateHasChanged);
-            }
-            catch (OperationCanceledException)
-            {
-                // Cierre normal del componente.
-            }
-        }, token);
-    }
-
-    private void DetenerReloj()
-    {
-        _cancelacionReloj?.Cancel();
-        _cancelacionReloj?.Dispose();
-        _cancelacionReloj = null;
-        _reloj?.Dispose();
-        _reloj = null;
     }
 
     private int SegundosDelTramoAhora()
     {
-        var enCurso = !EnPausa && _ultimoReanudadoUtc is { } desde
-            ? (int)(DateTime.UtcNow - desde).TotalSeconds
+        var enCurso = Corriendo && _ultimoReanudadoUtc is { } desde
+            ? (int)(Time.GetUtcNow().UtcDateTime - desde).TotalSeconds
             : 0;
 
         return Math.Min(_segundosAcumuladosDelTramo + enCurso, RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo);
@@ -167,7 +189,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
     private void Congelar()
     {
         if (_ultimoReanudadoUtc is { } desde)
-            _segundosAcumuladosDelTramo += (int)(DateTime.UtcNow - desde).TotalSeconds;
+            _segundosAcumuladosDelTramo += (int)(Time.GetUtcNow().UtcDateTime - desde).TotalSeconds;
 
         _ultimoReanudadoUtc = null;
     }
@@ -196,7 +218,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
         _pausaEntorno = false;
         _motivoPausaEntorno = null;
-        if (!_pausaManual) _ultimoReanudadoUtc = DateTime.UtcNow;
+        if (!_pausaManual) _ultimoReanudadoUtc = Time.GetUtcNow().UtcDateTime;
 
         await InvokeAsync(StateHasChanged);
     }
@@ -206,7 +228,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
         if (_pausaManual)
         {
             _pausaManual = false;
-            if (!_pausaEntorno) _ultimoReanudadoUtc = DateTime.UtcNow;
+            if (!_pausaEntorno) _ultimoReanudadoUtc = Time.GetUtcNow().UtcDateTime;
             return;
         }
 
@@ -242,7 +264,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
         Congelar();
         var segundos = Math.Min(_segundosAcumuladosDelTramo, RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo);
-        var fin = DateTime.UtcNow;
+        var fin = Time.GetUtcNow().UtcDateTime;
 
         _segundosPrevios += segundos;
         _segundosAcumuladosDelTramo = 0;
@@ -264,8 +286,20 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        DetenerReloj();
         await CerrarTramoAsync(MotivoCierreSesionGestion.CierreCircuito);
+
+        if (_moduloReloj is not null)
+        {
+            try
+            {
+                await _moduloReloj.InvokeVoidAsync("detener", _valor);
+                await _moduloReloj.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // El circuito ya se fue; el navegador descarta el intervalo con la página.
+            }
+        }
 
         if (_modulo is not null)
         {
