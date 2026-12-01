@@ -678,6 +678,11 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: caemanager:${{ env.SHA_DESPLEGADO }}
+          # Sin caché de Actions: trivy-action la activa por defecto y restauraría la
+          # base de CVE del ámbito de main, que también escriben jobs del runner
+          # propio. El gate del despliegue descarga siempre su base.
+          # RunnerPropioSinSecretosNiEscrituraTests lo exige.
+          cache: false
           format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true

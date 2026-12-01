@@ -217,6 +217,9 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          # Sin caché de Actions: puede ir al runner propio y no debe escribir la
+          # base de CVE en el ámbito de main.
+          cache: false
           format: cyclonedx
           output: sbom.cdx.json
 

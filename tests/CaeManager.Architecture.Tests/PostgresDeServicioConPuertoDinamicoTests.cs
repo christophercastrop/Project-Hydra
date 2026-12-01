@@ -80,7 +80,11 @@ public class PostgresDeServicioConPuertoDinamicoTests
         FallosDe("c.yml", Workflow("postgres", ["          - 5432"], conIf, usoDePg))
             .Fallos.Should().ContainSingle().Which.Should().Contain("no es incondicional");
 
-        var otroPuerto = PasoBueno("postgres").Replace("ports['5432']", "ports['5433']");
+        var sigueSiFalla = PasoBueno("postgres").Replace("        env:", "        continue-on-error: true\n        env:");
+        FallosDe("c2.yml", Workflow("postgres", ["          - 5432"], sigueSiFalla, usoDePg))
+            .Fallos.Should().ContainSingle().Which.Should().Contain("continue-on-error");
+
+        var otroPuerto =PasoBueno("postgres").Replace("ports['5432']", "ports['5433']");
         FallosDe("d.yml", Workflow("postgres", ["          - 5432"], otroPuerto, usoDePg))
             .Fallos.Should().ContainSingle().Which.Should().Contain("no lee");
 
@@ -159,6 +163,8 @@ public class PostgresDeServicioConPuertoDinamicoTests
             var paso = pasos.Skip(inicioDelPaso).TakeWhile((l, i) => i == 0 || !InicioDePaso.IsMatch(l)).ToList();
             if (paso.Any(l => l.TrimStart().StartsWith("if:", StringComparison.Ordinal)))
                 fallos.Add($"{id}: el paso del puerto no es incondicional (lleva if:)");
+            if (paso.Any(l => l.TrimStart().StartsWith("continue-on-error:", StringComparison.Ordinal)))
+                fallos.Add($"{id}: el paso del puerto lleva continue-on-error (un fallo dejaría PGPORT sin definir)");
             if (!paso.Any(l => l.Trim() == "run: bash scripts/ci-puerto-postgres.sh"))
                 fallos.Add($"{id}: el paso del puerto no ejecuta scripts/ci-puerto-postgres.sh");
             if (!servicios.Any(s => paso.Any(l => l.Contains($"job.services.{s.Servicio}.ports['5432']", StringComparison.Ordinal))))

@@ -69,15 +69,23 @@ jobs:
   # tienen el GITHUB_TOKEN de lectura. Lo fija
   # RunnerPropioSinSecretosNiEscrituraTests (Architecture.Tests): un job nuevo
   # con escritura o secretos en RUNNER_* deja ese test en rojo.
-  # Canales indirectos. La caché de Actions del ámbito de main la escriben
-  # también jobs del runner propio (docker-build, trivy-nocturno), y la
-  # restauran jobs alojados: ningún job alojado con secretos o escritura
-  # restaura caché (vigilancia-imagenes instala Trivy con `cache: false`;
-  # deploy.yml, con hash fijado), y el test de arriba lo comprueba. Riesgo que
-  # queda y se acepta: deploy.yml arranca staging por `workflow_run` cuando CI
-  # termina en verde, y ese verde, o la caché que usa el gate Trivy de las PR,
-  # puede salir del runner propio; un runner envenenado podría falsearlos (ya
-  # pasaba con RUNNER_PESADO).
+  # Canales indirectos: se cierran por el CONSUMIDOR, no por el productor. La
+  # caché de Actions del ámbito de main la puede escribir cualquier job que
+  # vaya al runner propio (docker-build, trivy-nocturno, o la caché implícita
+  # de una acción), y no se intenta enumerarlos. En su lugar, ningún job
+  # sensible restaura caché: ningún job de deploy.yml, ni con `environment:`,
+  # secretos distintos del GITHUB_TOKEN, escritura o `pull_request_target`,
+  # usa actions/cache*, un `cache:` distinto de false, cache-from/cache-to, ni
+  # una acción con caché implícita sin apagarla (trivy-action sin
+  # `cache: false`, setup-node sin `package-manager-cache: false`, setup-go
+  # sin `cache: false`). El test de arriba lo exige.
+  # Riesgo residual declarado (Chris, 2026-12-01, «cerrar por consumidor»): el
+  # runner es persistente y comparte el ámbito de caché, en un repositorio
+  # privado con solo ramas propias. deploy.yml arranca staging por
+  # `workflow_run` cuando CI termina en verde, y ese verde, o la caché que usa
+  # el gate Trivy de las PR, puede salir del runner propio; un runner
+  # envenenado podría falsearlos. Se elimina con una VM efímera, en un
+  # incremento aparte.
   #
   # EL RUNNER PROPIO NO PUEDE VER WINDOWS. Es una distro de WSL2: por defecto
   # monta C: en /mnt/c ([automount]) y ejecuta .exe de Windows como el usuario
@@ -91,11 +99,12 @@ jobs:
   # con sudo sin contraseña, o con el grupo docker (que equivale a root: un
   # `docker run --privileged -v /:/h`), un job puede volver a montar C: a mano
   # (`mount -t drvfs`) o reescribir el gancho; y la red de WSL2 es compartida,
-  # así que llega al host y al clúster de desarrollo. Quitar sudo no basta. Por
-  # eso RUNNER_PESADO y RUNNER_LIGERO no se fijan hasta que Chris decida el
-  # aislamiento: máquina virtual efímera propia, sin carpetas compartidas y con
-  # red aislada, o seguir en alojados. Pasos y opciones en el runbook del
-  # runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
+  # así que llega al host y al clúster de desarrollo. Quitar sudo no basta: lo
+  # elimina la máquina virtual efímera propia (sin carpetas compartidas y con
+  # red aislada), que va en un incremento aparte. Hasta entonces RUNNER_PESADO
+  # y RUNNER_LIGERO solo se fijan con el wsl.conf y el gancho de arriba ya
+  # aplicados, y quien las fija asume el riesgo residual descrito aquí. Pasos
+  # en el runbook del runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
   #
   # PUERTO DINÁMICO DE POSTGRESQL (H9, 2026-12-01). Los servicios de PostgreSQL
   # publicaban `5432:5432`. En la ROG todas las distros de WSL2 comparten la
