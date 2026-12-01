@@ -709,7 +709,7 @@ public class SesionRevocableEnServidorTests
     [InlineData(false, false)]
     public async Task Tras_Microsoft_solo_el_TOTP_de_TALVEG_concede_la_marca_de_autenticacion_reciente(bool conTotp, bool conMarca)
     {
-        var (gestor, autenticacion, _, cuenta) = Montar(segundoFactorValido: true);
+        var (gestor, autenticacion, _, cuenta) = Montar(vigilancia: new VigilanciaAnotada(), segundoFactorValido: true);
         autenticacion.PasoDosFactores = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.Name, cuenta.Id.ToString()), new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema)],
             IdentityConstants.TwoFactorUserIdScheme));
