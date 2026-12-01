@@ -3,14 +3,15 @@ using CaeManager.Application.Operaciones.ApoyoCartera.Queries;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Usuarios.Queries.ObtenerOperacionesSinPrincipal;
+using CaeManager.Application.Common;
 using MediatR;
 
 namespace CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 
 /// <summary>
 /// Las fuentes del Núcleo que lee la campana de avisos, en un solo despacho: notificaciones del usuario,
-/// solicitudes de incorporación a cartera pendientes, propuestas de apoyo recibidas y la alerta de Empresas
-/// sin principal.
+/// solicitudes de incorporación a cartera pendientes, propuestas de apoyo recibidas y la alerta de Asignaciones
+/// de Operación sin principal.
 ///
 /// <para>
 /// <b>No lee nada por sí misma.</b> Envía por el mediador las mismas cuatro Queries que la campana enviaba una
@@ -45,15 +46,18 @@ public record AvisosCampanaDto(
     PropuestasApoyoPendientesDto Propuestas,
     AlertaDePrincipal SinPrincipal);
 
-public class ObtenerAvisosCampanaQueryHandler(ISender mediador)
+public class ObtenerAvisosCampanaQueryHandler(ISender mediador, PuertaAccesoDatos puerta)
     : IRequestHandler<ObtenerAvisosCampanaQuery, AvisosCampanaDto>
 {
     public async Task<AvisosCampanaDto> Handle(ObtenerAvisosCampanaQuery request, CancellationToken cancellationToken)
     {
         // Uno detrás de otro: comparten DbContext y conexión, que no admiten dos operaciones a la vez.
         var notificaciones = await mediador.Send(new ObtenerNotificacionesPendientesQuery(), cancellationToken);
+        SiLaPuertaSeCerroCancelar();
         var solicitudes = await mediador.Send(new ObtenerSolicitudesIncorporacionCarteraQuery(SoloPendientes: true), cancellationToken);
+        SiLaPuertaSeCerroCancelar();
         var propuestas = await mediador.Send(new ObtenerPropuestasApoyoPendientesQuery(), cancellationToken);
+        SiLaPuertaSeCerroCancelar();
         var sinPrincipal = await mediador.Send(new ObtenerOperacionesSinPrincipalQuery(), cancellationToken);
 
         IReadOnlyList<SolicitudIncorporacionCarteraDto> resolubles = solicitudes.EsExitoso && solicitudes.Valor.EsCoordinadorCae
@@ -61,5 +65,16 @@ public class ObtenerAvisosCampanaQueryHandler(ISender mediador)
             : [];
 
         return new AvisosCampanaDto(notificaciones, resolubles, propuestas, sinPrincipal);
+    }
+
+    /// <summary>
+    /// Un envío anidado reentra en la puerta sin mirar si se cerró. Despachadas una a una, las fuentes que quedaban
+    /// tras cerrarse el circuito terminaban en <see cref="OperationCanceledException"/> sin tocar el DbContext que va
+    /// a disponerse; esto lo conserva entre fuente y fuente.
+    /// </summary>
+    private void SiLaPuertaSeCerroCancelar()
+    {
+        if (puerta.Cerrada)
+            throw new OperationCanceledException("La puerta de acceso a datos se cerró con la campana de avisos cargando.");
     }
 }

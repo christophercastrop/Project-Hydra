@@ -134,7 +134,7 @@ Integraciones.Queries.ObtenerLineasWhatsApp :: ObtenerLineasWhatsAppQueryHandler
 Integraciones.Queries.ObtenerProveedoresPlataformaCae :: ObtenerProveedoresPlataformaCaeQueryHandler[Integraciones.Queries.ObtenerProveedoresPlataformaCae.ObtenerProveedoresPlataformaCaeQuery] = 1
 Marco.Queries.ObtenerContextoMarco :: ObtenerContextoMarcoQueryHandler[Marco.Queries.ObtenerContextoMarco.ObtenerContextoMarcoQuery] = 1
 # Compone por el mediador las cuatro fuentes del Nucleo de la campana de avisos y devuelve sus respuestas sin ampliarlas;
-# decide cada Query enviada (notificaciones del usuario, solicitudes de incorporacion a cartera, propuestas de apoyo, Empresas sin principal).
+# decide cada Query enviada (notificaciones del usuario, solicitudes de incorporacion a cartera, propuestas de apoyo, Asignaciones de Operacion sin principal).
 Notificaciones.Queries.ObtenerAvisosCampana :: ObtenerAvisosCampanaQueryHandler[Notificaciones.Queries.ObtenerAvisosCampana.ObtenerAvisosCampanaQuery] = 1
 Notificaciones.Queries.ObtenerNotificacionesPendientes :: ObtenerNotificacionesPendientesQueryHandler[Notificaciones.Queries.ObtenerNotificacionesPendientes.ObtenerNotificacionesPendientesQuery] = 1
 Operaciones.ApoyoCartera.Queries :: ObtenerApoyosDeCarteraQueryHandler[Operaciones.ApoyoCartera.Queries.ObtenerApoyosDeCarteraQuery] = 1

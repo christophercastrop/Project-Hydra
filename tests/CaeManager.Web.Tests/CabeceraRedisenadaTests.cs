@@ -1196,7 +1196,7 @@ public class CabeceraRedisenadaTests : BunitContext
             // Igual la campana: compone sus fuentes con el handler real, y cada fuente pasa por este falso.
             if (request is CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana.ObtenerAvisosCampanaQuery avisos)
                 return (Task<TResponse>)(object)new CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana
-                    .ObtenerAvisosCampanaQueryHandler(this).Handle(avisos, cancellationToken);
+                    .ObtenerAvisosCampanaQueryHandler(this, new CaeManager.Application.Common.PuertaAccesoDatos()).Handle(avisos, cancellationToken);
             return Task.FromResult((TResponse)responder(request)!);
         }
 

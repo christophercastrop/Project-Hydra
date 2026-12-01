@@ -132,6 +132,19 @@ public class ObtenerAvisosCampanaQueryTests
         mediador.Aperturas.Should().Be(1, "los envíos anidados reentran en la puerta del despacho agrupado y reutilizan su conexión");
     }
 
+    [Fact]
+    public async Task Si_la_puerta_se_cierra_a_media_carga_no_se_envia_ninguna_fuente_mas()
+    {
+        var mediador = new MediadorConPuerta(RespuestasDe("Gestor CAE con cartera"));
+        // El circuito se cierra mientras responde la primera fuente: la puerta queda cerrada a mitad del despacho.
+        mediador.AlResponder = puerta => { mediador.AlResponder = null; _ = puerta.CerrarAsync(TimeSpan.Zero); };
+
+        var carga = () => mediador.Send(new ObtenerAvisosCampanaQuery());
+
+        await carga.Should().ThrowAsync<OperationCanceledException>();
+        mediador.Enviadas.Should().HaveCount(2, "la agrupada y la primera fuente; las otras tres no llegan a enviarse con la puerta cerrada");
+    }
+
     /// <summary>
     /// Un mediador mínimo con el behavior de serialización real y una <see cref="PuertaAccesoDatos"/> real. Cada
     /// handler falso retiene una «conexión» como lo hace <c>TenantRlsConnectionInterceptor</c>
@@ -144,6 +157,7 @@ public class ObtenerAvisosCampanaQueryTests
 
         public List<object> Enviadas { get; } = [];
         public int Aperturas { get; set; }
+        public Action<PuertaAccesoDatos>? AlResponder { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -155,9 +169,10 @@ public class ObtenerAvisosCampanaQueryTests
         private Task<TResponse> ResponderAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken)
         {
             if (request is ObtenerAvisosCampanaQuery agrupada)
-                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(this).Handle(agrupada, cancellationToken);
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(this, _puerta).Handle(agrupada, cancellationToken);
 
             _puerta.RetenerHastaSalir(_conexion, () => Aperturas++, () => ValueTask.CompletedTask);
+            AlResponder?.Invoke(_puerta);
             return Task.FromResult((TResponse)respuestas[request.GetType()]);
         }
 
