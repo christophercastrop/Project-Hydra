@@ -1,5 +1,6 @@
 using System.Data.Common;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
