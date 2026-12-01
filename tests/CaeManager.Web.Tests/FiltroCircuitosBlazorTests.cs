@@ -196,17 +196,15 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
     [Fact]
     public async Task Un_segundo_circuito_en_la_misma_conexion_no_deja_el_primero_contado_para_siempre()
     {
-        // Tras PauseCircuit (o el fin del circuito) la conexión sigue viva sin circuito y puede abrir otro.
+        // Tras PauseCircuit (o el fin del circuito) el hub ya desechó el circuito y la conexión puede abrir otro. Aquí el
+        // scope del primero no se desecha: el filtro no espera a ese desechado ni al vencimiento de la retención.
         var conexion = Conexion(UsuarioA);
         var primero = await NacerAdmitido(conexion);
         await NacerAdmitido(conexion, "ResumeCircuit");
-        _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
 
-        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
-
-        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el primero ya no tiene conexión: su hueco vuelve aunque nadie lo deseche");
         (await Reconectar(Conexion(UsuarioA), primero)).Should().Be(false, "fuera del mapa, su secreto ya no vale");
         _traspasos.Should().BeEmpty();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el primero no puede volver: su hueco vuelve al nacer el segundo");
 
         _circuitos[primero].Dispose();
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el desechado tardío del primero no devuelve un segundo hueco");

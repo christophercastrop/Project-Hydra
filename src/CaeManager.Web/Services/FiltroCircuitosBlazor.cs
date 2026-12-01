@@ -119,10 +119,11 @@ public sealed class FiltroCircuitosBlazor(
         lock (_cerrojo)
             _conocidos[secreto] = circuito;
 
-        // Tras PauseCircuit o el fin de un circuito la conexión sigue viva sin circuito y puede abrir otro: el anterior
-        // deja de tener conexión y, si el framework no lo desecha, su vencimiento devuelve el hueco y lo saca del mapa.
+        // El hub solo admite otro nacimiento en una conexión cuyo circuito ya se desechó (tras PauseCircuit o el fin del
+        // circuito, CircuitHost.DisposeAsync deja el handle a nulo): el anterior no puede volver. Se olvida y su hueco
+        // vuelve ya (idempotente si el desechado lo devolvió), sin retener su admisión ni su scope hasta un vencimiento.
         if (contexto.Context.Items.TryGetValue(ClaveDelVinculo, out var previo) && previo is Vinculo vinculoAnterior)
-            Programar(vinculoAnterior);
+            Olvidar(vinculoAnterior.Circuito);
 
         Ligar(contexto.Context, new Vinculo(circuito, 0));
         return resultado;
@@ -210,15 +211,33 @@ public sealed class FiltroCircuitosBlazor(
             if (circuito.Generacion != vinculo.Generacion)
                 return;
 
+            // La comprobación y la salida del mapa van en el mismo cerrojo: un ConnectCircuit que llegue después ya no
+            // encuentra el secreto, y uno que llegó antes está contado en ReconexionesEnCurso.
             reprogramar = circuito.ReconexionesEnCurso > 0;
-            if (!reprogramar && _conocidos.TryGetValue(circuito.Secreto, out var actual) && ReferenceEquals(actual, circuito))
-                _conocidos.Remove(circuito.Secreto);
+            if (!reprogramar)
+                QuitarDelMapa(circuito);
         }
 
         if (reprogramar)
             Programar(vinculo);
         else
             circuito.Admision?.Liberar();
+    }
+
+    /// <summary>Saca el circuito del mapa (su secreto deja de valer) y devuelve su hueco, una sola vez en total.</summary>
+    private void Olvidar(CircuitoConocido circuito)
+    {
+        lock (_cerrojo)
+            QuitarDelMapa(circuito);
+
+        circuito.Admision?.Liberar();
+    }
+
+    /// <summary>Solo bajo <see cref="_cerrojo"/>.</summary>
+    private void QuitarDelMapa(CircuitoConocido circuito)
+    {
+        if (_conocidos.TryGetValue(circuito.Secreto, out var actual) && ReferenceEquals(actual, circuito))
+            _conocidos.Remove(circuito.Secreto);
     }
 
     private static bool EsElHubDeBlazor(Hub? hub) =>
