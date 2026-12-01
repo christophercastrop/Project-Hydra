@@ -29,6 +29,7 @@ public class ConectarExtensionInstalacionTests : BunitContext
         Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         Services.AddSingleton<IRegistroSesionesUsuario>(new SesionesQueNadieDebeTocar());
         Services.AddSingleton<ISelloSeguridadCuenta>(new SellosQueNadieDebeTocar());
+        Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         Services.AddScoped(_ => new UserManager<ApplicationUser>(
             new AlmacenQueNadieDebeTocar(), null!, null!, null!, null!, null!, null!, null!, null!));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()

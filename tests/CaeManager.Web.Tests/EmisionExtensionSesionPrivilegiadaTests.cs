@@ -57,6 +57,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
         Services.AddSingleton<IClienteActivoSeleccionado>(new Seleccion(sesionPrivilegiada));
         Services.AddSingleton<IRegistroSesionesUsuario>(_sesiones);
         Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         Services.AddSingleton<IDataProtectionProvider>(_protector);
         Services.AddSingleton<ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         Services.AddSingleton(Gestor());
@@ -151,6 +152,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
         builder.Services.AddSingleton<IClienteActivoSeleccionado>(new Seleccion(sesionPrivilegiada));
         builder.Services.AddSingleton<IRegistroSesionesUsuario>(_sesiones);
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        builder.Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         builder.Services.AddSingleton<IDataProtectionProvider>(_protector);
         builder.Services.AddSingleton<ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         builder.Services.AddSingleton(Gestor());
