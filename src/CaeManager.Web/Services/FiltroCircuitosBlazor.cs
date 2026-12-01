@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.SignalR;
@@ -274,9 +275,11 @@ public sealed class FiltroCircuitosBlazor(
         // El desechado del scope se detiene en el primer servicio que lance: si pasa, el bucle de revalidación se corta
         // aparte. El proveedor ya existe en el scope (instaló el principal), así que resolverlo no crea nada.
         AuthenticationStateProvider? proveedor;
+        PuertaAccesoDatos? puerta;
         try
         {
             proveedor = ambito.GetService<AuthenticationStateProvider>();
+            puerta = ambito.GetService<PuertaAccesoDatos>();
         }
         catch (ObjectDisposedException)
         {
@@ -286,6 +289,12 @@ public sealed class FiltroCircuitosBlazor(
 
         try
         {
+            // El mismo orden que el cierre del framework (LiberacionDeAccesoADatosAlCerrarCircuito): cerrar la puerta y
+            // esperar a la operación de datos en vuelo antes de desechar el DbContext. Si el renderer sigue vivo (pausa
+            // fallida), un componente puede estar consultando con la conexión del circuito.
+            if (puerta is not null)
+                await puerta.CerrarAsync(LiberacionDeAccesoADatosAlCerrarCircuito.EsperaMaxima);
+
             switch (ambito)
             {
                 case IAsyncDisposable asincrono:

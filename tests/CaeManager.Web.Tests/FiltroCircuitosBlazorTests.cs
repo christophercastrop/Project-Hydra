@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
+using CaeManager.Application.Common;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -46,6 +47,7 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         servicios.Configure<OpcionesLimiteCircuitos>(o => o.CircuitosPorUsuario = Tope);
         servicios.AddScoped<AdmisionDelCircuito>();
         servicios.AddScoped<AuthenticationStateProvider, ProveedorAutenticacionRevalidada>();
+        servicios.AddScoped<PuertaAccesoDatos>();
         _raiz = servicios.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         _filtro = new FiltroCircuitosBlazor(
             Options.Create(new CircuitOptions { DisconnectedCircuitRetentionPeriod = Retencion }),
@@ -65,7 +67,7 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "mientras puede reconectarse, sigue contado");
 
         _reloj.Avanzar(FiltroCircuitosBlazor.MargenTrasLaRetencion);
-        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0, "fuera del registro del framework, el hueco vuelve sin desechar el scope");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0, "fuera del registro del framework, el hueco vuelve aunque el framework no desechara el scope");
 
         (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
         _traspasos.Should().BeEmpty("vencido, su secreto ya no recupera el circuito sin contarlo");
@@ -80,9 +82,11 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
     {
         // Segunda opinión r3, MEDIA A: el mapa guardaba la admisión, y con ella el scope, el CircuitHost y el renderer,
         // hasta el vencimiento. El vencimiento de la conexión cerrada sigue programado en el reloj al recoger.
-        var referencia = await NacerDesconectarYDesechar();
+        // La conexión cerrada sigue viva al recoger, con el vínculo en sus Items: tampoco puede retener el scope.
+        var (referencia, conexion) = await NacerDesconectarYDesechar();
 
         (await Recogido(referencia)).Should().BeTrue("el filtro solo guarda el hueco y una referencia débil al scope");
+        GC.KeepAlive(conexion);
         _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
     }
@@ -130,6 +134,31 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
         var resolver = () => circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         resolver.Should().NotThrow("el hueco lo devolvió el framework, que es quien desecha ese scope");
+    }
+
+    [Fact]
+    public async Task Al_vencer_espera_a_la_operacion_de_datos_en_vuelo_antes_de_desechar_el_scope()
+    {
+        // Revisión puente de la 4.ª ronda: con el renderer vivo (pausa fallida), un componente puede estar consultando
+        // con el DbContext del circuito. Mismo orden que LiberacionDeAccesoADatosAlCerrarCircuito.
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion, "ResumeCircuit");
+        var circuito = _circuitos[secreto];
+        var puerta = circuito.ServiceProvider.GetRequiredService<PuertaAccesoDatos>();
+        var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enVuelo = puerta.EjecutarAsync(() => soltar.Task);
+
+        await Desconectar(conexion);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+        puerta.Cerrada.Should().BeTrue("ninguna operación nueva entra mientras se espera a la que está en vuelo");
+        var resolver = () => circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        resolver.Should().NotThrow("el scope no se desecha con la operación todavía en vuelo");
+
+        soltar.SetResult();
+        await enVuelo;
+        (await Desechado(circuito)).Should().BeTrue("terminada la operación, el filtro desecha el scope");
     }
 
     [Fact]
@@ -337,7 +366,7 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
     /// inlining para que ninguna variable local del test siga apuntando al scope al recoger.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private async Task<WeakReference> NacerDesconectarYDesechar()
+    private async Task<(WeakReference Scope, ConexionDePrueba Conexion)> NacerDesconectarYDesechar()
     {
         var conexion = Conexion(UsuarioA);
         var secreto = await NacerAdmitido(conexion);
@@ -345,7 +374,7 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         _circuitos.Remove(secreto, out var circuito);
         var referencia = new WeakReference(circuito!.ServiceProvider);
         circuito.Dispose();
-        return referencia;
+        return (referencia, conexion);
     }
 
     /// <summary>Recoge hasta que el objeto desaparece o se agotan los intentos (el bucle de revalidación cancelado termina en el grupo de hilos).</summary>
@@ -361,6 +390,26 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         }
 
         return !referencia.IsAlive;
+    }
+
+    /// <summary>Espera, con tope, a que el scope quede desechado (el filtro lo desecha en una continuación).</summary>
+    private static async Task<bool> Desechado(IServiceScope circuito)
+    {
+        for (var intento = 0; intento < 100; intento++)
+        {
+            try
+            {
+                circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+            }
+            catch (ObjectDisposedException)
+            {
+                return true;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
+
+        return false;
     }
 
     /// <summary><see cref="Nacer"/> de un circuito que el tope admite: devuelve su secreto.</summary>
