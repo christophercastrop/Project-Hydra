@@ -21,10 +21,18 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// cada tick.
 /// </summary>
 public class IngestaWebhookHostedService(
-    IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider, ILogger<IngestaWebhookHostedService> logger)
+    IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider, TimeProvider reloj,
+    ILogger<IngestaWebhookHostedService> logger)
     : BackgroundService
 {
-    private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Tope del retroceso con la cola vacía (<see cref="RetrocesoSondeo"/>, R-16): 10, 20, 40, 60, 60… s. Una
+    /// notificación de Graph que llega con la cola en reposo se ingiere como mucho 60 s después más lo que tarde el
+    /// ciclo, 50 s más que con el sondeo fijo de 10 s; mientras hay eventos, la cadencia sigue siendo de 10 s.
+    /// </summary>
+    internal static readonly TimeSpan TopeSondeo = TimeSpan.FromSeconds(60);
 
     /// <summary>Mismo umbral que <c>ProcesadorAnalisisDocumentoHostedService.UmbralEstancado</c> — la ingesta de Graph es más rápida que un análisis IA, pero un proceso caído a mitad de ingesta deja el evento igual de atascado.</summary>
     private static readonly TimeSpan UmbralEstancado = TimeSpan.FromMinutes(15);
@@ -40,28 +48,17 @@ public class IngestaWebhookHostedService(
         // interno —ni uno añadido después— se queda fuera por olvido.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
-        using var temporizador = new PeriodicTimer(IntervaloSondeo);
-        do
-        {
-            try
-            {
-                await eleccionLider.IntentarEjecutarComoLiderAsync("ingesta-webhook-microsoft365", SondearTodosLosTenantsAsync, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                // Un fallo en el propio sondeo no puede tumbar el BackgroundService entero — el siguiente tick lo reintenta.
-                logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks.");
-            }
-        }
-        while (await temporizador.WaitForNextTickAsync(stoppingToken));
+        await SondeoConRetroceso.EjecutarAsync(
+            eleccionLider, "ingesta-webhook-microsoft365", SondearTodosLosTenantsAsync,
+            new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
+            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks."),
+            stoppingToken);
     }
 
-    private async Task SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
+    /// <summary>Devuelve si algún Tenant tenía eventos que ingerir en este tick (ver <see cref="RetrocesoSondeo"/>).</summary>
+    private async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
+        var huboTrabajo = false;
         List<Guid> tenantsActivos;
         using (var ambito = ambitoFactory.CreateScope())
         {
@@ -84,7 +81,7 @@ public class IngestaWebhookHostedService(
             // a los mismos siguientes.
             try
             {
-                await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
+                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -97,9 +94,12 @@ public class IngestaWebhookHostedService(
                     tenantId);
             }
         }
+
+        return huboTrabajo;
     }
 
-    private async Task ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
+    /// <summary>Devuelve si reclamó al menos un evento de este Tenant.</summary>
+    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
         // El interruptor se comprueba una vez por tick de sondeo (no por
         // evento): apagarlo dentro de un lote en curso no interrumpe los
@@ -109,7 +109,7 @@ public class IngestaWebhookHostedService(
             using var _ = AmbitoTenantExplicito.Establecer(tenantId);
             var registroComprobacion = ambitoComprobacion.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>();
             if (!await registroComprobacion.EstaActivoAsync(CatalogoAutomatizaciones.IngestaCorreoM365, stoppingToken))
-                return;
+                return false;
         }
 
         await RecuperarEstancadosAsync(tenantId, stoppingToken);
@@ -188,6 +188,8 @@ public class IngestaWebhookHostedService(
         // de Automatizaciones, solo ruido en la fecha.
         if (huboActividad)
             await RegistrarEjecucionAsync(tenantId, exitosa: true, stoppingToken, elementosAfectados: procesadosEnEsteTick);
+
+        return huboActividad;
     }
 
     private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)

@@ -46,9 +46,17 @@ public class ProcesadorAnalisisDocumentoHostedService(
     IServiceScopeFactory ambitoFactory,
     IEleccionLiderService eleccionLider,
     IAlertaOperativa alertaOperativa,
+    TimeProvider reloj,
     ILogger<ProcesadorAnalisisDocumentoHostedService> logger) : BackgroundService
 {
-    private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Tope del retroceso con la cola vacía (<see cref="RetrocesoSondeo"/>, R-16): 5, 10, 20, 20… s. Un documento
+    /// subido con la cola en reposo espera su análisis como mucho 20 s más lo que tarde el ciclo, 15 s más que con el
+    /// sondeo fijo de 5 s; mientras hay trabajo, la cadencia sigue siendo de 5 s.
+    /// </summary>
+    internal static readonly TimeSpan TopeSondeo = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// Máximo de trabajos que se procesan de un mismo tenant antes de pasar
@@ -130,40 +138,27 @@ public class ProcesadorAnalisisDocumentoHostedService(
         // interno —ni uno añadido después— se queda fuera por olvido.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
-        using var temporizador = new PeriodicTimer(IntervaloSondeo);
-        do
-        {
-            try
-            {
-                // Elección de líder entre réplicas (P3-30 de Project-Hydra-Negocio/MATURITY_REVIEW.md):
-                // solo la que gana el advisory lock sondea este tick; las
-                // demás lo saltan y lo vuelven a intentar en el siguiente. No
-                // es la única exclusión: ReclamarSiguientePendienteAsync
-                // reclama con FOR UPDATE SKIP LOCKED, así que aunque el
-                // advisory lock se pierda a mitad de un lote (la conexión que
-                // lo sostiene cae) una segunda réplica que gane el liderazgo
-                // no puede reclamar un TrabajoAnalisisDocumento que esta ya
-                // tiene en curso.
-                await eleccionLider.IntentarEjecutarComoLiderAsync(
-                    "procesador-analisis-documento", SondearTodosLosTenantsAsync, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                // Un fallo en el propio sondeo (p. ej. la base de datos
-                // momentáneamente inalcanzable) no puede tumbar el
-                // BackgroundService entero — el siguiente tick lo reintenta.
-                logger.LogError(ex, "Falló un ciclo de sondeo de la cola de análisis IA.");
-            }
-        }
-        while (await temporizador.WaitForNextTickAsync(stoppingToken));
+        // Elección de líder entre réplicas (P3-30 de Project-Hydra-Negocio/MATURITY_REVIEW.md):
+        // solo la que gana el advisory lock sondea este tick; las demás lo
+        // saltan y lo vuelven a intentar en el siguiente. No es la única
+        // exclusión: ReclamarSiguientePendienteAsync reclama con FOR UPDATE
+        // SKIP LOCKED, así que aunque el advisory lock se pierda a mitad de un
+        // lote (la conexión que lo sostiene cae) una segunda réplica que gane
+        // el liderazgo no puede reclamar un TrabajoAnalisisDocumento que esta
+        // ya tiene en curso. Un fallo del sondeo (p. ej. la base de datos
+        // momentáneamente inalcanzable) se registra y el siguiente tick lo
+        // reintenta.
+        await SondeoConRetroceso.EjecutarAsync(
+            eleccionLider, "procesador-analisis-documento", SondearTodosLosTenantsAsync,
+            new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
+            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de análisis IA."),
+            stoppingToken);
     }
 
-    private async Task SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
+    /// <summary>Devuelve si algún Tenant tenía trabajo que reclamar en este tick (ver <see cref="RetrocesoSondeo"/>).</summary>
+    private async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
+        var huboTrabajo = false;
         List<Guid> tenantsActivos;
         using (var ambito = ambitoFactory.CreateScope())
         {
@@ -204,7 +199,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // s) y bloquea a los mismos siguientes indefinidamente.
             try
             {
-                await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
+                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -217,6 +212,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
                     tenantId);
             }
         }
+
+        return huboTrabajo;
     }
 
     private async Task MedirProfundidadColaAsync(IReadOnlyList<Guid> tenantsActivos, CancellationToken stoppingToken)
@@ -283,7 +280,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             NivelAlertaOperativa.Critica);
     }
 
-    private async Task ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
+    /// <summary>Devuelve si reclamó al menos un trabajo de este Tenant.</summary>
+    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
         await RecuperarEstancadosAsync(tenantId, stoppingToken);
 
@@ -341,7 +339,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // una segunda réplica que gane el liderazgo ya no puede reclamar
             // el mismo trabajo que esta tiene en curso.
             var trabajo = await repositorio.ReclamarSiguientePendienteAsync(stoppingToken);
-            if (trabajo is null) return;
+            if (trabajo is null) return procesadosEnEsteTick > 0;
 
             procesadosEnEsteTick++;
             seguimiento.AlEmpezarIntento(trabajo.Id);
@@ -400,6 +398,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
             await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
         }
+
+        return procesadosEnEsteTick > 0;
     }
 
     private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)

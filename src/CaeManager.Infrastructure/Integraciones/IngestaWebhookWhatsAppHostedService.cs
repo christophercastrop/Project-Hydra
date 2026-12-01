@@ -21,8 +21,9 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// diferencias deliberadas: lock de líder propio ("ingesta-webhook-whatsapp",
 /// para que un backlog de correo no retrase el chat) y espera híbrida
 /// señal-o-tick (<see cref="ISenalIngestaWhatsApp"/>): el webhook despierta
-/// al consumidor al persistir el evento, y el tick de 10 s es la red de
-/// seguridad cuando la señal se pierde (reinicio, réplica no líder).
+/// al consumidor al persistir el evento, y el tick (10 s, que en reposo
+/// retrocede hasta 60 s) es la red de seguridad cuando la señal se pierde
+/// (reinicio, réplica no líder).
 ///
 /// Publica <see cref="MensajeWhatsAppRecibidoEvent"/> vía IPublisher DESPUÉS
 /// de SaveChanges de cada tanda — nunca antes del commit.
@@ -31,10 +32,18 @@ public class IngestaWebhookWhatsAppHostedService(
     IServiceScopeFactory ambitoFactory,
     IEleccionLiderService eleccionLider,
     ISenalIngestaWhatsApp senal,
+    TimeProvider reloj,
     ILogger<IngestaWebhookWhatsAppHostedService> logger)
     : BackgroundService
 {
-    private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Tope del retroceso con la cola vacía (<see cref="RetrocesoSondeo"/>, R-16): 10, 20, 40, 60, 60… s. Solo alarga
+    /// la red de seguridad: con la señal, un mensaje se ingiere en cuanto se persiste. Sin señal (reinicio, réplica no
+    /// líder), espera como mucho 60 s más lo que tarde el ciclo, 50 s más que con el tick fijo de 10 s.
+    /// </summary>
+    internal static readonly TimeSpan TopeSondeo = TimeSpan.FromSeconds(60);
 
     /// <summary>Mismo umbral que <c>IngestaWebhookHostedService.UmbralEstancado</c>.</summary>
     private static readonly TimeSpan UmbralEstancado = TimeSpan.FromMinutes(15);
@@ -50,35 +59,20 @@ public class IngestaWebhookWhatsAppHostedService(
         // interno —ni uno añadido después— se queda fuera por olvido.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                await eleccionLider.IntentarEjecutarComoLiderAsync("ingesta-webhook-whatsapp", SondearTodosLosTenantsAsync, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                // Un fallo en el propio sondeo no puede tumbar el BackgroundService entero — el siguiente ciclo lo reintenta.
-                logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks de WhatsApp.");
-            }
-
-            try
-            {
-                await senal.EsperarAsync(IntervaloSondeo, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-        }
+        // La señal sigue despertando al consumidor en cuanto el webhook persiste el evento: el retroceso solo alarga
+        // la red de seguridad del tick, que es lo único que espera cuando la señal se pierde.
+        await SondeoConRetroceso.EjecutarAsync(
+            eleccionLider, "ingesta-webhook-whatsapp", SondearTodosLosTenantsAsync,
+            new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
+            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks de WhatsApp."),
+            stoppingToken,
+            senal.EsperarAsync);
     }
 
-    private async Task SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
+    /// <summary>Devuelve si algún Tenant tenía eventos que ingerir en este ciclo (ver <see cref="RetrocesoSondeo"/>).</summary>
+    private async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
+        var huboTrabajo = false;
         List<Guid> tenantsActivos;
         using (var ambito = ambitoFactory.CreateScope())
         {
@@ -97,7 +91,7 @@ public class IngestaWebhookWhatsAppHostedService(
             // WhatsApp caducado) bloqueaba a los siguientes en cada tick.
             try
             {
-                await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
+                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -110,9 +104,12 @@ public class IngestaWebhookWhatsAppHostedService(
                     tenantId);
             }
         }
+
+        return huboTrabajo;
     }
 
-    private async Task ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
+    /// <summary>Devuelve si reclamó al menos un evento de este Tenant.</summary>
+    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
         // Mismo interruptor de Automatizaciones que su mellizo M365 (salud de
         // plataforma, A-06) — hasta este cambio, WhatsApp ingería sin que el
@@ -123,7 +120,7 @@ public class IngestaWebhookWhatsAppHostedService(
             using var _ = AmbitoTenantExplicito.Establecer(tenantId);
             var registroComprobacion = ambitoComprobacion.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>();
             if (!await registroComprobacion.EstaActivoAsync(CatalogoAutomatizaciones.IngestaWhatsApp, stoppingToken))
-                return;
+                return false;
         }
 
         await RecuperarEstancadosAsync(tenantId, stoppingToken);
@@ -206,6 +203,8 @@ public class IngestaWebhookWhatsAppHostedService(
         // pantalla de Automatizaciones con un tick vacío cada 10 s.
         if (huboActividad)
             await RegistrarEjecucionAsync(tenantId, exitosa: true, stoppingToken, elementosAfectados: procesadosEnEsteTick);
+
+        return huboActividad;
     }
 
     private async Task RegistrarEjecucionAsync(
