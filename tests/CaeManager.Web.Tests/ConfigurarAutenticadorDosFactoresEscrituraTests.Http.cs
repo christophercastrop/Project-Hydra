@@ -64,12 +64,20 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
 
         using var conPrueba = await PostarAsync(cliente, trasContinuar, "configurar-2fa", codigo: GestorUsuariosFallaAVoluntad.CodigoValido);
 
-        conPrueba.StatusCode.Should().Be(HttpStatusCode.OK, "control: el POST llega a la página, no lo corta el antiforgery");
-        (await LeerAsync(conPrueba)).QuerySelector(".tarjeta-reautenticacion [role=status]")!.TextContent
-            .Should().Contain("sesión iniciada con Microsoft", "control: la página respondió con la denegación de Microsoft");
+        // Con la sesión de Microsoft la página no pinta el formulario del código, así que Blazor rechaza el POST con 400
+        // antes de llegar a ningún manejador.
+        conPrueba.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var cuerpo = await conPrueba.Content.ReadAsStringAsync();
         cuerpo.Should().NotContain(clave).And.NotContain(ClaveAutenticadorTotp.FormatearClave(clave)).And.NotContain("otpauth");
         _almacen.DosFactoresActivo.Should().BeFalse("la prueba de esta sesión no abre el alta a una cookie de Microsoft");
+
+        // Control positivo (revisor-puente, ronda 5): el mismo POST, con el mismo antiforgery y la misma prueba, vuelve a
+        // la cookie de contraseña de esta sesión y sí activa. El 400 de arriba lo causa la sesión de Microsoft, no el
+        // formulario ni el antiforgery.
+        (await cliente.GetAsync("/entrar")).EnsureSuccessStatusCode();
+        using var control = await PostarAsync(cliente, trasContinuar, "configurar-2fa", codigo: GestorUsuariosFallaAVoluntad.CodigoValido);
+        control.StatusCode.Should().Be(HttpStatusCode.OK, "control: con la cookie de contraseña el mismo POST se atiende");
+        _almacen.DosFactoresActivo.Should().BeTrue("control: con la cookie de contraseña el mismo POST activa el factor");
     }
 
     /// <summary>
