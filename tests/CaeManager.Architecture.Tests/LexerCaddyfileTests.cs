@@ -110,6 +110,20 @@ public class LexerCaddyfileTests
         (tokens[4].Linea + tokens[4].SaltosDeLinea).Should().Be(tokens[5].Linea);
     }
 
+    /// <summary>
+    /// <c>Tokenize</c> llama a <c>load</c>, que lee la primera runa para descartar la marca
+    /// de orden de bytes: con la entrada vacía, <c>ReadRune</c> devuelve <c>io.EOF</c> y
+    /// <c>Tokenize</c> lo devuelve como error. Una entrada con solo la marca no falla.
+    /// </summary>
+    [Fact]
+    public void Una_entrada_vacia_falla_con_EOF_como_Caddy()
+    {
+        var tokenizar = () => LexerCaddyfile.Tokenizar("");
+
+        tokenizar.Should().Throw<FormatException>().Which.Message.Should().Be("EOF");
+        LexerCaddyfile.Tokenizar("﻿").Should().BeEmpty();
+    }
+
     [Fact]
     public void Los_casos_son_los_cincuenta_de_TestLexer()
     {

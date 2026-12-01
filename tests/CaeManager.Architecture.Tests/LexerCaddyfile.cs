@@ -1,7 +1,5 @@
-// Puerto a C# del lexer del Caddyfile de Caddy v2.11.4 y de su sustitución de variables
-// de entorno:
+// Puerto a C# del lexer del Caddyfile de Caddy v2.11.4:
 //   https://github.com/caddyserver/caddy/blob/v2.11.4/caddyconfig/caddyfile/lexer.go
-//   https://github.com/caddyserver/caddy/blob/v2.11.4/caddyconfig/caddyfile/parse.go (replaceEnvVars)
 //
 // Copyright 2015 Matthew Holt and The Caddy Authors
 //
@@ -57,8 +55,11 @@ internal sealed class LexerCaddyfile
     private LexerCaddyfile(string entrada)
     {
         this.entrada = entrada;
-        // load: descarta la marca de orden de bytes inicial.
-        if (entrada.Length > 0 && entrada[0] == '﻿')
+        // load: lee la primera runa para descartar la marca de orden de bytes; con la
+        // entrada vacía, ReadRune devuelve io.EOF y Tokenize lo propaga.
+        if (entrada.Length == 0)
+            throw new FormatException("EOF");
+        if (entrada[0] == '﻿')
             posicion = 1;
     }
 
@@ -70,39 +71,6 @@ internal sealed class LexerCaddyfile
         while (lexer.Siguiente() is { } token)
             tokens.Add(token);
         return tokens;
-    }
-
-    /// <summary>
-    /// <c>replaceEnvVars</c> de parse.go: Caddy sustituye <c>{$NOMBRE}</c> y
-    /// <c>{$NOMBRE:por defecto}</c> en el texto crudo ANTES del lexer, así que también
-    /// dentro de comentarios y de comillas. <paramref name="buscar"/> hace de
-    /// <c>os.LookupEnv</c>: <c>null</c> es «no definida».
-    /// </summary>
-    public static string SustituirVariablesDeEntorno(string entrada, Func<string, string?> buscar)
-    {
-        var offset = 0;
-        while (true)
-        {
-            var begin = entrada.IndexOf("{$", offset, StringComparison.Ordinal);
-            if (begin < 0)
-                break;
-            var end = entrada.IndexOf('}', begin + 2);
-            if (end < 0)
-                break;
-
-            var envString = entrada[(begin + 2)..end];
-            if (envString.Length == 0)
-            {
-                offset = end + 1;
-                continue;
-            }
-
-            var envParts = envString.Split(':', 2);
-            var envVarValue = buscar(envParts[0]) ?? (envParts.Length == 2 ? envParts[1] : "");
-            entrada = entrada[..begin] + envVarValue + entrada[(end + 1)..];
-            offset = begin + envVarValue.Length;
-        }
-        return entrada;
     }
 
     /// <summary><c>next</c>: el siguiente token, o <c>null</c> al final de la entrada.</summary>
@@ -341,7 +309,10 @@ internal static class ArbolCaddyfile
                 if (++i == tokens.Count)
                     throw new FormatException("el Caddyfile acaba sin abrir el bloque de sus últimas claves");
             }
-            ExigirFinDeLinea(tokens, ++i);
+            // Un snippet o un sitio vacío, `(x) { }`: parse.go lo lee como un bloque sin
+            // directivas, y aquí también.
+            if (++i == tokens.Count || tokens[i].Texto != "}")
+                ExigirFinDeLinea(tokens, i);
             bloques.Add(new BloqueSuperiorCaddyfile(claves, LeerBloque(tokens, ref i)));
         }
         return bloques;
