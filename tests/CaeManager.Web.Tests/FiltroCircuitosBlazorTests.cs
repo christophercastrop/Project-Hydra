@@ -194,6 +194,43 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
     }
 
     [Fact]
+    public async Task Un_segundo_circuito_en_la_misma_conexion_no_deja_el_primero_contado_para_siempre()
+    {
+        // Tras PauseCircuit (o el fin del circuito) la conexión sigue viva sin circuito y puede abrir otro.
+        var conexion = Conexion(UsuarioA);
+        var primero = await NacerAdmitido(conexion);
+        await NacerAdmitido(conexion, "ResumeCircuit");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
+
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el primero ya no tiene conexión: su hueco vuelve aunque nadie lo deseche");
+        (await Reconectar(Conexion(UsuarioA), primero)).Should().Be(false, "fuera del mapa, su secreto ya no vale");
+        _traspasos.Should().BeEmpty();
+
+        _circuitos[primero].Dispose();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el desechado tardío del primero no devuelve un segundo hueco");
+    }
+
+    [Fact]
+    public async Task Un_nacimiento_admitido_que_no_devuelve_secreto_devuelve_el_hueco()
+    {
+        var conexion = Conexion(UsuarioA);
+
+        var resultado = await _filtro.InvokeMethodAsync(Invocacion(conexion, "StartCircuit"), _ =>
+        {
+            // El principal se instaló (y admitió), pero el hub no llegó a registrar el circuito ni a dar su secreto.
+            var circuito = _raiz.CreateScope();
+            _circuitos["sin-secreto"] = circuito;
+            Instalar(circuito, conexion.User!);
+            return new ValueTask<object?>((object?)null);
+        });
+
+        resultado.Should().BeNull();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0, "sin circuito al que volver, el hueco no se queda ocupado");
+    }
+
+    [Fact]
     public async Task Un_secreto_que_el_filtro_no_emitio_no_llega_al_hub()
     {
         (await Reconectar(Conexion(UsuarioA), "secreto-de-otro-proceso")).Should().Be(false);

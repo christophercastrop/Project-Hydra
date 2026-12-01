@@ -34,9 +34,10 @@ namespace CaeManager.Web.Services;
 /// <para>
 /// Los secretos se comparan tal cual los devolvió <c>StartCircuit</c> o <c>ResumeCircuit</c>: uno que este filtro no
 /// emitió (de otro proceso, caducado o codificado de otra forma) se rechaza como si el circuito no existiera, que es lo
-/// que el framework contesta para un circuito que ya no tiene. Las conexiones de un mismo cliente se procesan de una en
-/// una (<c>MaximumParallelInvocationsPerClient = 1</c>, que Blazor exige), así que los <c>Items</c> de la conexión no
-/// tienen carreras; el estado compartido va bajo cerrojo.
+/// que el framework contesta para un circuito que ya no tiene. Las invocaciones de una misma conexión van de una en una
+/// (<c>MaximumParallelInvocationsPerClient = 1</c>), pero <c>OnDisconnectedAsync</c> puede correr mientras una sigue en
+/// vuelo: por eso, si el vínculo se fija con la conexión ya abortada, el vencimiento se programa al fijarlo, y un
+/// vencimiento repetido de la misma generación no libera dos veces. El estado compartido va bajo cerrojo.
 /// </para>
 /// </summary>
 public sealed class FiltroCircuitosBlazor(
@@ -117,6 +118,11 @@ public sealed class FiltroCircuitosBlazor(
             secreto, RegistroCircuitosPorUsuario.ClaveDelActorReal(contexto.Context.User), nacimiento.Admision);
         lock (_cerrojo)
             _conocidos[secreto] = circuito;
+
+        // Tras PauseCircuit o el fin de un circuito la conexión sigue viva sin circuito y puede abrir otro: el anterior
+        // deja de tener conexión y, si el framework no lo desecha, su vencimiento devuelve el hueco y lo saca del mapa.
+        if (contexto.Context.Items.TryGetValue(ClaveDelVinculo, out var previo) && previo is Vinculo vinculoAnterior)
+            Programar(vinculoAnterior);
 
         Ligar(contexto.Context, new Vinculo(circuito, 0));
         return resultado;
