@@ -24,8 +24,9 @@ namespace CaeManager.Application.Tests.Centros;
 ///
 /// <para>
 /// La consulta corre en memoria (LINQ a objetos): mide qué pide el handler, no la traducción a SQL ni el aislamiento real
-/// entre Tenants, que prueban las suites de integración sobre PostgreSQL (<c>ObtenerCentrosQueryResumenPorGrupoBajoRlsTests</c>,
-/// <c>CentrosOrdenacionSqlTests</c>, <c>BusquedaYFiltrosDeListadosTests</c>). El Centro de otro Tenant está en el almacén del
+/// entre Tenants, que prueban las suites de integración sobre PostgreSQL (la traducción de la proyección de cada columna
+/// ordenable por el camino con estado, <c>CentrosOrdenacionSqlTests</c>; el alcance y el Tenant,
+/// <c>ObtenerCentrosQueryResumenPorGrupoBajoRlsTests</c> y <c>BusquedaYFiltrosDeListadosTests</c>). El Centro de otro Tenant está en el almacén del
 /// contexto falso y lo aparta el mismo filtro global que aplica el contexto real; el que queda fuera de la cartera lo
 /// aparta el alcance del usuario.
 /// </para>
