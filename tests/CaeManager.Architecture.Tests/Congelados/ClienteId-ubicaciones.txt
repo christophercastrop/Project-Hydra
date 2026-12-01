@@ -333,6 +333,9 @@ src/CaeManager.Application/Tenants/Commands/RevocarAsignacionOperadorDelegado/Re
 src/CaeManager.Application/Tenants/EstadoDeAccesoDelegado.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Queries/ObtenerActividadSoporte/ObtenerActividadSoporteQuery.cs :: TenantClienteId = 3
 src/CaeManager.Application/Tenants/Queries/ObtenerClientesAutorizados/ObtenerClientesAutorizadosQuery.cs :: TenantClienteId = 1
+# Alcance de lectura (seg/alcance-lista-congelada): el recorte `alcance.Alcanza(d.TenantClienteId)` de la regla de
+# lectura compara el Tenant propietario de la Asignación de Operación por su nombre legacy
+# (DelegacionTenant.TenantClienteId); no es un Cliente empresarial ni un nombre nuevo.
 src/CaeManager.Application/Tenants/Queries/ObtenerDelegaciones/ObtenerDelegacionesQuery.cs :: TenantClienteId = 6
 src/CaeManager.Application/Tenants/Queries/ObtenerOperadoresCaeExternos/ObtenerOperadoresCaeExternosQuery.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/TenantsBeneficiariosAutorizados.cs :: AmbitoRelacionClienteId = 3

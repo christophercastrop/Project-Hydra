@@ -101,7 +101,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Tenants.ObtenerDelegacionesQueryHandler", "IOperacionesQueryContext"),
         // La lectura de personas con cartera recorta con la regla común de Outbound
         // (EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync): Coordinador CAE y Consulta leen los
-        // Tenants operados enteros con la misma consulta que les abre esos Tenants
+        // Tenants operados enteros, el universo de la vía sin cartera
         // (TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion), que pide
         // Asignaciones de Operación y Tenants.
         ("Usuarios.ObtenerPersonasConCarteraQueryHandler", "IOperacionesQueryContext"),
