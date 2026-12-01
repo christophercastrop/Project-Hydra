@@ -1,4 +1,5 @@
 @using CaeManager.Application.Notificaciones.Commands.MarcarNotificacionLeida
+@using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana
 @using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes
 @using CaeManager.Application.Operaciones.ApoyoCartera.Commands
 @using CaeManager.Application.Operaciones.ApoyoCartera.Queries
@@ -37,7 +38,10 @@
     pendientes de quien mira, visibles desde cualquier pantalla y con contador. Sustituye al modal de
     notificaciones, al botón flotante de avisos normativos y al aviso emergente de solicitudes de
     cartera. Lee cuatro fuentes, cada una con su propia Query y su propio alcance —ninguna se amplía
-    ni se cruza aquí, así que el Tenant y la autorización los sigue decidiendo cada Query—:
+    ni se cruza aquí, así que el Tenant y la autorización los sigue decidiendo cada Query—. Las del Núcleo
+    (1, 3, 4 y la alerta de Empresas sin principal) llegan en un solo despacho, ObtenerAvisosCampanaQuery,
+    que las envía una a una por el mediador y devuelve sus respuestas sin ampliarlas; la 2, de Outbound, va
+    aparte:
 
       1. Notificaciones del usuario (ObtenerNotificacionesPendientesQuery, por usuario). Se marcan
          leídas con su Command al abrirlas, y la acción que traigan navega a su destino.
@@ -289,7 +293,12 @@
         {
             var items = new List<ItemAviso>();
 
-            foreach (var notificacion in await Mediator.Send(new ObtenerNotificacionesPendientesQuery()))
+            // Las cuatro fuentes del Núcleo en un despacho: la Query las envía una a una por el mediador, cada
+            // una con su propio alcance, y devuelve sus respuestas sin ampliarlas. La normativa es de Outbound y
+            // va aparte (ver ObtenerAvisosCampanaQuery).
+            var avisos = await Mediator.Send(new ObtenerAvisosCampanaQuery());
+
+            foreach (var notificacion in avisos.Notificaciones)
             {
                 items.Add(new ItemAviso(TipoAviso.Notificacion, notificacion.Id, $"notificacion:{notificacion.Id}",
                     notificacion.Titulo, notificacion.Mensaje, notificacion.UrlAccion, notificacion.TextoAccion));
@@ -305,20 +314,17 @@
             // Solo se pregunta si hay algo que marcar: sin avisos normativos pendientes el botón no existe.
             _esActorPlataforma = normativa.Count > 0 && await Mediator.Send(new EsAdministradorPlataformaQuery());
 
-            var solicitudes = await Mediator.Send(new ObtenerSolicitudesIncorporacionCarteraQuery(SoloPendientes: true));
-            if (solicitudes.EsExitoso && solicitudes.Valor.EsCoordinadorCae)
+            // Ya filtradas por la Query agrupada: éxito, Coordinador CAE y PuedeResolver, como antes aquí.
+            foreach (var solicitud in avisos.Solicitudes)
             {
-                foreach (var solicitud in solicitudes.Valor.Pendientes.Where(s => s.PuedeResolver))
-                {
-                    items.Add(new ItemAviso(TipoAviso.Solicitud, solicitud.Id, $"cartera:{solicitud.Id}",
-                        TextosCartera["AvisoPide", solicitud.NombreSolicitante, solicitud.NombreEmpresa],
-                        solicitud.Mensaje, Url: null,
-                        Solicitante: solicitud.NombreSolicitante, Empresa: solicitud.NombreEmpresa));
-                }
+                items.Add(new ItemAviso(TipoAviso.Solicitud, solicitud.Id, $"cartera:{solicitud.Id}",
+                    TextosCartera["AvisoPide", solicitud.NombreSolicitante, solicitud.NombreEmpresa],
+                    solicitud.Mensaje, Url: null,
+                    Solicitante: solicitud.NombreSolicitante, Empresa: solicitud.NombreEmpresa));
             }
 
             // Las ve el destinatario con cualquier Tenant activo: la Query las acota por su Operador CAE.
-            foreach (var propuesta in (await Mediator.Send(new ObtenerPropuestasApoyoPendientesQuery())).Recibidas)
+            foreach (var propuesta in avisos.Propuestas.Recibidas)
             {
                 items.Add(new ItemAviso(TipoAviso.PropuestaApoyo, propuesta.Id, $"apoyo:{propuesta.Id}",
                     TextosApoyo["CampanaTitulo", propuesta.NombreProponente, propuesta.NombreEmpresa],
@@ -334,7 +340,7 @@
             // ni Administrador del Operador CAE. Cuenta solo las que se pueden asumir: una sin
             // principal que D3 no deja asumir (R1) se ve en la lista, pero no es un aviso que se
             // pueda atender desde allí.
-            var sinPrincipal = (await Mediator.Send(new ObtenerOperacionesSinPrincipalQuery())).Asumibles.Count();
+            var sinPrincipal = avisos.SinPrincipal.Asumibles.Count();
             if (sinPrincipal > 0)
             {
                 items.Add(new ItemAviso(TipoAviso.SinPrincipal, Guid.Empty, "cartera-sin-principal",
