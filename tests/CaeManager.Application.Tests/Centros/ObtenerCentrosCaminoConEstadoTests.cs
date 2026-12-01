@@ -23,6 +23,11 @@ namespace CaeManager.Application.Tests.Centros;
 /// las páginas, el total, el orden, los recuentos y el resumen son los mismos que da el camino que pagina en la consulta.
 ///
 /// <para>
+/// Las columnas medidas son las que usa la proyección final de cada rama, sobre un tipo anónimo intermedio con todas las
+/// candidatas: que la base de datos lea solo esas supone que EF Core poda los miembros del anónimo que no se usan, y este
+/// test no lo prueba (un <c>Distinct</c>, un orden o una paginación sobre ese anónimo obligaría a leerlas todas y aquí
+/// seguiría en verde).
+///
 /// La consulta corre en memoria (LINQ a objetos): mide qué pide el handler, no la traducción a SQL ni el aislamiento real
 /// entre Tenants, que prueban las suites de integración sobre PostgreSQL (la traducción de la proyección de cada columna
 /// ordenable por el camino con estado, <c>CentrosOrdenacionSqlTests</c>; el alcance y el Tenant,
