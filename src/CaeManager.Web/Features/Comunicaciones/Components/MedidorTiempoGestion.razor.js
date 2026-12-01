@@ -23,10 +23,13 @@ export function sincronizar(elemento, segundosBase, corriendo, segundosTope) {
         }
 
         const transcurridos = corriendo ? Math.floor((performance.now() - inicio) / 1000) : 0;
-        const texto = formatear(Math.min(segundosBase + transcurridos, segundosTope));
+        const segundos = Math.min(segundosBase + transcurridos, segundosTope);
+        const texto = formatear(segundos);
         // Se escribe en el mismo nodo de texto que Blazor pintó: así su siguiente diff lo sigue encontrando.
         const nodo = elemento.firstChild;
         if (nodo && nodo.nodeType === Node.TEXT_NODE && nodo.nodeValue !== texto) nodo.nodeValue = texto;
+        // En el tope del tramo el contador ya no avanza (el servidor tampoco lo cuenta): no hace falta seguir mirando.
+        if (segundos >= segundosTope) detener(elemento);
     };
 
     pintar();

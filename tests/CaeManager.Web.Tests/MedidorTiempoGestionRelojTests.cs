@@ -23,6 +23,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
 {
     private const string ModuloReloj = "./Features/Comunicaciones/Components/MedidorTiempoGestion.razor.js";
     private const int SegundosPrevios = 100;
+    private const int Tope = RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo;
     private static readonly Guid Conversacion = Guid.Parse("eeeeeeee-0000-0000-0000-000000000012");
 
     private readonly RelojManual _reloj = new();
@@ -98,7 +99,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     public async Task El_navegador_arranca_desde_el_tiempo_acumulado_y_el_servidor_guarda_el_mismo()
     {
         var cut = Montar();
-        UltimaSincronizacion().Should().Be((SegundosPrevios, true, SegundosPrevios + RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo));
+        UltimaSincronizacion().Should().Be((SegundosPrevios, true, SegundosPrevios + Tope));
 
         await AvanzarAsync(90);
         await cut.InvokeAsync(() => cut.Instance.RegistrarAccionCompletadaAsync());
@@ -108,8 +109,70 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         tramo.SegundosActivos.Should().Be(90);
         tramo.Motivo.Should().Be(MotivoCierreSesionGestion.AccionCompletada);
         UltimaSincronizacion().Should().Be(
-            (SegundosPrevios + 90, true, SegundosPrevios + 90 + RegistrarTramoGestionCommandHandler.SegundosMaximosPorTramo));
+            (SegundosPrevios + 90, true, SegundosPrevios + 90 + Tope));
         cut.Find(".medidor-tiempo-valor").TextContent.Should().Be("03:10", "100 s previos + 90 s del tramo = 190 s");
+    }
+
+    [Fact]
+    public async Task Reanudar_a_mano_vuelve_a_poner_en_marcha_el_reloj_del_navegador_desde_lo_ya_medido()
+    {
+        var cut = Montar();
+        await AvanzarAsync(30);
+        cut.Find("button").Click();
+        cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 30, false, SegundosPrevios + 30 + Tope)));
+        await AvanzarAsync(20);
+
+        // Los 20 s en pausa no cuentan: el navegador vuelve a avanzar desde lo ya medido.
+        cut.Find("button").Click();
+
+        cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 30, true, SegundosPrevios + 30 + Tope)));
+    }
+
+    [Fact]
+    public async Task La_pausa_por_entorno_congela_y_la_reanudacion_vuelve_a_correr_sin_perder_segundos()
+    {
+        var cut = Montar();
+        await AvanzarAsync(25);
+
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("oculta"));
+        cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, false, SegundosPrevios + Tope)));
+        await AvanzarAsync(40);
+        await cut.InvokeAsync(() => cut.Instance.ReanudadoPorEntorno(null));
+        cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, true, SegundosPrevios + Tope)));
+        await AvanzarAsync(10);
+        await cut.InvokeAsync(() => cut.Instance.RegistrarAccionCompletadaAsync());
+
+        _mediador.Tramos.Should().ContainSingle().Which.SegundosActivos.Should().Be(35, "25 s antes de la pausa + 10 s después; los 40 s en segundo plano no cuentan");
+    }
+
+    [Fact]
+    public async Task La_inactividad_cierra_el_tramo_y_deja_el_reloj_del_navegador_parado()
+    {
+        var cut = Montar();
+        await AvanzarAsync(25);
+
+        await cut.InvokeAsync(() => cut.Instance.EnPausaPorEntorno("inactividad"));
+
+        cut.WaitForAssertion(() => UltimaSincronizacion().Should().Be((SegundosPrevios + 25, false, SegundosPrevios + 25 + Tope)));
+        var tramo = _mediador.Tramos.Should().ContainSingle().Subject;
+        tramo.SegundosActivos.Should().Be(25);
+        tramo.Motivo.Should().Be(MotivoCierreSesionGestion.Inactividad);
+    }
+
+    [Fact]
+    public async Task Cambiar_de_conversacion_cierra_el_tramo_anterior_y_reinicia_el_reloj_del_navegador()
+    {
+        var cut = Montar();
+        await AvanzarAsync(30);
+        var sincronizaciones = _moduloReloj.Invocations["sincronizar"].Count;
+
+        cut.Render(p => p.Add(c => c.ConversacionId, Guid.Parse("eeeeeeee-0000-0000-0000-000000000099")));
+
+        cut.WaitForAssertion(() => _moduloReloj.Invocations["sincronizar"].Count.Should().BeGreaterThan(sincronizaciones));
+        var tramo = _mediador.Tramos.Should().ContainSingle().Subject;
+        tramo.SegundosActivos.Should().Be(30);
+        tramo.Motivo.Should().Be(MotivoCierreSesionGestion.NavegacionFuera);
+        UltimaSincronizacion().Should().Be((SegundosPrevios, true, SegundosPrevios + Tope));
     }
 
     [Fact]

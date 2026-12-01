@@ -33,6 +33,7 @@ public partial class MedidorTiempoGestion : ComponentBase, IAsyncDisposable
 {
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+    /// <summary>Reloj de la aplicación (el mismo que el resto de lectores de hora; los tests lo gobiernan). En producción es TimeProvider.System, igual que el DateTime.UtcNow de antes.</summary>
     [Inject] private TimeProvider Time { get; set; } = default!;
 
     [Parameter, EditorRequired] public Guid ConversacionId { get; set; }
