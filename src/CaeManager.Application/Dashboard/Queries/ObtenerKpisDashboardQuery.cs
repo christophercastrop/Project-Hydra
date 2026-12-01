@@ -169,7 +169,7 @@ public record KpisDashboardDto(
 /// Centros (<c>KpisCentrosBloqueadosBajoRlsTests</c>).
 /// </para>
 /// </summary>
-public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, ILectorEstadoCentros? lectorEstadoCentros = null)
+public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerKpisDashboardQuery, KpisDashboardDto>
 {
     /// <summary>
@@ -246,7 +246,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         if (centroIdsVisibles is not null) visitasQuery = visitasQuery.Where(v => centroIdsVisibles.Contains(v.CentroId));
         var visitasProgramadas = await visitasQuery.CountAsync(cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
         // Fase F: mismo criterio SQL que ObtenerVisitasQuery(SoloUrgentes=true) — ver el comentario de CalculadoraUrgenciaVisita.
         var limiteAvisoVisita = hoyParaVisitas.AddDays(parametros.HorasAvisoVisita / 24);

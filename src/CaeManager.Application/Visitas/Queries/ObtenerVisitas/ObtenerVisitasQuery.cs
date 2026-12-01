@@ -119,7 +119,7 @@ public record VisitaListaDto(
 /// (al menos un Documento y todos Vigente/SinCaducidad) porque EsObligatorio
 /// todavía no se aplica a documentos de Trabajador.
 /// </summary>
-public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ITrabajadoresQueryContext trabajadoresContext)
+public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ITrabajadoresQueryContext trabajadoresContext, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerVisitasQuery, ResultadoPaginado<VisitaListaDto>>,
       IRequestHandler<ObtenerVisitasUrgentesQuery, IReadOnlyList<VisitaListaDto>>
 {
@@ -177,7 +177,7 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
         ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, Guid? despuesDeId, CancellationToken cancellationToken)
     {
         var hoy = DiaDeNegocio.Hoy();
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
         // F3b — ClienteId ahora repunta contra Empresas (join independiente
         // del de EmpresaId de abajo: son dos roles distintos sobre la misma tabla).
