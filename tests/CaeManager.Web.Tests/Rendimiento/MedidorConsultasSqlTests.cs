@@ -125,6 +125,24 @@ public sealed class MedidorConsultasSqlTests : IDisposable
     }
 
     [Fact]
+    public void El_desglose_no_funde_dos_SELECT_con_las_mismas_columnas_y_distinta_tabla()
+    {
+        var columnas = "SELECT e.\"Id\", e.\"RazonSocial\", e.\"Cif\", e.\"CreadoEnUtc\", e.\"NivelServicio\", e.\"Otra\"";
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada($"{columnas} FROM \"Empresas\" AS e") + Entrada($"{columnas} FROM \"Subcontratas\" AS e") +
+            Entrada($"{columnas} FROM \"Subcontratas\" AS e"));
+
+        var desglose = MedidorConsultasSql.Desglose(medidor.ComandosDesde(marca));
+
+        Assert.StartsWith("2x ", desglose);
+        Assert.Contains("FROM \"Subcontratas\"", desglose);
+        Assert.Contains(" | 1x ", desglose);
+        Assert.Contains("FROM \"Empresas\"", desglose);
+    }
+
+    [Fact]
     public void La_retencion_de_ficheros_anteriores_a_la_marca_no_invalida_el_recuento()
     {
         var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");

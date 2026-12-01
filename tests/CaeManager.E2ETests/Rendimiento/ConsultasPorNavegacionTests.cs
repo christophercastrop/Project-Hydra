@@ -70,7 +70,7 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
     // Tenant beneficiario activo, gates): el techo de la lista de arriba no la ve.
     //
     // CÓMO SE FIJÓ (HUECO, INFERENCE): NO es un valor medido. Este test solo corre en CI y desde 2026-12-01 GitHub Actions está
-    // parado (límite de gasto), y nadie ha ejecutado una medida del marco desde el 2026-11-09. El valor es una cota superior
+    // parado (límite de gasto), y el inventario de rendimiento del 2026-11-30 no recoge ninguna medida del marco posterior al 2026-11-09 (INFERENCE). El valor es una cota superior
     // inferida contando en el código los despachos del marco por pasada (contexto del marco: 7 Queries; guard y actividad de
     // MainLayout; selector; gates; CampanaAvisos: hasta 6; BuscadorGlobal, asistente), dos pasadas (prerender y circuito) y
     // holgura para los set_config. Con ese número el test detecta una regresión grande del marco; una pequeña no, hasta que se
@@ -84,25 +84,8 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
         IReadOnlyList<MedidorConsultasSql.ComandoSql> GetCrudo,
         IReadOnlyList<MedidorConsultasSql.ComandoSql> Navegacion);
 
-    [Theory]
-    [MemberData(nameof(Pantallas))]
-    public async Task La_navegacion_no_supera_el_presupuesto_de_comandos_totales(
-        string ruta, string fragmentoSql, string selectorFila)
-    {
-        var medicion = await MedirAsync(ruta, selectorFila);
-
-        // Control positivo: el instrumento ve la lista de la pantalla, y por tanto el total no es un recuento vacío.
-        Assert.True(
-            MedidorConsultasSql.Contar(medicion.Navegacion, fragmentoSql) >= 1,
-            $"Control positivo: la navegación a /{ruta} no ejecutó «{fragmentoSql}»: el instrumento no ve la pantalla y el total no vale.");
-
-        var total = MedidorConsultasSql.ContarTotal(medicion.Navegacion);
-        Assert.True(
-            !MedidorConsultasSql.Excede(medicion.Navegacion, PresupuestoComandosPorNavegacion),
-            $"Medido: /{ruta} ejecutó {total} comandos SQL por navegación (techo {PresupuestoComandosPorNavegacion}); " +
-            $"el GET crudo, {MedidorConsultasSql.ContarTotal(medicion.GetCrudo)}. Desglose: {MedidorConsultasSql.Desglose(medicion.Navegacion)}");
-    }
-
+    // Una sola medición por pantalla (login, GET crudo y esperas de silencio cuestan unos segundos y el bloque de E2E va justo
+    // de tiempo): la lista y el presupuesto total se comprueban sobre la misma navegación.
     [Theory]
     [MemberData(nameof(Pantallas))]
     public async Task La_lista_se_consulta_como_mucho_una_vez_por_pasada(
@@ -125,6 +108,13 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
             consultasDeLaNavegacion <= TechoNavegacion,
             $"/{ruta}: la navegación mejorada ejecutó {consultasDeLaNavegacion} consultas «{fragmentoSql}» y el techo sin prerender " +
             $"es {TechoNavegacion}: la lista se consulta más de una vez.");
+
+        // R-14: presupuesto de comandos TOTALES de la navegación (el control positivo de arriba garantiza que no es un recuento vacío).
+        Assert.True(
+            !MedidorConsultasSql.Excede(medicion.Navegacion, PresupuestoComandosPorNavegacion),
+            $"Presupuesto de comandos totales: /{ruta} ejecutó {MedidorConsultasSql.ContarTotal(medicion.Navegacion)} comandos SQL por navegación " +
+            $"(techo {PresupuestoComandosPorNavegacion}); el GET crudo, {MedidorConsultasSql.ContarTotal(medicion.GetCrudo)}. " +
+            $"Desglose: {MedidorConsultasSql.Desglose(medicion.Navegacion)}");
     }
 
     private async Task<Medicion> MedirAsync(string ruta, string selectorFila)

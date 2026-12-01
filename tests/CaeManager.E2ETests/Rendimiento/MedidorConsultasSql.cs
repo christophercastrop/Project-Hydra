@@ -138,14 +138,25 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
     public static bool Excede(IEnumerable<ComandoSql> comandos, int techo) => ContarTotal(comandos) > techo;
 
     /// <summary>
-    /// Los comandos agrupados por su forma (los primeros <paramref name="largo"/> caracteres del SQL; los
-    /// <c>set_config</c> juntos), del más repetido al menos: lo que el mensaje de un presupuesto excedido enseña para
-    /// saber QUÉ se añadió, y lo que se mira para calibrar el techo.
+    /// Los comandos agrupados por su forma (los <paramref name="largo"/> primeros caracteres del SQL y, si es más largo,
+    /// el tramo que empieza en su primer <c>FROM</c>, para que dos SELECT con la misma lista de columnas y distinta
+    /// tabla no se funan; los <c>set_config</c> juntos), del más repetido al menos: lo que el mensaje de un presupuesto
+    /// excedido enseña para saber QUÉ se añadió, y lo que se mira para calibrar el techo.
     /// </summary>
     public static string Desglose(IEnumerable<ComandoSql> comandos, int largo = 70) => string.Join(" | ", comandos
-        .GroupBy(c => c.EsAjustePorTenant ? "set_config(tenant)" : c.Sql.Length <= largo ? c.Sql : c.Sql[..largo] + "…")
+        .GroupBy(c => c.EsAjustePorTenant ? "set_config(tenant)" : FormaDe(c.Sql, largo))
         .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
         .Select(g => $"{g.Count()}x {g.Key}"));
+
+    private static string FormaDe(string sql, int largo)
+    {
+        if (sql.Length <= largo)
+            return sql;
+        var desdeFrom = sql.IndexOf(" FROM ", StringComparison.Ordinal);
+        return desdeFrom < 0
+            ? sql[..largo] + "…"
+            : sql[..Math.Min(largo, desdeFrom)] + "…" + sql[desdeFrom..Math.Min(sql.Length, desdeFrom + largo)];
+    }
 
     // FileInfo.Length puede ir por detras del tamano real de un fichero que Serilog mantiene abierto;
     // un FileStream compartido lo lee del manejador.

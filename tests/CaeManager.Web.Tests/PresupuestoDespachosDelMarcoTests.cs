@@ -182,9 +182,12 @@ public class PresupuestoDespachosDelMarcoTests : BunitContext
     {
         await MontarElMarcoAsync();
 
-        _mediador.Pedidas.Count.Should().BeLessThanOrEqualTo(PresupuestoDeDespachos,
-            $"el marco despachó {_mediador.Pedidas.Count} Queries y el presupuesto es {PresupuestoDeDespachos}: algún componente del marco " +
-            $"despacha una Query más por navegación (R-14). Despachado: {Desglose()}");
+        // Exacto, no «como mucho»: un despacho menos también rompe el test, para que quien retire una Query del marco
+        // (R-22) baje el techo en la misma PR en vez de dejar holgura que esconda la siguiente regresión.
+        _mediador.Pedidas.Count.Should().Be(PresupuestoDeDespachos,
+            $"el marco despachó {_mediador.Pedidas.Count} Queries y el presupuesto es {PresupuestoDeDespachos}. Si despachó MÁS, algún " +
+            "componente del marco despacha una Query más por navegación (R-14). Si despachó MENOS, se retiró una (R-22): baja " +
+            $"{nameof(PresupuestoDeDespachos)} a la cifra nueva en la misma PR. Despachado: {Desglose()}");
     }
 
     /// <summary>
