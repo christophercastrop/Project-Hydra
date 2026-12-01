@@ -33,27 +33,39 @@ public readonly record struct SustitucionDeRolEfectivo(
 /// </para>
 ///
 /// <para>
-/// <b>Por qué el peor caso es una línea de más y nunca una de menos.</b> El estado es solo la última sustitución
-/// registrada, en memoria del proceso: sin persistencia, sin migraciones. Todo lo que puede perderlo —un reinicio,
-/// otra réplica que no lo comparte, la caducidad deslizante de <see cref="Caducidad"/> sin peticiones, el desalojo
-/// por <see cref="Capacidad"/> o una entrada que no cupo— deja la sesión <b>sin</b> registro previo, y una sesión
-/// sin registro previo registra. Solo se omite una línea cuando este mismo proceso tiene anotado, para esta misma
-/// sesión, exactamente el mismo hecho, y solo se anota un hecho a la vez que se decide registrarlo. Sin
-/// <c>talveg:sid</c> legible (la extensión del navegador, una cookie anterior a la marca) no hay sesión que
-/// distinguir y se registra siempre, como antes de E-05. La comparación y la anotación van bajo un cerrojo: dos
-/// peticiones simultáneas de la misma sesión con hechos distintos se ordenan, y cada una se compara con la anterior
-/// en ese orden, así que ninguna alternancia entre dos hechos queda sin su línea.
+/// <b>Por qué el peor caso es una línea de más.</b> El estado es solo la última sustitución registrada, en memoria
+/// del proceso: sin persistencia, sin migraciones. Todo lo que puede perderlo —un reinicio, un proceso que nunca vio
+/// la sesión, la caducidad de <see cref="Caducidad"/>, el desalojo por <see cref="Capacidad"/> o una entrada que no
+/// cupo— deja la sesión <b>sin</b> registro previo, y una sesión sin registro previo registra. Solo se omite una
+/// línea cuando este mismo proceso tiene anotado, para esta misma sesión, exactamente el mismo hecho. Un hecho se
+/// anota después de escribir su línea, y la comparación, la escritura y la anotación van bajo un mismo cerrojo: dos
+/// peticiones simultáneas de la misma sesión con hechos distintos se ordenan, y el orden de las líneas en el log es
+/// el de las anotaciones, así que la última línea de una sesión es siempre el hecho que este proceso tiene anotado.
+/// Sin <c>talveg:sid</c> legible (la extensión del navegador, una cookie anterior a la marca) no hay sesión que
+/// distinguir y se registra siempre, como antes de E-05.
+/// </para>
+///
+/// <para>
+/// <b>El único caso de una línea de menos, y su cota.</b> Dos procesos que atienden a la vez la misma sesión (el
+/// relevo azul/verde mientras drena la ranura saliente) no comparten estado: si el proceso P1 registró A, P2 registró
+/// B y la sesión vuelve a A en P1, P1 no escribe la vuelta. Evitarlo exige estado compartido, que E-05 excluye. La
+/// caducidad es absoluta, no deslizante, para acotarlo: como mucho <see cref="Caducidad"/> después de su última línea,
+/// cualquier sesión activa vuelve a registrar el hecho vigente, aunque no haya cambiado.
 /// </para>
 ///
 /// <para>
 /// <b>Qué no es.</b> No autoriza nada ni cambia la sustitución: el rol del principal se resuelve igual en cada
-/// petición. Solo decide si la línea se escribe.
+/// petición, se registre o no. Solo decide si la línea se escribe.
 /// </para>
 /// </summary>
 public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
 {
-    /// <summary>Caducidad deslizante: una sesión sin peticiones durante este tiempo vuelve a registrar.</summary>
-    public static readonly TimeSpan Caducidad = TimeSpan.FromMinutes(30);
+    /// <summary>
+    /// Caducidad absoluta desde la última línea: pasado este plazo, la sesión vuelve a registrar su sustitución
+    /// vigente aunque no haya cambiado. Acota el caso de dos procesos a la vez y, de paso, garantiza una línea
+    /// reciente por sesión activa en cualquier ventana de log de este tamaño.
+    /// </summary>
+    public static readonly TimeSpan Caducidad = TimeSpan.FromMinutes(10);
 
     /// <summary>Sesiones anotadas como mucho; por encima se desalojan y, al volver, registran de nuevo.</summary>
     public const int Capacidad = 10_000;
@@ -71,14 +83,18 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
     }
 
     /// <summary>
-    /// ¿Es <paramref name="sustitucion"/> un cambio para la sesión de <paramref name="principal"/>? Si lo es, queda
-    /// anotada como la última registrada: quien llama tiene que escribir la línea.
+    /// Si <paramref name="sustitucion"/> es un cambio para la sesión de <paramref name="principal"/>, ejecuta
+    /// <paramref name="escribirLinea"/> y la anota como la última registrada; si no, no hace nada. Devuelve si se
+    /// escribió. Si escribir falla, no se anota: la próxima petición lo intentará de nuevo.
     /// </summary>
-    public bool EsCambio(ClaimsPrincipal principal, SustitucionDeRolEfectivo sustitucion)
+    public bool RegistrarSiCambia(ClaimsPrincipal principal, SustitucionDeRolEfectivo sustitucion, Action escribirLinea)
     {
         if (ClienteActivoSeleccionado.LeerUsuarioActual(principal) is not { } usuarioId
             || SignInManagerCuentaDesactivada.LeerSid(principal) is not { } sid)
+        {
+            escribirLinea();
             return true;
+        }
 
         var sesion = new SesionDeAutenticacion(usuarioId, sid);
         lock (_cerrojo)
@@ -86,10 +102,11 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
             if (_ultimas.TryGetValue(sesion, out SustitucionDeRolEfectivo ultima) && ultima == sustitucion)
                 return false;
 
+            escribirLinea();
             _ultimas.Set(sesion, sustitucion, new MemoryCacheEntryOptions
             {
                 Size = 1,
-                SlidingExpiration = Caducidad,
+                AbsoluteExpirationRelativeToNow = Caducidad,
             });
             return true;
         }

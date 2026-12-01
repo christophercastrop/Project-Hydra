@@ -165,10 +165,10 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
             //
             // Solo cuando la sustitución CAMBIA respecto de la última
             // registrada para esta sesión de autenticación (E-05, decisión de
-            // Chris del 2026-12-01): la definición de cambio, y por qué el
-            // peor caso es una línea de más y nunca una de menos, están en
-            // RegistroDeCambiosDeRolEfectivo. La sustitución del principal no
-            // depende de esto: se resuelve igual en cada petición.
+            // Chris del 2026-12-01): la definición de cambio, el peor caso y
+            // su cota están en RegistroDeCambiosDeRolEfectivo. La sustitución
+            // del principal, arriba, no depende de esto: se hace en cada
+            // petición, se registre o no.
             //
             // Nivel distinto según lo que representa, no el mismo para las
             // dos ramas: operar un Tenant delegado con el rol que le
@@ -182,26 +182,28 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
             // igual en el mismo artefacto cuando algo va mal.
             var sustitucion = new SustitucionDeRolEfectivo(
                 clienteActivoSeleccionado.TenantIdSeleccionado!.Value, operacionSeleccionada, rolEfectivo, rolDeSesion);
-            var esCambio = registroDeCambios.EsCambio(contexto.User, sustitucion);
-            if (esCambio && rolEfectivo is null)
+            registroDeCambios.RegistrarSiCambia(contexto.User, sustitucion, () =>
             {
-                logger.LogWarning(
-                    "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
-                    + "sustituto para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
-            else if (esCambio)
-            {
-                logger.LogInformation(
-                    "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
-                    + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    ValoresParaLog.Sanear(rolEfectivo),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
+                if (rolEfectivo is null)
+                {
+                    logger.LogWarning(
+                        "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
+                        + "sustituto para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+                else
+                {
+                    logger.LogInformation(
+                        "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
+                        + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        ValoresParaLog.Sanear(rolEfectivo),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+            });
         }
 
         await siguiente(contexto);
