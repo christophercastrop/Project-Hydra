@@ -235,6 +235,7 @@
 @* PR-B2 (L-58): el acuse automático se configura en un cajón, no en un modal. Hoy solo cabe activarlo: el texto es fijo
    (PlantillaAcuseBuzon) y no hay plantilla editable ni plazo configurable por buzón, así que el cajón enseña las reglas y
    el texto exacto que saldría, y «Guardar acuse» lo activa. Desactivarlo sigue siendo directo desde la fila. *@
+@* HayCambios es false a propósito: el cajón no tiene campos, cerrar no descarta nada escrito. *@
 <DrawerFormulario Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarCajonAcuse(visible)"
                   Titulo="@Textos["CajonAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
                   HayCambios="() => false" Guardando="_guardandoAcuse"
