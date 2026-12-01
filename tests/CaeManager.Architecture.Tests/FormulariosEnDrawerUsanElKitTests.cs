@@ -21,8 +21,14 @@ namespace CaeManager.Architecture.Tests;
 /// <c>BAJA</c>, que dicen qué línea tocar). No se puede «subir el número» sin que el diff enseñe qué fichero.</item>
 /// <item><b>El kit obliga a lo que el artesanal dejaba opcional.</b> <c>HayCambios</c>, <c>Titulo</c>, <c>TextoGuardar</c> y
 /// <c>TextoCancelar</c> son <c>[EditorRequired]</c> (RZ2012: con <c>-warnaserror</c>, el que CI usa, su falta no compila).</item>
-/// <item><b>Usar el kit no desactiva el guardián:</b> <c>&lt;DrawerFormulario HayCambios="() =&gt; false"&gt;</c> es el mismo
-/// agujero que el Drawer sin <c>HayCambios</c> y se prohíbe igual.</item>
+/// <item><b>Usar el kit no desactiva el guardián en un Drawer con campos:</b> <c>&lt;DrawerFormulario HayCambios="() =&gt; false"&gt;</c>
+/// es el mismo agujero que el Drawer sin <c>HayCambios</c> y se prohíbe igual. Un <c>HayCambios</c> ausente se prohíbe siempre.
+/// El literal inerte solo se tolera si el cuerpo es, sin duda posible, marcado HTML de texto y presentación
+/// (<c>p</c>, <c>div</c>, <c>ul</c>, <c>li</c>, <c>b</c>, <c>span</c>…), expresiones <c>@</c> y, como mucho, <c>&lt;input type="hidden"&gt;</c>:
+/// el cajón sin campos (reglas y texto fijo, con una acción de guardar) no tiene nada escrito que cerrar pueda tirar. <b>Falla hacia lo cerrado:</b>
+/// un componente (cualquier etiqueta con mayúscula), una etiqueta HTML fuera de esa lista, un <c>@ChildContent</c>/<c>RenderFragment</c>/
+/// <c>@Render…</c>, un bloque <c>@{ }</c>, un <c>ChildContent=</c> por atributo, un <c>&lt;DrawerFormulario /&gt;</c> autocerrado o una apertura sin
+/// cierre localizable siguen siendo problema, porque no se puede decidir que no hay campos.</item>
 /// </list>
 ///
 /// <para>
@@ -48,6 +54,13 @@ public class FormulariosEnDrawerUsanElKitTests
 
     private static readonly Regex AtributoHayCambios = new(@"(?:^|\s)HayCambios\s*=\s*""", RegexOptions.Compiled);
     private static readonly string[] GuardianesInertes = ["false", "()=>false", "(()=>false)", "()=>{returnfalse;}"];
+
+    // Cuerpo «sin campos sin duda» (ver CuerpoSinCamposSinDuda): lo que no está en esta lista no se puede declarar sin campos.
+    private static readonly HashSet<string> TagsDePresentacion = new(StringComparer.Ordinal)
+        { "p", "div", "span", "ul", "ol", "li", "b", "i", "em", "strong", "small", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "dl", "dt", "dd" };
+    private static readonly Regex EtiquetaAbierta = new(@"<([A-Za-z][\w:.-]*)", RegexOptions.Compiled);
+    // Una expresión @ que nombra un RenderFragment (ChildContent, algo...Fragment, @RenderX()): puede pintar campos que no se ven aquí.
+    private const string ExpresionDeFragmento = @"@[^\s<>]*?\b(?:ChildContent|\w*Fragment|Render\w*)\b";
 
     private const string Guia =
         "Un formulario en Drawer se escribe con <DrawerFormulario> (guardián, «Cancelar», aviso y pie ya vienen resueltos). " +
@@ -95,17 +108,47 @@ public class FormulariosEnDrawerUsanElKitTests
         var problemas = new List<string>();
 
         foreach (var (ruta, contenido) in MarcadoRazor.LeerRazorDeLaWeb().Where(f => f.Ruta != Kit))
-        {
-            var texto = LimpiadorDeComentarios.Quitar(contenido, razor: true);
-            foreach (var apertura in MarcadoRazor.Aperturas(texto, "DrawerFormulario"))
-            {
-                if (!GuardianReal(apertura.Texto))
-                    problemas.Add($"{ruta}: <DrawerFormulario> sin HayCambios real (falta o es un literal que nunca pregunta)");
-            }
-        }
+            problemas.AddRange(ProblemasDeGuardian(ruta, contenido));
 
         string.Join(Environment.NewLine, problemas).Should().BeEmpty(
-            "HayCambios es el guardián del formulario: una función que devuelve false siempre tira lo escrito sin preguntar");
+            "HayCambios es el guardián del formulario: una función que devuelve false siempre tira lo escrito sin preguntar " +
+            "(solo se tolera en un cuerpo que sin duda no tiene campos)");
+    }
+
+    private static IEnumerable<string> ProblemasDeGuardian(string ruta, string contenido)
+    {
+        var texto = LimpiadorDeComentarios.Quitar(contenido, razor: true);
+        foreach (var kit in MarcadoRazor.Elementos(texto, "DrawerFormulario"))
+        {
+            if (GuardianReal(kit.Apertura)) continue;
+            if (GuardianInerte(kit.Apertura) && CuerpoSinCamposSinDuda(texto, kit)) continue;
+            yield return $"{ruta}: <DrawerFormulario> sin HayCambios real (falta, o es un literal que nunca pregunta en un Drawer con campos o cuyo cuerpo no se puede declarar sin campos)";
+        }
+    }
+
+    /// <summary>
+    /// Falla hacia lo cerrado: solo es «sin campos» un cuerpo que se puede leer entero y es marcado HTML de presentación y
+    /// expresiones <c>@</c>. Cualquier cosa que no se pueda decidir (componente, etiqueta fuera de lista, fragmento, bloque de código,
+    /// autocerrado, falta de cierre) devuelve <c>false</c>.
+    /// </summary>
+    private static bool CuerpoSinCamposSinDuda(string texto, MarcadoRazor.Elemento kit)
+    {
+        if (kit.Autocerrado) return false;
+        if (!texto[kit.Inicio..kit.Fin].EndsWith("</DrawerFormulario>", StringComparison.Ordinal)) return false;
+        if (Regex.IsMatch(kit.Apertura, @"\bChildContent\s*=")) return false;
+
+        var cuerpo = kit.Cuerpo;
+        if (Regex.IsMatch(cuerpo, @"@\{|@(?:code|functions)\b") || Regex.IsMatch(cuerpo, ExpresionDeFragmento)) return false;
+
+        foreach (Match m in EtiquetaAbierta.Matches(cuerpo))
+        {
+            var nombre = m.Groups[1].Value;
+            if (TagsDePresentacion.Contains(nombre)) continue;
+            if (nombre == "input" && EsInputOculto(new MarcadoRazor.Apertura(nombre, m.Index, cuerpo[m.Index..(MarcadoRazor.FinDeEtiqueta(cuerpo, m.Index + m.Length) + 1)]))) continue;
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -181,6 +224,40 @@ public class FormulariosEnDrawerUsanElKitTests
         GuardianReal("<DrawerFormulario Visible=\"v\">").Should().BeFalse();
     }
 
+    /// <summary>El literal inerte solo se tolera en un cuerpo que sin duda no tiene campos; ante la duda, es problema.</summary>
+    [Fact]
+    public void El_guardian_inerte_solo_se_tolera_en_un_cuerpo_sin_campos_sin_duda()
+    {
+        static int Problemas(string razor) => ProblemasDeGuardian("a.razor", razor).Count();
+        const string Inerte = "<DrawerFormulario HayCambios=\"() => false\" Visible=\"v\">";
+        const string Cierre = "</DrawerFormulario>";
+
+        // Con campo: problema.
+        Problemas(Inerte + "<CampoTexto Valor=\"x\" />" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<div><input type=\"text\" /></div>" + Cierre).Should().Be(1);
+        // Sin campos, texto y presentación: no es problema.
+        Problemas(Inerte + "<p>@Textos[\"x\"]</p><div class=\"r\"><b>t</b><ul><li>@a</li></ul></div>@if (b) { <p>y</p> }" + Cierre).Should().Be(0);
+        Problemas(Inerte + Cierre).Should().Be(0);
+        Problemas(Inerte + "<p>@((MarkupString)Constante.Html)</p>" + Cierre).Should().Be(0);
+        // Un hidden no es campo (mismo criterio que MedirFueraDelKit).
+        Problemas(Inerte + "<input type=\"hidden\" value=\"x\" /><p>t</p>" + Cierre).Should().Be(0);
+
+        // Ambiguos: siguen siendo problema.
+        Problemas(Inerte + "<MiEditor Valor=\"x\" />" + Cierre).Should().Be(1, "un componente desconocido puede pintar campos");
+        Problemas(Inerte + "<p>t</p>@ChildContent" + Cierre).Should().Be(1, "un ChildContent puede traer campos");
+        Problemas(Inerte + "@cuerpoFragment" + Cierre).Should().Be(1, "un RenderFragment puede traer campos");
+        Problemas(Inerte + "@RenderCuerpo()" + Cierre).Should().Be(1);
+        Problemas(Inerte + "@{ var x = 1; }<p>t</p>" + Cierre).Should().Be(1, "un bloque de código no se lee");
+        Problemas(Inerte + "<p>t</p>").Should().Be(1, "sin cierre localizable no se sabe dónde acaba el cuerpo");
+        Problemas("<DrawerFormulario HayCambios=\"() => false\" ChildContent=\"@f\" Visible=\"v\" />").Should().Be(1, "autocerrado: el cuerpo no está a la vista");
+        Problemas(Inerte + "<button>x</button>" + Cierre).Should().Be(1, "una etiqueta fuera de la lista de presentación no se puede declarar sin campos");
+        Problemas(Inerte + "<Div><p>t</p></Div>" + Cierre).Should().Be(1, "con mayúscula es un componente");
+
+        // El guardián real y el HayCambios ausente no cambian.
+        Problemas("<DrawerFormulario HayCambios=\"() => Sucio\" Visible=\"v\"><CampoTexto /></DrawerFormulario>").Should().Be(0);
+        Problemas("<DrawerFormulario Visible=\"v\"><p>t</p></DrawerFormulario>").Should().Be(1, "un HayCambios ausente se prohíbe siempre");
+    }
+
     private static Dictionary<Ubicacion, int> MedirFueraDelKit(IEnumerable<(string Ruta, string Contenido)> ficheros)
     {
         var medido = new Dictionary<Ubicacion, int>();
@@ -211,11 +288,19 @@ public class FormulariosEnDrawerUsanElKitTests
     private static bool EsInputOculto(MarcadoRazor.Apertura a) =>
         a.Nombre == "input" && Regex.IsMatch(a.Texto, @"\btype\s*=\s*""hidden""");
 
-    private static bool GuardianReal(string apertura)
+    private static bool ValorDeHayCambios(string apertura, out string valor)
     {
         var m = AtributoHayCambios.Match(apertura);
-        if (!m.Success) return false;
-        var valor = Regex.Replace(MarcadoRazor.ValorDeComillas(apertura, m.Index + m.Length), @"\s+", string.Empty).TrimStart('@');
-        return !GuardianesInertes.Contains(valor);
+        valor = m.Success
+            ? Regex.Replace(MarcadoRazor.ValorDeComillas(apertura, m.Index + m.Length), @"\s+", string.Empty).TrimStart('@')
+            : string.Empty;
+        return m.Success;
     }
+
+    private static bool GuardianReal(string apertura) =>
+        ValorDeHayCambios(apertura, out var valor) && !GuardianesInertes.Contains(valor);
+
+    /// <summary>Un <c>HayCambios</c> presente cuyo valor es un literal que nunca pregunta (distinto de uno ausente).</summary>
+    private static bool GuardianInerte(string apertura) =>
+        ValorDeHayCambios(apertura, out var valor) && GuardianesInertes.Contains(valor);
 }
