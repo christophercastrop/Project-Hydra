@@ -142,8 +142,10 @@
 
                 @if (_reautenticacionConMicrosoft)
                 {
-                    <p class="texto-2fa-secundario">@Textos["ReautenticacionMicrosoftAyuda"]</p>
-                    <Boton Variante="VarianteBoton.Primario" Href="@EnlaceReautenticacionMicrosoft" class="boton-2fa" data-enhance-nav="false">@Textos["ReautenticacionMicrosoftBoton"]</Boton>
+                    @* Decisión A de 2026-12-01 (fallo cerrado): volver a iniciar sesión con Microsoft no concede la
+                       autenticación reciente, porque Entra no acredita que esa autenticación responda al desafío. Sin
+                       la contraseña de TALVEG (que aquí no sustituye a Microsoft) el alta queda denegada. *@
+                    <p class="texto-2fa-secundario" role="status">@Textos["ReautenticacionMicrosoftNoDisponible"]</p>
                 }
                 else
                 {
@@ -311,9 +313,10 @@
     // antiforgery (la contraseña, «continuar» o el código con su prueba).
     private bool _reautenticado;
 
-    // La sesión entró por Microsoft o la cuenta no tiene contraseña local: la reautenticación es
-    // volver a iniciar sesión con Microsoft. La contraseña no sustituye al inicio con Microsoft de
-    // una cuenta que lo usa (RestriccionLoginLocalClaimsTransformation).
+    // La sesión entró por Microsoft o la cuenta no tiene contraseña local. La contraseña no sustituye al
+    // inicio con Microsoft de una cuenta que lo usa (RestriccionLoginLocalClaimsTransformation), y volver a
+    // iniciar sesión con Microsoft tampoco concede la autenticación reciente (decisión A de 2026-12-01): sin
+    // inicio reciente, el alta queda denegada con un aviso y sin formulario.
     private bool _reautenticacionConMicrosoft;
 
     private ClaimsPrincipal? _principal;
@@ -414,14 +417,6 @@
         var tieneContrasena = UserManager.SupportsUserPassword && await UserManager.HasPasswordAsync(usuario);
         _reautenticacionConMicrosoft = entroConMicrosoft || !tieneContrasena;
     }
-
-    // Vuelve aquí, con la misma consulta (motivo, returnUrl), tras el inicio con Microsoft. reautenticar=true
-    // pide a Microsoft que vuelva a pedir las credenciales (prompt=login) en vez de reutilizar su sesión en
-    // silencio, y solo esa vuelta lleva la marca de inicio reciente, y solo si el token trae un auth_time de
-    // la ventana: un inicio con Microsoft sin ella no la lleva (#1831, InicioSesionMicrosoft.ReautenticacionReciente).
-    private string EnlaceReautenticacionMicrosoft =>
-        "/cuenta/iniciar-sesion-microsoft?reautenticar=true&returnUrl="
-        + Uri.EscapeDataString("/" + NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
 
     // Ligada a la cuenta y a la sesión de cookie (talveg:sid): una prueba copiada de otra sesión
     // no sirve aquí.

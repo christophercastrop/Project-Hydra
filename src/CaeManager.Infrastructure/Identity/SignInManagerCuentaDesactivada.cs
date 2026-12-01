@@ -195,10 +195,12 @@ public class SignInManagerCuentaDesactivada(
     /// <summary>
     /// Instante (segundos Unix, UTC) en que se completó un inicio de sesión interactivo de esta cookie. Lo
     /// pone <see cref="SignInWithClaimsAsync"/> solo al emitir una sesión nueva y solo si la persona acaba
-    /// de autenticarse ante TALVEG o ante Microsoft (<see cref="InicioConcedeMarcaReciente"/>): la contraseña
-    /// del login, el TOTP de TALVEG o la vuelta de una reautenticación explícita con Microsoft
-    /// (<see cref="SignInConMicrosoftAsync"/>). Un inicio con Microsoft sin reautenticación puede ser un SSO
-    /// silencioso de un navegador desatendido y no la lleva (#1831, decisión de 2026-11-11). La conservan con
+    /// de autenticarse ante TALVEG (<see cref="InicioConcedeMarcaReciente"/>): la contraseña del login o el
+    /// TOTP de TALVEG. Un inicio con Microsoft no la lleva nunca, tampoco el que vuelve de un desafío con
+    /// <c>prompt=login</c>: puede ser un SSO silencioso de un navegador desatendido (#1831, decisión de
+    /// 2026-11-11), y Entra no acredita que una autenticación responda a un desafío concreto, porque su
+    /// <c>auth_time</c> es el de la última autenticación y no el de ese desafío (decisión A de 2026-12-01: fallo
+    /// cerrado hasta que el Acceso Condicional acredite la reautenticación). La conservan con
     /// su valor original <see cref="RefreshSignInAsync"/> y la revalidación periódica
     /// (<see cref="ConservarMarcaAutenticacionAlRevalidar"/>), que nunca la crean: refrescar la cookie no
     /// rejuvenece la autenticación. Lo usa el alta del TOTP para no volver a pedir la contraseña a quien acaba
@@ -210,40 +212,19 @@ public class SignInManagerCuentaDesactivada(
     /// Si la sesión nueva que se emite con <paramref name="claims"/> viene de un inicio interactivo y lleva por
     /// tanto la marca de autenticación reciente. Un inicio sin Microsoft es el de la contraseña (con o sin
     /// segundo factor) y lo es siempre. Uno con Microsoft (el proveedor externo, o la marca de inicio con SSO)
-    /// solo lo es si vuelve de una reautenticación explícita o si la persona acaba de superar el TOTP de
-    /// TALVEG en esta misma petición; sin ninguna de las dos, no hay marca. Solo decide sobre una sesión
-    /// nueva: un refresco no la crea nunca (<see cref="RefreshSignInAsync"/>).
+    /// solo lo es si la persona acaba de superar el TOTP de TALVEG en esta misma petición: entonces la marca la
+    /// concede ese TOTP, no Microsoft. Sin él no hay marca, venga o no de un desafío con <c>prompt=login</c>
+    /// (decisión A de 2026-12-01). Solo decide sobre una sesión nueva: un refresco no la crea nunca
+    /// (<see cref="RefreshSignInAsync"/>).
     /// </summary>
-    public static bool InicioConcedeMarcaReciente(IEnumerable<Claim> claims, bool reautenticacionExplicita, bool totpEnEstaPeticion)
+    public static bool InicioConcedeMarcaReciente(IEnumerable<Claim> claims, bool totpEnEstaPeticion)
     {
         ArgumentNullException.ThrowIfNull(claims);
         var porMicrosoft = claims.Any(c =>
             (c.Type == ClaimTypes.AuthenticationMethod && c.Value == AzureAdOptions.Esquema)
             || (c.Type == RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin
                 && c.Value == RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
-        return !porMicrosoft || reautenticacionExplicita || totpEnEstaPeticion;
-    }
-
-    /// <summary>Lo pone <see cref="SignInConMicrosoftAsync"/> mientras emite la sesión de una reautenticación explícita.</summary>
-    private bool _reautenticacionExplicita;
-
-    /// <summary>
-    /// Emisión de la sesión directa del callback de Microsoft. Con <paramref name="reautenticacionExplicita"/>
-    /// (la vuelta de un desafío con <c>prompt=login</c> que pidió TALVEG) la sesión lleva la marca de
-    /// autenticación reciente; sin él, no (<see cref="InicioConcedeMarcaReciente"/>). El resto, igual que
-    /// <see cref="SignInWithClaimsAsync"/>.
-    /// </summary>
-    public async Task SignInConMicrosoftAsync(ApplicationUser user, bool reautenticacionExplicita, IEnumerable<Claim> additionalClaims)
-    {
-        _reautenticacionExplicita = reautenticacionExplicita;
-        try
-        {
-            await SignInWithClaimsAsync(user, isPersistent: false, additionalClaims);
-        }
-        finally
-        {
-            _reautenticacionExplicita = false;
-        }
+        return !porMicrosoft || totpEnEstaPeticion;
     }
 
     /// <summary>Antigüedad máxima del inicio de sesión para tratarlo como una autenticación reciente.</summary>
@@ -524,10 +505,10 @@ public class SignInManagerCuentaDesactivada(
         var sid = _sidConservado;
         // La marca de inicio de sesión acompaña al identificador: una sesión nueva de un inicio interactivo
         // la pone con el instante de ahora, y un refresco conserva la de su cookie (o su ausencia), sin
-        // rejuvenecerla. Un inicio con Microsoft sin reautenticación explícita no la pone, y un refresco sin
-        // sid legible tampoco (#1831).
+        // rejuvenecerla. Un inicio con Microsoft sin el TOTP de TALVEG no la pone, y un refresco sin sid legible
+        // tampoco (#1831, decisión A de 2026-12-01).
         var marcaAutenticacion = sid is null
-            ? !_refrescando && InicioConcedeMarcaReciente(additionalClaims, _reautenticacionExplicita, _verificandoTotp)
+            ? !_refrescando && InicioConcedeMarcaReciente(additionalClaims, _verificandoTotp)
                 ? DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)
                 : null
             : _marcaAutenticacionConservada;

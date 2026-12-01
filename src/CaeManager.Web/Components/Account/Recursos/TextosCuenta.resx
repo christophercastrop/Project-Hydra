@@ -196,8 +196,10 @@
   <data name="ReautenticacionContrasenaAyuda" xml:space="preserve"><value>Por seguridad, antes de configurar un segundo factor tienes que volver a introducir tu contraseña.</value></data>
   <data name="ReautenticacionContrasena" xml:space="preserve"><value>Contraseña actual</value></data>
   <data name="ReautenticacionContinuar" xml:space="preserve"><value>Continuar</value></data>
-  <data name="ReautenticacionMicrosoftAyuda" xml:space="preserve"><value>Por seguridad, antes de configurar un segundo factor tienes que volver a iniciar sesión con Microsoft.</value></data>
-  <data name="ReautenticacionMicrosoftBoton" xml:space="preserve"><value>Volver a iniciar sesión con Microsoft</value></data>
+  <data name="ReautenticacionMicrosoftNoDisponible" xml:space="preserve">
+    <value>Por seguridad, desde una sesión iniciada con Microsoft no se puede configurar el segundo factor por ahora. Si necesitas activarlo, avisa a tu Administrador.</value>
+    <comment>Decisión A de 2026-12-01: volver a iniciar sesión con Microsoft no cuenta como autenticación reciente. «Por ahora»: hasta que el Acceso Condicional de Entra acredite la reautenticación. Sin jerga interna.</comment>
+  </data>
   <data name="ReautenticacionEnCurso" xml:space="preserve"><value>Ya se está verificando esta cuenta. Espera un momento e inténtalo de nuevo.</value></data>
   <data name="AltaDosFactoresSesionObsoleta" xml:space="preserve"><value>Los datos de seguridad de la cuenta han cambiado desde que iniciaste esta sesión. Cierra la sesión y vuelve a iniciarla para activar la autenticación en dos pasos.</value></data>
   <data name="VerificacionInicioRechazado" xml:space="preserve"><value>No se ha podido completar el inicio de sesión. Vuelve a iniciar sesión.</value></data>

@@ -108,7 +108,8 @@ public class MarcaAutenticacionRecienteTests
         anteriorLlamado.Should().BeTrue();
     }
 
-    // #1831 (decisión de 2026-11-11): la marca solo la concede un inicio interactivo o una reautenticación explícita.
+    // #1831 (decisión de 2026-11-11) y decisión A de 2026-12-01: la marca solo la conceden la contraseña y el TOTP
+    // de TALVEG. Un inicio con Microsoft no la concede nunca, tampoco si vuelve de un desafío con prompt=login.
 
     private static readonly Claim Contrasena = new("amr", "pwd");
     private static readonly Claim ProveedorMicrosoft = new(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema);
@@ -116,11 +117,11 @@ public class MarcaAutenticacionRecienteTests
         RestriccionLoginLocalClaimsTransformation.MetodoLoginSso);
 
     [Fact]
-    public void El_inicio_con_contrasena_concede_la_marca()
+    public void El_inicio_con_contrasena_y_el_TOTP_de_TALVEG_conceden_la_marca()
     {
-        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([Contrasena], reautenticacionExplicita: false, totpEnEstaPeticion: false)
-            .Should().BeTrue();
-        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa")], false, totpEnEstaPeticion: true)
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([Contrasena], totpEnEstaPeticion: false)
+            .Should().BeTrue("contraseña de TALVEG");
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa")], totpEnEstaPeticion: true)
             .Should().BeTrue("contraseña y TOTP de TALVEG");
     }
 
@@ -128,23 +129,21 @@ public class MarcaAutenticacionRecienteTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Un_inicio_con_Microsoft_sin_reautenticacion_ni_TOTP_no_concede_la_marca(bool conProveedor, bool conMarcaSso)
+    public void Un_inicio_con_Microsoft_sin_el_TOTP_de_TALVEG_no_concede_la_marca(bool conProveedor, bool conMarcaSso)
     {
-        List<Claim> claims = [];
+        List<Claim> claims = [new Claim("amr", "mfa")];
         if (conProveedor) claims.Add(ProveedorMicrosoft);
         if (conMarcaSso) claims.Add(MarcaSso);
 
-        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente(claims, reautenticacionExplicita: false, totpEnEstaPeticion: false)
-            .Should().BeFalse("puede ser un SSO silencioso de un navegador desatendido");
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente(claims, totpEnEstaPeticion: false)
+            .Should().BeFalse("Microsoft no acredita una autenticación reciente: puede ser un SSO silencioso o un desafío retenido");
     }
 
     [Fact]
-    public void Un_inicio_con_Microsoft_concede_la_marca_tras_una_reautenticacion_explicita_o_el_TOTP_de_TALVEG()
+    public void Tras_Microsoft_la_marca_la_concede_solo_el_TOTP_de_TALVEG()
     {
-        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([MarcaSso], reautenticacionExplicita: true, totpEnEstaPeticion: false)
-            .Should().BeTrue();
-        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa"), ProveedorMicrosoft], false, totpEnEstaPeticion: true)
-            .Should().BeTrue();
+        SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente([new Claim("amr", "mfa"), ProveedorMicrosoft], totpEnEstaPeticion: true)
+            .Should().BeTrue("el TOTP de TALVEG es una autenticación ante TALVEG, no ante Microsoft");
     }
 
     private static Func<SecurityStampRefreshingPrincipalContext, Task> Gancho()

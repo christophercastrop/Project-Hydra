@@ -722,6 +722,20 @@ public class SesionRevocableEnServidorTests
         autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().Be(conMarca);
     }
 
+    /// <summary>Decisión A de 2026-12-01: tras la contraseña de TALVEG, su TOTP también concede la marca.</summary>
+    [Fact]
+    public async Task Tras_la_contrasena_el_TOTP_de_TALVEG_concede_la_marca_de_autenticacion_reciente()
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar(vigilancia: new VigilanciaAnotada(), segundoFactorValido: true);
+        autenticacion.PasoDosFactores = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Name, cuenta.Id.ToString())], IdentityConstants.TwoFactorUserIdScheme));
+
+        var resultado = await gestor.TwoFactorAuthenticatorSignInAsync("123456", isPersistent: false, rememberClient: false);
+
+        resultado.Succeeded.Should().BeTrue("control: se emite la sesión");
+        autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeTrue();
+    }
+
     /// <summary>
     /// Punto de la revisión C5: nulo contra nulo no puede contar como coincidencia, y la cuenta sin sello
     /// no es motivo para ir a la base.

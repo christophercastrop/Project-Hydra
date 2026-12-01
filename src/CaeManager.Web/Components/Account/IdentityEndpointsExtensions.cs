@@ -14,10 +14,6 @@ public static class IdentityEndpointsExtensions
     /// <summary>Nombre del esquema de autenticación de Entra ID — usado tanto al registrarlo (Program.cs) como al retarlo (aquí).</summary>
     public const string EsquemaMicrosoft = AzureAdOptions.Esquema;
 
-    // El reloj registrado (el del sistema en producción): el desafío con prompt=login y su vuelta se miden con él.
-    private static TimeProvider Reloj(HttpContext contexto) =>
-        contexto.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/cuenta/cerrar-sesion", async (
@@ -82,8 +78,7 @@ public static class IdentityEndpointsExtensions
         // llegue aquí ningún código nuestro; RedirectUri es a dónde se manda
         // al navegador después de que ese middleware ya haya firmado la
         // cookie externa temporal.
-        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar, HttpContext contexto) =>
-                InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true, Reloj(contexto)))
+        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar) => InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true))
             .AllowAnonymous();
 
         // A dónde vuelve el navegador ya con la cookie externa temporal
@@ -294,7 +289,7 @@ public static class IdentityEndpointsExtensions
                 if (altaTotp && !InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
                 {
                     await httpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                    return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar: true, Reloj(httpContext));
+                    return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar: true);
                 }
 
                 // Sin vincular todavía: un vínculo nuevo viaja en la cookie de dos
@@ -325,24 +320,13 @@ public static class IdentityEndpointsExtensions
                 return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=fallo");
             }
 
-            // La marca de autenticación reciente solo la lleva la vuelta de una reautenticación explícita: un
-            // inicio sin ella puede ser un SSO silencioso de un navegador desatendido (#1831).
-            Claim[] marcaSso = [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)];
-            if (signInManager is SignInManagerCuentaDesactivada propio)
-            {
-                var reautenticado = InicioSesionMicrosoft.ReautenticacionReciente(
-                    infoExterna.AuthenticationProperties, infoExterna.Principal, Reloj(httpContext).GetUtcNow());
-                // Sin esto, quien vuelve de reautenticarse y no recibe la marca (por ejemplo, porque el registro
-                // de la aplicación en Entra no emite la claim opcional auth_time, o porque Microsoft reutilizó
-                // una autenticación anterior al desafío) repetiría el bucle sin rastro.
-                if (!reautenticado && InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
-                    loggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
-                        "Reautenticación con Microsoft sin auth_time reciente y posterior al desafío: la sesión no lleva la marca de autenticación reciente. {UsuarioId}",
-                        usuario.Id);
-                await propio.SignInConMicrosoftAsync(usuario, reautenticado, marcaSso);
-            }
-            else
-                await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false, additionalClaims: marcaSso);
+            // Esta sesión no lleva nunca la marca de autenticación reciente (talveg:autenticado_en), tampoco si
+            // vuelve de un desafío con prompt=login: Entra no acredita que la autenticación responda a ese desafío
+            // (su auth_time es el de la última autenticación), y un SSO silencioso o un desafío retenido la
+            // concederían (#1831; decisión A de 2026-12-01, fallo cerrado). La deniega
+            // SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente por la marca de inicio con SSO.
+            await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false,
+                additionalClaims: [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)]);
 
             // SignInWithClaimsAsync no devuelve nada: un cambio de credencial durante este inicio deja sin
             // cookie, y seguir de largo lo daría por correcto. Otro tipo de SignInManager no sabría decirlo,

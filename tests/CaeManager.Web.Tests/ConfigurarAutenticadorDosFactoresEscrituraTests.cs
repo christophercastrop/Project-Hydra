@@ -298,9 +298,11 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void Sin_autenticacion_reciente_quien_entra_con_Microsoft_vuelve_a_iniciar_sesion_con_Microsoft(
+    public void Sin_autenticacion_reciente_quien_entra_con_Microsoft_queda_denegado_con_un_aviso(
         bool sesionDeMicrosoft, bool conContrasena)
     {
+        // Decisión A de 2026-12-01 (fallo cerrado): volver a iniciar sesión con Microsoft ya no concede la
+        // autenticación reciente, así que no se ofrece; ofrecerlo sería un bucle sin salida.
         SinAutenticacionReciente(conContrasena);
         _autenticacion.Microsoft = sesionDeMicrosoft;
         Services.GetRequiredService<NavigationManager>().NavigateTo(
@@ -311,14 +313,11 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         cut.FindAll("#contrasena-actual").Should().BeEmpty(
             "la contraseña no sustituye al inicio con Microsoft, y una cuenta sin contraseña no tiene cuál dar");
         cut.FindAll("img.qr-2fa").Should().BeEmpty();
-        var enlace = cut.FindAll(".tarjeta-reautenticacion a").Should().ContainSingle().Subject;
-        var href = enlace.GetAttribute("href")!;
-        href.Should().StartWith("/cuenta/iniciar-sesion-microsoft?");
-        var consulta = QueryHelpers.ParseQuery(href[href.IndexOf('?')..]);
-        consulta["reautenticar"].ToString().Should().Be("true", "Microsoft debe volver a pedir las credenciales (prompt=login)");
-        consulta["returnUrl"].ToString().Should().Be(
-            "/cuenta/configurar-2fa?motivo=credenciales&returnUrl=%2Fsubcontratas%2F9c1d",
-            "tras el inicio con Microsoft se vuelve a esta página con su motivo y su destino");
+        cut.FindAll(".tarjeta-mostrar-clave").Should().BeEmpty("sin autenticación reciente no se llega a la clave");
+        cut.FindAll(".tarjeta-reautenticacion a").Should().BeEmpty("no hay vuelta a Microsoft que conceda la autenticación reciente");
+        cut.FindAll(".tarjeta-reautenticacion form").Should().BeEmpty();
+        cut.Find(".tarjeta-reautenticacion [role=status]").TextContent.Should().Contain("sesión iniciada con Microsoft",
+            "la denegación se explica en el idioma de la persona, sin jerga interna");
     }
 
     [Fact]
