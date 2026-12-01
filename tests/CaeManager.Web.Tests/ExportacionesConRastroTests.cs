@@ -12,6 +12,7 @@ using CaeManager.Domain.Incidencias;
 using CaeManager.Web.Features.Asignaciones;
 using CaeManager.Web.Features.Asignaciones.Recursos;
 using CaeManager.Web.Features.Auditoria;
+using CaeManager.Web.Features.Auditoria.Recursos;
 using CaeManager.Web.Features.Facturacion;
 using CaeManager.Web.Features.Incidencias;
 using CaeManager.Web.Features.Incidencias.Recursos;
@@ -116,7 +117,7 @@ public class ExportacionesConRastroTests
     {
         ["incidencias"] = r => IncidenciasEndpoints.ExportarAsync(
             new MediatorFalso(), r, Servicios.GetRequiredService<IStringLocalizer<TextosIncidencias>>(), default),
-        ["auditoria"] = r => AuditoriaEndpoints.ExportarAsync(null, null, null, new MediatorFalso(), r, default),
+        ["auditoria"] = r => AuditoriaEndpoints.ExportarAsync(null, null, null, new MediatorFalso(), r, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default),
         ["asignaciones"] = r => AsignacionesEndpoints.ExportarAsync(
             new MediatorFalso(), Sesion(activa: false), r, Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default),
         ["resumenFacturacion"] = r => FacturacionEndpoints.ExportarResumenAsync(
@@ -189,7 +190,7 @@ public class ExportacionesConRastroTests
     {
         var registro = new RegistroFalso();
 
-        await AuditoriaEndpoints.ExportarAsync(filtro, null, null, new MediatorFalso(), registro, default);
+        await AuditoriaEndpoints.ExportarAsync(filtro, null, null, new MediatorFalso(), registro, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default);
 
         registro.Registros.Single().Criterios.Should().Contain("entidad", esperado);
     }
@@ -199,7 +200,7 @@ public class ExportacionesConRastroTests
     {
         var registro = new RegistroFalso();
 
-        await AuditoriaEndpoints.ExportarAsync(null, null, null, new MediatorFalso(), registro, default);
+        await AuditoriaEndpoints.ExportarAsync(null, null, null, new MediatorFalso(), registro, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default);
 
         registro.Registros.Single().Criterios.Should().NotContainKey("entidad");
     }
@@ -210,7 +211,7 @@ public class ExportacionesConRastroTests
         var registro = new RegistroFalso();
         var mediador = new MediatorFalso();
 
-        await AuditoriaEndpoints.ExportarAsync(null, "2026-01-15", "2026-02-20", mediador, registro, default);
+        await AuditoriaEndpoints.ExportarAsync(null, "2026-01-15", "2026-02-20", mediador, registro, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default);
 
         var consulta = mediador.ConsultasAuditoria.Should().ContainSingle().Subject;
         consulta.DesdeUtc.Should().Be(RangoFechasAuditoria.DesdeUtc(new DateOnly(2026, 1, 15)));
@@ -226,7 +227,7 @@ public class ExportacionesConRastroTests
         var registro = new RegistroFalso();
         var mediador = new MediatorFalso();
 
-        await AuditoriaEndpoints.ExportarAsync(null, desde, hasta, mediador, registro, default);
+        await AuditoriaEndpoints.ExportarAsync(null, desde, hasta, mediador, registro, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default);
 
         var consulta = mediador.ConsultasAuditoria.Should().ContainSingle().Subject;
         consulta.DesdeUtc.Should().BeNull("el endpoint sin rango conserva su contrato: no se impone un rango por defecto");
