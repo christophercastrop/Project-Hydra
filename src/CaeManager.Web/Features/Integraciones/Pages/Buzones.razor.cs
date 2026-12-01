@@ -65,6 +65,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     // El acuse envía correo externo: activarlo pide confirmar, con las reglas a la vista. Desactivarlo no.
     private ConexionIntegracionListaDto? _acuseAActivar;
     private bool _guardandoAcuse;
+    private Drawer? _drawerAcuse;
 
     /// <summary>El texto del acuse es fijo y mientras sea borrador (pendiente de aprobación) se dice al activarlo.</summary>
     private static bool TextoDelAcuseEsBorrador => PlantillaAcuseBuzon.EsBorrador;
@@ -553,6 +554,10 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
 
         await FijarAcuseAsync(conexion, activo: false);
     }
+
+    // «Cancelar» sale como la X (SolicitarCierreAsync), igual que el pie de DrawerFormulario.
+    private Task CancelarCajonAcuseAsync() =>
+        _drawerAcuse is { } drawer ? drawer.SolicitarCierreAsync() : CerrarCajonAcuse(false);
 
     private Task CerrarCajonAcuse(bool visible)
     {

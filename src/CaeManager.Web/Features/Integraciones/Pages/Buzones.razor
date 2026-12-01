@@ -235,11 +235,13 @@
 @* PR-B2 (L-58): el acuse automático se configura en un cajón, no en un modal. Hoy solo cabe activarlo: el texto es fijo
    (PlantillaAcuseBuzon) y no hay plantilla editable ni plazo configurable por buzón, así que el cajón enseña las reglas y
    el texto exacto que saldría, y «Guardar acuse» lo activa. Desactivarlo sigue siendo directo desde la fila. *@
-<DrawerFormulario Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarCajonAcuse(visible)"
-                  Titulo="@Textos["CajonAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
-                  HayCambios="() => false" Guardando="_guardandoAcuse"
-                  OnGuardar="ConfirmarActivacionAcuseAsync"
-                  TextoGuardar="@Textos["CajonAcuseGuardar"]" TextoCancelar="@Textos["CajonAcuseCancelar"]">
+@* Es un Drawer del kit y no un DrawerFormulario porque no tiene campos: no hay nada escrito que perder, así que no hay guardián
+   (HayCambios) que declarar, y el pie es el de DrawerFormulario (Cancelar secundario por SolicitarCierreAsync, como la X, y «Guardar
+   acuse» como única primaria, con el estado Guardando). Un campo nuevo aquí lo hace un formulario en Drawer y pasa a DrawerFormulario. *@
+<Drawer @ref="_drawerAcuse" Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarCajonAcuse(visible)"
+        Titulo="@Textos["CajonAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
+        CerrarAlHacerClicFuera="!_guardandoAcuse">
+    <ChildContent>
     <p class="texto-descriptivo">@Textos["CajonAcuseIntro"]</p>
     <div class="reglas-acuse" role="group" aria-label="@Textos["CajonAcuseReglasTitulo"]">
         <b>@Textos["CajonAcuseReglasTitulo"]</b>
@@ -261,7 +263,12 @@
         <p class="texto-aviso-verificacion" data-testid="aviso-acuse-borrador">@Textos["CajonAcuseBorrador"]</p>
     }
     <p class="texto-descriptivo" role="status">@Textos["CajonAcuseAviso"]</p>
-</DrawerFormulario>
+    </ChildContent>
+    <Pie>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardandoAcuse" OnClick="CancelarCajonAcuseAsync">@Textos["CajonAcuseCancelar"]</Boton>
+        <BotonConEspera Variante="VarianteBoton.Primario" Guardando="_guardandoAcuse" OnClick="ConfirmarActivacionAcuseAsync">@Textos["CajonAcuseGuardar"]</BotonConEspera>
+    </Pie>
+</Drawer>
 
 @* Cajón «Añadir buzón» (E31): los mismos campos y reglas que Conexiones. «Continuar en Microsoft» navega a la URL de conectar
    con página completa; el consentimiento, el nonce y los permisos son del endpoint. El guardián pregunta por una elección
