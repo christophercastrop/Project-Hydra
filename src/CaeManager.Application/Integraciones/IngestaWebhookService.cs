@@ -510,10 +510,12 @@ public class IngestaWebhookService(
         return false;
     }
 
+    // Carácter que, justo antes de «cid:», lo vuelve parte de otro identificador (acid:, x-cid:): ahí no hay cita.
+    private static bool EsCaracterDeIdentificadorPrevio(char c) => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or ':';
+
     // Un Content-ID admite casi cualquier signo de RFC 5322 (image001.png@01D9..., logo=v2, a/b): la cita solo acaba en un
     // terminador explícito de HTML o CSS (comilla, espacio, paréntesis, ángulo, punto y coma, coma, & de una entidad). Cualquier
     // otro carácter sigue siendo del identificador, y en la duda el adjunto no es en línea.
-    private static bool EsCaracterDeIdentificadorPrevio(char c) => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or ':';
 
     private static bool EsCaracterDeIdentificador(char c) => !(char.IsWhiteSpace(c) || c is '"' or '\'' or ')' or '<' or '>' or ';' or ',' or '&' or '\\');
 }
