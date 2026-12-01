@@ -14,6 +14,10 @@ public static class IdentityEndpointsExtensions
     /// <summary>Nombre del esquema de autenticación de Entra ID — usado tanto al registrarlo (Program.cs) como al retarlo (aquí).</summary>
     public const string EsquemaMicrosoft = AzureAdOptions.Esquema;
 
+    // El reloj registrado (el del sistema en producción): el desafío con prompt=login y su vuelta se miden con él.
+    private static TimeProvider Reloj(HttpContext contexto) =>
+        contexto.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/cuenta/cerrar-sesion", async (
@@ -78,7 +82,8 @@ public static class IdentityEndpointsExtensions
         // llegue aquí ningún código nuestro; RedirectUri es a dónde se manda
         // al navegador después de que ese middleware ya haya firmado la
         // cookie externa temporal.
-        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar) => InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true))
+        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar, HttpContext contexto) =>
+                InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true, Reloj(contexto)))
             .AllowAnonymous();
 
         // A dónde vuelve el navegador ya con la cookie externa temporal
@@ -289,7 +294,7 @@ public static class IdentityEndpointsExtensions
                 if (altaTotp && !InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
                 {
                     await httpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                    return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar: true);
+                    return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar: true, Reloj(httpContext));
                 }
 
                 // Sin vincular todavía: un vínculo nuevo viaja en la cookie de dos
@@ -326,12 +331,13 @@ public static class IdentityEndpointsExtensions
             if (signInManager is SignInManagerCuentaDesactivada propio)
             {
                 var reautenticado = InicioSesionMicrosoft.ReautenticacionReciente(
-                    infoExterna.AuthenticationProperties, infoExterna.Principal, DateTimeOffset.UtcNow);
+                    infoExterna.AuthenticationProperties, infoExterna.Principal, Reloj(httpContext).GetUtcNow());
                 // Sin esto, quien vuelve de reautenticarse y no recibe la marca (por ejemplo, porque el registro
-                // de la aplicación en Entra no emite la claim opcional auth_time) repetiría el bucle sin rastro.
+                // de la aplicación en Entra no emite la claim opcional auth_time, o porque Microsoft reutilizó
+                // una autenticación anterior al desafío) repetiría el bucle sin rastro.
                 if (!reautenticado && InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
                     loggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
-                        "Reautenticación con Microsoft sin auth_time reciente: la sesión no lleva la marca de autenticación reciente. {UsuarioId}",
+                        "Reautenticación con Microsoft sin auth_time reciente y posterior al desafío: la sesión no lleva la marca de autenticación reciente. {UsuarioId}",
                         usuario.Id);
                 await propio.SignInConMicrosoftAsync(usuario, reautenticado, marcaSso);
             }

@@ -198,33 +198,61 @@ public static class InicioSesionMicrosoft
     public static bool VieneDeReautenticacion(AuthenticationProperties? propiedadesExternas) =>
         propiedadesExternas?.Items.TryGetValue(ItemReautenticacion, out var valor) == true && valor == "1";
 
+    /// <summary>
+    /// Instante, en segundos Unix, en que TALVEG emitió el desafío con <c>prompt=login</c> (<see cref="PropiedadesDesafio"/>).
+    /// Viaja protegido en el <c>state</c> junto a <see cref="ItemReautenticacion"/>: ata el <c>auth_time</c> de la
+    /// vuelta a ese desafío concreto.
+    /// </summary>
+    public const string ItemInstanteDesafio = "talveg:microsoft_reautenticacion_desafiada_en";
+
+    /// <summary>
+    /// Desfase de reloj tolerado entre este servidor y Microsoft al comparar el <c>auth_time</c> con el instante
+    /// del desafío y con el de la vuelta. Ambos relojes van sincronizados por NTP, y el desfase real es de
+    /// segundos; un minuto lo absorbe con holgura. Lo que deja pasar es acotado: una autenticación en Microsoft
+    /// hecha como mucho un minuto antes del desafío, que es en sí misma una autenticación interactiva reciente
+    /// de la persona en ese navegador. Ampliarlo ampliaría esa ventana.
+    /// </summary>
+    public static readonly TimeSpan MargenRelojReautenticacion = TimeSpan.FromSeconds(60);
+
     private static readonly string[] TiposClaimAuthTime = ["auth_time", ClaimTypes.AuthenticationInstant];
 
     /// <summary>
     /// Si la sesión directa de este callback cuenta como reautenticación explícita y lleva la marca de
     /// autenticación reciente (#1831): vuelve de un desafío con <c>prompt=login</c>
-    /// (<see cref="VieneDeReautenticacion"/>) y el <c>auth_time</c> del token cae dentro de
-    /// <see cref="SignInManagerCuentaDesactivada.VentanaAutenticacionReciente"/>. Falla en cerrado: sin
-    /// <c>auth_time</c> solo queda la marca del <c>state</c>, que prueba que TALVEG pidió la reautenticación, no
-    /// que Microsoft la hiciera (quien tiene el navegador puede quitar <c>prompt=login</c> de la URL y Microsoft
-    /// reutilizaría su sesión en silencio). Entra solo emite <c>auth_time</c> como claim opcional del registro de
-    /// la aplicación. Un <c>auth_time</c> que no es un instante cuenta como antiguo.
+    /// (<see cref="VieneDeReautenticacion"/>) y el <c>auth_time</c> del token es posterior al instante en que
+    /// TALVEG emitió ese desafío (<see cref="ItemInstanteDesafio"/>), no posterior a la vuelta y dentro de
+    /// <see cref="SignInManagerCuentaDesactivada.VentanaAutenticacionReciente"/>, con
+    /// <see cref="MargenRelojReautenticacion"/> en los dos primeros bordes. Falla en cerrado: la marca del
+    /// <c>state</c> solo prueba que TALVEG pidió la reautenticación, no que Microsoft la hiciera (quien tiene el
+    /// navegador puede quitar <c>prompt=login</c> de la URL y Microsoft reutilizaría su sesión en silencio, con
+    /// el <c>auth_time</c> de aquella autenticación anterior). Sin <c>auth_time</c>, sin el instante del desafío
+    /// o con cualquiera de los dos ilegible, no hay marca. Entra solo emite <c>auth_time</c> como claim opcional
+    /// del registro de la aplicación.
     /// </summary>
     public static bool ReautenticacionReciente(AuthenticationProperties? propiedadesExternas, ClaimsPrincipal? externo, DateTimeOffset ahora)
     {
         if (!VieneDeReautenticacion(propiedadesExternas))
+            return false;
+        if (!propiedadesExternas!.Items.TryGetValue(ItemInstanteDesafio, out var valorDesafio)
+            || InstanteUnix(valorDesafio) is not { } desafiado)
             return false;
         // Con MapInboundClaims (el valor por defecto) el manejador lo renombra a AuthenticationInstant. Dos
         // valores distintos no dicen cuál es el bueno: tampoco cuentan.
         if (externo?.Claims.Where(c => TiposClaimAuthTime.Contains(c.Type, StringComparer.Ordinal))
                 .Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList() is not [var valor])
             return false;
-        return long.TryParse(valor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var segundos)
-            && segundos <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
-            && DateTimeOffset.FromUnixTimeSeconds(segundos) is var autenticado
-            && autenticado <= ahora + TimeSpan.FromMinutes(5)
+        return InstanteUnix(valor) is { } autenticado
+            && autenticado >= desafiado - MargenRelojReautenticacion
+            && autenticado <= ahora + MargenRelojReautenticacion
             && ahora - autenticado <= SignInManagerCuentaDesactivada.VentanaAutenticacionReciente;
     }
+
+    // Segundos Unix como los de auth_time; cualquier otra cosa no es un instante.
+    private static DateTimeOffset? InstanteUnix(string? valor) =>
+        long.TryParse(valor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var segundos)
+        && segundos <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+            ? DateTimeOffset.FromUnixTimeSeconds(segundos)
+            : null;
 
     /// <summary>Clave de la identidad de Microsoft que se vinculará a la cuenta al superar el TOTP.</summary>
     public const string TipoClaimVinculoPendiente = "talveg:microsoft_vinculo_pendiente";
@@ -372,14 +400,16 @@ public static class InicioSesionMicrosoft
     /// Con <paramref name="reautenticar"/> (alta del TOTP, ASVS 4.0.3 V3.7.1) pide a Microsoft
     /// <c>prompt=login</c>: la persona vuelve a introducir sus credenciales en vez de reutilizar en
     /// silencio la sesión que ya tenga abierta en Microsoft, y el desafío lleva la marca
-    /// <see cref="ItemReautenticacion"/> que mira la primera vinculación sin TOTP.
+    /// <see cref="ItemReautenticacion"/> que mira la primera vinculación sin TOTP y el instante de su emisión
+    /// (<see cref="ItemInstanteDesafio"/>, de <paramref name="reloj"/>) con el que se juzga el <c>auth_time</c>.
     /// </summary>
-    public static IResult Desafiar(string? returnUrl, bool reautenticar = false) =>
-        Results.Challenge(PropiedadesDesafio(returnUrl, reautenticar), [IdentityEndpointsExtensions.EsquemaMicrosoft]);
+    public static IResult Desafiar(string? returnUrl, bool reautenticar, TimeProvider reloj) =>
+        Results.Challenge(PropiedadesDesafio(returnUrl, reautenticar, reloj), [IdentityEndpointsExtensions.EsquemaMicrosoft]);
 
     /// <summary>Las propiedades del desafío de <see cref="Desafiar"/>.</summary>
-    public static AuthenticationProperties PropiedadesDesafio(string? returnUrl, bool reautenticar)
+    public static AuthenticationProperties PropiedadesDesafio(string? returnUrl, bool reautenticar, TimeProvider reloj)
     {
+        ArgumentNullException.ThrowIfNull(reloj);
         var destino = "/cuenta/microsoft-callback";
         if (!string.IsNullOrWhiteSpace(returnUrl))
             destino += $"?returnUrl={Uri.EscapeDataString(returnUrl)}";
@@ -389,6 +419,8 @@ public static class InicioSesionMicrosoft
 
         var propiedades = new OpenIdConnectChallengeProperties { RedirectUri = destino, Prompt = OpenIdConnectPrompt.Login };
         propiedades.Items[ItemReautenticacion] = "1";
+        propiedades.Items[ItemInstanteDesafio] =
+            reloj.GetUtcNow().ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
         return propiedades;
     }
 
