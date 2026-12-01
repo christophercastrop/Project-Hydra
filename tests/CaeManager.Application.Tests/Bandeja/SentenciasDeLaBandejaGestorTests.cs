@@ -35,7 +35,9 @@ namespace CaeManager.Application.Tests.Bandeja;
 /// <summary>
 /// R-09: idas a la base de datos de las Queries que compone <c>ObtenerBandejaGestorQuery</c>, con el mismo resultado. Cada ida
 /// asíncrona sobre un conjunto contado es una sentencia SQL (<see cref="ContadorDeIdas"/>); un join no cuenta aparte, igual que
-/// en EF. Casos: Gestor CAE con Asignación de Cartera (y una fila fuera de ella, que no sale), Gestor CAE fuera de la cartera, y
+/// en EF. Solo cuentan los conjuntos contados: el alcance, la evaluación de acceso, ParametrosSistema y los conjuntos auxiliares
+/// de Visitas (VisitasTrabajadores, Documentos, TiposDocumento) van por falsos que no cuentan, así que las cifras son las idas de
+/// esos conjuntos, no el total de sentencias de cada Query. Casos: Gestor CAE con Asignación de Cartera (y una fila fuera de ella, que no sale), Gestor CAE fuera de la cartera, y
 /// un Centro de otro Tenant o cuyo Cliente empresarial no se ve (en memoria no hay filtro de Tenant ni RLS: se representa su
 /// resultado, una fila que el conjunto no devuelve).
 /// </summary>
@@ -45,7 +47,7 @@ public class SentenciasDeLaBandejaGestorTests
     private readonly EmpresasContadas _empresas;
     private readonly CentrosContados _centros;
     private readonly Empresa _clienteVisible = new("Cliente visible, S.A.");
-    private readonly Empresa _titular = new("Titular, S.L.");
+    private readonly Empresa _empresaPropietaria = new("Propietaria, S.L.");
     private readonly Centro _enCartera;
     private readonly Centro _fueraDeCartera;
     private readonly Centro _conClienteOculto;
@@ -55,13 +57,13 @@ public class SentenciasDeLaBandejaGestorTests
     {
         _empresas = new EmpresasContadas(_idas);
         _centros = new CentrosContados(_idas);
-        _enCartera = new Centro(_clienteVisible.Id, _titular.Id, "Centro en cartera");
-        _fueraDeCartera = new Centro(_clienteVisible.Id, _titular.Id, "Centro fuera de cartera");
+        _enCartera = new Centro(_clienteVisible.Id, _empresaPropietaria.Id, "Centro en cartera");
+        _fueraDeCartera = new Centro(_clienteVisible.Id, _empresaPropietaria.Id, "Centro fuera de cartera");
         // Su Cliente empresarial es una Empresa que el filtro de Tenant no devuelve.
-        _conClienteOculto = new Centro(Guid.NewGuid(), _titular.Id, "Centro con Cliente oculto");
+        _conClienteOculto = new Centro(Guid.NewGuid(), _empresaPropietaria.Id, "Centro con Cliente oculto");
         // El conjunto de Centros no lo devuelve: es de otro Tenant.
-        _deOtroTenant = new Centro(_clienteVisible.Id, _titular.Id, "Centro de otro Tenant");
-        _empresas.ListaEmpresas.AddRange([_clienteVisible, _titular]);
+        _deOtroTenant = new Centro(_clienteVisible.Id, _empresaPropietaria.Id, "Centro de otro Tenant");
+        _empresas.ListaEmpresas.AddRange([_clienteVisible, _empresaPropietaria]);
         _centros.ListaCentros.AddRange([_enCartera, _fueraDeCartera, _conClienteOculto]);
     }
 
@@ -179,9 +181,9 @@ public class SentenciasDeLaBandejaGestorTests
             _t = t;
             _tipos = new TiposContados(t._idas);
             _tipos.ListaTiposDocumento.Add(Tipo);
-            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._titular.Id, t._titular.Id);
-            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._titular.Id, t._titular.Id);
-            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._titular.Id, t._titular.Id);
+            Ana = new AsignacionEvaluada(t._enCartera.Id, Guid.NewGuid(), "Ana Alba", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
+            Bea = new AsignacionEvaluada(t._conClienteOculto.Id, Guid.NewGuid(), "Bea Bueno", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
+            Carla = new AsignacionEvaluada(t._deOtroTenant.Id, Guid.NewGuid(), "Carla Cano", t._empresaPropietaria.Id, t._empresaPropietaria.Id);
         }
 
         public TipoDocumento Tipo { get; } = new("Formación", null, false, 0, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
@@ -203,7 +205,7 @@ public class SentenciasDeLaBandejaGestorTests
         public DocumentacionBloqueantePendienteDto Esperado(Centro centro, AsignacionEvaluada a, Empresa? cliente) => new(
             centro.Id, centro.Nombre, a.TrabajadorId, a.TrabajadorNombre, Tipo.Id, Tipo.Nombre,
             ClienteId: cliente?.Id, ClienteNombre: cliente?.RazonSocial,
-            EmpresaId: _t._titular.Id, EmpresaNombre: _t._titular.RazonSocial,
+            EmpresaId: _t._empresaPropietaria.Id, EmpresaNombre: _t._empresaPropietaria.RazonSocial,
             Ambito: AmbitoAplicacion.Trabajador, Situacion: SituacionDeRequisitoBloqueante.Ausente);
     }
 
@@ -216,7 +218,7 @@ public class SentenciasDeLaBandejaGestorTests
     [Theory]
     [InlineData(1, 1)]
     [InlineData(201, 2)]
-    public async Task Visitas_urgentes_del_Gestor_CAE_con_cartera_una_ida_por_pagina_sin_count(int urgentes, int paginas)
+    public async Task Visitas_urgentes_del_Gestor_CAE_con_cartera_una_ida_de_Visitas_por_pagina_sin_count(int urgentes, int paginas)
     {
         var v = new EscenarioVisitas(this);
         var enCartera = Enumerable.Range(0, urgentes).Select(_ => v.AnadirUrgente(_enCartera)).ToList();
@@ -269,16 +271,16 @@ public class SentenciasDeLaBandejaGestorTests
     public async Task Pendientes_en_plataforma_del_Gestor_CAE_con_cartera_con_una_sola_lectura_de_Empresas()
     {
         var p = new EscenarioPlataformas(this);
-        p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_titular.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
+        p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_empresaPropietaria.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
             centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {
-            (_clienteVisible.Id, _clienteVisible.RazonSocial, p.DeEmpresa.Id, _titular.RazonSocial, EstadoAcreditacion.Rechazada, (string?)EscenarioPlataformas.Motivo),
+            (_clienteVisible.Id, _clienteVisible.RazonSocial, p.DeEmpresa.Id, _empresaPropietaria.RazonSocial, EstadoAcreditacion.Rechazada, (string?)EscenarioPlataformas.Motivo),
             (_clienteVisible.Id, _clienteVisible.RazonSocial, p.DeTrabajador.Id, "Ana Alba", EstadoAcreditacion.PendienteDeSubir, (string?)null),
-            (_conClienteOculto.ClienteId, "—", p.ConClienteOculto.Id, _titular.RazonSocial, EstadoAcreditacion.PendienteDeSubir, (string?)null),
+            (_conClienteOculto.ClienteId, "—", p.ConClienteOculto.Id, _empresaPropietaria.RazonSocial, EstadoAcreditacion.PendienteDeSubir, (string?)null),
         });
         // Filas, Proveedores, Empresas (Clientes y propietarias a la vez), Trabajadores e historial de rechazos.
         _idas.Idas.Should().Be(5);
@@ -294,7 +296,7 @@ public class SentenciasDeLaBandejaGestorTests
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {
-            (_conClienteOculto.ClienteId, "—", p.ConClienteOculto.Id, _titular.RazonSocial, EstadoAcreditacion.PendienteDeSubir, (string?)null),
+            (_conClienteOculto.ClienteId, "—", p.ConClienteOculto.Id, _empresaPropietaria.RazonSocial, EstadoAcreditacion.PendienteDeSubir, (string?)null),
         });
         // Filas, Proveedores, Empresas e historial de rechazos.
         _idas.Idas.Should().Be(4);
@@ -327,12 +329,12 @@ public class SentenciasDeLaBandejaGestorTests
             var ana = Trabajador.DeSubcontrata(Guid.NewGuid(), "Ana", "Alba", "60005301A");
             _trabajadores.ListaTrabajadores.Add(ana);
 
-            DeEmpresa = Sembrar(t._enCartera, Documento.DeEmpresa(t._titular.Id, TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
+            DeEmpresa = Sembrar(t._enCartera, Documento.DeEmpresa(t._empresaPropietaria.Id, TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
             DeEmpresa.CambiarEstadoAMano(EstadoAcreditacion.Rechazada, new DateOnly(2026, 11, 10), Motivo, "Nota interna",
                 Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-10));
             _documentos.ListaRechazosAcreditacionDocumentoPlataforma.AddRange(DeEmpresa.HistorialRechazos);
             DeTrabajador = Sembrar(t._enCartera, Documento.DeTrabajador(ana.Id, TipoTrabajador.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
-            ConClienteOculto = Sembrar(t._conClienteOculto, Documento.DeEmpresa(t._titular.Id, TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
+            ConClienteOculto = Sembrar(t._conClienteOculto, Documento.DeEmpresa(t._empresaPropietaria.Id, TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
         }
 
         public TipoDocumento TipoEmpresa { get; } = new("Certificado", null, false, 1, AmbitoAplicacion.Empresa, RequisitoDocumental.Si);
