@@ -470,6 +470,34 @@ public class SesionRevocableEnServidorTests
         autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA) y decisión A de 2026-12-01: una cookie de Microsoft que trae la marca de
+    /// autenticación reciente vigente (emitida antes del fallo cerrado) no la conserva al refrescarse. Control: la
+    /// misma cookie sin rastro de Microsoft sí la conserva.
+    /// </summary>
+    [Theory]
+    [InlineData("contrasena", true)]
+    [InlineData("proveedor", false)]
+    [InlineData("sso", false)]
+    public async Task Refrescar_una_cookie_de_Microsoft_con_la_marca_vigente_no_la_conserva(string metodo, bool conserva)
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar();
+        await gestor.SignInAsync(cuenta, isPersistent: false);
+        var marca = autenticacion.Emitido!.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)?.Value;
+        marca.Should().NotBeNull("control: el inicio con contraseña la lleva");
+        var claims = autenticacion.Emitido.Claims.ToList();
+        if (metodo == "proveedor") claims.Add(new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema));
+        if (metodo == "sso") claims.Add(new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
+            RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
+        autenticacion.Cookie = new ClaimsPrincipal(new ClaimsIdentity(claims, autenticacion.Emitido.Identity!.AuthenticationType));
+
+        await gestor.RefreshSignInAsync(cuenta);
+
+        autenticacion.Emitido.Should().NotBeSameAs(autenticacion.Cookie, "control: se reemite");
+        autenticacion.Emitido!.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)?.Value
+            .Should().Be(conserva ? marca : null);
+    }
+
     [Fact]
     public async Task Refrescar_con_una_cuenta_cargada_antes_del_cambio_de_credencial_no_reemite()
     {

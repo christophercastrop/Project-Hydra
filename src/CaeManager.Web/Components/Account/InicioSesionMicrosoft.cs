@@ -163,10 +163,10 @@ public static class InicioSesionMicrosoft
     /// <para>
     /// Primera vinculación (<paramref name="vinculoNuevo"/>, decisión de 2026-10-28): exige
     /// siempre el TOTP de TALVEG, aunque Microsoft acreditara la MFA (ASVS 4.0.3 V2.1). Con
-    /// TOTP configurado, se pide; sin él, la cuenta lo da de alta antes de vincular, tras
-    /// volver a introducir sus credenciales en Microsoft (V3.7.1), y solo si Microsoft acreditó
-    /// la MFA: sin TOTP ni MFA se rechaza, porque una contraseña de Entra sola registraría un
-    /// factor nuevo en la cuenta. Cuando hay vínculo, se guarda solo al superar el TOTP
+    /// TOTP configurado, se pide; sin él, se rechaza, con o sin MFA de Microsoft: Microsoft no
+    /// da de alta el TOTP (decisión A de 2026-12-01, fallo cerrado), porque ni la MFA ni
+    /// <c>prompt=login</c> acreditan una autenticación ante TALVEG y el factor nuevo se
+    /// verificaría con un código de la clave recién enseñada. Cuando hay vínculo, se guarda solo al superar el TOTP
     /// (<see cref="CompletarVinculoPendienteAsync"/>). La MFA de Microsoft prueba quién controla
     /// la identidad del directorio, no que sea la persona de la cuenta: el vínculo se decide por
     /// el correo, que en Entra edita quien administra el directorio, y por eso solo se llega
@@ -179,7 +179,7 @@ public static class InicioSesionMicrosoft
     /// </para>
     /// </summary>
     public static SegundoFactorMicrosoft DecidirSegundoFactor(bool mfaAcreditadaPorMicrosoft, bool totpConfigurado, bool vinculoNuevo) =>
-        vinculoNuevo && mfaAcreditadaPorMicrosoft && !totpConfigurado ? SegundoFactorMicrosoft.DarDeAltaTotp
+        vinculoNuevo && !totpConfigurado ? SegundoFactorMicrosoft.RechazarSinTotpEnPrimeraVinculacion
         : mfaAcreditadaPorMicrosoft && !vinculoNuevo ? SegundoFactorMicrosoft.SesionDirecta
         : totpConfigurado ? SegundoFactorMicrosoft.PedirTotp
         : SegundoFactorMicrosoft.RechazarSinSegundoFactor;
@@ -187,26 +187,17 @@ public static class InicioSesionMicrosoft
     /// <summary>
     /// Marca que <see cref="Desafiar"/> deja en las propiedades del desafío con
     /// <c>prompt=login</c>. Viaja protegida en el <c>state</c> de OpenID Connect y vuelve en
-    /// la cookie externa: no la puede poner quien llama al callback.
+    /// la cookie externa: no la puede poner quien llama al callback. Solo prueba que TALVEG pidió
+    /// el desafío, no que Microsoft volviera a pedir las credenciales, así que nada la acepta como
+    /// autenticación reciente ni como permiso para dar de alta el TOTP (decisión A de 2026-12-01).
     /// </summary>
     public const string ItemReautenticacion = "talveg:microsoft_reautenticacion";
-
-    /// <summary>
-    /// Si la vuelta de Microsoft viene de un desafío con <c>prompt=login</c> que pidió TALVEG. Solo prueba
-    /// que TALVEG lo pidió, no que Microsoft volviera a pedir las credenciales: no concede la marca de
-    /// autenticación reciente (decisión A de 2026-12-01; ver el callback en IdentityEndpointsExtensions).
-    /// </summary>
-    public static bool VieneDeReautenticacion(AuthenticationProperties? propiedadesExternas) =>
-        propiedadesExternas?.Items.TryGetValue(ItemReautenticacion, out var valor) == true && valor == "1";
 
     /// <summary>Clave de la identidad de Microsoft que se vinculará a la cuenta al superar el TOTP.</summary>
     public const string TipoClaimVinculoPendiente = "talveg:microsoft_vinculo_pendiente";
 
     /// <summary>Nombre visible del proveedor de ese vínculo pendiente.</summary>
     public const string TipoClaimVinculoPendienteNombre = "talveg:microsoft_vinculo_pendiente_nombre";
-
-    /// <summary>La cuenta tiene que dar de alta el TOTP antes de vincular (<see cref="SegundoFactorMicrosoft.DarDeAltaTotp"/>).</summary>
-    public const string TipoClaimAltaTotpPendiente = "talveg:microsoft_alta_totp_pendiente";
 
     /// <summary>
     /// El principal de la cookie de dos pasos de Identity
@@ -221,16 +212,12 @@ public static class InicioSesionMicrosoft
     /// aquí. El inicio con contraseña escribe su propia cookie de dos pasos, sin ella.
     /// </para>
     /// <para>
-    /// Con <paramref name="altaTotp"/>, la cuenta aún no tiene TOTP: la cookie lleva además
-    /// la marca con la que <c>LoginCon2fa</c> enseña el alta antes de pedir el código, y solo
-    /// con un vínculo pendiente.
+    /// Solo para una cuenta con el TOTP ya activado: Microsoft no lo da de alta (decisión A de
+    /// 2026-12-01), y <c>LoginCon2fa</c> devuelve al inicio a quien llega sin él.
     /// </para>
     /// </summary>
-    public static ClaimsPrincipal PrincipalSegundoFactorPendiente(Guid usuarioId, UserLoginInfo? vinculoPendiente, bool altaTotp = false)
+    public static ClaimsPrincipal PrincipalSegundoFactorPendiente(Guid usuarioId, UserLoginInfo? vinculoPendiente)
     {
-        if (altaTotp && vinculoPendiente is null)
-            throw new ArgumentException("El alta del TOTP previa solo existe para una primera vinculación.", nameof(altaTotp));
-
         var identidad = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
         identidad.AddClaim(new Claim(ClaimTypes.Name, usuarioId.ToString()));
         identidad.AddClaim(new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema));
@@ -240,19 +227,9 @@ public static class InicioSesionMicrosoft
                 throw new ArgumentException("Solo se vinculan identidades de Microsoft.", nameof(vinculoPendiente));
             identidad.AddClaim(new Claim(TipoClaimVinculoPendiente, vinculoPendiente.ProviderKey));
             identidad.AddClaim(new Claim(TipoClaimVinculoPendienteNombre, vinculoPendiente.ProviderDisplayName ?? AzureAdOptions.Esquema));
-            if (altaTotp)
-                identidad.AddClaim(new Claim(TipoClaimAltaTotpPendiente, "1"));
         }
         return new ClaimsPrincipal(identidad);
     }
-
-    /// <summary>
-    /// Si la cookie de dos pasos es la de una primera vinculación cuya cuenta tiene que dar
-    /// de alta el TOTP: la escribió el callback de Microsoft, con vínculo pendiente y marca.
-    /// </summary>
-    public static bool AltaTotpPendiente(ClaimsPrincipal? principalSegundoFactor) =>
-        VinculoPendiente(principalSegundoFactor) is not null
-        && principalSegundoFactor!.FindFirstValue(TipoClaimAltaTotpPendiente) == "1";
 
     /// <summary>
     /// El vínculo pendiente de la cookie de dos pasos que escribió el callback, o
@@ -342,10 +319,11 @@ public static class InicioSesionMicrosoft
 
     /// <summary>
     /// Desafío del botón «Iniciar sesión con Microsoft»: tras la respuesta, el navegador vuelve al callback de la cuenta.
-    /// Con <paramref name="reautenticar"/> (alta del TOTP, ASVS 4.0.3 V3.7.1) pide a Microsoft
-    /// <c>prompt=login</c>: la persona vuelve a introducir sus credenciales en vez de reutilizar en
-    /// silencio la sesión que ya tenga abierta en Microsoft, y el desafío lleva la marca
-    /// <see cref="ItemReautenticacion"/> que mira la primera vinculación sin TOTP.
+    /// Con <paramref name="reautenticar"/> pide a Microsoft <c>prompt=login</c>: la persona vuelve a
+    /// introducir sus credenciales en vez de reutilizar en silencio la sesión que ya tenga abierta en
+    /// Microsoft, y el desafío lleva la marca <see cref="ItemReautenticacion"/>. Ninguna rama del
+    /// callback la acepta como autenticación reciente ni como permiso para dar de alta el TOTP
+    /// (decisión A de 2026-12-01).
     /// </summary>
     public static IResult Desafiar(string? returnUrl, bool reautenticar = false) =>
         Results.Challenge(PropiedadesDesafio(returnUrl, reautenticar), [IdentityEndpointsExtensions.EsquemaMicrosoft]);
@@ -590,10 +568,13 @@ public enum SegundoFactorMicrosoft
     /// <summary>Se pide el TOTP de TALVEG antes de emitir la sesión: sin MFA de Microsoft, o en la primera vinculación.</summary>
     PedirTotp,
 
-    /// <summary>Primera vinculación de una cuenta sin TOTP: lo da de alta, tras reautenticarse en Microsoft, antes de vincular.</summary>
-    DarDeAltaTotp,
+    /// <summary>
+    /// Primera vinculación de una cuenta sin TOTP: no se emite sesión ni se vincula, y Microsoft no da de alta el
+    /// TOTP (decisión A de 2026-12-01, fallo cerrado).
+    /// </summary>
+    RechazarSinTotpEnPrimeraVinculacion,
 
-    /// <summary>Sin MFA de Microsoft ni TOTP configurado: no se emite sesión.</summary>
+    /// <summary>Identidad ya vinculada, sin MFA de Microsoft ni TOTP configurado: no se emite sesión.</summary>
     RechazarSinSegundoFactor,
 }
 

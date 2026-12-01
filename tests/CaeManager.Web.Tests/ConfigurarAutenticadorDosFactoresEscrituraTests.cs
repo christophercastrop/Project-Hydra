@@ -320,6 +320,29 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
             "la denegación se explica en el idioma de la persona, sin jerga interna");
     }
 
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA): una cookie de Microsoft emitida cuando el inicio con Microsoft aún concedía la
+    /// marca de autenticación reciente la conserva vigente. La denegación de Microsoft va antes que esa marca: ni se ofrece
+    /// continuar hasta la clave, ni se genera, ni se pide la contraseña.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Con_la_marca_reciente_heredada_quien_entro_con_Microsoft_queda_denegado(bool esAdministrador)
+    {
+        _autenticacion.Reciente = true;
+        _autenticacion.Microsoft = true;
+        _gestor.EsAdministrador = esAdministrador;
+
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        cut.FindAll(".tarjeta-mostrar-clave").Should().BeEmpty("la marca heredada de Microsoft no abre el alta");
+        cut.FindAll("img.qr-2fa, .clave-manual, #codigo").Should().BeEmpty();
+        cut.FindAll("#contrasena-actual").Should().BeEmpty("la contraseña no sustituye al inicio con Microsoft");
+        _almacen.ClaveGuardada.Should().BeNull("no se genera ninguna clave");
+        cut.Find(".tarjeta-reautenticacion [role=status]").TextContent.Should().Contain("sesión iniciada con Microsoft");
+    }
+
     [Fact]
     public async Task Si_ResetAuthenticatorKeyAsync_falla_no_enseña_un_QR_que_el_servidor_no_guardo()
     {

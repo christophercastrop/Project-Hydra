@@ -93,6 +93,44 @@ public class MarcaAutenticacionRecienteTests
         contexto.NewPrincipal!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA): una cookie de Microsoft emitida cuando el inicio con Microsoft aún concedía la
+    /// marca la trae vigente. Al revalidar no se copia a una sesión de Microsoft, la identifique el proveedor externo o la
+    /// marca de inicio con SSO, en la cookie validada o en el principal rehecho.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task Al_revalidar_no_copia_la_marca_vigente_a_una_sesion_de_Microsoft(
+        bool proveedorEnLaCookie, bool marcaSsoEnLaCookie, bool marcaSsoEnElRehecho)
+    {
+        var actual = Principal("cuenta", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+        var nuevo = Principal("cuenta", null);
+        if (proveedorEnLaCookie) ((ClaimsIdentity)actual.Identity!).AddClaim(ProveedorMicrosoft);
+        if (marcaSsoEnLaCookie) ((ClaimsIdentity)actual.Identity!).AddClaim(MarcaSso);
+        if (marcaSsoEnElRehecho) ((ClaimsIdentity)nuevo.Identity!).AddClaim(MarcaSso);
+        SignInManagerCuentaDesactivada.AutenticacionEsReciente(actual, DateTimeOffset.UtcNow).Should().BeTrue(
+            "control: la marca heredada está vigente");
+        var contexto = Contexto(actual, nuevo);
+
+        await Gancho()(contexto);
+
+        contexto.NewPrincipal!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeFalse(
+            "una sesión de Microsoft no conserva la marca de autenticación reciente (decisión A de 2026-12-01)");
+    }
+
+    [Fact]
+    public void Solo_el_proveedor_de_Microsoft_o_la_marca_SSO_hacen_una_sesion_de_Microsoft()
+    {
+        SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(Principal("cuenta", Instante)).Should().BeFalse("contraseña");
+        SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(null).Should().BeFalse();
+        SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(new ClaimsPrincipal(new ClaimsIdentity([ProveedorMicrosoft]))).Should().BeTrue();
+        SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(new ClaimsPrincipal(new ClaimsIdentity([MarcaSso]))).Should().BeTrue();
+        SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, "otro")]))).Should().BeFalse();
+    }
+
     [Fact]
     public async Task Al_revalidar_respeta_el_gancho_anterior()
     {

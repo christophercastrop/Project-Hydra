@@ -33,21 +33,13 @@ public class PuntosDeCierreDeSesionesCongeladosTests
         // La misma cuenta, ya cambiada: segunda pasada, para lo abierto entre medias.
         "src/CaeManager.Web/Components/Account/Pages/CambiarContrasena.razor: CerrarLasDemasAsync",
         // La propia cuenta autenticada (NameIdentifier de su cookie, cuenta releída), fuera de una Sesión
-        // Privilegiada, reautenticada y con el sello vigente, tras acertar un código de la clave TOTP que la
+        // Privilegiada, en una sesión que no entró por Microsoft, reautenticada y con el sello vigente, tras acertar un código de la clave TOTP que la
         // página le enseña (la guardada en la cuenta, no necesariamente nueva), antes de activar el segundo
         // factor (decisión de 2026-11-11); conserva su sesión por su talveg:sid.
         "src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor: CerrarLasDemasAsync",
         // La misma cuenta, ya activado: segunda pasada, para lo abierto entre medias.
         "src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor: CerrarLasDemasAsync",
-        // La cuenta del paso a dos pasos que emitió el callback de Microsoft (cookie de Identity del segundo
-        // factor), releída en la petición y sin contraseña ni login externo al cargarla, tras acertar un código
-        // de la clave TOTP guardada en la cuenta (la que el GET del alta regenera y enseña; el POST no la
-        // regenera), antes de activarlo en el alta previa a la primera
-        // vinculación. Sin sesión conservada: la de este inicio aún no se ha emitido, y las que la cuenta
-        // tuviera también se revocan.
-        "src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor: CerrarLasDemasAsync",
-        // La misma cuenta, ya activado: segunda pasada.
-        "src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor: CerrarLasDemasAsync",
+        // LoginCon2fa ya no activa el TOTP: Microsoft no lo da de alta (decisión A de 2026-12-01).
     ];
 
     /// <summary>

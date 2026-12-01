@@ -373,6 +373,17 @@
                 return;
             }
 
+            // Primero la denegación de Microsoft (decisión A de 2026-12-01): una sesión que entró por Microsoft
+            // no da de alta el TOTP, aunque traiga la marca de inicio reciente de una cookie emitida cuando
+            // Microsoft aún la concedía, o una prueba de reautenticación emitida a esa misma sesión.
+            if (SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(_principal))
+            {
+                _reautenticacionConMicrosoft = true;
+                Entrada.Reautenticacion = string.Empty;
+                _cargando = false;
+                return;
+            }
+
             // La prueba que llega con el código (o la de un inicio de sesión reciente) es lo único que
             // abre el alta; una prueba ajena, caducada o de otra sesión no vale.
             var pruebaRecibida = PruebaReautenticacionEsValida(Entrada.Reautenticacion);
@@ -409,13 +420,11 @@
 
     private ILogger RegistroAuditoria => LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog);
 
+    // La sesión de Microsoft ya se denegó en la carga: aquí solo queda la cuenta sin contraseña local.
     private async Task PrepararReautenticacionAsync(ApplicationUser usuario)
     {
-        var entroConMicrosoft = _principal?.HasClaim(
-            RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
-            RestriccionLoginLocalClaimsTransformation.MetodoLoginSso) == true;
         var tieneContrasena = UserManager.SupportsUserPassword && await UserManager.HasPasswordAsync(usuario);
-        _reautenticacionConMicrosoft = entroConMicrosoft || !tieneContrasena;
+        _reautenticacionConMicrosoft = !tieneContrasena;
     }
 
     // Ligada a la cuenta y a la sesión de cookie (talveg:sid): una prueba copiada de otra sesión

@@ -13,7 +13,6 @@
 @using Microsoft.Extensions.Localization
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IEleccionLiderService CerrojoVerificacion
-@inject IRegistroSesionesUsuario Sesiones
 @inject NavigationManager Navigation
 @inject ILoggerFactory LoggerFactory
 @inject IStringLocalizer<TextosCuenta> Textos
@@ -26,45 +25,6 @@
         <CabeceraAcceso Titulo="Verificación en dos pasos" />
         <div class="acceso-alerta" role="alert">@(_mensajeCierre ?? MensajeBloqueo)</div>
         <a class="acceso-entrar" href="/cuenta/iniciar-sesion">Volver a iniciar sesión</a>
-    }
-    else if (_altaTotp && EntradaAlta is not null && _usuarioPendiente is not null)
-    {
-        @* Primera vinculación de Microsoft de una cuenta sin TOTP (decisión de 2026-10-28,
-           ASVS 4.0.3 V2.1 y V3.7.1): antes de pedir el código, se da de alta el TOTP. La
-           autenticación reciente es la reautenticación en Microsoft (prompt=login) que pidió
-           el callback, acotada por la vida de la cookie de dos pasos. *@
-        <CabeceraAcceso Titulo="Verificación en dos pasos" Explicacion="@Textos["AltaVinculoExplicacion", Marca.Nombre]" />
-
-        @if (_claveCompartida is null)
-        {
-            <div class="acceso-alerta" role="alert">@Textos["AltaVinculoErrorCarga"]</div>
-        }
-        else
-        {
-            <img src="@_qrCodeDataUri" alt="@Textos["AltaVinculoQrAlternativo"]" width="220" height="220" />
-            <p class="acceso-nota">@Textos["AltaVinculoClaveManual"]</p>
-            <p class="acceso-nota"><code>@_claveCompartida</code></p>
-
-            <EditForm Model="EntradaAlta" method="post" OnValidSubmit="ActivarAltaTotpAsync" FormName="alta-2fa-vinculo-microsoft" novalidate>
-                <DataAnnotationsValidator />
-
-                @if (mensajeError is not null)
-                {
-                    <div class="acceso-alerta" role="alert">@mensajeError</div>
-                }
-
-                <div class="acceso-campo acceso-codigo">
-                    <label for="codigo-alta">@Textos["AltaVinculoCodigoEtiqueta"]</label>
-                    <InputText id="codigo-alta" @bind-Value="EntradaAlta.Codigo" autocomplete="one-time-code" inputmode="numeric" />
-                    <ValidationMessage For="() => EntradaAlta.Codigo" />
-                </div>
-
-                <p class="acceso-nota">@Textos["AltaVinculoCodigoSiguiente"]</p>
-                <button type="submit" class="acceso-entrar">@Textos["AltaVinculoActivar"]</button>
-            </EditForm>
-        }
-
-        <p class="acceso-olvido"><a href="/cuenta/iniciar-sesion">@Textos["RecuperacionVolverInicio"]</a></p>
     }
     else if (ModoRecuperacion && EntradaRecuperacion is not null && _usuarioPendiente is not null)
     {
@@ -137,16 +97,6 @@
     [SupplyParameterFromForm(FormName = "verificar-2fa-recuperacion")]
     private DatosRecuperacion? EntradaRecuperacion { get; set; }
 
-    // Alta del TOTP previa a la primera vinculación de Microsoft (ver ActivarAltaTotpAsync).
-    [SupplyParameterFromForm(FormName = "alta-2fa-vinculo-microsoft")]
-    private DatosEntrada? EntradaAlta { get; set; }
-
-    // La cookie de dos pasos es la de una primera vinculación cuya cuenta aún no tiene el TOTP
-    // activado: la página enseña el alta y ninguno de los dos caminos de verificación.
-    private bool _altaTotp;
-    private string? _claveCompartida;
-    private string? _qrCodeDataUri;
-
     // "recuperacion" muestra el campo del código de recuperación. Va en la URL y
     // no en estado del componente porque la página es SSR estática: cada petición
     // construye una instancia nueva, y el POST del formulario conserva la query.
@@ -167,7 +117,6 @@
     {
         Entrada ??= new DatosEntrada();
         EntradaRecuperacion ??= new DatosRecuperacion();
-        EntradaAlta ??= new DatosEntrada();
 
         // Antes de que exista Tenant: la cuenta se busca por su clave bajo la RLS
         // de AspNetUsers (ver AmbitoIdentificacionSinTenant, P1-M1).
@@ -185,84 +134,20 @@
         {
             // TwoFactorAuthenticatorSignInAsync no mira si la cuenta tiene el TOTP activado:
             // solo verifica el código con la clave guardada. Sin TOTP activado no se verifica
-            // nada (ASVS 4.0.3 V2.1): la primera vinculación de Microsoft lo da de alta aquí
-            // antes (_altaTotp, que los dos caminos de verificación rechazan), y cualquier
-            // otro caso vuelve al inicio. Va en la inicialización, que también corre en el POST.
-            // El alta solo sigue si la cuenta continúa sin activar (D-L6): si la invitación se
-            // activó, o entró con otro login, desde el callback, ya está en uso y no se le da de
-            // alta un TOTP desde una identidad hallada por correo (ASVS 4.0.3 V3.7.1).
-            if (await EsAltaTotpPendienteAsync()
-                && InicioSesionMicrosoft.CuentaSinActivar(_usuarioPendiente, await SignInManager.UserManager.GetLoginsAsync(_usuarioPendiente)))
-            {
-                _altaTotp = true;
-                await PrepararAltaTotpAsync(_usuarioPendiente);
-            }
-            else
-            {
-                _usuarioPendiente = null;
-                Navigation.NavigateTo("/cuenta/iniciar-sesion", forceLoad: true);
-            }
+            // nada (ASVS 4.0.3 V2.1) y se vuelve al inicio. Va en la inicialización, que también
+            // corre en el POST. Aquí tampoco se da de alta el TOTP (decisión A de 2026-12-01): la
+            // cookie de dos pasos de una primera vinculación de Microsoft, también la que dejó el
+            // callback antes de esa decisión con la marca del alta, vuelve al inicio con el aviso,
+            // sin clave nueva ni activación.
+            var deMicrosoft = await LeerVinculoPendienteAsync() is not null;
+            _usuarioPendiente = null;
+            Navigation.NavigateTo(deMicrosoft ? "/cuenta/iniciar-sesion?errorSso=sin-totp" : "/cuenta/iniciar-sesion", forceLoad: true);
         }
-    }
-
-    // Clave nueva al pintar el alta (GET), nunca al recibir el código (POST): una clave que la
-    // cuenta tuviera de un alta abandonada pudo verla otra persona.
-    private async Task PrepararAltaTotpAsync(ApplicationUser usuario)
-    {
-        var userManager = SignInManager.UserManager;
-        if (HttpContext is not null && HttpMethods.IsGet(HttpContext.Request.Method)
-            && !(await userManager.ResetAuthenticatorKeyAsync(usuario)).Succeeded)
-            return;
-
-        var claveSinFormato = await userManager.GetAuthenticatorKeyAsync(usuario);
-        if (string.IsNullOrEmpty(claveSinFormato))
-            return;
-
-        _claveCompartida = ClaveAutenticadorTotp.FormatearClave(claveSinFormato);
-        _qrCodeDataUri = ClaveAutenticadorTotp.GenerarQrCodeDataUri(
-            ClaveAutenticadorTotp.GenerarUriOtpAuth(usuario.Email ?? usuario.UserName ?? string.Empty, claveSinFormato));
-    }
-
-    /// <summary>
-    /// Activa el TOTP de la primera vinculación de Microsoft con un código de la clave recién
-    /// enseñada, y vuelve a esta misma página: con el TOTP ya activo pide un código como
-    /// cualquier inicio, y al superarlo guarda el vínculo y emite la sesión.
-    /// </summary>
-    private async Task ActivarAltaTotpAsync()
-    {
-        if (!_altaTotp || EntradaAlta is null || _usuarioPendiente is null || _claveCompartida is null) return;
-
-        using var identificacion = AmbitoIdentificacionSinTenant.Abrir();
-
-        var userManager = SignInManager.UserManager;
-        var codigoLimpio = EntradaAlta.Codigo.Replace(" ", string.Empty).Replace("-", string.Empty);
-        if (!await userManager.VerifyTwoFactorTokenAsync(
-                _usuarioPendiente, userManager.Options.Tokens.AuthenticatorTokenProvider, codigoLimpio))
-        {
-            mensajeError = Textos["AltaVinculoCodigoNoValido"];
-            return;
-        }
-
-        // Activar el segundo factor revoca las demás sesiones de la cuenta (decisión de 2026-11-11), antes y
-        // después de activarlo, como ConfigurarAutenticadorDosFactores. Aquí todavía no hay sesión de la cuenta
-        // que conservar: la emite la verificación del código que sigue. Un fallo se propaga.
-        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
-        var activacion = await userManager.SetTwoFactorEnabledAsync(_usuarioPendiente, true);
-        if (!activacion.Succeeded)
-        {
-            mensajeError = string.Join(" ", activacion.Errors.Select(e => e.Description));
-            return;
-        }
-        // Se audita antes de la segunda pasada: si esa falla, el factor ya está activo y tiene que constar.
-        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
-            .LogInformation("2FA activado antes de la primera vinculación de Microsoft: {UsuarioId}", _usuarioPendiente.Id);
-        await Sesiones.CerrarLasDemasAsync(_usuarioPendiente.Id, null);
-        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
     }
 
     private async Task VerificarAsync()
     {
-        if (Entrada is null || _usuarioPendiente is null || _altaTotp) return;
+        if (Entrada is null || _usuarioPendiente is null) return;
 
         // Antes de que exista Tenant: la cuenta se busca por su clave bajo la RLS
         // de AspNetUsers (ver AmbitoIdentificacionSinTenant, P1-M1).
@@ -270,7 +155,6 @@
 
         var logger = LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog);
         var vinculoPendiente = await LeerVinculoPendienteAsync();
-        var altaTotpPendiente = await EsAltaTotpPendienteAsync();
 
         // Cerrojo no bloqueante por usuario pendiente de 2FA — necesario
         // porque esta página es SSR estática (sin @rendermode): cada POST
@@ -333,15 +217,6 @@
                 return;
             }
 
-            // Recién dado de alta el TOTP en la primera vinculación: la cuenta aún no tiene
-            // códigos de recuperación (P0-8), y generarlos exige la sesión que se acaba de
-            // emitir, así que se termina en la página de la 2FA, que los ofrece.
-            if (altaTotpPendiente)
-            {
-                Navigation.NavigateTo(SegundoFactorParaCredenciales.RutaConfigurarVolviendoA(ReturnUrl), forceLoad: true);
-                return;
-            }
-
             Navigation.NavigateTo(RedireccionLocal.DestinoTrasLogin(ReturnUrl), forceLoad: true);
             return;
         }
@@ -393,7 +268,7 @@
     /// </summary>
     private async Task VerificarRecuperacionAsync()
     {
-        if (EntradaRecuperacion is null || _usuarioPendiente is null || _altaTotp) return;
+        if (EntradaRecuperacion is null || _usuarioPendiente is null) return;
 
         // Antes de que exista Tenant: la cuenta se busca por su clave bajo la RLS
         // de AspNetUsers (ver AmbitoIdentificacionSinTenant, P1-M1).
@@ -528,12 +403,6 @@
             ? null
             : InicioSesionMicrosoft.VinculoPendiente(
                 (await HttpContext.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme)).Principal);
-
-    /// <summary>Si la cookie de dos pasos es la de una primera vinculación que acaba de dar de alta el TOTP.</summary>
-    private async Task<bool> EsAltaTotpPendienteAsync() =>
-        HttpContext is not null
-        && InicioSesionMicrosoft.AltaTotpPendiente(
-            (await HttpContext.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme)).Principal);
 
     /// <summary>
     /// Tras superar el TOTP de un inicio con Microsoft, guarda el vínculo pendiente.
