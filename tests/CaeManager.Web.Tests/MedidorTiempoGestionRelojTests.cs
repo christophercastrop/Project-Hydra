@@ -49,7 +49,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
     }
 
     /// <summary>Avanza el reloj de pared un segundo cada vez, dejando que el hilo del cronómetro (si existe) reaccione.</summary>
-    private async Task AvanzarAsync(int segundos)
+    private async Task AvanzarAsync(int segundos, int esperaRealMs = 100)
     {
         for (var i = 0; i < segundos; i++)
         {
@@ -57,7 +57,8 @@ public class MedidorTiempoGestionRelojTests : BunitContext
             await Task.Delay(15);
         }
 
-        await Task.Delay(100);
+        // Con la ventana real mayor que el periodo, un temporizador que no obedezca al reloj de prueba también se vería.
+        await Task.Delay(esperaRealMs);
     }
 
     private (int Base, bool Corriendo, int Tope) UltimaSincronizacion()
@@ -72,7 +73,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         var cut = Montar();
         var antes = cut.RenderCount;
 
-        await AvanzarAsync(60);
+        await AvanzarAsync(60, esperaRealMs: 2200);
 
         (cut.RenderCount - antes).Should().Be(0,
             "los segundos los pinta el navegador: el servidor no debe renderizar el cronómetro cada segundo");
@@ -88,7 +89,7 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         var antes = cut.RenderCount;
         var sincronizaciones = _moduloReloj.Invocations["sincronizar"].Count;
 
-        await AvanzarAsync(60);
+        await AvanzarAsync(60, esperaRealMs: 2200);
 
         (cut.RenderCount - antes).Should().Be(0, "en pausa el servidor no debe renderizar el cronómetro");
         _moduloReloj.Invocations["sincronizar"].Count.Should().Be(sincronizaciones);
@@ -173,6 +174,21 @@ public class MedidorTiempoGestionRelojTests : BunitContext
         tramo.SegundosActivos.Should().Be(30);
         tramo.Motivo.Should().Be(MotivoCierreSesionGestion.NavegacionFuera);
         UltimaSincronizacion().Should().Be((SegundosPrevios, true, SegundosPrevios + Tope));
+    }
+
+    [Fact]
+    public void El_modulo_del_navegador_existe_en_la_ruta_que_importa_el_componente_y_exporta_lo_que_se_invoca()
+    {
+        // bUnit en modo Loose no comprueba que el módulo exista ni que exporte los nombres invocados.
+        var raiz = AppContext.BaseDirectory;
+        while (raiz is not null && !File.Exists(Path.Combine(raiz, "src", "CaeManager.Web", "CaeManager.Web.csproj")))
+            raiz = Path.GetDirectoryName(raiz);
+        raiz.Should().NotBeNull("el test localiza la raíz del repositorio");
+
+        var ruta = Path.Combine(raiz!, "src", "CaeManager.Web", ModuloReloj.Replace("./", "").Replace('/', Path.DirectorySeparatorChar));
+        File.Exists(ruta).Should().BeTrue($"el componente importa {ModuloReloj}");
+        var js = File.ReadAllText(ruta);
+        js.Should().Contain("export function sincronizar(").And.Contain("export function detener(");
     }
 
     [Fact]

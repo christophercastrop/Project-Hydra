@@ -33,7 +33,7 @@ export function sincronizar(elemento, segundosBase, corriendo, segundosTope) {
     };
 
     pintar();
-    if (corriendo) relojes.set(elemento, window.setInterval(pintar, 250));
+    if (corriendo && segundosBase < segundosTope) relojes.set(elemento, window.setInterval(pintar, 250));
 }
 
 export function detener(elemento) {
