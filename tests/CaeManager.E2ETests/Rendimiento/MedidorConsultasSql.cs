@@ -127,6 +127,26 @@ public sealed partial class MedidorConsultasSql(string directorioLogs, string pa
     public static int Contar(IEnumerable<ComandoSql> comandos, string fragmentoSql) =>
         comandos.Count(c => !c.EsAjustePorTenant && c.Sql.Contains(fragmentoSql, StringComparison.Ordinal));
 
+    /// <summary>
+    /// Todos los comandos SQL, <b>con</b> los <c>set_config</c> del Tenant: cada uno es una ida y vuelta a la base. Es la
+    /// cuenta del presupuesto de comandos totales por navegación (R-14); <see cref="Contar"/>, en cambio, acota a la
+    /// consulta de una pantalla y los excluye.
+    /// </summary>
+    public static int ContarTotal(IEnumerable<ComandoSql> comandos) => comandos.Count();
+
+    /// <summary>Si el total de comandos supera el presupuesto (el límite exacto cabe: <c>total == techo</c> no excede).</summary>
+    public static bool Excede(IEnumerable<ComandoSql> comandos, int techo) => ContarTotal(comandos) > techo;
+
+    /// <summary>
+    /// Los comandos agrupados por su forma (los primeros <paramref name="largo"/> caracteres del SQL; los
+    /// <c>set_config</c> juntos), del más repetido al menos: lo que el mensaje de un presupuesto excedido enseña para
+    /// saber QUÉ se añadió, y lo que se mira para calibrar el techo.
+    /// </summary>
+    public static string Desglose(IEnumerable<ComandoSql> comandos, int largo = 70) => string.Join(" | ", comandos
+        .GroupBy(c => c.EsAjustePorTenant ? "set_config(tenant)" : c.Sql.Length <= largo ? c.Sql : c.Sql[..largo] + "…")
+        .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => $"{g.Count()}x {g.Key}"));
+
     // FileInfo.Length puede ir por detras del tamano real de un fichero que Serilog mantiene abierto;
     // un FileStream compartido lo lee del manejador.
     private static long TamanoDe(string fichero)
