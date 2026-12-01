@@ -2,6 +2,10 @@ using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Web.Features.Auditoria.Recursos;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+using System.Globalization;
 using CaeManager.Web.Features.Auditoria;
 using ClosedXML.Excel;
 using FluentAssertions;
@@ -21,6 +25,10 @@ public class AuditoriaExportacionActorRealTests
     private static readonly Guid Real = Guid.NewGuid();
     private static readonly Guid Ajeno = Guid.NewGuid();
     private static readonly Guid SinLecturaRegistrada = Guid.NewGuid();
+
+    // El localizador real sobre los resx del módulo, como lo resuelve el contenedor en producción.
+    private static readonly IStringLocalizer<TextosAuditoria> Textos =
+        new ServiceCollection().AddLocalization().BuildServiceProvider().GetRequiredService<IStringLocalizer<TextosAuditoria>>();
 
     [Fact]
     public async Task Con_un_Usuario_simulado_el_Excel_nombra_al_Actor_real_en_su_propia_columna()
@@ -53,11 +61,28 @@ public class AuditoriaExportacionActorRealTests
     }
 
     [Fact]
+    public async Task El_rotulo_del_Actor_real_no_disponible_sale_en_el_idioma_de_quien_exporta()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
+        try
+        {
+            var hoja = await ExportarAsync(Fila("CredencialAcceso", "CredencialRevocada", Simulado, Ajeno));
+
+            hoja.Cell(2, 5).GetString().Should().Be("Nom no disponible");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
     public async Task Filtrar_por_la_comprobacion_de_credencial_consta_en_el_rastro_con_su_tipo_y_no_como_otro()
     {
         var registro = new RegistroExportacionFalso();
 
-        await AuditoriaEndpoints.ExportarAsync(RegistroAuditoria.EntidadTipoComprobacionCredencial, null, null, new Mediador([]), registro, default);
+        await AuditoriaEndpoints.ExportarAsync(RegistroAuditoria.EntidadTipoComprobacionCredencial, null, null, new Mediador([]), registro, Textos, default);
 
         registro.Criterios.Should().Contain(new KeyValuePair<string, string>("entidad", RegistroAuditoria.EntidadTipoComprobacionCredencial));
     }
@@ -67,7 +92,7 @@ public class AuditoriaExportacionActorRealTests
 
     private static async Task<IXLWorksheet> ExportarAsync(params RegistroAuditoriaListaDto[] filas)
     {
-        var resultado = await AuditoriaEndpoints.ExportarAsync(null, null, null, new Mediador(filas), new RegistroExportacionFalso(), default);
+        var resultado = await AuditoriaEndpoints.ExportarAsync(null, null, null, new Mediador(filas), new RegistroExportacionFalso(), Textos, default);
 
         var flujo = new MemoryStream();
         await resultado.Should().BeOfType<FileStreamHttpResult>().Subject.FileStream.CopyToAsync(flujo);

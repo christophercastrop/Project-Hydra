@@ -113,7 +113,8 @@ public static class AuditoriaEndpoints
             .Append(RegistroAuditoria.EntidadTipoComprobacionCredencial).ToHashSet(StringComparer.Ordinal);
 
     public static async Task<IResult> ExportarAsync(
-        string? entidad, string? desde, string? hasta, IMediator mediator, [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion, CancellationToken cancellationToken)
+        string? entidad, string? desde, string? hasta, IMediator mediator, [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion,
+        [Microsoft.AspNetCore.Mvc.FromServices] Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosAuditoria> textos, CancellationToken cancellationToken)
     {
         // Sin «desde»/«hasta» exporta todo el historial (contrato de siempre); la pantalla de
         // Auditoría los envía siempre con el rango que muestra, para que el Excel sea lo que se ve.
@@ -131,7 +132,7 @@ public static class AuditoriaEndpoints
         hoja.Cell(1, 4).Value = "Usuario";
         // Con una impersonación «Usuario» es el Usuario simulado; quien estaba detrás del teclado va aparte. Sin impersonación
         // la celda queda vacía: el Actor real es el de «Usuario».
-        hoja.Cell(1, 5).Value = "Actor real";
+        hoja.Cell(1, 5).Value = textos["ActorReal"].Value;
         hoja.Row(1).Style.Font.Bold = true;
 
         // Pagina en lotes en vez de TamanoPagina: int.MaxValue (P2.7): no
@@ -174,7 +175,7 @@ public static class AuditoriaEndpoints
                 // Una cuenta que Identity no devuelve no se declara «eliminada»: desde aquí no se distingue de otra organización.
                 // Una lectura privilegiada sin registrar devuelve cadena vacía: con impersonación eso tampoco puede leerse
                 // como «sin impersonación», así que se rotula igual.
-                actorReal = nombreActorReal is CuentaNoEncontrada or "" ? "Nombre no disponible" : nombreActorReal;
+                actorReal = nombreActorReal is CuentaNoEncontrada or "" ? textos["ActorRealNombreNoDisponible"].Value : nombreActorReal;
             }
 
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
