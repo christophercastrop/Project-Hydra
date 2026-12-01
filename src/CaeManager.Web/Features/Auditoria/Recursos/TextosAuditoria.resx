@@ -43,7 +43,7 @@
     <value>Documento</value>
   </data>
   <data name="Entidad_Asignacion" xml:space="preserve">
-    <value>Asignación</value>
+    <value>Asignación de trabajador a centro</value>
   </data>
   <data name="Entidad_ParametroSistema" xml:space="preserve">
     <value>Parámetro del sistema</value>
