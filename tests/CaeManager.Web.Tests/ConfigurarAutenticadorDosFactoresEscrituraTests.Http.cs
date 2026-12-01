@@ -64,6 +64,9 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
 
         using var conPrueba = await PostarAsync(cliente, trasContinuar, "configurar-2fa", codigo: GestorUsuariosFallaAVoluntad.CodigoValido);
 
+        conPrueba.StatusCode.Should().Be(HttpStatusCode.OK, "control: el POST llega a la página, no lo corta el antiforgery");
+        (await LeerAsync(conPrueba)).QuerySelector(".tarjeta-reautenticacion [role=status]")!.TextContent
+            .Should().Contain("sesión iniciada con Microsoft", "control: la página respondió con la denegación de Microsoft");
         var cuerpo = await conPrueba.Content.ReadAsStringAsync();
         cuerpo.Should().NotContain(clave).And.NotContain(ClaveAutenticadorTotp.FormatearClave(clave)).And.NotContain("otpauth");
         _almacen.DosFactoresActivo.Should().BeFalse("la prueba de esta sesión no abre el alta a una cookie de Microsoft");

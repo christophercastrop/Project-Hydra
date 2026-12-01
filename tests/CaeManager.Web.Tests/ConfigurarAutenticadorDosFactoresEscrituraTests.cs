@@ -326,12 +326,14 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     /// continuar hasta la clave, ni se genera, ni se pide la contraseña.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Con_la_marca_reciente_heredada_quien_entro_con_Microsoft_queda_denegado(bool esAdministrador)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void Con_la_marca_reciente_heredada_quien_entro_con_Microsoft_queda_denegado(bool esAdministrador, bool soloProveedor)
     {
         _autenticacion.Reciente = true;
-        _autenticacion.Microsoft = true;
+        _autenticacion.Microsoft = !soloProveedor;
+        _autenticacion.ProveedorMicrosoft = soloProveedor;
         _gestor.EsAdministrador = esAdministrador;
 
         var cut = Render<ConfigurarAutenticadorDosFactores>();
@@ -997,6 +999,9 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     {
         public bool Reciente { get; set; } = true;
         public bool Microsoft { get; set; }
+
+        /// <summary>Microsoft identificado solo por el proveedor externo, sin la marca de inicio con SSO.</summary>
+        public bool ProveedorMicrosoft { get; set; }
         public string? Sello { get; set; }
 
         /// <summary>La sesión de esta cookie, la que activar el segundo factor conserva.</summary>
@@ -1014,6 +1019,8 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
             if (Microsoft)
                 identidad.AddClaim(new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
                     RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
+            if (ProveedorMicrosoft)
+                identidad.AddClaim(new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema));
             return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identidad)));
         }
     }

@@ -867,7 +867,7 @@ public class InicioSesionMicrosoftTests
 
     // ── Redirección a Microsoft ─────────────────────────────────────────────
 
-    // Con reautenticar=true (alta del TOTP, ASVS V3.7.1) Microsoft debe volver a pedir las
+    // Con reautenticar=true (reservado para la opción B, ASVS V3.7.1) Microsoft debe volver a pedir las
     // credenciales: prompt=login. Sin él, el inicio normal no fuerza nada.
     [Theory]
     [InlineData(false)]

@@ -154,8 +154,8 @@ public class SignInManagerCuentaDesactivada(
     }
 
     /// <summary>
-    /// La cookie de dos pasos puede sobrevivir a la suspensión: sin este corte, el alta de TOTP de la primera
-    /// vinculación de Microsoft seguiría cambiando credenciales de una cuenta que ya no puede entrar.
+    /// La cookie de dos pasos puede sobrevivir a la suspensión: sin este corte, el segundo paso (y, tras Microsoft,
+    /// la vinculación que guarda) seguiría adelante con una cuenta que ya no puede entrar.
     /// </summary>
     public override async Task<ApplicationUser?> GetTwoFactorAuthenticationUserAsync()
     {

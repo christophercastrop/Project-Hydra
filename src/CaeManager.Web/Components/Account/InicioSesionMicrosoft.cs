@@ -436,9 +436,8 @@ public static class InicioSesionMicrosoft
     /// Si la cuenta sigue en alta por invitación sin activar: sin contraseña y sin ningún login
     /// externo, la misma regla que <c>CuentaUsuario.PendienteActivacion</c> («la persona nunca
     /// entró»). Es la única cuenta que el correo puede vincular (D-L6). Se comprueba en el
-    /// callback y otra vez en <c>LoginCon2fa</c>, antes de dar de alta el TOTP y antes de guardar
-    /// el vínculo: la cookie de dos pasos vive minutos, y si la invitación se activa entretanto
-    /// la cuenta ya está en uso.
+    /// callback y otra vez en <c>LoginCon2fa</c>, antes de guardar el vínculo: la cookie de dos
+    /// pasos vive minutos, y si la invitación se activa entretanto la cuenta ya está en uso.
     /// </summary>
     public static bool CuentaSinActivar(ApplicationUser cuenta, IEnumerable<UserLoginInfo> vinculosDeLaCuenta)
     {
@@ -477,7 +476,8 @@ public static class InicioSesionMicrosoft
     /// pendiente de activación (sin contraseña ni login externo: la persona nunca
     /// entró). Una cuenta en uso sin vínculo no se vincula por correo: la MFA de
     /// Microsoft prueba quién controla la identidad del directorio, no la cuenta de
-    /// TALVEG, y su TOTP se daría de alta en el mismo paso (D-L6). Fuera de ese
+    /// TALVEG (D-L6). La primera vinculación exige además el TOTP de TALVEG ya activado:
+    /// desde Microsoft no se da de alta (decisión A de 2026-12-01). Fuera de ese
     /// Tenant —otra organización, Soporte TALVEG o cualquier Actor de Plataforma— no
     /// se entra nunca por Microsoft, ni con vínculo previo.
     /// </para>
