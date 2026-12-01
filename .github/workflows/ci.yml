@@ -55,6 +55,16 @@ jobs:
   # tenían `runs-on: ubuntu-latest` fijo, llevan la misma forma con su propia
   # variable: `${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}`. Sin la
   # variable, todo sigue en ubuntu-latest como hasta ahora.
+  # EXCEPCIÓN DE SEGURIDAD: el runner propio es persistente (no `--ephemeral`,
+  # sudo sin contraseña) y ejecuta código de PR, así que un job de PR puede
+  # dejar algo plantado que lea el siguiente. Por eso los jobs que manejan
+  # secretos de entorno, firman o escriben fuera del run se quedan en
+  # `ubuntu-latest` fijo, con un comentario junto a su `runs-on`: todo
+  # deploy.yml, carga-staging.yml, integraciones-con-clave.yml (environment
+  # ci-integraciones), gobernanza-pr.yml (pull_request_target),
+  # espejo-postgres.yml (packages: write) y el `escanear` de
+  # vigilancia-imagenes.yml. Los ligeros que quedan solo usan el GITHUB_TOKEN
+  # del run (lectura de ghcr para la imagen del servicio, gh de solo lectura).
   #
   # PUERTO DINÁMICO DE POSTGRESQL (H9, 2026-12-01). Los servicios de PostgreSQL
   # publicaban `5432:5432`. En la ROG todas las distros de WSL2 comparten la
@@ -75,6 +85,11 @@ jobs:
   # `--network host`, buildx y save/load en deploy y el espejo), y los
   # puertos 127.0.0.1:5000 (k6), :5080 y :8090 (ZAP) libres: esos siguen
   # fijos, así que dos de esos jobs no pueden coincidir en el mismo runner.
+  # Y las herramientas que ubuntu-latest trae preinstaladas y los jobs usan sin
+  # instalarlas: gh (ci-alcance.sh, etiquetar-fallo-cola, pr-huerfanas,
+  # vigilancia-*), node y npm sin setup-node (el paso de comprobación de JS de
+  # este fichero, trivy-nocturno, extension-arneses con su Chromium), pwsh
+  # (gobernanza-pr-tests), jq, python3, curl y git.
   #
   # RUNNER_PESADO y RUNNER_LIGERO tienen que ser JSON válido (un array de
   # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
@@ -302,7 +317,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
           docker restart ${{ job.services.postgres.id }}
           # Con el puerto dinámico, el del host puede cambiar al reiniciar: se
@@ -310,10 +325,10 @@ jobs:
           PGPORT=$(bash scripts/ci-puerto-postgres.sh ${{ job.services.postgres.id }})
           export PGPORT
           for i in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && break
+            pg_isready -h localhost -p "${PGPORT:?}" -U postgres && break
             sleep 2
           done
-          valor=$(psql -h localhost -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
+          valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
           echo "max_locks_per_transaction=$valor"
           [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
 
@@ -323,7 +338,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # El inicializador de módulo de CaeManager.IntegrationTests
@@ -340,7 +355,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -1764,7 +1779,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # WebAppFixture da LOGIN a cae_app_runtime (un rol de clúster) con una
@@ -1778,7 +1793,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -2147,7 +2162,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Arrancar la app
@@ -2519,6 +2534,11 @@ jobs:
       # corre en CI (lo ejecuta el propietario, ver RUNBOOK-CONTINUIDAD).
       - name: scripts/ensayo-restauracion-borg.tests.sh
         run: bash scripts/ensayo-restauracion-borg.tests.sh
+
+      # Puerto dinámico del servicio postgres (H9): lo que deja en GITHUB_ENV y
+      # la relectura con `docker port` tras un restart, con un docker falso.
+      - name: scripts/ci-puerto-postgres.tests.sh
+        run: bash scripts/ci-puerto-postgres.tests.sh
 
       # Copia cifrada de las claves de Data Protection (P38): esta prueba usa
       # `age` REAL (el cifrado no se puede simular) y NO da verde sin él.

@@ -22,7 +22,10 @@
 set -euo pipefail
 
 if [ $# -ge 1 ]; then
-  puerto=$(docker port "$1" 5432/tcp | head -n 1 | sed 's/.*://')
+  # `docker port` da una línea por familia (0.0.0.0:N y [::]:N). sed se queda
+  # con la primera sin cerrar la tubería antes de tiempo: con `head -n 1`,
+  # pipefail podía tumbar el paso por SIGPIPE de docker.
+  puerto=$(docker port "$1" 5432/tcp | sed -n '1s/.*://p')
 else
   puerto="${PUERTO_PG:-}"
 fi

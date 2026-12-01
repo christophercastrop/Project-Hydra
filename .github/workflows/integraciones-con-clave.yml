@@ -128,7 +128,10 @@ jobs:
     name: Regresión de prompts de IA (Anthropic, clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     # Para `aviso-sin-clave`: 'true' o 'false' según llegue la clave. Vacío si el
     # job no llegó a medirla (y entonces no se cierra ninguna issue).
@@ -231,7 +234,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # El inicializador de módulo de IntegrationTests solo toca roles en un
@@ -243,7 +246,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -285,7 +288,10 @@ jobs:
   banco-modelos-ia-matriz:
     name: Banco de modelos de IA — matriz
     if: github.event_name == 'workflow_dispatch' && inputs.banco_modelos != ''
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       matriz: ${{ steps.matriz.outputs.matriz }}
@@ -335,7 +341,10 @@ jobs:
   banco-modelos-ia:
     name: Banco de modelos de IA — ${{ matrix.modelo }} / ${{ matrix.esfuerzo || 'esfuerzo por defecto' }}
     needs: banco-modelos-ia-matriz
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ci-integraciones
     strategy:
@@ -436,7 +445,10 @@ jobs:
     name: Stripe en modo prueba (clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ci-integraciones
     outputs:
@@ -539,7 +551,10 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main'
       && (github.event_name == 'schedule' || inputs.banco_modelos == '')
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read

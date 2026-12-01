@@ -286,7 +286,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # Contraseña efímera de este runner, igual que AccesoBajoRolRuntimeTests:
@@ -296,7 +296,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # Entorno distinto de Development a propósito: activa el manejador de
@@ -422,14 +422,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Dar LOGIN al rol de tráfico
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # El runner vuelca al log público del job, al parar, el log del contenedor de
@@ -441,12 +441,12 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET log_min_messages = 'panic'" \
             -c "ALTER SYSTEM SET log_min_error_statement = 'panic'" \
             -c "SELECT pg_reload_conf()"
           for i in $(seq 1 10); do
-            ajuste=$(psql -h localhost -U postgres -d postgres -At \
+            ajuste=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At \
               -c "SELECT current_setting('log_min_messages') || ' ' || current_setting('log_min_error_statement')")
             if [ "$ajuste" = "panic panic" ]; then
               exit 0
@@ -521,7 +521,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           hash=$(printf '%s' "$ZAP_CLAVE_API" | sha256sum | cut -d' ' -f1)
-          psql -h localhost -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
           WITH ventana AS (
             UPDATE "DelegacionesTenant" d
             SET "Activa" = true,
@@ -652,7 +652,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          sql() { psql -h localhost -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
+          sql() { psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
           tenant=$(sql "SELECT \"TenantId\" FROM \"AspNetUsers\" WHERE \"NormalizedEmail\" = upper('$ZAP_CUENTA')")
           primero() { sql "SELECT \"Id\" FROM \"$1\" WHERE \"TenantId\" = '$tenant' ORDER BY \"Id\" LIMIT 1"; }
           pedir() { curl -sS -o /dev/null -w "%{http_code} $1\n" -x "$ZAP_API" "$ZAP_BASE$1" || true; }

@@ -407,7 +407,10 @@ jobs:
       || (github.event.workflow_run.event == 'push'
       && github.event.workflow_run.conclusion == 'success'))
     name: Construir y firmar la imagen
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     # 60 y no 30 (#2432): con las fuentes oficiales de Ubuntu lentas, solo el apt
     # del build se come unos 30 min y el job se cancelaba a mitad del paso
     # «Construir la imagen», sin dejarle terminar ni llegar a su segundo intento.
@@ -623,7 +626,10 @@ jobs:
     # "Re-run failed jobs": el artefacto sigue en el run.
     name: Escanear la imagen firmada (Trivy)
     needs: imagen
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Obtener el código del SHA exacto
@@ -720,7 +726,10 @@ jobs:
     # `escanear-imagen`: la imagen firmada no se despliega si Trivy encuentra
     # vulnerabilidades CRITICAL/HIGH (ver ese job).
     needs: [imagen, escanear-imagen]
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     # Concurrencia por entorno, no por workflow entero: dos deploys de
     # staging no deben chocar entre sí (causa real del run #47, dos runs
     # desplegando staging a la vez), pero staging tampoco debe quedar
@@ -801,7 +810,10 @@ jobs:
   aprobacion-produccion:
     name: Aprobar despliegue a producción
     needs: staging
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     environment: produccion
     # cancel-in-progress: true a propósito — ver el comentario de arriba.
     # Este job no toca el VPS, solo espera al revisor; cancelarlo a medias
@@ -946,7 +958,10 @@ jobs:
   produccion:
     name: Desplegar a producción
     needs: aprobacion-produccion
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     # D6: el environment da acceso a VPS_SSH_KEY_PRODUCCION y pide una SEGUNDA
     # aprobación por despliegue (ver "Cambio D6" en la cabecera).
     environment: produccion
