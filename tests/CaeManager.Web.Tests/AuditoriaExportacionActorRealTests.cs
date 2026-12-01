@@ -28,7 +28,7 @@ public class AuditoriaExportacionActorRealTests
 
     // El localizador real sobre los resx del módulo, como lo resuelve el contenedor en producción.
     private static readonly IStringLocalizer<TextosAuditoria> Textos =
-        new ServiceCollection().AddLocalization().BuildServiceProvider().GetRequiredService<IStringLocalizer<TextosAuditoria>>();
+        new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider().GetRequiredService<IStringLocalizer<TextosAuditoria>>();
 
     [Fact]
     public async Task Con_un_Usuario_simulado_el_Excel_nombra_al_Actor_real_en_su_propia_columna()
