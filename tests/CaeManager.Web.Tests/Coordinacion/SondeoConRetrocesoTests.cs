@@ -147,42 +147,124 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
             $"{servicio} pudo fallar con trabajo ya reclamado y no puede retrasarlo");
     }
 
-    [Theory]
-    [MemberData(nameof(Servicios))]
-    public async Task Un_trabajo_procesado_con_exito_cuenta_como_trabajo_y_devuelve_la_espera_a_la_base(string nombre)
+    public static TheoryData<string, int> ServiciosConLote => new()
     {
-        var reloj = new RelojQueAvanzaAlEsperar();
-        using var parada = new CancellationTokenSource();
-        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: true, cicloQueDetiene: 7);
-        var trabajos = new List<TrabajoAnalisisDocumento>();
-        var eventos = new List<EventoWebhook>();
+        { "ProcesadorAnalisisDocumento", 20 },
+        { "IngestaWebhookMicrosoft365", 50 },
+        { "IngestaWebhookWhatsApp", 50 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ServiciosConLote))]
+    public async Task Un_trabajo_procesado_con_exito_cuenta_como_trabajo_y_devuelve_la_espera_a_la_base(string nombre, int loteMaximo)
+    {
+        var tenant = new TenantDominio("Tenant propietario de prueba");
 
         // Ciclo 3: un solo trabajo y después la cola vacía (el Tenant sale al no reclamar nada). Ciclo 5: trabajo en cada
         // reclamo, así que el Tenant sale por el tope de lote. El resto de ciclos, la cola vacía. Todo se procesa con
         // éxito: el análisis y la ingesta terminan sin excepción (la conexión no existe y el evento se da por resuelto).
-        bool HayTrabajo(int reclamosEnElCiclo) => lider.Instantes.Count switch
-        {
-            3 => reclamosEnElCiclo == 1,
-            5 => true,
-            _ => false,
-        };
+        var ejecucion = await EjecutarConTrabajoAsync(nombre, [tenant], cicloQueDetiene: 7,
+            (ciclo, _, reclamo) => ciclo switch { 3 => reclamo == 1, 5 => true, _ => false });
 
-        var reclamosIa = (ciclo: 0, reclamos: 0);
-        var reclamosWebhook = (ciclo: 0, reclamos: 0);
-        int ContarReclamo(ref (int ciclo, int reclamos) cuenta)
+        // Guardas del instrumento: si algo lanzara después de procesar, el catch por Tenant contaría el fallo como
+        // trabajo y el test pasaría por el motivo equivocado. Sin excepción, el ciclo 3 reclama dos veces (el trabajo y
+        // la cola vacía), el 5 reclama el lote entero y nada se registra como fallido.
+        ejecucion.Reclamos(3, tenant.Id).Should().Be(2, "el Tenant sale del ciclo 3 al encontrar la cola vacía, sin excepción");
+        ejecucion.Reclamos(5, tenant.Id).Should().Be(loteMaximo, "el Tenant sale del ciclo 5 por el tope de lote, sin excepción");
+        ejecucion.Procesados.Should().Be(1 + loteMaximo);
+        ejecucion.Completados.Should().Be(1 + loteMaximo, "el instrumento solo vale si el trabajo se procesó con éxito");
+        ejecucion.EjecucionesFallidas.Should().Be(0);
+        if (nombre != "ProcesadorAnalisisDocumento")
+            ejecucion.EjecucionesExitosas.Should().Be(2, "la ingesta registra su ejecución con éxito en los ciclos 3 y 5");
+
+        var b = ejecucion.Base;
+        ejecucion.Reloj.Esperas.Should().Equal(
+            new[] { b, b * 2, b, b, b, b },
+            $"{nombre}: tras el ciclo 3 (un trabajo) y el 5 (lote completo) la espera vuelve a la base; sin contarlos " +
+            "como trabajo seguiría retrocediendo");
+    }
+
+    [Theory]
+    [MemberData(nameof(Servicios))]
+    public async Task Basta_un_Tenant_con_trabajo_para_no_retroceder_y_los_Tenants_siguientes_se_siguen_recorriendo(string nombre)
+    {
+        var conTrabajo = new TenantDominio("Tenant propietario con trabajo");
+        var sinTrabajo = new TenantDominio("Tenant propietario con la cola vacía");
+        conTrabajo.Id.Should().NotBe(sinTrabajo.Id);
+
+        // Ciclo 3: el primer Tenant tiene un trabajo y el último tiene la cola vacía.
+        var ejecucion = await EjecutarConTrabajoAsync(nombre, [conTrabajo, sinTrabajo], cicloQueDetiene: 5,
+            (ciclo, tenantId, reclamo) => ciclo == 3 && tenantId == conTrabajo.Id && reclamo == 1);
+
+        ejecucion.Reclamos(3, conTrabajo.Id).Should().Be(2);
+        ejecucion.Reclamos(3, sinTrabajo.Id).Should().Be(1, "un Tenant con trabajo no deja sin recorrer a los siguientes");
+        ejecucion.Completados.Should().Be(1);
+
+        var b = ejecucion.Base;
+        ejecucion.Reloj.Esperas.Should().Equal(
+            new[] { b, b * 2, b, b },
+            $"{nombre}: el ciclo cuenta como trabajo si lo tuvo cualquier Tenant, no solo el último que se recorre");
+    }
+
+    [Fact]
+    public async Task La_ingesta_de_WhatsApp_espera_a_su_senal_con_la_espera_del_retroceso()
+    {
+        var reloj = new RelojQueAvanzaAlEsperar();
+        using var parada = new CancellationTokenSource();
+        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: false, cicloQueDetiene: 5);
+        var senal = new SenalQueEsperaConElReloj(reloj);
+        var servicio = new IngestaWebhookWhatsAppHostedService(
+            new ProveedorDeDobles(new Dictionary<Type, object>()), lider, senal, reloj,
+            NullLogger<IngestaWebhookWhatsAppHostedService>.Instance);
+
+        await servicio.StartAsync(parada.Token);
+        await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        senal.Maximos.Select(e => e.TotalSeconds).Should().Equal(
+            new double[] { 10, 20, 40, 60 },
+            "cada espera pasa por la señal, que despierta al consumidor en cuanto el webhook persiste el evento; " +
+            "sin ella, un mensaje entrante esperaría al tick");
+    }
+
+    private sealed record EjecucionConTrabajo(
+        RelojQueAvanzaAlEsperar Reloj, TimeSpan Base, IReadOnlyDictionary<(int Ciclo, Guid Tenant), int> ReclamosPorCiclo,
+        int Procesados, int Completados, int EjecucionesExitosas, int EjecucionesFallidas)
+    {
+        public int Reclamos(int ciclo, Guid tenant) => ReclamosPorCiclo.GetValueOrDefault((ciclo, tenant));
+    }
+
+    /// <summary>
+    /// Ejecuta el servicio real como líder sobre <paramref name="tenants"/>, con dobles de repositorio:
+    /// <paramref name="hayTrabajo"/> (ciclo, Tenant del ámbito explícito, número de reclamo de ese Tenant en ese ciclo)
+    /// decide si cada reclamo devuelve un trabajo o la cola vacía.
+    /// </summary>
+    private static async Task<EjecucionConTrabajo> EjecutarConTrabajoAsync(
+        string nombre, TenantDominio[] tenants, int cicloQueDetiene, Func<int, Guid, int, bool> hayTrabajo)
+    {
+        var reloj = new RelojQueAvanzaAlEsperar();
+        using var parada = new CancellationTokenSource();
+        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: true, cicloQueDetiene: cicloQueDetiene);
+        var reclamos = new Dictionary<(int Ciclo, Guid Tenant), int>();
+        var trabajos = new List<TrabajoAnalisisDocumento>();
+        var eventos = new List<EventoWebhook>();
+        var exitosas = 0;
+        var fallidas = 0;
+
+        bool Reclamar()
         {
-            if (cuenta.ciclo != lider.Instantes.Count) cuenta = (lider.Instantes.Count, 0);
-            return ++cuenta.reclamos;
+            var clave = (lider.Instantes.Count, AmbitoTenantExplicito.TenantIdActual ?? Guid.Empty);
+            var reclamo = reclamos[clave] = reclamos.GetValueOrDefault(clave) + 1;
+            return hayTrabajo(clave.Item1, clave.Item2, reclamo);
         }
 
         var propios = new Dictionary<Type, object>
         {
             [typeof(ITenantsQueryContext)] = Doble<ITenantsQueryContext>.Crear(m => m.Name == "get_Tenants"
-                ? new ConsultaAsincrona<TenantDominio>(new[] { new TenantDominio("Tenant propietario de prueba") }.AsQueryable())
+                ? new ConsultaAsincrona<TenantDominio>(tenants.AsQueryable())
                 : null),
             [typeof(ITrabajoAnalisisDocumentoRepository)] = Doble<ITrabajoAnalisisDocumentoRepository>.Crear(m =>
             {
-                if (m.Name != "ReclamarSiguientePendienteAsync" || !HayTrabajo(ContarReclamo(ref reclamosIa))) return null;
+                if (m.Name != "ReclamarSiguientePendienteAsync" || !Reclamar()) return null;
                 var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
                 trabajo.MarcarEnProceso();
                 trabajos.Add(trabajo);
@@ -190,31 +272,34 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
             }),
             [typeof(IEventoWebhookRepository)] = Doble<IEventoWebhookRepository>.Crear(m =>
             {
-                if (m.Name != "ReclamarSiguientePendienteAsync" || !HayTrabajo(ContarReclamo(ref reclamosWebhook))) return null;
+                if (m.Name != "ReclamarSiguientePendienteAsync" || !Reclamar()) return null;
                 var evento = new EventoWebhook(Guid.NewGuid(), "{}");
                 evento.MarcarEnProceso();
                 eventos.Add(evento);
                 return Task.FromResult<EventoWebhook?>(evento);
             }),
-            [typeof(IRegistroAutomatizacionesService)] = Doble<IRegistroAutomatizacionesService>.Crear(m =>
-                m.Name == "EstaActivoAsync" ? Task.FromResult(true) : null),
+            [typeof(IRegistroAutomatizacionesService)] = Doble<IRegistroAutomatizacionesService>.CrearConArgumentos((m, argumentos) =>
+            {
+                if (m.Name == "EstaActivoAsync") return Task.FromResult(true);
+                if (m.Name == "RegistrarEjecucionAsync" && argumentos is [_, bool exitosa, ..])
+                {
+                    if (exitosa) exitosas++;
+                    else fallidas++;
+                }
+
+                return null;
+            }),
         };
         var (servicio, intervaloBase, _) = Crear(nombre, lider, reloj, new ProveedorDeDobles(propios));
 
         await servicio.StartAsync(parada.Token);
         await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
 
-        var procesados = nombre == "ProcesadorAnalisisDocumento"
-            ? trabajos.Select(t => t.Estado == EstadoTrabajoAnalisisDocumento.Completado).ToList()
-            : eventos.Select(e => e.Estado == EstadoEventoWebhook.Completado).ToList();
-        procesados.Should().HaveCountGreaterThan(1).And.OnlyContain(completado => completado,
-            "el instrumento solo vale si el trabajo se procesó con éxito, no si falló");
+        var (procesados, completados) = nombre == "ProcesadorAnalisisDocumento"
+            ? (trabajos.Count, trabajos.Count(t => t.Estado == EstadoTrabajoAnalisisDocumento.Completado))
+            : (eventos.Count, eventos.Count(e => e.Estado == EstadoEventoWebhook.Completado));
 
-        var b = intervaloBase;
-        reloj.Esperas.Should().Equal(
-            new[] { b, b * 2, b, b, b, b },
-            $"{nombre}: tras el ciclo 3 (un trabajo) y el 5 (lote completo) la espera vuelve a la base; sin contarlos " +
-            "como trabajo seguiría retrocediendo");
+        return new EjecucionConTrabajo(reloj, intervaloBase, reclamos, procesados, completados, exitosas, fallidas);
     }
 
     private static async Task<(RelojQueAvanzaAlEsperar Reloj, string Servicio, TimeSpan Tope, TimeSpan Base)> EjecutarComoLiderAsync(
@@ -321,10 +406,19 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
 
     private sealed class SenalQueEsperaConElReloj(TimeProvider reloj) : ISenalIngestaWhatsApp
     {
+        /// <summary>
+        /// El máximo de cada espera pedida a la señal (no al reloj directamente), salvo la que llega con el servicio ya
+        /// parado, igual que las esperas que anota el reloj.
+        /// </summary>
+        public List<TimeSpan> Maximos { get; } = [];
+
         public void Despertar() { }
 
-        public Task EsperarAsync(TimeSpan maximo, CancellationToken cancellationToken) =>
-            Task.Delay(maximo, reloj, cancellationToken);
+        public Task EsperarAsync(TimeSpan maximo, CancellationToken cancellationToken)
+        {
+            if (!cancellationToken.IsCancellationRequested) Maximos.Add(maximo);
+            return Task.Delay(maximo, reloj, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -389,9 +483,13 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
     /// </summary>
     public class Doble<T> : DispatchProxy where T : class
     {
-        private Func<MethodInfo, object?>? _respuesta;
+        private Func<MethodInfo, object?[], object?>? _respuesta;
 
-        public static T Crear(Func<MethodInfo, object?>? respuesta = null)
+        public static T Crear(Func<MethodInfo, object?>? respuesta = null) =>
+            CrearConArgumentos(respuesta is null ? null : (metodo, _) => respuesta(metodo));
+
+        /// <summary>Como <see cref="Crear"/>, pero la respuesta ve también los argumentos de la llamada.</summary>
+        public static T CrearConArgumentos(Func<MethodInfo, object?[], object?>? respuesta)
         {
             var doble = Create<T, Doble<T>>();
             ((Doble<T>)(object)doble)._respuesta = respuesta;
@@ -400,7 +498,7 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
 
         protected override object? Invoke(MethodInfo? metodo, object?[]? argumentos)
         {
-            if (_respuesta?.Invoke(metodo!) is { } propia) return propia;
+            if (_respuesta?.Invoke(metodo!, argumentos ?? []) is { } propia) return propia;
 
             var tipo = metodo!.ReturnType;
             if (tipo == typeof(Task)) return Task.CompletedTask;
