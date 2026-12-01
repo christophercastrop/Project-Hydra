@@ -40,10 +40,61 @@ public class LimitadorConexionesBlazorTests
             "la barra final no abre un cupo nuevo");
         (await servidor.NegociarAsync("a", ruta: "/_BLAZOR/Negotiate")).Should().Be(HttpStatusCode.TooManyRequests,
             "el enrutado no distingue mayúsculas y el limitador tampoco");
+    }
 
-        for (var i = 0; i < 5; i++)
-            (await servidor.Cliente.PostAsync("/_blazor/disconnect", null)).StatusCode.Should().Be(HttpStatusCode.OK,
-                "desconectar libera circuitos y nunca se limita");
+    [Fact]
+    public async Task La_desconexion_por_encima_del_tope_recibe_429_sin_cuerpo_tambien_con_mayusculas_y_barra_final()
+    {
+        await using var servidor = await ServidorAsync(negociacionesPorMinuto: 100, conexionesSimultaneas: 20, desconexionesPorMinuto: 2);
+
+        (await servidor.DesconectarAsync("a", "/_blazor/disconnect")).Should().Be(HttpStatusCode.OK);
+        (await servidor.DesconectarAsync("a", "/_blazor/disconnect")).Should().Be(HttpStatusCode.OK);
+
+        using var rechazo = await servidor.Cliente.SendAsync(Peticion(HttpMethod.Post, "/_blazor/disconnect", "a"));
+        rechazo.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await rechazo.Content.ReadAsStringAsync()).Should().BeEmpty("el 429 no se reejecuta hacia /not-found");
+
+        (await servidor.DesconectarAsync("a", "/_blazor/disconnect/")).Should().Be(HttpStatusCode.TooManyRequests,
+            "la barra final no abre un cupo nuevo");
+        (await servidor.DesconectarAsync("a", "/_BLAZOR/Disconnect")).Should().Be(HttpStatusCode.TooManyRequests,
+            "el enrutado no distingue mayúsculas y el limitador tampoco");
+        (await servidor.NegociarAsync("a")).Should().Be(HttpStatusCode.OK, "desconectar no gasta el cupo de conexiones nuevas");
+        (await servidor.DesconectarAsync("b", "/_blazor/disconnect")).Should().Be(HttpStatusCode.OK, "el cupo es por usuario");
+        (await servidor.DesconectarAsync(null, "/_blazor/disconnect")).Should().Be(HttpStatusCode.OK, "sin sesión, el cupo es el de la IP");
+    }
+
+    [Fact]
+    public void Las_desconexiones_reparten_por_Actor_real_y_sin_sesion_por_IP()
+    {
+        using var limitador = PartitionedRateLimiter.Create<HttpContext, string>(LimitadorConexionesBlazor.ParticionDesconexiones);
+        const string usuarioA = "0f0f0f0f-0000-0000-0000-00000000000a";
+
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "203.0.113.7", usuarioA)).IsAcquired.Should().BeTrue();
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "198.51.100.9", usuarioA)).IsAcquired.Should().BeFalse(
+            "el mismo Actor real desde otra IP gasta el mismo cupo");
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "203.0.113.7", "0f0f0f0f-0000-0000-0000-00000000000b"))
+            .IsAcquired.Should().BeTrue("otro Actor real desde la misma IP tiene su propio cupo");
+
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "203.0.113.7")).IsAcquired.Should().BeTrue();
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "203.0.113.7")).IsAcquired.Should().BeFalse(
+            "sin sesión, la misma IP gasta el mismo cupo");
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "198.51.100.9")).IsAcquired.Should().BeTrue(
+            "sin sesión, otra IP tiene su propio cupo");
+        limitador.AttemptAcquire(Contexto("/_blazor/disconnect", "198.51.100.9", Guid.Empty.ToString())).IsAcquired.Should().BeFalse(
+            "un Id vacío no es un Actor real: cuenta como su IP");
+    }
+
+    [Fact]
+    public void La_clave_es_el_Actor_real_autenticado_y_nada_mas()
+    {
+        var id = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000a");
+        LimitadorConexionesBlazor.ClaveDelActorReal(Usuario(id.ToString())).Should().Be(id.ToString("N"));
+        LimitadorConexionesBlazor.ClaveDelActorReal(Usuario(id.ToString().ToUpperInvariant())).Should().Be(id.ToString("N"),
+            "el mismo Id escrito de otra forma no abre otro cupo");
+        LimitadorConexionesBlazor.ClaveDelActorReal(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())])))
+            .Should().BeNull("sin autenticar no hay Actor real");
+        LimitadorConexionesBlazor.ClaveDelActorReal(Usuario("no-es-un-guid")).Should().BeNull();
+        LimitadorConexionesBlazor.ClaveDelActorReal(null).Should().BeNull();
     }
 
     [Fact]
@@ -80,41 +131,55 @@ public class LimitadorConexionesBlazorTests
         {
             limitador.AttemptAcquire(Contexto("/_blazor?id=abc")).IsAcquired.Should().BeTrue("el sondeo largo de una conexión ya negociada no es conexión nueva");
             limitador.AttemptAcquire(Contexto("/_blazor/initializers")).IsAcquired.Should().BeTrue();
+            limitador.AttemptAcquire(Contexto("/_blazor/disconnect")).IsAcquired.Should().BeTrue("desconectar tiene su propio cupo");
         }
     }
 
-    private static DefaultHttpContext Contexto(string rutaYConsulta)
+    private static DefaultHttpContext Contexto(string rutaYConsulta, string ip = "203.0.113.7", string? usuario = null)
     {
         var partes = rutaYConsulta.Split('?');
         var contexto = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection()
-                .Configure<OpcionesLimiteCircuitos>(o => o.NegociacionesPorMinuto = 1)
+                .Configure<OpcionesLimitadorBlazor>(o =>
+                {
+                    o.NegociacionesPorMinuto = 1;
+                    o.DesconexionesPorMinuto = 1;
+                })
                 .BuildServiceProvider(),
         };
         contexto.Request.Path = partes[0];
         contexto.Request.QueryString = partes.Length > 1 ? new QueryString("?" + partes[1]) : QueryString.Empty;
-        contexto.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.7");
+        contexto.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+        if (usuario is not null)
+            contexto.User = Usuario(usuario);
         return contexto;
     }
 
-    private static HttpRequestMessage Negociacion(string? usuario, string ruta = "/_blazor/negotiate")
+    private static ClaimsPrincipal Usuario(string id) =>
+        new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id)], "Prueba"));
+
+    private static HttpRequestMessage Negociacion(string? usuario, string ruta = "/_blazor/negotiate") =>
+        Peticion(HttpMethod.Post, ruta, usuario);
+
+    private static HttpRequestMessage Peticion(HttpMethod metodo, string ruta, string? usuario)
     {
-        var peticion = new HttpRequestMessage(HttpMethod.Post, ruta);
+        var peticion = new HttpRequestMessage(metodo, ruta);
         if (usuario is not null)
             peticion.Headers.Add(CabeceraUsuario, usuario);
         return peticion;
     }
 
-    private static async Task<Servidor> ServidorAsync(int negociacionesPorMinuto, int conexionesSimultaneas)
+    private static async Task<Servidor> ServidorAsync(int negociacionesPorMinuto, int conexionesSimultaneas, int desconexionesPorMinuto = 60)
     {
         var servidor = new Servidor();
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.Configure<OpcionesLimiteCircuitos>(o =>
+        builder.Services.Configure<OpcionesLimitadorBlazor>(o =>
         {
             o.NegociacionesPorMinuto = negociacionesPorMinuto;
             o.ConexionesSimultaneas = conexionesSimultaneas;
+            o.DesconexionesPorMinuto = desconexionesPorMinuto;
         });
         builder.Services.AddRateLimiter(opciones =>
         {
@@ -163,6 +228,12 @@ public class LimitadorConexionesBlazorTests
         public async Task<HttpStatusCode> NegociarAsync(string? usuario, string ruta = "/_blazor/negotiate")
         {
             using var respuesta = await Cliente.SendAsync(Negociacion(usuario, ruta));
+            return respuesta.StatusCode;
+        }
+
+        public async Task<HttpStatusCode> DesconectarAsync(string? usuario, string ruta)
+        {
+            using var respuesta = await Cliente.SendAsync(Peticion(HttpMethod.Post, ruta, usuario));
             return respuesta.StatusCode;
         }
 

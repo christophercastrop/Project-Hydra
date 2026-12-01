@@ -627,9 +627,9 @@ builder.Services.AddOpenApi("v1", options =>
 // varias cargas de página desde la misma IP y se quedaba sin poder ni ver el
 // formulario de login (regresión real, encontrada en los E2E de este mismo
 // cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico
-// dentro del circuito SignalR no se limita aquí; sí sus conexiones en /_blazor
-// (LimitadorConexionesBlazor, encadenado al final de este bloque) y el número de
-// circuitos por usuario (AdmisionDelCircuito). Limitador en memoria: suficiente mientras el techo sea 1
+// dentro del circuito SignalR no se limita aquí; sí sus conexiones y desconexiones
+// en /_blazor (LimitadorConexionesBlazor, encadenado al final de este bloque).
+// Limitador en memoria: suficiente mientras el techo sea 1
 // réplica (autodocumentado en Project-Hydra-Negocio/tecnico/ARCHITECTURE.md); con multi-réplica habría que
 // moverlo a un almacén compartido, igual que el resto de estado de proceso.
 // Techos configurables con los mismos valores de siempre por defecto: la
@@ -701,9 +701,9 @@ builder.Services.AddRateLimiter(opciones =>
             });
     });
 
-    // Conexiones de Blazor Server en /_blazor (OWASP API4:2023): conexiones nuevas por
-    // minuto y peticiones de transporte abiertas a la vez, por usuario o por IP. El
-    // limitador general devuelve sin-limite para /_blazor; este es el que actúa ahí.
+    // Conexiones de Blazor Server en /_blazor (OWASP API4:2023): conexiones nuevas y
+    // desconexiones por minuto y peticiones de transporte abiertas a la vez, por usuario
+    // o por IP. El limitador general devuelve sin-limite para /_blazor; este actúa ahí.
     opciones.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.CreateChained(
         limitadorGeneral, LimitadorConexionesBlazor.Crear());
 });
@@ -742,18 +742,14 @@ builder.Services.AddSolicitudDemo(builder.Configuration);
 // poder ajustarlos en producción sin recompilar si la telemetría real (una
 // vez haya observabilidad, ver Project-Hydra-Negocio/tecnico/RUNBOOK-HORIZONTE-0.md § 0.3) apunta a otro
 // número.
+//
+// Los valores viven en OpcionesCircuitosBlazor, que fija también los límites del hub
+// (mensaje recibido de 32 KB, una invocación a la vez por cliente) y cuyo test
+// impide relajarlos sin tocarlo (OWASP API4:2023).
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(opcionesCircuito =>
-    {
-        opcionesCircuito.DisconnectedCircuitMaxRetained =
-            builder.Configuration.GetValue("Circuit:DisconnectedCircuitMaxRetained", 50);
-        opcionesCircuito.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(
-            builder.Configuration.GetValue("Circuit:DisconnectedCircuitRetentionMinutes", 3));
-        opcionesCircuito.PersistedCircuitInMemoryMaxRetained =
-            builder.Configuration.GetValue("Circuit:PersistedCircuitInMemoryMaxRetained", 100);
-        opcionesCircuito.MaxBufferedUnacknowledgedRenderBatches =
-            builder.Configuration.GetValue("Circuit:MaxBufferedUnacknowledgedRenderBatches", 10);
-    });
+        CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarCircuito(opcionesCircuito, builder.Configuration))
+    .AddHubOptions(CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarHub);
 
 // "Circuitos activos" (Horizonte 2.3, ver Observabilidad.CircuitosActivos):
 // singleton porque no guarda estado por circuito, solo cuenta — compone con
@@ -789,27 +785,12 @@ builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CaeManage
 // de la conexión y la deja en el pool: ver la clase.
 builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDeAccesoADatosAlCerrarCircuito>();
 
-// Tope de circuitos vivos por usuario autenticado (ASVS V11.1.4, API4:2023): sin él,
-// una sola sesión abría circuitos hasta agotar el contenedor de todos los Tenants.
-// Cuenta el Actor real y rechaza al nacer el que pasa del tope; una reconexión con
-// otro Actor real deja el circuito sin sesión. Scoped, una por circuito: la consulta
-// ProveedorAutenticacionRevalidada cuando el framework instala el principal, porque un
-// circuito sin componentes raíz no resuelve sus CircuitHandler (ver AdmisionDelCircuito).
-// Las conexiones de /_blazor las acota LimitadorConexionesBlazor (limitador global).
-// Cifras y motivo: OpcionesLimiteCircuitos, configurables en RateLimiting:Blazor.
-builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimiteCircuitos>()
-    .Bind(builder.Configuration.GetSection(CaeManager.Web.Services.OpcionesLimiteCircuitos.Seccion))
+// Cupos del limitador de /_blazor (LimitadorConexionesBlazor, encadenado al limitador
+// global): cifras y motivo en OpcionesLimitadorBlazor, configurables en RateLimiting:Blazor.
+builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimitadorBlazor>()
+    .Bind(builder.Configuration.GetSection(CaeManager.Web.Services.OpcionesLimitadorBlazor.Seccion))
     .Validate(o => o.SonValidas())
     .ValidateOnStart();
-builder.Services.AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>();
-builder.Services.AddScoped<CaeManager.Web.Services.AdmisionDelCircuito>();
-builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDelCupoAlCerrarCircuito>();
-// Filtro del hub de Blazor: rechaza antes de llamar al hub el ConnectCircuit de otro Actor real (sin traspasar el
-// transporte ni los renders pendientes) y el de una conexión que ya tiene circuito, y devuelve el hueco de los
-// circuitos que el framework retira sin desechar su scope. Singleton (lleva los secretos emitidos); en las HubOptions
-// globales porque ComponentHub es interno: el filtro solo actúa sobre ese hub. Ver FiltroCircuitosBlazor. El registro
-// es el mismo que prueba RegistroFiltroCircuitosBlazorTests (llega a HubOptions<ComponentHub>).
-CaeManager.Web.Services.RegistroFiltroCircuitosBlazor.AddFiltroCircuitosBlazor(builder.Services);
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo
