@@ -233,16 +233,22 @@ public class ObtenerCentrosQueryHandler(
             // tanto con los mismos filtros. Se ordena en memoria y no en SQL porque el orden por estado y por
             // cumplimiento no es traducible (el estado sale de EstadosEntidad solo si la fila es fiable, y si no se
             // calcula), y porque el resto de columnas debe seguir comparándose igual que antes en las dos rutas.
+            // Tipo anónimo intermedio: EF solo lee las columnas que use la proyección final de cada rama.
+            var candidatos = consulta.Select(x => new
+            {
+                x.centro.Id, ClienteEmpresarialId = x.centro.ClienteId, x.centro.Nombre, x.centro.CodigoCentro,
+                ClienteRazonSocial = x.cliente.RazonSocial, EmpresaRazonSocial = x.empresa.RazonSocial
+            });
             var todas = await (request.OrdenarPor switch
             {
-                nameof(CentroListaDto.CodigoCentro) => consulta.Select(x => new ClaveDeCentro(
-                    x.centro.Id, x.centro.ClienteId, null, x.centro.CodigoCentro, null, null)),
+                nameof(CentroListaDto.CodigoCentro) => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, null, c.CodigoCentro, null, null)),
                 nameof(CentroListaDto.Nombre) or nameof(CentroListaDto.Estado) or nameof(CentroListaDto.CumplimientoPorcentaje) =>
-                    consulta.Select(x => new ClaveDeCentro(x.centro.Id, x.centro.ClienteId, x.centro.Nombre, null, null, null)),
-                nameof(CentroListaDto.EmpresaRazonSocial) => consulta.Select(x => new ClaveDeCentro(
-                    x.centro.Id, x.centro.ClienteId, x.centro.Nombre, null, null, x.empresa.RazonSocial)),
-                _ => consulta.Select(x => new ClaveDeCentro(
-                    x.centro.Id, x.centro.ClienteId, x.centro.Nombre, null, x.cliente.RazonSocial, null))
+                    candidatos.Select(c => new ClaveDeCentro(c.Id, c.ClienteEmpresarialId, c.Nombre, null, null, null)),
+                nameof(CentroListaDto.EmpresaRazonSocial) => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, c.Nombre, null, null, c.EmpresaRazonSocial)),
+                _ => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, c.Nombre, null, c.ClienteRazonSocial, null))
             }).ToListAsync(cancellationToken);
 
             var idsTodas = todas.Select(c => c.Id).ToList();
@@ -276,7 +282,7 @@ public class ObtenerCentrosQueryHandler(
             if (request.ConResumenPorGrupo)
             {
                 resumenPorGrupo = conEstado
-                    .GroupBy(c => c.Clave.ClienteId)
+                    .GroupBy(c => c.Clave.ClienteEmpresarialId)
                     .ToDictionary(
                         grupo => grupo.Key.ToString(),
                         grupo => new ResumenDeGrupo(
@@ -561,7 +567,7 @@ public class ObtenerCentrosQueryHandler(
     /// leerse. Ver la proyección en <c>Handle</c>, que tiene que ir a la par con <see cref="OrdenarEnMemoria"/>.
     /// </summary>
     private sealed record ClaveDeCentro(
-        Guid Id, Guid ClienteId, string? Nombre, string? CodigoCentro, string? ClienteRazonSocial, string? EmpresaRazonSocial);
+        Guid Id, Guid ClienteEmpresarialId, string? Nombre, string? CodigoCentro, string? ClienteRazonSocial, string? EmpresaRazonSocial);
 
     private sealed record ClaveConEstado(ClaveDeCentro Clave, EstadoCentro Estado, int? CumplimientoPorcentaje);
 }
