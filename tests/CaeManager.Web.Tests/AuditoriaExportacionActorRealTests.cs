@@ -103,7 +103,7 @@ public class AuditoriaExportacionActorRealTests
 
         private static NombreCuentaDto? NombreDe(Guid id) =>
             id == SinLecturaRegistrada ? throw new LecturaPrivilegiadaNoRegistradaException("test")
-            : id == Simulado ?new NombreCuentaDto("Marta Ruiz", "marta@example.test")
+            : id == Simulado ? new NombreCuentaDto("Marta Ruiz", "marta@example.test")
             : id == Real ? new NombreCuentaDto("Pablo Soto", "pablo@example.test")
             : null;
 
