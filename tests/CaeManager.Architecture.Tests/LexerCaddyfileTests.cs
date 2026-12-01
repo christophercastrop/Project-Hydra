@@ -96,6 +96,20 @@ public class LexerCaddyfileTests
         tokenizar.Should().Throw<FormatException>().Which.Message.Should().Be(error);
     }
 
+    /// <summary>
+    /// TestLexer no mira <c>wasQuoted</c>, y de él depende <c>NumLineBreaks</c> y, con él,
+    /// dónde acaba una directiva: tras un heredoc, <c>y</c> sigue en la línea de <c>x</c>.
+    /// </summary>
+    [Fact]
+    public void Marca_el_tipo_de_comillas_de_cada_token()
+    {
+        var tokens = LexerCaddyfile.Tokenizar("a \"b\" `c` x <<FIN\n*\nFIN y");
+
+        tokens.Select(t => (t.Texto, t.Comillas)).Should().Equal(
+            ("a", '\0'), ("b", '"'), ("c", '`'), ("x", '\0'), ("*", '<'), ("y", '\0'));
+        (tokens[4].Linea + tokens[4].SaltosDeLinea).Should().Be(tokens[5].Linea);
+    }
+
     [Fact]
     public void Los_casos_son_los_cincuenta_de_TestLexer()
     {

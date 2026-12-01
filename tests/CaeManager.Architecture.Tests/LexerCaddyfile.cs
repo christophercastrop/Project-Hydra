@@ -311,8 +311,17 @@ internal sealed record BloqueSuperiorCaddyfile(IReadOnlyList<string> Claves, Blo
 /// que es <c>Text</c>, sin mirar <c>wasQuoted</c>), y una directiva acaba donde el token
 /// siguiente empieza en otra línea (<c>isNextOnNewLine</c>, que cuenta los saltos de un
 /// token entrecomillado o de un heredoc). No expande los <c>import</c>: quedan como
-/// directivas. Lo que Caddy rechaza puede no rechazarlo; lo que Caddy acepta lo agrupa
-/// igual que él.
+/// directivas.
+///
+/// <para>
+/// Caddy lee las llaves dos veces y no del mismo modo: parse.go cuenta toda llave para
+/// cortar las directivas, y después cada directiva recorre su bloque con
+/// <c>Dispenser.NextBlock</c>, que no cuenta una llave seguida de otro token en la misma
+/// línea (dispenser.go). Por eso aquí una llave seguida de otro token en su línea es un
+/// error: en esa posición las dos lecturas de Caddy discrepan y ninguna agrupación
+/// coincidiría con las dos. Con esa excepción, y la de lo que Caddy rechaza, agrupa igual
+/// que Caddy.
+/// </para>
 /// </summary>
 internal static class ArbolCaddyfile
 {
@@ -332,7 +341,7 @@ internal static class ArbolCaddyfile
                 if (++i == tokens.Count)
                     throw new FormatException("el Caddyfile acaba sin abrir el bloque de sus últimas claves");
             }
-            i++;
+            ExigirFinDeLinea(tokens, ++i);
             bloques.Add(new BloqueSuperiorCaddyfile(claves, LeerBloque(tokens, ref i)));
         }
         return bloques;
@@ -347,7 +356,7 @@ internal static class ArbolCaddyfile
                 throw new FormatException("falta una llave de cierre");
             if (tokens[i].Texto == "}")
             {
-                i++;
+                ExigirFinDeLinea(tokens, ++i);
                 return new BloqueCaddyfile(segmentos);
             }
             if (tokens[i].Texto == "{")
@@ -358,12 +367,24 @@ internal static class ArbolCaddyfile
             while (i < tokens.Count && !EmpiezaLinea(tokens, i) && tokens[i].Texto != "}")
             {
                 if (tokens[i++].Texto == "{")
+                {
+                    ExigirFinDeLinea(tokens, i);
                     subbloques.Add(LeerBloque(tokens, ref i));
+                }
                 else
+                {
                     propios.Add(tokens[i - 1]);
+                }
             }
             segmentos.Add(new SegmentoCaddyfile(propios, subbloques));
         }
+    }
+
+    /// <summary>La llave que acaba de leerse (la anterior a <paramref name="i"/>) tiene que cerrar su línea.</summary>
+    private static void ExigirFinDeLinea(IReadOnlyList<TokenCaddyfile> tokens, int i)
+    {
+        if (i < tokens.Count && !EmpiezaLinea(tokens, i))
+            throw new FormatException($"línea {tokens[i - 1].Linea}: una llave seguida de '{tokens[i].Texto}' en la misma línea, que parse.go y Dispenser.NextBlock leen distinto");
     }
 
     /// <summary><c>isNextOnNewLine</c> entre el token anterior y este (un solo fichero, sin imports).</summary>

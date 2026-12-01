@@ -95,6 +95,12 @@ public class SupuestosDelProxyDeBordeTests
     [InlineData("NO_DEFINIDA", "www.talveg.es {\n", "www.talveg.es {\n\t{$NO_DEFINIDA:encode} zstd gzip\n")]
     [InlineData("{$DOMINIO}", "{$DOMINIO} {\n\timport comprimir\n", "{$DOMINIO} {\n\timport comprimir\n\timport \\\n\t\tcomprimir_publica\n")]
     [InlineData("to contain \"not header Sec-Fetch-Site cross-site\"", "not header Sec-Fetch-Site cross-site", "not header \"Sec-Fetch-Site cross-site\"")]
+    [InlineData("una llave seguida de 'header'", "\t@comprimible {\n\t\tnot header Range *\n", "\t@comprimible {\n\t\tnot {\n\t\t\theader X-Nada a\n\t\t} header X-Otro b\n\t\tnot header Range *\n")]
+    [InlineData("una llave seguida de 'encode'", "\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy", "\troute {\n\t\theader X-Nada a\n\t} encode zstd gzip\n\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy")]
+    [InlineData("request_header", "\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy", "\trequest_header -Sec-Fetch-Site\n\treverse_proxy {\n\t\timport /etc/caddy/ranuras/staging.caddy")]
+    [InlineData("to contain \"encode @comprimible zstd gzip\"", "encode @comprimible zstd gzip", "encode @comprimible zstd gzip {\n\t\tminimum_length 1\n\t}")]
+    [InlineData("parse.go, doImport", "(comprimir_publica) {\n", "(comprimir_publica) {\n\t{block} encode zstd gzip\n")]
+    [InlineData("parse.go, doImport", "(comprimir_publica) {\n", "(comprimir_publica) {\n\t{args[:]} encode zstd gzip\n")]
     public void Una_compresion_sin_sus_exclusiones_se_detecta_la_escriba_como_la_escriba(string motivo, params string[] cambios)
     {
         var caddyfile = File.ReadAllText(RutaDeDespliegue("Caddyfile"));
@@ -126,6 +132,10 @@ public class SupuestosDelProxyDeBordeTests
 
         segmentos.Where(s => s.Tokens[0].Texto == "import").Should().OnlyContain(s => s.Tokens.Count == 2 && s.Bloques.Count == 0,
             "un import con argumentos o con bloque sustituye {args[…]} y {blocks.…} en el snippet, y este test no expande esa sustitución");
+        segmentos.SelectMany(s => s.Tokens).Select(t => t.Texto)
+            .Where(t => t.Contains("{args", StringComparison.Ordinal) || t.Contains("{block", StringComparison.Ordinal))
+            .Should().BeEmpty("al importar un snippet sin argumentos ni bloque, Caddy borra los tokens {args[:]}, {block} y " +
+                "{blocks.…} (parse.go, doImport): '{block} encode zstd gzip' sería un encode suelto que este test no cuenta");
 
         var aplicacion = Bloque(bloques, "(comprimir)");
         aplicacion.Segmentos.Select(Firma).Should().Contain("encode @comprimible zstd gzip",
@@ -156,6 +166,22 @@ public class SupuestosDelProxyDeBordeTests
 
         segmentos.Count(EsImportDeCompresion).Should().Be(3,
             "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque ni de otro snippet");
+
+        // En el orden de directivas de Caddy, estas cambian la ruta o las cabeceras de la
+        // petición antes de encode, y el matcher @comprimible las evalúa ya cambiadas: un
+        // `request_header -Sec-Fetch-Site` o un `rewrite` fuera de /cuenta lo vaciarían sin
+        // tocarlo. Se mira también dentro de los snippets que importan, a cualquier profundidad.
+        string[] reescriben = ["request_header", "rewrite", "uri", "try_files", "forward_auth"];
+        var snippets = bloques.Where(b => b.Claves is [['(', .., ')']]).ToDictionary(b => b.Claves[0][1..^1], b => b.Cuerpo);
+        IEnumerable<SegmentoCaddyfile> ConSusImports(BloqueCaddyfile bloque, int profundidad) =>
+            profundidad > 10 ? throw new InvalidOperationException("imports encadenados de más (Caddy rechaza los ciclos)")
+            : bloque.Segmentos.SelectMany(s => s.ConDescendientes()).SelectMany(s =>
+                s.Tokens[0].Texto == "import" && snippets.TryGetValue(s.Tokens[1].Texto, out var importado)
+                    ? ConSusImports(importado, profundidad + 1).Prepend(s)
+                    : [s]);
+        new[] { "{$DOMINIO}", "staging.talveg.es" }.SelectMany(sitio => ConSusImports(Bloque(bloques, sitio), 0))
+            .Where(s => reescriben.Contains(s.Tokens[0].Texto)).Select(Firma).Should().BeEmpty(
+                "en los sitios de la aplicación nada puede reescribir la petición antes de que @comprimible la mire (BREACH)");
     }
 
     /// <summary>
@@ -170,13 +196,16 @@ public class SupuestosDelProxyDeBordeTests
     /// Los textos de los tokens de una directiva separados por un espacio. Un token con
     /// espacio, comillas o barra invertida, o vacío, se escribe entre comillas y escapado,
     /// para que <c>not header "Sec-Fetch-Site cross-site"</c> (un solo argumento para
-    /// Caddy) no se confunda con <c>not header Sec-Fetch-Site cross-site</c>.
+    /// Caddy) no se confunda con <c>not header Sec-Fetch-Site cross-site</c>. Una
+    /// directiva con bloque acaba en <c>{…}</c>: un <c>encode</c> con bloque (p. ej.
+    /// <c>match</c>) ya no es el del snippet.
     /// </summary>
     private static string Firma(SegmentoCaddyfile segmento) =>
         string.Join(' ', segmento.Tokens.Select(t =>
             t.Texto.Length > 0 && !t.Texto.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\')
                 ? t.Texto
-                : "\"" + t.Texto.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
+                : "\"" + t.Texto.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""))
+        + (segmento.Bloques.Count > 0 ? " {…}" : "");
 
     /// <summary>El cuerpo del único bloque de nivel superior con esas claves exactas.</summary>
     private static BloqueCaddyfile Bloque(List<BloqueSuperiorCaddyfile> bloques, string claves)
@@ -191,8 +220,9 @@ public class SupuestosDelProxyDeBordeTests
     private static BloqueCaddyfile Matcher(BloqueCaddyfile bloque, string nombre)
     {
         var definiciones = bloque.Segmentos.Where(s => s.Tokens[0].Texto == nombre).ToList();
-        definiciones.Should().ContainSingle(s => s.Tokens.Count == 1 && s.Bloques.Count == 1,
-            $"'{nombre}' se define una sola vez y con bloque: con dos, este test podría mirar la que Caddy no usa");
+        definiciones.Should().ContainSingle($"'{nombre}' se define una sola vez: con dos, este test podría mirar la que Caddy no usa");
+        definiciones[0].Should().Match<SegmentoCaddyfile>(s => s.Tokens.Count == 1 && s.Bloques.Count == 1,
+            $"'{nombre}' se define con un bloque de condiciones");
         return definiciones[0].Bloques[0];
     }
 
