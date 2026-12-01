@@ -70,12 +70,16 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
     // Tenant beneficiario activo, gates): el techo de la lista de arriba no la ve.
     //
     // CÓMO SE FIJÓ (HUECO, INFERENCE): NO es un valor medido. Este test solo corre en CI y desde 2026-12-01 GitHub Actions está
-    // parado (límite de gasto), y el inventario de rendimiento del 2026-11-30 no recoge ninguna medida del marco posterior al 2026-11-09 (INFERENCE). El valor es una cota superior
-    // inferida contando en el código los despachos del marco por pasada (contexto del marco: 7 Queries; guard y actividad de
-    // MainLayout; selector; gates; CampanaAvisos: hasta 6; BuscadorGlobal, asistente), dos pasadas (prerender y circuito) y
-    // holgura para los set_config. Con ese número el test detecta una regresión grande del marco; una pequeña no, hasta que se
-    // calibre. CALIBRARLO en la primera ejecución en CI: cada ejecución, verde o roja, escribe al resultado del test (trx) el
-    // total y el desglose por forma de comando; fija entonces el techo en el valor medido más un margen de 2-3 y borra este párrafo.
+    // parado (límite de gasto), y el inventario de rendimiento del 2026-11-30 no recoge ninguna medida del marco posterior al
+    // 2026-11-09 (INFERENCE). El valor es una cota superior inferida contando en el código los despachos del marco de una
+    // navegación mejorada (solo el circuito: el GET crudo se mide aparte y no entra en este total; contexto del marco: 7
+    // Queries; guard y actividad de MainLayout; selector; gates; CampanaAvisos: hasta 6; BuscadorGlobal, asistente) y
+    // holgura generosa para los set_config y para el ruido de fondo de la ventana (servicios de fondo y el circuito de la
+    // página anterior, que el total no filtra). Con ese número el test detecta una regresión grande del marco; una pequeña
+    // no, hasta que se calibre, y la cota puede estar inflada (tiende al falso verde) o, si el total real la supera, dar un
+    // primer rojo: ambas cosas se resuelven calibrando. CALIBRARLO en la primera ejecución en CI: cada ejecución, verde o roja
+    // una vez medida la navegación, escribe al resultado del test (trx) el total y el desglose por forma de comando; fija
+    // entonces el techo en el valor medido más un margen que absorba el ruido de fondo y borra este párrafo.
     // Debe BAJAR cuando bajen R-06 (CampanaAvisos), R-08 (ParametrosSistema) y R-22 (marco y memo de ContextoMarcoDelAmbito).
     // La capa local equivalente, que sí corre en cada compilación, es PresupuestoDespachosDelMarcoTests (Web.Tests).
     private const int PresupuestoComandosPorNavegacion = 80;
@@ -145,14 +149,17 @@ public class ConsultasPorNavegacionTests(WebAppFixtureConConsultasSql fixture, I
         await medidor.EsperarSilencioAsync(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
         var comandosDeLaNavegacion = medidor.ComandosDesde(marcaNavegacion);
 
-        await Assertions.Expect(page.Locator(selectorFila).First).ToBeVisibleAsync(
-            new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
-
-        // Siempre al resultado del test (también en verde): es la medición con la que se calibra el presupuesto.
+        // Al resultado del test en cuanto hay medición (también en verde, y antes de la espera de la fila, que puede fallar):
+        // es la medición con la que se calibra el presupuesto. Si falla antes (login, GET crudo, clic o silencio del log), no
+        // hay medición que escribir.
         salida.WriteLine(
             $"/{ruta}: {MedidorConsultasSql.ContarTotal(comandosDeLaNavegacion)} comandos SQL en la navegación " +
             $"(techo {PresupuestoComandosPorNavegacion}); GET crudo: {MedidorConsultasSql.ContarTotal(comandosDelGetCrudo)}. " +
             $"Desglose: {MedidorConsultasSql.Desglose(comandosDeLaNavegacion)}");
+
+        await Assertions.Expect(page.Locator(selectorFila).First).ToBeVisibleAsync(
+            new LocatorAssertionsToBeVisibleOptions { Timeout = 15_000 });
+
         return new Medicion(comandosDelGetCrudo, comandosDeLaNavegacion);
     }
 }

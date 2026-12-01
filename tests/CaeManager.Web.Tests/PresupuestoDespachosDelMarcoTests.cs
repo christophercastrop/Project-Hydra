@@ -62,7 +62,8 @@ public class PresupuestoDespachosDelMarcoTests : BunitContext
     /// perfil de vocabulario, rótulos en primera persona, señal de AdminPlataforma, orden del menú, participación en la
     /// incorporación a cartera y avatar) + 1 lista de Tenants beneficiarios por papel del selector
     /// (<c>ObtenerClientesAutorizadosQuery { PorPapel = true }</c>, la que el selector despacha fuera del memo). Con
-    /// esta composición el selector no despacha «Mi trabajo». Margen: 0, a propósito: la medida es determinista (sin
+    /// el selector CERRADO no despacha «Mi trabajo» (<c>ObtenerMiTrabajoAgregadoQuery</c> solo se despacha al abrirlo: el
+    /// camino de apertura NO está cubierto por este presupuesto). Margen: 0, a propósito: la medida es determinista (sin
     /// reloj ni red) y cualquier despacho nuevo del marco debe decidirse en la PR que lo añade. <b>Baja cuando bajen
     /// R-06/R-08/R-22</b> (cada Query del marco que se retire o se funda en otra); súbelo solo con la justificación en la
     /// PR de la Query nueva.
