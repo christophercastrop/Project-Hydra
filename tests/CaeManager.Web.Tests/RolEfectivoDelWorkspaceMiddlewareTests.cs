@@ -728,19 +728,58 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
     [Fact]
     public void Si_escribir_la_linea_falla_la_sustitucion_no_queda_anotada()
     {
-        // Se anota después de escribir: una línea que no llegó al log no
-        // puede silenciar las siguientes.
+        // Se anota después de escribir: una escritura que lanza no silencia
+        // las siguientes. (Un sink que pierde la línea sin lanzar no llega
+        // hasta aquí: es el segundo caso residual de RegistroDeCambiosDeRolEfectivo.)
         using var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
         var principal = ContextoCon(valorCookie: null, Roles.Administrador, Sesion).User;
         var sustitucion = new SustitucionDeRolEfectivo(TenantVisitado, Guid.NewGuid(), Roles.Consulta, Roles.Administrador);
 
         var escribirQueFalla = () => registro.RegistrarSiCambia(
-            principal, sustitucion, () => throw new InvalidOperationException("sink caído"));
+            principal, sustitucion, () => throw new InvalidOperationException("escritura que lanza"));
         escribirQueFalla.Should().Throw<InvalidOperationException>();
 
         var escrita = false;
         registro.RegistrarSiCambia(principal, sustitucion, () => escrita = true).Should().BeTrue();
         escrita.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Una_linea_detenida_no_bloquea_a_una_sesion_de_otra_franja()
+    {
+        // Los sinks son síncronos y la línea se entrega bajo el cerrojo de su
+        // sesión: un cerrojo global detendría a todas las demás mientras tanto.
+        using var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
+        var sidLibre = Guid.NewGuid();
+        while (RegistroDeCambiosDeRolEfectivo.FranjaDe(sidLibre) == RegistroDeCambiosDeRolEfectivo.FranjaDe(Sesion))
+            sidLibre = Guid.NewGuid();
+        var detenido = ContextoCon(valorCookie: null, Roles.Administrador, Sesion).User;
+        var libre = ContextoCon(valorCookie: null, Roles.Administrador, sidLibre).User;
+        var sustitucion = new SustitucionDeRolEfectivo(TenantVisitado, Guid.NewGuid(), Roles.Consulta, Roles.Administrador);
+        using var escribiendo = new ManualResetEventSlim();
+        using var soltar = new ManualResetEventSlim();
+
+        var lineaDetenida = Task.Run(() => registro.RegistrarSiCambia(
+            detenido, sustitucion, () => { escribiendo.Set(); soltar.Wait(); }));
+        try
+        {
+            escribiendo.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+            var otraSesion = Task.Run(() =>
+            {
+                registro.RegistrarSiCambia(libre, sustitucion, () => { });
+                return registro.RegistrarSiCambia(libre, sustitucion, () => { });
+            });
+
+            (await Task.WhenAny(otraSesion, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(
+                otraSesion, "otra sesión de otra franja no espera a la línea detenida");
+            (await otraSesion).Should().BeFalse("la segunda vez es el mismo hecho");
+        }
+        finally
+        {
+            soltar.Set();
+        }
+
+        (await lineaDetenida).Should().BeTrue();
     }
 
     private sealed class RelojManual(DateTimeOffset inicio) : TimeProvider

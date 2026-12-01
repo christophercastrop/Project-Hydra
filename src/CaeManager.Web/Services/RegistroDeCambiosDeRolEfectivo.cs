@@ -38,19 +38,28 @@ public readonly record struct SustitucionDeRolEfectivo(
 /// la sesión, la caducidad de <see cref="Caducidad"/>, el desalojo por <see cref="Capacidad"/> o una entrada que no
 /// cupo— deja la sesión <b>sin</b> registro previo, y una sesión sin registro previo registra. Solo se omite una
 /// línea cuando este mismo proceso tiene anotado, para esta misma sesión, exactamente el mismo hecho. Un hecho se
-/// anota después de escribir su línea, y la comparación, la escritura y la anotación van bajo un mismo cerrojo: dos
-/// peticiones simultáneas de la misma sesión con hechos distintos se ordenan, y el orden de las líneas en el log es
-/// el de las anotaciones, así que la última línea de una sesión es siempre el hecho que este proceso tiene anotado.
-/// Sin <c>talveg:sid</c> legible (la extensión del navegador, una cookie anterior a la marca) no hay sesión que
-/// distinguir y se registra siempre, como antes de E-05.
+/// anota después de entregar su línea al logger, y la comparación, la entrega y la anotación van bajo el cerrojo de
+/// la sesión: dos peticiones simultáneas de la misma sesión en el mismo proceso se ordenan, y el orden de sus líneas
+/// es el de sus anotaciones. Sesiones distintas no se esperan entre sí salvo que compartan franja de cerrojo
+/// (<see cref="Franjas"/>, por el <c>talveg:sid</c>). Sin <c>talveg:sid</c> legible (la extensión del navegador, una
+/// cookie anterior a la marca) no hay sesión que distinguir y se registra siempre, como antes de E-05.
 /// </para>
 ///
 /// <para>
-/// <b>El único caso de una línea de menos, y su cota.</b> Dos procesos que atienden a la vez la misma sesión (el
-/// relevo azul/verde mientras drena la ranura saliente) no comparten estado: si el proceso P1 registró A, P2 registró
-/// B y la sesión vuelve a A en P1, P1 no escribe la vuelta. Evitarlo exige estado compartido, que E-05 excluye. La
-/// caducidad es absoluta, no deslizante, para acotarlo: como mucho <see cref="Caducidad"/> después de su última línea,
-/// cualquier sesión activa vuelve a registrar el hecho vigente, aunque no haya cambiado.
+/// <b>Los dos casos de una línea de menos.</b> Ninguno se puede cerrar sin estado compartido o sin saber si la
+/// línea llegó a su destino, y E-05 excluye lo primero:
+/// <list type="number">
+/// <item>Dos procesos que atienden a la vez la misma sesión (el relevo azul/verde mientras drena la ranura saliente)
+/// no comparten estado: si P1 registró A, P2 registró B y la sesión vuelve a A en P1, P1 no escribe la vuelta, y la
+/// última línea de la sesión en el log agregado es la B de P2.</item>
+/// <item>El logger no avisa cuando un sink pierde la línea (Serilog captura el fallo del sink y Seq descarta por
+/// lotes): el hecho queda anotado aunque la línea no llegara. Antes de E-05, la petición siguiente lo compensaba.</item>
+/// </list>
+/// La caducidad es absoluta, no deslizante, para acotar los dos: la primera petición que pase por el middleware
+/// después de <see cref="Caducidad"/> desde la última línea de la sesión en ese proceso vuelve a registrar el hecho
+/// vigente, aunque no haya cambiado. No es una cota de reloj: un circuito de Blazor ya abierto no hace peticiones
+/// HTTP, así que mientras viva no vuelve a pasar por aquí. Registrar después el hecho vigente tampoco recupera la
+/// transición omitida, solo el estado.
 /// </para>
 ///
 /// <para>
@@ -61,17 +70,22 @@ public readonly record struct SustitucionDeRolEfectivo(
 public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
 {
     /// <summary>
-    /// Caducidad absoluta desde la última línea: pasado este plazo, la sesión vuelve a registrar su sustitución
-    /// vigente aunque no haya cambiado. Acota el caso de dos procesos a la vez y, de paso, garantiza una línea
-    /// reciente por sesión activa en cualquier ventana de log de este tamaño.
+    /// Caducidad absoluta desde la última línea de la sesión en este proceso: la primera petición posterior vuelve a
+    /// registrar la sustitución vigente aunque no haya cambiado. Acota los dos casos de una línea de menos.
     /// </summary>
     public static readonly TimeSpan Caducidad = TimeSpan.FromMinutes(10);
 
     /// <summary>Sesiones anotadas como mucho; por encima se desalojan y, al volver, registran de nuevo.</summary>
     public const int Capacidad = 10_000;
 
+    /// <summary>
+    /// Cerrojos por franja de <c>talveg:sid</c>, en vez de uno global: la entrega de una línea (sinks síncronos) solo
+    /// detiene a las sesiones de su franja, y una misma sesión cae siempre en la misma. Memoria fija.
+    /// </summary>
+    public const int Franjas = 64;
+
     private readonly MemoryCache _ultimas;
-    private readonly Lock _cerrojo = new();
+    private readonly Lock[] _cerrojos = Enumerable.Range(0, Franjas).Select(_ => new Lock()).ToArray();
 
     public RegistroDeCambiosDeRolEfectivo(TimeProvider reloj, int capacidad = Capacidad)
     {
@@ -83,9 +97,16 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
     }
 
     /// <summary>
+    /// La franja de cerrojo de una sesión. <see cref="Guid.GetHashCode"/> es determinista (no lleva semilla por
+    /// proceso), así que la franja también.
+    /// </summary>
+    public static int FranjaDe(Guid sid) => (int)((uint)sid.GetHashCode() % Franjas);
+
+    /// <summary>
     /// Si <paramref name="sustitucion"/> es un cambio para la sesión de <paramref name="principal"/>, ejecuta
     /// <paramref name="escribirLinea"/> y la anota como la última registrada; si no, no hace nada. Devuelve si se
-    /// escribió. Si escribir falla, no se anota: la próxima petición lo intentará de nuevo.
+    /// escribió. Si <paramref name="escribirLinea"/> lanza, no se anota y la próxima petición lo intenta de nuevo
+    /// (un sink que pierde la línea sin lanzar no llega aquí: ver el segundo caso del resumen).
     /// </summary>
     public bool RegistrarSiCambia(ClaimsPrincipal principal, SustitucionDeRolEfectivo sustitucion, Action escribirLinea)
     {
@@ -97,7 +118,7 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
         }
 
         var sesion = new SesionDeAutenticacion(usuarioId, sid);
-        lock (_cerrojo)
+        lock (_cerrojos[FranjaDe(sid)])
         {
             if (_ultimas.TryGetValue(sesion, out SustitucionDeRolEfectivo ultima) && ultima == sustitucion)
                 return false;
