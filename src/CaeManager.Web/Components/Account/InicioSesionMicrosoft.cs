@@ -222,7 +222,8 @@ public static class InicioSesionMicrosoft
     /// (<see cref="VieneDeReautenticacion"/>) y el <c>auth_time</c> del token es posterior al instante en que
     /// TALVEG emitió ese desafío (<see cref="ItemInstanteDesafio"/>), no posterior a la vuelta y dentro de
     /// <see cref="SignInManagerCuentaDesactivada.VentanaAutenticacionReciente"/>, con
-    /// <see cref="MargenRelojReautenticacion"/> en los dos primeros bordes. Falla en cerrado: la marca del
+    /// <see cref="MargenRelojReautenticacion"/> en los dos primeros bordes; y el propio desafío se emitió dentro
+    /// de esa misma ventana. Falla en cerrado: la marca del
     /// <c>state</c> solo prueba que TALVEG pidió la reautenticación, no que Microsoft la hiciera (quien tiene el
     /// navegador puede quitar <c>prompt=login</c> de la URL y Microsoft reutilizaría su sesión en silencio, con
     /// el <c>auth_time</c> de aquella autenticación anterior). Sin <c>auth_time</c>, sin el instante del desafío
@@ -241,7 +242,10 @@ public static class InicioSesionMicrosoft
         if (externo?.Claims.Where(c => TiposClaimAuthTime.Contains(c.Type, StringComparer.Ordinal))
                 .Select(c => c.Value).Distinct(StringComparer.Ordinal).ToList() is not [var valor])
             return false;
-        return InstanteUnix(valor) is { } autenticado
+        // El desafío tampoco vale indefinidamente: quien guardó la URL sin prompt=login y espera a que la persona se
+        // autentique en Microsoft por otro motivo solo dispone de la ventana de autenticación reciente.
+        return ahora - desafiado <= SignInManagerCuentaDesactivada.VentanaAutenticacionReciente
+            && InstanteUnix(valor) is { } autenticado
             && autenticado >= desafiado - MargenRelojReautenticacion
             && autenticado <= ahora + MargenRelojReautenticacion
             && ahora - autenticado <= SignInManagerCuentaDesactivada.VentanaAutenticacionReciente;

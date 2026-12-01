@@ -336,7 +336,7 @@ public class InicioSesionMicrosoftTests
     [InlineData("99999999999999999999")]
     public void Un_auth_time_ilegible_no_cuenta_como_reautenticacion(string valor)
     {
-        var propiedades = PropiedadesDeVuelta(HaceMinutos(10));
+        var propiedades = PropiedadesDeVuelta(HaceMinutos(5));
         InicioSesionMicrosoft.ReautenticacionReciente(propiedades, Externo(("auth_time", HaceMinutos(1))), DateTimeOffset.UtcNow)
             .Should().BeTrue("control: con un auth_time legible y posterior al desafío sí cuenta");
 
@@ -344,7 +344,7 @@ public class InicioSesionMicrosoftTests
         InicioSesionMicrosoft.ReautenticacionReciente(propiedades, Externo(("auth_time", HaceMinutos(1)), (ClaimTypes.AuthenticationInstant, HaceMinutos(2))),
             DateTimeOffset.UtcNow).Should().BeFalse("dos instantes distintos no dicen cuál es el bueno");
         var sinMarca = new AuthenticationProperties();
-        sinMarca.Items[InicioSesionMicrosoft.ItemInstanteDesafio] = HaceMinutos(10);
+        sinMarca.Items[InicioSesionMicrosoft.ItemInstanteDesafio] = HaceMinutos(5);
         InicioSesionMicrosoft.ReautenticacionReciente(sinMarca, Externo(("auth_time", HaceMinutos(1))), DateTimeOffset.UtcNow)
             .Should().BeFalse("sin la marca del state no hay reautenticación");
     }
@@ -424,6 +424,23 @@ public class InicioSesionMicrosoftTests
 
         InicioSesionMicrosoft.ReautenticacionReciente(PropiedadesDeVuelta(Unix(Desafiado)),
                 Externo(("auth_time", Unix(Desafiado.AddSeconds(authTimeRespectoDelDesafio)))), Desafiado.AddSeconds(ahoraRespectoDelDesafio))
+            .Should().Be(conMarca);
+    }
+
+    /// <summary>
+    /// Un desafío retenido: quien guardó la URL sin prompt=login espera a que la persona se autentique en Microsoft por
+    /// otro motivo. El auth_time es posterior al desafío y reciente, pero el desafío ya no está dentro de la ventana.
+    /// </summary>
+    [Theory]
+    [InlineData(600, true)]
+    [InlineData(601, false)]
+    [InlineData(900, false)]
+    public void Un_desafio_fuera_de_la_ventana_no_concede_la_marca(int segundosDesdeElDesafio, bool conMarca)
+    {
+        var ahora = Desafiado.AddSeconds(segundosDesdeElDesafio);
+
+        InicioSesionMicrosoft.ReautenticacionReciente(PropiedadesDeVuelta(Unix(Desafiado)),
+                Externo(("auth_time", Unix(ahora.AddSeconds(-10)))), ahora)
             .Should().Be(conMarca);
     }
 
@@ -668,7 +685,7 @@ public class InicioSesionMicrosoftTests
         bool selloVigente, VigilanciaDePrueba vigilancia, SesionesDePrueba sesiones,
         (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null,
         bool reautenticado = false, List<ClaimsPrincipal>? emitidas = null, AvisosCapturados? avisos = null,
-        int? desafioHaceSegundos = 600)
+        int? desafioHaceSegundos = 300)
         where TSignInManager : SignInManager<ApplicationUser>
     {
         var cuenta = new ApplicationUser { TenantId = TenantDestino, SecurityStamp = "sello-cargado-antes-del-cambio" };
@@ -1060,10 +1077,14 @@ public class InicioSesionMicrosoftTests
                 };
             });
 
+        // El endpoint de producción (MapIdentityEndpoints) y su reloj registrado: el instante del desafío sale de aquí.
+        var reloj = new RelojManual();
+        builder.Services.AddSingleton<TimeProvider>(reloj);
+        builder.Services.AddIdentityCore<ApplicationUser>().AddSignInManager();
+
         await using var app = builder.Build();
         app.UseAuthentication();
-        app.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar) =>
-            InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true, TimeProvider.System));
+        app.MapIdentityEndpoints();
         await app.StartAsync();
 
         var origen = app.Urls.Single();
@@ -1089,6 +1110,20 @@ public class InicioSesionMicrosoftTests
             parametros["prompt"].ToString().Should().Be("login", "el alta del TOTP no se abre con la sesión silenciosa de Microsoft");
         else
             parametros.Should().NotContainKey("prompt");
+
+        // El state protegido lleva la marca y el instante del desafío, del reloj registrado: es lo que vuelve al callback.
+        var estado = app.Services.GetRequiredService<IOptionsMonitor<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>>()
+            .Get(IdentityEndpointsExtensions.EsquemaMicrosoft).StateDataFormat.Unprotect(parametros["state"].ToString())!;
+        if (reautenticar)
+        {
+            estado.Items.Should().Contain(InicioSesionMicrosoft.ItemReautenticacion, "1");
+            estado.Items.Should().Contain(InicioSesionMicrosoft.ItemInstanteDesafio, Unix(reloj.GetUtcNow()));
+        }
+        else
+        {
+            estado.Items.Should().NotContainKey(InicioSesionMicrosoft.ItemReautenticacion);
+            estado.Items.Should().NotContainKey(InicioSesionMicrosoft.ItemInstanteDesafio);
+        }
         destino.Query.Should().NotContain(opciones.ClientSecret!);
 
         // Nonce y correlación en cookies HttpOnly: sin ellas no se valida la vuelta.
