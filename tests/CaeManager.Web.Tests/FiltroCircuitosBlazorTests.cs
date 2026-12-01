@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -19,7 +20,8 @@ namespace CaeManager.Web.Tests;
 /// ASP.NET Core 10.0.15: <c>StartCircuit</c>/<c>ResumeCircuit</c> crean un scope (el circuito), le instalan el principal
 /// de la conexión (<c>SetCircuitUser</c>) y devuelven el secreto; <c>ConnectCircuit</c> traspasa el transporte, instala
 /// el principal y envía los renders pendientes. Lo que el test observa de la simulación es si el hub llegó a invocarse.
-/// Ningún scope se desecha: es lo que pasa cuando el framework retira un circuito reanudado sin <c>DisposeAsync</c>.
+/// Salvo que el test lo haga, la simulación no desecha ningún scope: es lo que pasa cuando el framework retira un
+/// circuito reanudado sin <c>DisposeAsync</c>, y entonces lo desecha el filtro.
 /// </summary>
 public sealed class FiltroCircuitosBlazorTests : IDisposable
 {
@@ -67,6 +69,67 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
 
         (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
         _traspasos.Should().BeEmpty("vencido, su secreto ya no recupera el circuito sin contarlo");
+
+        // Segunda opinión r3, MEDIA B: sin desecharlo, el scope seguiría vivo con el bucle de revalidación contra la base.
+        var resolver = () => _circuitos[secreto].ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        resolver.Should().Throw<ObjectDisposedException>("el filtro desecha el scope que el framework no desechó");
+    }
+
+    [Fact]
+    public async Task Desechado_el_circuito_ni_el_mapa_ni_el_vencimiento_programado_retienen_su_scope()
+    {
+        // Segunda opinión r3, MEDIA A: el mapa guardaba la admisión, y con ella el scope, el CircuitHost y el renderer,
+        // hasta el vencimiento. El vencimiento de la conexión cerrada sigue programado en el reloj al recoger.
+        var referencia = await NacerDesconectarYDesechar();
+
+        (await Recogido(referencia)).Should().BeTrue("el filtro solo guarda el hueco y una referencia débil al scope");
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Los_vencimientos_se_programan_sin_el_ExecutionContext_de_la_conexion()
+    {
+        // Un temporizador que captura el ExecutionContext retiene el HttpContext de la conexión hasta que vence.
+        var conexion = Conexion(UsuarioA);
+        await NacerAdmitido(conexion);
+        await Desconectar(conexion);
+        await NacerAdmitido(new ConexionDePrueba(conexion.User!, abortada: true));
+
+        _reloj.FlujoSuprimidoAlProgramar.Should().HaveCount(2).And.OnlyContain(suprimido => suprimido);
+    }
+
+    [Fact]
+    public async Task Al_desecharse_el_circuito_su_secreto_deja_de_valer_sin_esperar_al_vencimiento()
+    {
+        // Segunda opinión r3, MEDIA A (2): la entrada salía del mapa solo al vencer u olvidarse.
+        var secreto = await NacerAdmitido(Conexion(UsuarioA));
+
+        _circuitos[secreto].Dispose();
+
+        (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
+        _traspasos.Should().BeEmpty("el circuito desechado ya no está en el mapa del filtro");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Al_cerrarse_el_circuito_sale_del_mapa_y_el_vencimiento_no_desecha_lo_que_desecha_el_framework()
+    {
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion);
+        var circuito = _circuitos[secreto];
+
+        // OnCircuitClosedAsync corre dentro de CircuitHost.DisposeAsync, antes de que el framework deseche el scope.
+        await new LiberacionDelCupoAlCerrarCircuito(circuito.ServiceProvider.GetRequiredService<AdmisionDelCircuito>())
+            .OnCircuitClosedAsync(null!, CancellationToken.None);
+
+        (await Reconectar(Conexion(UsuarioA), secreto)).Should().Be(false);
+        _traspasos.Should().BeEmpty();
+        await Desconectar(conexion);
+        _reloj.Avanzar(Retencion + FiltroCircuitosBlazor.MargenTrasLaRetencion);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+        var resolver = () => circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        resolver.Should().NotThrow("el hueco lo devolvió el framework, que es quien desecha ese scope");
     }
 
     [Fact]
@@ -269,6 +332,37 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
         _raiz.Dispose();
     }
 
+    /// <summary>
+    /// Nace un circuito, cierra su conexión (el vencimiento queda programado) y lo desecha como el framework. Aparte y sin
+    /// inlining para que ninguna variable local del test siga apuntando al scope al recoger.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private async Task<WeakReference> NacerDesconectarYDesechar()
+    {
+        var conexion = Conexion(UsuarioA);
+        var secreto = await NacerAdmitido(conexion);
+        await Desconectar(conexion);
+        _circuitos.Remove(secreto, out var circuito);
+        var referencia = new WeakReference(circuito!.ServiceProvider);
+        circuito.Dispose();
+        return referencia;
+    }
+
+    /// <summary>Recoge hasta que el objeto desaparece o se agotan los intentos (el bucle de revalidación cancelado termina en el grupo de hilos).</summary>
+    private static async Task<bool> Recogido(WeakReference referencia)
+    {
+        for (var intento = 0; intento < 20 && referencia.IsAlive; intento++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            if (referencia.IsAlive)
+                await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+
+        return !referencia.IsAlive;
+    }
+
     /// <summary><see cref="Nacer"/> de un circuito que el tope admite: devuelve su secreto.</summary>
     private async Task<string> NacerAdmitido(ConexionDePrueba conexion, string metodo = "StartCircuit")
     {
@@ -354,8 +448,12 @@ public sealed class FiltroCircuitosBlazorTests : IDisposable
 
         public override DateTimeOffset GetUtcNow() => _ahora;
 
+        /// <summary>Por cada temporizador, si quien lo programó tenía suprimido el flujo del ExecutionContext.</summary>
+        public List<bool> FlujoSuprimidoAlProgramar { get; } = [];
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            FlujoSuprimidoAlProgramar.Add(ExecutionContext.IsFlowSuppressed());
             var temporizador = new Temporizador(callback, state, _ahora + dueTime);
             _temporizadores.Add(temporizador);
             return temporizador;

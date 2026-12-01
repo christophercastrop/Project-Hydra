@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,25 @@ namespace CaeManager.Web.Services;
 /// (<c>MaximumParallelInvocationsPerClient = 1</c>), pero <c>OnDisconnectedAsync</c> puede correr mientras una sigue en
 /// vuelo: por eso, si el vínculo se fija con la conexión ya abortada, el vencimiento se programa al fijarlo, y un
 /// vencimiento repetido de la misma generación no libera dos veces. El estado compartido va bajo cerrojo.
+/// </para>
+///
+/// <para>
+/// <b>El filtro no retiene ningún circuito.</b> Es singleton y vive lo que el proceso: si su mapa, el vínculo de una
+/// conexión o un vencimiento programado llevaran la <see cref="AdmisionDelCircuito"/> o el scope, retendrían el grafo
+/// entero del circuito (<c>CircuitHost</c>, renderer, componentes, el <c>HttpContext</c> de la conexión) hasta el
+/// vencimiento, aunque el framework ya lo hubiera desechado. Por eso guardan solo el <see cref="HuecoDeCircuito"/>
+/// (registro de cupo y clave del Actor real) y una referencia débil al scope; el circuito sale del mapa en cuanto
+/// devuelve su hueco por cualquier camino, también al desecharse; y los vencimientos se programan sin capturar el
+/// <see cref="ExecutionContext"/>.
+/// </para>
+///
+/// <para>
+/// <b>Un circuito retirado sin desecharse se desecha aquí.</b> Cuando el vencimiento es el que devuelve el hueco, el
+/// framework no desechó el circuito: su scope seguiría vivo con el bucle de revalidación de
+/// <see cref="ProveedorAutenticacionRevalidada"/>, que lo mantiene alcanzable y consulta PostgreSQL en cada ciclo. Si la
+/// referencia débil aún lo alcanza, el filtro desecha el scope (lo que cancela ese bucle); si ya no lo alcanza, nada lo
+/// retenía y no queda bucle que parar. Si el hueco ya lo había devuelto el framework (<c>OnCircuitClosedAsync</c> o el
+/// desechado del scope), el filtro no desecha nada.
 /// </para>
 /// </summary>
 public sealed class FiltroCircuitosBlazor(
@@ -110,14 +130,20 @@ public sealed class FiltroCircuitosBlazor(
         if (resultado is not string { Length: > 0 } secreto)
         {
             // Sin secreto no hay circuito registrado al que volver: si llegó a admitirse, el hueco no se queda ocupado.
-            nacimiento.Admision?.Liberar();
+            nacimiento.Hueco?.Devolver();
             return resultado;
         }
 
         var circuito = new CircuitoConocido(
-            secreto, RegistroCircuitosPorUsuario.ClaveDelActorReal(contexto.Context.User), nacimiento.Admision);
+            secreto, RegistroCircuitosPorUsuario.ClaveDelActorReal(contexto.Context.User), nacimiento.Hueco,
+            nacimiento.Ambito);
         lock (_cerrojo)
             _conocidos[secreto] = circuito;
+
+        // Cuando el hueco vuelva por otro camino (OnCircuitClosedAsync, el desechado del scope), el circuito ya no puede
+        // volver: sale del mapa en ese momento. Si volvió antes de conocerlo aquí, sale ya.
+        if (circuito.Hueco is { } hueco && !hueco.AlDevolver(() => Quitar(circuito)))
+            Quitar(circuito);
 
         // El hub solo admite otro nacimiento en una conexión cuyo circuito ya se desechó (tras PauseCircuit o el fin del
         // circuito, CircuitHost.DisposeAsync deja el handle a nulo): el anterior no puede volver. Se olvida y su hueco
@@ -196,10 +222,22 @@ public sealed class FiltroCircuitosBlazor(
     private void Programar(Vinculo vinculo)
     {
         var plazo = opcionesCircuito.Value.DisconnectedCircuitRetentionPeriod + MargenTrasLaRetencion;
-        // Un temporizador de TimeProvider queda enraizado mientras está programado; es de un solo disparo.
+        // Un temporizador de TimeProvider queda enraizado mientras está programado; es de un solo disparo. Sin el
+        // ExecutionContext de quien lo programa: llevaría el HttpContext de la conexión y lo que el circuito haya puesto
+        // en sus AsyncLocal, enraizados hasta el vencimiento. El vencimiento no necesita nada de ese contexto.
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            CrearTemporizador(vinculo, plazo);
+            return;
+        }
+
+        using (ExecutionContext.SuppressFlow())
+            CrearTemporizador(vinculo, plazo);
+    }
+
+    private void CrearTemporizador(Vinculo vinculo, TimeSpan plazo) =>
         _reloj.CreateTimer(static estado => ((Vencimiento)estado!).Vencer(), new Vencimiento(this, vinculo),
             plazo, Timeout.InfiniteTimeSpan);
-    }
 
     private void Vencer(Vinculo vinculo)
     {
@@ -219,18 +257,66 @@ public sealed class FiltroCircuitosBlazor(
         }
 
         if (reprogramar)
+        {
             Programar(vinculo);
-        else
-            circuito.Admision?.Liberar();
+            return;
+        }
+
+        // Solo si es este vencimiento el que devuelve el hueco: entonces el framework no desechó el circuito (si lo
+        // hubiera hecho, OnCircuitClosedAsync o el desechado del scope lo habrían devuelto antes). Desecharlo aquí para
+        // su bucle de revalidación; si el framework lo está desechando a la vez, el segundo desechado del scope no hace nada.
+        if (circuito.Hueco?.Devolver() == true && circuito.Ambito?.TryGetTarget(out var ambito) == true)
+            _ = DesecharAsync(ambito);
+    }
+
+    private async Task DesecharAsync(IServiceProvider ambito)
+    {
+        // El desechado del scope se detiene en el primer servicio que lance: si pasa, el bucle de revalidación se corta
+        // aparte. El proveedor ya existe en el scope (instaló el principal), así que resolverlo no crea nada.
+        AuthenticationStateProvider? proveedor;
+        try
+        {
+            proveedor = ambito.GetService<AuthenticationStateProvider>();
+        }
+        catch (ObjectDisposedException)
+        {
+            // El framework lo desechó a la vez que vencía el plazo: no queda nada que desechar.
+            return;
+        }
+
+        try
+        {
+            switch (ambito)
+            {
+                case IAsyncDisposable asincrono:
+                    await asincrono.DisposeAsync();
+                    break;
+                case IDisposable desechable:
+                    desechable.Dispose();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Solo el tipo: el mensaje de un servicio de pantalla puede arrastrar datos.
+            logger.LogWarning("No se pudo desechar el scope de un circuito retirado sin desecharse ({TipoError}).",
+                ex.GetType().Name);
+            // Cancelar el bucle de RevalidatingServerAuthenticationStateProvider es idempotente.
+            (proveedor as IDisposable)?.Dispose();
+        }
     }
 
     /// <summary>Saca el circuito del mapa (su secreto deja de valer) y devuelve su hueco, una sola vez en total.</summary>
     private void Olvidar(CircuitoConocido circuito)
     {
+        Quitar(circuito);
+        circuito.Hueco?.Devolver();
+    }
+
+    private void Quitar(CircuitoConocido circuito)
+    {
         lock (_cerrojo)
             QuitarDelMapa(circuito);
-
-        circuito.Admision?.Liberar();
     }
 
     /// <summary>Solo bajo <see cref="_cerrojo"/>.</summary>
@@ -243,14 +329,22 @@ public sealed class FiltroCircuitosBlazor(
     private static bool EsElHubDeBlazor(Hub? hub) =>
         string.Equals(hub?.GetType().FullName, NombreDelHubDeBlazor, StringComparison.Ordinal);
 
-    private sealed class CircuitoConocido(string secreto, string? propietario, AdmisionDelCircuito? admision)
+    /// <summary>
+    /// Lo que el filtro sabe de un circuito. Nada de aquí retiene el circuito: el hueco solo lleva el registro de cupo
+    /// y la clave del Actor real, y el scope va por referencia débil.
+    /// </summary>
+    private sealed class CircuitoConocido(
+        string secreto, string? propietario, HuecoDeCircuito? hueco, WeakReference<IServiceProvider>? ambito)
     {
         public string Secreto { get; } = secreto;
 
         /// <summary>Actor real con que nació (<see cref="RegistroCircuitosPorUsuario.ClaveDelActorReal"/>; nulo sin sesión).</summary>
         public string? Propietario { get; } = propietario;
 
-        public AdmisionDelCircuito? Admision { get; } = admision;
+        public HuecoDeCircuito? Hueco { get; } = hueco;
+
+        /// <summary>Scope del circuito, para desecharlo si el framework lo retira sin hacerlo (ver <see cref="Vencer"/>).</summary>
+        public WeakReference<IServiceProvider>? Ambito { get; } = ambito;
 
         /// <summary>Cuántas veces una conexión lo ha tomado; cambia con cada reconexión que el hub acepta.</summary>
         public int Generacion { get; set; }
@@ -270,7 +364,9 @@ public sealed class FiltroCircuitosBlazor(
 /// <summary>
 /// Enlaza, dentro de una invocación de <c>StartCircuit</c> o <c>ResumeCircuit</c>, el circuito que nace con el
 /// <see cref="FiltroCircuitosBlazor"/> que la envuelve: <see cref="AdmisionDelCircuito"/> se apunta aquí al admitirse,
-/// en la misma llamada (<c>CircuitFactory.CreateCircuitHostAsync</c> → <c>SetCircuitUser</c>).
+/// en la misma llamada (<c>CircuitFactory.CreateCircuitHostAsync</c> → <c>SetCircuitUser</c>). Como va en un
+/// <see cref="AsyncLocal{T}"/>, viaja en el <see cref="ExecutionContext"/> de todo lo que se arranque durante el
+/// nacimiento: por eso tampoco lleva la admisión ni el scope, solo el hueco y la referencia débil.
 /// </summary>
 internal sealed class NacimientoDeCircuito
 {
@@ -282,7 +378,32 @@ internal sealed class NacimientoDeCircuito
         set => EnCurso.Value = value;
     }
 
-    public AdmisionDelCircuito? Admision { get; private set; }
+    public HuecoDeCircuito? Hueco { get; private set; }
 
-    public void Registrar(AdmisionDelCircuito admision) => Admision ??= admision;
+    public WeakReference<IServiceProvider>? Ambito { get; private set; }
+
+    public void Registrar(HuecoDeCircuito hueco, IServiceProvider ambito)
+    {
+        if (Hueco is not null)
+            return;
+
+        Hueco = hueco;
+        Ambito = new WeakReference<IServiceProvider>(ambito);
+    }
+}
+
+/// <summary>
+/// Registro del filtro del hub de Blazor, el mismo en <c>Program.cs</c> y en los tests que comprueban que llega a
+/// <c>HubOptions&lt;ComponentHub&gt;</c>: Blazor configura las opciones propias de su hub (<c>AddHubOptions</c>) y el
+/// filtro se añade a las globales, que <c>HubOptionsSetup&lt;THub&gt;</c> copia en las de cada hub.
+/// </summary>
+public static class RegistroFiltroCircuitosBlazor
+{
+    public static IServiceCollection AddFiltroCircuitosBlazor(this IServiceCollection servicios)
+    {
+        // Singleton: lleva los secretos emitidos y su Actor real.
+        servicios.AddSingleton<FiltroCircuitosBlazor>();
+        servicios.Configure<HubOptions>(opcionesHub => opcionesHub.AddFilter<FiltroCircuitosBlazor>());
+        return servicios;
+    }
 }

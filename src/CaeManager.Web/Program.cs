@@ -807,10 +807,9 @@ builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDel
 // Filtro del hub de Blazor: rechaza antes de llamar al hub el ConnectCircuit de otro Actor real (sin traspasar el
 // transporte ni los renders pendientes) y el de una conexión que ya tiene circuito, y devuelve el hueco de los
 // circuitos que el framework retira sin desechar su scope. Singleton (lleva los secretos emitidos); en las HubOptions
-// globales porque ComponentHub es interno: el filtro solo actúa sobre ese hub. Ver FiltroCircuitosBlazor.
-builder.Services.AddSingleton<CaeManager.Web.Services.FiltroCircuitosBlazor>();
-builder.Services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(
-    opcionesHub => Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<CaeManager.Web.Services.FiltroCircuitosBlazor>(opcionesHub));
+// globales porque ComponentHub es interno: el filtro solo actúa sobre ese hub. Ver FiltroCircuitosBlazor. El registro
+// es el mismo que prueba RegistroFiltroCircuitosBlazorTests (llega a HubOptions<ComponentHub>).
+CaeManager.Web.Services.RegistroFiltroCircuitosBlazor.AddFiltroCircuitosBlazor(builder.Services);
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo

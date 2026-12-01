@@ -137,7 +137,9 @@ public enum ResultadoAdmision
 /// <b>Devolución del hueco.</b> Una sola vez (<see cref="Liberar"/>), por el primero de tres caminos: el desechado del
 /// scope, que el framework hace al retirar el circuito con <c>DisposeAsync</c>; <see cref="LiberacionDelCupoAlCerrarCircuito"/>
 /// en los circuitos que resolvieron sus handlers; y <see cref="FiltroCircuitosBlazor"/> cuando el circuito sale del
-/// registro sin <c>DisposeAsync</c> (reanudado sin <c>UpdateRootComponents</c> que expira, o pausa fallida).
+/// registro sin <c>DisposeAsync</c> (reanudado sin <c>UpdateRootComponents</c> que expira, o pausa fallida), que en ese
+/// caso desecha también el scope para cortar su bucle de revalidación. El filtro guarda el <see cref="HuecoDeCircuito"/>,
+/// no esta admisión, que lleva el scope.
 /// </para>
 ///
 /// <para>
@@ -156,6 +158,7 @@ public sealed class AdmisionDelCircuito(
     private readonly Lock _cerrojo = new();
     private bool _nacido;
     private string? _admitido;
+    private HuecoDeCircuito? _hueco;
 
     /// <summary>
     /// Decide sobre el principal que el framework va a instalar en el circuito. El primero admite o, si el usuario ya
@@ -196,8 +199,10 @@ public sealed class AdmisionDelCircuito(
             }
 
             // El filtro del hub que envuelve este nacimiento devuelve el hueco si el framework retira el circuito sin
-            // desechar su scope (ver FiltroCircuitosBlazor).
-            NacimientoDeCircuito.Actual?.Registrar(this);
+            // desechar su scope (ver FiltroCircuitosBlazor). Recibe el hueco y una referencia débil al scope, no esta
+            // admisión: el filtro es singleton y no debe retener el circuito.
+            _hueco = new HuecoDeCircuito(registro, clave);
+            NacimientoDeCircuito.Actual?.Registrar(_hueco, ambito);
             return ResultadoAdmision.Admitido;
         }
     }
@@ -211,19 +216,65 @@ public sealed class AdmisionDelCircuito(
     /// </summary>
     public void Liberar()
     {
-        string? clave;
+        HuecoDeCircuito? hueco;
         lock (_cerrojo)
         {
-            clave = _admitido;
             _admitido = null;
+            hueco = _hueco;
         }
 
-        if (clave is not null)
-            registro.Liberar(clave);
+        hueco?.Devolver();
     }
 
     private bool EsElScopeDeUnaPeticionHttp() =>
         peticion?.HttpContext?.RequestServices is { } servicios && ReferenceEquals(servicios, ambito);
+}
+
+/// <summary>
+/// El hueco que un circuito admitido ocupa en <see cref="RegistroCircuitosPorUsuario"/>, y que se devuelve una sola vez
+/// por el primero de sus caminos (<see cref="AdmisionDelCircuito.Liberar"/> o <see cref="FiltroCircuitosBlazor"/>).
+/// Ligero a propósito: lo guarda el mapa singleton del filtro, así que solo lleva el registro (singleton), la clave del
+/// Actor real (nula si el circuito nació sin sesión, que no cuenta) y el aviso al filtro; nunca el scope, la admisión ni
+/// nada que enraíce el circuito.
+/// </summary>
+internal sealed class HuecoDeCircuito(RegistroCircuitosPorUsuario registro, string? clave)
+{
+    private readonly Lock _cerrojo = new();
+    private bool _devuelto;
+    private Action? _alDevolver;
+
+    /// <summary>Devuelve el hueco y avisa; <c>true</c> solo para la llamada que lo devolvió.</summary>
+    public bool Devolver()
+    {
+        Action? aviso;
+        lock (_cerrojo)
+        {
+            if (_devuelto)
+                return false;
+
+            _devuelto = true;
+            aviso = _alDevolver;
+            _alDevolver = null;
+        }
+
+        if (clave is not null)
+            registro.Liberar(clave);
+        aviso?.Invoke();
+        return true;
+    }
+
+    /// <summary>Apunta qué hacer cuando se devuelva; <c>false</c> (y no apunta nada) si ya se devolvió.</summary>
+    public bool AlDevolver(Action aviso)
+    {
+        lock (_cerrojo)
+        {
+            if (_devuelto)
+                return false;
+
+            _alDevolver = aviso;
+            return true;
+        }
+    }
 }
 
 /// <summary>

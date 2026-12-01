@@ -33,11 +33,11 @@ public class LimiteCircuitosRegistradoEnProgramTests
     {
         var codigo = ProgramSinComentarios();
 
-        codigo.Should().Contain("AddSingleton<CaeManager.Web.Services.FiltroCircuitosBlazor>",
-            "lleva los secretos emitidos y su Actor real: una instancia por conexión no vería los circuitos de las demás");
-        Regex.IsMatch(codigo, @"Configure<Microsoft\.AspNetCore\.SignalR\.HubOptions>\(\s*(\w+)\s*=>\s*Microsoft\.AspNetCore\.SignalR\.HubOptionsExtensions\.AddFilter<CaeManager\.Web\.Services\.FiltroCircuitosBlazor>\(\1\)\)")
-            .Should().BeTrue("sin el filtro, ConnectCircuit traspasa el transporte a otro Actor real y los circuitos " +
-                             "que el framework retira sin desecharse no devuelven su hueco");
+        // Lo que registra AddFiltroCircuitosBlazor (singleton y en las HubOptions que llegan a ComponentHub) lo prueba
+        // RegistroFiltroCircuitosBlazorTests en Web.Tests; aquí, que Program.cs lo llama.
+        codigo.Should().Contain("CaeManager.Web.Services.RegistroFiltroCircuitosBlazor.AddFiltroCircuitosBlazor(builder.Services)",
+            "sin el filtro, ConnectCircuit traspasa el transporte a otro Actor real y los circuitos " +
+            "que el framework retira sin desecharse no devuelven su hueco");
     }
 
     [Fact]
