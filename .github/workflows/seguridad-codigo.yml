@@ -76,7 +76,10 @@ env:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.lenguaje }})
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Alojado a propósito, nunca RUNNER_LIGERO: el GITHUB_TOKEN de este job
+    # escribe (permissions: write), y el runner propio es persistente y ejecuta
+    # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
+    runs-on: ubuntu-latest
     # El análisis de C# tarda ~10-12 min (medido en las PR del 2026-10-25); el
     # tope evita que un cuelgue del extractor retenga la cola hasta el timeout
     # de checks de la cola de fusión (60 min).
