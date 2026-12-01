@@ -463,7 +463,7 @@ public class InicioSesionMicrosoftTests
         var emitidas = new List<ClaimsPrincipal>();
 
         await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(selloVigente: true, new VigilanciaDePrueba(),
-            new SesionesDePrueba(), TokenVinculado(("amr", "mfa"), ("auth_time", HaceMinutos(2))), reautenticado: true, emitidas: emitidas,
+            new SesionesDePrueba(), TokenVinculado(("amr", "mfa"), ("auth_time", HaceMinutos(0))), reautenticado: true, emitidas: emitidas,
             desafioHaceSegundos: null);
 
         MarcaReciente(emitidas).Should().BeNull();
