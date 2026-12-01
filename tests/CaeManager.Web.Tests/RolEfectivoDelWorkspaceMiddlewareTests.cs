@@ -664,8 +664,9 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
     [Fact]
     public async Task Pasada_la_caducidad_la_sesion_activa_vuelve_a_registrar_aunque_no_cambie()
     {
-        // Absoluta, no deslizante: acota a Caducidad el único caso de una
-        // línea de menos (dos procesos a la vez, ver RegistroDeCambiosDeRolEfectivo).
+        // Absoluta, no deslizante: es lo que acota los dos casos residuales de
+        // una línea de menos (ver RegistroDeCambiosDeRolEfectivo), en la primera
+        // petición posterior a Caducidad, no en un plazo de reloj.
         var reloj = new RelojManual(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
         var protector = ProtectorDePruebas();
         var token = ClienteActivoSeleccionado.Proteger(

@@ -33,7 +33,7 @@ public readonly record struct SustitucionDeRolEfectivo(
 /// </para>
 ///
 /// <para>
-/// <b>Por qué el peor caso es una línea de más.</b> El estado es solo la última sustitución registrada, en memoria
+/// <b>Por qué perder el estado da una línea de más.</b> El estado es solo la última sustitución registrada, en memoria
 /// del proceso: sin persistencia, sin migraciones. Todo lo que puede perderlo —un reinicio, un proceso que nunca vio
 /// la sesión, la caducidad de <see cref="Caducidad"/>, el desalojo por <see cref="Capacidad"/> o una entrada que no
 /// cupo— deja la sesión <b>sin</b> registro previo, y una sesión sin registro previo registra. Solo se omite una
