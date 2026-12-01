@@ -26,9 +26,12 @@ namespace CaeManager.Architecture.Tests;
 /// El literal inerte solo se tolera si el cuerpo es, sin duda posible, marcado HTML de texto y presentación
 /// (<c>p</c>, <c>div</c>, <c>ul</c>, <c>li</c>, <c>b</c>, <c>span</c>…), expresiones <c>@</c> y, como mucho, <c>&lt;input type="hidden"&gt;</c>:
 /// el cajón sin campos (reglas y texto fijo, con una acción de guardar) no tiene nada escrito que cerrar pueda tirar. <b>Falla hacia lo cerrado:</b>
-/// un componente (cualquier etiqueta con mayúscula), una etiqueta HTML fuera de esa lista, un <c>@ChildContent</c>/<c>RenderFragment</c>/
-/// <c>@Render…</c>, un bloque <c>@{ }</c>, un <c>ChildContent=</c> por atributo, un <c>&lt;DrawerFormulario /&gt;</c> autocerrado o una apertura sin
-/// cierre localizable siguen siendo problema, porque no se puede decidir que no hay campos.</item>
+/// un componente (cualquier etiqueta con mayúscula), una etiqueta HTML fuera de esa lista, una referencia a un <c>RenderFragment</c> o a
+/// <c>ChildContent</c>, un código que no es marcado ni expresión sencilla (<c>@{ }</c>, <c>@foreach</c>, <c>__builder</c>, llamadas <c>@F(x)</c>), un
+/// <c>@bind</c>/<c>@onXxx</c>/<c>contenteditable</c>/<c>role</c> de widget sobre una etiqueta de presentación, un parámetro <c>RenderFragment</c>
+/// del kit o un <c>@attributes</c> en la apertura, un <c>&lt;DrawerFormulario /&gt;</c> autocerrado o una apertura sin cierre localizable
+/// siguen siendo problema, porque no se puede decidir que no hay campos. Hueco declarado: un <c>RenderFragment</c> heredado o declarado en otro
+/// fichero (code-behind) y nombrado en el cuerpo sin que el fichero lo declare no se ve.</item>
 /// </list>
 ///
 /// <para>
@@ -57,10 +60,38 @@ public class FormulariosEnDrawerUsanElKitTests
 
     // Cuerpo «sin campos sin duda» (ver CuerpoSinCamposSinDuda): lo que no está en esta lista no se puede declarar sin campos.
     private static readonly HashSet<string> TagsDePresentacion = new(StringComparer.Ordinal)
-        { "p", "div", "span", "ul", "ol", "li", "b", "i", "em", "strong", "small", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "dl", "dt", "dd" };
+    {
+        "p", "div", "span", "ul", "ol", "li", "b", "i", "em", "strong", "small", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "dl", "dt", "dd",
+    };
     private static readonly Regex EtiquetaAbierta = new(@"<([A-Za-z][\w:.-]*)", RegexOptions.Compiled);
-    // Una expresión @ que nombra un RenderFragment (ChildContent, algo...Fragment, @RenderX()): puede pintar campos que no se ven aquí.
-    private const string ExpresionDeFragmento = @"@[^\s<>]*?\b(?:ChildContent|\w*Fragment|Render\w*)\b";
+
+    // Todo parámetro RenderFragment del kit (ChildContent, PieExtra, PieIzquierda, BajoTitulo, AvisoFijo, SinContenido, Dialogos…), por reflexión:
+    // pasado por atributo trae un contenido que el cuerpo no deja ver, y un parámetro nuevo del kit queda cubierto sin tocar la regla.
+    private static readonly string[] ParametrosDeFragmentoDelKit = typeof(DrawerFormulario).GetProperties()
+        .Where(p => p.GetCustomAttribute<ParameterAttribute>() is not null
+            && (p.PropertyType == typeof(RenderFragment)
+                || (p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(RenderFragment<>))))
+        .Select(p => p.Name)
+        .ToArray();
+
+    // Aperturas que no se pueden leer: un parámetro de fragmento por atributo o un @attributes (que puede llevar cualquier parámetro).
+    private static readonly Regex AperturaOpaca = new(
+        @"(?<![\w-])(?:" + string.Join("|", ParametrosDeFragmentoDelKit) + @")\s*=|@attributes\b", RegexOptions.Compiled);
+
+    // Marcado que, sobre una etiqueta «de presentación», la convierte en un control con estado (elección hecha y no enviada) o pinta
+    // contenido que no se ve: @bind, @onXxx, contenteditable, un role de widget editable, @attributes.
+    private static readonly Regex EstadoSobreMarcado = new(
+        @"@bind\b|@bind-|@on\w+|@attributes\b|contenteditable|\brole\s*=\s*['""]?(?:textbox|checkbox|radio|switch|combobox|listbox|option|slider|spinbutton|searchbox|menuitemcheckbox|menuitemradio)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    // Código que no es marcado ni expresión sencilla: __builder, bloques, @foreach/@for/@while/@switch…, llamadas y expresiones con paréntesis
+    // (salvo @if y el @((MarkupString)Nombre.Cualificado) del texto constante): pueden pintar un fragmento o un componente que no se ve aquí.
+    private static readonly Regex CodigoEnElCuerpo = new(
+        @"__builder|@\{|@(?:code|functions|foreach|for|while|do|switch|lock|using|inject|implements|inherits)\b|@(?!if\b|else\b)[A-Za-z_][\w.?]*\s*\(|@\((?!\(MarkupString\)[\w.]+\))",
+        RegexOptions.Compiled);
+
+    // RenderFragment declarados en el propio fichero (campo, propiedad o parámetro): una referencia a ellos en el cuerpo es un fragmento.
+    private static readonly Regex FragmentoDeclarado = new(@"RenderFragment(?:<[^>]*>)?\??\s+(\w+)", RegexOptions.Compiled);
 
     private const string Guia =
         "Un formulario en Drawer se escribe con <DrawerFormulario> (guardián, «Cancelar», aviso y pie ya vienen resueltos). " +
@@ -135,16 +166,26 @@ public class FormulariosEnDrawerUsanElKitTests
     {
         if (kit.Autocerrado) return false;
         if (!texto[kit.Inicio..kit.Fin].EndsWith("</DrawerFormulario>", StringComparison.Ordinal)) return false;
-        if (Regex.IsMatch(kit.Apertura, @"\bChildContent\s*=")) return false;
+        if (AperturaOpaca.IsMatch(kit.Apertura)) return false;
 
         var cuerpo = kit.Cuerpo;
-        if (Regex.IsMatch(cuerpo, @"@\{|@(?:code|functions)\b") || Regex.IsMatch(cuerpo, ExpresionDeFragmento)) return false;
+        if (CodigoEnElCuerpo.IsMatch(cuerpo) || EstadoSobreMarcado.IsMatch(cuerpo)) return false;
+
+        // Un fragmento declarado en el propio fichero, o un nombre típico de fragmento, nombrado en cualquier parte del cuerpo.
+        var fragmentos = FragmentoDeclarado.Matches(texto).Select(m => m.Groups[1].Value).Append("ChildContent").Distinct();
+        if (fragmentos.Any(f => Regex.IsMatch(cuerpo, $@"(?<![\w.]){Regex.Escape(f)}\b"))) return false;
 
         foreach (Match m in EtiquetaAbierta.Matches(cuerpo))
         {
             var nombre = m.Groups[1].Value;
             if (TagsDePresentacion.Contains(nombre)) continue;
-            if (nombre == "input" && EsInputOculto(new MarcadoRazor.Apertura(nombre, m.Index, cuerpo[m.Index..(MarcadoRazor.FinDeEtiqueta(cuerpo, m.Index + m.Length) + 1)]))) continue;
+            if (nombre == "input")
+            {
+                var apertura = cuerpo[m.Index..(MarcadoRazor.FinDeEtiqueta(cuerpo, m.Index + m.Length) + 1)];
+                // Sin comillas simples: `type="hidden"` dentro de otro atributo no lo hace oculto.
+                if (!apertura.Contains('\'') && EsInputOculto(new MarcadoRazor.Apertura(nombre, m.Index, apertura))) continue;
+            }
+
             return false;
         }
 
@@ -245,11 +286,29 @@ public class FormulariosEnDrawerUsanElKitTests
         // Ambiguos: siguen siendo problema.
         Problemas(Inerte + "<MiEditor Valor=\"x\" />" + Cierre).Should().Be(1, "un componente desconocido puede pintar campos");
         Problemas(Inerte + "<p>t</p>@ChildContent" + Cierre).Should().Be(1, "un ChildContent puede traer campos");
-        Problemas(Inerte + "@cuerpoFragment" + Cierre).Should().Be(1, "un RenderFragment puede traer campos");
-        Problemas(Inerte + "@RenderCuerpo()" + Cierre).Should().Be(1);
+        Problemas(Inerte + "@Formulario" + Cierre + "@code { [Parameter] public RenderFragment? Formulario { get; set; } }").Should().Be(1, "un RenderFragment declarado en el fichero puede traer campos, se llame como se llame");
+        Problemas(Inerte + "@(mostrar ? ChildContent : null)" + Cierre).Should().Be(1, "el espacio dentro de la expresión no esconde el fragmento");
+        Problemas(Inerte + "@RenderCuerpo()" + Cierre).Should().Be(1, "una llamada puede devolver un fragmento");
+        Problemas(Inerte + "@foreach (var f in _fragmentos) { @f }" + Cierre).Should().Be(1);
+        Problemas(Inerte + "@if (b) { __builder.OpenElement(0, \"input\"); __builder.CloseElement(); }" + Cierre).Should().Be(1, "código de construcción directo");
         Problemas(Inerte + "@{ var x = 1; }<p>t</p>" + Cierre).Should().Be(1, "un bloque de código no se lee");
+        Problemas(Inerte + "<p>t</p>@code { }" + Cierre).Should().Be(1);
         Problemas(Inerte + "<p>t</p>").Should().Be(1, "sin cierre localizable no se sabe dónde acaba el cuerpo");
-        Problemas("<DrawerFormulario HayCambios=\"() => false\" ChildContent=\"@f\" Visible=\"v\" />").Should().Be(1, "autocerrado: el cuerpo no está a la vista");
+        Problemas("<DrawerFormulario HayCambios=\"() => false\" Visible=\"v\" />").Should().Be(1, "autocerrado: el cuerpo no está a la vista");
+        Problemas("<DrawerFormulario HayCambios=\"() => false\" ChildContent=\"@f\" Visible=\"v\" />").Should().Be(1);
+        // Un RenderFragment del kit pasado por atributo trae contenido que el cuerpo no deja ver (el kit tiene PieExtra, PieIzquierda…).
+        ParametrosDeFragmentoDelKit.Should().Contain("ChildContent").And.Contain("PieExtra", "la reflexión sobre el kit tiene que ver sus fragmentos");
+        Problemas("<DrawerFormulario HayCambios=\"() => false\" PieExtra=\"@f\" Visible=\"v\"><p>t</p></DrawerFormulario>").Should().Be(1);
+        Problemas("<DrawerFormulario HayCambios=\"() => false\" @attributes=\"_extra\" Visible=\"v\"><p>t</p></DrawerFormulario>").Should().Be(1);
+        // Estado editable sobre etiquetas de presentación: una elección hecha y no enviada.
+        Problemas(Inerte + "<ul><li @onclick=\"() => _x = 1\">a</li></ul>" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<div contenteditable=\"true\">a</div>" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<span role=\"checkbox\">a</span>" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<div @bind-algo=\"_x\">a</div>" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<p role=\"status\">@a</p>" + Cierre).Should().Be(0, "un role que no es de widget editable no cuenta");
+        // El hidden no se deja engañar.
+        Problemas(Inerte + "<input data-x='type=\"hidden\"' type=\"text\" />" + Cierre).Should().Be(1);
+        Problemas(Inerte + "<input type=\"hidden\" @attributes=\"_extra\" />" + Cierre).Should().Be(1);
         Problemas(Inerte + "<button>x</button>" + Cierre).Should().Be(1, "una etiqueta fuera de la lista de presentación no se puede declarar sin campos");
         Problemas(Inerte + "<Div><p>t</p></Div>" + Cierre).Should().Be(1, "con mayúscula es un componente");
 
