@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Services;
@@ -39,7 +38,7 @@ public sealed class OpcionesLimiteCircuitos
 
 /// <summary>
 /// Cuenta, por proceso, los circuitos vivos de cada usuario autenticado. Singleton: lo comparten los
-/// <see cref="LimiteCircuitosPorUsuarioHandler"/> de todos los circuitos. Vive en memoria, igual que los limitadores
+/// <see cref="AdmisionDelCircuito"/> de todos los circuitos. Vive en memoria, igual que los limitadores
 /// HTTP: con dos ranuras sirviendo a la vez durante un relevo, cada una lleva su cuenta.
 /// </summary>
 public sealed class RegistroCircuitosPorUsuario
@@ -94,67 +93,128 @@ public sealed class RegistroCircuitosPorUsuario
     }
 }
 
+/// <summary>Lo que <see cref="AdmisionDelCircuito.AlFijarPrincipal"/> decide sobre el principal que se instala.</summary>
+public enum ResultadoAdmision
+{
+    /// <summary>El scope es el de una petición HTTP (prerenderizado SSR), no el de un circuito: no se cuenta nada.</summary>
+    FueraDeCircuito,
+
+    /// <summary>Primer principal del circuito: admitido en el tope (o anónimo, que no cuenta).</summary>
+    Admitido,
+
+    /// <summary>Reconexión con el mismo Actor real que se admitió.</summary>
+    MismoActorReal,
+
+    /// <summary>Reconexión con otro Actor real (o con uno cuando el circuito nació anónimo): el circuito no se traspasa.</summary>
+    ActorRealDistinto,
+}
+
 /// <summary>
-/// Rechaza el circuito que pasaría del tope de <see cref="OpcionesLimiteCircuitos.CircuitosPorUsuario"/>. Lanzar en
-/// <see cref="OnCircuitOpenedAsync"/> es el rechazo que ofrece el framework: en ASP.NET Core 10 esos handlers corren en
-/// la primera actualización de componentes raíz, que con la excepción no añade ninguno, avisa al navegador y entrega el
-/// error al registro de circuitos para retirarlo. Como eso no se prueba en este repositorio y depende del orden en que
-/// el framework retira el circuito, el rechazado además descarta toda su actividad entrante
-/// (<see cref="CreateInboundActivityHandler"/>): una segunda actualización enviada a mano por la misma conexión no llega
-/// a pintar nada. El resto de handlers se abren y se cierran igual (el framework los recorre todos y reúne las
-/// excepciones), así que su contabilidad no se descuadra. Un circuito rechazado no se contó y su cierre no libera hueco.
+/// Admisión de un circuito en el tope de <see cref="OpcionesLimiteCircuitos.CircuitosPorUsuario"/>, y Actor real al
+/// que queda ligado. Scoped, una por circuito; la resuelve <see cref="ProveedorAutenticacionRevalidada"/>, que la
+/// consulta cada vez que el framework instala el principal del circuito.
 ///
 /// <para>
-/// Scoped, uno por circuito: lee el principal del propio circuito y recuerda si lo admitió. El cierre y el desechado
-/// del scope liberan una sola vez, para que un circuito que no llegara a cerrarse no deje el hueco ocupado.
+/// <b>Por qué ahí y no en un <c>CircuitHandler</c>.</b> En ASP.NET Core 10 un circuito que nace sin componentes raíz
+/// (<c>StartCircuit(..., "[]", ...)</c>, que es como arranca el navegador en una Blazor Web App) no resuelve sus
+/// <c>CircuitHandler</c> hasta la primera <c>UpdateRootComponents</c>, ni los avisa al desecharse; un cliente que no la
+/// envíe deja circuitos registrados que ningún handler ve. Lo único de la aplicación que el framework crea en el scope de
+/// todo circuito al nacer es el <c>AuthenticationStateProvider</c>, porque <c>CircuitHost.SetCircuitUser</c> lo usa al
+/// final de <c>CircuitFactory.CreateCircuitHostAsync</c> (llamado desde <c>StartCircuit</c> y <c>ResumeCircuit</c>) y
+/// otra vez en <c>ConnectCircuit</c>. Lanzar al nacer hace que <c>StartCircuit</c> devuelva nulo y aborte la conexión sin
+/// registrar el circuito; el desechado del scope, que el framework hace al retirarlo, libera el hueco.
+/// </para>
+///
+/// <para>
+/// <b>Una reconexión no cambia de Actor real.</b> Un circuito admitido como A que se reconecta con la cookie de B no se
+/// traspasa ni se recuenta: el proveedor lo deja anónimo y con la sesión invalidada, el mismo camino que una sesión que
+/// deja de valer. Así B no usa un circuito contado contra A ni el estado de componentes que cargó A.
+/// </para>
+///
+/// <para>
+/// El prerenderizado SSR también instala el principal en este proveedor, pero en el scope de la petición
+/// (<c>HttpContext.RequestServices</c>): ese no es un circuito y no cuenta. El scope de un circuito es siempre uno nuevo,
+/// distinto del de la petición de <c>/_blazor</c> que lo abre.
 /// </para>
 /// </summary>
-public sealed class LimiteCircuitosPorUsuarioHandler(
-    AuthenticationStateProvider autenticacion,
+public sealed class AdmisionDelCircuito(
     RegistroCircuitosPorUsuario registro,
     IOptions<OpcionesLimiteCircuitos> opciones,
-    ILogger<LimiteCircuitosPorUsuarioHandler> logger) : CircuitHandler, IDisposable
+    ILogger<AdmisionDelCircuito> logger,
+    IServiceProvider ambito,
+    IHttpContextAccessor? peticion = null) : IDisposable
 {
+    private readonly Lock _cerrojo = new();
+    private bool _nacido;
     private string? _admitido;
-    private volatile bool _rechazado;
 
-    public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(
-        Func<CircuitInboundActivityContext, Task> next) =>
-        contexto => _rechazado ? Task.CompletedTask : next(contexto);
-
-    public override async Task OnCircuitOpenedAsync(Circuit circuit, CancellationToken cancellationToken)
+    /// <summary>Clave del Actor real admitido, o <c>null</c> si no se admitió ninguno o ya se liberó.</summary>
+    public string? ActorRealAdmitido
     {
-        var estado = await autenticacion.GetAuthenticationStateAsync();
-        if (RegistroCircuitosPorUsuario.ClaveDelActorReal(estado.User) is not { } clave)
-            return;
-
-        var tope = opciones.Value.CircuitosPorUsuario;
-        if (!registro.TryAdmitir(clave, tope, out var abiertos))
+        get
         {
-            _rechazado = true;
-            // Sin Id de usuario, de circuito ni IP: el registro dice que el tope actúa, no a quién.
-            logger.LogWarning(
-                "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",
-                abiertos, tope);
-            throw new LimiteCircuitosExcedidoException("Tope de circuitos por usuario alcanzado.");
+            lock (_cerrojo)
+                return _admitido;
+        }
+    }
+
+    /// <summary>
+    /// Decide sobre el principal que el framework va a instalar en el circuito. El primero admite o, si el usuario ya
+    /// llega al tope, lanza <see cref="LimiteCircuitosExcedidoException"/> sin contar nada. Los siguientes
+    /// (reconexiones) solo comparan el Actor real con el admitido.
+    /// </summary>
+    public ResultadoAdmision AlFijarPrincipal(Task<AuthenticationState> estado)
+    {
+        if (EsElScopeDeUnaPeticionHttp())
+            return ResultadoAdmision.FueraDeCircuito;
+
+        // El framework siempre la pasa resuelta (Task.FromResult). Si no, no se puede saber a quién contar: falla cerrado.
+        if (!estado.IsCompletedSuccessfully)
+            throw new InvalidOperationException("El principal del circuito tiene que llegar ya resuelto.");
+
+        var clave = RegistroCircuitosPorUsuario.ClaveDelActorReal(estado.Result.User);
+        lock (_cerrojo)
+        {
+            if (_nacido)
+                return string.Equals(clave, _admitido, StringComparison.Ordinal)
+                    ? ResultadoAdmision.MismoActorReal
+                    : ResultadoAdmision.ActorRealDistinto;
+
+            _nacido = true;
+            if (clave is null)
+                return ResultadoAdmision.Admitido;
+
+            var tope = opciones.Value.CircuitosPorUsuario;
+            if (!registro.TryAdmitir(clave, tope, out var abiertos))
+            {
+                // Sin Id de usuario, de circuito ni IP: el registro dice que el tope actúa, no a quién.
+                logger.LogWarning(
+                    "Circuito de Blazor rechazado por el tope de circuitos por usuario: {Abiertos} abiertos, tope {Tope}",
+                    abiertos, tope);
+                throw new LimiteCircuitosExcedidoException("Tope de circuitos por usuario alcanzado.");
+            }
+
+            _admitido = clave;
+            return ResultadoAdmision.Admitido;
+        }
+    }
+
+    /// <summary>El framework desecha el scope al retirar el circuito: libera el hueco una sola vez.</summary>
+    public void Dispose()
+    {
+        string? clave;
+        lock (_cerrojo)
+        {
+            clave = _admitido;
+            _admitido = null;
         }
 
-        _admitido = clave;
-    }
-
-    public override Task OnCircuitClosedAsync(Circuit circuit, CancellationToken cancellationToken)
-    {
-        Liberar();
-        return Task.CompletedTask;
-    }
-
-    public void Dispose() => Liberar();
-
-    private void Liberar()
-    {
-        if (Interlocked.Exchange(ref _admitido, null) is { } clave)
+        if (clave is not null)
             registro.Liberar(clave);
     }
+
+    private bool EsElScopeDeUnaPeticionHttp() =>
+        peticion?.HttpContext?.RequestServices is { } servicios && ReferenceEquals(servicios, ambito);
 }
 
 /// <summary>

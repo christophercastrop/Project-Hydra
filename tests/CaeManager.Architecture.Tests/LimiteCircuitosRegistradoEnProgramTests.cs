@@ -12,12 +12,14 @@ namespace CaeManager.Architecture.Tests;
 public class LimiteCircuitosRegistradoEnProgramTests
 {
     [Fact]
-    public void Program_registra_el_tope_de_circuitos_como_CircuitHandler_scoped_con_opciones_validadas()
+    public void Program_registra_el_tope_de_circuitos_scoped_junto_al_proveedor_que_lo_consulta_con_opciones_validadas()
     {
         var codigo = ProgramSinComentarios();
 
-        codigo.Should().Contain("AddScoped<CircuitHandler, CaeManager.Web.Services.LimiteCircuitosPorUsuarioHandler>",
-            "scoped: lee el principal del propio circuito y recuerda si lo admitió");
+        codigo.Should().Contain("AddScoped<CaeManager.Web.Services.AdmisionDelCircuito>",
+            "scoped, una por circuito: sin registro, el proveedor recibe null y no cuenta ningún circuito");
+        Regex.IsMatch(codigo, @"AddScoped<Microsoft\.AspNetCore\.Components\.Authorization\.AuthenticationStateProvider,\s*CaeManager\.Web\.Services\.ProveedorAutenticacionRevalidada>")
+            .Should().BeTrue("la admisión solo se consulta desde este proveedor, el único servicio propio que nace con todo circuito");
         codigo.Should().Contain("AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>",
             "la cuenta la comparten todos los circuitos del proceso");
         Regex.IsMatch(codigo, @"AddOptions<CaeManager\.Web\.Services\.OpcionesLimiteCircuitos>\(\)[^;]*\.Validate\(o\s*=>\s*o\.SonValidas\(\)\)\s*\.ValidateOnStart\(\)")

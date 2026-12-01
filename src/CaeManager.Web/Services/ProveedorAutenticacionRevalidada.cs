@@ -41,19 +41,48 @@ namespace CaeManager.Web.Services;
 /// <see cref="SecurityStampValidatorOptions.ValidationInterval"/>, el mismo de la
 /// cookie, configurable con <c>Sesion:IntervaloRevalidacionSegundos</c>.
 /// </para>
+///
+/// <para>
+/// <b>Tope de circuitos y Actor real del circuito.</b> El framework instala el
+/// principal del circuito por <see cref="IHostEnvironmentAuthenticationStateProvider"/>
+/// al nacer (<c>StartCircuit</c>, <c>ResumeCircuit</c>) y al reconectarse
+/// (<c>ConnectCircuit</c>). Antes de instalarlo se consulta
+/// <see cref="AdmisionDelCircuito"/>: al nacer, el circuito que pasa del tope por
+/// usuario se rechaza sin instalar nada; al reconectarse con otro Actor real, el
+/// circuito queda anónimo y con la sesión invalidada en vez de pasar a ese otro
+/// usuario. Las llamadas internas del bucle de revalidación no pasan por aquí.
+/// </para>
 /// </summary>
 public sealed class ProveedorAutenticacionRevalidada(
     ILoggerFactory loggerFactory,
     IServiceScopeFactory scopeFactory,
     IOptions<SecurityStampValidatorOptions> opciones,
     TimeProvider? reloj = null,
-    ActividadSesiones? actividad = null)
-    : RevalidatingServerAuthenticationStateProvider(loggerFactory), ISesionDeCircuitoInvalidable
+    ActividadSesiones? actividad = null,
+    AdmisionDelCircuito? admision = null)
+    : RevalidatingServerAuthenticationStateProvider(loggerFactory), ISesionDeCircuitoInvalidable,
+        IHostEnvironmentAuthenticationStateProvider
 {
     private readonly ILogger _logger = loggerFactory.CreateLogger<ProveedorAutenticacionRevalidada>();
     private volatile bool _sesionInvalidada;
 
     public bool SesionInvalidada => _sesionInvalidada;
+
+    void IHostEnvironmentAuthenticationStateProvider.SetAuthenticationState(Task<AuthenticationState> authenticationStateTask)
+    {
+        // Puede lanzar LimiteCircuitosExcedidoException al nacer el circuito: antes de instalar nada.
+        if (admision?.AlFijarPrincipal(authenticationStateTask) == ResultadoAdmision.ActorRealDistinto)
+        {
+            _sesionInvalidada = true;
+            // Sin Id de usuario ni de circuito, igual que el resto de avisos de este proveedor.
+            _logger.LogWarning("Reconexión de un circuito con otro Actor real; el circuito queda sin sesión.");
+            SetAuthenticationState(Task.FromResult(new AuthenticationState(new System.Security.Claims.ClaimsPrincipal(
+                new System.Security.Claims.ClaimsIdentity()))));
+            return;
+        }
+
+        SetAuthenticationState(authenticationStateTask);
+    }
 
     protected override TimeSpan RevalidationInterval => opciones.Value.ValidationInterval;
 

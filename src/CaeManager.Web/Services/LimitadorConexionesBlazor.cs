@@ -7,8 +7,8 @@ namespace CaeManager.Web.Services;
 
 /// <summary>
 /// Limitador de <c>/_blazor</c>, encadenado al limitador global en <c>Program.cs</c> (OWASP ASVS 4.0.3 V11.1.4 y
-/// API4:2023). Complementa a <see cref="LimiteCircuitosPorUsuarioHandler"/>, que cuenta circuitos pero solo puede
-/// rechazarlos después de crearlos y deja abierta la conexión hasta que el navegador la suelta:
+/// API4:2023). Complementa a <see cref="AdmisionDelCircuito"/>, que cuenta circuitos pero solo los ve cuando ya hay
+/// una conexión que pide uno:
 /// <list type="bullet">
 /// <item>Conexiones nuevas por minuto (<see cref="OpcionesLimiteCircuitos.NegociacionesPorMinuto"/>): cada
 /// <c>/_blazor/negotiate</c> y cada petición a <c>/_blazor</c> sin <c>id</c>, que es como un WebSocket se salta la

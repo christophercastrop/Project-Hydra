@@ -629,7 +629,7 @@ builder.Services.AddOpenApi("v1", options =>
 // cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico
 // dentro del circuito SignalR no se limita aquí; sí sus conexiones en /_blazor
 // (LimitadorConexionesBlazor, encadenado al final de este bloque) y el número de
-// circuitos por usuario (LimiteCircuitosPorUsuarioHandler). Limitador en memoria: suficiente mientras el techo sea 1
+// circuitos por usuario (AdmisionDelCircuito). Limitador en memoria: suficiente mientras el techo sea 1
 // réplica (autodocumentado en Project-Hydra-Negocio/tecnico/ARCHITECTURE.md); con multi-réplica habría que
 // moverlo a un almacén compartido, igual que el resto de estado de proceso.
 // Techos configurables con los mismos valores de siempre por defecto: la
@@ -791,15 +791,18 @@ builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDeA
 
 // Tope de circuitos vivos por usuario autenticado (ASVS V11.1.4, API4:2023): sin él,
 // una sola sesión abría circuitos hasta agotar el contenedor de todos los Tenants.
-// Cuenta el Actor real y rechaza al abrir el que pasa del tope; las conexiones de
-// /_blazor las acota LimitadorConexionesBlazor (limitador global). Cifras y motivo:
-// OpcionesLimiteCircuitos, configurables en RateLimiting:Blazor.
+// Cuenta el Actor real y rechaza al nacer el que pasa del tope; una reconexión con
+// otro Actor real deja el circuito sin sesión. Scoped, una por circuito: la consulta
+// ProveedorAutenticacionRevalidada cuando el framework instala el principal, porque un
+// circuito sin componentes raíz no resuelve sus CircuitHandler (ver AdmisionDelCircuito).
+// Las conexiones de /_blazor las acota LimitadorConexionesBlazor (limitador global).
+// Cifras y motivo: OpcionesLimiteCircuitos, configurables en RateLimiting:Blazor.
 builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimiteCircuitos>()
     .Bind(builder.Configuration.GetSection(CaeManager.Web.Services.OpcionesLimiteCircuitos.Seccion))
     .Validate(o => o.SonValidas())
     .ValidateOnStart();
 builder.Services.AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>();
-builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LimiteCircuitosPorUsuarioHandler>();
+builder.Services.AddScoped<CaeManager.Web.Services.AdmisionDelCircuito>();
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo

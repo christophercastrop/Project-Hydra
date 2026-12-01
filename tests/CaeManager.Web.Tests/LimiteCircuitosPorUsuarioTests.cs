@@ -3,130 +3,251 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Tope de circuitos vivos por usuario (<see cref="LimiteCircuitosPorUsuarioHandler"/>): el circuito que pasa del
-/// tope se rechaza al abrirse, el de otro usuario no, y cerrar uno admitido libera hueco. El handler no usa el
-/// <c>Circuit</c> (su constructor es interno del framework), así que se pasa nulo.
+/// Tope de circuitos vivos por usuario (<see cref="AdmisionDelCircuito"/>, consultada por
+/// <see cref="ProveedorAutenticacionRevalidada"/>). Cada circuito es un scope de DI propio, como el que crea
+/// <c>CircuitFactory</c>, y se le instala el principal igual que <c>CircuitHost.SetCircuitUser</c>: por
+/// <see cref="IHostEnvironmentAuthenticationStateProvider"/>. La primera instalación es el nacimiento del circuito
+/// (<c>StartCircuit</c>/<c>ResumeCircuit</c>); las siguientes, reconexiones (<c>ConnectCircuit</c>). Ningún test envía
+/// <c>UpdateRootComponents</c>: el tope tiene que actuar sin ella. Desechar el scope es retirar el circuito.
 /// </summary>
-public class LimiteCircuitosPorUsuarioTests
+public sealed class LimiteCircuitosPorUsuarioTests : IDisposable
 {
-    private readonly RegistroCircuitosPorUsuario _registro = new();
+    private const int Tope = 2;
     private static readonly Guid UsuarioA = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000a");
     private static readonly Guid UsuarioB = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000b");
 
-    [Fact]
-    public async Task El_circuito_que_pasa_del_tope_del_mismo_usuario_se_rechaza()
+    private readonly ServiceProvider _raiz;
+    private readonly RegistroCircuitosPorUsuario _registro = new();
+    private readonly List<IServiceScope> _circuitos = [];
+
+    public LimiteCircuitosPorUsuarioTests()
     {
-        await AbrirAsync(Principal(UsuarioA));
-        await AbrirAsync(Principal(UsuarioA));
-
-        var tercero = () => AbrirAsync(Principal(UsuarioA));
-
-        await tercero.Should().ThrowAsync<LimiteCircuitosExcedidoException>();
-        _registro.Abiertos(Clave(UsuarioA)).Should().Be(2, "el rechazado no se cuenta");
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddHttpContextAccessor();
+        servicios.AddSingleton(_registro);
+        servicios.Configure<OpcionesLimiteCircuitos>(o => o.CircuitosPorUsuario = Tope);
+        servicios.AddScoped<AdmisionDelCircuito>();
+        servicios.AddScoped<AuthenticationStateProvider, ProveedorAutenticacionRevalidada>();
+        _raiz = servicios.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
     [Fact]
-    public async Task El_tope_de_un_usuario_no_afecta_a_otro()
+    public void Un_circuito_que_nunca_envia_UpdateRootComponents_cuenta_al_nacer_y_el_que_pasa_del_tope_se_rechaza()
     {
-        await AbrirAsync(Principal(UsuarioA));
-        await AbrirAsync(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
 
-        await AbrirAsync(Principal(UsuarioB));
+        var tercero = () => Nacer(Principal(UsuarioA));
 
-        _registro.Abiertos(Clave(UsuarioB)).Should().Be(1);
+        tercero.Should().Throw<LimiteCircuitosExcedidoException>(
+            "StartCircuit con \"[]\" no ejecuta ningún CircuitHandler; el tope tiene que actuar al instalar el principal");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(Tope, "el rechazado no se cuenta");
     }
 
     [Fact]
-    public async Task Cerrar_un_circuito_admitido_libera_hueco()
+    public async Task El_circuito_rechazado_al_nacer_no_instala_el_principal()
     {
-        var primero = await AbrirAsync(Principal(UsuarioA));
-        await AbrirAsync(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+        var rechazado = NuevoCircuito();
 
-        await primero.OnCircuitClosedAsync(null!, CancellationToken.None);
-        primero.Dispose(); // el framework desecha el scope tras cerrar: no libera dos veces
+        Instalar(rechazado, Principal(UsuarioA)).Invoking(a => a()).Should().Throw<LimiteCircuitosExcedidoException>();
 
-        await AbrirAsync(Principal(UsuarioA));
+        // ServerAuthenticationStateProvider lanza si nadie llegó a instalar estado: el rechazo ocurre antes.
+        var proveedor = rechazado.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        await proveedor.Invoking(p => p.GetAuthenticationStateAsync()).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Un_circuito_huerfano_tras_ConnectCircuit_a_otro_circuito_sigue_contado_hasta_desecharse()
+    {
+        // S0 crea C0; S1 crea C1; S1 se reconecta a C0 y ambas conexiones se cierran. C1 queda registrado sin conexión
+        // que lo retire: con el tope contado al nacer, sigue ocupando su hueco en vez de quedar fuera de la cuenta.
+        var c0 = Nacer(Principal(UsuarioA));
+        var c1 = Nacer(Principal(UsuarioA));
+        Instalar(c0, Principal(UsuarioA))();
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
+        ((Action)(() => Nacer(Principal(UsuarioA)))).Should().Throw<LimiteCircuitosExcedidoException>();
+
+        c1.Dispose();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "retirar el circuito, aunque sea tarde, libera su hueco");
+    }
+
+    [Fact]
+    public async Task Reconectar_con_otro_Actor_real_deja_el_circuito_sin_sesion_y_no_lo_traspasa()
+    {
+        var circuito = Nacer(Principal(UsuarioA));
+
+        Instalar(circuito, Principal(UsuarioB))();
+
+        var proveedor = circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        var estado = await proveedor.GetAuthenticationStateAsync();
+        estado.User.Identity?.IsAuthenticated.Should().BeFalse("B no hereda el circuito ni el estado que cargó A");
+        ((ISesionDeCircuitoInvalidable)proveedor).SesionInvalidada.Should().BeTrue(
+            "sin la marca, TenantActual y CurrentUserService recuperarían una identidad por el HttpContext");
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "sigue contado contra quien lo abrió hasta retirarse");
+        _registro.Abiertos(Clave(UsuarioB)).Should().Be(0);
+
+        circuito.Dispose();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Reconectar_con_el_mismo_Actor_real_conserva_la_sesion_y_no_recuenta()
+    {
+        var circuito = Nacer(Principal(UsuarioA, new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, Guid.NewGuid().ToString())));
+
+        Instalar(circuito, Principal(UsuarioA))();
+
+        var proveedor = circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        var estado = await proveedor.GetAuthenticationStateAsync();
+        RegistroCircuitosPorUsuario.ClaveDelActorReal(estado.User).Should().Be(Clave(UsuarioA));
+        ((ISesionDeCircuitoInvalidable)proveedor).SesionInvalidada.Should().BeFalse();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Un_circuito_nacido_sin_sesion_que_se_reconecta_con_sesion_falla_cerrado()
+    {
+        var circuito = Nacer(new ClaimsPrincipal(new ClaimsIdentity()));
+
+        Instalar(circuito, Principal(UsuarioA))();
+
+        var proveedor = circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        ((ISesionDeCircuitoInvalidable)proveedor).SesionInvalidada.Should().BeTrue();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+    }
+
+    [Fact]
+    public void Desechar_el_circuito_libera_su_hueco_una_sola_vez()
+    {
+        var primero = Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+
+        var admision = primero.ServiceProvider.GetRequiredService<AdmisionDelCircuito>();
+        primero.Dispose();
+        admision.Dispose();
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "un segundo desechado no libera el hueco de otro circuito");
+        Nacer(Principal(UsuarioA));
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
     }
 
     [Fact]
-    public async Task Cerrar_un_circuito_rechazado_no_libera_el_hueco_de_otro()
+    public void Desechar_un_circuito_rechazado_no_libera_el_hueco_de_otro()
     {
-        await AbrirAsync(Principal(UsuarioA));
-        await AbrirAsync(Principal(UsuarioA));
-        var rechazado = Handler(Principal(UsuarioA));
-        await rechazado.Invoking(h => h.OnCircuitOpenedAsync(null!, CancellationToken.None))
-            .Should().ThrowAsync<LimiteCircuitosExcedidoException>();
+        Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+        var rechazado = NuevoCircuito();
+        Instalar(rechazado, Principal(UsuarioA)).Invoking(a => a()).Should().Throw<LimiteCircuitosExcedidoException>();
 
-        // Se simula a mano lo que el framework hace al retirar el circuito cuya apertura falló: cerrarlo y desecharlo.
-        await rechazado.OnCircuitClosedAsync(null!, CancellationToken.None);
         rechazado.Dispose();
 
         _registro.Abiertos(Clave(UsuarioA)).Should().Be(2);
     }
 
     [Fact]
-    public async Task El_circuito_rechazado_descarta_su_actividad_entrante_y_el_admitido_no()
+    public void El_tope_de_un_usuario_no_afecta_a_otro()
     {
-        var admitido = await AbrirAsync(Principal(UsuarioA));
-        await AbrirAsync(Principal(UsuarioA));
-        var rechazado = Handler(Principal(UsuarioA));
-        await rechazado.Invoking(h => h.OnCircuitOpenedAsync(null!, CancellationToken.None))
-            .Should().ThrowAsync<LimiteCircuitosExcedidoException>();
+        Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
 
-        var llamadas = 0;
-        Task Siguiente(Microsoft.AspNetCore.Components.Server.Circuits.CircuitInboundActivityContext _)
-        {
-            llamadas++;
-            return Task.CompletedTask;
-        }
+        Nacer(Principal(UsuarioB));
 
-        await rechazado.CreateInboundActivityHandler(Siguiente)(null!);
-        llamadas.Should().Be(0, "una actualización de componentes enviada a mano tras el rechazo no debe pintar nada");
-
-        await admitido.CreateInboundActivityHandler(Siguiente)(null!);
-        llamadas.Should().Be(1);
+        _registro.Abiertos(Clave(UsuarioB)).Should().Be(1);
     }
 
     [Fact]
-    public async Task Desechar_el_scope_sin_cierre_libera_el_hueco()
-    {
-        var primero = await AbrirAsync(Principal(UsuarioA));
-
-        primero.Dispose();
-
-        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task El_tope_cuenta_por_el_Actor_real_aunque_opere_otro_Tenant_o_por_delegacion()
+    public void El_tope_cuenta_por_el_Actor_real_aunque_opere_otro_Tenant_o_por_delegacion()
     {
         // Mismo Actor real con dos coordenadas de contexto distintas: un Tenant propio y un Workspace operativo
         // derivado con rol de cartera. Ninguna es autoridad para abrir un cupo nuevo.
-        await AbrirAsync(Principal(UsuarioA, new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, Guid.NewGuid().ToString())));
-        await AbrirAsync(Principal(UsuarioA,
+        Nacer(Principal(UsuarioA, new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, Guid.NewGuid().ToString())));
+        Nacer(Principal(UsuarioA,
             new Claim(TenantClaimsPrincipalFactory.TipoClaimTenantId, Guid.NewGuid().ToString()),
             new Claim(RolEfectivoDelWorkspaceMiddleware.TipoClaimRolDeSesionOrigen, "Administrador")));
 
-        var tercero = () => AbrirAsync(Principal(UsuarioA, new Claim(ClaimTypes.Role, "GestorCae")));
+        var tercero = () => Nacer(Principal(UsuarioA, new Claim(ClaimTypes.Role, "GestorCae")));
 
-        await tercero.Should().ThrowAsync<LimiteCircuitosExcedidoException>();
+        tercero.Should().Throw<LimiteCircuitosExcedidoException>();
     }
 
     [Fact]
-    public async Task Un_circuito_sin_sesion_no_cuenta_contra_ningun_usuario()
+    public void El_prerenderizado_SSR_instala_el_principal_en_el_scope_de_la_peticion_y_no_cuenta()
+    {
+        Nacer(Principal(UsuarioA));
+        Nacer(Principal(UsuarioA));
+        var peticion = NuevoCircuito();
+
+        ConHttpContext(peticion.ServiceProvider, Instalar(peticion, Principal(UsuarioA)));
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(Tope, "una carga de página con el tope lleno no se rechaza");
+    }
+
+    [Fact]
+    public void Un_circuito_con_el_HttpContext_de_la_peticion_de_blazor_si_cuenta()
+    {
+        // Dentro del circuito el HttpContext sigue siendo el de la petición que lo abrió (ver ISesionDeCircuitoInvalidable),
+        // pero su RequestServices es el scope de esa petición, no el del circuito.
+        using var peticionBlazor = _raiz.CreateScope();
+
+        ConHttpContext(peticionBlazor.ServiceProvider, () => Nacer(Principal(UsuarioA)));
+
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Un_circuito_sin_sesion_no_cuenta_contra_ningun_usuario()
     {
         for (var i = 0; i < 5; i++)
-            await AbrirAsync(new ClaimsPrincipal(new ClaimsIdentity()));
+            Nacer(new ClaimsPrincipal(new ClaimsIdentity()));
 
         RegistroCircuitosPorUsuario.ClaveDelActorReal(new ClaimsPrincipal(new ClaimsIdentity())).Should().BeNull();
+    }
+
+    [Fact]
+    public void Admisiones_simultaneas_del_mismo_usuario_no_pasan_del_tope()
+    {
+        // Sin el cerrojo de TryAdmitir, varias lecturas del mismo recuento antes de escribirlo admiten de más o pierden
+        // cuentas (o rompen el diccionario). Hilos dedicados y una barrera para que lleguen a la vez.
+        const int hilos = 16;
+        const int tope = 3;
+        for (var ronda = 0; ronda < 300; ronda++)
+        {
+            var registro = new RegistroCircuitosPorUsuario();
+            var admitidos = 0;
+            Exception? fallo = null;
+            using var barrera = new Barrier(hilos);
+            var trabajadores = Enumerable.Range(0, hilos).Select(_ => new Thread(() =>
+            {
+                try
+                {
+                    barrera.SignalAndWait();
+                    if (registro.TryAdmitir("actor", tope, out _))
+                        Interlocked.Increment(ref admitidos);
+                }
+                catch (Exception ex)
+                {
+                    Interlocked.CompareExchange(ref fallo, ex, null);
+                }
+            })).ToList();
+
+            trabajadores.ForEach(t => t.Start());
+            trabajadores.ForEach(t => t.Join());
+
+            fallo.Should().BeNull($"ronda {ronda}");
+            admitidos.Should().Be(tope, $"ronda {ronda}: con {hilos} a la vez se admiten exactamente {tope}");
+            registro.Abiertos("actor").Should().Be(tope, $"ronda {ronda}: ninguna admisión se pierde");
+        }
     }
 
     [Fact]
@@ -138,26 +259,49 @@ public class LimiteCircuitosPorUsuarioTests
         new OpcionesLimiteCircuitos { NegociacionesPorMinuto = 0 }.SonValidas().Should().BeFalse();
     }
 
-    private async Task<LimiteCircuitosPorUsuarioHandler> AbrirAsync(ClaimsPrincipal principal)
+    public void Dispose()
     {
-        var handler = Handler(principal);
-        await handler.OnCircuitOpenedAsync(null!, CancellationToken.None);
-        return handler;
+        foreach (var circuito in _circuitos)
+            circuito.Dispose();
+        _raiz.Dispose();
     }
 
-    private LimiteCircuitosPorUsuarioHandler Handler(ClaimsPrincipal principal) =>
-        new(new EstadoFijo(principal), _registro,
-            Options.Create(new OpcionesLimiteCircuitos { CircuitosPorUsuario = 2 }),
-            NullLogger<LimiteCircuitosPorUsuarioHandler>.Instance);
+    private IServiceScope NuevoCircuito()
+    {
+        var circuito = _raiz.CreateScope();
+        _circuitos.Add(circuito);
+        return circuito;
+    }
+
+    private IServiceScope Nacer(ClaimsPrincipal principal)
+    {
+        var circuito = NuevoCircuito();
+        Instalar(circuito, principal)();
+        return circuito;
+    }
+
+    /// <summary>El accesor guarda el contexto en un AsyncLocal estático: se limpia para no contaminar otros tests.</summary>
+    private void ConHttpContext(IServiceProvider servicios, Action accion)
+    {
+        var accesor = _raiz.GetRequiredService<IHttpContextAccessor>();
+        accesor.HttpContext = new DefaultHttpContext { RequestServices = servicios };
+        try
+        {
+            accion();
+        }
+        finally
+        {
+            accesor.HttpContext = null;
+        }
+    }
+
+    /// <summary>Lo que hace <c>CircuitHost.SetCircuitUser</c>.</summary>
+    private static Action Instalar(IServiceScope circuito, ClaimsPrincipal principal) => () =>
+        ((IHostEnvironmentAuthenticationStateProvider)circuito.ServiceProvider.GetRequiredService<AuthenticationStateProvider>())
+            .SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
 
     private static string Clave(Guid usuario) => usuario.ToString("N");
 
     private static ClaimsPrincipal Principal(Guid usuario, params Claim[] otros) =>
         new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuario.ToString()), .. otros], "Identity.Application"));
-
-    private sealed class EstadoFijo(ClaimsPrincipal principal) : AuthenticationStateProvider
-    {
-        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
-            Task.FromResult(new AuthenticationState(principal));
-    }
 }
