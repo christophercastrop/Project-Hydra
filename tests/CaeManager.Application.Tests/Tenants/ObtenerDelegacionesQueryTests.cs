@@ -223,6 +223,8 @@ public class ObtenerDelegacionesQueryTests
         (await ConsultarComoAsync(_operador.Id, "GestorCae", usuario: gestor)).Should().BeEmpty();
     }
 
+    // Decisión de Chris del 2026-12-01 (opción A, DECISION_LOG de Negocio): del Tenant propietario solo
+    // Administrador y Dirección CAE leen lo que su Tenant concede; el resto, fallo cerrado.
     [Theory]
     [InlineData("GestorCae")]
     [InlineData("CoordinadorCae")]

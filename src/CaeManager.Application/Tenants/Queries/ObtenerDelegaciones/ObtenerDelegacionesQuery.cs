@@ -99,7 +99,8 @@ public record DelegacionDto(
 /// Gestores CAE de su equipo. El Gestor CAE, solo las de su cartera viva: en Outbound la Asignación de
 /// Cartera limita su autorización (DECISION_LOG 2026-11-30, «Solo Inbound»). Las que su Tenant de
 /// origen concede como Tenant propietario no las ven estos tres perfiles, igual que no las revocan ni
-/// las reactivan.
+/// las reactivan: solo Administrador y Dirección CAE (decisión de Chris del 2026-12-01, opción A, en el
+/// DECISION_LOG de Negocio).
 /// </para>
 /// <para>
 /// La única otra entrada es la concesión AdminPlataforma global vigente
