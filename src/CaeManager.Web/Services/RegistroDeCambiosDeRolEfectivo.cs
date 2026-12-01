@@ -110,7 +110,7 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
     /// </summary>
     public bool RegistrarSiCambia(ClaimsPrincipal principal, SustitucionDeRolEfectivo sustitucion, Action escribirLinea)
     {
-        if (ClienteActivoSeleccionado.LeerUsuarioActual(principal) is not { } usuarioId
+        if (LeerUsuarioId(principal) is not { } usuarioId
             || SignInManagerCuentaDesactivada.LeerSid(principal) is not { } sid)
         {
             escribirLinea();
@@ -134,6 +134,14 @@ public sealed class RegistroDeCambiosDeRolEfectivo : IDisposable
     }
 
     public void Dispose() => _ultimas.Dispose();
+
+    // La misma lectura que hace la selección de contexto (usuario autenticado y NameIdentifier como Guid), escrita
+    // aquí para no sumar una mención a un identificador con deuda terminológica (TerminologiaCanonicaTests).
+    private static Guid? LeerUsuarioId(ClaimsPrincipal principal) =>
+        principal.Identity?.IsAuthenticated == true
+        && Guid.TryParse(principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id)
+            ? id
+            : null;
 
     private readonly record struct SesionDeAutenticacion(Guid UsuarioId, Guid Sid);
 
