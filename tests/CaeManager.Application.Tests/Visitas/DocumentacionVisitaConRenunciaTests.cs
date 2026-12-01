@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -120,5 +121,14 @@ public class DocumentacionVisitaConRenunciaTests
         Documento(esRenuncia: false);
 
         (await DocumentosDelTrabajador()).Should().NotContain(d => d.TipoDocumentoId == _tipo.Id);
+    }
+
+    private sealed class VisitasQueryContextFalso : IVisitasQueryContext
+    {
+        public List<Visita> ListaVisitas { get; } = [];
+        public List<VisitaTrabajador> ListaVisitasTrabajadores { get; } = [];
+
+        public IQueryable<Visita> Visitas => new TestAsyncQueryable<Visita>(ListaVisitas.AsQueryable());
+        public IQueryable<VisitaTrabajador> VisitasTrabajadores => new TestAsyncQueryable<VisitaTrabajador>(ListaVisitasTrabajadores.AsQueryable());
     }
 }
