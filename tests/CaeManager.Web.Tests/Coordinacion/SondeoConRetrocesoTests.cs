@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using TenantDominio = CaeManager.Domain.Tenants.Tenant;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Xunit.Abstractions;
@@ -144,6 +145,76 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
 
         reloj.Esperas.Should().NotBeEmpty().And.OnlyContain(e => e == intervaloBase,
             $"{servicio} pudo fallar con trabajo ya reclamado y no puede retrasarlo");
+    }
+
+    [Theory]
+    [MemberData(nameof(Servicios))]
+    public async Task Un_trabajo_procesado_con_exito_cuenta_como_trabajo_y_devuelve_la_espera_a_la_base(string nombre)
+    {
+        var reloj = new RelojQueAvanzaAlEsperar();
+        using var parada = new CancellationTokenSource();
+        var lider = new LiderContable(reloj, parada, ejecutaElTrabajo: true, cicloQueDetiene: 7);
+        var trabajos = new List<TrabajoAnalisisDocumento>();
+        var eventos = new List<EventoWebhook>();
+
+        // Ciclo 3: un solo trabajo y después la cola vacía (el Tenant sale al no reclamar nada). Ciclo 5: trabajo en cada
+        // reclamo, así que el Tenant sale por el tope de lote. El resto de ciclos, la cola vacía. Todo se procesa con
+        // éxito: el análisis y la ingesta terminan sin excepción (la conexión no existe y el evento se da por resuelto).
+        bool HayTrabajo(int reclamosEnElCiclo) => lider.Instantes.Count switch
+        {
+            3 => reclamosEnElCiclo == 1,
+            5 => true,
+            _ => false,
+        };
+
+        var reclamosIa = (ciclo: 0, reclamos: 0);
+        var reclamosWebhook = (ciclo: 0, reclamos: 0);
+        int ContarReclamo(ref (int ciclo, int reclamos) cuenta)
+        {
+            if (cuenta.ciclo != lider.Instantes.Count) cuenta = (lider.Instantes.Count, 0);
+            return ++cuenta.reclamos;
+        }
+
+        var propios = new Dictionary<Type, object>
+        {
+            [typeof(ITenantsQueryContext)] = Doble<ITenantsQueryContext>.Crear(m => m.Name == "get_Tenants"
+                ? new ConsultaAsincrona<TenantDominio>(new[] { new TenantDominio("Tenant propietario de prueba") }.AsQueryable())
+                : null),
+            [typeof(ITrabajoAnalisisDocumentoRepository)] = Doble<ITrabajoAnalisisDocumentoRepository>.Crear(m =>
+            {
+                if (m.Name != "ReclamarSiguientePendienteAsync" || !HayTrabajo(ContarReclamo(ref reclamosIa))) return null;
+                var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+                trabajo.MarcarEnProceso();
+                trabajos.Add(trabajo);
+                return Task.FromResult<TrabajoAnalisisDocumento?>(trabajo);
+            }),
+            [typeof(IEventoWebhookRepository)] = Doble<IEventoWebhookRepository>.Crear(m =>
+            {
+                if (m.Name != "ReclamarSiguientePendienteAsync" || !HayTrabajo(ContarReclamo(ref reclamosWebhook))) return null;
+                var evento = new EventoWebhook(Guid.NewGuid(), "{}");
+                evento.MarcarEnProceso();
+                eventos.Add(evento);
+                return Task.FromResult<EventoWebhook?>(evento);
+            }),
+            [typeof(IRegistroAutomatizacionesService)] = Doble<IRegistroAutomatizacionesService>.Crear(m =>
+                m.Name == "EstaActivoAsync" ? Task.FromResult(true) : null),
+        };
+        var (servicio, intervaloBase, _) = Crear(nombre, lider, reloj, new ProveedorDeDobles(propios));
+
+        await servicio.StartAsync(parada.Token);
+        await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var procesados = nombre == "ProcesadorAnalisisDocumento"
+            ? trabajos.Select(t => t.Estado == EstadoTrabajoAnalisisDocumento.Completado).ToList()
+            : eventos.Select(e => e.Estado == EstadoEventoWebhook.Completado).ToList();
+        procesados.Should().HaveCountGreaterThan(1).And.OnlyContain(completado => completado,
+            "el instrumento solo vale si el trabajo se procesó con éxito, no si falló");
+
+        var b = intervaloBase;
+        reloj.Esperas.Should().Equal(
+            new[] { b, b * 2, b, b, b, b },
+            $"{nombre}: tras el ciclo 3 (un trabajo) y el 5 (lote completo) la espera vuelve a la base; sin contarlos " +
+            "como trabajo seguiría retrocediendo");
     }
 
     private static async Task<(RelojQueAvanzaAlEsperar Reloj, string Servicio, TimeSpan Tope, TimeSpan Base)> EjecutarComoLiderAsync(
@@ -341,6 +412,35 @@ public class SondeoConRetrocesoTests(ITestOutputHelper salida)
                 ? Array.CreateInstance(resultado.GetGenericArguments()[0], 0)
                 : resultado.IsValueType ? Activator.CreateInstance(resultado) : null;
             return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(resultado).Invoke(null, [valor]);
+        }
+    }
+
+    /// <summary>
+    /// Proveedor de servicios para el camino con trabajo: devuelve los dobles propios; cualquier otra interfaz, un
+    /// <see cref="Doble{T}"/> vacío; un registrador, uno nulo; y una clase concreta (la ingesta y sus colaboradores), una
+    /// instancia construida con esas mismas reglas. Cada ámbito es el propio proveedor.
+    /// </summary>
+    private sealed class ProveedorDeDobles(IReadOnlyDictionary<Type, object> propios)
+        : IServiceProvider, IServiceScopeFactory, IServiceScope
+    {
+        public IServiceProvider ServiceProvider => this;
+
+        public IServiceScope CreateScope() => this;
+
+        public void Dispose() { }
+
+        public object? GetService(Type tipo)
+        {
+            if (propios.TryGetValue(tipo, out var propio)) return propio;
+            if (tipo == typeof(IServiceScopeFactory)) return this;
+            if (tipo.Namespace?.StartsWith("Microsoft.Extensions.DependencyInjection", StringComparison.Ordinal) == true)
+                return null;
+            if (tipo.IsGenericType && tipo.GetGenericTypeDefinition() == typeof(ILogger<>))
+                return Activator.CreateInstance(typeof(NullLogger<>).MakeGenericType(tipo.GetGenericArguments()));
+            if (tipo.IsInterface)
+                return typeof(Doble<>).MakeGenericType(tipo).GetMethod(nameof(Doble<object>.Crear))!.Invoke(null, [null]);
+
+            return ActivatorUtilities.CreateInstance(this, tipo);
         }
     }
 
