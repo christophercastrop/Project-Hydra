@@ -368,8 +368,10 @@
             _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
             return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
         }
-        catch (Exception e) when (e is JSDisconnectedException or JSException or TaskCanceledException)
+        catch (Exception)
         {
+            // Cualquier fallo del interop (circuito en desmontaje, módulo sin cargar, tiempo agotado): el dato
+            // es secundario y un fallo aquí no debe parar el bucle de refresco, que ya vigila sus propias Queries.
             return false;
         }
     }

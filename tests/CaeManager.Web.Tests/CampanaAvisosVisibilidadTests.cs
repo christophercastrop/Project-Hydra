@@ -86,8 +86,12 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         _reloj.Temporizador.Disparar();
         Esperar(() => _js.Preguntas == 3, "el tick 3 no preguntó por la visibilidad");
 
+        // Tick 4, oculta: que haya empezado implica que el 3 terminó del todo, así que el recuento ya es estable.
+        _reloj.Temporizador.Disparar();
+        Esperar(() => _js.Preguntas == 4, "el tick 4 no preguntó por la visibilidad");
+
         _mediador.Consultas.Should().HaveCount(FuentesPorCarga * 2,
-            "arranque (5) + tick oculto (0) + tick visible (5) + tick oculto (0): un tick con la pestaña oculta no debe leer");
+            "arranque (5) + ticks ocultos (0) + tick visible (5) + ticks ocultos (0): un tick con la pestaña oculta no debe leer");
     }
 
     [Fact]
