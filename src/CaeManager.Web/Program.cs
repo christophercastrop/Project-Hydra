@@ -803,6 +803,7 @@ builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimiteCircuitos>()
     .ValidateOnStart();
 builder.Services.AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>();
 builder.Services.AddScoped<CaeManager.Web.Services.AdmisionDelCircuito>();
+builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDelCupoAlCerrarCircuito>();
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo

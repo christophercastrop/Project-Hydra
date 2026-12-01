@@ -18,6 +18,8 @@ public class LimiteCircuitosRegistradoEnProgramTests
 
         codigo.Should().Contain("AddScoped<CaeManager.Web.Services.AdmisionDelCircuito>",
             "scoped, una por circuito: sin registro, el proveedor recibe null y no cuenta ningún circuito");
+        codigo.Should().Contain("AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDelCupoAlCerrarCircuito>",
+            "devuelve el hueco al cerrar aunque el desechado del scope se corte antes");
         Regex.IsMatch(codigo, @"AddScoped<Microsoft\.AspNetCore\.Components\.Authorization\.AuthenticationStateProvider,\s*CaeManager\.Web\.Services\.ProveedorAutenticacionRevalidada>")
             .Should().BeTrue("la admisión solo se consulta desde este proveedor, el único servicio propio que nace con todo circuito");
         codigo.Should().Contain("AddSingleton<CaeManager.Web.Services.RegistroCircuitosPorUsuario>",

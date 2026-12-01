@@ -143,6 +143,21 @@ public sealed class LimiteCircuitosPorUsuarioTests : IDisposable
     }
 
     [Fact]
+    public async Task Cerrar_el_circuito_libera_el_hueco_aunque_su_scope_no_llegue_a_desecharse()
+    {
+        // OnCircuitClosedAsync corre antes del desechado del scope, que se detiene en el primer servicio que lance.
+        var circuito = Nacer(Principal(UsuarioA));
+        var liberacion = new LiberacionDelCupoAlCerrarCircuito(circuito.ServiceProvider.GetRequiredService<AdmisionDelCircuito>());
+
+        await liberacion.OnCircuitClosedAsync(null!, CancellationToken.None);
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(0);
+
+        Nacer(Principal(UsuarioA));
+        circuito.Dispose();
+        _registro.Abiertos(Clave(UsuarioA)).Should().Be(1, "el desechado posterior no libera otra vez");
+    }
+
+    [Fact]
     public void Desechar_un_circuito_rechazado_no_libera_el_hueco_de_otro()
     {
         Nacer(Principal(UsuarioA));

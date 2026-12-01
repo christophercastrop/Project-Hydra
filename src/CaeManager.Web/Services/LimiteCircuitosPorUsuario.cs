@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Services;
@@ -148,16 +149,6 @@ public sealed class AdmisionDelCircuito(
     private bool _nacido;
     private string? _admitido;
 
-    /// <summary>Clave del Actor real admitido, o <c>null</c> si no se admitió ninguno o ya se liberó.</summary>
-    public string? ActorRealAdmitido
-    {
-        get
-        {
-            lock (_cerrojo)
-                return _admitido;
-        }
-    }
-
     /// <summary>
     /// Decide sobre el principal que el framework va a instalar en el circuito. El primero admite o, si el usuario ya
     /// llega al tope, lanza <see cref="LimiteCircuitosExcedidoException"/> sin contar nada. Los siguientes
@@ -199,8 +190,14 @@ public sealed class AdmisionDelCircuito(
         }
     }
 
-    /// <summary>El framework desecha el scope al retirar el circuito: libera el hueco una sola vez.</summary>
-    public void Dispose()
+    /// <summary>El framework desecha el scope al retirar el circuito: libera el hueco (una sola vez en total).</summary>
+    public void Dispose() => Liberar();
+
+    /// <summary>
+    /// Devuelve el hueco una sola vez, la llame quien la llame: <see cref="LiberacionDelCupoAlCerrarCircuito"/> al cerrar
+    /// el circuito o el desechado del scope.
+    /// </summary>
+    public void Liberar()
     {
         string? clave;
         lock (_cerrojo)
@@ -215,6 +212,22 @@ public sealed class AdmisionDelCircuito(
 
     private bool EsElScopeDeUnaPeticionHttp() =>
         peticion?.HttpContext?.RequestServices is { } servicios && ReferenceEquals(servicios, ambito);
+}
+
+/// <summary>
+/// Segundo camino para devolver el hueco de <see cref="AdmisionDelCircuito"/>: el framework llama a
+/// <see cref="OnCircuitClosedAsync"/> antes de desechar el scope, y el desechado de Microsoft.Extensions.DependencyInjection
+/// se detiene en el primer servicio que lance al desecharse. Sin esto, un servicio de una pantalla que fallara al
+/// desecharse dejaría el hueco ocupado hasta reiniciar el proceso. Solo actúa en los circuitos que resolvieron sus
+/// handlers (los que recibieron <c>UpdateRootComponents</c>); en el resto queda el desechado del scope.
+/// </summary>
+public sealed class LiberacionDelCupoAlCerrarCircuito(AdmisionDelCircuito admision) : CircuitHandler
+{
+    public override Task OnCircuitClosedAsync(Circuit circuit, CancellationToken cancellationToken)
+    {
+        admision.Liberar();
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>
