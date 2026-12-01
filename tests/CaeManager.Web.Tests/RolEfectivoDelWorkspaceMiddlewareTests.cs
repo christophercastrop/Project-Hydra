@@ -31,6 +31,7 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
 {
     private static readonly Guid Usuario = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid TenantVisitado = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly Guid Sesion = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
     [Fact]
     public async Task Un_administrador_en_su_tenant_delegado_como_consulta_no_es_administrador_en_el_visitado()
@@ -265,11 +266,16 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
         // petición fabricaría el ruido que REC-162 documentó (decisión
         // corregida tras la revisión de REC-189, ver el comentario en
         // RolEfectivoDelWorkspaceMiddleware).
+        //
+        // Desde E-05 (decisión de Chris del 2026-12-01) el rastro se deja
+        // cuando la sustitución cambia, no en cada petición: la primera de
+        // una sesión siempre es un cambio, y es la que se mide aquí. Las
+        // pruebas de «solo al cambiar» están más abajo.
         var protector = ProtectorDePruebas();
         var token = ClienteActivoSeleccionado.Proteger(
             protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
 
-        var contexto = ContextoCon(token, rolDeSesion: Roles.Administrador);
+        var contexto = ContextoCon(token, rolDeSesion: Roles.Administrador, sid: Sesion);
         var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
 
         await EjecutarAsync(contexto, protector, new CurrentUserServiceFalso(Roles.Consulta), capturador);
@@ -569,6 +575,128 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
         }
     }
 
+    /// <summary>
+    /// E-05 (decisión de Chris del 2026-12-01, «solo al cambiar»): la sustitución se registraba en cada petición no
+    /// estática de cada Operador CAE externo delegado, con sinks síncronos. Ahora deja una línea por cambio
+    /// (<see cref="RegistroDeCambiosDeRolEfectivo"/>), y estas pruebas fijan las dos caras: repetir no registra, y
+    /// cambiar cualquier coordenada de la sustitución, sí.
+    /// </summary>
+    [Fact]
+    public async Task Peticiones_con_la_misma_sustitucion_en_la_misma_sesion_dejan_una_sola_linea()
+    {
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+        var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
+        var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
+
+        for (var i = 0; i < 5; i++)
+            await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+
+        capturador.Eventos.Should().ContainSingle(
+            "cinco peticiones con la misma sustitución en la misma sesión son un solo hecho");
+    }
+
+    [Theory]
+    [InlineData("rol")]
+    [InlineData("asignacion")]
+    [InlineData("tenant")]
+    [InlineData("sesion")]
+    public async Task Cambiar_una_coordenada_de_la_sustitucion_deja_otra_linea(string coordenada)
+    {
+        var protector = ProtectorDePruebas();
+        var asignacion = Guid.NewGuid();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: asignacion);
+        var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
+        var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
+
+        var (tokenDespues, rolDespues, sesionDespues) = coordenada switch
+        {
+            "rol" => (token, Roles.GestorCae, Sesion),
+            "asignacion" => (ClienteActivoSeleccionado.Proteger(
+                protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid()), Roles.Consulta, Sesion),
+            "tenant" => (ClienteActivoSeleccionado.Proteger(
+                protector, Usuario, Guid.NewGuid(), asignacionOperacionId: asignacion), Roles.Consulta, Sesion),
+            // Segunda sesión del mismo usuario: otro inicio de sesión, otro talveg:sid.
+            "sesion" => (token, Roles.Consulta, Guid.NewGuid()),
+            _ => throw new ArgumentOutOfRangeException(nameof(coordenada)),
+        };
+
+        for (var i = 0; i < 3; i++)
+            await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+        for (var i = 0; i < 3; i++)
+            await PeticionAsync(tokenDespues, protector, rolDespues, sesionDespues, registro, capturador);
+
+        capturador.Eventos.Should().HaveCount(2, $"cambiar {coordenada} cambia la sustitución y deja su propia línea");
+    }
+
+    [Fact]
+    public async Task Retirar_el_rol_y_recuperarlo_deja_una_linea_por_transicion()
+    {
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+        var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
+        var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
+
+        foreach (var rol in new[] { Roles.Consulta, Roles.Consulta, null, null, Roles.Consulta, Roles.Consulta })
+            await PeticionAsync(token, protector, rol, Sesion, registro, capturador);
+
+        capturador.Eventos.Select(e => e.Nivel).Should().Equal(
+            LogLevel.Information, LogLevel.Warning, LogLevel.Information);
+    }
+
+    [Fact]
+    public async Task Tras_la_caducidad_sin_peticiones_la_sesion_vuelve_a_registrar()
+    {
+        var reloj = new RelojManual(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+        var registro = new RegistroDeCambiosDeRolEfectivo(reloj);
+        var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
+        var casiCaducada = RegistroDeCambiosDeRolEfectivo.Caducidad - TimeSpan.FromMinutes(1);
+
+        await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+        // Deslizante: cada petición dentro del plazo lo renueva.
+        reloj.Avanzar(casiCaducada);
+        await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+        reloj.Avanzar(casiCaducada);
+        await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+        capturador.Eventos.Should().ContainSingle();
+
+        reloj.Avanzar(RegistroDeCambiosDeRolEfectivo.Caducidad + TimeSpan.FromSeconds(1));
+        await PeticionAsync(token, protector, Roles.Consulta, Sesion, registro, capturador);
+
+        capturador.Eventos.Should().HaveCount(2, "una sesión caducada en el registro no tiene línea previa y registra");
+    }
+
+    [Fact]
+    public async Task Sin_identificador_de_sesion_se_registra_cada_peticion()
+    {
+        // Sin talveg:sid no hay sesión que distinguir: agrupar por usuario
+        // fundiría dos sesiones en una, así que se conserva el registro por
+        // petición anterior a E-05 (una línea de más, nunca una de menos).
+        var protector = ProtectorDePruebas();
+        var token = ClienteActivoSeleccionado.Proteger(
+            protector, Usuario, TenantVisitado, asignacionOperacionId: Guid.NewGuid());
+        var registro = new RegistroDeCambiosDeRolEfectivo(TimeProvider.System);
+        var capturador = new LoggerCapturador<RolEfectivoDelWorkspaceMiddleware>();
+
+        for (var i = 0; i < 3; i++)
+            await PeticionAsync(token, protector, Roles.Consulta, sid: null, registro, capturador);
+
+        capturador.Eventos.Should().HaveCount(3);
+    }
+
+    private sealed class RelojManual(DateTimeOffset inicio) : TimeProvider
+    {
+        private DateTimeOffset _ahora = inicio;
+        public override DateTimeOffset GetUtcNow() => _ahora;
+        public void Avanzar(TimeSpan lapso) => _ahora += lapso;
+    }
+
     private static Task EjecutarAsync(HttpContext contexto, IDataProtectionProvider protector, string? rolEfectivo) =>
         EjecutarAsync(contexto, protector, new CurrentUserServiceFalso(rolEfectivo));
 
@@ -576,9 +704,22 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
         HttpContext contexto, IDataProtectionProvider protector, CurrentUserServiceFalso servicio) =>
         EjecutarAsync(contexto, protector, servicio, NullLogger<RolEfectivoDelWorkspaceMiddleware>.Instance);
 
+    private static Task EjecutarAsync(
+        HttpContext contexto, IDataProtectionProvider protector, CurrentUserServiceFalso servicio,
+        ILogger<RolEfectivoDelWorkspaceMiddleware> logger) =>
+        EjecutarAsync(contexto, protector, servicio, logger, new RegistroDeCambiosDeRolEfectivo(TimeProvider.System));
+
+    /// <summary>Una petición nueva (principal recién autenticado) contra un registro de cambios compartido.</summary>
+    private static Task PeticionAsync(
+        string token, IDataProtectionProvider protector, string? rolEfectivo, Guid? sid,
+        RegistroDeCambiosDeRolEfectivo registro, ILogger<RolEfectivoDelWorkspaceMiddleware> logger) =>
+        EjecutarAsync(
+            ContextoCon(token, rolDeSesion: Roles.Administrador, sid), protector,
+            new CurrentUserServiceFalso(rolEfectivo), logger, registro);
+
     private static async Task EjecutarAsync(
         HttpContext contexto, IDataProtectionProvider protector, CurrentUserServiceFalso servicio,
-        ILogger<RolEfectivoDelWorkspaceMiddleware> logger)
+        ILogger<RolEfectivoDelWorkspaceMiddleware> logger, RegistroDeCambiosDeRolEfectivo registro)
     {
         var siguienteFueLlamado = false;
         var middleware = new RolEfectivoDelWorkspaceMiddleware(_ =>
@@ -589,15 +730,19 @@ public class RolEfectivoDelWorkspaceMiddlewareTests
 
         var seleccion = new ClienteActivoSeleccionado(new HttpContextAccessorFijoLocal(contexto), protector);
 
-        await middleware.InvokeAsync(contexto, seleccion, servicio, servicio, logger);
+        await middleware.InvokeAsync(contexto, seleccion, servicio, servicio, registro, logger);
 
         siguienteFueLlamado.Should().BeTrue("el middleware nunca corta la petición: solo ajusta el principal");
     }
 
-    private static DefaultHttpContext ContextoCon(string? valorCookie, string? rolDeSesion)
+    private static DefaultHttpContext ContextoCon(string? valorCookie, string? rolDeSesion, Guid? sid = null)
     {
         var identidad = new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, Usuario.ToString())], "prueba");
+
+        // Null: un principal sin talveg:sid legible (la extensión, una cookie anterior a la marca).
+        if (sid is not null)
+            identidad.AddClaim(new Claim(SignInManagerCuentaDesactivada.ClaimSid, sid.Value.ToString("N")));
 
         // Null: una cuenta sin rol en su Tenant de origen.
         if (rolDeSesion is not null)
