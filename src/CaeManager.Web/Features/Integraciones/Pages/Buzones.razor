@@ -235,9 +235,11 @@
 @* PR-B2 (L-58): el acuse automático se configura en un cajón, no en un modal. Hoy solo cabe activarlo: el texto es fijo
    (PlantillaAcuseBuzon) y no hay plantilla editable ni plazo configurable por buzón, así que el cajón enseña las reglas y
    el texto exacto que saldría, y «Guardar acuse» lo activa. Desactivarlo sigue siendo directo desde la fila. *@
-@* Es un Drawer del kit y no un DrawerFormulario porque no tiene campos: no hay nada escrito que perder, así que no hay guardián
-   (HayCambios) que declarar, y el pie es el de DrawerFormulario (Cancelar secundario por SolicitarCierreAsync, como la X, y «Guardar
-   acuse» como única primaria, con el estado Guardando). Un campo nuevo aquí lo hace un formulario en Drawer y pasa a DrawerFormulario. *@
+@* Es un Drawer del kit y no un DrawerFormulario porque no tiene campos: DrawerFormulario exige HayCambios y la guarda de
+   arquitectura FormulariosEnDrawerUsanElKitTests.Ninguna_pantalla_desactiva_el_guardian_del_kit prohíbe declararlo inerte.
+   El pie y el aviso replican los de DrawerFormulario.razor (Cancelar secundario por SolicitarCierreAsync, como la X; «Guardar
+   acuse» como única primaria con Guardando y Fallido; AvisoFormulario en la ranura Aviso; sin cierre por fuera con error) y
+   deben seguirlo si el kit cambia. Un campo nuevo aquí lo hace un formulario en Drawer y pasa a DrawerFormulario. *@
 <Drawer @ref="_drawerAcuse" Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarCajonAcuse(visible)"
         Titulo="@Textos["CajonAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
         CerrarAlHacerClicFuera="!_guardandoAcuse && _errorAcuse is null"

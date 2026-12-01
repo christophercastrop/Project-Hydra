@@ -79,7 +79,7 @@
     background: var(--color-surface-subtle);
     font: var(--font-body-md);
 }
-.reglas-acuse ul { margin: 4px 0 0; padding-left: 20px; }
+.reglas-acuse ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 
 /* Vista previa del acuse en el cajón (L-58): el texto fijo tal como sale, en un recuadro de solo lectura. */
 .previa-acuse {

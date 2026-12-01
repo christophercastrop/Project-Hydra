@@ -605,7 +605,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
             var resultado = await Mediator.Send(new FijarAcuseAutomaticoBuzonCommand(conexion.Id, activo));
             if (resultado.EsFallido)
             {
-                if (enCajon) _errorAcuse = resultado.Error.Mensaje;
+                // Un mensaje vacío dejaría el cajón bloqueado sin explicación (AvisoFormulario no pinta texto en blanco).
+                if (enCajon) _errorAcuse = string.IsNullOrWhiteSpace(resultado.Error.Mensaje) ? Textos["ErrorAcuse"] : resultado.Error.Mensaje;
                 else ToastService.MostrarError(resultado.Error);
             }
             else

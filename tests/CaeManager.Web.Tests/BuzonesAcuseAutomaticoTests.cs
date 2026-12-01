@@ -412,6 +412,34 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.FindAll("[role=dialog]").Should().ContainSingle("con el error a la vista Escape no cierra por fuera");
     }
 
+    /// <summary>
+    /// Si el servidor rechaza con un mensaje vacío, el aviso del cajón enseña el texto genérico «ErrorAcuse»: AvisoFormulario no pinta
+    /// un texto en blanco y el cajón quedaría bloqueado (sin cierre por fuera con error) sin explicar nada.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Si_el_servidor_rechaza_con_un_mensaje_vacio_el_cajon_sigue_abierto_y_el_aviso_enseña_el_texto_generico(string mensaje)
+    {
+        var mediador = new MediadorBuzones
+        {
+            Conexiones = [Buzon("cae")],
+            FalloDelComando = Error.Crear("ConexionIntegracion.SinMensaje", mensaje)
+        };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        BotonDelCajon(cut, "Guardar acuse").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            mediador.ComandosAcuse.Should().ContainSingle();
+            cut.FindAll("[role=dialog]").Should().ContainSingle("el cajón no se cierra tras un fallo");
+            AvisoDelCajon(cut).Should().Be("No pudimos cambiar el acuse automático.", "un mensaje vacío no deja el aviso en blanco");
+        });
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("el error está en el aviso del cajón, no en un toast");
+    }
+
     /// <summary>Tras un fallo, reintentar limpia el aviso y, si sale bien, cierra el cajón; cerrarlo con el error y reabrirlo no lo arrastra.</summary>
     [Fact]
     public void Tras_un_fallo_reintentar_limpia_el_aviso_y_cierra_y_cerrar_con_error_no_lo_arrastra_al_reabrir()
