@@ -30,6 +30,8 @@
 @inject IStringLocalizer<TextosApoyoCartera> TextosApoyo
 @inject IStringLocalizer<TextosNotificaciones> TextosNotificacion
 @inject AntiforgeryStateProvider AntiforgeryStateProvider
+@inject IJSRuntime JS
+@inject IServiceProvider ProveedorDeServicios
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
 @*
@@ -55,8 +57,9 @@
          POST revalidado de siempre (PropuestaApoyoAceptada).
 
     El contador es el número de elementos pendientes de las cuatro. Es el único productor de la
-    lectura: se recarga al montarse, al abrir el panel y cada IntervaloRefresco; no mantiene estado
-    propio de «leído», salvo el de las notificaciones, que se marca con su Command.
+    lectura: se recarga al montarse, al abrir el panel y cada IntervaloRefresco —salvo con la pestaña
+    oculta (Page Visibility), donde el tick no lee—; no mantiene estado propio de «leído», salvo el
+    de las notificaciones, que se marca con su Command.
 *@
 <LimiteDeErrores Islote="this">
     <PanelDesplegableCabecera IdPanel="panel-campana-avisos"
@@ -238,6 +241,7 @@
     private Guid? _enCurso;
     private ItemAviso? _aRechazar;
     private CancellationTokenSource? _cancelacion;
+    private IJSObjectReference? _moduloVisibilidad;
 
     private string EtiquetaBoton => _items.Count == 0
         ? Textos["CabeceraAvisos"].Value
@@ -352,14 +356,33 @@
         }
     }
 
+    /// <summary>
+    /// ¿Está la pestaña oculta? Con la pestaña oculta nadie ve el contador, y cada refresco son cinco
+    /// consultas que compiten por la puerta de acceso a la base de datos del circuito. Si no se puede
+    /// saber (módulo sin cargar, circuito desconectado) se responde «no»: es el comportamiento de antes.
+    /// </summary>
+    private async Task<bool> PaginaOcultaAsync()
+    {
+        try
+        {
+            _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
+            return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
+        }
+        catch (Exception e) when (e is JSDisconnectedException or JSException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
     private void IniciarRefresco()
     {
         _cancelacion = new CancellationTokenSource();
         var token = _cancelacion.Token;
+        var relojDelSistema = ProveedorDeServicios.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
 
         _ = Task.Run(async () =>
         {
-            using var reloj = new PeriodicTimer(IntervaloRefresco);
+            using var reloj = new PeriodicTimer(IntervaloRefresco, relojDelSistema);
             try
             {
                 while (await reloj.WaitForNextTickAsync(token))
@@ -368,6 +391,11 @@
                     {
                         // No se refresca con una resolución en curso: la recarga posterior a esa resolución ya lo hace.
                         if (_enCurso is not null)
+                            return;
+
+                        // Pestaña oculta: no se lee. Al volver, el primer tick con la pestaña visible recarga,
+                        // así que el contador nunca va más de un intervalo por detrás de lo que se mira.
+                        if (await PaginaOcultaAsync())
                             return;
 
                         await CargarAsync();
