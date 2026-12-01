@@ -138,7 +138,9 @@ public class SupuestosDelProxyDeBordeTests
             if (cruda.EndsWith('\\'))
                 problemas.Add($"barra invertida al final de línea (también en un comentario): {cruda.Trim()}");
 
-        string[] sustitucionesPermitidas = ["{$DOMINIO} {", "email {$ACME_EMAIL}"];
+        if (Regex.IsMatch(caddyfile, @"\r(?!\n)|[\x00-\x08\x0B\x0C\x0E-\x1F]"))
+            problemas.Add("un retorno de carro suelto o un carácter de control: Caddy los descarta dentro de un token y este test los toma por espacio");
+
         foreach (var linea in LineasNormalizadas(caddyfile))
         {
             if (linea.Contains("<<"))
@@ -147,8 +149,14 @@ public class SupuestosDelProxyDeBordeTests
                 problemas.Add($"barra invertida: {linea}");
             if (linea.Count(c => c == '"') % 2 != 0 || linea.Count(c => c == '`') % 2 != 0)
                 problemas.Add($"comillas sin cerrar en la línea: {linea}");
-            if (Regex.IsMatch(linea, @"\{(\$|env\.|file\.|args)") && !sustitucionesPermitidas.Contains(linea))
-                problemas.Add($"sustitución en tiempo de carga: {linea}");
+            if (linea[0] is '"' or '`')
+                problemas.Add($"directiva o matcher entrecomillado: {linea}");
+            if (linea.Contains('#'))
+                problemas.Add($"almohadilla pegada a un token (Caddy la lee como comentario, este test no): {linea}");
+            foreach (var token in linea.Split(' '))
+                if ((token.Contains('{') || token.Contains('}')) && token != "{" && token != "}"
+                    && !Regex.IsMatch(token, SustitucionPermitida))
+                    problemas.Add($"llave dentro de un token o sustitución no permitida ('{token}'): {linea}");
             if (Regex.IsMatch(linea, @"import|encode|comprimir|^not |^@", RegexOptions.IgnoreCase)
                 && linea.IndexOfAny(['"', '`']) >= 0)
                 problemas.Add($"comillas en una directiva de compresión o de matcher: {linea}");
@@ -177,6 +185,19 @@ public class SupuestosDelProxyDeBordeTests
     [InlineData("not header X-Nada \"")]
     [InlineData("not path /cuenta /cuenta/* # \\")]
     [InlineData("# comentario con barra \\")]
+    [InlineData("import a\\ b")]
+    [InlineData("header X-Nada \"\n\tnot path /cuenta /cuenta/*\n\"")]
+    [InlineData("\"encode\" gzip")]
+    [InlineData("\"@comprimible\" {")]
+    [InlineData("\"comprimir\" {")]
+    [InlineData("import {env.X}")]
+    [InlineData("import {file.X}")]
+    [InlineData("not {\n\theader X-Nada }x\n}")]
+    [InlineData("not header X-Zzz a{")]
+    [InlineData("header X \"a\"# }")]
+    [InlineData("en\rcode zstd gzip")]
+    [InlineData("im\rport comprimir_publica")]
+    [InlineData("encode\u0001 gzip")]
     public void Las_construcciones_que_el_analisis_por_lineas_no_ve_se_detectan(string caddyfile)
     {
         ConstruccionesQueElAnalisisNoVe(caddyfile).Should().NotBeEmpty();
@@ -205,7 +226,26 @@ public class SupuestosDelProxyDeBordeTests
     private static bool EsImportDeCompresion(string directiva) =>
         Regex.IsMatch(directiva, @"^import .*comprimir", RegexOptions.IgnoreCase);
 
-    private static int Llaves(string linea) => linea.Count(c => c == '{') - linea.Count(c => c == '}');
+    /// <summary>
+    /// Las únicas llaves dentro de un token que admite el Caddyfile: las dos
+    /// variables de entorno que ya usa y los placeholders de petición y de error
+    /// (<c>{uri}</c>, <c>{err.*}</c>). Cualquier otra, o una llave pegada a más
+    /// texto, da rojo en <see cref="ConstruccionesQueElAnalisisNoVe"/>.
+    /// </summary>
+    private const string SustitucionPermitida =
+        @"^[^{}]*\{(\$DOMINIO|\$ACME_EMAIL|uri|err\.status_code|err\.status_text)\}[^{}]*$";
+
+    /// <summary>
+    /// Caddy abre o cierra un bloque solo con un token que sea exactamente
+    /// <c>{</c> o <c>}</c>; <c>}x</c> o <c>a{</c> son tokens normales. Se cuentan
+    /// igual, y el resto de llaves está prohibido por
+    /// <see cref="ConstruccionesQueElAnalisisNoVe"/>.
+    /// </summary>
+    private static int Llaves(string linea)
+    {
+        var fichas = linea.Split(' ');
+        return fichas.Count(t => t == "{") - fichas.Count(t => t == "}");
+    }
 
     /// <summary>
     /// Las directivas del primer nivel de un bloque (sin las de sus subbloques),
