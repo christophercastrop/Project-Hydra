@@ -20,16 +20,21 @@ namespace CaeManager.Application.Configuracion;
 /// <para>
 /// <b>Vigencia.</b> La de <see cref="MemoPorContexto.Caducidad"/> (10 s desde que empezó la lectura), y
 /// <c>InvalidacionAlcanceBehavior</c> la descarta antes y después de cada Command, entre ellos los que escriben estos
-/// parámetros (por <see cref="IParametroSistemaRepository"/> dentro de un Command; fuera de él solo escribe la siembra al
-/// arrancar, sin circuito). Un cambio hecho desde otro circuito se ve en este como mucho a los 10 s.
+/// parámetros: por <see cref="IParametroSistemaRepository"/> dentro de un Command, o por la función SQL
+/// <c>app_cambiar_segundo_factor_tenant_por_plataforma</c> de <c>AjusteSegundoFactorPorPlataforma</c>, que también
+/// se llama desde un Command; fuera de un Command solo escribe la siembra al arrancar, sin circuito. La envoltura
+/// transaccional de los Commands (<see cref="ITransaccionDeComando"/>) la descarta además al empezar cada intento: un
+/// reintento tras un fallo transitorio no reutiliza lo leído en el intento deshecho. Un cambio hecho desde otro circuito
+/// se ve en este como mucho a los 10 s.
 /// </para>
 ///
 /// <para>
 /// <b>Alcance.</b> Leen por aquí las Queries de Inicio y del marco y <c>CalculoEstadoCentroService</c>, y con él todos sus
-/// consumidores (fichas, reclamaciones, recálculo en línea del estado materializado dentro de una acción). El resto de
-/// lecturas de la fila (<c>CalculoEstadoDocumentalService</c>, la frontera de <c>RecalculoEstadoMaterializadoService</c>,
-/// las Queries de ficha) siguen yendo a la base: durante esos 10 s, tras un cambio desde otro circuito, una pantalla puede
-/// mezclar el umbral memoizado con el nuevo.
+/// consumidores (fichas, reclamaciones). El cálculo del estado materializado (<c>RecalculoEstadoMaterializadoService</c>)
+/// también lee por aquí, pero descarta el memo al empezar cada conjunto: sus umbrales y los del estado de Centro y de los
+/// pares salen de una sola lectura, hecha ya bajo los cerrojos del recálculo, nunca de una entrada anterior. El resto de
+/// lecturas de la fila (<c>CalculoEstadoDocumentalService</c>, las Queries de ficha) siguen yendo a la base: durante esos
+/// 10 s, tras un cambio desde otro circuito, una pantalla puede mezclar el umbral memoizado con el nuevo.
 /// </para>
 ///
 /// Sin usuario o sin Tenant de origen (trabajos en segundo plano, siembra) o sin <see cref="ICurrentUserService"/> y
