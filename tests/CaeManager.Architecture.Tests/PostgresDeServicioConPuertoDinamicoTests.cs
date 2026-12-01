@@ -34,7 +34,7 @@ public class PostgresDeServicioConPuertoDinamicoTests
     private static readonly Regex InicioDePaso = new(@"^      - ", RegexOptions.Compiled);
 
     private static readonly Regex UsoDePostgres = new(
-        @"\bpsql\b|\bpg_isready\b|\bdotnet\s+test\b|CaeManager\.Web\.dll|ConnectionStrings__",
+        @"\bpsql\b|\bpg_isready\b|\bpg_dump\b|\bdotnet\s+(test|run|ef)\b|CaeManager\.Web\.dll|ConnectionStrings__",
         RegexOptions.Compiled);
 
     [Fact]
@@ -168,7 +168,10 @@ public class PostgresDeServicioConPuertoDinamicoTests
         return (revisados, fallos);
     }
 
-    /// <summary>Servicios cuyo nombre o imagen es de PostgreSQL, con sus líneas.</summary>
+    /// <summary>
+    /// Servicios cuyo nombre o imagen es de PostgreSQL, o que publican el 5432 del
+    /// contenedor (una imagen derivada con otro nombre), con sus líneas.
+    /// </summary>
     private static List<(string Servicio, List<string> Bloque)> ServiciosPostgres(List<string> services)
     {
         var resultado = new List<(string, List<string>)>();
@@ -181,7 +184,8 @@ public class PostgresDeServicioConPuertoDinamicoTests
             var nombre = linea.Trim().TrimEnd(':');
             var bloque = Bloque(services, nombre, 6);
             if (nombre.Contains("postgres", StringComparison.OrdinalIgnoreCase)
-                || bloque.Any(l => l.TrimStart().StartsWith("image:", StringComparison.Ordinal) && l.Contains("postgres", StringComparison.OrdinalIgnoreCase)))
+                || bloque.Any(l => l.TrimStart().StartsWith("image:", StringComparison.Ordinal) && l.Contains("postgres", StringComparison.OrdinalIgnoreCase))
+                || bloque.Any(l => l.Trim() == "- 5432" || MapeoFijo.IsMatch(l)))
                 resultado.Add((nombre, bloque));
         }
 

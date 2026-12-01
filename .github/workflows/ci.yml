@@ -69,9 +69,15 @@ jobs:
   # tienen el GITHUB_TOKEN de lectura. Lo fija
   # RunnerPropioSinSecretosNiEscrituraTests (Architecture.Tests): un job nuevo
   # con escritura o secretos en RUNNER_* deja ese test en rojo.
-  # Riesgo que queda y se acepta: deploy.yml arranca staging por `workflow_run`
-  # cuando CI termina en verde, y ese verde puede salir del runner propio; un
-  # runner envenenado podría falsearlo (ya pasaba con RUNNER_PESADO).
+  # Canales indirectos. La caché de Actions del ámbito de main la escriben
+  # también jobs del runner propio (docker-build, trivy-nocturno), y la
+  # restauran jobs alojados: ningún job alojado con secretos o escritura
+  # restaura caché (vigilancia-imagenes instala Trivy con `cache: false`;
+  # deploy.yml, con hash fijado), y el test de arriba lo comprueba. Riesgo que
+  # queda y se acepta: deploy.yml arranca staging por `workflow_run` cuando CI
+  # termina en verde, y ese verde, o la caché que usa el gate Trivy de las PR,
+  # puede salir del runner propio; un runner envenenado podría falsearlos (ya
+  # pasaba con RUNNER_PESADO).
   #
   # EL RUNNER PROPIO NO PUEDE VER WINDOWS. Es una distro de WSL2: por defecto
   # monta C: en /mnt/c ([automount]) y ejecuta .exe de Windows como el usuario
@@ -82,11 +88,14 @@ jobs:
   # `appendWindowsPath=false`, y el runner, un gancho
   # ACTIONS_RUNNER_HOOK_JOB_STARTED que corte el job si ve /mnt/c o
   # /proc/sys/fs/binfmt_misc/WSLInterop. Eso es necesario pero no suficiente:
-  # con sudo sin contraseña un job puede volver a montar C: a mano
-  # (`mount -t drvfs`) o tocar el gancho. Por eso RUNNER_PESADO y RUNNER_LIGERO
-  # no se fijan hasta que el aislamiento del runner esté decidido (sin sudo,
-  # máquina virtual efímera o seguir en alojados); pasos y opciones en el
-  # runbook del runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
+  # con sudo sin contraseña, o con el grupo docker (que equivale a root: un
+  # `docker run --privileged -v /:/h`), un job puede volver a montar C: a mano
+  # (`mount -t drvfs`) o reescribir el gancho; y la red de WSL2 es compartida,
+  # así que llega al host y al clúster de desarrollo. Quitar sudo no basta. Por
+  # eso RUNNER_PESADO y RUNNER_LIGERO no se fijan hasta que Chris decida el
+  # aislamiento: máquina virtual efímera propia, sin carpetas compartidas y con
+  # red aislada, o seguir en alojados. Pasos y opciones en el runbook del
+  # runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
   #
   # PUERTO DINÁMICO DE POSTGRESQL (H9, 2026-12-01). Los servicios de PostgreSQL
   # publicaban `5432:5432`. En la ROG todas las distros de WSL2 comparten la
@@ -220,8 +229,9 @@ jobs:
       fail-fast: false
       matrix:
         bloque: [1, 2, 3, 4]
-    # Cada bloque levanta su propio PostgreSQL: son procesos distintos en
-    # máquinas distintas, así que no comparten clúster y no pueden pisarse.
+    # Cada bloque levanta su propio PostgreSQL en su propio contenedor, con un
+    # puerto dinámico del host: aunque dos bloques coincidan en el mismo runner
+    # propio, no comparten clúster y no pueden pisarse.
     services:
       postgres:
         # Misma etiqueta y digest que el servicio db de
