@@ -63,28 +63,7 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
         var centroIds = bloqueos.Select(b => b.CentroId).Distinct().ToList();
         var tipoIds = bloqueos.Select(b => b.TipoDocumentoId).Distinct().ToList();
 
-        // Centro.ClienteId repunta contra Empresas desde F3b: "Cliente" es una
-        // Empresa contraparte (Empresa.CrearComoCliente). Nombre y Cliente del
-        // Centro en una sola ida (R-09): el left join conserva el Centro aunque
-        // su Cliente no se vea, que se queda sin Cliente como con la lectura
-        // aparte de antes.
-        var centrosConCliente = await (
-            from centro in centrosContext.Centros
-            where centroIds.Contains(centro.Id)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id into clientesDelCentro
-            from cliente in clientesDelCentro.DefaultIfEmpty()
-            select new
-            {
-                centro.Id,
-                centro.Nombre,
-                ClienteId = cliente == null ? (Guid?)null : cliente.Id,
-                RazonSocial = cliente == null ? null : cliente.RazonSocial
-            })
-            .ToListAsync(cancellationToken);
-        var centros = centrosConCliente.ToDictionary(c => c.Id, c => c.Nombre);
-        var clientesPorCentro = centrosConCliente
-            .Where(c => c.ClienteId is not null)
-            .ToDictionary(c => c.Id, c => (c.ClienteId, c.RazonSocial));
+        var centros = await NombreYClienteDeCentros.LeerAsync(centrosContext, empresasContext, centroIds, cancellationToken);
 
         var tipos = await tiposDocumentoContext.TiposDocumento
             .Where(t => tipoIds.Contains(t.Id))
@@ -110,20 +89,19 @@ public class ObtenerDocumentacionBloqueantePendienteQueryHandler(
         var pendientes = new List<DocumentacionBloqueantePendienteDto>();
         foreach (var bloqueo in bloqueos)
         {
-            if (!centros.TryGetValue(bloqueo.CentroId, out var centroNombre)) continue;
+            if (!centros.TryGetValue(bloqueo.CentroId, out var centro)) continue;
             if (!tipos.TryGetValue(bloqueo.TipoDocumentoId, out var tipoNombre)) continue;
 
             var trabajador = trabajadores[bloqueo.TrabajadorId];
-            var cliente = clientesPorCentro.TryGetValue(bloqueo.CentroId, out var c) ? c : ((Guid?)null, (string?)null);
             var empresaId = bloqueo.EmpresaId ?? trabajador.EmpresaPropiaId;
             var empresaNombre = empresaId is { } id && nombresPorEmpresa.TryGetValue(id, out var nombreEmpresa)
                 ? nombreEmpresa
                 : null;
 
             pendientes.Add(new DocumentacionBloqueantePendienteDto(
-                bloqueo.CentroId, centroNombre, bloqueo.TrabajadorId, trabajador.TrabajadorNombre,
+                bloqueo.CentroId, centro.Nombre, bloqueo.TrabajadorId, trabajador.TrabajadorNombre,
                 bloqueo.TipoDocumentoId, tipoNombre,
-                ClienteId: cliente.Item1, ClienteNombre: cliente.Item2,
+                ClienteId: centro.ClienteId, ClienteNombre: centro.ClienteNombre,
                 EmpresaId: empresaId, EmpresaNombre: empresaNombre,
                 Ambito: bloqueo.Ambito, Situacion: bloqueo.Resultado.Situacion,
                 ToleranciaDias: bloqueo.ToleranciaDias, VencimientoEfectivo: bloqueo.Resultado.VencimientoEfectivo));

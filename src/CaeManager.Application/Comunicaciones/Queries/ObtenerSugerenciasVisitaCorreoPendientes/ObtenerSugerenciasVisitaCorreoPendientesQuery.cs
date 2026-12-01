@@ -59,45 +59,23 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
         if (pendientes.Count == 0) return [];
 
         var centroIds = pendientes.Where(p => p.sugerencia.CentroId is not null).Select(p => p.sugerencia.CentroId!.Value).Distinct().ToList();
-        // Centro.ClienteId repunta contra Empresas desde F3b: "Cliente" es una
-        // Empresa contraparte (Empresa.CrearComoCliente). Nombre y Cliente del
-        // Centro en una sola ida (R-09): el left join conserva el Centro aunque
-        // su Cliente no se vea, que se queda sin Cliente como con la lectura
-        // aparte de antes.
-        var centrosConCliente = await (
-            from centro in centrosContext.Centros
-            where centroIds.Contains(centro.Id)
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id into clientesDelCentro
-            from cliente in clientesDelCentro.DefaultIfEmpty()
-            select new
-            {
-                centro.Id,
-                centro.Nombre,
-                ClienteId = cliente == null ? (Guid?)null : cliente.Id,
-                RazonSocial = cliente == null ? null : cliente.RazonSocial
-            })
-            .ToListAsync(cancellationToken);
-        var nombresCentro = centrosConCliente.ToDictionary(c => c.Id, c => c.Nombre);
-        var clientesPorCentro = centrosConCliente
-            .Where(c => c.ClienteId is not null)
-            .ToDictionary(c => c.Id, c => (c.ClienteId, c.RazonSocial));
+        var centros = await NombreYClienteDeCentros.LeerAsync(centrosContext, empresasContext, centroIds, cancellationToken);
 
         return pendientes
             .Select(p =>
             {
-                var cliente = p.sugerencia.CentroId is { } centroId && clientesPorCentro.TryGetValue(centroId, out var c)
-                    ? c : ((Guid?)null, (string?)null);
+                var centro = p.sugerencia.CentroId is { } centroId && centros.TryGetValue(centroId, out var c) ? c : null;
 
                 return new SugerenciaVisitaCorreoPendienteDto(
                     p.sugerencia.Id,
                     p.sugerencia.CentroId,
-                    p.sugerencia.CentroId is { } cid && nombresCentro.TryGetValue(cid, out var nombre) ? nombre : null,
+                    centro?.Nombre,
                     p.sugerencia.FechaInicioSugerida,
                     p.sugerencia.Resumen,
                     p.Canal,
                     p.sugerencia.CreadaEnUtc,
-                    ClienteId: cliente.Item1,
-                    ClienteNombre: cliente.Item2);
+                    ClienteId: centro?.ClienteId,
+                    ClienteNombre: centro?.ClienteNombre);
             })
             .ToList();
     }

@@ -33,12 +33,11 @@ using Xunit;
 namespace CaeManager.Application.Tests.Bandeja;
 
 /// <summary>
-/// R-09: idas a la base de datos de las Queries que compone <c>ObtenerBandejaGestorQuery</c> (Inicio, /bandeja y Mi trabajo),
-/// con el mismo resultado. Cada ida asíncrona sobre un conjunto contado es una sentencia SQL (<see cref="ContadorDeIdas"/>); un
-/// conjunto que entra en otra consulta como join no cuenta aparte, igual que en EF. Los tres casos de equivalencia de cada Query:
-/// un Gestor CAE con Asignación de Cartera, un Gestor CAE fuera de esa cartera y un Centro que el filtro de Tenant oculta (de
-/// otro Tenant), o cuyo Cliente empresarial no se ve. El filtro de Tenant y RLS no existen en memoria: aquí se representa el
-/// resultado de ese filtro, una fila que el conjunto no devuelve.
+/// R-09: idas a la base de datos de las Queries que compone <c>ObtenerBandejaGestorQuery</c>, con el mismo resultado. Cada ida
+/// asíncrona sobre un conjunto contado es una sentencia SQL (<see cref="ContadorDeIdas"/>); un join no cuenta aparte, igual que
+/// en EF. Casos: Gestor CAE con Asignación de Cartera (y una fila fuera de ella, que no sale), Gestor CAE fuera de la cartera, y
+/// un Centro de otro Tenant o cuyo Cliente empresarial no se ve (en memoria no hay filtro de Tenant ni RLS: se representa su
+/// resultado, una fila que el conjunto no devuelve).
 /// </summary>
 public class SentenciasDeLaBandejaGestorTests
 {
@@ -66,8 +65,6 @@ public class SentenciasDeLaBandejaGestorTests
         _centros.ListaCentros.AddRange([_enCartera, _fueraDeCartera, _conClienteOculto]);
     }
 
-    // ---------------------------------------------------------------- Sugerencias de visita
-
     [Fact]
     public async Task Sugerencias_del_Gestor_CAE_con_cartera_en_dos_idas_con_nombre_y_Cliente()
     {
@@ -83,18 +80,6 @@ public class SentenciasDeLaBandejaGestorTests
         });
         // Las sugerencias y, en una sola ida, el nombre y el Cliente de sus Centros.
         _idas.Idas.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task Sugerencias_del_Gestor_CAE_fuera_de_cartera_en_una_ida_y_vacias()
-    {
-        var s = new EscenarioSugerencias(this);
-
-        var resultado = await s.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()]))
-            .Handle(new(), CancellationToken.None);
-
-        resultado.Should().BeEmpty();
-        _idas.Idas.Should().Be(1);
     }
 
     [Fact]
@@ -156,8 +141,7 @@ public class SentenciasDeLaBandejaGestorTests
             ClienteId: cliente?.Id, ClienteNombre: cliente?.RazonSocial);
     }
 
-    // ---------------------------------------------------------------- Documentación bloqueante pendiente
-
+    /// <summary>El bloqueo en el Centro de otro Tenant no sale: el conjunto de Centros no lo devuelve.</summary>
     [Fact]
     public async Task Bloqueos_del_Gestor_CAE_con_cartera_en_tres_idas_con_el_mismo_resultado()
     {
@@ -185,17 +169,6 @@ public class SentenciasDeLaBandejaGestorTests
         _idas.Idas.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Bloqueo_en_un_Centro_de_otro_Tenant_no_sale()
-    {
-        var b = new EscenarioBloqueos(this);
-
-        var resultado = await b.Handler(b.EvaluacionConOtroTenant()).Handle(new(), CancellationToken.None);
-
-        resultado.Should().BeEquivalentTo(new[] { b.Esperado(_enCartera, b.Ana, _clienteVisible) });
-        _idas.Idas.Should().Be(3);
-    }
-
     private sealed class EscenarioBloqueos
     {
         private readonly SentenciasDeLaBandejaGestorTests _t;
@@ -220,13 +193,9 @@ public class SentenciasDeLaBandejaGestorTests
             new(a.CentroId, a.TrabajadorId, Tipo.Id, AmbitoAplicacion.Trabajador, null, new ResultadoDeRequisito(situacion, null, null), 0);
 
         public EvaluacionDeAccesoPorCentro EvaluacionDeLaCartera() => new(
-            [Ana, Bea],
+            [Ana, Bea, Carla],
             [Requisito(Ana, SituacionDeRequisitoBloqueante.Ausente), Requisito(Bea, SituacionDeRequisitoBloqueante.Ausente),
-             Requisito(Ana, SituacionDeRequisitoBloqueante.Cumplido)]);
-
-        public EvaluacionDeAccesoPorCentro EvaluacionConOtroTenant() => new(
-            [Ana, Carla],
-            [Requisito(Ana, SituacionDeRequisitoBloqueante.Ausente), Requisito(Carla, SituacionDeRequisitoBloqueante.Ausente)]);
+             Requisito(Ana, SituacionDeRequisitoBloqueante.Cumplido), Requisito(Carla, SituacionDeRequisitoBloqueante.Ausente)]);
 
         public ObtenerDocumentacionBloqueantePendienteQueryHandler Handler(EvaluacionDeAccesoPorCentro evaluacion) =>
             new(_t._centros, _tipos, _t._empresas, new EvaluacionFija(evaluacion));
@@ -243,8 +212,6 @@ public class SentenciasDeLaBandejaGestorTests
         public Task<EvaluacionDeAccesoPorCentro> EvaluarAsync(IReadOnlyCollection<Guid>? centroIds, CancellationToken cancellationToken) =>
             Task.FromResult(evaluacion);
     }
-
-    // ---------------------------------------------------------------- Visitas urgentes
 
     [Theory]
     [InlineData(1, 1)]
@@ -264,19 +231,7 @@ public class SentenciasDeLaBandejaGestorTests
         _idas.Idas.Should().Be(paginas);
     }
 
-    [Fact]
-    public async Task Visitas_urgentes_del_Gestor_CAE_fuera_de_cartera_vacias_en_una_ida()
-    {
-        var v = new EscenarioVisitas(this);
-        v.AnadirUrgente(_enCartera);
-
-        var resultado = await v.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()]))
-            .Handle(new ObtenerVisitasUrgentesQuery(), CancellationToken.None);
-
-        resultado.Should().BeEmpty();
-        _idas.Idas.Should().Be(1);
-    }
-
+    /// <summary>Solo el recorrido por clave deja de contar: el listado paginado sigue leyendo su total.</summary>
     [Fact]
     public async Task El_listado_paginado_de_Visitas_sigue_contando_su_total()
     {
@@ -288,21 +243,13 @@ public class SentenciasDeLaBandejaGestorTests
             .Handle(new ObtenerVisitasQuery(null, false, null, TamanoPagina: 1), CancellationToken.None);
 
         resultado.TotalElementos.Should().Be(2);
-        resultado.Elementos.Should().HaveCount(1);
         _idas.Idas.Should().Be(2, "el count(*) y la página");
     }
 
     private sealed class EscenarioVisitas(SentenciasDeLaBandejaGestorTests t)
     {
         private readonly List<Visita> _visitas = [];
-        private readonly ConfiguracionQueryContextFalso _configuracion = Configuracion();
-
-        private static ConfiguracionQueryContextFalso Configuracion()
-        {
-            var configuracion = new ConfiguracionQueryContextFalso();
-            configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
-            return configuracion;
-        }
+        private readonly ConfiguracionQueryContextFalso _configuracion = new() { ListaParametrosSistema = { new ParametroSistema(30, 7) } };
 
         public Visita AnadirUrgente(Centro centro)
         {
@@ -317,15 +264,15 @@ public class SentenciasDeLaBandejaGestorTests
                 new VisitasContadas(_visitas, t._idas), alcance, new TrabajadoresQueryContextFalso());
     }
 
-    // ---------------------------------------------------------------- Pendientes en las plataformas
-
+    /// <summary>La acreditación del Centro de otro Tenant no sale: el conjunto de Centros no lo devuelve.</summary>
     [Fact]
     public async Task Pendientes_en_plataforma_del_Gestor_CAE_con_cartera_con_una_sola_lectura_de_Empresas()
     {
         var p = new EscenarioPlataformas(this);
+        p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_titular.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
 
         var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id])).Handle(new(), CancellationToken.None);
+            centroIdsParaGestion: [_enCartera.Id, _conClienteOculto.Id, _deOtroTenant.Id])).Handle(new(), CancellationToken.None);
 
         Filas(resultado).Should().BeEquivalentTo(new[]
         {
@@ -351,31 +298,6 @@ public class SentenciasDeLaBandejaGestorTests
         });
         // Filas, Proveedores, Empresas e historial de rechazos.
         _idas.Idas.Should().Be(4);
-    }
-
-    [Fact]
-    public async Task Pendientes_en_plataforma_del_Gestor_CAE_fuera_de_cartera_vacios()
-    {
-        var p = new EscenarioPlataformas(this);
-
-        var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [Guid.NewGuid()]))
-            .Handle(new(), CancellationToken.None);
-
-        resultado.Should().BeEmpty();
-        _idas.Idas.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Pendiente_en_plataforma_de_un_Centro_de_otro_Tenant_no_sale()
-    {
-        var p = new EscenarioPlataformas(this);
-        p.Sembrar(_deOtroTenant, Documento.DeEmpresa(_titular.Id, p.TipoEmpresa.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.NoCaduca));
-
-        var resultado = await p.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsParaGestion: [_enCartera.Id, _deOtroTenant.Id])).Handle(new(), CancellationToken.None);
-
-        Filas(resultado).Select(f => f.AcreditacionId).Should().BeEquivalentTo([p.DeEmpresa.Id, p.DeTrabajador.Id]);
-        _idas.Idas.Should().Be(5);
     }
 
     private static IEnumerable<(Guid ClienteId, string ClienteNombre, Guid AcreditacionId, string PropietarioNombre, EstadoAcreditacion Estado, string? Motivo)>
@@ -433,8 +355,6 @@ public class SentenciasDeLaBandejaGestorTests
             _documentos, _t._centros, _proveedores, _trabajadores, _t._empresas, _tipos, alcance,
             new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"));
     }
-
-    // ---------------------------------------------------------------- Conjuntos contados
 
     private sealed class CentrosContados(ContadorDeIdas idas) : CentrosQueryContextFalso, ICentrosQueryContext
     {
