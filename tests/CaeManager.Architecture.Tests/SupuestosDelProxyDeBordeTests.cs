@@ -60,7 +60,7 @@ public class SupuestosDelProxyDeBordeTests
     public void El_sitio_comprime_con_el_snippet_que_le_corresponde_y_con_sus_exclusiones(
         string cabeceraDelSitio, string snippetDelSitio)
     {
-        var lineas = File.ReadAllText(RutaDeDespliegue("Caddyfile")).Replace("\r\n", "\n").Split('\n');
+        var lineas = LineasNormalizadas(File.ReadAllText(RutaDeDespliegue("Caddyfile")));
 
         var aplicacion = BloqueDeNivelSuperior(lineas, "(comprimir) {");
         DirectivasDelNivel(aplicacion).Should().Contain("encode @comprimible zstd gzip",
@@ -80,36 +80,88 @@ public class SupuestosDelProxyDeBordeTests
         DirectivasDelNivel(SubBloque(publica, "@comprimible_publica {")).Should()
             .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range");
 
-        var sinComentarios = lineas.Select(l => l.Trim()).Where(l => !l.StartsWith('#'));
-        sinComentarios.Count(l => Regex.IsMatch(l, @"^encode(\s|$)")).Should().Be(2,
+        lineas.Count(l => Regex.IsMatch(l, @"^encode( |$)", RegexOptions.IgnoreCase)).Should().Be(2,
             "solo los encode de los dos snippets (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
 
         var importsDelSitio = DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio))
-            .Where(d => d.StartsWith("import comprimir", StringComparison.Ordinal)).ToList();
+            .Where(EsImportDeCompresion).ToList();
         importsDelSitio.Should().Equal(new[] { $"import {snippetDelSitio}" },
             $"el sitio '{cabeceraDelSitio}' tiene que importar solo '{snippetDelSitio}' y en su propio nivel: dentro de " +
             "reverse_proxy o de un handle no vale (Caddy lo rechaza, o solo comprime esa rama), y un segundo snippet " +
             "volvería a comprimir lo que el de la aplicación excluye (BREACH)");
 
-        sinComentarios.Count(l => Regex.IsMatch(l, @"^import comprimir(_publica)?$")).Should().Be(3,
-            "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque");
+        lineas.Count(EsImportDeCompresion).Should().Be(3,
+            "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque " +
+            "ni de otro snippet (cuenta cualquier import cuyo destino empiece por 'comprimir', con cualquier separador)");
     }
 
     /// <summary>
+    /// El normalizador es lo que impide que un separador distinto del espacio
+    /// simple evada las comparaciones (Caddy parte los tokens por cualquier
+    /// espacio en blanco): todas estas grafías son el mismo
+    /// <c>import comprimir_publica</c> para Caddy y tienen que serlo para el test.
+    /// </summary>
+    [Theory]
+    [InlineData("import\tcomprimir_publica")]
+    [InlineData("\timport\tcomprimir_publica\t")]
+    [InlineData("import   comprimir_publica  ")]
+    [InlineData("import \t comprimir_publica\r")]
+    [InlineData("import comprimir_publica # y un comentario")]
+    [InlineData("import comprimir_publica #sin espacio tras la almohadilla")]
+    [InlineData("import \"comprimir_publica\"")]
+    [InlineData("import `comprimir_publica`")]
+    public void La_normalizacion_unifica_el_separador_y_descarta_comentarios_y_comillas(string linea)
+    {
+        LineasNormalizadas(linea).Should().Equal("import comprimir_publica");
+        EsImportDeCompresion(LineasNormalizadas(linea).Single()).Should().BeTrue();
+    }
+
+    [Fact]
+    public void La_normalizacion_descarta_lineas_vacias_y_de_comentario()
+    {
+        LineasNormalizadas("# solo comentario\n\n \t \n\t# otro\nencode\tgzip\r\n")
+            .Should().Equal("encode gzip");
+    }
+
+    /// <summary>
+    /// Cada línea con cualquier espacio en blanco colapsado a un único espacio y
+    /// recortada, sin el comentario final, sin comillas (Caddy quita las comillas
+    /// del token: <c>import "comprimir_publica"</c> es el mismo import) y sin las
+    /// líneas vacías o solo de comentario. Todas las comparaciones de directivas
+    /// de este fichero se hacen sobre esta forma y no sobre el texto crudo.
+    /// </summary>
+    private static string[] LineasNormalizadas(string caddyfile) =>
+        caddyfile.Split('\n')
+            .Select(l => Regex.Replace(l, "[\"`]", ""))
+            .Select(l => Regex.Replace(l, @"(^|\s)#.*$", ""))
+            .Select(l => Regex.Replace(l, @"\s+", " ").Trim())
+            .Where(l => l.Length > 0)
+            .ToArray();
+
+    /// <summary>
+    /// Un <c>import</c> cuyo destino empieza por <c>comprimir</c>: sin distinguir
+    /// mayúsculas (más estricto que Caddy, así que ante la duda da rojo) y con
+    /// cualquier argumento de más, que tampoco lo deja pasar.
+    /// </summary>
+    private static bool EsImportDeCompresion(string directiva) =>
+        Regex.IsMatch(directiva, @"^import comprimir", RegexOptions.IgnoreCase);
+
+    private static int Llaves(string linea) => linea.Count(c => c == '{') - linea.Count(c => c == '}');
+
+    /// <summary>
     /// Las directivas del primer nivel de un bloque (sin las de sus subbloques),
-    /// recortadas y sin comentarios. La profundidad se cuenta por llaves, no por
-    /// sangría: una línea mal sangrada dentro de <c>reverse_proxy</c> sigue
-    /// estando dentro.
+    /// ya normalizadas. La profundidad se cuenta por llaves, no por sangría: una
+    /// línea mal sangrada dentro de <c>reverse_proxy</c> sigue estando dentro.
     /// </summary>
     private static List<string> DirectivasDelNivel(string[] bloque)
     {
         var directivas = new List<string>();
         var profundidad = 0;
-        foreach (var linea in bloque.Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')))
+        foreach (var linea in bloque)
         {
             if (profundidad == 0)
                 directivas.Add(linea);
-            profundidad += linea.Count(c => c == '{') - linea.Count(c => c == '}');
+            profundidad += Llaves(linea);
         }
         return directivas;
     }
@@ -120,16 +172,13 @@ public class SupuestosDelProxyDeBordeTests
     /// </summary>
     private static string[] SubBloque(string[] bloque, string cabecera)
     {
-        var inicio = Array.FindIndex(bloque, l => l.Trim() == cabecera);
+        var inicio = Array.FindIndex(bloque, l => l == cabecera);
         inicio.Should().BeGreaterThan(-1, $"sin encontrar '{cabecera}' este trinquete no mira nada");
 
         var profundidad = 0;
         for (var i = inicio; i < bloque.Length; i++)
         {
-            var linea = bloque[i].Trim();
-            if (linea.StartsWith('#'))
-                continue;
-            profundidad += linea.Count(c => c == '{') - linea.Count(c => c == '}');
+            profundidad += Llaves(bloque[i]);
             if (profundidad == 0)
                 return bloque[(inicio + 1)..i];
         }
@@ -137,20 +186,33 @@ public class SupuestosDelProxyDeBordeTests
     }
 
     /// <summary>
-    /// Las líneas de un bloque de primer nivel del Caddyfile, desde su cabecera
-    /// exacta hasta la llave que lo cierra en la columna 0. Comparación exacta
-    /// de línea: "talveg.es {" no debe casar con "staging.talveg.es {".
+    /// Las líneas normalizadas de un bloque de primer nivel del Caddyfile, desde su
+    /// cabecera exacta (una sola, a profundidad 0) hasta la llave que lo cierra,
+    /// contada por llaves y no por columna. Comparación exacta de línea:
+    /// "talveg.es {" no debe casar con "staging.talveg.es {".
     /// </summary>
     private static string[] BloqueDeNivelSuperior(string[] lineas, string cabecera)
     {
-        var inicio = Array.IndexOf(lineas, cabecera);
-        inicio.Should().BeGreaterThan(-1,
-            $"sin encontrar '{cabecera}' este trinquete daría verde sin haber mirado nada");
+        var cabeceras = new List<int>();
+        var profundidad = 0;
+        for (var i = 0; i < lineas.Length; i++)
+        {
+            if (profundidad == 0 && lineas[i] == cabecera)
+                cabeceras.Add(i);
+            profundidad += Llaves(lineas[i]);
+        }
+        cabeceras.Should().ContainSingle(
+            $"sin encontrar '{cabecera}' este trinquete daría verde sin haber mirado nada, y dos bloques iguales no son un Caddyfile válido");
 
-        var fin = Array.IndexOf(lineas, "}", inicio);
-        fin.Should().BeGreaterThan(inicio, $"el bloque '{cabecera}' tiene que cerrarse");
-
-        return lineas[(inicio + 1)..fin];
+        var inicio = cabeceras[0];
+        profundidad = 0;
+        for (var i = inicio; i < lineas.Length; i++)
+        {
+            profundidad += Llaves(lineas[i]);
+            if (profundidad == 0)
+                return lineas[(inicio + 1)..i];
+        }
+        throw new InvalidOperationException($"el bloque '{cabecera}' no se cierra");
     }
 
     [Theory]
