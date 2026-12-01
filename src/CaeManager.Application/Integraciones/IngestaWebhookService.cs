@@ -498,8 +498,10 @@ public class IngestaWebhookService(
             if (posicion < 0)
                 return false;
 
+            // «cid:» ha de empezar una palabra: en «acid:logo» o «x-cid:logo» no es el esquema cid, y se sigue buscando.
+            var empiezaCita = posicion == 0 || !EsCaracterDeIdentificadorPrevio(cuerpoHtml[posicion - 1]);
             var fin = posicion + cita.Length;
-            if (fin == cuerpoHtml.Length || !EsCaracterDeIdentificador(cuerpoHtml[fin]))
+            if (empiezaCita && (fin == cuerpoHtml.Length || !EsCaracterDeIdentificador(cuerpoHtml[fin])))
                 return true;
 
             desde = posicion + 1;
@@ -511,5 +513,7 @@ public class IngestaWebhookService(
     // Un Content-ID admite casi cualquier signo de RFC 5322 (image001.png@01D9..., logo=v2, a/b): la cita solo acaba en un
     // terminador explícito de HTML o CSS (comilla, espacio, paréntesis, ángulo, punto y coma, coma, & de una entidad). Cualquier
     // otro carácter sigue siendo del identificador, y en la duda el adjunto no es en línea.
+    private static bool EsCaracterDeIdentificadorPrevio(char c) => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or ':';
+
     private static bool EsCaracterDeIdentificador(char c) => !(char.IsWhiteSpace(c) || c is '"' or '\'' or ')' or '<' or '>' or ';' or ',' or '&' or '\\');
 }

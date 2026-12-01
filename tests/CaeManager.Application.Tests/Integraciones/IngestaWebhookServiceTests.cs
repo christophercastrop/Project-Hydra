@@ -1089,7 +1089,7 @@ public class IngestaWebhookServiceTests
     // Las tres condiciones a la vez.
     [InlineData(true, "image/png", "firma001@01D9", CuerpoConFirma, true)]
     [InlineData(true, "IMAGE/JPEG", "firma001@01D9", CuerpoConFirma, true)]
-    // El contentId se compara sin ángulos y sin distinguir mayúsculas, en los dos lados.
+    // El contentId se compara sin ángulos en el contentId y sin distinguir mayúsculas en ninguno de los dos lados.
     [InlineData(true, "image/png", "<firma001@01D9>", CuerpoConFirma, true)]
     [InlineData(true, "image/png", "FIRMA001@01d9", CuerpoConFirma, true)]
     [InlineData(true, "image/png", "<Firma001@01d9>", "<IMG SRC='CID:FIRMA001@01D9'>", true)]
@@ -1115,6 +1115,10 @@ public class IngestaWebhookServiceTests
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo=v2\">", false)]
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo/v2\">", false)]
     [InlineData(true, "image/png", "logo", "<img src=\"cid:logo&quot;>", true)]
+    // «cid:» ha de empezar una palabra: un sufijo de otro identificador (acid:, x-cid:) no es una cita, y la búsqueda sigue.
+    [InlineData(true, "image/png", "logo", "<p>acid:logo</p>", false)]
+    [InlineData(true, "image/png", "logo", "<p>x-cid:logo</p>", false)]
+    [InlineData(true, "image/png", "logo", "<p>acid:logo</p><img src=\"cid:logo\">", true)]
     // Sin el prefijo cid: el identificador suelto en el cuerpo no basta.
     [InlineData(true, "image/png", "firma001@01D9", "<p>firma001@01D9</p>", false)]
     public void Solo_una_imagen_marcada_en_linea_y_citada_por_el_cuerpo_es_imagen_en_linea(

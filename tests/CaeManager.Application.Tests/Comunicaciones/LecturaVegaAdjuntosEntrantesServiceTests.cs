@@ -267,8 +267,10 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     [Fact]
     public async Task No_lee_las_imagenes_en_linea_y_no_gasta_el_tope_en_ellas()
     {
-        _tope = 3;
-        await AdjuntoAsync(isInline: true);
+        // Tope de 1 y la imagen en línea ingerida antes (la lectura va por orden de ingesta): si consumiera cupo, el adjunto real
+        // quedaría fuera del tope y no se leería.
+        _tope = 1;
+        await AdjuntoAsync(haceIngesta: TimeSpan.FromMinutes(1), isInline: true);
         var adjuntado = await AdjuntoAsync();
 
         (await Crear().LeerPendientesAsync(default)).Should().Be(1);
