@@ -1,6 +1,8 @@
 using CaeManager.Web.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,6 +68,7 @@ public class OpcionesCircuitosBlazorTests
         var configuracion = new ConfigurationBuilder().AddInMemoryCollection(valores).Build();
         var servicios = new ServiceCollection();
         servicios.AddSingleton<IConfiguration>(configuracion);
+        servicios.AddSingleton<IWebHostEnvironment, EntornoDePrueba>();
         servicios.AddLogging();
         servicios.AddRazorComponents()
             .AddInteractiveServerComponents(opciones => OpcionesCircuitosBlazor.ConfigurarCircuito(opciones, configuracion))
@@ -81,5 +84,16 @@ public class OpcionesCircuitosBlazorTests
         var tipoOpciones = typeof(IOptions<>).MakeGenericType(typeof(HubOptions<>).MakeGenericType(hubReal));
         return (HubOptions)tipoOpciones.GetProperty(nameof(IOptions<HubOptions>.Value))!
             .GetValue(proveedor.GetRequiredService(tipoOpciones))!;
+    }
+
+    // Lo pide la configuración de los inicializadores JS de los circuitos; sin ficheros, no aporta ninguno.
+    private sealed class EntornoDePrueba : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "CaeManager.Web";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public string EnvironmentName { get; set; } = "Production";
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string WebRootPath { get; set; } = AppContext.BaseDirectory;
     }
 }

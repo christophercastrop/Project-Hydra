@@ -85,6 +85,20 @@ public class LimitadorConexionesBlazorTests
     }
 
     [Fact]
+    public void Los_cupos_por_defecto_quedan_fijados_y_un_cupo_a_cero_no_es_valido()
+    {
+        var opciones = new OpcionesLimitadorBlazor();
+        opciones.ConexionesSimultaneas.Should().Be(20);
+        opciones.NegociacionesPorMinuto.Should().Be(60);
+        opciones.DesconexionesPorMinuto.Should().Be(60);
+        opciones.SonValidas().Should().BeTrue();
+
+        new OpcionesLimitadorBlazor { ConexionesSimultaneas = 0 }.SonValidas().Should().BeFalse();
+        new OpcionesLimitadorBlazor { NegociacionesPorMinuto = 0 }.SonValidas().Should().BeFalse();
+        new OpcionesLimitadorBlazor { DesconexionesPorMinuto = -1 }.SonValidas().Should().BeFalse();
+    }
+
+    [Fact]
     public void La_clave_es_el_Actor_real_autenticado_y_nada_mas()
     {
         var id = Guid.Parse("0f0f0f0f-0000-0000-0000-00000000000a");
@@ -105,7 +119,12 @@ public class LimitadorConexionesBlazorTests
         var abiertas = new[] { servidor.ConectarAsync("a"), servidor.ConectarAsync("a") };
         await servidor.EsperarDentroAsync(2);
 
-        (await servidor.ConectarAsync("a")).Should().Be(HttpStatusCode.TooManyRequests);
+        using (var rechazo = await servidor.Cliente.SendAsync(Peticion(HttpMethod.Get, "/_blazor?id=prueba", "a")))
+        {
+            rechazo.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            (await rechazo.Content.ReadAsStringAsync()).Should().BeEmpty("el 429 de transporte tampoco se reejecuta hacia /not-found");
+        }
+
         var otroUsuario = servidor.ConectarAsync("b");
         await servidor.EsperarDentroAsync(3);
 

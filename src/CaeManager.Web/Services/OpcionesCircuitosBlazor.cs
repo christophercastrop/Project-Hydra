@@ -12,11 +12,11 @@ namespace CaeManager.Web.Services;
 /// </summary>
 public static class OpcionesCircuitosBlazor
 {
-    /// <summary>32 KB, el valor por defecto de SignalR, fijado: cada mensaje del cliente se almacena entero antes de
-    /// procesarse. Los ficheros de <c>InputFile</c> viajan por streaming en trozos menores y no dependen de él.</summary>
+    /// <summary>32 KB, el valor por defecto de SignalR, fijado: cada mensaje de la conexión SignalR se almacena entero
+    /// antes de procesarse. Los ficheros de <c>InputFile</c> viajan por streaming en trozos menores y no dependen de él.</summary>
     public const long TamanoMaximoMensajeRecibido = 32 * 1024;
 
-    /// <summary>1, el valor por defecto, fijado: un cliente no ejecuta invocaciones del hub en paralelo.</summary>
+    /// <summary>1, el valor por defecto, fijado: una conexión SignalR no ejecuta invocaciones del hub en paralelo.</summary>
     public const int InvocacionesParalelasPorCliente = 1;
 
     public static void ConfigurarCircuito(CircuitOptions opciones, IConfiguration configuracion)

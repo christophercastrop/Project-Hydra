@@ -744,7 +744,7 @@ builder.Services.AddSolicitudDemo(builder.Configuration);
 // número.
 //
 // Los valores viven en OpcionesCircuitosBlazor, que fija también los límites del hub
-// (mensaje recibido de 32 KB, una invocación a la vez por cliente) y cuyo test
+// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR) y cuyo test
 // impide relajarlos sin tocarlo (OWASP API4:2023).
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(opcionesCircuito =>
