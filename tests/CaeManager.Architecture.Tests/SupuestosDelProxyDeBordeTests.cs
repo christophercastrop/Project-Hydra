@@ -52,20 +52,85 @@ public class SupuestosDelProxyDeBordeTests
     /// importa el suyo en su propio nivel. Un <c>encode</c> suelto en otro bloque
     /// comprimiría los 206 parciales, cuyo <c>Content-Range</c> cuenta bytes sin
     /// comprimir, y sin las exclusiones de la aplicación.
+    ///
+    /// <para>
+    /// El Caddyfile se lee como lo lee Caddy 2.11.4: variables de entorno sustituidas
+    /// antes del lexer, tokens con el lexer de Caddy portado (<see cref="LexerCaddyfile"/>)
+    /// y bloques con las reglas de llaves de parse.go (<see cref="ArbolCaddyfile"/>). Por
+    /// eso dos grafías que Caddy lee igual dan el mismo resultado aquí, y no hace falta
+    /// prohibir comillas, tabuladores, comentarios ni continuaciones de línea.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Cada_sitio_comprime_con_el_snippet_que_le_corresponde_y_con_sus_exclusiones()
+    {
+        ComprobarLaCompresion(File.ReadAllText(RutaDeDespliegue("Caddyfile")));
+    }
+
+    /// <summary>Grafías que Caddy lee exactamente igual que el Caddyfile real: tienen que seguir en verde.</summary>
+    [Theory]
+    [InlineData("{$DOMINIO} {\n\timport comprimir\n", "{$DOMINIO} {\n\t\"import\"\t`comprimir` # comentario\n")]
+    [InlineData("encode @comprimible zstd gzip", "encode @comprimible \\\n\t\tzstd gzip")]
+    [InlineData("@comprimible {", "@comprimible \"{\"")]
+    [InlineData("not header Range *\n\t\tnot path", "not header Range <<FIN\n\t\t*\n\t\tFIN\n\t\tnot path")]
+    public void Una_grafia_que_Caddy_lee_igual_sigue_en_verde(string original, string equivalente)
+    {
+        ComprobarLaCompresion(Cambiar(File.ReadAllText(RutaDeDespliegue("Caddyfile")), original, equivalente));
+    }
+
+    /// <summary>
+    /// Cambios que Caddy lee como compresión sin sus exclusiones y que una lectura por
+    /// líneas no veía: el primero esconde el primer <c>@comprimible</c> en una cadena
+    /// abierta por una comilla tras otra a mitad de token; el segundo, con una llave dentro
+    /// de una cadena, saca de <c>@comprimible</c> una de sus condiciones. Los demás: una
+    /// variable de entorno con valor por defecto, una continuación de línea y una
+    /// condición entrecomillada como un solo argumento.
     /// </summary>
     [Theory]
-    [InlineData("{$DOMINIO} {", "comprimir")]
-    [InlineData("staging.talveg.es {", "comprimir")]
-    [InlineData("talveg.es {", "comprimir_publica")]
-    public void El_sitio_comprime_con_el_snippet_que_le_corresponde_y_con_sus_exclusiones(
-        string cabeceraDelSitio, string snippetDelSitio)
+    [InlineData("to contain \"not path /cuenta /cuenta/*\"",
+        "(comprimir) {\n\t@comprimible {", "(comprimir) {\n\theader X-A\"b \"\n\t@comprimible {",
+        "\t}\n\tencode @comprimible zstd gzip", "\t}\n\tz\" x\"y\n\t@comprimible {\n\t\tnot header Range *\n\t}\n\tencode @comprimible zstd gzip")]
+    [InlineData("to contain \"not header Sec-Fetch-Site same-site\"",
+        "\t\tnot header Sec-Fetch-Site same-site\n\t}", "\t\theader X-Nada \"a { b\"\n\t}\n\t@otro {\n\t\tnot header Sec-Fetch-Site same-site\n\t\theader X-Nada \"a } b\"\n\t}")]
+    [InlineData("NO_DEFINIDA", "www.talveg.es {\n", "www.talveg.es {\n\t{$NO_DEFINIDA:encode} zstd gzip\n")]
+    [InlineData("{$DOMINIO}", "{$DOMINIO} {\n\timport comprimir\n", "{$DOMINIO} {\n\timport comprimir\n\timport \\\n\t\tcomprimir_publica\n")]
+    [InlineData("to contain \"not header Sec-Fetch-Site cross-site\"", "not header Sec-Fetch-Site cross-site", "not header \"Sec-Fetch-Site cross-site\"")]
+    public void Una_compresion_sin_sus_exclusiones_se_detecta_la_escriba_como_la_escriba(string motivo, params string[] cambios)
     {
-        var lineas = LineasNormalizadas(File.ReadAllText(RutaDeDespliegue("Caddyfile")));
+        var caddyfile = File.ReadAllText(RutaDeDespliegue("Caddyfile"));
+        for (var i = 0; i < cambios.Length; i += 2)
+            caddyfile = Cambiar(caddyfile, cambios[i], cambios[i + 1]);
 
-        var aplicacion = BloqueDeNivelSuperior(lineas, "(comprimir) {");
-        DirectivasDelNivel(aplicacion).Should().Contain("encode @comprimible zstd gzip",
+        var comprobar = () => ComprobarLaCompresion(caddyfile);
+
+        comprobar.Should().Throw<Exception>().WithMessage($"*{motivo}*");
+    }
+
+    private static void ComprobarLaCompresion(string caddyfile)
+    {
+        // Las dos variables del .env de producción se dejan como están: su valor no vive
+        // en el repositorio. Cualquier otra, o una con valor por defecto que no se use,
+        // podría ser cualquier texto para Caddy.
+        var variables = new List<string>();
+        var texto = LexerCaddyfile.SustituirVariablesDeEntorno(caddyfile, nombre =>
+        {
+            variables.Add(nombre);
+            return "{$" + nombre + "}";
+        });
+        variables.Should().BeSubsetOf(["DOMINIO", "ACME_EMAIL"],
+            "Caddy sustituye {$VAR} y {$VAR:por defecto} antes de leer los tokens, también en comentarios y comillas, " +
+            "y este test no conoce su valor: '{$NO_DEFINIDA:encode}' sería un encode suelto");
+
+        var bloques = ArbolCaddyfile.Leer(LexerCaddyfile.Tokenizar(texto));
+        var segmentos = bloques.SelectMany(b => b.Cuerpo.Segmentos).SelectMany(s => s.ConDescendientes()).ToList();
+
+        segmentos.Where(s => s.Tokens[0].Texto == "import").Should().OnlyContain(s => s.Tokens.Count == 2 && s.Bloques.Count == 0,
+            "un import con argumentos o con bloque sustituye {args[…]} y {blocks.…} en el snippet, y este test no expande esa sustitución");
+
+        var aplicacion = Bloque(bloques, "(comprimir)");
+        aplicacion.Segmentos.Select(Firma).Should().Contain("encode @comprimible zstd gzip",
             "el encode del snippet tiene que ir condicionado por el matcher que excluye Range, /cuenta y lo cross-site");
-        DirectivasDelNivel(SubBloque(aplicacion, "@comprimible {")).Should()
+        Matcher(aplicacion, "@comprimible").Segmentos.Select(Firma).Should()
             .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range")
             .And.Contain("not path /cuenta /cuenta/*",
                 "las pantallas de credenciales de /cuenta llevan secretos estables junto a la consulta reflejada (BREACH)")
@@ -74,244 +139,69 @@ public class SupuestosDelProxyDeBordeTests
             .And.Contain("not header Sec-Fetch-Site same-site",
                 "staging.talveg.es y talveg.es son del mismo sitio que la aplicación y también llevan la cookie Lax");
 
-        var publica = BloqueDeNivelSuperior(lineas, "(comprimir_publica) {");
-        DirectivasDelNivel(publica).Should().Contain("encode @comprimible_publica zstd gzip",
+        var publica = Bloque(bloques, "(comprimir_publica)");
+        publica.Segmentos.Select(Firma).Should().Contain("encode @comprimible_publica zstd gzip",
             "el encode de la web pública también va condicionado, al menos por Range");
-        DirectivasDelNivel(SubBloque(publica, "@comprimible_publica {")).Should()
+        Matcher(publica, "@comprimible_publica").Segmentos.Select(Firma).Should()
             .Contain("not header Range *", "un 206 comprimido deja de cuadrar con su Content-Range");
 
-        lineas.Count(l => Regex.IsMatch(l, @"^encode( |$)", RegexOptions.IgnoreCase)).Should().Be(2,
-            "solo los encode de los dos snippets (también sin argumentos o con tabulador): uno suelto en un sitio no llevaría las exclusiones");
+        segmentos.Count(s => s.Tokens[0].Texto == "encode").Should().Be(2,
+            "solo los encode de los dos snippets, a cualquier profundidad: uno suelto en un sitio no llevaría las exclusiones");
 
-        var importsDelSitio = DirectivasDelNivel(BloqueDeNivelSuperior(lineas, cabeceraDelSitio))
-            .Where(EsImportDeCompresion).ToList();
-        importsDelSitio.Should().Equal(new[] { $"import {snippetDelSitio}" },
-            $"el sitio '{cabeceraDelSitio}' tiene que importar solo '{snippetDelSitio}' y en su propio nivel: dentro de " +
-            "reverse_proxy o de un handle no vale (Caddy lo rechaza, o solo comprime esa rama), y un segundo snippet " +
-            "volvería a comprimir lo que el de la aplicación excluye (BREACH)");
+        foreach (var (sitio, snippet) in new[] { ("{$DOMINIO}", "comprimir"), ("staging.talveg.es", "comprimir"), ("talveg.es", "comprimir_publica") })
+            Bloque(bloques, sitio).Segmentos.Where(EsImportDeCompresion).Select(Firma).Should().Equal(new[] { $"import {snippet}" },
+                $"el sitio '{sitio}' tiene que importar solo '{snippet}' y en su propio nivel: dentro de reverse_proxy o de " +
+                "un handle no vale (Caddy lo rechaza, o solo comprime esa rama), y un segundo snippet volvería a comprimir " +
+                "lo que el de la aplicación excluye (BREACH)");
 
-        lineas.Count(EsImportDeCompresion).Should().Be(3,
-            "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque " +
-            "ni de otro snippet (cuenta cualquier import cuyo destino empiece por 'comprimir', con cualquier separador)");
+        segmentos.Count(EsImportDeCompresion).Should().Be(3,
+            "un import de compresión por sitio, en los tres que sirven contenido, y ninguno dentro de un subbloque ni de otro snippet");
     }
 
     /// <summary>
-    /// El normalizador es lo que impide que un separador distinto del espacio
-    /// simple evada las comparaciones (Caddy parte los tokens por cualquier
-    /// espacio en blanco): todas estas grafías son el mismo
-    /// <c>import comprimir_publica</c> para Caddy y tienen que serlo para el test.
+    /// Un <c>import</c> que nombra <c>comprimir</c> en cualquier argumento, sin distinguir
+    /// mayúsculas: más estricto que Caddy, así que ante la duda da rojo.
     /// </summary>
-    [Theory]
-    [InlineData("import\tcomprimir_publica")]
-    [InlineData("\timport\tcomprimir_publica\t")]
-    [InlineData("import   comprimir_publica  ")]
-    [InlineData("import \t comprimir_publica\r")]
-    [InlineData("import comprimir_publica # y un comentario")]
-    [InlineData("import comprimir_publica #sin espacio tras la almohadilla")]
-    public void La_normalizacion_unifica_el_separador_y_descarta_comentarios(string linea)
-    {
-        LineasNormalizadas(linea).Should().Equal("import comprimir_publica");
-        EsImportDeCompresion(LineasNormalizadas(linea).Single()).Should().BeTrue();
-    }
-
-    [Fact]
-    public void La_normalizacion_descarta_lineas_vacias_y_de_comentario()
-    {
-        LineasNormalizadas("# solo comentario\n\n \t \n\t# otro\nencode\tgzip\r\n")
-            .Should().Equal("encode gzip");
-    }
+    private static bool EsImportDeCompresion(SegmentoCaddyfile segmento) =>
+        segmento.Tokens[0].Texto == "import"
+        && segmento.Tokens.Skip(1).Any(t => t.Texto.Contains("comprimir", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Este trinquete lee el Caddyfile línea a línea, y Caddy lo lee por tokens:
-    /// lo que hace que un token no sea lo que parece en su línea (una barra
-    /// invertida que une la línea siguiente, un heredoc, unas comillas que
-    /// agrupan o abarcan líneas, una sustitución en tiempo de carga como
-    /// <c>{$VAR:valor}</c> o <c>{args[0]}</c>) no se puede ver desde aquí. Esas
-    /// construcciones están prohibidas en el Caddyfile, salvo las dos
-    /// sustituciones de entorno que ya usa. Cada elemento devuelto describe una.
+    /// Los textos de los tokens de una directiva separados por un espacio. Un token con
+    /// espacio, comillas o barra invertida, o vacío, se escribe entre comillas y escapado,
+    /// para que <c>not header "Sec-Fetch-Site cross-site"</c> (un solo argumento para
+    /// Caddy) no se confunda con <c>not header Sec-Fetch-Site cross-site</c>.
     /// </summary>
-    private static List<string> ConstruccionesQueElAnalisisNoVe(string caddyfile)
+    private static string Firma(SegmentoCaddyfile segmento) =>
+        string.Join(' ', segmento.Tokens.Select(t =>
+            t.Texto.Length > 0 && !t.Texto.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\')
+                ? t.Texto
+                : "\"" + t.Texto.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""));
+
+    /// <summary>El cuerpo del único bloque de nivel superior con esas claves exactas.</summary>
+    private static BloqueCaddyfile Bloque(List<BloqueSuperiorCaddyfile> bloques, string claves)
     {
-        var problemas = new List<string>();
-
-        foreach (var cruda in caddyfile.Split('\n').Select(l => l.TrimEnd()))
-            if (cruda.EndsWith('\\'))
-                problemas.Add($"barra invertida al final de línea (también en un comentario): {cruda.Trim()}");
-
-        if (Regex.IsMatch(caddyfile, @"\r(?!\n)|[\x00-\x08\x0B\x0C\x0E-\x1F]"))
-            problemas.Add("un retorno de carro suelto o un carácter de control: Caddy los descarta dentro de un token y este test los toma por espacio");
-
-        foreach (var linea in LineasNormalizadas(caddyfile))
-        {
-            if (linea.Contains("<<"))
-                problemas.Add($"heredoc: {linea}");
-            if (linea.Contains('\\'))
-                problemas.Add($"barra invertida: {linea}");
-            if (linea.Count(c => c == '"') % 2 != 0 || linea.Count(c => c == '`') % 2 != 0)
-                problemas.Add($"comillas sin cerrar en la línea: {linea}");
-            if (linea[0] is '"' or '`')
-                problemas.Add($"directiva o matcher entrecomillado: {linea}");
-            if (linea.Contains('#'))
-                problemas.Add($"almohadilla pegada a un token (Caddy la lee como comentario, este test no): {linea}");
-            foreach (var token in linea.Split(' '))
-                if ((token.Contains('{') || token.Contains('}')) && token != "{" && token != "}"
-                    && !Regex.IsMatch(token, SustitucionPermitida))
-                    problemas.Add($"llave dentro de un token o sustitución no permitida ('{token}'): {linea}");
-            if (Regex.IsMatch(linea, @"import|encode|comprimir|^not |^@", RegexOptions.IgnoreCase)
-                && linea.IndexOfAny(['"', '`']) >= 0)
-                problemas.Add($"comillas en una directiva de compresión o de matcher: {linea}");
-        }
-        return problemas;
+        var encontrados = bloques.Where(b => string.Join(' ', b.Claves) == claves).ToList();
+        encontrados.Should().ContainSingle(
+            $"sin encontrar '{claves}' este trinquete daría verde sin haber mirado nada, y dos bloques iguales no son un Caddyfile válido");
+        return encontrados[0].Cuerpo;
     }
 
-    [Fact]
-    public void El_Caddyfile_no_usa_construcciones_que_el_analisis_por_lineas_no_ve()
+    /// <summary>El bloque del único matcher con nombre <paramref name="nombre"/> del nivel dado.</summary>
+    private static BloqueCaddyfile Matcher(BloqueCaddyfile bloque, string nombre)
     {
-        ConstruccionesQueElAnalisisNoVe(File.ReadAllText(RutaDeDespliegue("Caddyfile"))).Should().BeEmpty(
-            "Caddy lee tokens y este trinquete lee líneas: cualquiera de estas construcciones permitiría " +
-            "importar un segundo compresor o vaciar @comprimible sin que las aserciones lo vean");
+        var definiciones = bloque.Segmentos.Where(s => s.Tokens[0].Texto == nombre).ToList();
+        definiciones.Should().ContainSingle(s => s.Tokens.Count == 1 && s.Bloques.Count == 1,
+            $"'{nombre}' se define una sola vez y con bloque: con dos, este test podría mirar la que Caddy no usa");
+        return definiciones[0].Bloques[0];
     }
 
-    [Theory]
-    [InlineData("import \\\n\tcomprimir_publica")]
-    [InlineData("import {$NO_DEFINIDA:comprimir_publica}")]
-    [InlineData("{$NO_DEFINIDA:encode} zstd gzip")]
-    [InlineData("(z) {\n\timport {args[0]}\n}")]
-    [InlineData("not path \"/cuenta /cuenta/*\"")]
-    [InlineData("not header \"Sec-Fetch-Site cross-site\"")]
-    [InlineData("import \"comprimir_publica\"")]
-    [InlineData("import `comprimir_publica`")]
-    [InlineData("not header X-Nada <<TXT")]
-    [InlineData("not header X-Nada \"")]
-    [InlineData("not path /cuenta /cuenta/* # \\")]
-    [InlineData("# comentario con barra \\")]
-    [InlineData("import a\\ b")]
-    [InlineData("header X-Nada \"\n\tnot path /cuenta /cuenta/*\n\"")]
-    [InlineData("\"encode\" gzip")]
-    [InlineData("\"@comprimible\" {")]
-    [InlineData("\"comprimir\" {")]
-    [InlineData("import {env.X}")]
-    [InlineData("import {file.X}")]
-    [InlineData("not {\n\theader X-Nada }x\n}")]
-    [InlineData("not header X-Zzz a{")]
-    [InlineData("header X \"a\"# }")]
-    [InlineData("en\rcode zstd gzip")]
-    [InlineData("im\rport comprimir_publica")]
-    [InlineData("encode\u0001 gzip")]
-    public void Las_construcciones_que_el_analisis_por_lineas_no_ve_se_detectan(string caddyfile)
+    /// <summary>Sustituye la única aparición de <paramref name="original"/>, con los saltos de línea en LF.</summary>
+    private static string Cambiar(string caddyfile, string original, string nuevo)
     {
-        ConstruccionesQueElAnalisisNoVe(caddyfile).Should().NotBeEmpty();
-    }
-
-    /// <summary>
-    /// Cada línea con cualquier espacio en blanco colapsado a un único espacio y
-    /// recortada, sin el comentario final y sin las líneas vacías o solo de
-    /// comentario. Todas las comparaciones de directivas de este fichero se hacen
-    /// sobre esta forma y no sobre el texto crudo. Las comillas NO se quitan: dan
-    /// rojo en <see cref="ConstruccionesQueElAnalisisNoVe"/>.
-    /// </summary>
-    private static string[] LineasNormalizadas(string caddyfile) =>
-        caddyfile.Split('\n')
-            .Select(l => Regex.Replace(l, @"(^|\s)#.*$", ""))
-            .Select(l => Regex.Replace(l, @"\s+", " ").Trim())
-            .Where(l => l.Length > 0)
-            .ToArray();
-
-    /// <summary>
-    /// Un <c>import</c> que nombra <c>comprimir</c> en cualquier posición (también
-    /// como argumento de otro snippet): sin distinguir mayúsculas (más estricto
-    /// que Caddy, así que ante la duda da rojo) y con cualquier argumento de más,
-    /// que tampoco lo deja pasar.
-    /// </summary>
-    private static bool EsImportDeCompresion(string directiva) =>
-        Regex.IsMatch(directiva, @"^import .*comprimir", RegexOptions.IgnoreCase);
-
-    /// <summary>
-    /// Las únicas llaves dentro de un token que admite el Caddyfile: las dos
-    /// variables de entorno que ya usa y los placeholders de petición y de error
-    /// (<c>{uri}</c>, <c>{err.*}</c>). Cualquier otra, o una llave pegada a más
-    /// texto, da rojo en <see cref="ConstruccionesQueElAnalisisNoVe"/>.
-    /// </summary>
-    private const string SustitucionPermitida =
-        @"^[^{}]*\{(\$DOMINIO|\$ACME_EMAIL|uri|err\.status_code|err\.status_text)\}[^{}]*$";
-
-    /// <summary>
-    /// Caddy abre o cierra un bloque solo con un token que sea exactamente
-    /// <c>{</c> o <c>}</c>; <c>}x</c> o <c>a{</c> son tokens normales. Se cuentan
-    /// igual, y el resto de llaves está prohibido por
-    /// <see cref="ConstruccionesQueElAnalisisNoVe"/>.
-    /// </summary>
-    private static int Llaves(string linea)
-    {
-        var fichas = linea.Split(' ');
-        return fichas.Count(t => t == "{") - fichas.Count(t => t == "}");
-    }
-
-    /// <summary>
-    /// Las directivas del primer nivel de un bloque (sin las de sus subbloques),
-    /// ya normalizadas. La profundidad se cuenta por llaves, no por sangría: una
-    /// línea mal sangrada dentro de <c>reverse_proxy</c> sigue estando dentro.
-    /// </summary>
-    private static List<string> DirectivasDelNivel(string[] bloque)
-    {
-        var directivas = new List<string>();
-        var profundidad = 0;
-        foreach (var linea in bloque)
-        {
-            if (profundidad == 0)
-                directivas.Add(linea);
-            profundidad += Llaves(linea);
-        }
-        return directivas;
-    }
-
-    /// <summary>
-    /// El interior de un subbloque de primer nivel (p. ej. un matcher con nombre),
-    /// desde su cabecera exacta hasta la llave que lo cierra.
-    /// </summary>
-    private static string[] SubBloque(string[] bloque, string cabecera)
-    {
-        var inicio = Array.FindIndex(bloque, l => l == cabecera);
-        inicio.Should().BeGreaterThan(-1, $"sin encontrar '{cabecera}' este trinquete no mira nada");
-
-        var profundidad = 0;
-        for (var i = inicio; i < bloque.Length; i++)
-        {
-            profundidad += Llaves(bloque[i]);
-            if (profundidad == 0)
-                return bloque[(inicio + 1)..i];
-        }
-        throw new InvalidOperationException($"el subbloque '{cabecera}' no se cierra");
-    }
-
-    /// <summary>
-    /// Las líneas normalizadas de un bloque de primer nivel del Caddyfile, desde su
-    /// cabecera exacta (una sola, a profundidad 0) hasta la llave que lo cierra,
-    /// contada por llaves y no por columna. Comparación exacta de línea:
-    /// "talveg.es {" no debe casar con "staging.talveg.es {".
-    /// </summary>
-    private static string[] BloqueDeNivelSuperior(string[] lineas, string cabecera)
-    {
-        var cabeceras = new List<int>();
-        var profundidad = 0;
-        for (var i = 0; i < lineas.Length; i++)
-        {
-            if (profundidad == 0 && lineas[i] == cabecera)
-                cabeceras.Add(i);
-            profundidad += Llaves(lineas[i]);
-        }
-        cabeceras.Should().ContainSingle(
-            $"sin encontrar '{cabecera}' este trinquete daría verde sin haber mirado nada, y dos bloques iguales no son un Caddyfile válido");
-
-        var inicio = cabeceras[0];
-        profundidad = 0;
-        for (var i = inicio; i < lineas.Length; i++)
-        {
-            profundidad += Llaves(lineas[i]);
-            if (profundidad == 0)
-                return lineas[(inicio + 1)..i];
-        }
-        throw new InvalidOperationException($"el bloque '{cabecera}' no se cierra");
+        caddyfile = caddyfile.Replace("\r\n", "\n");
+        caddyfile.Split(original).Should().HaveCount(2, $"el cambio tiene que tocar exactamente un sitio: '{original}'");
+        return caddyfile.Replace(original, nuevo);
     }
 
     [Theory]
