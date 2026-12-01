@@ -197,8 +197,8 @@
   <data name="ReautenticacionContrasena" xml:space="preserve"><value>Contraseña actual</value></data>
   <data name="ReautenticacionContinuar" xml:space="preserve"><value>Continuar</value></data>
   <data name="ReautenticacionMicrosoftNoDisponible" xml:space="preserve">
-    <value>Por seguridad, desde una sesión iniciada con Microsoft no se puede configurar el segundo factor por ahora. Si necesitas activarlo, avisa a tu Administrador.</value>
-    <comment>Decisión A de 2026-12-01: volver a iniciar sesión con Microsoft no cuenta como autenticación reciente. «Por ahora»: hasta que el Acceso Condicional de Entra acredite la reautenticación. Sin jerga interna.</comment>
+    <value>Por seguridad, desde una sesión iniciada con Microsoft no se puede configurar el segundo factor por ahora.</value>
+    <comment>Decisión A de 2026-12-01: volver a iniciar sesión con Microsoft no cuenta como autenticación reciente. «Por ahora»: hasta que el Acceso Condicional de Entra acredite la reautenticación. Sin jerga interna, y sin prometer una salida que hoy no existe (ningún Administrador del Tenant puede activar el segundo factor de otra cuenta).</comment>
   </data>
   <data name="ReautenticacionEnCurso" xml:space="preserve"><value>Ya se está verificando esta cuenta. Espera un momento e inténtalo de nuevo.</value></data>
   <data name="AltaDosFactoresSesionObsoleta" xml:space="preserve"><value>Los datos de seguridad de la cuenta han cambiado desde que iniciaste esta sesión. Cierra la sesión y vuelve a iniciarla para activar la autenticación en dos pasos.</value></data>

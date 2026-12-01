@@ -702,7 +702,8 @@ public class SesionRevocableEnServidorTests
 
     /// <summary>
     /// #1831: tras el paso de Microsoft, el TOTP de TALVEG es un inicio interactivo y concede la marca de
-    /// autenticación reciente; un código de recuperación no, porque no prueba que la persona esté delante.
+    /// autenticación reciente; un código de recuperación no, porque Microsoft no la concede (decisión A de
+    /// 2026-12-01) y el código de recuperación no es el TOTP de TALVEG. Tras la contraseña, sí la lleva.
     /// </summary>
     [Theory]
     [InlineData(true, true)]

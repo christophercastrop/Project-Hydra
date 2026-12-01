@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -94,6 +93,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         cut.Find("[role=alert]").TextContent.Should().Contain("Sesión Privilegiada");
         _almacen.DosFactoresActivo.Should().BeFalse();
         _signIn.SesionReemitida.Should().BeFalse();
+        _revocaciones.DemasCerradas.Should().BeEmpty();
     }
 
     [Fact]
@@ -364,6 +364,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         _signIn.SesionReemitida.Should().BeFalse();
         ComprobarSalidaDeSesionObsoleta(cut);
         _registro.Mensajes.Should().ContainSingle(m => m.Contains("Alta de 2FA rechazada, la sesión lleva un sello obsoleto"));
+        _revocaciones.DemasCerradas.Should().BeEmpty("una cookie con el sello obsoleto no puede cerrar las demás sesiones de la cuenta");
     }
 
     [Fact]
@@ -373,6 +374,22 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         await EnviarCodigoAsync(cut);
 
         _almacen.DosFactoresActivo.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// La revocación de las demás sesiones va después de la reautenticación, del sello vigente y de un código
+    /// válido: con un código erróneo, quien tenga la cookie no puede cerrar la sesión de la persona legítima.
+    /// </summary>
+    [Fact]
+    public async Task Un_codigo_erroneo_no_activa_el_factor_ni_cierra_las_demas_sesiones()
+    {
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+        await MostrarClaveAsync(cut);
+        await cut.Find("#codigo").ChangeAsync(new ChangeEventArgs { Value = "000000" });
+        await cut.Find(".tarjeta-confirmacion form").SubmitAsync();
+
+        _almacen.DosFactoresActivo.Should().BeFalse();
+        _revocaciones.DemasCerradas.Should().BeEmpty();
     }
 
     /// <summary>

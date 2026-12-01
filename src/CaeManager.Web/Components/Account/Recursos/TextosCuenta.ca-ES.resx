@@ -191,7 +191,7 @@
   <data name="ReautenticacionContrasenaAyuda" xml:space="preserve"><value>Per seguretat, abans de configurar un segon factor has de tornar a introduir la teva contrasenya.</value></data>
   <data name="ReautenticacionContrasena" xml:space="preserve"><value>Contrasenya actual</value></data>
   <data name="ReautenticacionContinuar" xml:space="preserve"><value>Continua</value></data>
-  <data name="ReautenticacionMicrosoftNoDisponible" xml:space="preserve"><value>Per seguretat, des d'una sessió iniciada amb Microsoft encara no es pot configurar el segon factor. Si necessites activar-lo, avisa el teu Administrador.</value></data>
+  <data name="ReautenticacionMicrosoftNoDisponible" xml:space="preserve"><value>Per seguretat, des d’una sessió iniciada amb Microsoft encara no es pot configurar el segon factor.</value></data>
   <data name="ReautenticacionEnCurso" xml:space="preserve"><value>Ja s’està verificant aquest compte. Espera un moment i torna-ho a provar.</value></data>
   <data name="AltaDosFactoresSesionObsoleta" xml:space="preserve"><value>Les dades de seguretat del compte han canviat des que vas iniciar aquesta sessió. Tanca la sessió i torna a iniciar-la per activar l’autenticació en dos passos.</value></data>
   <data name="VerificacionInicioRechazado" xml:space="preserve"><value>No s’ha pogut completar l’inici de sessió. Torna a iniciar sessió.</value></data>
