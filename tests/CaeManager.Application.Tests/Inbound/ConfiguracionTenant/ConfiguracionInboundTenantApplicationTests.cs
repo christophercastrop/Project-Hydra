@@ -9,7 +9,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace CaeManager.Application.Tests.Inbound.Configuracion;
+namespace CaeManager.Application.Tests.Inbound.ConfiguracionTenant;
 
 /// <summary>
 /// Configuración de Inbound del Tenant TCE (IN-40b) con la puerta real <see cref="AutorizacionInbound"/>: la lee y la cambia
