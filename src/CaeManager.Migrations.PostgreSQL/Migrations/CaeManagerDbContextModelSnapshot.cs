@@ -8795,6 +8795,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("Descartado")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("DescartadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DescartadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DescripcionOtro")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTime?>("EliminadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8831,10 +8844,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("RiesgoId");
 
                     b.HasIndex("TenantId", "ContratoAccesoId", "RiesgoId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"DescripcionOtro\" IS NULL");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "RiesgoId", "DescripcionOtro")
+                        .IsUnique()
+                        .HasFilter("\"DescripcionOtro\" IS NOT NULL");
 
                     b.ToTable("RiesgosContrato", null, t =>
                         {
+                            t.HasCheckConstraint("CK_RiesgosContrato_DescarteCompleto", "\"Descartado\" = (\"DescartadoPorUsuarioId\" IS NOT NULL) AND \"Descartado\" = (\"DescartadoEnUtc\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_RiesgosContrato_DescripcionOtro", "\"DescripcionOtro\" IS NULL OR btrim(\"DescripcionOtro\") <> ''");
+
+                            t.HasCheckConstraint("CK_RiesgosContrato_UnaDecision", "NOT (\"Validado\" AND \"Descartado\")");
+
                             t.HasCheckConstraint("CK_RiesgosContrato_ValidacionCompleta", "\"Validado\" = (\"ValidadoPorUsuarioId\" IS NOT NULL) AND \"Validado\" = (\"ValidadoEnUtc\" IS NOT NULL)");
                         });
                 });
@@ -9099,7 +9123,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Vigencia", "\"VigenteHasta\" IS NULL OR \"VigenteHasta\" >= \"VigenteDesde\"");
 
-                            t.HasCheckConstraint("CK_AjustesRequisitoContrato_VigenciaSiFija", "(\"ModoVigencia\" IS DISTINCT FROM 'Fija' OR \"VigenciaMeses\" IS NOT NULL) AND (\"VigenciaMeses\" IS NULL OR (\"ModoVigencia\" = 'Fija' AND \"VigenciaMeses\" BETWEEN 1 AND 120))");
+                            t.HasCheckConstraint("CK_AjustesRequisitoContrato_VigenciaSiFija", "(\"ModoVigencia\" IS DISTINCT FROM 'Fija' OR \"VigenciaMeses\" IS NOT NULL) AND (\"VigenciaMeses\" IS NULL OR (\"ModoVigencia\" IS NOT DISTINCT FROM 'Fija' AND \"VigenciaMeses\" BETWEEN 1 AND 120))");
                         });
                 });
 

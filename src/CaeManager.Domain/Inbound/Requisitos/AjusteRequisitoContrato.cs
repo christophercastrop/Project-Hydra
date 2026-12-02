@@ -20,8 +20,15 @@ public enum ClaseAjusteRequisito
 
 /// <summary>
 /// Valores de un requisito de plantilla que un ajuste <see cref="ClaseAjusteRequisito.Modificar"/> sustituye en un contrato.
-/// Nulo es «el del requisito»; al menos uno va informado. <see cref="VigenciaMeses"/> solo acompaña a
-/// <see cref="ModoVigencia"/> fija. Una <see cref="ToleranciaDias"/> de 0 quita la tolerancia en ese contrato.
+/// Nulo es «el del requisito»; al menos uno va informado. Una <see cref="ToleranciaDias"/> de 0 quita la tolerancia en ese
+/// contrato.
+/// <para>
+/// <b>Cómo se combinan con los del requisito</b> (lo que leerá B-15b). <see cref="ModoVigencia"/> y
+/// <see cref="VigenciaMeses"/> se sustituyen juntos: con un modo informado, los meses son los del ajuste (nulo si el modo no
+/// es fijo), nunca los del requisito; sin modo, no hay meses. Un modo efectivo sin vencimiento no tiene tolerancia, tampoco
+/// la heredada del requisito. La tolerancia efectiva vuelve a aplicar R-6 sobre el tipo de ese momento, como
+/// <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>.
+/// </para>
 /// </summary>
 public sealed record ValoresModificadosRequisito(
     ModoVigenciaRequisito? ModoVigencia,
@@ -175,12 +182,18 @@ public sealed class AjusteRequisitoContrato : EntidadBase
 
     /// <summary>
     /// Retirar (D-23): editar con fin hoy, sin tocar lo demás. Uno que ya acaba hoy no cambia; uno vencido no se edita.
+    /// <para>
+    /// Uno que aún no ha empezado no se retira: acabarlo hoy lo dejaría acabando antes de empezar. Tampoco se puede anular
+    /// sin que valga al menos un día, porque no hay estado de anulado ni borrado. Cómo se anula un ajuste futuro no está
+    /// fijado (lo decide B-15b o el Command que lo escriba); hasta entonces, se acorta a un solo día.
+    /// </para>
     /// </summary>
     public void Retirar(DateOnly hoy)
     {
         ExigirEditable(Clase, hoy);
         if (VigenteDesde > hoy)
-            throw new InvalidOperationException("Un ajuste que aún no ha empezado se edita para que no empiece, no se retira hoy.");
+            throw new InvalidOperationException(
+                "Un ajuste que aún no ha empezado no se retira hoy: retirarlo lo acabaría antes de empezar.");
         VigenteHasta = hoy;
     }
 

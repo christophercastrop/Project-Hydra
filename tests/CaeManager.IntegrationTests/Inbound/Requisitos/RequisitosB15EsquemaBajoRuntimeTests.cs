@@ -152,6 +152,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("ActividadesContrato", null, "ActividadId")]
     [InlineData("RiesgosContrato", "Validado", "RiesgoId")]
+    [InlineData("RiesgosContrato", "Descartado", "DescripcionOtro")]
     [InlineData("AjustesRequisitoContrato", "VigenteHasta", "RequisitoId")]
     [InlineData("AjustesRequisitoContrato", "ToleranciaDias", "Clase")]
     public async Task El_runtime_lee_inserta_y_edita_solo_lo_editable_sin_borrar_y_Soporte_no_toca(
@@ -289,43 +290,77 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
         fallo.ConstraintName.Should().Be("CK_AjustesRequisitoContrato_TiposContratacion");
     }
 
-    [Fact]
-    public async Task Un_riesgo_validado_sin_quien_o_cuando_se_rechaza()
+    [Theory]
+    [InlineData("\"Validado\" = true", "CK_RiesgosContrato_ValidacionCompleta")]
+    [InlineData("\"Validado\" = true, \"ValidadoPorUsuarioId\" = gen_random_uuid()", "CK_RiesgosContrato_ValidacionCompleta")]
+    [InlineData("\"ValidadoEnUtc\" = now()", "CK_RiesgosContrato_ValidacionCompleta")]
+    [InlineData("\"Descartado\" = true", "CK_RiesgosContrato_DescarteCompleto")]
+    [InlineData("\"DescartadoPorUsuarioId\" = gen_random_uuid()", "CK_RiesgosContrato_DescarteCompleto")]
+    [InlineData(
+        "\"Validado\" = true, \"ValidadoPorUsuarioId\" = gen_random_uuid(), \"ValidadoEnUtc\" = now(), " +
+        "\"Descartado\" = true, \"DescartadoPorUsuarioId\" = gen_random_uuid(), \"DescartadoEnUtc\" = now()",
+        "CK_RiesgosContrato_UnaDecision")]
+    [InlineData("\"DescripcionOtro\" = '  '", "CK_RiesgosContrato_DescripcionOtro")]
+    public async Task Una_decision_sobre_un_riesgo_sin_quien_o_cuando_o_doble_se_rechaza(string asignacion, string restriccion)
     {
         await using var propietario = await PropietarioAsync();
-        foreach (var sql in new[]
-                 {
-                     "UPDATE \"RiesgosContrato\" SET \"Validado\" = true WHERE \"Id\" = @id",
-                     "UPDATE \"RiesgosContrato\" SET \"Validado\" = true, \"ValidadoPorUsuarioId\" = gen_random_uuid() WHERE \"Id\" = @id",
-                     "UPDATE \"RiesgosContrato\" SET \"ValidadoEnUtc\" = now() WHERE \"Id\" = @id",
-                 })
-        {
-            await using var orden = new NpgsqlCommand(sql, propietario);
-            orden.Parameters.AddWithValue("id", _riesgoContrato);
+        await using var orden = new NpgsqlCommand($"UPDATE \"RiesgosContrato\" SET {asignacion} WHERE \"Id\" = @id", propietario);
+        orden.Parameters.AddWithValue("id", _riesgoContrato);
 
-            var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
 
-            fallo.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-            fallo.Which.ConstraintName.Should().Be("CK_RiesgosContrato_ValidacionCompleta");
-        }
+        fallo.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        fallo.Which.ConstraintName.Should().Be(restriccion);
     }
 
     [Fact]
-    public async Task Validar_un_riesgo_bajo_el_runtime_guarda_quien_y_cuando()
+    public async Task El_riesgo_otro_se_repite_con_otro_texto_pero_no_con_el_mismo()
+    {
+        var otro = RiesgoCatalogo.Otro("b15-otro", "Otro riesgo");
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            contexto.CatalogoRiesgos.Add(otro);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            contexto.RiesgosContrato.AddRange(
+                RiesgoContrato.Proponer(_contratoX, otro, _usuarioX, "Atmósfera explosiva"),
+                RiesgoContrato.Proponer(_contratoX, otro, _usuarioX, "Radiación ionizante"));
+            (await contexto.SaveChangesAsync()).Should().Be(2);
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            contexto.RiesgosContrato.Add(RiesgoContrato.Proponer(_contratoX, otro, _usuarioX, "Atmósfera explosiva"));
+
+            var fallo = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+
+            fallo.Which.InnerException.Should().BeOfType<PostgresException>()
+                .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Validar_o_descartar_un_riesgo_bajo_el_runtime_guarda_quien_y_cuando(bool validar)
     {
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
             var riesgo = await contexto.RiesgosContrato.SingleAsync(r => r.Id == _riesgoContrato);
-            riesgo.Validar(_usuarioX, DateTime.UtcNow).Should().BeTrue();
+            (validar ? riesgo.Validar(_usuarioX, DateTime.UtcNow) : riesgo.Descartar(_usuarioX, DateTime.UtcNow)).Should().BeTrue();
             await contexto.SaveChangesAsync();
         }
 
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
             var riesgo = await contexto.RiesgosContrato.AsNoTracking().SingleAsync(r => r.Id == _riesgoContrato);
-            riesgo.Validado.Should().BeTrue();
-            riesgo.ValidadoPorUsuarioId.Should().Be(_usuarioX);
-            riesgo.ValidadoEnUtc.Should().NotBeNull();
+            riesgo.Validado.Should().Be(validar);
+            riesgo.Descartado.Should().Be(!validar);
+            (validar ? riesgo.ValidadoPorUsuarioId : riesgo.DescartadoPorUsuarioId).Should().Be(_usuarioX);
+            (validar ? riesgo.ValidadoEnUtc : riesgo.DescartadoEnUtc).Should().NotBeNull();
         }
     }
 

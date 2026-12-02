@@ -128,6 +128,43 @@ public class RequisitosB15EsquemaTests
             .Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void Descartar_deja_quien_y_cuando_es_idempotente_y_excluye_validar()
+    {
+        var ahora = new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+        var descartado = RiesgoContrato.Proponer(Contrato, RiesgoCatalogo.Nuevo("ruido", "Ruido"), Autor);
+        var gestor = Guid.NewGuid();
+
+        descartado.Descartar(gestor, ahora).Should().BeTrue();
+        descartado.Descartar(Guid.NewGuid(), ahora.AddHours(1)).Should().BeFalse();
+
+        descartado.Descartado.Should().BeTrue();
+        descartado.DescartadoPorUsuarioId.Should().Be(gestor);
+        descartado.DescartadoEnUtc.Should().Be(ahora);
+        FluentActions.Invoking(() => descartado.Validar(gestor, ahora)).Should().Throw<InvalidOperationException>();
+
+        var validado = RiesgoContrato.Proponer(Contrato, RiesgoCatalogo.Nuevo("ruido", "Ruido"), Autor);
+        validado.Validar(gestor, ahora);
+        FluentActions.Invoking(() => validado.Descartar(gestor, ahora)).Should().Throw<InvalidOperationException>();
+        validado.Descartado.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Solo_el_riesgo_otro_lleva_descripcion_y_la_lleva_siempre()
+    {
+        var otro = RiesgoCatalogo.Otro("otro", "Otro riesgo");
+
+        RiesgoContrato.Proponer(Contrato, otro, Autor, "  Atmósfera explosiva por disolventes  ").DescripcionOtro
+            .Should().Be("Atmósfera explosiva por disolventes");
+        FluentActions.Invoking(() => RiesgoContrato.Proponer(Contrato, otro, Autor)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => RiesgoContrato.Proponer(Contrato, otro, Autor, "   ")).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => RiesgoContrato.Proponer(Contrato, otro, Autor, new string('x', RiesgoContrato.LongitudMaximaDescripcionOtro + 1)))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => RiesgoContrato.Proponer(Contrato, RiesgoCatalogo.Nuevo("ruido", "Ruido"), Autor, "Ruido"))
+            .Should().Throw<ArgumentException>();
+        RiesgoContrato.Proponer(Contrato, RiesgoCatalogo.Nuevo("ruido", "Ruido"), Autor).DescripcionOtro.Should().BeNull();
+    }
+
     // ---- País de la Empresa contratista ----
 
     private static ContratoAcceso NuevoContrato() =>
@@ -217,6 +254,8 @@ public class RequisitosB15EsquemaTests
             .Should().Throw<ArgumentException>();
         FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, 6, null, null)))
             .Should().Throw<ArgumentException>("unos meses sin vigencia fija no cambian nada");
+        FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, 6, null, false)))
+            .Should().Throw<ArgumentException>("los meses van con el modo: sin modo no se sustituyen");
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -110,7 +110,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.CheckConstraint("CK_AjustesRequisitoContrato_TiposContratacion", "\"TiposContratacion\" IS NULL OR (\"TiposContratacion\" > 0 AND (\"TiposContratacion\" & ~15) = 0 AND (\"Entidad\" = 'Trabajador' OR \"TiposContratacion\" = 15))");
                     table.CheckConstraint("CK_AjustesRequisitoContrato_Tolerancia", "\"ToleranciaDias\" IS NULL OR (\"ToleranciaDias\" BETWEEN 0 AND 365 AND \"ModoVigencia\" IS DISTINCT FROM 'SinVencimiento' AND (\"Clase\" = 'Modificar' OR \"ToleranciaDias\" >= 1))");
                     table.CheckConstraint("CK_AjustesRequisitoContrato_Vigencia", "\"VigenteHasta\" IS NULL OR \"VigenteHasta\" >= \"VigenteDesde\"");
-                    table.CheckConstraint("CK_AjustesRequisitoContrato_VigenciaSiFija", "(\"ModoVigencia\" IS DISTINCT FROM 'Fija' OR \"VigenciaMeses\" IS NOT NULL) AND (\"VigenciaMeses\" IS NULL OR (\"ModoVigencia\" = 'Fija' AND \"VigenciaMeses\" BETWEEN 1 AND 120))");
+                    table.CheckConstraint("CK_AjustesRequisitoContrato_VigenciaSiFija", "(\"ModoVigencia\" IS DISTINCT FROM 'Fija' OR \"VigenciaMeses\" IS NOT NULL) AND (\"VigenciaMeses\" IS NULL OR (\"ModoVigencia\" IS NOT DISTINCT FROM 'Fija' AND \"VigenciaMeses\" BETWEEN 1 AND 120))");
                     table.ForeignKey(
                         name: "FK_AjustesRequisitoContrato_ContratosAcceso_TenantId_ContratoA~",
                         columns: x => new { x.TenantId, x.ContratoAccesoId },
@@ -138,9 +138,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     ContratoAccesoId = table.Column<Guid>(type: "uuid", nullable: false),
                     RiesgoId = table.Column<Guid>(type: "uuid", nullable: false),
+                    DescripcionOtro = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     Validado = table.Column<bool>(type: "boolean", nullable: false),
                     ValidadoPorUsuarioId = table.Column<Guid>(type: "uuid", nullable: true),
                     ValidadoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    Descartado = table.Column<bool>(type: "boolean", nullable: false),
+                    DescartadoPorUsuarioId = table.Column<Guid>(type: "uuid", nullable: true),
+                    DescartadoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     PropuestoPorUsuarioId = table.Column<Guid>(type: "uuid", nullable: false),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false),
                     Version = table.Column<Guid>(type: "uuid", nullable: false),
@@ -152,6 +156,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_RiesgosContrato", x => x.Id);
+                    table.CheckConstraint("CK_RiesgosContrato_DescarteCompleto", "\"Descartado\" = (\"DescartadoPorUsuarioId\" IS NOT NULL) AND \"Descartado\" = (\"DescartadoEnUtc\" IS NOT NULL)");
+                    table.CheckConstraint("CK_RiesgosContrato_DescripcionOtro", "\"DescripcionOtro\" IS NULL OR btrim(\"DescripcionOtro\") <> ''");
+                    table.CheckConstraint("CK_RiesgosContrato_UnaDecision", "NOT (\"Validado\" AND \"Descartado\")");
                     table.CheckConstraint("CK_RiesgosContrato_ValidacionCompleta", "\"Validado\" = (\"ValidadoPorUsuarioId\" IS NOT NULL) AND \"Validado\" = (\"ValidadoEnUtc\" IS NOT NULL)");
                     table.ForeignKey(
                         name: "FK_RiesgosContrato_CatalogoRiesgos_RiesgoId",
@@ -212,11 +219,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 name: "IX_RiesgosContrato_TenantId_ContratoAccesoId_RiesgoId",
                 table: "RiesgosContrato",
                 columns: new[] { "TenantId", "ContratoAccesoId", "RiesgoId" },
-                unique: true);
+                unique: true,
+                filter: "\"DescripcionOtro\" IS NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_RiesgosContrato_TenantId_ContratoAccesoId_RiesgoId_Descripc~",
+                table: "RiesgosContrato",
+                columns: new[] { "TenantId", "ContratoAccesoId", "RiesgoId", "DescripcionOtro" },
+                unique: true,
+                filter: "\"DescripcionOtro\" IS NOT NULL");
 
             // Lo que EF no modela (ver el resumen) y la RLS con el patrón de la ola 1: el runtime lee, inserta y edita solo lo
-            // editable; sin DELETE (retirar un ajuste es editar con fin hoy, D-23; quitar una Actividad o descartar un riesgo
-            // no está fijado). Soporte y aprovisionamiento no tocan ninguna de las tres.
+            // editable; sin DELETE (retirar un ajuste es editar con fin hoy, D-23; un riesgo se descarta, no se borra; quitar
+            // una Actividad del contrato no está fijado). Soporte y aprovisionamiento no tocan ninguna de las tres.
             migrationBuilder.Sql("""
                 ALTER TABLE public."AjustesRequisitoContrato"
                     ADD CONSTRAINT "FK_AjustesRequisitoContrato_RequisitosPlantilla_NivelOrigen"
@@ -249,7 +264,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
                 REVOKE ALL ON TABLE public."RiesgosContrato" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
                 GRANT SELECT, INSERT ON TABLE public."RiesgosContrato" TO cae_app_runtime;
-                GRANT UPDATE ("Validado", "ValidadoPorUsuarioId", "ValidadoEnUtc", "Version")
+                GRANT UPDATE ("Validado", "ValidadoPorUsuarioId", "ValidadoEnUtc", "Descartado", "DescartadoPorUsuarioId",
+                              "DescartadoEnUtc", "Version")
                     ON TABLE public."RiesgosContrato" TO cae_app_runtime;
 
                 ALTER TABLE public."AjustesRequisitoContrato" ENABLE ROW LEVEL SECURITY;

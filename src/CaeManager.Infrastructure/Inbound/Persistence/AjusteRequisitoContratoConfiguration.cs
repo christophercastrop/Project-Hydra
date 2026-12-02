@@ -55,11 +55,12 @@ public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<Aju
             t.HasCheckConstraint(
                 "CK_AjustesRequisitoContrato_ModificaAlgo",
                 $"\"{clase}\" <> '{modificar}' OR \"{modo}\" IS NOT NULL OR \"{tolerancia}\" IS NOT NULL OR \"{bloquea}\" IS NOT NULL");
-            // Sin IS DISTINCT FROM, un modo nulo dejaría pasar unos meses sueltos.
+            // Con un modo nulo, «= 'Fija'» da NULL y el CHECK pasaría: unos meses sueltos sin modo. IS [NOT] DISTINCT FROM no.
             t.HasCheckConstraint(
                 "CK_AjustesRequisitoContrato_VigenciaSiFija",
                 $"(\"{modo}\" IS DISTINCT FROM '{fija}' OR \"{meses}\" IS NOT NULL) " +
-                $"AND (\"{meses}\" IS NULL OR (\"{modo}\" = '{fija}' AND \"{meses}\" BETWEEN 1 AND {AtributosRequisito.VigenciaMaximaMeses}))");
+                $"AND (\"{meses}\" IS NULL OR (\"{modo}\" IS NOT DISTINCT FROM '{fija}' " +
+                $"AND \"{meses}\" BETWEEN 1 AND {AtributosRequisito.VigenciaMaximaMeses}))");
             // 0 solo tiene sentido al modificar (quita la tolerancia del requisito); al incluir, el dominio lo guarda como nulo.
             t.HasCheckConstraint(
                 "CK_AjustesRequisitoContrato_Tolerancia",

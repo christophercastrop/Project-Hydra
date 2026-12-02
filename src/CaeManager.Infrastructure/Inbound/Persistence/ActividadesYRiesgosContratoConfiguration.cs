@@ -30,22 +30,38 @@ public class ActividadContratoConfiguration : IEntityTypeConfiguration<Actividad
 }
 
 /// <summary>
-/// Riesgos del catálogo base de un contrato de acceso (CA-4), del Tenant TCE. El CHECK repite que quién y cuándo validó van
-/// si y solo si está validado.
+/// Riesgos del catálogo base de un contrato de acceso (CA-4), del Tenant TCE. Los CHECK repiten que quién y cuándo validó o
+/// descartó van si y solo si está validado o descartado, y que no está las dos cosas. La base no ve si el riesgo es la
+/// opción «otro» (está en otra tabla): que solo esa lleve descripción lo garantiza el dominio.
 /// </summary>
 public class RiesgoContratoConfiguration : IEntityTypeConfiguration<RiesgoContrato>
 {
     public void Configure(EntityTypeBuilder<RiesgoContrato> builder)
     {
         var validado = nameof(RiesgoContrato.Validado);
-        builder.ToTable("RiesgosContrato", t => t.HasCheckConstraint(
-            "CK_RiesgosContrato_ValidacionCompleta",
-            $"\"{validado}\" = (\"{nameof(RiesgoContrato.ValidadoPorUsuarioId)}\" IS NOT NULL) " +
-            $"AND \"{validado}\" = (\"{nameof(RiesgoContrato.ValidadoEnUtc)}\" IS NOT NULL)"));
+        var descartado = nameof(RiesgoContrato.Descartado);
+        var otro = nameof(RiesgoContrato.DescripcionOtro);
+        builder.ToTable("RiesgosContrato", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_RiesgosContrato_ValidacionCompleta",
+                $"\"{validado}\" = (\"{nameof(RiesgoContrato.ValidadoPorUsuarioId)}\" IS NOT NULL) " +
+                $"AND \"{validado}\" = (\"{nameof(RiesgoContrato.ValidadoEnUtc)}\" IS NOT NULL)");
+            t.HasCheckConstraint(
+                "CK_RiesgosContrato_DescarteCompleto",
+                $"\"{descartado}\" = (\"{nameof(RiesgoContrato.DescartadoPorUsuarioId)}\" IS NOT NULL) " +
+                $"AND \"{descartado}\" = (\"{nameof(RiesgoContrato.DescartadoEnUtc)}\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_RiesgosContrato_UnaDecision", $"NOT (\"{validado}\" AND \"{descartado}\")");
+            t.HasCheckConstraint("CK_RiesgosContrato_DescripcionOtro", $"\"{otro}\" IS NULL OR btrim(\"{otro}\") <> ''");
+        });
         builder.HasKey(r => r.Id);
+        builder.Property(r => r.DescripcionOtro).HasMaxLength(RiesgoContrato.LongitudMaximaDescripcionOtro);
 
-        // El mismo riesgo, una vez por contrato.
-        builder.HasIndex(r => new { r.TenantId, r.ContratoAccesoId, r.RiesgoId }).IsUnique();
+        // El mismo riesgo del catálogo, una vez por contrato (también descartado); el «otro», una vez por texto.
+        builder.HasIndex(r => new { r.TenantId, r.ContratoAccesoId, r.RiesgoId }).IsUnique()
+            .HasFilter($"\"{otro}\" IS NULL");
+        builder.HasIndex(r => new { r.TenantId, r.ContratoAccesoId, r.RiesgoId, r.DescripcionOtro }).IsUnique()
+            .HasFilter($"\"{otro}\" IS NOT NULL");
 
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(r => new { r.TenantId, r.ContratoAccesoId })
