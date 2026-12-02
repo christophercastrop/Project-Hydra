@@ -70,10 +70,12 @@ public class ContextoMarcoDelAmbitoTests
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private sealed class Tenant(Func<Guid?> id, Func<Guid?> asignacion, Func<Guid?> sesion) : ITenantActual, IClienteActivoSeleccionado
+    private sealed class Tenant(Func<Guid?> id, Func<Guid?> asignacion, Func<Guid?> sesion, Func<Guid?> seleccionado)
+        : ITenantActual, IClienteActivoSeleccionado
     {
         public Guid? TenantId => id();
-        public Guid? TenantIdSeleccionado => id() == Origen ? null : id();
+        // Por defecto el seleccionado es el efectivo; las pruebas pueden separarlos para cambiar una sola coordenada.
+        public Guid? TenantIdSeleccionado => seleccionado() ?? (id() == Origen ? null : id());
         public Guid? AsignacionOperacionIdSeleccionada => asignacion();
         public Guid? SesionPrivilegiadaIdSeleccionada => sesion();
     }
@@ -110,6 +112,7 @@ public class ContextoMarcoDelAmbitoTests
     private bool _sesionPrivilegiada;
     private Guid? _asignacion;
     private Guid? _sesionPrivilegiadaSeleccionada;
+    private Guid? _seleccionadoDistinto;
     private PerfilVocabularioTenant? _vistaPrevia;
     private VistaDemoEfectiva? _lente;
     private readonly Mediador _mediador = new();
@@ -125,7 +128,7 @@ public class ContextoMarcoDelAmbitoTests
         servicios.AddSingleton<IMediator>(_mediador);
         servicios.AddSingleton<TimeProvider>(_reloj);
         servicios.AddSingleton<ICurrentUserService>(new Usuario(() => _usuario, () => _origen));
-        var tenant = new Tenant(() => _tenant, () => _asignacion, () => _sesionPrivilegiadaSeleccionada);
+        var tenant = new Tenant(() => _tenant, () => _asignacion, () => _sesionPrivilegiadaSeleccionada, () => _seleccionadoDistinto);
         servicios.AddSingleton<ITenantActual>(tenant);
         servicios.AddSingleton<IClienteActivoSeleccionado>(tenant);
         servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(new SesionPrivilegiada(() => _sesionPrivilegiada));
@@ -401,8 +404,9 @@ public class ContextoMarcoDelAmbitoTests
     [Fact]
     public async Task Tras_lo_restaurado_el_circuito_solo_persiste_su_propia_lectura()
     {
-        // Sustituye al antiguo flag «Restaurada», que no se podía distinguir: la suscripción al guardado solo nace con
-        // una lectura propia, y esa lectura sustituye a la entrada restaurada.
+        // La lectura propia sustituye a la entrada restaurada y es la que se persiste. Que lo restaurado no se reenvíe
+        // cuando la suscripción nace de la otra lectura (la lista por papel) lo fija la marca Restaurada y
+        // Lo_restaurado_no_se_reenvia_aunque_la_suscripcion_nazca_de_la_otra_lectura.
         var persistido = await PrerenderizarYPersistir(Marco("prerender"));
 
         using var circuito = new BunitContext();
@@ -450,6 +454,7 @@ public class ContextoMarcoDelAmbitoTests
     [InlineData("otro-origen")]
     [InlineData("otro-tenant-efectivo")]
     [InlineData("otra-asignacion")]
+    [InlineData("otro-seleccionado")]
     public async Task Un_cambio_de_contexto_vuelve_a_leer_la_lista_por_papel(string cambio)
     {
         var ambito = Ambito();
@@ -460,6 +465,7 @@ public class ContextoMarcoDelAmbitoTests
             case "otro-usuario": _usuario = Guid.NewGuid(); break;
             case "otro-origen": _origen = Guid.NewGuid(); break;
             case "otra-asignacion": _asignacion = Guid.NewGuid(); break;
+            case "otro-seleccionado": _seleccionadoDistinto = Beneficiario; break;
             default: _tenant = Beneficiario; break;
         }
         (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("por papel 2 origen");
@@ -482,6 +488,22 @@ public class ContextoMarcoDelAmbitoTests
         (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("por papel 3 origen");
 
         _mediador.LecturasPorPapel.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Una_lista_por_papel_en_vuelo_cuando_llega_un_Command_se_entrega_pero_no_se_guarda()
+    {
+        var pendiente = new TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ResponderPorPapel = n => n == 1 ? pendiente.Task : Task.FromResult(ListaPorPapel("tras el Command"));
+        var ambito = Ambito();
+
+        var enVuelo = ambito.ObtenerListaPorPapelAsync();
+        ambito.Invalidar();
+        pendiente.SetResult(ListaPorPapel("antes del Command"));
+
+        (await enVuelo)[0].Nombre.Should().Be("antes del Command origen");
+        (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("tras el Command origen");
+        _mediador.LecturasPorPapel.Should().Be(2);
     }
 
     [Theory]
@@ -525,6 +547,7 @@ public class ContextoMarcoDelAmbitoTests
     [InlineData("otro-usuario")]
     [InlineData("otro-tenant-efectivo")]
     [InlineData("otra-asignacion")]
+    [InlineData("otro-seleccionado")]
     [InlineData("caducada")]
     [InlineData("command")]
     public async Task El_circuito_descarta_la_lista_por_papel_de_otro_contexto_o_caducada(string escenario)
@@ -533,6 +556,7 @@ public class ContextoMarcoDelAmbitoTests
         switch (escenario)
         {
             case "otro-usuario": _usuario = Guid.NewGuid(); break;
+            case "otro-seleccionado": _seleccionadoDistinto = Beneficiario; break;
             case "otro-tenant-efectivo": _tenant = Beneficiario; break;
             case "otra-asignacion": _asignacion = Guid.NewGuid(); break;
             case "caducada": _reloj.Ahora += MemoPorContexto.Caducidad; break;

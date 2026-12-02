@@ -336,17 +336,17 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
 
     private Task PersistirAsync()
     {
-        Entrada? entrada;
-        EntradaPorPapel? porPapel;
+        // Todo bajo el cerrojo: un Command (Invalidar) no puede colarse entre la comprobación y el guardado, y lo que se
+        // guarda es lo vigente en el ámbito en ese momento.
         lock (_cerrojo)
-        {
-            entrada = _entrada;
-            porPapel = _porPapel;
-        }
+            PersistirVigente(_entrada, _porPapel);
+        return Task.CompletedTask;
+    }
 
+    private void PersistirVigente(Entrada? entrada, EntradaPorPapel? porPapel)
+    {
         // Solo lo leído en este ámbito y ya terminado bien; lo restaurado no se reenvía. Un contexto degradado se
-        // suelta antes de completarse (LeerAsync), pero esta comprobación va fuera del cerrojo y la entrada pudo tomarse
-        // aún en vuelo: por eso se mira también aquí.
+        // suelta antes de completarse (LeerAsync), pero la entrada pudo tomarse aún en vuelo: por eso se mira aquí.
         var bytesUsados = 0;
         if (entrada is { Restaurada: false, Tarea.IsCompletedSuccessfully: true } leida
             && !leida.Tarea.Result.Degradado
@@ -369,7 +369,6 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
             if (bytesUsados + System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(persistida).Length <= MaximoBytesPersistidos)
                 _estadoPersistente!.PersistAsJson(ClavePersistenciaPorPapel, persistida);
         }
-        return Task.CompletedTask;
     }
 
     /// <summary>
