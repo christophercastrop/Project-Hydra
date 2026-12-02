@@ -113,9 +113,9 @@ public class InicioSesionMicrosoftTests
     /// <summary>
     /// Primera vinculación (decisión de 2026-10-28, ASVS 4.0.3 V2.1 y V3.7.1): la cuenta del
     /// Tenant destino se halla por correo y no tiene identidad de Microsoft. Nunca hay sesión
-    /// directa ni se guarda el vínculo en el callback. Sin TOTP ni MFA de Microsoft, rechazo.
-    /// Con MFA y sin TOTP, sin reautenticación se repite el desafío con prompt=login; con ella, la
-    /// cookie de dos pasos lleva la marca del alta. Con TOTP, se pide sin reautenticar.
+    /// directa ni se guarda el vínculo en el callback. Sin TOTP se rechaza con el aviso, con o sin MFA
+    /// de Microsoft y venga o no de un desafío con prompt=login: Microsoft no da de alta el TOTP
+    /// (decisión A de 2026-12-01), ni repite el desafío ni deja cookie de dos pasos. Con TOTP, se pide.
     /// </summary>
     [Theory]
     [InlineData(true, false, false)]
@@ -123,6 +123,7 @@ public class InicioSesionMicrosoftTests
     [InlineData(true, false, true)]
     [InlineData(false, false, true)]
     [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
     public async Task La_primera_vinculacion_nunca_entra_directa_ni_guarda_el_vinculo(bool mfaMicrosoft, bool totp, bool reautenticada)
     {
         var opciones = OpcionesCompletas();
@@ -171,7 +172,7 @@ public class InicioSesionMicrosoftTests
         {
             var principal = (await contexto.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme)).Principal;
             return InicioSesionMicrosoft.VinculoPendiente(principal) is null ? "sin-vinculo"
-                : InicioSesionMicrosoft.AltaTotpPendiente(principal) ? "alta" : "vinculo";
+                : principal!.HasClaim(c => c.Type == MarcaAltaTotpRetirada) ? "alta" : "vinculo";
         });
         app.MapGet("/leer-clave-pendiente", async (HttpContext contexto) =>
             InicioSesionMicrosoft.VinculoPendiente(
@@ -196,22 +197,13 @@ public class InicioSesionMicrosoftTests
         var dosPasos = cookies.SingleOrDefault(c => c.StartsWith(".AspNetCore.Identity.TwoFactorUserId=", StringComparison.Ordinal)
             && c.Split(';')[0].Split('=', 2)[1].Length > 0);
 
-        if (!totp && !mfaMicrosoft)
+        if (!totp)
         {
-            respuesta.Headers.Location!.OriginalString.Should().Be("/cuenta/iniciar-sesion?errorSso=sin-mfa",
-                "una contraseña de Entra sola no registra un factor nuevo en la cuenta");
-            dosPasos.Should().BeNull();
-            await app.StopAsync();
-            return;
-        }
-
-        if (!totp && !reautenticada)
-        {
-            var destino = respuesta.Headers.Location!;
-            destino.GetLeftPart(UriPartial.Path).Should().Be(autorizacion, "sin reautenticación se repite el desafío");
-            QueryHelpers.ParseQuery(destino.Query)["prompt"].ToString().Should().Be("login");
-            dosPasos.Should().BeNull("sin reautenticación no se deja nada pendiente");
-            vigilancia.Resultados.Should().BeEmpty();
+            respuesta.Headers.Location!.OriginalString.Should().Be("/cuenta/iniciar-sesion?errorSso=sin-totp",
+                "Microsoft no da de alta el TOTP: ni la MFA ni prompt=login acreditan una autenticación ante TALVEG");
+            respuesta.Headers.Location!.OriginalString.Should().NotStartWith(autorizacion, "no se repite el desafío");
+            dosPasos.Should().BeNull("sin cookie de dos pasos LoginCon2fa no tiene cuenta con la que enseñar una clave");
+            vigilancia.Resultados.Should().Equal([CaeManager.Domain.Seguridad.ResultadoInicioSesion.Rechazado]);
             await app.StopAsync();
             return;
         }
@@ -221,7 +213,7 @@ public class InicioSesionMicrosoftTests
         using var lectura = new HttpRequestMessage(HttpMethod.Get, "/leer-dos-pasos");
         lectura.Headers.Add("Cookie", dosPasos!.Split(';')[0]);
         using var leida = await cliente.SendAsync(lectura);
-        (await leida.Content.ReadAsStringAsync()).Should().Be(totp ? "vinculo" : "alta");
+        (await leida.Content.ReadAsStringAsync()).Should().Be("vinculo");
         using var lecturaClave = new HttpRequestMessage(HttpMethod.Get, "/leer-clave-pendiente");
         lecturaClave.Headers.Add("Cookie", dosPasos.Split(';')[0]);
         using var clave = await cliente.SendAsync(lecturaClave);
@@ -260,6 +252,71 @@ public class InicioSesionMicrosoftTests
             && c.Split(';')[0].Split('=', 2)[1].Length > 0);
         vigilancia.Resultados.Should().Equal([CaeManager.Domain.Seguridad.ResultadoInicioSesion.Correcto]);
         sesiones.Registradas.Should().Be(1);
+    }
+
+    // ── Decisión A de 2026-12-01 (fallo cerrado): ningún camino de Microsoft concede la marca de autenticación reciente ──
+
+    /// <summary>
+    /// Clave con la que una versión anterior de esta PR ataba el auth_time al desafío. Ya nadie la escribe ni la lee; el
+    /// test la pone para probar que un state que la traiga tampoco concede la marca.
+    /// </summary>
+    private const string ItemInstanteDesafioRetirado = "talveg:microsoft_reautenticacion_desafiada_en";
+
+    /// <summary>
+    /// Claim con la que la cookie de dos pasos de una primera vinculación sin TOTP abría el alta en LoginCon2fa antes de la
+    /// decisión A de 2026-12-01. Ya nadie la escribe ni la lee; los tests la ponen para probar que no abre nada.
+    /// </summary>
+    internal const string MarcaAltaTotpRetirada = "talveg:microsoft_alta_totp_pendiente";
+
+    private static string UnixDesdeAhora(int segundos) =>
+        DateTimeOffset.UtcNow.AddSeconds(segundos).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Entra no acredita que una autenticación responda a un desafío concreto: auth_time es el de la última
+    /// autenticación, no el de este desafío. Por eso ninguna combinación de la marca de reautenticación del state,
+    /// el auth_time (ausente, reciente, anterior o posterior al desafío, futuro, con el nombre que le da el manejador)
+    /// y el instante del desafío (ausente, reciente o retenido) concede la marca. La sesión sí se emite (control).
+    /// </summary>
+    [Theory]
+    [InlineData(false, null, 0, null)]
+    [InlineData(true, null, 0, null)]
+    [InlineData(true, null, 0, 30)]
+    [InlineData(true, "auth_time", 0, null)]
+    [InlineData(true, "auth_time", 0, 30)]
+    [InlineData(true, "auth_time", -5, 10)]
+    [InlineData(true, ClaimTypes.AuthenticationInstant, 0, 30)]
+    [InlineData(true, "auth_time", -120, 30)]
+    [InlineData(true, "auth_time", 0, 900)]
+    [InlineData(true, "auth_time", 30, 30)]
+    [InlineData(true, "no-es-un-instante", 0, 30)]
+    [InlineData(false, "auth_time", 0, 30)]
+    public async Task El_callback_de_Microsoft_nunca_concede_la_marca_de_autenticacion_reciente(
+        bool marcaDeReautenticacion, string? tipoAuthTime, int authTimeRespectoDeAhora, int? desafioHaceSegundos)
+    {
+        var items = new Dictionary<string, string>();
+        if (marcaDeReautenticacion)
+            items[InicioSesionMicrosoft.ItemReautenticacion] = "1";
+        if (desafioHaceSegundos is { } segundos)
+            items[ItemInstanteDesafioRetirado] = UnixDesdeAhora(-segundos);
+        List<(string, string)> token = [(ClaimTypes.NameIdentifier, "sub-prueba"), ("oid", OidPrueba), ("tid", TidPrueba),
+            (ClaimTypes.Email, "prueba@ejemplo.test"), ("amr", "mfa")];
+        if (tipoAuthTime == "no-es-un-instante")
+            token.Add(("auth_time", "no-es-un-instante"));
+        else if (tipoAuthTime is not null)
+            token.Add((tipoAuthTime, UnixDesdeAhora(authTimeRespectoDeAhora)));
+        var emitidas = new List<ClaimsPrincipal>();
+        var sesiones = new SesionesDePrueba();
+
+        var (destino, _) = await PedirCallbackDirectoAsync<SignInManagerCuentaDesactivada>(
+            selloVigente: true, new VigilanciaDePrueba(), sesiones, [.. token], itemsDelDesafio: items, emitidas: emitidas);
+
+        destino.Should().Be("/documentos", "control: la sesión directa de Microsoft se emite");
+        sesiones.Registradas.Should().Be(1, "control: es una sesión nueva, no un refresco que conserve una marca");
+        var emitida = emitidas.Should().ContainSingle().Subject;
+        emitida.HasClaim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)
+            .Should().BeTrue("control: es la sesión del inicio con Microsoft");
+        emitida.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeNull(
+            "Microsoft no acredita que la autenticación responda a este desafío: fallo cerrado (decisión A de 2026-12-01)");
     }
 
     // ── Login corporativo: MFA probada en el token y vínculo por oid + tid (D-L6) ──
@@ -476,7 +533,8 @@ public class InicioSesionMicrosoftTests
     /// </summary>
     private static async Task<(string Destino, List<string> Cookies)> PedirCallbackDirectoAsync<TSignInManager>(
         bool selloVigente, VigilanciaDePrueba vigilancia, SesionesDePrueba sesiones,
-        (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null)
+        (string Tipo, string Valor)[]? token = null, bool totp = false, string? contexto = null, string? claveVinculada = null,
+        IReadOnlyDictionary<string, string>? itemsDelDesafio = null, List<ClaimsPrincipal>? emitidas = null)
         where TSignInManager : SignInManager<ApplicationUser>
     {
         var cuenta = new ApplicationUser { TenantId = TenantDestino, SecurityStamp = "sello-cargado-antes-del-cambio" };
@@ -492,7 +550,11 @@ public class InicioSesionMicrosoftTests
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
-            .AddCookie(IdentityConstants.ApplicationScheme)
+            .AddCookie(IdentityConstants.ApplicationScheme, o => o.Events.OnSigningIn = c =>
+            {
+                emitidas?.Add(c.Principal!);
+                return Task.CompletedTask;
+            })
             .AddCookie(IdentityConstants.ExternalScheme)
             .AddCookie(IdentityConstants.TwoFactorUserIdScheme);
         builder.Services.AddIdentityCore<ApplicationUser>().AddSignInManager<TSignInManager>();
@@ -516,6 +578,8 @@ public class InicioSesionMicrosoftTests
         {
             var propiedades = new AuthenticationProperties();
             propiedades.Items["LoginProvider"] = IdentityEndpointsExtensions.EsquemaMicrosoft;
+            foreach (var (clave, valor) in itemsDelDesafio ?? new Dictionary<string, string>())
+                propiedades.Items[clave] = valor;
             await contexto.SignInAsync(IdentityConstants.ExternalScheme, Externo(token), propiedades);
         });
         app.MapGet("/sesion-previa-de-prueba", (HttpContext contexto) =>
@@ -525,6 +589,8 @@ public class InicioSesionMicrosoftTests
         using var cliente = new HttpClient(manejador) { BaseAddress = new Uri(app.Urls.Single()) };
         using var externa = await cliente.GetAsync("/externa-de-prueba");
         using var sesionPrevia = await cliente.GetAsync("/sesion-previa-de-prueba");
+        // La sesión previa también pasa por OnSigningIn: solo cuenta lo que emite el callback.
+        emitidas?.Clear();
         using var peticion = new HttpRequestMessage(HttpMethod.Get, "/cuenta/microsoft-callback?returnUrl=%2Fdocumentos");
         peticion.Headers.Add("Cookie",
             $"{externa.Headers.GetValues("Set-Cookie").Single().Split(';')[0]}; {sesionPrevia.Headers.GetValues("Set-Cookie").Single().Split(';')[0]}");
@@ -801,7 +867,7 @@ public class InicioSesionMicrosoftTests
 
     // ── Redirección a Microsoft ─────────────────────────────────────────────
 
-    // Con reautenticar=true (alta del TOTP, ASVS V3.7.1) Microsoft debe volver a pedir las
+    // Con reautenticar=true (reservado para la opción B, ASVS V3.7.1) Microsoft debe volver a pedir las
     // credenciales: prompt=login. Sin él, el inicio normal no fuerza nada.
     [Theory]
     [InlineData(false)]
@@ -946,61 +1012,50 @@ public class InicioSesionMicrosoftTests
         InicioSesionMicrosoft.DecidirSegundoFactor(mfa, totp, vinculoNuevo: false).Should().Be(esperado);
     }
 
-    // Decisión de 2026-10-28 (ASVS 4.0.3 V2.1): la primera vinculación exige siempre el TOTP
-    // de TALVEG y nunca hay sesión directa. Sin TOTP, el alta exige la MFA de Microsoft.
+    // Decisión de 2026-10-28 (ASVS 4.0.3 V2.1): la primera vinculación exige siempre el TOTP de TALVEG y nunca hay
+    // sesión directa. Sin TOTP se rechaza, con o sin MFA de Microsoft: Microsoft no lo da de alta (decisión A de
+    // 2026-12-01, fallo cerrado).
     [Theory]
     [InlineData(true, true, SegundoFactorMicrosoft.PedirTotp)]
     [InlineData(false, true, SegundoFactorMicrosoft.PedirTotp)]
-    [InlineData(true, false, SegundoFactorMicrosoft.DarDeAltaTotp)]
-    [InlineData(false, false, SegundoFactorMicrosoft.RechazarSinSegundoFactor)]
-    public void La_primera_vinculacion_exige_siempre_el_TOTP_de_TALVEG_y_sin_el_lo_da_de_alta(
+    [InlineData(true, false, SegundoFactorMicrosoft.RechazarSinTotpEnPrimeraVinculacion)]
+    [InlineData(false, false, SegundoFactorMicrosoft.RechazarSinTotpEnPrimeraVinculacion)]
+    public void La_primera_vinculacion_exige_siempre_el_TOTP_de_TALVEG_y_sin_el_se_rechaza(
         bool mfa, bool totp, SegundoFactorMicrosoft esperado)
     {
         InicioSesionMicrosoft.DecidirSegundoFactor(mfa, totp, vinculoNuevo: true).Should().Be(esperado);
     }
 
     [Fact]
-    public void Solo_el_desafio_con_reautenticacion_lleva_la_marca_que_abre_el_alta()
+    public void Solo_el_desafio_con_reautenticacion_pide_prompt_login_y_lleva_su_marca()
     {
         var conReautenticacion = InicioSesionMicrosoft.PropiedadesDesafio("/documentos", reautenticar: true);
         conReautenticacion.Should().BeOfType<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectChallengeProperties>()
             .Which.Prompt.Should().Be(OpenIdConnectPrompt.Login);
-        InicioSesionMicrosoft.VieneDeReautenticacion(conReautenticacion).Should().BeTrue();
+        conReautenticacion.Items[InicioSesionMicrosoft.ItemReautenticacion].Should().Be("1");
         conReautenticacion.RedirectUri.Should().Be("/cuenta/microsoft-callback?returnUrl=%2Fdocumentos");
 
         var sin = InicioSesionMicrosoft.PropiedadesDesafio("/documentos", reautenticar: false);
-        InicioSesionMicrosoft.VieneDeReautenticacion(sin).Should().BeFalse();
         sin.Items.Should().NotContainKey(InicioSesionMicrosoft.ItemReautenticacion);
-        InicioSesionMicrosoft.VieneDeReautenticacion(null).Should().BeFalse();
-
-        var otroValor = new AuthenticationProperties();
-        otroValor.Items[InicioSesionMicrosoft.ItemReautenticacion] = "0";
-        InicioSesionMicrosoft.VieneDeReautenticacion(otroValor).Should().BeFalse();
     }
 
+    /// <summary>
+    /// La cookie de dos pasos que escribe el callback ya no lleva la marca con la que LoginCon2fa enseñaba el alta del
+    /// TOTP (decisión A de 2026-12-01): ni con vínculo pendiente ni sin él.
+    /// </summary>
     [Fact]
-    public void La_marca_del_alta_solo_viaja_con_un_vinculo_pendiente_de_Microsoft()
+    public void La_cookie_de_dos_pasos_de_Microsoft_nunca_lleva_la_marca_del_alta()
     {
         var id = Guid.NewGuid();
         var vinculo = new UserLoginInfo(IdentityEndpointsExtensions.EsquemaMicrosoft, "sub-1", "Microsoft");
 
-        InicioSesionMicrosoft.AltaTotpPendiente(InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(id, vinculo, altaTotp: true))
-            .Should().BeTrue();
-        InicioSesionMicrosoft.AltaTotpPendiente(InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(id, vinculo))
-            .Should().BeFalse("una cuenta con TOTP solo lo verifica");
-        InicioSesionMicrosoft.AltaTotpPendiente(null).Should().BeFalse();
-
-        var sinVinculo = () => InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(id, null, altaTotp: true);
-        sinVinculo.Should().Throw<ArgumentException>("el alta previa solo existe en una primera vinculación");
-
-        // La cookie de dos pasos del inicio con contraseña no es de Microsoft: la marca no cuenta.
-        var identidad = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
-        identidad.AddClaim(new Claim(ClaimTypes.Name, id.ToString()));
-        identidad.AddClaim(new Claim(InicioSesionMicrosoft.TipoClaimVinculoPendiente, "sub-1"));
-        identidad.AddClaim(new Claim(InicioSesionMicrosoft.TipoClaimAltaTotpPendiente, "1"));
-        InicioSesionMicrosoft.AltaTotpPendiente(new ClaimsPrincipal(identidad)).Should().BeFalse();
+        foreach (var principal in new[]
+                 {
+                     InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(id, vinculo),
+                     InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(id, null),
+                 })
+            principal.Claims.Should().NotContain(c => c.Type == MarcaAltaTotpRetirada);
     }
-
     [Fact]
     public void El_vinculo_pendiente_viaja_en_la_cookie_de_dos_pasos_junto_a_la_cuenta()
     {
