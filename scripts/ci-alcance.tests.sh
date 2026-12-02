@@ -49,7 +49,10 @@ run_tsv() { printf '%s|%s|%s|%s|%s|%s' "$@"; }
 # correr EVENTO [PR]  -> CODIGO y RES="integracion e2e carga" leído de GITHUB_OUTPUT
 correr() {
   : > "$FIXTURE_DIR/out"
+  # COLA_ENV sin definir = hay cola (el caso de las pruebas de pull_request de
+  # abajo); COLA_ENV="" o cualquier otro valor = sin cola.
   FIXTURE_DIR="$FIXTURE_DIR" PATH="$TMP/bin:$PATH" EVENTO="$1" PR_NUMERO="${2:-}" CI_ALCANCE_ESPERA_PUSH_S=0 \
+    COLA_DE_FUSION="${COLA_ENV-true}" \
     GITHUB_REPOSITORY="${REPO_ENV-$REPO}" GITHUB_SHA="${SHA_ENV-$SHA}" GITHUB_OUTPUT="$FIXTURE_DIR/out" \
     bash "$SCRIPT" > "$FIXTURE_DIR/stdout" 2> "$FIXTURE_DIR/stderr"
   CODIGO=$?
@@ -232,6 +235,14 @@ nuevo; fx labels "${ETIQUETAS[@]}"; fx files "src/CaeManager.Web/A.razor"; corre
 assert "PR sin número" "$TODO"
 nuevo; fx labels "${ETIQUETAS[@]}"; fx files "src/CaeManager.Web/A.razor"; correr pull_request "77; rm -rf x"
 assert "número de PR que no es un número" "$TODO"
+
+echo "=== pull_request sin cola de fusión: todo, sin llamar a gh ==="
+for cola in "" "false" "TRUE" "1"; do
+  nuevo; fx labels "${ETIQUETAS[@]}"; fx files "tests/CaeManager.Web.Tests/A.cs"
+  COLA_ENV="$cola" correr pull_request 77
+  assert "PR ligera sin cola (COLA_DE_FUSION='$cola')" "$TODO"
+  if [[ -f "$FIXTURE_DIR/llamadas.log" ]]; then FALLOS=$((FALLOS + 1)); echo "FALLO: sin cola se consultó gh" >&2; fi
+done
 
 echo
 echo "Pruebas: $PRUEBAS · Fallos: $FALLOS"
