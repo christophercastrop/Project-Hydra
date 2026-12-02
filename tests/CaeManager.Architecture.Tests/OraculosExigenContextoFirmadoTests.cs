@@ -77,7 +77,8 @@ public class OraculosExigenContextoFirmadoTests
 
     /// <summary>
     /// Los tres predicados del Actor de Plataforma TALVEG (<c>PredicadosAdminPlataformaExigenContextoFirmado</c>): sin
-    /// contexto firmado devuelven <c>false</c>, no un error, porque las políticas los evalúan fila a fila; la exención
+    /// token de contexto devuelven <c>false</c> y no lanzan un error propio, porque las políticas los evalúan fila a
+    /// fila (un token inválido sí lanza <c>42501</c>, desde <c>app_contexto_validado</c>); la exención
     /// es la de la guardia, por <c>session_user</c>. Con firma, el predicado es el de la línea base, sin cambios, y el
     /// Down lo deja exactamente como estaba.
     /// </summary>
@@ -99,7 +100,7 @@ public class OraculosExigenContextoFirmadoTests
             .And.Contain("WHERE rolname = session_user AND (rolsuper OR rolbypassrls))\n")
             .And.Contain("OR COALESCE(public.app_ctx_valido(), false)\n")
             .And.Contain("ELSE false")
-            .And.NotContain("RAISE", "un error rompería la consulta de las políticas que los evalúan fila a fila");
+            .And.NotContain("RAISE", "sin token, un error propio rompería la consulta de las políticas que los evalúan fila a fila");
         cuerpo.Should().NotContain("current_user", "dentro de una definidora current_user es el propietario: eximiría a todos");
 
         var anterior = Cuerpo(lineaBase, $"CREATE FUNCTION public.{firma} RETURNS boolean");

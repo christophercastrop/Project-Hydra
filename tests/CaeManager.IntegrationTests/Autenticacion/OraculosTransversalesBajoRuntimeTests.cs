@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plataforma;
@@ -285,6 +286,11 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
             }
             foreach (var (pregunta, sql, _) in PredicadosAdminPlataforma)
                 (await ConsultarAsync(sinFirma, sql)).Should().BeFalse($"{pregunta}: las variables sueltas no son el contexto firmado");
+
+            // Un token presente pero inválido no da false: app_contexto_validado lanza, como en toda política.
+            await using (var corrupto = new NpgsqlCommand("SELECT set_config('app.contexto', 'x', false)", sinFirma))
+                await corrupto.ExecuteNonQueryAsync();
+            (await RechazoAsync(sinFirma, PredicadosAdminPlataforma[0].Sql)).SqlState.Should().Be("42501");
         }
 
         await using (var firmada = await AbrirComoRuntimeAsync())
@@ -302,6 +308,32 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
         await propietario.OpenAsync();
         foreach (var (pregunta, sql, conFirma) in PredicadosAdminPlataforma)
             (await ConsultarAsync(propietario, sql)).Should().Be(conFirma, $"{pregunta}: la sesión que ya evita RLS queda exenta");
+    }
+
+    /// <summary>
+    /// Coste de la guardia (decisión 1, «midiendo el coste»): cada evaluación por fila de un predicado paga una consulta
+    /// a <c>pg_roles</c> y un <c>app_contexto_validado()</c> completo. Se mide como el runtime firmado, con llamadas que
+    /// dependen de la fila: con argumentos constantes el planificador haría un One-Time Filter y la evaluaría una vez.
+    /// La cota es holgada a propósito (5 ms por llamada); el valor medido sale en el mensaje si la supera.
+    /// </summary>
+    [Fact]
+    public async Task La_guardia_de_los_predicados_cuesta_poco_por_llamada_bajo_el_runtime_firmado()
+    {
+        const int llamadas = 500;
+        var consulta = $"""
+            SELECT count(*) FROM generate_series(1, {llamadas}) g
+            WHERE app_es_admin_plataforma_sobre(CASE WHEN g > 0 THEN '{_actor}'::uuid END, '{_tenantA}')
+            """;
+        await using var conexion = await AbrirComoRuntimeAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tenantA, usuarioId: _actor);
+
+        await using (var cuenta = new NpgsqlCommand(consulta, conexion))
+            ((long)(await cuenta.ExecuteScalarAsync())!).Should().Be(llamadas, "cada fila toma la rama firmada y responde true");
+
+        await using var plan = new NpgsqlCommand("EXPLAIN (ANALYZE, FORMAT JSON) " + consulta, conexion);
+        using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
+        var milisegundos = json.RootElement[0].GetProperty("Execution Time").GetDouble();
+        (milisegundos / llamadas).Should().BeLessThan(5, $"{llamadas} llamadas tardaron {milisegundos:F1} ms");
     }
 
     [Fact]

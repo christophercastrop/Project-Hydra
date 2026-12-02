@@ -18,7 +18,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 /// <para>
 /// El EXECUTE no se puede retirar: las políticas que los usan se evalúan con los privilegios de quien consulta. Por
 /// eso el cierre va dentro de la función, con un valor fijo en vez de un error, como en aquella migración: las
-/// políticas los evalúan fila a fila y un error rompería la consulta en lugar de negarla.
+/// políticas los evalúan fila a fila y un error rompería la consulta en lugar de negarla. El valor fijo es para la
+/// conexión sin token (<c>app.contexto</c> vacío). Un token presente pero inválido (formato, clave retirada, otra
+/// conexión o caducado) hace que <c>app_contexto_validado</c> lance <c>42501</c>, como ya pasaba en toda política
+/// que calcula <c>app_ctx_usuario_id()</c>: también falla cerrado.
 /// </para>
 ///
 /// <para>
@@ -33,8 +36,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 ///
 /// <para>
 /// Coste: cada llamada consulta <c>pg_roles</c> y valida el contexto (<c>app_contexto_validado</c>, un HMAC sin
-/// memorizar). Las políticas que llaman a estos predicados fila a fila son las de <c>ConcesionesPrivilegio</c> y
-/// <c>TenantsAlcanzadosPorConcesion</c>, tablas de pocas filas (las concesiones de los Actores de Plataforma).
+/// memorizar). Las lecturas de incidentes, contactos de seguridad y subencargados lo evalúan una vez por consulta
+/// (<c>InitPlan</c>). Lo evalúan por fila las políticas de <c>ConcesionesPrivilegio</c>,
+/// <c>TenantsAlcanzadosPorConcesion</c> (una vez por Tenant de la concesión), <c>OrdenMenuLateral</c> (una fila) y
+/// <c>solo_el_actor_de_plataforma_avisa</c> de <c>AvisosCambioSubencargado</c> (una vez por destinatario del aviso).
+/// El coste por llamada lo acota en CI <c>OraculosTransversalesBajoRuntimeTests</c>.
 /// </para>
 ///
 /// <para>
