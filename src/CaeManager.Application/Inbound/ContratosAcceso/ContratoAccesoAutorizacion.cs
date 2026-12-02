@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso;
 
@@ -28,5 +29,17 @@ public static class ContratoAccesoAutorizacion
     {
         var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         return clienteIdsVisibles is null || clienteIdsVisibles.Contains(clienteEmpresarialId);
+    }
+
+    /// <summary>
+    /// La misma regla que <see cref="VisibleAsync"/> para una lista de contratos, en la consulta y no contrato a contrato
+    /// (H-5): con la cartera del actor sin recorte, todos; si no, los de sus Clientes empresariales visibles. Quien cambie una
+    /// tiene que cambiar la otra.
+    /// </summary>
+    public static async Task<IQueryable<ContratoAcceso>> VisiblesAsync(
+        IQueryable<ContratoAcceso> contratos, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
+    {
+        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        return clienteIdsVisibles is null ? contratos : contratos.Where(c => clienteIdsVisibles.Contains(c.ClienteEmpresarialId));
     }
 }

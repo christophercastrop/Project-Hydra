@@ -756,6 +756,32 @@ public class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task La_cola_con_dos_contratos_cita_la_Empresa_y_el_Centro_de_cada_uno_y_no_mezcla_sus_evidencias()
+    {
+        // H-5: las evidencias, las Empresas contratistas y los Centros se leen una vez para todos los contratos. Cada fila tiene
+        // que seguir llevando los de su contrato, y una evidencia de un contrato no quita el Documento de la cola del otro.
+        var otraEmpresa = new Empresa("Otra contratista", "A58818501");
+        _empresas.ListaEmpresas.Add(otraEmpresa);
+        var otroCentro = new Centro(_cliente, _cliente, nombre: "Almacén Huesca", codigoCentro: "HU-1",
+            direccion: "Calle de prueba, 3", contacto: null, contratoVigenteHasta: null);
+        _centros.ListaCentros.Add(otroCentro);
+        var otro = ContratoAcceso.Crear(_cliente, otroCentro.Id, otraEmpresa.Id, new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        (await Registrar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().ContainSingle(c => c.DocumentoOrigenId == _documento)
+            .Which.Should().Match<DocumentoPendienteInboundDto>(c => c.ContratoAccesoId == otro.Id
+                && c.EmpresaContratista == "Otra contratista" && c.CifEmpresaContratista == "A58818501"
+                && c.Centro == "Almacén Huesca");
+        cola.Where(c => c.ContratoAccesoId == _contrato.Id).Should().NotContain(c => c.DocumentoOrigenId == _documento,
+            "ya tiene evidencia en su propio contrato");
+        _lector.ContratosLeidos.Should().Contain([_contrato.Id, otro.Id]);
+    }
+
+    [Fact]
     public async Task La_cola_sin_autorizacion_vigente_hoy_no_lista_los_Documentos()
     {
         _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false, Revocada = true };
