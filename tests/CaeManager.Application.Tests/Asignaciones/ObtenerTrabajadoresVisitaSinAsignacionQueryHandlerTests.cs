@@ -56,6 +56,9 @@ public class ObtenerTrabajadoresVisitaSinAsignacionQueryHandlerTests
     [Fact]
     public async Task Una_visita_de_otro_centro_devuelve_vacio_aunque_el_centro_pedido_sea_visible()
     {
+        // El Centro visible también tiene su Visita: la guarda tiene que mirar la pareja VisitaId/CentroId, no solo
+        // que el Centro tenga alguna Visita.
+        _ = VisitaCon(_centroDeLaCartera, _luis);
         var visitaAjena = VisitaCon(_centroFueraDeLaCartera, _ana);
 
         var resultado = await ConsultarAsync(visitaAjena.Id, _centroDeLaCartera);
@@ -63,12 +66,18 @@ public class ObtenerTrabajadoresVisitaSinAsignacionQueryHandlerTests
         resultado.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Asistentes colgados de un VisitaId sin Visita (por ejemplo, de otro Tenant que el filtro no deja ver): sin la
+    /// guarda Visita-Centro, saldrían bajo el Centro visible.
+    /// </summary>
     [Fact]
-    public async Task Una_visita_que_no_existe_devuelve_vacio()
+    public async Task Una_visita_que_no_existe_devuelve_vacio_aunque_tenga_asistentes()
     {
-        _ = VisitaCon(_centroDeLaCartera, _ana);
+        _ = VisitaCon(_centroDeLaCartera, _luis);
+        var visitaInexistente = Guid.NewGuid();
+        _visitas.Asistentes.Add(new VisitaTrabajador(visitaInexistente, _ana.Id));
 
-        var resultado = await ConsultarAsync(Guid.NewGuid(), _centroDeLaCartera);
+        var resultado = await ConsultarAsync(visitaInexistente, _centroDeLaCartera);
 
         resultado.Should().BeEmpty();
     }
