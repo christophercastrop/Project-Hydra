@@ -1787,7 +1787,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
     private Guid? _designandoPrincipalEn;
 
     /// <summary>Lo que se pinta junto a una empresa que la persona ya tiene en su cartera.</summary>
-    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar);
+    private sealed record ResponsableEmpresa(string Rotulo, string? DeOtraPersona, bool SePuedeDesignar, string? MotivoSinDesignar = null);
 
     private static bool TieneCartera(CarterasDeOperacion operacion, Guid usuarioId) =>
         operacion.Principal?.UsuarioId == usuarioId || operacion.Apoyos.Any(a => a.UsuarioId == usuarioId);
@@ -1819,9 +1819,13 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             : TextosUsuarios["PrincipalSin"].Value;
 
         // D3, R1: sin principal y con Outbound cerrado, DesignarGestorCaePrincipalCommand lo deniega;
-        // la acción no se ofrece (la regla la calcula ObtenerPersonasConCarteraQuery).
+        // la acción no se ofrece y la fila dice por qué (la regla la calcula ObtenerPersonasConCarteraQuery;
+        // quien está de baja no tiene motivo de Outbound que explicar: ahí la acción no cabe por otra razón).
+        var motivo = usuario.Activo && !operacion.SePuedeDesignarPorOutbound
+            ? TextosUsuarios["PrincipalMotivoSinDesignarOutboundCerrado"].Value
+            : null;
         return new(rotulo, TextosUsuarios["PrincipalJuntoAlRotulo", deOtra].Value,
-            SePuedeDesignar: usuario.Activo && operacion.SePuedeDesignarPorOutbound);
+            SePuedeDesignar: usuario.Activo && operacion.SePuedeDesignarPorOutbound, MotivoSinDesignar: motivo);
     }
 
     /// <summary>

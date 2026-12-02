@@ -1751,6 +1751,7 @@ public partial class UsuariosGen2Tests : BunitContext
         sur.QuerySelector("strong")!.TextContent.Trim().Should().Be("Apoyo");
         Compacto(sur.QuerySelector("span")!).Should().Be("· Sin Gestor CAE principal");
         sur.QuerySelectorAll("button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Designar principal");
+        sur.QuerySelector("[data-motivo]").Should().BeNull("con Outbound abierto no hay motivo que dar");
     }
 
     /// <summary>
@@ -1774,7 +1775,11 @@ public partial class UsuariosGen2Tests : BunitContext
         var sur = ResponsableDe(cut, BeneficiarioSur);
         Compacto(sur.QuerySelector("span")!).Should().Be("· Sin Gestor CAE principal", "la empresa se pinta igual");
         sur.QuerySelectorAll("button").Should().BeEmpty("el comando lo denegaría");
+        sur.QuerySelector("[data-motivo=outbound-cerrado]")!.TextContent.Trim()
+            .Should().Be("No se puede designar: una de las organizaciones implicadas no tiene contratado Acredita.",
+                "la acción no desaparece sin explicación");
         ResponsableDe(cut, BeneficiarioNorte).QuerySelectorAll("button").Should().BeEmpty("control: Ander ya es el principal");
+        ResponsableDe(cut, BeneficiarioNorte).QuerySelector("[data-motivo]").Should().BeNull("quien ya es principal no tiene nada que explicar");
     }
 
     [Fact]
@@ -1790,6 +1795,7 @@ public partial class UsuariosGen2Tests : BunitContext
 
         ResponsableDe(cut, BeneficiarioSur).QuerySelectorAll("button").Should().ContainSingle()
             .Which.TextContent.Trim().Should().Be("Designar principal", "con principal designar sustituye y sigue permitido");
+        ResponsableDe(cut, BeneficiarioSur).QuerySelector("[data-motivo]").Should().BeNull();
     }
 
     [Fact]
