@@ -36,8 +36,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations;
 ///
 /// <para>
 /// Coste: cada llamada consulta <c>pg_roles</c> y valida el contexto (<c>app_contexto_validado</c>, un HMAC sin
-/// memorizar). Las lecturas de incidentes, contactos de seguridad y subencargados lo evalúan una vez por consulta
-/// (<c>InitPlan</c>). Lo evalúan por fila las políticas de <c>ConcesionesPrivilegio</c>,
+/// memorizar). Las lecturas de incidentes, contactos de seguridad y envíos de aviso, y las escrituras de
+/// subencargados, lo evalúan una vez por consulta (<c>InitPlan</c>). Lo evalúan por fila las políticas de <c>ConcesionesPrivilegio</c>,
 /// <c>TenantsAlcanzadosPorConcesion</c> (una vez por Tenant de la concesión), <c>OrdenMenuLateral</c> (una fila) y
 /// <c>solo_el_actor_de_plataforma_avisa</c> de <c>AvisosCambioSubencargado</c> (una vez por destinatario del aviso).
 /// El coste por llamada lo acota en CI <c>OraculosTransversalesBajoRuntimeTests</c>.

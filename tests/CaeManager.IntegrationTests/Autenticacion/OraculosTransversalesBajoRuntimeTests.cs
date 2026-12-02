@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace CaeManager.IntegrationTests.Autenticacion;
 
@@ -25,7 +26,7 @@ namespace CaeManager.IntegrationTests.Autenticacion;
 /// rol de la sesión. El contexto firmado sin Tenant ni usuario, el de una petición anónima, sigue resolviendo:
 /// es el control positivo de cada comprobación.
 /// </summary>
-public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
+public class OraculosTransversalesBajoRuntimeTests(ITestOutputHelper salida) : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly TenantPorAmbito _tenantActual = new();
@@ -333,6 +334,8 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
         await using var plan = new NpgsqlCommand("EXPLAIN (ANALYZE, FORMAT JSON) " + consulta, conexion);
         using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
         var milisegundos = json.RootElement[0].GetProperty("Execution Time").GetDouble();
+        salida.WriteLine(FormattableString.Invariant(
+            $"MEDIDO predicados AdminPlataforma: {llamadas} llamadas en {milisegundos:F1} ms, {milisegundos / llamadas:F3} ms por llamada"));
         (milisegundos / llamadas).Should().BeLessThan(5, $"{llamadas} llamadas tardaron {milisegundos:F1} ms");
     }
 
