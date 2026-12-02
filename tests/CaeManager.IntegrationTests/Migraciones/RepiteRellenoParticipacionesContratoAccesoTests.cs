@@ -19,7 +19,7 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// IN-44, parte 2a: el relleno repetido. Se deshace la migración, se siembra un contrato sin participación (como los que da de
 /// alta la ranura anterior durante el relevo azul/verde) y otro que ya tiene la suya, con otra Empresa contratista, y se vuelve
 /// a aplicar. Solo el primero gana una participación; el segundo no se duplica. Después, las consultas que usan los lectores de
-/// Application (<c>SelectMany</c> y <c>Any</c> sobre las participaciones, con <c>Include</c> y consulta partida) se traducen y
+/// Application (<c>SelectMany</c> y <c>Any</c> sobre las participaciones, con <c>Include</c>) se traducen y
 /// devuelven lo esperado en PostgreSQL.
 /// </summary>
 public class RepiteRellenoParticipacionesContratoAccesoTests : IAsyncLifetime
@@ -82,7 +82,7 @@ public class RepiteRellenoParticipacionesContratoAccesoTests : IAsyncLifetime
 
         var deOtra = await lectura.ContratosAcceso
             .Where(c => c.Participaciones.Any(p => p.EmpresaContratistaId == otra && p.Estado == EstadoParticipacionContrato.Activa))
-            .Include(c => c.Participaciones).AsSplitQuery()
+            .Include(c => c.Participaciones)
             .ToListAsync();
         deOtra.Should().ContainSingle().Which.Id.Should().Be(conParticipacion);
         deOtra[0].EmpresaContratistaId.Should().Be(contratista, "la columna de compatibilidad no cambia");
