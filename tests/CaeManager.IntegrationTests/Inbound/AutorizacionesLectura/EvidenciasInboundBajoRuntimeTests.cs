@@ -69,7 +69,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private ContratoAcceso _contrato = null!;
     private Guid _tipoFormacionX;
     private Guid _tipoAptitudX;
-    // El consentimiento de Y que ampara la lectura (B-09a2): la base lo devuelve como "AutorizacionId".
+    // El consentimiento de Y que ampara la lectura (B-09a2). X no lo recibe: la base le devuelve como "AutorizacionId" el id
+    // de su propio contrato, y eso es lo que guarda la evidencia.
+    private Guid _consentimiento;
     private Guid _autorizacion;
     private Guid _ana;
     private Guid _formacion;
@@ -141,7 +143,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         // B-09a2: la lectura de Y la abren su consentimiento, su confirmación de X y la asignación de Ana al contrato y a su
         // Centro, escritos bajo el runtime con el contexto firmado de Y. El "AutorizacionId" que devuelve la base, y que la
-        // evidencia guarda, es el del consentimiento.
+        // evidencia guarda, es el del contrato de X; el del consentimiento solo queda en la traza de Y.
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
             var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow);
@@ -150,7 +152,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
                 _lector.Id, _contrato.Id, _contrato.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
-            _autorizacion = consentimiento.Id;
+            (_consentimiento, _autorizacion) = (consentimiento.Id, _contrato.Id);
         }
     }
 
@@ -538,7 +540,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
-            var consentimiento = await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _autorizacion);
+            var consentimiento = await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
             consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
@@ -589,7 +591,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var acceso = (await AccesosEnElTenantPropietarioAsync()).Should().ContainSingle().Subject;
         (acceso.TenantId, acceso.Tipo, acceso.DocumentoId).Should().Be((_contratista.Id, TipoAccesoLecturaInbound.Apertura, (Guid?)_formacion));
         (acceso.TenantLectorId, acceso.ContratoAccesoId, acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId)
-            .Should().Be((_lector.Id, _contrato.Id, (Guid?)_autorizacion, (Guid?)null, _usuarioLector, (Guid?)null),
+            .Should().Be((_lector.Id, _contrato.Id, (Guid?)_consentimiento, (Guid?)null, _usuarioLector, (Guid?)null),
                 "desde B-09a2 la lectura la ampara el consentimiento de Y, no una autorización M1");
     }
 

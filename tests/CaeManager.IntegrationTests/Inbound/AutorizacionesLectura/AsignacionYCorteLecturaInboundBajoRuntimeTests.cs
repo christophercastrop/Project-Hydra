@@ -65,7 +65,6 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     private Guid _pendienteOtroTec;
     private Guid _deOtroTce;
     private Guid _consentimiento;
-    private DateTime _otorgadoEnUtc;
     private Guid _confirmacion;
     private Guid _asignacionRosa;
 
@@ -212,8 +211,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             deRosa.Retirar(_usuarioTec, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
-            (_consentimiento, _otorgadoEnUtc, _confirmacion, _asignacionRosa) =
-                (consentimiento.Id, consentimiento.OtorgadoEnUtc, confirmacion.Id, deRosa.Id);
+            (_consentimiento, _confirmacion, _asignacionRosa) = (consentimiento.Id, confirmacion.Id, deRosa.Id);
         }
 
         // OTRO_TEC confirma a TCE y asigna a su Trabajador, pero no consiente: su contrato con TCE no da lectura.
@@ -228,7 +226,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await EjecutarComoPropietarioAsync("""UPDATE public."ContratosAcceso" SET "Estado" = 'Rechazado' WHERE "Id" = @id""", _rechazado);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
     public async Task Con_las_cuatro_condiciones_lee_la_Empresa_y_el_Trabajador_asignado_y_la_traza_lleva_el_consentimiento()
@@ -240,8 +238,9 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 "Luis no está asignado, Eva está en otro contrato del par, Iker en otro Centro y Rosa retirada");
             (await lector.ArchivoAutorizadoAsync(_contrato, _deAna)).Should().NotBeNull();
             (await lector.AutorizacionDelContratoAsync(_contrato)).Should().Be(
-                new AutorizacionInboundDto(_consentimiento, DiaDeNegocio.De(_otorgadoEnUtc), null, false, true, true, 1),
-                "el recuento cuenta solo las asignaciones vigentes del contrato y de su Centro");
+                new AutorizacionInboundDto(_contrato, _hoy.AddDays(-10), null, false, true, true, 1),
+                "el Tenant TCE no recibe el id ni la fecha del consentimiento del Tenant TEC: el amparo que ve es su propio " +
+                "contrato; el recuento cuenta solo las asignaciones vigentes del contrato y de su Centro");
         }
 
         var accesos = await AccesosAsync();
@@ -385,6 +384,47 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await EstadoAsync(_pendienteOtroTec)).Should().Be("PendienteDeConfirmar");
 
         await LeeAsync(_tce.Id, _usuarioTce, _pendiente, [_deEmpresa, _deAna]);
+    }
+
+    /// <summary>
+    /// El contrato es una fila del Tenant TCE, que la escribe bajo el runtime: sin el disparador devolvería a Activo lo que el
+    /// Tenant TEC rechazó. Mutación declarada: quitar TR_ContratosAcceso_RechazoFinal deja esta prueba en rojo.
+    /// </summary>
+    [Fact]
+    public async Task Un_contrato_Rechazado_no_cambia_de_estado_ni_bajo_el_runtime_del_Tenant_TCE_ni_con_la_identidad_propietaria()
+    {
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            var reabrir = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE public."ContratosAcceso" SET "Estado" = 'Activo' WHERE "Id" = {_rechazado}""");
+            (await reabrir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        }
+
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                $"""UPDATE public."ContratosAcceso" SET "Estado" = 'PendienteDeConfirmar' WHERE "Id" = '{_rechazado}'""", conexion);
+            (await FluentActions.Awaiting(() => comando.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation, "el rechazo es final para cualquier rol");
+        }
+
+        (await EstadoAsync(_rechazado)).Should().Be("Rechazado");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _rechazado, true)).Should().BeNull("tampoco el Tenant TEC lo rehace por la función");
+        await NoLeeAsync(_tce.Id, _usuarioTce, _rechazado, "sigue Rechazado");
+    }
+
+    /// <summary>DN-7 en las funciones del Tenant TEC: sin la línea Inbound vigente del Tenant TCE, sus contratos ni se listan ni se deciden.</summary>
+    [Fact]
+    public async Task Sin_la_linea_Inbound_vigente_del_Tenant_TCE_sus_contratos_ni_se_listan_ni_se_deciden()
+    {
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = @id""", _tce.Id);
+
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Select(v => v.ContratoAccesoId)
+            .Should().BeEquivalentTo([_deOtroTce], "OTRO_TCE conserva su línea Inbound");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, true)).Should().BeNull("el Tenant TCE ya no tiene la línea Inbound vigente");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
     }
 
     [Fact]

@@ -90,12 +90,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         //
         // Las tres funciones públicas: misma firma, mismo retorno, mismos SECURITY DEFINER y search_path. Empiezan con la
         // guardia de FalloCerradoLecturaInbound (texto literal, justo después del BEGIN, que esa migración busca) y la del
-        // contexto firmado. La traza va con AutorizacionId NULL y el ConsentimientoId. Las dos que leen Documentos vuelven a
-        // comprobar C1 y C2 en la sentencia que devuelve las filas: en READ COMMITTED cada sentencia de plpgsql toma su
-        // instantánea, y una revocación confirmada entre la comprobación y la lectura también la corta.
+        // contexto firmado. La traza va con AutorizacionId NULL y el ConsentimientoId. En READ COMMITTED cada sentencia de
+        // plpgsql toma su instantánea, así que la comprobación previa (v_lec) solo sirve para salir pronto: las tres resuelven
+        // C1 a C4 en la misma sentencia que devuelve las filas, volviendo a llamar a app_inbound_lectura_del_contrato dentro
+        // de ella (STABLE: usa la instantánea de la sentencia) y exigiendo el mismo Tenant TEC, consentimiento y Centro. En las
+        // dos que leen Documentos la traza se inserta en esa misma sentencia (CTE): sin lectura no queda traza, y una
+        // revocación, un rechazo del par o una retirada confirmados entre la comprobación previa y la lectura la cortan entera.
         // app_inbound_autorizacion_del_contrato devuelve una fila solo si se cumplen C1 a C3, y ninguna si no (B9-3: «Sin
-        // autorización de reutilización», sin decir el motivo al Tenant TCE). Su "AutorizacionId" es el id del
-        // consentimiento: deuda de nombre declarada, que se va con la retirada de M1.
+        // autorización de reutilización», sin decir el motivo al Tenant TCE). Del consentimiento no devuelve nada: ni su id
+        // (un UUID v7 lleva el instante en que se otorgó, y cambiaría al revocar y consentir de nuevo) ni su fecha. Su
+        // "AutorizacionId" es el id del propio contrato y su "VigenciaDesde" el inicio del contrato, datos que el Tenant TCE
+        // ya tiene: deuda de nombre declarada, que se va con la retirada de M1. La traza del Tenant TEC sí guarda el
+        // consentimiento que amparó cada lectura.
         public static readonly string CorteLectura =
             """
             CREATE FUNCTION public.app_inbound_lectura_del_contrato(p_lector uuid, p_contrato uuid, p_hoy date)
@@ -160,7 +166,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             DECLARE
                 v_lector uuid;
                 v_hoy date;
-                v_lec record;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -171,21 +176,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_lector := public.app_ctx_tenant_id();
                 v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
-                SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy);
-                IF NOT FOUND THEN
-                    RETURN;
-                END IF;
                 RETURN QUERY
-                    SELECT co."Id", (co."OtorgadoEnUtc" AT TIME ZONE 'Europe/Madrid')::date, NULL::date, false, true, true,
+                    SELECT c."Id", c."FechaInicio", NULL::date, false, true, true,
                            (SELECT pg_catalog.count(*)::integer FROM public."AsignacionesTrabajadorContratoAcceso" a
                               JOIN public."Trabajadores" t ON t."TenantId" = a."TenantId" AND t."Id" = a."TrabajadorId"
-                             WHERE a."TenantId" = v_lec.tenant_contratista AND a."TenantTceId" = v_lector
-                               AND a."ContratoAccesoId" = p_contrato AND a."CentroId" = v_lec.centro_id
+                             WHERE a."TenantId" = l.tenant_contratista AND a."TenantTceId" = v_lector
+                               AND a."ContratoAccesoId" = p_contrato AND a."CentroId" = l.centro_id
                                AND a."RetiradaEnUtc" IS NULL
                                AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL)
-                      FROM public."ConsentimientosLecturaDocumental" co
-                     WHERE co."TenantId" = v_lec.tenant_contratista
-                       AND co."Id" = v_lec.consentimiento_id;
+                      FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy) l
+                      JOIN public."ContratosAcceso" c ON c."TenantId" = v_lector AND c."Id" = p_contrato;
             END;
             $$;
 
@@ -200,6 +200,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             DECLARE
                 v_lector uuid;
                 v_usuario uuid;
+                v_hoy date;
                 v_lec record;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
@@ -211,16 +212,24 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_lector := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
-                SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(
-                    v_lector, p_contrato, (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date);
+                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+                SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy);
                 IF NOT FOUND THEN
                     RETURN;
                 END IF;
-                INSERT INTO public."AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ConsentimientoId", "ContratoAccesoId",
-                                                            "TenantLectorId", "TenantOrigenLectorId", "UsuarioId", "DocumentoId", "Tipo", "MomentoUtc")
-                    VALUES (public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL, v_lec.consentimiento_id, p_contrato,
-                            v_lector, NULLIF(public.app_ctx_tenant_origen_id(), v_lector), v_usuario, NULL, 'Listado', pg_catalog.now());
                 RETURN QUERY
+                    WITH lec AS MATERIALIZED (
+                        SELECT 1 AS ok
+                          FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy) l
+                         WHERE l.tenant_contratista = v_lec.tenant_contratista
+                           AND l.consentimiento_id = v_lec.consentimiento_id
+                           AND l.centro_id = v_lec.centro_id),
+                    traza AS (
+                        INSERT INTO public."AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ConsentimientoId", "ContratoAccesoId",
+                                                                    "TenantLectorId", "TenantOrigenLectorId", "UsuarioId", "DocumentoId", "Tipo", "MomentoUtc")
+                        SELECT public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,
+                               v_lector, NULLIF(public.app_ctx_tenant_origen_id(), v_lector), v_usuario, NULL::uuid, 'Listado', pg_catalog.now()
+                          FROM lec)
                     SELECT d."Id", d."TrabajadorId", t."Nombre"::text, t."Apellidos"::text, t."Dni"::text, td."Nombre"::text,
                            d."FechaEmision", d."FechaVencimiento", d."EstadoVigencia", td."SoloConclusionAptitud",
                            COALESCE(d."SubidoPorUsuarioId" = v_usuario OR d."SubidoPorActorRealUsuarioId" = v_usuario, false)
@@ -228,14 +237,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                       JOIN public."TiposDocumento" td ON td."TenantId" = d."TenantId" AND td."Id" = d."TipoDocumentoId"
                       LEFT JOIN public."Trabajadores" t ON t."TenantId" = d."TenantId" AND t."Id" = d."TrabajadorId"
                      WHERE d."TenantId" = v_lec.tenant_contratista
+                       AND EXISTS (SELECT 1 FROM lec)
                        AND d."Id" IN (SELECT public.app_inbound_documentos_del_contrato(
                                           v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id))
-                       AND EXISTS (SELECT 1 FROM public."ConsentimientosLecturaDocumental" co
-                                    WHERE co."TenantId" = v_lec.tenant_contratista AND co."Id" = v_lec.consentimiento_id
-                                      AND co."RevocadoEnUtc" IS NULL)
-                       AND NOT EXISTS (SELECT 1 FROM public."RevocacionesLecturaTenantTce" r
-                                        WHERE r."TenantId" = v_lec.tenant_contratista AND r."TenantTceId" = v_lector
-                                          AND r."RestablecidaEnUtc" IS NULL)
                      ORDER BY d."TrabajadorId" NULLS FIRST, td."Nombre", d."FechaEmision", d."Id";
             END;
             $$;
@@ -249,9 +253,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             DECLARE
                 v_lector uuid;
                 v_usuario uuid;
+                v_hoy date;
                 v_lec record;
-                v_archivo text;
-                v_solo_conclusion boolean;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -262,32 +265,34 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_lector := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
-                SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(
-                    v_lector, p_contrato, (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date);
+                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+                SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy);
                 IF NOT FOUND THEN
                     RETURN;
                 END IF;
-                SELECT d."ArchivoUrl", td."SoloConclusionAptitud" INTO v_archivo, v_solo_conclusion
-                  FROM public."Documentos" d
-                  JOIN public."TiposDocumento" td ON td."TenantId" = d."TenantId" AND td."Id" = d."TipoDocumentoId"
-                 WHERE d."TenantId" = v_lec.tenant_contratista
-                   AND d."Id" = p_documento
-                   AND d."Id" IN (SELECT public.app_inbound_documentos_del_contrato(
-                                      v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id))
-                   AND EXISTS (SELECT 1 FROM public."ConsentimientosLecturaDocumental" co
-                                WHERE co."TenantId" = v_lec.tenant_contratista AND co."Id" = v_lec.consentimiento_id
-                                  AND co."RevocadoEnUtc" IS NULL)
-                   AND NOT EXISTS (SELECT 1 FROM public."RevocacionesLecturaTenantTce" r
-                                    WHERE r."TenantId" = v_lec.tenant_contratista AND r."TenantTceId" = v_lector
-                                      AND r."RestablecidaEnUtc" IS NULL);
-                IF NOT FOUND THEN
-                    RETURN;
-                END IF;
-                INSERT INTO public."AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ConsentimientoId", "ContratoAccesoId",
-                                                            "TenantLectorId", "TenantOrigenLectorId", "UsuarioId", "DocumentoId", "Tipo", "MomentoUtc")
-                    VALUES (public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL, v_lec.consentimiento_id, p_contrato,
-                            v_lector, NULLIF(public.app_ctx_tenant_origen_id(), v_lector), v_usuario, p_documento, 'Apertura', pg_catalog.now());
-                RETURN QUERY SELECT p_documento, v_lec.tenant_contratista, v_archivo, v_solo_conclusion;
+                RETURN QUERY
+                    WITH lec AS MATERIALIZED (
+                        SELECT 1 AS ok
+                          FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy) l
+                         WHERE l.tenant_contratista = v_lec.tenant_contratista
+                           AND l.consentimiento_id = v_lec.consentimiento_id
+                           AND l.centro_id = v_lec.centro_id),
+                    doc AS MATERIALIZED (
+                        SELECT d."ArchivoUrl"::text AS archivo, td."SoloConclusionAptitud" AS solo_conclusion
+                          FROM public."Documentos" d
+                          JOIN public."TiposDocumento" td ON td."TenantId" = d."TenantId" AND td."Id" = d."TipoDocumentoId"
+                         WHERE d."TenantId" = v_lec.tenant_contratista
+                           AND d."Id" = p_documento
+                           AND EXISTS (SELECT 1 FROM lec)
+                           AND d."Id" IN (SELECT public.app_inbound_documentos_del_contrato(
+                                              v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id))),
+                    traza AS (
+                        INSERT INTO public."AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ConsentimientoId", "ContratoAccesoId",
+                                                                    "TenantLectorId", "TenantOrigenLectorId", "UsuarioId", "DocumentoId", "Tipo", "MomentoUtc")
+                        SELECT public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,
+                               v_lector, NULLIF(public.app_ctx_tenant_origen_id(), v_lector), v_usuario, p_documento, 'Apertura', pg_catalog.now()
+                          FROM doc)
+                    SELECT p_documento, v_lec.tenant_contratista, doc.archivo, doc.solo_conclusion FROM doc;
             END;
             $$;
             """.ReplaceLineEndings("\n");
@@ -308,6 +313,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         //     decidir (p_aceptar NULL incluido). Quién puede decidir (el Administrador del Tenant TEC) lo comprueba la
         //     Application en B-09b, como la orquestación de «confirmar el par activa los Pendientes». La auditoría de la
         //     transición tampoco la escribe la base: la deja la Application.
+        // Las dos exigen la línea Inbound vigente del Tenant TCE (DN-7), como app_inbound_tec_credenciales: sin ella el Tenant
+        // TEC no ve ni decide nada de ese Tenant TCE.
+        // TR_ContratosAcceso_RechazoFinal: el contrato es una fila del Tenant TCE, que la escribe bajo el runtime; sin el
+        // disparador podría devolver a Activo un contrato que el Tenant TEC rechazó. Rechazado es final para cualquier rol,
+        // como en el dominio (ContratoAcceso.RechazarPorTenantContratista). Lo que la base NO impide es que el Tenant TCE
+        // dé de alta otro contrato con el mismo Tenant TEC: lo que el Tenant TEC controla de verdad es su consentimiento, la
+        // confirmación del par, la revocación y a qué contrato asigna cada Trabajador.
         public static readonly string FuncionesTec =
             """
             CREATE FUNCTION public.app_inbound_tec_contratos_vinculados()
@@ -339,6 +351,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                      WHERE c."TenantContratistaId" = v_tec
                        AND c."TenantId" <> v_tec
                        AND NOT c."EstaEliminado"
+                       AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                    WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                      AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                      AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
                      ORDER BY c."TenantId", c."FechaInicio", c."Id";
             END;
             $$;
@@ -373,10 +389,28 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                    AND c."TenantId" <> v_tec
                    AND NOT c."EstaEliminado"
                    AND c."Estado" = 'PendienteDeConfirmar'
+                   AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                  AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                  AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
                 RETURNING c."Estado" INTO v_estado;
                 RETURN v_estado;
             END;
             $$;
+
+            CREATE FUNCTION public.contrato_acceso_rechazo_final() RETURNS trigger
+                LANGUAGE plpgsql
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            BEGIN
+                IF OLD."Estado" = 'Rechazado' AND NEW."Estado" IS DISTINCT FROM OLD."Estado" THEN
+                    RAISE EXCEPTION 'El contrato de acceso % está rechazado por el Tenant TEC: el rechazo es final y su estado ya no cambia.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER "TR_ContratosAcceso_RechazoFinal" BEFORE UPDATE ON public."ContratosAcceso" FOR EACH ROW EXECUTE FUNCTION public.contrato_acceso_rechazo_final();
             REVOKE ALL ON FUNCTION public.app_inbound_tec_decidir_contrato(uuid, boolean) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
             GRANT EXECUTE ON FUNCTION public.app_inbound_tec_decidir_contrato(uuid, boolean) TO cae_app_runtime;
             """.ReplaceLineEndings("\n");
@@ -386,10 +420,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         public static readonly string NegarDownConTrazasDeConsentimiento =
             """
             LOCK TABLE public."AccesosLecturaInbound" IN SHARE ROW EXCLUSIVE MODE;
+            LOCK TABLE public."AsignacionesTrabajadorContratoAcceso" IN SHARE ROW EXCLUSIVE MODE;
             DO $migracion$
             BEGIN
                 IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound" WHERE "ConsentimientoId" IS NOT NULL) THEN
                     RAISE EXCEPTION 'AnadeAsignacionYCorteLecturaInbound no se revierte: hay lecturas amparadas por un consentimiento, y revertir borraría su traza.';
+                END IF;
+                IF EXISTS (SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso") THEN
+                    RAISE EXCEPTION 'AnadeAsignacionYCorteLecturaInbound no se revierte: hay Trabajadores asignados a contratos de acceso, y revertir borraría esas decisiones del Tenant TEC.';
                 END IF;
             END
             $migracion$;
@@ -400,6 +438,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         // insertó en el catálogo, y documentos_autorizados tal como lo dejó MarcaInboundSubidoPorQuienLee.
         public static readonly string RestauraLecturaM1 =
             """
+            DROP TRIGGER "TR_ContratosAcceso_RechazoFinal" ON public."ContratosAcceso";
+            DROP FUNCTION public.contrato_acceso_rechazo_final();
             DROP FUNCTION public.app_inbound_tec_decidir_contrato(uuid, boolean);
             DROP FUNCTION public.app_inbound_tec_contratos_vinculados();
 

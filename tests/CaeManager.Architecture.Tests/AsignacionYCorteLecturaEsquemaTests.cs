@@ -116,16 +116,64 @@ public class AsignacionYCorteLecturaEsquemaTests
     [Theory]
     [InlineData("app_inbound_documentos_autorizados", "'Listado'")]
     [InlineData("app_inbound_archivo_autorizado", "'Apertura'")]
-    public void La_traza_la_ampara_el_consentimiento_y_las_filas_vuelven_a_comprobar_C1_y_C2(string funcion, string tipo)
+    public void La_traza_la_ampara_el_consentimiento_y_va_en_la_misma_sentencia_que_vuelve_a_comprobar_C1_a_C4(string funcion, string tipo)
     {
         var cuerpo = Normalizar(Cuerpo(AnadeAsignacionYCorteLecturaInbound.CorteLectura, funcion));
 
-        cuerpo.Should().Contain("VALUES (public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL, v_lec.consentimiento_id, p_contrato,")
+        // Una sola sentencia (segunda opinión de Codex sobre d0e29233c): la comprobación previa toma otra instantánea, así
+        // que quien decide es la llamada a app_inbound_lectura_del_contrato dentro de la sentencia que lee y que traza.
+        cuerpo.Should().Contain("WITH lec AS MATERIALIZED ( SELECT 1 AS ok FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy) l " +
+                                "WHERE l.tenant_contratista = v_lec.tenant_contratista AND l.consentimiento_id = v_lec.consentimiento_id " +
+                                "AND l.centro_id = v_lec.centro_id)")
+            .And.Contain("traza AS ( INSERT INTO public.\"AccesosLecturaInbound\"")
+            .And.Contain("SELECT public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,")
             .And.Contain(tipo)
-            .And.Contain("public.app_inbound_documentos_del_contrato( v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id)")
-            .And.Contain("co.\"Id\" = v_lec.consentimiento_id AND co.\"RevocadoEnUtc\" IS NULL")
-            .And.Contain("AND NOT EXISTS (SELECT 1 FROM public.\"RevocacionesLecturaTenantTce\" r " +
-                         "WHERE r.\"TenantId\" = v_lec.tenant_contratista AND r.\"TenantTceId\" = v_lector AND r.\"RestablecidaEnUtc\" IS NULL)");
+            .And.Contain("AND EXISTS (SELECT 1 FROM lec)")
+            .And.Contain("public.app_inbound_documentos_del_contrato( v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id)");
+        Regex.Matches(cuerpo, "INSERT INTO").Should().ContainSingle("la traza no se escribe fuera de la sentencia que da la lectura");
+        Regex.Matches(cuerpo, "RETURN QUERY").Should().ContainSingle();
+        cuerpo.IndexOf("INSERT INTO", StringComparison.Ordinal).Should().BeGreaterThan(
+            cuerpo.IndexOf("RETURN QUERY", StringComparison.Ordinal), "la traza es parte de la sentencia que devuelve las filas");
+    }
+
+    [Fact]
+    public void La_autorizacion_del_contrato_sale_de_una_sola_sentencia_sobre_la_lectura_del_contrato()
+    {
+        var cuerpo = Normalizar(Cuerpo(AnadeAsignacionYCorteLecturaInbound.CorteLectura, "app_inbound_autorizacion_del_contrato"));
+
+        cuerpo.Should().Contain("FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy) l " +
+                                "JOIN public.\"ContratosAcceso\" c ON c.\"TenantId\" = v_lector AND c.\"Id\" = p_contrato;")
+            .And.Contain("RETURN QUERY SELECT c.\"Id\", c.\"FechaInicio\", NULL::date, false, true, true,")
+            .And.Contain("AND a.\"ContratoAccesoId\" = p_contrato AND a.\"CentroId\" = l.centro_id AND a.\"RetiradaEnUtc\" IS NULL")
+            .And.NotContain("SELECT * INTO", "una comprobación previa en otra instantánea dejaría devolver un consentimiento ya revocado")
+            .And.NotContainAny(["ConsentimientosLecturaDocumental", "OtorgadoEnUtc", "l.consentimiento_id"],
+                "el id y la fecha del consentimiento son del Tenant TEC: el Tenant TCE recibe los de su propio contrato");
+    }
+
+    [Fact]
+    public void El_rechazo_de_un_contrato_es_final_en_la_base_y_el_Down_retira_el_disparador()
+    {
+        var normalizado = Normalizar(AnadeAsignacionYCorteLecturaInbound.FuncionesTec);
+
+        normalizado.Should().Contain("IF OLD.\"Estado\" = 'Rechazado' AND NEW.\"Estado\" IS DISTINCT FROM OLD.\"Estado\" THEN")
+            .And.Contain("USING ERRCODE = 'check_violation';")
+            .And.Contain("CREATE TRIGGER \"TR_ContratosAcceso_RechazoFinal\" BEFORE UPDATE ON public.\"ContratosAcceso\" " +
+                         "FOR EACH ROW EXECUTE FUNCTION public.contrato_acceso_rechazo_final();");
+        Cuerpo(AnadeAsignacionYCorteLecturaInbound.FuncionesTec, "contrato_acceso_rechazo_final").Should().NotContain("SECURITY DEFINER");
+        AnadeAsignacionYCorteLecturaInbound.RestauraLecturaM1.Should()
+            .Contain("DROP TRIGGER \"TR_ContratosAcceso_RechazoFinal\" ON public.\"ContratosAcceso\";")
+            .And.Contain("DROP FUNCTION public.contrato_acceso_rechazo_final();");
+    }
+
+    [Theory]
+    [InlineData("app_inbound_tec_contratos_vinculados")]
+    [InlineData("app_inbound_tec_decidir_contrato")]
+    public void Las_funciones_del_Tenant_TEC_exigen_la_linea_Inbound_vigente_del_Tenant_TCE(string funcion)
+    {
+        Normalizar(Cuerpo(AnadeAsignacionYCorteLecturaInbound.FuncionesTec, funcion)).Should().Contain(
+            "AND EXISTS (SELECT 1 FROM public.\"ProductosContratados\" pc WHERE pc.\"TenantId\" = c.\"TenantId\" AND pc.\"Linea\" = 'Inbound' " +
+            "AND pc.\"Estado\" = 'Vigente' AND NOT pc.\"EstaEliminado\" AND pc.\"VigenteDesdeUtc\" <= pg_catalog.clock_timestamp())",
+            "DN-7: sin la línea Inbound vigente del Tenant TCE no hay lectura que aceptar ni contrato que enseñar");
     }
 
     [Fact]
@@ -176,7 +224,8 @@ public class AsignacionYCorteLecturaEsquemaTests
             .Which.Sql.Should().Be(AnadeAsignacionYCorteLecturaInbound.NegarDownConTrazasDeConsentimiento);
         AnadeAsignacionYCorteLecturaInbound.NegarDownConTrazasDeConsentimiento.Should()
             .Contain("LOCK TABLE public.\"AccesosLecturaInbound\" IN SHARE ROW EXCLUSIVE MODE;")
-            .And.Contain("WHERE \"ConsentimientoId\" IS NOT NULL");
+            .And.Contain("WHERE \"ConsentimientoId\" IS NOT NULL")
+            .And.Contain("LOCK TABLE public.\"AsignacionesTrabajadorContratoAcceso\" IN SHARE ROW EXCLUSIVE MODE;");
 
         var todo = TodoElUp + AnadeAsignacionYCorteLecturaInbound.RestauraLecturaM1;
         todo.Should().NotContain("gen_random_uuid").And.NotContain("current_setting(");

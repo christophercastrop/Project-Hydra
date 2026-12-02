@@ -83,7 +83,6 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     // Lo que da lectura en Y desde B-09a2 (consentimiento y confirmación de X) y los Trabajadores de Y.
     private Guid _consentimiento;
     private Guid _confirmacion;
-    private DateTime _otorgadoEnUtc;
     private Guid _ana;
     private Guid _eva;
     private Guid _iker;
@@ -285,7 +284,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
                 _tercero, _otroDestinatario.Id, _otroDestinatario.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
-            (_consentimiento, _confirmacion, _otorgadoEnUtc) = (consentimiento.Id, confirmacion.Id, consentimiento.OtorgadoEnUtc);
+            (_consentimiento, _confirmacion) = (consentimiento.Id, confirmacion.Id);
         }
     }
 
@@ -300,7 +299,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         var documentos = await lector.DocumentosAutorizadosAsync(_vigente.Id);
 
         documentos.Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deTrabajador],
-            "los de la Empresa propia (IncluyeDocumentosEmpresa) y los del Trabajador asignado, y nada más");
+            "los de la Empresa propia, que salen con el consentimiento, y los del Trabajador asignado, y nada más");
         var deAna = documentos.Single(d => d.DocumentoId == _deTrabajador);
         (deAna.TrabajadorNombre, deAna.TrabajadorApellidos, deAna.TrabajadorDni, deAna.TipoDocumentoNombre)
             .Should().Be(("Ana", "Pérez", "12345678Z", "Formación PRL"));
@@ -315,8 +314,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, _eliminadoDoc)).Should().BeNull("un Documento eliminado no se abre");
 
         var autorizacion = await lector.AutorizacionDelContratoAsync(_vigente.Id);
-        autorizacion.Should().Be(new AutorizacionInboundDto(_consentimiento, DiaDeNegocio.De(_otorgadoEnUtc), null, false, VigenteHoy: true, true, 1),
-            "desde B-09a2 el amparo es el consentimiento de Y, y de los tres Trabajadores asignados al contrato y su Centro solo " +
+        autorizacion.Should().Be(new AutorizacionInboundDto(_vigente.Id, _vigente.FechaInicio, null, false, VigenteHoy: true, true, 1),
+            "desde B-09a2 el amparo es el consentimiento de Y, del que X no recibe id ni fecha (ve su contrato), y de los tres Trabajadores asignados al contrato y su Centro solo " +
             "Ana se puede leer: Eva está eliminada e Iker anonimizado");
     }
 
@@ -898,7 +897,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             .Should().BeEquivalentTo([_deEmpresa], "la Empresa sale por el consentimiento y Ana no está asignada a este contrato");
         (await lector.ArchivoAutorizadoAsync(_sinEmpresa.Id, _deTrabajador)).Should().BeNull("Ana solo estaba en la autorización M1");
         (await lector.AutorizacionDelContratoAsync(_sinEmpresa.Id)).Should().Be(
-            new AutorizacionInboundDto(_consentimiento, DiaDeNegocio.De(_otorgadoEnUtc), null, false, true, true, 0));
+            new AutorizacionInboundDto(_sinEmpresa.Id, _sinEmpresa.FechaInicio, null, false, true, true, 0));
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public interface ILectorDocumentosInbound
 {
     /// <summary>
     /// El amparo de la lectura de este contrato, para saber si se puede validar: desde B-09a2, el consentimiento vigente del
-    /// Tenant de la Empresa contratista (su id en <see cref="AutorizacionInboundDto.AutorizacionId"/>). Null si no se cumple
+    /// Tenant de la Empresa contratista, del que el Tenant lector no recibe ni el id ni la fecha. Null si no se cumple
     /// alguna de las condiciones de la lectura descritas arriba o el Tenant lector no tiene la línea Inbound vigente
     /// (DN-7). No deja traza: no lee ningún Documento.
     /// </summary>
@@ -59,8 +59,11 @@ public interface ILectorDocumentosInbound
     Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default);
 }
 
-/// <param name="AutorizacionId">Desde B-09a2, el id del consentimiento de lectura que ampara la lectura.</param>
-/// <param name="VigenciaDesde">Día de negocio (Europe/Madrid) en que se otorgó el consentimiento.</param>
+/// <param name="AutorizacionId">
+/// Desde B-09a2, el id del contrato de acceso del Tenant lector: el consentimiento que ampara la lectura es un dato del
+/// Tenant de la Empresa contratista y su id no sale de él (queda en la traza de ese Tenant).
+/// </param>
+/// <param name="VigenciaDesde">Desde B-09a2, la fecha de inicio del contrato de acceso, no la del consentimiento.</param>
 /// <param name="VigenciaHasta">Siempre null desde B-09a2: el consentimiento no caduca, se revoca.</param>
 /// <param name="Revocada">Siempre false: un consentimiento revocado no devuelve fila.</param>
 /// <param name="VigenteHoy">Siempre true cuando hay fila: la base la devuelve solo si la lectura se da hoy.</param>
