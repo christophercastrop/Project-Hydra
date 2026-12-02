@@ -570,8 +570,6 @@ var rateLimitTokenPorMinuto = builder.Configuration.GetValue("ApiPublica:TokenPo
 // La entrega de archivos a la extensión: 30 peticiones al minuto son 15 documentos,
 // más de lo que una persona pone a mano en un formulario de una plataforma CAE.
 var rateLimitEntregaExtensionPorMinuto = builder.Configuration.GetValue("RateLimiting:Extension:LimitePorMinuto", 30);
-var rateLimitImportacionEmpresasContratistasPorMinuto =
-    builder.Configuration.GetValue("RateLimiting:ImportacionEmpresasContratistas:LimitePorMinuto", 5);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -588,8 +586,8 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy<string, CaeManager.Web.Features.AltaAutonoma.Antiabuso.PoliticaLimitadorAlta>(
         CaeManager.Web.Features.AltaAutonoma.Antiabuso.LimitadorAlta.Politica);
     // Importación masiva de Empresas contratistas de Inbound (IN-34): cada envío son hasta mil altas en la misma petición.
-    options.AddPolicy(ImportacionEmpresasContratistasEndpoints.PoliticaLimite, httpContext =>
-        ImportacionEmpresasContratistasEndpoints.Particion(httpContext, rateLimitImportacionEmpresasContratistasPorMinuto));
+    // 5 por minuto y usuario por defecto; la política lleva su propio rechazo, como la del alta.
+    options.AddPolicy<string, PoliticaLimiteImportacionEmpresasContratistas>(ImportacionEmpresasContratistasEndpoints.PoliticaLimite);
 });
 
 // Los enums viajan por JSON como CADENA, no como número. Sin esto salían
@@ -1711,8 +1709,8 @@ app.MapEntregaArchivoExtensionEndpoints();
 app.MapArchivoValidacionInboundEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
-// La importación masiva de Empresas contratistas (IN-34) tampoco: la decide ImportarEmpresasContratistasCommand (GestionarInbound
-// y alcance de Empresas contratistas por fila).
+// La importación masiva de Empresas contratistas (IN-34) tampoco: la decide ImportarEmpresasContratistasCommand (GestionarInbound,
+// autoridad de carga masiva y alcance de Empresas contratistas por fila).
 app.MapImportacionEmpresasContratistasEndpoints();
 nucleoYFacturacion.MapVistaVocabularioPreviewEndpoints();
 nucleoYFacturacion.MapVistaDemoEndpoints();

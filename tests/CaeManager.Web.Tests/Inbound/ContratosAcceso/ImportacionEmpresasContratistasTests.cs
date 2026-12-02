@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas;
@@ -15,11 +16,13 @@ using MediatR;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
@@ -112,17 +115,55 @@ public class ImportacionEmpresasContratistasTests
         leer.Should().Throw<ArchivoRechazadoException>();
     }
 
+    [Fact]
+    public void Una_cabecera_repetida_rechaza_el_fichero_entero()
+    {
+        using var archivo = Libro(hoja =>
+        {
+            hoja.Cell(1, 1).Value = "CIF";
+            hoja.Cell(1, 2).Value = "Razón social";
+            hoja.Cell(1, 3).Value = "NIF";
+            hoja.Cell(2, 1).Value = CifLibre;
+        });
+
+        var leer = () => new ClosedXmlLectorEmpresasContratistas().Leer(archivo);
+
+        leer.Should().Throw<ArchivoRechazadoException>().WithMessage("*más de una vez*");
+    }
+
+    [Fact]
+    public void Lee_la_primera_hoja_visible_y_no_una_oculta_que_vaya_delante()
+    {
+        using var libro = new XLWorkbook();
+        var oculta = libro.Worksheets.Add("Oculta");
+        oculta.Cell(1, 1).Value = "CIF";
+        oculta.Cell(1, 2).Value = "Razón social";
+        oculta.Cell(2, 1).Value = "B10380194";
+        oculta.Visibility = XLWorksheetVisibility.Hidden;
+        var visible = libro.Worksheets.Add("Empresas");
+        visible.Cell(1, 1).Value = "CIF";
+        visible.Cell(1, 2).Value = "Razón social";
+        visible.Cell(2, 1).Value = CifLibre;
+        using var archivo = new MemoryStream();
+        libro.SaveAs(archivo);
+        archivo.Position = 0;
+
+        var filas = new ClosedXmlLectorEmpresasContratistas().Leer(archivo);
+
+        filas.Should().Equal(new FilaEmpresaContratistaAImportar(2, CifLibre, null));
+    }
+
     // --- Endpoint: metadatos ---
 
     [Theory]
     [InlineData(Roles.Administrador, true)]
     [InlineData(Roles.DireccionCae, true)]
     [InlineData(Roles.CoordinadorCae, true)]
-    [InlineData(Roles.GestorCae, true)]
+    [InlineData(Roles.GestorCae, false)]
     [InlineData(Roles.Consulta, false)]
     [InlineData(Roles.ControlAcceso, false)]
     [InlineData(Roles.Cliente, false)]
-    public async Task El_endpoint_exige_un_rol_de_escritura_el_token_antifalsificacion_el_limite_y_el_tope_del_cuerpo(string rol, bool admitido)
+    public async Task El_endpoint_exige_un_rol_de_carga_masiva_el_token_antifalsificacion_el_limite_y_el_tope_del_cuerpo(string rol, bool admitido)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddSingleton<IMediator>(new MediadorFalso(_ => throw new InvalidOperationException()));
@@ -184,9 +225,11 @@ public class ImportacionEmpresasContratistasTests
         hoja.Cell(2, 2).Value = "Montajes Moncayo S.L.";
     });
 
-    private static Task<IResult> ImportarAsync(IFormFile archivo, MediadorFalso mediador, LimitadorAnalisisImportacion? limitador = null) =>
+    private static Task<IResult> ImportarAsync(
+        IFormFile archivo, MediadorFalso mediador, LimitadorAnalisisImportacion? limitador = null,
+        ILectorEmpresasContratistasXlsx? lector = null, ITenantActual? tenant = null) =>
         ImportacionEmpresasContratistasEndpoints.ImportarAsync(
-            archivo, new ClosedXmlLectorEmpresasContratistas(), mediador, new TenantFijo(Guid.NewGuid()),
+            archivo, lector ?? new ClosedXmlLectorEmpresasContratistas(), mediador, tenant ?? new TenantFijo(Guid.NewGuid()),
             limitador ?? Limitador(), new TextosQueDevuelvenLaClave(), CancellationToken.None);
 
     [Fact]
@@ -208,15 +251,99 @@ public class ImportacionEmpresasContratistasTests
         enviado!.Filas.Should().Equal(new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."));
     }
 
-    [Fact]
-    public async Task Sin_la_capacidad_de_gestionar_Inbound_responde_403()
+    [Theory]
+    [InlineData("AutorizacionInbound.SinCapacidad", StatusCodes.Status403Forbidden)]
+    [InlineData("ImportacionEmpresasContratistas.SinAutoridadCargaMasiva", StatusCodes.Status403Forbidden)]
+    [InlineData("Autorizacion.SoloLectura", StatusCodes.Status403Forbidden)]
+    [InlineData("Contexto.SeleccionObsoleta", StatusCodes.Status400BadRequest)]
+    public async Task Una_denegacion_del_comando_responde_403_y_cualquier_otro_fallo_400(string codigo, int estado)
     {
-        var mediador = new MediadorFalso(_ => Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad));
+        var mediador = new MediadorFalso(_ => Result.Fallo<InformeImportacionEmpresasContratistas>(Error.Crear(codigo, "Motivo.")));
         using var archivo = LibroValido();
 
         var respuesta = await ImportarAsync(Fichero(archivo), mediador);
 
-        respuesta.Should().BeOfType<ProblemHttpResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        respuesta.Should().BeOfType<ProblemHttpResult>().Which.StatusCode.Should().Be(estado);
+    }
+
+    [Fact]
+    public void Los_codigos_de_denegacion_que_fija_el_test_son_los_del_codigo()
+    {
+        AutorizacionInboundErrores.SinCapacidad.Codigo.Should().Be("AutorizacionInbound.SinCapacidad");
+        ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva.Codigo
+            .Should().Be("ImportacionEmpresasContratistas.SinAutoridadCargaMasiva");
+    }
+
+    [Fact]
+    public async Task Sin_Tenant_propietario_resuelto_responde_403_y_no_ocupado()
+    {
+        var mediador = new MediadorFalso(_ => throw new InvalidOperationException("no se debe enviar"));
+        using var archivo = LibroValido();
+
+        var respuesta = await ImportarAsync(Fichero(archivo), mediador, tenant: new TenantFijo(null));
+
+        var problema = respuesta.Should().BeOfType<ProblemHttpResult>().Subject;
+        problema.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problema.ProblemDetails.Detail.Should().Be("ErrorSinOrganizacion");
+    }
+
+    [Fact]
+    public async Task Un_fichero_que_el_lector_no_sabe_abrir_o_que_solo_trae_la_cabecera_responde_400_sin_enviar_el_comando()
+    {
+        var mediador = new MediadorFalso(_ => throw new InvalidOperationException("no se debe enviar"));
+        using var ilegible = LibroValido();
+        using var soloCabecera = Libro(hoja =>
+        {
+            hoja.Cell(1, 1).Value = "CIF";
+            hoja.Cell(1, 2).Value = "Razón social";
+        });
+
+        var roto = (await ImportarAsync(Fichero(ilegible), mediador, lector: new LectorQueRevienta()))
+            .Should().BeOfType<ProblemHttpResult>().Subject;
+        var vacio = (await ImportarAsync(Fichero(soloCabecera), mediador)).Should().BeOfType<ProblemHttpResult>().Subject;
+
+        roto.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        roto.ProblemDetails.Detail.Should().Be("ErrorArchivo", "el mensaje de la excepción no sale en la respuesta");
+        vacio.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        vacio.ProblemDetails.Detail.Should().Be("ErrorArchivo");
+    }
+
+    [Fact]
+    public async Task El_hueco_de_analisis_se_suelta_antes_de_enviar_las_altas()
+    {
+        using var limitador = Limitador();
+        var tenant = Guid.NewGuid();
+        var libreAlEnviar = false;
+        var mediador = new MediadorFalso(_ => Result.Exito(new InformeImportacionEmpresasContratistas([])))
+        {
+            AlEnviar = async () =>
+            {
+                // Un solo hueco y sin espera: si la importación lo retuviera durante las altas, aquí no habría ninguno.
+                using var otro = await limitador.IntentarEntrarAsync(tenant);
+                libreAlEnviar = otro is not null;
+            },
+        };
+        using var archivo = LibroValido();
+
+        var respuesta = await ImportarAsync(Fichero(archivo), mediador, limitador, tenant: new TenantFijo(tenant));
+
+        respuesta.Should().BeOfType<Ok<InformeImportacionEmpresasContratistas>>();
+        libreAlEnviar.Should().BeTrue();
+    }
+
+    [Fact]
+    public void El_rechazo_del_limite_de_frecuencia_apaga_las_paginas_de_estado_para_que_el_429_no_se_reejecute()
+    {
+        var contexto = new DefaultHttpContext();
+        var paginas = new StatusCodePagesFeature();
+        contexto.Features.Set<IStatusCodePagesFeature>(paginas);
+        using var limitador = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        using var concesion = limitador.AttemptAcquire();
+
+        var politica = new PoliticaLimiteImportacionEmpresasContratistas(new ConfigurationBuilder().Build());
+        politica.OnRejected!(new OnRejectedContext { HttpContext = contexto, Lease = concesion }, CancellationToken.None);
+
+        paginas.Enabled.Should().BeFalse();
     }
 
     [Fact]
@@ -230,7 +357,7 @@ public class ImportacionEmpresasContratistasTests
             .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         var rechazo = (await ImportarAsync(Fichero(sinCabecera), mediador)).Should().BeOfType<ProblemHttpResult>().Subject;
         rechazo.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
-        rechazo.ProblemDetails.Detail.Should().Contain("Razón social");
+        rechazo.ProblemDetails.Detail.Should().Be("ErrorArchivo");
     }
 
     [Fact]
@@ -256,15 +383,28 @@ public class ImportacionEmpresasContratistasTests
         public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
     }
 
-    private sealed class TenantFijo(Guid tenantId) : ITenantActual
+    private sealed class LectorQueRevienta : ILectorEmpresasContratistasXlsx
+    {
+        public IReadOnlyList<FilaEmpresaContratistaAImportar> Leer(Stream archivo) =>
+            throw new InvalidOperationException("detalle interno que no debe salir");
+    }
+
+    private sealed class TenantFijo(Guid? tenantId) : ITenantActual
     {
         public Guid? TenantId => tenantId;
     }
 
     private sealed class MediadorFalso(Func<object, object> responder) : IMediator
     {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
-            Task.FromResult((TResponse)responder(request));
+        /// <summary>Se espera al enviar, antes de responder.</summary>
+        public Func<Task>? AlEnviar { get; init; }
+
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (AlEnviar is not null)
+                await AlEnviar();
+            return (TResponse)responder(request);
+        }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();

@@ -409,13 +409,22 @@ public class LoggingBehaviorTests
         {
             for (var i = 0; i < 50; i++)
                 await behavior.Handle(new FalsoCommand("x"), _ => Task.FromResult(Result.Fallo(RechazoDeNegocio)), CancellationToken.None);
-            // Una excepción anidada tampoco cuenta aquí: sube hasta la petición de lote, que cuenta al terminar.
-            var lanzar = () => behavior.Handle(new FalsoCommand("x"), _ => throw new InvalidOperationException(), CancellationToken.None);
-            await lanzar.Should().ThrowAsync<InvalidOperationException>();
+            // Una excepción anidada tampoco cuenta aquí: sube hasta la petición de lote, que cuenta al terminar. 50 de cada
+            // clase, para que cualquier rama que contase llenara la ventana.
+            for (var i = 0; i < 50; i++)
+            {
+                var lanzar = () => behavior.Handle(new FalsoCommand("x"), _ => throw new InvalidOperationException(), CancellationToken.None);
+                await lanzar.Should().ThrowAsync<InvalidOperationException>();
+            }
+            fabrica.Logger.Eventos.Should().HaveCount(100, "fuera de la ventana de salud, cada envío anidado se sigue registrando");
+            for (var i = 0; i < 50; i++)
+            {
+                var rechazar = () => behavior.Handle(new FalsoCommand("x"), _ => throw new ArchivoRechazadoException("x"), CancellationToken.None);
+                await rechazar.Should().ThrowAsync<ArchivoRechazadoException>();
+            }
         }
 
         alerta.Alertas.Should().BeEmpty("los rechazos por fila de un lote no son fallos del sistema");
-        fabrica.Logger.Eventos.Should().HaveCount(51, "fuera de la ventana de salud, cada envío anidado se sigue registrando");
     }
 
     [Fact]

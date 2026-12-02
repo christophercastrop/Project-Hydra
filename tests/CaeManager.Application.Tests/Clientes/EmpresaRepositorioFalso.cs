@@ -90,7 +90,8 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
 
     /// <summary>
     /// No pone el Tenant propietario en la Empresa (en la base lo hace el guardado): con <see cref="TenantPropietarioId"/> fijado,
-    /// las consultas de duplicado de este doble no ven lo que el propio handler acaba de agregar.
+    /// las consultas de este doble que filtran por Tenant (<c>ObtenerDuplicadaPor…</c>, <see cref="ExisteConRazonSocialAsync"/> y
+    /// <see cref="ListarIdentidadesIncluyendoBajasAsync"/>) no ven lo que el propio handler acaba de agregar.
     /// </summary>
     public void Agregar(Empresa empresa) => Empresas.Add(empresa);
 }

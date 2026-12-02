@@ -18,4 +18,10 @@
   <data name="ErrorOcupado" xml:space="preserve">
     <value>Hi ha una altra importació o anàlisi en curs. Torna-ho a provar d'aquí a uns segons.</value>
   </data>
+  <data name="ErrorSinOrganizacion" xml:space="preserve">
+    <value>No hi ha cap organització activa on importar.</value>
+  </data>
+  <data name="ErrorArchivo" xml:space="preserve">
+    <value>No s'ha pogut llegir el fitxer. Ha de ser un .xlsx amb una primera fulla visible que anomeni a la primera fila, una sola vegada, les columnes «CIF» i «Razón social», amb entre 1 i {0} files de dades.</value>
+  </data>
 </root>

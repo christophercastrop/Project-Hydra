@@ -9,9 +9,9 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Infrastructure.Inbound.Importacion;
 
 /// <summary>
-/// Lector del .xlsx de la importación de Empresas contratistas de Inbound (IN-34, parte 2). La primera hoja del libro, con una
-/// fila de cabecera en la fila 1 que nombra las dos columnas, en cualquier orden y con o sin tildes: «CIF» (o «NIF»,
-/// «CIF / NIF», «Identificación fiscal») y «Razón social». Cada fila siguiente con algún dato en esas dos columnas es una fila del
+/// Lector del .xlsx de la importación de Empresas contratistas de Inbound (IN-34, parte 2). La primera hoja visible del libro,
+/// con una fila de cabecera en la fila 1 que nombra las dos columnas, una sola vez cada una, en cualquier orden y con o sin
+/// tildes: «CIF» (o «NIF», «CIF / NIF», «Identificación fiscal») y «Razón social». Cada fila siguiente con algún dato en esas dos columnas es una fila del
 /// informe, con su número de fila en la hoja.
 /// <para>
 /// Antes de que ClosedXML abra nada pasa por <see cref="InspectorXlsxSeguro"/>, como el resto de lecturas de .xlsx subidos (bomba
@@ -40,20 +40,30 @@ public sealed class ClosedXmlLectorEmpresasContratistas(IOptions<OpcionesLimites
         InspectorXlsxSeguro.Verificar(archivo, limites?.Value);
 
         using var libro = new XLWorkbook(archivo);
-        var hoja = libro.Worksheets.FirstOrDefault()
-            ?? throw new ArchivoRechazadoException("El archivo no tiene ninguna hoja.");
+        // La primera hoja que quien importa ve al abrir el libro: una hoja oculta delante no decide qué se importa.
+        var hoja = libro.Worksheets.FirstOrDefault(h => h.Visibility == XLWorksheetVisibility.Visible)
+            ?? throw new ArchivoRechazadoException("El archivo no tiene ninguna hoja visible.");
 
         int? columnaCif = null, columnaRazonSocial = null;
         foreach (var celda in hoja.Row(FilaCabecera).CellsUsed())
         {
             var cabecera = Normalizar(Texto(celda));
-            if (columnaCif is null && CabecerasCif.Contains(cabecera)) columnaCif = celda.Address.ColumnNumber;
-            else if (columnaRazonSocial is null && cabecera == CabeceraRazonSocial) columnaRazonSocial = celda.Address.ColumnNumber;
+            var esCif = CabecerasCif.Contains(cabecera);
+            if (!esCif && cabecera != CabeceraRazonSocial)
+                continue;
+
+            // Dos columnas con la misma cabecera: elegir una sería descartar la otra en silencio.
+            if (esCif ? columnaCif is not null : columnaRazonSocial is not null)
+                throw new ArchivoRechazadoException(
+                    "La primera fila nombra más de una vez la columna «CIF» o la columna «Razón social».");
+
+            if (esCif) columnaCif = celda.Address.ColumnNumber;
+            else columnaRazonSocial = celda.Address.ColumnNumber;
         }
 
         if (columnaCif is not { } cif || columnaRazonSocial is not { } razonSocial)
             throw new ArchivoRechazadoException(
-                "La primera fila de la primera hoja tiene que nombrar las columnas «CIF» y «Razón social».");
+                "La primera fila de la primera hoja visible tiene que nombrar las columnas «CIF» y «Razón social».");
 
         var filas = new List<FilaEmpresaContratistaAImportar>();
         var ultima = hoja.LastRowUsed()?.RowNumber() ?? FilaCabecera;

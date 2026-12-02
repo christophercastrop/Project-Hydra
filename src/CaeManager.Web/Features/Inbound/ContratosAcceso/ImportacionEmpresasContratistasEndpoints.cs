@@ -10,7 +10,9 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Services;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
@@ -22,11 +24,12 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 /// Devuelve el informe por fila en JSON. Fuera del grupo del Núcleo, como la bitácora: es de Inbound y lo decide el comando.
 /// <para>
 /// Controles de la frontera, porque cada fila es un alta con sus consultas y su guardado dentro de la misma petición:
-/// roles de escritura (el de solo lectura, el de control de acceso y el rol Cliente no importan), token antifalsificación (lo
-/// exige ASP.NET al enlazar un <see cref="IFormFile"/>), tope del cuerpo y del fichero (<see cref="TamanoMaximoArchivo"/>),
-/// límite de frecuencia por usuario (<see cref="PoliticaLimite"/>) y el mismo reparto de huecos por Tenant propietario que el
-/// análisis de la pantalla de importación (<see cref="LimitadorAnalisisImportacion"/>), retenido hasta terminar la importación.
-/// Si quien importa cancela, no se envían más filas.
+/// roles de carga masiva (<see cref="Roles.ConCargaMasivaCsv"/>: el Gestor CAE da de alta de una en una, y el comando lo vuelve a
+/// comprobar), token antifalsificación (lo exige ASP.NET al enlazar un <see cref="IFormFile"/>), tope del cuerpo y del fichero
+/// (<see cref="TamanoMaximoArchivo"/>), límite de frecuencia por usuario (<see cref="PoliticaLimite"/>) y, solo mientras se lee el
+/// libro, el mismo reparto de huecos por Tenant propietario que el análisis de la pantalla de importación
+/// (<see cref="LimitadorAnalisisImportacion"/>). El hueco se suelta antes de enviar las altas: retenerlo durante todo el lote
+/// dejaría sin análisis a otros Tenants. Si quien importa cancela, no se envían más filas.
 /// </para>
 /// </summary>
 public static class ImportacionEmpresasContratistasEndpoints
@@ -44,8 +47,7 @@ public static class ImportacionEmpresasContratistasEndpoints
     public static IEndpointRouteBuilder MapImportacionEmpresasContratistasEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost(Ruta, ImportarAsync)
-            .RequireAuthorization(politica => politica.RequireRole(
-                Roles.Administrador, Roles.DireccionCae, Roles.CoordinadorCae, Roles.GestorCae))
+            .RequireAuthorization(politica => politica.RequireRole(Roles.Administrador, Roles.DireccionCae, Roles.CoordinadorCae))
             .RequireRateLimiting(PoliticaLimite)
             .WithMetadata(new RequestSizeLimitAttribute(TamanoMaximoCuerpo));
         return endpoints;
@@ -53,7 +55,7 @@ public static class ImportacionEmpresasContratistasEndpoints
 
     /// <summary>
     /// Partición del límite de frecuencia: por usuario (cada importación es trabajo de base de datos de su Tenant, y en una oficina
-    /// varios Gestores CAE comparten IP); sin usuario, por IP. El limitador corre después de la autenticación.
+    /// varios usuarios comparten IP); sin usuario, por IP. El limitador corre después de la autenticación.
     /// </summary>
     public static RateLimitPartition<string> Particion(HttpContext contexto, int importacionesPorMinuto)
     {
@@ -76,45 +78,90 @@ public static class ImportacionEmpresasContratistasEndpoints
             return Results.Problem(
                 textos["ErrorTamano", TamanoMaximoArchivo / (1024 * 1024)].Value, statusCode: StatusCodes.Status400BadRequest);
 
-        using var permiso = await limitador.IntentarEntrarAsync(tenantActual.TenantId, cancellationToken);
-        if (permiso is null)
-            return Results.Problem(textos["ErrorOcupado"].Value, statusCode: StatusCodes.Status429TooManyRequests);
-
-        await using var memoria = new MemoryStream();
-        await archivo.CopyToAsync(memoria, cancellationToken);
-        memoria.Position = 0;
+        // Sin Tenant propietario resuelto no hay a quién importar: no es «ocupado».
+        if (tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
+            return Results.Problem(textos["ErrorSinOrganizacion"].Value, statusCode: StatusCodes.Status403Forbidden);
 
         IReadOnlyList<FilaEmpresaContratistaAImportar> filas;
-        try
+        using (var permiso = await limitador.IntentarEntrarAsync(tenantId, cancellationToken))
         {
-            filas = lector.Leer(memoria);
+            if (permiso is null)
+                return Results.Problem(textos["ErrorOcupado"].Value, statusCode: StatusCodes.Status429TooManyRequests);
+
+            await using var memoria = new MemoryStream();
+            await archivo.CopyToAsync(memoria, cancellationToken);
+            memoria.Position = 0;
+
+            try
+            {
+                filas = lector.Leer(memoria);
+            }
+            catch (Exception lectura) when (lectura is not OperationCanceledException)
+            {
+                // Un fichero que el lector rechaza o que ClosedXML no sabe abrir es un dato del usuario, no un fallo del servidor.
+                // El texto es fijo: no repite el mensaje de la excepción, ni el nombre del archivo ni su contenido.
+                return Results.Problem(
+                    textos["ErrorArchivo", ImportarEmpresasContratistasCommand.MaximoFilas].Value,
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
         }
-        catch (ArchivoRechazadoException rechazo)
-        {
-            // Mensaje pensado para enseñarse: no cita el nombre del archivo ni su contenido.
-            return Results.Problem(rechazo.Message, statusCode: StatusCodes.Status400BadRequest);
-        }
+
+        // Antes de enviar: el validador del comando lanzaría, y LoggingBehavior lo contaría como fallo del sistema.
+        if (filas.Count == 0)
+            return Results.Problem(
+                textos["ErrorArchivo", ImportarEmpresasContratistasCommand.MaximoFilas].Value,
+                statusCode: StatusCodes.Status400BadRequest);
 
         Result<InformeImportacionEmpresasContratistas> resultado;
         try
         {
             resultado = await mediator.Send(new ImportarEmpresasContratistasCommand(filas), cancellationToken);
         }
-        catch (ValidationException invalida)
+        catch (ValidationException)
         {
-            // El fichero entero (sin filas o sobre el tope): lo valida el comando antes de su handler.
+            // Defensa: el lector ya acota las filas; si el comando rechaza el fichero entero, la respuesta es la misma.
             return Results.Problem(
-                string.Join(" ", invalida.Errors.Select(e => e.ErrorMessage).Distinct()),
+                textos["ErrorArchivo", ImportarEmpresasContratistasCommand.MaximoFilas].Value,
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
         if (resultado.EsFallido)
             return Results.Problem(
                 resultado.Error.Mensaje,
-                statusCode: resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
-                    ? StatusCodes.Status403Forbidden
-                    : StatusCodes.Status400BadRequest);
+                statusCode: EsDenegacion(resultado.Error.Codigo) ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest);
 
         return Results.Ok(resultado.Valor);
+    }
+
+    /// <summary>Capacidad, autoridad de carga masiva o cualquier denegación del pipeline (<c>Autorizacion.…</c>): 403, no 400.</summary>
+    private static bool EsDenegacion(string codigo) =>
+        codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
+        || codigo == ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva.Codigo
+        || codigo.StartsWith("Autorizacion.", StringComparison.Ordinal);
+}
+
+/// <summary>
+/// Política <see cref="ImportacionEmpresasContratistasEndpoints.PoliticaLimite"/> tal como se registra en <c>AddRateLimiter</c>:
+/// reparte con <see cref="ImportacionEmpresasContratistasEndpoints.Particion"/> y tiene su propio rechazo. El 429 sale vacío, y
+/// sin apagar las páginas de estado <c>UseStatusCodePagesWithReExecute("/not-found")</c> lo reejecutaría hacia la página de «no
+/// encontrado» (mismo motivo que la política del alta autónoma).
+/// </summary>
+public sealed class PoliticaLimiteImportacionEmpresasContratistas(IConfiguration configuracion) : IRateLimiterPolicy<string>
+{
+    public const string ClaveLimitePorMinuto = "RateLimiting:ImportacionEmpresasContratistas:LimitePorMinuto";
+
+    private readonly int _porMinuto = configuracion.GetValue(ClaveLimitePorMinuto, 5);
+
+    public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected { get; } = Rechazar;
+
+    public RateLimitPartition<string> GetPartition(HttpContext httpContext) =>
+        ImportacionEmpresasContratistasEndpoints.Particion(httpContext, _porMinuto);
+
+    public static ValueTask Rechazar(OnRejectedContext contexto, CancellationToken _)
+    {
+        if (contexto.HttpContext.Features.Get<IStatusCodePagesFeature>() is { } paginasEstado)
+            paginasEstado.Enabled = false;
+
+        return ValueTask.CompletedTask;
     }
 }
