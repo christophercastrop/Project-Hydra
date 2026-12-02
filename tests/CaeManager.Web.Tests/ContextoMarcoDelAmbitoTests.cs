@@ -455,8 +455,11 @@ public class ContextoMarcoDelAmbitoTests
     [InlineData("otro-tenant-efectivo")]
     [InlineData("otra-asignacion")]
     [InlineData("otro-seleccionado")]
+    [InlineData("otro-efectivo-mismo-seleccionado")]
     public async Task Un_cambio_de_contexto_vuelve_a_leer_la_lista_por_papel(string cambio)
     {
+        // Seleccionado fijo y efectivo que cambia: la cookie apunta a un Tenant que deja o empieza a resolverse.
+        if (cambio == "otro-efectivo-mismo-seleccionado") _seleccionadoDistinto = Beneficiario;
         var ambito = Ambito();
         await ambito.ObtenerListaPorPapelAsync();
 
@@ -548,16 +551,18 @@ public class ContextoMarcoDelAmbitoTests
     [InlineData("otro-tenant-efectivo")]
     [InlineData("otra-asignacion")]
     [InlineData("otro-seleccionado")]
+    [InlineData("otro-efectivo-mismo-seleccionado")]
     [InlineData("caducada")]
     [InlineData("command")]
     public async Task El_circuito_descarta_la_lista_por_papel_de_otro_contexto_o_caducada(string escenario)
     {
+        if (escenario == "otro-efectivo-mismo-seleccionado") _seleccionadoDistinto = Beneficiario;
         var (_, lista) = await PrerenderizarAmbos();
         switch (escenario)
         {
             case "otro-usuario": _usuario = Guid.NewGuid(); break;
             case "otro-seleccionado": _seleccionadoDistinto = Beneficiario; break;
-            case "otro-tenant-efectivo": _tenant = Beneficiario; break;
+            case "otro-tenant-efectivo" or "otro-efectivo-mismo-seleccionado": _tenant = Beneficiario; break;
             case "otra-asignacion": _asignacion = Guid.NewGuid(); break;
             case "caducada": _reloj.Ahora += MemoPorContexto.Caducidad; break;
         }
