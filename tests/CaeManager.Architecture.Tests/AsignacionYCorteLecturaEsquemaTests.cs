@@ -155,7 +155,9 @@ public class AsignacionYCorteLecturaEsquemaTests
     {
         var normalizado = Normalizar(AnadeAsignacionYCorteLecturaInbound.FuncionesTec);
 
-        normalizado.Should().Contain("IF OLD.\"Estado\" = 'Rechazado' AND NEW.\"Estado\" IS DISTINCT FROM OLD.\"Estado\" THEN")
+        normalizado.Should().Contain("IF NEW.\"Id\" IS DISTINCT FROM OLD.\"Id\" THEN",
+                "sin Id inmutable, el Tenant TCE libera el Id del Rechazado y da de alta uno Activo que hereda las asignaciones")
+            .And.Contain("IF OLD.\"Estado\" = 'Rechazado' AND NEW.\"Estado\" IS DISTINCT FROM OLD.\"Estado\" THEN")
             .And.Contain("USING ERRCODE = 'check_violation';")
             .And.Contain("CREATE TRIGGER \"TR_ContratosAcceso_RechazoFinal\" BEFORE UPDATE ON public.\"ContratosAcceso\" " +
                          "FOR EACH ROW EXECUTE FUNCTION public.contrato_acceso_rechazo_final();");
@@ -211,6 +213,8 @@ public class AsignacionYCorteLecturaEsquemaTests
             .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec AND NOT c.\"EstaEliminado\"")
             .And.NotContainAny(["\"Trabajadores\"", "\"Documentos\""]);
         decidir.Should().Contain("v_tec := public.app_ctx_tenant_id();")
+            .And.Contain("IF NOT COALESCE(public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), v_tec), false) THEN",
+                "la coordenada de Tenant no es autoridad: decide un Administrador del Tenant TEC, también en la base")
             .And.Contain("SET \"Estado\" = CASE WHEN p_aceptar THEN 'Activo' ELSE 'Rechazado' END")
             .And.Contain("WHERE c.\"Id\" = p_contrato AND c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec " +
                          "AND NOT c.\"EstaEliminado\" AND c.\"Estado\" = 'PendienteDeConfirmar'");
@@ -225,7 +229,8 @@ public class AsignacionYCorteLecturaEsquemaTests
         AnadeAsignacionYCorteLecturaInbound.NegarDownConTrazasDeConsentimiento.Should()
             .Contain("LOCK TABLE public.\"AccesosLecturaInbound\" IN SHARE ROW EXCLUSIVE MODE;")
             .And.Contain("WHERE \"ConsentimientoId\" IS NOT NULL")
-            .And.Contain("LOCK TABLE public.\"AsignacionesTrabajadorContratoAcceso\" IN SHARE ROW EXCLUSIVE MODE;");
+            .And.Contain("LOCK TABLE public.\"AsignacionesTrabajadorContratoAcceso\" IN SHARE ROW EXCLUSIVE MODE;")
+            .And.Contain("WHERE rolname = current_user AND (rolsuper OR rolbypassrls)", "con RLS forzada, un rol que no la evite vería las dos tablas vacías");
 
         var todo = TodoElUp + AnadeAsignacionYCorteLecturaInbound.RestauraLecturaM1;
         todo.Should().NotContain("gen_random_uuid").And.NotContain("current_setting(");

@@ -310,16 +310,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         //     regla, solo sobre un contrato vinculado al Tenant TEC del contexto, no eliminado y Pendiente de confirmar.
         //     Renueva "Version", como ConcurrenciaOptimistaInterceptor en cada modificación (con un id de forma v7, porque
         //     gen_random_uuid() está vetado en migraciones nuevas). Devuelve el estado nuevo, o NULL si no había nada que
-        //     decidir (p_aceptar NULL incluido). Quién puede decidir (el Administrador del Tenant TEC) lo comprueba la
-        //     Application en B-09b, como la orquestación de «confirmar el par activa los Pendientes». La auditoría de la
-        //     transición tampoco la escribe la base: la deja la Application.
+        //     decidir (p_aceptar NULL incluido). Solo decide un Administrador del Tenant TEC del contexto
+        //     (app_es_administrador_del_tenant: cuenta de ese Tenant, con ese rol y sin bloqueo): la coordenada de Tenant
+        //     no es autoridad, y un rechazo es irreversible (revisor-puente Opus sobre 070303e35). La Application de
+        //     B-09b repite la comprobación, niega la decisión bajo impersonación y deja la auditoría de la transición,
+        //     que la base no escribe; también orquesta «confirmar el par activa los Pendientes».
         // Las dos exigen la línea Inbound vigente del Tenant TCE (DN-7), como app_inbound_tec_credenciales: sin ella el Tenant
         // TEC no ve ni decide nada de ese Tenant TCE.
         // TR_ContratosAcceso_RechazoFinal: el contrato es una fila del Tenant TCE, que la escribe bajo el runtime; sin el
         // disparador podría devolver a Activo un contrato que el Tenant TEC rechazó. Rechazado es final para cualquier rol,
         // como en el dominio (ContratoAcceso.RechazarPorTenantContratista). Lo que la base NO impide es que el Tenant TCE
         // dé de alta otro contrato con el mismo Tenant TEC: lo que el Tenant TEC controla de verdad es su consentimiento, la
-        // confirmación del par, la revocación y a qué contrato asigna cada Trabajador.
+        // confirmación del par, la revocación y a qué contrato asigna cada Trabajador. Por eso el mismo disparador hace
+        // inmutable el Id del contrato (segunda opinión de Codex sobre 070303e35): sin eso el Tenant TCE cambiaría el Id del
+        // Rechazado y daría de alta uno Activo con el Id original, que heredaría las asignaciones del Tenant TEC (C4). El
+        // runtime no tiene DELETE sobre la tabla, así que no hay otra forma de liberar un Id.
         public static readonly string FuncionesTec =
             """
             CREATE FUNCTION public.app_inbound_tec_contratos_vinculados()
@@ -378,6 +383,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
                 END IF;
                 v_tec := public.app_ctx_tenant_id();
+                IF NOT COALESCE(public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), v_tec), false) THEN
+                    RAISE EXCEPTION 'Solo un Administrador del Tenant TEC decide un contrato de acceso.' USING ERRCODE = '42501';
+                END IF;
                 IF p_aceptar IS NULL THEN
                     RETURN NULL;
                 END IF;
@@ -403,6 +411,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             BEGIN
+                IF NEW."Id" IS DISTINCT FROM OLD."Id" THEN
+                    RAISE EXCEPTION 'El identificador del contrato de acceso % no cambia: las asignaciones de Trabajadores del Tenant TEC lo nombran.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
                 IF OLD."Estado" = 'Rechazado' AND NEW."Estado" IS DISTINCT FROM OLD."Estado" THEN
                     RAISE EXCEPTION 'El contrato de acceso % está rechazado por el Tenant TEC: el rechazo es final y su estado ya no cambia.', OLD."Id"
                         USING ERRCODE = 'check_violation';
@@ -416,13 +428,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             """.ReplaceLineEndings("\n");
 
         // El Down no borra trazas: si alguna lectura ya quedó amparada por un consentimiento, se niega (precedente:
-        // ProtegeLecturaIaInicialSalud). El candado impide que entre una entre la comprobación y el cambio de columnas.
+        // ProtegeLecturaIaInicialSalud). El candado impide que entre una entre la comprobación y el cambio de columnas. Las
+        // dos tablas tienen RLS forzada: un propietario que no la evite vería los dos EXISTS vacíos, así que antes se exige
+        // un rol que la evite.
         public static readonly string NegarDownConTrazasDeConsentimiento =
             """
             LOCK TABLE public."AccesosLecturaInbound" IN SHARE ROW EXCLUSIVE MODE;
             LOCK TABLE public."AsignacionesTrabajadorContratoAcceso" IN SHARE ROW EXCLUSIVE MODE;
             DO $migracion$
             BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'AnadeAsignacionYCorteLecturaInbound no se revierte con el rol %: no evita la RLS y no vería las trazas ni las asignaciones que revertir borraría.', current_user;
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound" WHERE "ConsentimientoId" IS NOT NULL) THEN
                     RAISE EXCEPTION 'AnadeAsignacionYCorteLecturaInbound no se revierte: hay lecturas amparadas por un consentimiento, y revertir borraría su traza.';
                 END IF;

@@ -49,6 +49,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTce = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly Guid _gestorTec = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private const string Pagador = "cus_PagadorAsignacionYCorte";
@@ -87,6 +88,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             Cuenta(contexto, _usuarioTec, _tec.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _usuarioOtroTce, _otroTce.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _usuarioOtroTec, _otroTec.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _gestorTec, _tec.Id, roles[Roles.GestorCae]);
 
             var propia = new Empresa(NombreTce, "B10380186");
             var contratistaLocal = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
@@ -370,7 +372,17 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Decidir_acepta_o_rechaza_solo_un_contrato_pendiente_vinculado_con_el_Tenant_TEC_del_contexto()
     {
         (await DecidirAsync(_otroTec.Id, _usuarioOtroTec, _pendiente, true)).Should().BeNull("el contrato no está vinculado con OTRO_TEC");
-        (await DecidirAsync(_tce.Id, _usuarioTce, _pendiente, true)).Should().BeNull("el Tenant TCE no decide su propio contrato");
+        // Solo un Administrador del Tenant TEC del contexto: ni el Gestor CAE del Tenant TCE sobre su propio contrato, ni una
+        // cuenta del Tenant TEC sin ese rol, ni el Administrador del Tenant TEC con el contexto de otro Tenant.
+        foreach (var (tenant, usuario, aceptar, motivo) in new (Guid, Guid, bool, string)[]
+                 {
+                     (_tce.Id, _usuarioTce, true, "el Tenant TCE no decide su propio contrato"),
+                     (_tec.Id, _gestorTec, true, "una cuenta del Tenant TEC que no es Administrador no acepta"),
+                     (_tec.Id, _gestorTec, false, "ni rechaza, que además es irreversible"),
+                     (_otroTec.Id, _usuarioTec, false, "el Administrador del Tenant TEC no lo es del Tenant del contexto"),
+                 })
+            (await FluentActions.Awaiting(() => DecidirAsync(tenant, usuario, _pendiente, aceptar)).Should().ThrowAsync<PostgresException>(motivo))
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, motivo);
         (await DecidirAsync(_tec.Id, _usuarioTec, _contrato, false)).Should().BeNull("un contrato Activo ya no está pendiente");
         (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, null)).Should().BeNull("sin decisión no hay cambio");
         (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar", "ninguna de las llamadas anteriores lo cambió");
@@ -398,6 +410,12 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             var reabrir = () => contexto.Database.ExecuteSqlInterpolatedAsync(
                 $"""UPDATE public."ContratosAcceso" SET "Estado" = 'Activo' WHERE "Id" = {_rechazado}""");
             (await reabrir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+
+            // Liberar el Id del Rechazado para dar de alta uno Activo con ese Id, que heredaría la asignación de Ana (C4).
+            var liberarId = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE public."ContratosAcceso" SET "Id" = {Guid.NewGuid()} WHERE "Id" = {_rechazado}""");
+            (await liberarId.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation,
+                "el Id de un contrato no cambia: las asignaciones del Tenant TEC lo nombran");
         }
 
         await using (var conexion = new NpgsqlConnection(_cadena))
