@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261202194657_AnadeBandejaSalidaEventos")]
+    [Migration("20261202200941_AnadeBandejaSalidaEventos")]
     partial class AnadeBandejaSalidaEventos
     {
         /// <inheritdoc />
@@ -809,12 +809,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("ReclamadoHastaUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<long>("Secuencia")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Secuencia"));
-
                     b.Property<DateTime>("SiguienteIntentoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -835,17 +829,22 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "SiguienteIntentoEnUtc", "Secuencia")
-                        .HasDatabaseName("IX_EventosBandejaSalida_Pendientes")
-                        .HasFilter("\"Estado\" = 0");
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("AK_EventosBandejaSalida_TenantId_Id");
 
                     b.HasIndex("TenantId", "Tipo", "ClaveIdempotencia")
                         .IsUnique()
                         .HasDatabaseName("UX_EventosBandejaSalida_Clave");
 
+                    b.HasIndex("TenantId", "SiguienteIntentoEnUtc", "OcurridoEnUtc", "Id")
+                        .HasDatabaseName("IX_EventosBandejaSalida_Pendientes")
+                        .HasFilter("\"Estado\" = 0");
+
                     b.ToTable("EventosBandejaSalida", null, t =>
                         {
                             t.HasCheckConstraint("CK_EventosBandejaSalida_ClaveNoVacia", "btrim(\"ClaveIdempotencia\") <> ''");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_DespachadoCoherente", "(\"Estado\" = 1) = (\"DespachadoEnUtc\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_EventosBandejaSalida_Estado", "\"Estado\" IN (0, 1, 2)");
 
@@ -871,9 +870,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("ProcesadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<long>("SecuenciaEvento")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("Suscriptor")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -884,12 +880,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EventoId", "Suscriptor")
+                    b.HasIndex("TenantId", "EventoId", "Suscriptor")
                         .IsUnique()
                         .HasDatabaseName("UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor");
-
-                    b.HasIndex("TenantId", "Suscriptor", "SecuenciaEvento")
-                        .HasDatabaseName("IX_ProcesamientosEventoBandejaSalida_Suscriptor");
 
                     b.ToTable("ProcesamientosEventoBandejaSalida", null, t =>
                         {
@@ -13676,7 +13669,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     b.HasOne("CaeManager.Domain.BandejaSalida.EventoBandejaSalida", null)
                         .WithMany()
-                        .HasForeignKey("EventoId")
+                        .HasForeignKey("TenantId", "EventoId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_ProcesamientosEventoBandejaSalida_Evento");

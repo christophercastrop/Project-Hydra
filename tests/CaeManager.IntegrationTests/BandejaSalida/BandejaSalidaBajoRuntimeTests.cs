@@ -99,7 +99,7 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
         (await Tabla("cae_app_runtime", Eventos, "TRUNCATE")).Should().BeFalse();
         foreach (var columna in new[] { "Estado", "Intentos", "SiguienteIntentoEnUtc", "ReclamadoHastaUtc", "DespachadoEnUtc", "UltimoError" })
             (await Columna("cae_app_runtime", Eventos, columna)).Should().BeTrue(columna);
-        foreach (var columna in new[] { "Id", "TenantId", "Secuencia", "Tipo", "VersionEsquema", "AgregadoId", "Payload", "ClaveIdempotencia", "OcurridoEnUtc" })
+        foreach (var columna in new[] { "Id", "TenantId", "Tipo", "VersionEsquema", "AgregadoId", "Payload", "ClaveIdempotencia", "OcurridoEnUtc" })
             (await Columna("cae_app_runtime", Eventos, columna)).Should().BeFalse($"{columna}: el hecho registrado no se reescribe");
 
         (await Tabla("cae_app_runtime", Procesamientos, "SELECT")).Should().BeTrue();
@@ -107,11 +107,12 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
         foreach (var privilegio in new[] { "UPDATE", "DELETE", "TRUNCATE" })
             (await Tabla("cae_app_runtime", Procesamientos, privilegio)).Should().BeFalse($"una marca de procesado no cambia: {privilegio}");
 
-        // Aprovisionamiento: solo registra (y lee lo que inserta, por el RETURNING de la Secuencia).
-        (await Tabla("cae_app_aprovisionamiento", Eventos, "SELECT")).Should().BeTrue();
+        // Aprovisionamiento: solo registra; no lee ni despacha.
         (await Tabla("cae_app_aprovisionamiento", Eventos, "INSERT")).Should().BeTrue();
-        foreach (var privilegio in new[] { "UPDATE", "DELETE" })
+        foreach (var privilegio in new[] { "SELECT", "UPDATE", "DELETE" })
             (await Tabla("cae_app_aprovisionamiento", Eventos, privilegio)).Should().BeFalse($"aprovisionamiento no despacha: {privilegio}");
+        foreach (var columna in new[] { "Estado", "Intentos", "SiguienteIntentoEnUtc", "ReclamadoHastaUtc", "DespachadoEnUtc", "UltimoError" })
+            (await Columna("cae_app_aprovisionamiento", Eventos, columna)).Should().BeFalse($"aprovisionamiento no despacha: {columna}");
         foreach (var privilegio in new[] { "SELECT", "INSERT", "UPDATE", "DELETE" })
             (await Tabla("cae_app_aprovisionamiento", Procesamientos, privilegio)).Should().BeFalse($"aprovisionamiento: {privilegio}");
 
@@ -141,26 +142,56 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tenantY.Id, _usuarioY))
         {
             (await contexto.EventosBandejaSalida.IgnoreQueryFilters().Select(e => e.Id).ToListAsync()).Should().Equal([deY]);
-            var marcaAjena = () => MarcarProcesadoAsync(contexto, deX, _tenantX.Id, "suscriptor");
-            (await marcaAjena.Should().ThrowAsync<PostgresException>())
-                .Which.SqlState.Should().BeOneOf(
-                    [PostgresErrorCodes.InsufficientPrivilege, PostgresErrorCodes.ForeignKeyViolation],
-                    "ni con el TenantId del otro (WITH CHECK) ni apuntando a un evento que no ve");
+
+            // Con el TenantId del otro: lo para el WITH CHECK de la política.
+            var conTenantAjeno = () => MarcarProcesadoAsync(contexto, deX, _tenantX.Id, "suscriptor");
+            (await conTenantAjeno.Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+            // Con su propio TenantId y el evento del otro: la FK se comprueba sin RLS, así que solo la FK compuesta con el
+            // Tenant lo para. Con una FK de una sola columna esta marca entraría y bloquearía la del Tenant X.
+            var conEventoAjeno = () => MarcarProcesadoAsync(contexto, deX, _tenantY.Id, "suscriptor");
+            (await conEventoAjeno.Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+
+            await MarcarProcesadoAsync(contexto, deY, _tenantY.Id, "suscriptor");
+        }
+
+        await using (var contexto = Contexto(_tenantX.Id, _usuarioX))
+        {
+            // El Tenant X marca su evento con el mismo suscriptor sin chocar con nada del Y, y no ve las marcas del Y.
+            await MarcarProcesadoAsync(contexto, deX, _tenantX.Id, "suscriptor");
+            (await contexto.ProcesamientosEventoBandejaSalida.IgnoreQueryFilters().Select(p => p.EventoId).ToListAsync())
+                .Should().Equal([deX], "RLS: solo sus marcas");
         }
     }
 
     [Fact]
     public async Task Sin_Tenant_fijado_el_runtime_no_ve_ningun_evento()
     {
-        await RegistrarAsync(_tenantX.Id, _usuarioX, "clave-x");
-        await RegistrarAsync(_tenantY.Id, _usuarioY, "clave-y");
+        var deX = await RegistrarAsync(_tenantX.Id, _usuarioX, "clave-x");
+        var deY = await RegistrarAsync(_tenantY.Id, _usuarioY, "clave-y");
+        await using (var contexto = Contexto(_tenantX.Id, _usuarioX))
+            await MarcarProcesadoAsync(contexto, deX, _tenantX.Id, "suscriptor");
+        await using (var contexto = Contexto(_tenantY.Id, _usuarioY))
+            await MarcarProcesadoAsync(contexto, deY, _tenantY.Id, "suscriptor");
+
+        // Control del instrumento: como propietario las filas están, así que un cero bajo runtime no es una tabla vacía.
+        (await ContarAsync(_cadena, Eventos)).Should().Be(2);
+        (await ContarAsync(_cadena, Procesamientos)).Should().Be(2);
 
         // Conexión directa del runtime, sin el interceptor que fija el contexto: app.tenant_id vacío.
-        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
-        await runtime.OpenAsync();
-        await using var orden = new NpgsqlCommand($"SELECT count(*) FROM \"{Eventos}\"", runtime);
+        var runtime = BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena);
+        (await ContarAsync(runtime, Eventos)).Should().Be(0, "falla cerrado: sin Tenant, cero eventos");
+        (await ContarAsync(runtime, Procesamientos)).Should().Be(0, "falla cerrado: sin Tenant, cero marcas");
+    }
 
-        ((long)(await orden.ExecuteScalarAsync())!).Should().Be(0, "falla cerrado: sin Tenant, cero filas");
+    private static async Task<long> ContarAsync(string cadena, string tabla)
+    {
+        await using var conexion = new NpgsqlConnection(cadena);
+        await conexion.OpenAsync();
+        await using var orden = new NpgsqlCommand($"SELECT count(*) FROM \"{tabla}\"", conexion);
+        return (long)(await orden.ExecuteScalarAsync())!;
     }
 
     [Fact]
@@ -223,7 +254,27 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
         fallo.Which.ConstraintName.Should().Be(restriccion);
     }
 
-    // Registro bajo runtime con contexto firmado, como lo hará el comando: la Secuencia la asigna la base.
+    [Theory]
+    [InlineData("1", "NULL")]
+    [InlineData("0", "now()")]
+    [InlineData("2", "now()")]
+    public async Task El_CHECK_exige_fecha_de_despacho_si_y_solo_si_esta_despachado(string estado, string despachadoEn)
+    {
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        await using var orden = new NpgsqlCommand(
+            $"""
+            INSERT INTO "{Eventos}" ("Id", "TenantId", "Tipo", "VersionEsquema", "AgregadoId", "Payload", "ClaveIdempotencia",
+                                     "OcurridoEnUtc", "Estado", "Intentos", "SiguienteIntentoEnUtc", "DespachadoEnUtc")
+            VALUES (gen_random_uuid(), @tenant, 'Inbound.Prueba', 1, gen_random_uuid(), jsonb_build_object(), 'k', now(), {estado}, 0, now(), {despachadoEn});
+            """, propietario);
+        orden.Parameters.AddWithValue("tenant", _tenantX.Id);
+
+        var fallo = await FluentActions.Awaiting(() => orden.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+        fallo.Which.ConstraintName.Should().Be("CK_EventosBandejaSalida_DespachadoCoherente");
+    }
+
+    // Registro bajo runtime con contexto firmado, como lo hará el comando.
     private async Task<Guid> RegistrarAsync(Guid tenantId, Guid usuario, string clave)
     {
         var id = Guid.NewGuid();
@@ -240,8 +291,8 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
     private static Task<int> MarcarProcesadoAsync(CaeManagerDbContext contexto, Guid eventoId, Guid tenantId, string suscriptor) =>
         contexto.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            INSERT INTO "ProcesamientosEventoBandejaSalida" ("Id", "TenantId", "EventoId", "Suscriptor", "SecuenciaEvento", "ProcesadoEnUtc")
-            VALUES ({Guid.NewGuid()}, {tenantId}, {eventoId}, {suscriptor}, 1, now())
+            INSERT INTO "ProcesamientosEventoBandejaSalida" ("Id", "TenantId", "EventoId", "Suscriptor", "ProcesadoEnUtc")
+            VALUES ({Guid.NewGuid()}, {tenantId}, {eventoId}, {suscriptor}, now())
             """);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)

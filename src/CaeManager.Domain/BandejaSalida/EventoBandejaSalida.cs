@@ -20,6 +20,13 @@ namespace CaeManager.Domain.BandejaSalida;
 /// </para>
 ///
 /// <para>
+/// <b>Sin orden garantizado.</b> No hay secuencia: una global revelaría el volumen de eventos de los demás Tenants y, al
+/// asignarse al insertar y no al confirmar, tampoco daría el orden de confirmación. El despacho sigue
+/// (<see cref="SiguienteIntentoEnUtc"/>, <see cref="OcurridoEnUtc"/>, Id) sin prometer orden; una reacción que necesite
+/// orden lo toma del estado de su agregado, no del orden de llegada.
+/// </para>
+///
+/// <para>
 /// Sin constructor público ni métodos todavía: este incremento solo define la tabla y su RLS. La escritura y el despacho
 /// llegan en el incremento siguiente.
 /// </para>
@@ -29,9 +36,6 @@ public class EventoBandejaSalida : EntidadConTenant
     public const int LongitudMaximaTipo = 120;
     public const int LongitudMaximaClaveIdempotencia = 200;
     public const int LongitudMaximaUltimoError = 500;
-
-    /// <summary>Orden de inserción, asignado por la base; desempata eventos del mismo instante.</summary>
-    public long Secuencia { get; private set; }
 
     /// <summary>Nombre estable del hecho, con su módulo (p. ej. <c>Inbound.DocumentoValidado</c>).</summary>
     public string Tipo { get; private set; } = null!;

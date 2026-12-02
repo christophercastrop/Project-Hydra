@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
@@ -17,8 +16,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    Secuencia = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityAlwaysColumn),
                     Tipo = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: false),
                     VersionEsquema = table.Column<short>(type: "smallint", nullable: false),
                     AgregadoId = table.Column<Guid>(type: "uuid", nullable: false),
@@ -36,7 +33,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_EventosBandejaSalida", x => x.Id);
+                    table.UniqueConstraint("AK_EventosBandejaSalida_TenantId_Id", x => new { x.TenantId, x.Id });
                     table.CheckConstraint("CK_EventosBandejaSalida_ClaveNoVacia", "btrim(\"ClaveIdempotencia\") <> ''");
+                    table.CheckConstraint("CK_EventosBandejaSalida_DespachadoCoherente", "(\"Estado\" = 1) = (\"DespachadoEnUtc\" IS NOT NULL)");
                     table.CheckConstraint("CK_EventosBandejaSalida_Estado", "\"Estado\" IN (0, 1, 2)");
                     table.CheckConstraint("CK_EventosBandejaSalida_Intentos", "\"Intentos\" >= 0");
                     table.CheckConstraint("CK_EventosBandejaSalida_PayloadObjeto", "jsonb_typeof(\"Payload\") = 'object'");
@@ -51,7 +50,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     EventoId = table.Column<Guid>(type: "uuid", nullable: false),
                     Suscriptor = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: false),
-                    SecuenciaEvento = table.Column<long>(type: "bigint", nullable: false),
                     ProcesadoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
@@ -61,16 +59,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.CheckConstraint("CK_ProcesamientosEventoBandejaSalida_Suscriptor", "btrim(\"Suscriptor\") <> ''");
                     table.ForeignKey(
                         name: "FK_ProcesamientosEventoBandejaSalida_Evento",
-                        column: x => x.EventoId,
+                        columns: x => new { x.TenantId, x.EventoId },
                         principalTable: "EventosBandejaSalida",
-                        principalColumn: "Id",
+                        principalColumns: new[] { "TenantId", "Id" },
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateIndex(
                 name: "IX_EventosBandejaSalida_Pendientes",
                 table: "EventosBandejaSalida",
-                columns: new[] { "TenantId", "SiguienteIntentoEnUtc", "Secuencia" },
+                columns: new[] { "TenantId", "SiguienteIntentoEnUtc", "OcurridoEnUtc", "Id" },
                 filter: "\"Estado\" = 0");
 
             migrationBuilder.CreateIndex(
@@ -80,14 +78,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_ProcesamientosEventoBandejaSalida_Suscriptor",
-                table: "ProcesamientosEventoBandejaSalida",
-                columns: new[] { "TenantId", "Suscriptor", "SecuenciaEvento" });
-
-            migrationBuilder.CreateIndex(
                 name: "UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor",
                 table: "ProcesamientosEventoBandejaSalida",
-                columns: new[] { "EventoId", "Suscriptor" },
+                columns: new[] { "TenantId", "EventoId", "Suscriptor" },
                 unique: true);
 
             // RLS con el patrón de PlantillasCredencial: aislamiento por Tenant propietario, forzada, con el contexto firmado.
@@ -97,8 +90,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             //   es inmutable). En la tabla de procesamientos solo inserta: una marca de procesado no cambia. Sin DELETE en
             //   ninguna: la retención de los despachados es un incremento propio.
             // - cae_app_aprovisionamiento: solo registra eventos, porque las altas que una Sesión Privilegiada de Soporte
-            //   TALVEG ejecuta con ese rol los escribirán en su transacción; sin el permiso se revertirían enteras. SELECT por el
-            //   RETURNING de la Secuencia. No despacha.
+            //   TALVEG ejecuta con ese rol los escribirán en su transacción; sin el permiso se revertirían enteras. Solo INSERT:
+            //   no hay columna generada que devolver, y no lee ni despacha.
             // - cae_app_soporte: nada.
             foreach (var tabla in new[] { "EventosBandejaSalida", "ProcesamientosEventoBandejaSalida" })
             {
@@ -116,7 +109,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.Sql("""
                 GRANT UPDATE ("Estado", "Intentos", "SiguienteIntentoEnUtc", "ReclamadoHastaUtc", "DespachadoEnUtc", "UltimoError")
                     ON TABLE public."EventosBandejaSalida" TO cae_app_runtime;
-                GRANT SELECT, INSERT ON TABLE public."EventosBandejaSalida" TO cae_app_aprovisionamiento;
+                GRANT INSERT ON TABLE public."EventosBandejaSalida" TO cae_app_aprovisionamiento;
                 """);
         }
 
