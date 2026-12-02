@@ -59,26 +59,34 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
             contexto.Tenants.AddRange(_tce, _tceSinLinea, _tceLineaFutura, _tec, _otroTec, _tecSuspendido, _noParticipante, _tecDosPropias, _tecAutonomo,
                 _tecGemelo, _tecEliminada);
             // El Tenant TCE también está marcado como participante TEC (abajo) y tiene una sola Empresa propia, con un CIF que
-            // solo tiene él: sin el predicado que excluye al Tenant que pregunta, se revelaría a sí mismo. Su ficha contraparte
-            // del Tenant TEC, con el mismo CIF, no es propia y no cuenta.
+            // solo tiene él: sin el predicado que excluye al Tenant que pregunta, se revelaría a sí mismo.
             contexto.Empresas.Add(new Empresa("Logística Delta Sur S.A.", CifSoloDelTce));
-            contexto.Empresas.Add(Empresa.CrearComoContraparte("Copia del Tenant TCE de Montajes Moncayo", CifTec));
-            contexto.ProductosContratados.Add(LineaInbound(DateTime.UtcNow.AddDays(-30)));
+            contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
         }
 
-        // Línea Inbound contratada pero con la vigencia aún sin empezar: todavía no coteja.
+        // Línea Inbound contratada que se pasa abajo a una vigencia aún sin empezar: todavía no coteja.
         await using (var contexto = Contexto(_tceLineaFutura.Id))
         {
-            contexto.ProductosContratados.Add(LineaInbound(DateTime.UtcNow.AddDays(2)));
+            contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
         }
 
         await EmpresaPropiaAsync(_tec.Id, "Montajes Moncayo S.L.", CifTec);
         await EmpresaPropiaAsync(_otroTec.Id, "Otro contratista S.L.", CifOtroTec);
+        // Una ficha contraparte (no propia) de un Tenant TEC activo con una sola Empresa propia: sin el predicado EsPropia,
+        // cotejar CifSinTenant la revelaría.
+        await using (var contexto = Contexto(_otroTec.Id))
+        {
+            contexto.Empresas.Add(Empresa.CrearComoContraparte("Contraparte del otro Tenant TEC", CifSinTenant));
+            await contexto.SaveChangesAsync();
+        }
         // Dos Tenants TEC con el mismo CIF: ambiguo, falla cerrado.
         await EmpresaPropiaAsync(_tecGemelo.Id, "Gemelo contratista S.L.", CifOtroTec);
+        // Una Empresa propia eliminada (CifEliminada) y otra activa: sin el predicado EstaEliminado, cotejar CifEliminada
+        // revelaría la razón social de la eliminada.
         await EmpresaPropiaAsync(_tecEliminada.Id, "Eliminada S.L.", CifEliminada);
+        await EmpresaPropiaAsync(_tecEliminada.Id, "Activa tras la baja S.L.", "B10380293");
         await EmpresaPropiaAsync(_tecSuspendido.Id, "Suspendida S.L.", CifSuspendido);
         await EmpresaPropiaAsync(_noParticipante.Id, "Sin marca S.L.", CifNoParticipante);
         await EmpresaPropiaAsync(_tecDosPropias.Id, "Primera del grupo S.L.", CifDosPropias);
@@ -90,7 +98,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
              WHERE "Id" IN ('{_tce.Id}', '{_tec.Id}', '{_otroTec.Id}', '{_tecSuspendido.Id}', '{_tecDosPropias.Id}',
                             '{_tecAutonomo.Id}', '{_tecGemelo.Id}', '{_tecEliminada.Id}');
             UPDATE "Tenants" SET "Estado" = 'Suspendido' WHERE "Id" = '{_tecSuspendido.Id}';
-            UPDATE "Empresas" SET "EstaEliminado" = true WHERE "TenantId" = '{_tecEliminada.Id}';
+            UPDATE "Empresas" SET "EstaEliminado" = true WHERE "TenantId" = '{_tecEliminada.Id}' AND "Cif" = '{CifEliminada}';
+            UPDATE "ProductosContratados" SET "VigenteDesdeUtc" = now() + interval '2 days' WHERE "TenantId" = '{_tceLineaFutura.Id}';
             UPDATE "Empresas" SET "ContactoSpaCorreo" = '{Contactos[0]}', "ContactoSpaTelefono" = '{Contactos[1]}',
                    "OrganizacionSpa" = '{Contactos[2]}', "TecnicoPrlNombre" = '{Contactos[3]}', "TecnicoPrlCorreo" = '{Contactos[4]}',
                    "Mutua" = '{Contactos[5]}'
@@ -370,8 +379,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await comando.ExecuteNonQueryAsync();
     }
 
-    private static ProductoContratado LineaInbound(DateTime vigenteDesdeUtc) => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
-        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, vigenteDesdeUtc, DateTime.UtcNow);
+    private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
 
     private CaeManagerDbContext Contexto(Guid tenantId)
     {
