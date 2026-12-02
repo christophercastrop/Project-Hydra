@@ -407,6 +407,9 @@ jobs:
       || (github.event.workflow_run.event == 'push'
       && github.event.workflow_run.conclusion == 'success'))
     name: Construir y firmar la imagen
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # 60 y no 30 (#2432): con las fuentes oficiales de Ubuntu lentas, solo el apt
     # del build se come unos 30 min y el job se cancelaba a mitad del paso
@@ -623,6 +626,9 @@ jobs:
     # "Re-run failed jobs": el artefacto sigue en el run.
     name: Escanear la imagen firmada (Trivy)
     needs: imagen
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -672,6 +678,11 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: caemanager:${{ env.SHA_DESPLEGADO }}
+          # Sin caché de Actions: trivy-action la activa por defecto y restauraría la
+          # base de CVE del ámbito de main, que también escriben jobs del runner
+          # propio. El gate del despliegue descarga siempre su base.
+          # RunnerPropioSinSecretosNiEscrituraTests lo exige.
+          cache: false
           format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true
@@ -720,6 +731,9 @@ jobs:
     # `escanear-imagen`: la imagen firmada no se despliega si Trivy encuentra
     # vulnerabilidades CRITICAL/HIGH (ver ese job).
     needs: [imagen, escanear-imagen]
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # Concurrencia por entorno, no por workflow entero: dos deploys de
     # staging no deben chocar entre sí (causa real del run #47, dos runs
@@ -801,6 +815,9 @@ jobs:
   aprobacion-produccion:
     name: Aprobar despliegue a producción
     needs: staging
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     environment: produccion
     # cancel-in-progress: true a propósito — ver el comentario de arriba.
@@ -946,6 +963,9 @@ jobs:
   produccion:
     name: Desplegar a producción
     needs: aprobacion-produccion
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # D6: el environment da acceso a VPS_SSH_KEY_PRODUCCION y pide una SEGUNDA
     # aprobación por despliegue (ver "Cambio D6" en la cabecera).
