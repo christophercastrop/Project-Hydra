@@ -73,6 +73,9 @@ jobs:
     # descarga falla). Lanzarlo exige permiso de escritura en el repositorio y
     # escribir «publicar». La confirmación se comprueba en el primer paso, para
     # que un valor distinto deje el run en rojo y no en «skipped».
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
