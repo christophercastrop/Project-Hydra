@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 
 /// <param name="CentroId">Solo los contratos de este Centro de trabajo.</param>
-/// <param name="EmpresaContratistaId">Solo los contratos de esta Empresa contratista.</param>
+/// <param name="EmpresaContratistaId">Solo los contratos en los que esta Empresa contratista tiene una participación activa
+/// (IN-44): una retirada o anulada ya no cuenta, aunque siga siendo la del contrato en la columna de compatibilidad.</param>
 /// <param name="SoloVigentesEn">Solo los vigentes ese día, con el criterio de <see cref="ContratoAcceso.EstaVigenteEn"/>.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerContratosAccesoQuery(Guid? CentroId = null, Guid? EmpresaContratistaId = null, DateOnly? SoloVigentesEn = null)
@@ -37,7 +38,8 @@ public class ObtenerContratosAccesoQueryHandler(
         if (request.CentroId is { } centroId)
             consulta = consulta.Where(c => c.CentroId == centroId);
         if (request.EmpresaContratistaId is { } empresaContratistaId)
-            consulta = consulta.Where(c => c.EmpresaContratistaId == empresaContratistaId);
+            consulta = consulta.Where(c => c.Participaciones.Any(
+                p => p.EmpresaContratistaId == empresaContratistaId && p.Estado == EstadoParticipacionContrato.Activa));
         if (request.SoloVigentesEn is { } fecha)
             consulta = consulta.Where(ContratoAcceso.EstaVigenteEn(fecha));
 

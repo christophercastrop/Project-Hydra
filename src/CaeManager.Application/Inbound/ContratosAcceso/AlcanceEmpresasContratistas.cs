@@ -17,7 +17,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// del Tenant TCE (la regla de B-03 que sigue <c>AlcanceDatosService</c>), así que su cartera, aunque sea la del Tenant entero
 /// (CHECK D-7), no se usa para listar Clientes empresariales ni Subcontratas de Outbound. Solo se añaden las Empresas que ya son
 /// Empresa contratista de algún contrato de acceso no eliminado del Tenant, en cualquier estado (también cerrado o
-/// cancelado: sigue siendo una Empresa contratista conocida del Tenant), cuyo Cliente empresarial está en su alcance
+/// cancelado: sigue siendo una Empresa contratista conocida del Tenant) y por cualquiera de sus participaciones (IN-44: activa,
+/// retirada o anulada), cuyo Cliente empresarial está en su alcance
 /// (<see cref="ContratoAccesoAutorizacion"/>, el mismo criterio con el que ve esos contratos). Una Empresa que es a la vez
 /// Subcontrata de Outbound y Empresa contratista de un contrato entra por esto último.</item>
 /// <item><b>Otro papel con el Tenant entero</b> (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>: acceso total
@@ -51,7 +52,11 @@ internal static class AlcanceEmpresasContratistas
         {
             var clientesVisibles = await alcance.ObtenerClienteIdsVisiblesAsync(cancellationToken);
             var visibles = clientesVisibles is null ? contratos : contratos.Where(c => clientesVisibles.Contains(c.ClienteEmpresarialId));
-            return await visibles.Select(c => c.EmpresaContratistaId).Distinct().ToListAsync(cancellationToken);
+            // IN-44: las Empresas contratistas de un contrato son las de sus participaciones, también las retiradas y las
+            // anuladas, como antes lo era la del contrato aunque se cerrase. La columna de compatibilidad del contrato no se
+            // lee: la migración RepiteRellenoParticipacionesContratoAcceso garantiza que todo contrato tiene la suya.
+            return await visibles.SelectMany(c => c.Participaciones).Select(p => p.EmpresaContratistaId).Distinct()
+                .ToListAsync(cancellationToken);
         }
 
         if (await alcance.AlcanzaElTenantEnteroAsync(cancellationToken))
