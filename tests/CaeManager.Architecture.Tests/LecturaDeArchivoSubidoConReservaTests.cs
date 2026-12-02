@@ -17,10 +17,11 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// Qué ve: la llamada <c>OpenReadStream(</c> (con cualquier espaciado antes del paréntesis) en líneas de código de
-/// <c>.cs</c> y <c>.razor</c>. Qué no ve: líneas de comentario (<c>//</c>, <c>///</c>, <c>*</c>, <c>@*</c>), que se
-/// descartan para no contar la documentación; una llamada por reflexión, por delegado a un método con otro nombre, o un
-/// lector que lea por otra API que no sea <c>IBrowserFile.OpenReadStream</c>. Tampoco juzga si el lector permitido reserva
+/// Qué ve: el identificador <c>OpenReadStream</c> (llamada o grupo de método) en el código de <c>.cs</c> y <c>.razor</c>,
+/// también detrás de un comentario de bloque cerrado en la misma línea. Qué no ve: las líneas de comentario (<c>//</c>,
+/// <c>///</c>, <c>*</c>, <c>/*</c>, <c>@*</c>), que se descartan para no contar la documentación; una llamada por reflexión
+/// o por una cadena; o un lector que lea por otra API que no sea <c>IBrowserFile.OpenReadStream</c>. Un comentario al
+/// final de una línea de código cuenta (falso positivo, del lado seguro). Tampoco juzga si el lector permitido reserva
 /// bien: eso lo prueban <c>ArchivoSubidoReservadoTests</c> y los tests bUnit de cada pantalla.
 /// </para>
 /// </summary>
@@ -60,7 +61,8 @@ public class LecturaDeArchivoSubidoConReservaTests
             ["src/CaeManager.Web/Features/HerramientasPdf/Pages/UnirPdf.razor.cs"] = (1, ATemporalEnDisco),
         };
 
-    private static readonly Regex Llamada = new(@"\bOpenReadStream\s*\(", RegexOptions.Compiled);
+    // Sin exigir el paréntesis: también cuenta el grupo de método (Func<long, CancellationToken, Stream> abrir = a.OpenReadStream).
+    private static readonly Regex Llamada = new(@"\bOpenReadStream\b", RegexOptions.Compiled);
 
     [Fact]
     public void OpenReadStream_solo_se_llama_desde_ArchivoSubidoReservado_y_las_excepciones_congeladas()
@@ -89,6 +91,9 @@ public class LecturaDeArchivoSubidoConReservaTests
     [InlineData("await using var flujo = archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes);")]
     [InlineData("() => archivo.OpenReadStream (max, token),")]
     [InlineData("@{ var s = File.OpenReadStream(10); }")]
+    [InlineData("Func<long, CancellationToken, Stream> abrir = archivo.OpenReadStream;")]
+    [InlineData("/* x */ await using var f = a.OpenReadStream(1);")]
+    [InlineData("@* x *@ var f = a.OpenReadStream(1);")]
     public void El_detector_ve_la_llamada(string linea)
     {
         Contar(linea).Should().Be(1);
@@ -106,10 +111,13 @@ public class LecturaDeArchivoSubidoConReservaTests
 
     private static int Contar(string texto) =>
         texto.Split('\n')
-            .Select(l => l.TrimStart())
+            // Los comentarios de bloque que abren y cierran en la misma línea se quitan sin perder el código que los rodea.
+            .Select(l => ComentarioEnLinea.Replace(l, " ").TrimStart())
             .Where(l => !(l.StartsWith("//", StringComparison.Ordinal) || l.StartsWith('*') || l.StartsWith("/*", StringComparison.Ordinal)
                 || l.StartsWith("@*", StringComparison.Ordinal)))
             .Sum(l => Llamada.Matches(l).Count);
+
+    private static readonly Regex ComentarioEnLinea = new(@"/\*.*?\*/|@\*.*?\*@", RegexOptions.Compiled);
 
     private static Dictionary<string, int> Medir(string raiz) =>
         Directory.EnumerateFiles(Path.Combine(raiz, "src"), "*.*", SearchOption.AllDirectories)
