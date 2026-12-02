@@ -625,8 +625,11 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
             // presupuesto de memoria del proceso, que comparten todos los Tenants. La reserva sigue viva mientras el análisis
             // usa el contenido y se suelta al salir del método; ningún handler del análisis reserva por su cuenta, así que
             // no se espera a sí misma.
-            using var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria, token);
-            var contenido = lectura.Contenido;
+            // MUTACION: lectura a MemoryStream sin reserva del presupuesto compartido.
+            await using var flujoMutado = archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes, token);
+            using var memoriaMutada = new MemoryStream();
+            await flujoMutado.CopyToAsync(memoriaMutada, token);
+            var contenido = memoriaMutada.ToArray();
             if (version != _versionAnalisis) return;
 
             // El hueco se pide después de recibir el archivo: una subida lenta no debe ocupar uno de los

@@ -217,7 +217,12 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         {
             // T8b H3: se reserva su sitio en el presupuesto de memoria del proceso ANTES de leer. El archivo anterior ya se
             // soltó (DescartarAnalisis), así que la lectura no espera a la memoria de esta misma instancia.
-            var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria, token);
+            // MUTACION: la lectura no reserva del presupuesto compartido (presupuesto propio, siempre con hueco).
+            var lectura = await ArchivoSubidoReservado.LeerAsync(archivo,
+                new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
+                    Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()),
+                    TimeProvider.System),
+                token);
             if (_desechada || version != _versionAnalisis)
             {
                 // Otra selección o el desmontaje llegaron justo al terminar la lectura: esta no se retiene.
