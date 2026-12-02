@@ -10,7 +10,8 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropu
 public record ObtenerRecordatorioPropuestoConversacionQuery(Guid ConversacionId) : IRequest<RecordatorioPropuestoDto?>;
 
 /// <param name="Destinatario">
-/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo, el mismo al que responde
+/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo (FechaUtc descendente y, a igual
+/// FechaUtc, Id descendente con el orden de uuid de PostgreSQL), el mismo al que responde
 /// <see cref="Commands.ResponderConversacion.ResponderConversacionCommandHandler"/>. Nulo si no hay ninguno.
 /// </param>
 public record RecordatorioPropuestoDto(Guid PropuestaId, DateTime EsperaDesdeUtc, DateTime PropuestaEnUtc, string? Destinatario = null);
