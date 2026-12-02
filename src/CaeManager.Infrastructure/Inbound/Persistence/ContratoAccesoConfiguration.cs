@@ -57,6 +57,10 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             t.HasCheckConstraint("CK_ContratosAcceso_Tipo", EnValoresDe<TipoContratoAcceso>(nameof(ContratoAcceso.Tipo)));
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_PropiaActividad", EnValoresDe<PropiaActividadContrato>(nameof(ContratoAcceso.PropiaActividad)));
+            // ISO 3166-1 alfa-2 en mayúsculas, como lo normaliza ContratoAcceso.FijarPaisEmpresaContratista; nulo, desconocido.
+            t.HasCheckConstraint(
+                "CK_ContratosAcceso_PaisEmpresaContratista",
+                $"\"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" IS NULL OR \"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" ~ '^[A-Z]{{2}}$'");
         });
         builder.HasKey(c => c.Id);
 
@@ -69,6 +73,7 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
         builder.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.PropiaActividad).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.MotivoCupo).HasMaxLength(CondicionesContratoAcceso.LongitudMaximaMotivoCupo);
+        builder.Property(c => c.PaisEmpresaContratista).HasMaxLength(ContratoAcceso.LongitudPais);
         builder.Ignore(c => c.Condiciones);
 
         // Cascade y no Restrict: la única vía que borra un contrato es la retirada de un Tenant de demostración

@@ -44,6 +44,10 @@ public class DetectorEstadoMaterializadoTests
         // Equivalencias documentales (IN-07, ola 1): solo esquema; ningún servicio del cálculo las lee todavía. La ola que
         // las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
+        // Ajustes por contrato y requisito (capa 5, B-15-esquema): solo esquema; apuntan al tipo de documento de lo que
+        // incluyen, pero ningún servicio del cálculo los lee. B-15b, que los resuelve por capas, los saca de aquí si el cálculo
+        // pasa a leerlos.
+        "CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
         "CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss",

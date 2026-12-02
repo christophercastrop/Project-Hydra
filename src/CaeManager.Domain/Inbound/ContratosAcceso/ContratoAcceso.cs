@@ -52,6 +52,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 {
     public const int LongitudMaximaNotas = 1000;
 
+    /// <summary>Longitud del código ISO 3166-1 alfa-2 de <see cref="PaisEmpresaContratista"/>.</summary>
+    public const int LongitudPais = 2;
+
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
 
     public Guid ClienteEmpresarialId { get; private set; }
@@ -69,6 +72,15 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     public int? CupoTrabajadores { get; private set; }
     public int? CupoSubcontratas { get; private set; }
     public string? MotivoCupo { get; private set; }
+
+    /// <summary>
+    /// País de la Empresa contratista en este contrato: código ISO 3166-1 alfa-2 en mayúsculas, o nulo si no se conoce. Es lo
+    /// que leerá <c>RequisitoPlantilla.SePideA</c> (Nacionales o Extranjeros) en los requisitos de Empresa contratista
+    /// (decisión del 2026-11-14); con nulo, ese criterio no se puede aplicar, y cómo se resuelve lo decide B-15b. Vive en el
+    /// contrato y no en la Empresa contraparte. La base repite el formato con un CHECK. Ver
+    /// <see cref="FijarPaisEmpresaContratista"/>.
+    /// </summary>
+    public string? PaisEmpresaContratista { get; private set; }
 
     /// <summary>
     /// El Tenant de la Empresa contratista (Inbound M1, PR 2): el otro extremo del contrato, donde viven los Documentos
@@ -190,6 +202,34 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         AplicarCondiciones(condiciones);
         _accionAuditoria = RegistroAuditoria.AccionCondicionesFijadas;
         return true;
+    }
+
+    /// <summary>
+    /// Fija el país de la Empresa contratista (<see cref="PaisEmpresaContratista"/>): dos letras ISO 3166-1 alfa-2, que se
+    /// guardan en mayúsculas, o nulo (o en blanco) para «desconocido». Solo en un contrato abierto, como
+    /// <see cref="Actualizar"/>. Devuelve false, sin tocar el contrato, si el país es el que ya tiene. Comprueba el formato,
+    /// no que el código esté asignado.
+    /// </summary>
+    public bool FijarPaisEmpresaContratista(string? pais)
+    {
+        ExigirEstado("cambiar de país de la Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        var normalizado = NormalizarPais(pais);
+        if (normalizado == PaisEmpresaContratista)
+            return false;
+
+        PaisEmpresaContratista = normalizado;
+        return true;
+    }
+
+    private static string? NormalizarPais(string? pais)
+    {
+        if (string.IsNullOrWhiteSpace(pais))
+            return null;
+        var codigo = pais.Trim().ToUpperInvariant();
+        if (codigo.Length != LongitudPais || !codigo.All(c => c is >= 'A' and <= 'Z'))
+            throw new ArgumentException("El país es un código ISO 3166-1 alfa-2: dos letras.", nameof(pais));
+        return codigo;
     }
 
     private void AplicarCondiciones(CondicionesContratoAcceso condiciones)
