@@ -51,17 +51,92 @@ jobs:
   #     propio de la ROG. Un solo runner, así que esos jobs van de uno en uno.
   # Quitar la variable devuelve todo a los alojados sin tocar este fichero.
   #
-  # ANTES DE FIJAR RUNNER_PESADO (pendiente, sin resolver en este fichero):
-  #   - Los servicios de PostgreSQL publican `5432:5432` en el host. En la ROG,
-  #     todas las distros de WSL2 comparten la misma red, y en ella está el
-  #     clúster de desarrollo compartido entre worktrees: un servicio del CI
-  #     chocaría con él o, peor, los tests se conectarían a él. Hay que pasar
-  #     esos servicios a puerto dinámico (`- 5432` y
-  #     `job.services.<servicio>.ports['5432']` en la cadena de conexión) o
-  #     dar al runner una red propia antes de activar la variable.
-  #   - RUNNER_PESADO tiene que ser JSON válido (un array de etiquetas o una
-  #     cadena entre comillas). Con un valor inválido `fromJSON` falla y el
-  #     workflow entero no arranca: se nota enseguida, pero en rojo.
+  # RUNNER LIGERO (2026-12-01). El resto de jobs de los 14 workflows, los que
+  # tenían `runs-on: ubuntu-latest` fijo, llevan la misma forma con su propia
+  # variable: `${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}`. Sin la
+  # variable, todo sigue en ubuntu-latest como hasta ahora.
+  # EXCEPCIÓN DE SEGURIDAD: el runner propio es persistente (no `--ephemeral`,
+  # sudo sin contraseña) y ejecuta código de PR, así que un job de PR puede
+  # dejar algo plantado que lea el siguiente (un `gh` falso en el PATH, un
+  # ~/.bashrc). Por eso los jobs con `environment:`, con un secreto distinto
+  # del GITHUB_TOKEN, con algún permiso `write` o en un workflow
+  # `pull_request_target` se quedan en `ubuntu-latest` fijo, con un comentario
+  # junto a su `runs-on`: todo deploy.yml, carga-staging.yml,
+  # integraciones-con-clave.yml, gobernanza-pr.yml, espejo-postgres.yml, el
+  # `escanear` de vigilancia-imagenes.yml, pr-huerfanas.yml,
+  # etiquetar-fallo-cola.yml, vigilancia-avisos.yml y el `codeql` de
+  # seguridad-codigo.yml. Los que pasan por RUNNER_LIGERO o RUNNER_PESADO solo
+  # tienen el GITHUB_TOKEN de lectura. Lo fija
+  # RunnerPropioSinSecretosNiEscrituraTests (Architecture.Tests): un job nuevo
+  # con escritura o secretos en RUNNER_* deja ese test en rojo.
+  # Canales indirectos: se cierran por el CONSUMIDOR, no por el productor. La
+  # caché de Actions del ámbito de main la puede escribir cualquier job que
+  # vaya al runner propio (docker-build, trivy-nocturno, o la caché implícita
+  # de una acción), y no se intenta enumerarlos. En su lugar, ningún job
+  # sensible restaura caché: ningún job de deploy.yml, ni con `environment:`,
+  # secretos distintos del GITHUB_TOKEN, escritura o `pull_request_target`,
+  # usa actions/cache*, un `cache:` distinto de false ni cache-from/cache-to, y
+  # solo usa acciones de una lista cerrada del test de arriba, cada una con su
+  # caché apagada de forma explícita aunque hoy venga apagada por defecto
+  # (setup-dotnet, setup-trivy y trivy-action con `cache: false`, codeql init
+  # sin dependency-caching ni trap-caching). Una acción nueva en un job
+  # sensible deja el test en rojo hasta que se revisa si restaura caché.
+  # Riesgo residual declarado (Chris, 2026-12-01, «cerrar por consumidor»): el
+  # runner es persistente y comparte el ámbito de caché, en un repositorio
+  # privado con solo ramas propias. deploy.yml arranca staging por
+  # `workflow_run` cuando CI termina en verde, y ese verde, o la caché que usa
+  # el gate Trivy de las PR, puede salir del runner propio; un runner
+  # envenenado podría falsearlos. Se elimina con una VM efímera, en un
+  # incremento aparte.
+  #
+  # EL RUNNER PROPIO NO PUEDE VER WINDOWS. Es una distro de WSL2: por defecto
+  # monta C: en /mnt/c ([automount]) y ejecuta .exe de Windows como el usuario
+  # que arrancó WSL ([interop]). Un job de PR o una dependencia NuGet o npm
+  # comprometida leería desde ahí claves, `.env` y repositorios del host, o
+  # lanzaría powershell.exe. El /etc/wsl.conf de la distro del runner tiene que
+  # llevar `[automount] enabled=false` e `[interop] enabled=false` y
+  # `appendWindowsPath=false`, y el runner, un gancho
+  # ACTIONS_RUNNER_HOOK_JOB_STARTED que corte el job si ve /mnt/c o
+  # /proc/sys/fs/binfmt_misc/WSLInterop. Eso es necesario pero no suficiente:
+  # con sudo sin contraseña, o con el grupo docker (que equivale a root: un
+  # `docker run --privileged -v /:/h`), un job puede volver a montar C: a mano
+  # (`mount -t drvfs`) o reescribir el gancho; y la red de WSL2 es compartida,
+  # así que llega al host y al clúster de desarrollo. Quitar sudo no basta: lo
+  # elimina la máquina virtual efímera propia (sin carpetas compartidas y con
+  # red aislada), que va en un incremento aparte. Hasta entonces RUNNER_PESADO
+  # y RUNNER_LIGERO solo se fijan con el wsl.conf y el gancho de arriba ya
+  # aplicados, y quien las fija asume el riesgo residual descrito aquí. Pasos
+  # en el runbook del runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
+  #
+  # PUERTO DINÁMICO DE POSTGRESQL (H9, 2026-12-01). Los servicios de PostgreSQL
+  # publicaban `5432:5432`. En la ROG todas las distros de WSL2 comparten la
+  # red, y en ella vive el clúster de desarrollo compartido entre worktrees: un
+  # servicio del CI chocaría con él o, peor, los tests se conectarían a él; y
+  # dos jobs a la vez en el mismo runner chocarían entre sí. Ahora publican
+  # `- 5432` (Docker elige un puerto libre del host) y cada job tiene un paso
+  # «Exponer el puerto de PostgreSQL del job» que lee
+  # `job.services.postgres.ports['5432']` y deja PGHOST, PGPORT (los leen psql y
+  # pg_isready) y CAEMANAGER_TESTS_PG (la leen los tests de integración y E2E)
+  # en el entorno; ver scripts/ci-puerto-postgres.sh. Las cadenas de conexión
+  # de la app (k6, ZAP) llevan `Port=` explícito.
+  #
+  # LO QUE EL RUNNER PROPIO TIENE QUE TRAER, porque los jobs lo dan por hecho
+  # como en ubuntu-latest: sudo sin contraseña (apt-get de LibreOffice y age,
+  # `sudo install` de gitleaks, iptables de ZAP), el Docker del propio runner
+  # (servicios, `docker restart`/`logs` del servicio, ZAP con
+  # `--network host`, buildx, y `docker compose` en deploy-script-tests por
+  # deploy/compose-techos-memoria.tests.sh), y los
+  # puertos 127.0.0.1:5000 (k6), :5080 y :8090 (ZAP) libres: esos siguen
+  # fijos, así que dos de esos jobs no pueden coincidir en el mismo runner.
+  # Y las herramientas que ubuntu-latest trae preinstaladas y los jobs usan sin
+  # instalarlas: gh (ci-alcance.sh, etiquetar-fallo-cola, pr-huerfanas,
+  # vigilancia-*), node y npm sin setup-node (el paso de comprobación de JS de
+  # este fichero, trivy-nocturno, extension-arneses con su Chromium), pwsh
+  # (gobernanza-pr-tests), jq, python3, curl y git.
+  #
+  # RUNNER_PESADO y RUNNER_LIGERO tienen que ser JSON válido (un array de
+  # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
+  # falla y el workflow entero no arranca: se nota enseguida, pero en rojo.
   #
   # Sin cola de fusión, ni protección de rama, ni rulesets (privado en Free): nada
   # impone que el agregador «Build, format y tests» esté en verde antes de
@@ -113,7 +188,7 @@ jobs:
   # cancelado por un push nuevo arrancaría igualmente los pesados.
   alcance:
     name: Alcance del CI
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -165,8 +240,9 @@ jobs:
       fail-fast: false
       matrix:
         bloque: [1, 2, 3, 4]
-    # Cada bloque levanta su propio PostgreSQL: son procesos distintos en
-    # máquinas distintas, así que no comparten clúster y no pueden pisarse.
+    # Cada bloque levanta su propio PostgreSQL en su propio contenedor, con un
+    # puerto dinámico del host: aunque dos bloques coincidan en el mismo runner
+    # propio, no comparten clúster y no pueden pisarse.
     services:
       postgres:
         # Misma etiqueta y digest que el servicio db de
@@ -194,7 +270,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -226,6 +302,15 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       # Solo lo necesita CaeManager.IntegrationTests, en
       # Conversion/LibreOfficeConversorWordPdfServiceTests. Por eso se instala
@@ -276,14 +361,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
           docker restart ${{ job.services.postgres.id }}
+          # Con el puerto dinámico, el del host puede cambiar al reiniciar: se
+          # relee del contenedor y se vuelve a publicar en $GITHUB_ENV.
+          PGPORT=$(bash scripts/ci-puerto-postgres.sh ${{ job.services.postgres.id }})
+          export PGPORT
           for i in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && break
+            pg_isready -h localhost -p "${PGPORT:?}" -U postgres && break
             sleep 2
           done
-          valor=$(psql -h localhost -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
+          valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
           echo "max_locks_per_transaction=$valor"
           [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
 
@@ -293,7 +382,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # El inicializador de módulo de CaeManager.IntegrationTests
@@ -310,7 +399,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -589,7 +678,7 @@ jobs:
 
   compilacion-y-unitarios:
     name: Compilación y tests unitarios
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     # Ya no espera a los bloques: la agregacion vive en su propio job, asi
@@ -680,7 +769,7 @@ jobs:
   # formato sigue bloqueando la rama exactamente igual que antes.
   formato:
     name: Verificar formato
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -702,7 +791,7 @@ jobs:
 
   extension-arneses:
     name: Arneses de la extensión de navegador
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 22
     permissions:
       contents: read
@@ -837,7 +926,7 @@ jobs:
         run: npm run test:chromium
   build-and-test:
     name: Build, format y tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses]
@@ -1274,7 +1363,7 @@ jobs:
 
   migraciones-pendientes:
     name: Detectar migraciones EF olvidadas
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -1539,7 +1628,7 @@ jobs:
 
   bunit-tests:
     name: Tests de componentes (bUnit)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     # Techo del job entero, preparación incluida. Medido en los 17 runs verdes
     # de main del 2026-11-11 y 2026-11-12: 4,7 a 7,1 min, p90 6,7. 30 es 4,5×
     # ese p90 y cubre los 20 del paso «Tests de componentes Blazor» más una
@@ -1672,7 +1761,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -1698,6 +1787,15 @@ jobs:
 
       - name: Extraer compilación compartida
         run: tar -xf compilacion-compartida.tar
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       # El paquete Microsoft.Playwright genera un playwright.ps1 en el output
       # del proyecto que lo referencia — se usa ese, no una instalación
@@ -1725,7 +1823,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # WebAppFixture da LOGIN a cae_app_runtime (un rol de clúster) con una
@@ -1739,7 +1837,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -1902,7 +2000,7 @@ jobs:
   # tests como se descubrieron.
   e2e-tests:
     name: Tests E2E (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     needs: [alcance, e2e-bloques]
@@ -2043,7 +2141,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -2069,6 +2167,15 @@ jobs:
 
       - name: Extraer compilación compartida
         run: tar -xf compilacion-compartida.tar
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       - name: Instalar k6
         uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
@@ -2099,14 +2206,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Arrancar la app
         run: |
           ASPNETCORE_ENVIRONMENT=Development \
           ASPNETCORE_URLS=http://127.0.0.1:5000 \
-          ConnectionStrings__CaeManagerDb="Host=localhost;Port=5432;Database=caemanager_carga;Username=postgres;Password=postgres" \
+          ConnectionStrings__CaeManagerDb="Host=localhost;Port=$PGPORT;Database=caemanager_carga;Username=postgres;Password=postgres" \
           DatosPrueba__Activo=true \
           nohup dotnet src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.dll > app.log 2>&1 &
           app_pid=$!
@@ -2151,7 +2258,7 @@ jobs:
 
   gitleaks:
     name: Escaneo de secretos (gitleaks)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 8
     permissions:
       contents: read
@@ -2298,7 +2405,7 @@ jobs:
 
   deploy-script-tests:
     name: Prueba de mutación — SHA determinista en el despliegue
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -2472,6 +2579,11 @@ jobs:
       - name: scripts/ensayo-restauracion-borg.tests.sh
         run: bash scripts/ensayo-restauracion-borg.tests.sh
 
+      # Puerto dinámico del servicio postgres (H9): lo que deja en GITHUB_ENV y
+      # la relectura con `docker port` tras un restart, con un docker falso.
+      - name: scripts/ci-puerto-postgres.tests.sh
+        run: bash scripts/ci-puerto-postgres.tests.sh
+
       # Copia cifrada de las claves de Data Protection (P38): esta prueba usa
       # `age` REAL (el cifrado no se puede simular) y NO da verde sin él.
       - name: Instalar age
@@ -2486,7 +2598,7 @@ jobs:
 
   licencias-dependencias:
     name: Licencias de dependencias
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -2528,7 +2640,7 @@ jobs:
 
   paquetes-vulnerables:
     name: Paquetes NuGet vulnerables
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
