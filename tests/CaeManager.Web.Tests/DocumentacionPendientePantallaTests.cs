@@ -366,7 +366,9 @@ public class DocumentacionPendientePantallaTests : BunitContext
         using var reloj = RelojDePrueba.FijarEn(Ahora);
         var conFecha = Aviso("Certificado de aptitud médica", AptitudId, Hoy.AddDays(10)) with
         {
-            Sujeto = SujetoDelRequisitoInbound.Trabajador, TrabajadorOrigenId = LuisId, Trabajador = "Luis Ferrer",
+            Sujeto = SujetoDelRequisitoInbound.Trabajador,
+            TrabajadorOrigenId = LuisId,
+            Trabajador = "Luis Ferrer",
         };
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
             [conFecha, conFecha with { ContratoAccesoId = Guid.NewGuid(), Vencimiento = null }]));
