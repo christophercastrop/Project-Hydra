@@ -120,7 +120,9 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// un requisito por tipo de documento y sujeto, sin los niveles con «No aplica» vigente): hay una evidencia Aceptada del mismo
 /// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de
 /// <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10; sin tolerancia si la evidencia es de un equivalente
-/// que no la admite, R-6); si no, NoApto. Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
+/// que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
+/// ningún nivel tiene tolerancia, tampoco con una evidencia del tipo propio que la admitiría (falla cerrado: entre bloquear de
+/// más y sacar la fecha de un requisito de salud en tolerancia, se bloquea). Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
 /// «Sin vencimiento» vale la fecha del documento si la trae y, si no, la evidencia no vence. En un requisito que revela salud
 /// la causa de un NoApto es siempre <see cref="CausaNoAptitudInbound.NoAcreditado"/>, sin fecha (art. 9 RGPD).
 /// Un requisito de la Empresa contratista que bloquea y falla deja NoApto a todos sus Trabajadores (D3). Un Trabajador es Apto

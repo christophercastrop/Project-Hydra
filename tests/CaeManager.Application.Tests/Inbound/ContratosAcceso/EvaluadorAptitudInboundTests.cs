@@ -218,6 +218,46 @@ public class EvaluadorAptitudInboundTests
         fila.FechaVencimiento.Should().BeNull("un tipo de salud que cubre el requisito lo vuelve de salud (art. 9 RGPD)");
     }
 
+    [Fact]
+    public async Task Si_otro_nivel_deja_el_mismo_estado_por_lo_propio_la_fila_no_cita_el_No_apto_ajeno()
+    {
+        // La aptitud la pide el Centro con 12 meses y el Cliente empresarial con 6. El apto propio vale para el Centro y venció
+        // para el Cliente; un «No apto» vigente de un contrato suspendido deja No apto el nivel del Centro por lo ajeno.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _aptitud, ModoVigenciaRequisito.Fija, 6);
+        _plantillas.Plantillas.Add(exigencias);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 3, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        otro.Suspender();
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, otro);
+
+        var evaluada = (await Evaluar(pilar)).Trabajadores.Single();
+
+        evaluada.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        evaluada.ContratoOrigenAjenoId.Should().BeNull("el nivel del Cliente ya lo deja No apto por lo propio");
+    }
+
+    [Fact]
+    public async Task Un_requisito_que_un_equivalente_vuelve_de_salud_pierde_la_tolerancia_tambien_con_el_tipo_propio()
+    {
+        // Decisión de falla cerrada (B-15a): con un tipo de salud entre los que lo cubren, el requisito entero es de salud, no
+        // tiene tolerancia y no saca causa ni fecha, aunque la evidencia presentada sea del tipo propio, que sí la admite.
+        Equivalente("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 10)); // vencida hace 7 días; tolerancia de 15
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+        fila.FechaVencimiento.Should().BeNull();
+    }
+
     /// <summary>Un tipo de Trabajador que la equivalencia activa hace cubrir el requisito de formación del Centro.</summary>
     private TipoDocumento Equivalente(string nombre, GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad)
     {
