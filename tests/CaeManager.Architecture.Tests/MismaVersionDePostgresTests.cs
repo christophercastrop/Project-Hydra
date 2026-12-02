@@ -22,19 +22,22 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// <b>Registro de origen.</b> Los servicios de CI descargan esa misma imagen del
-/// espejo privado de la organización en GHCR (<c>ghcr.io/hydraproyect/postgres</c>),
-/// copia del mismo digest que se sirve desde Amazon ECR Public
-/// (<c>public.ecr.aws/docker/library/</c>), que es el origen de la copia. Ni ECR
-/// Public ni Docker Hub se usan en los servicios: ambos limitan las descargas
-/// anónimas desde las IP compartidas de los runners («Initialize containers» con
-/// <c>toomanyrequests</c>, 2026-10-09). El digest identifica el contenido con
-/// independencia del registro que lo sirva, así que el prefijo de los espejos
-/// permitidos —y solo ese— se retira antes de comparar: la etiqueta y el digest
-/// tienen que seguir siendo los de producción. Una referencia desde cualquier otro
-/// registro se ve y cuenta como divergente, y producción misma se sigue exigiendo
-/// sin prefijo. En <c>.github/workflows/</c> el espejo es además obligatorio en
-/// todas las referencias: una sola que vuelva a Docker Hub devuelve el fallo a su
-/// job aunque el digest coincida.
+/// espejo privado del repositorio personal en GHCR
+/// (<c>ghcr.io/christophercastrop/</c>), que publica espejo-postgres.yml copiando
+/// el manifiesto de Amazon ECR Public (<c>public.ecr.aws/docker/library/</c>, el
+/// origen de la copia). ECR Public directo no basta: limita los datos de las
+/// descargas anónimas desde las IP compartidas de los runners («Initialize
+/// containers» con <c>Data limit exceeded</c>, 2026-10-09 y 2026-11-30). Docker
+/// Hub tampoco se usa, por el mismo motivo. El antiguo espejo de la organización
+/// (<c>ghcr.io/hydraproyect/</c>) no se permite: desde el repositorio personal da
+/// 401. El digest
+/// identifica el contenido con independencia del registro que lo sirva, así que el
+/// prefijo de un espejo permitido —y solo esos— se retira antes de comparar: la
+/// etiqueta y el digest tienen que seguir siendo los de producción. Una referencia
+/// desde cualquier otro registro se ve y cuenta como divergente, y producción misma
+/// se sigue exigiendo sin prefijo. En <c>.github/workflows/</c> el espejo es además
+/// obligatorio en todas las referencias: una sola que vuelva a Docker Hub devuelve
+/// el fallo a su job aunque el digest coincida.
 /// </para>
 ///
 /// <para>
@@ -47,13 +50,13 @@ public class MismaVersionDePostgresTests
 {
     private const string ComposeDeProduccion = "deploy/local/docker-compose.produccion.yml";
 
-    // Espejos por los que puede bajar la imagen un servicio de la CI: el origen de
-    // la copia (ECR Public) y el espejo privado de la organización (GHCR). Mismo
+    // Espejos por los que puede bajar la imagen un servicio de la CI: el espejo
+    // GHCR del repositorio y ECR Public, que es el origen de su copia. Mismo
     // nombre, etiqueta y digest son la misma imagen (ver el resumen de la clase).
     private static readonly string[] EspejosPermitidos =
     {
+        "ghcr.io/christophercastrop/",
         "public.ecr.aws/docker/library/",
-        "ghcr.io/hydraproyect/",
     };
 
     // Prefijo de registro y ruta delante del nombre (`docker.io/library/`,
@@ -117,7 +120,7 @@ public class MismaVersionDePostgresTests
             .ToList();
 
         workflowsSinEspejo.Should().BeEmpty(
-            "los servicios de PostgreSQL de la CI se descargan de un espejo permitido (ECR Public o GHCR de la organización) y no de Docker Hub, " +
+            "los servicios de PostgreSQL de la CI se descargan de un espejo permitido (GHCR del repositorio o ECR Public) y no de Docker Hub, " +
             "que limita las descargas sin autenticar desde las IP compartidas de los runners");
 
         var divergentes = referencias

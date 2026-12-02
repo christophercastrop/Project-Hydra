@@ -63,12 +63,14 @@ permissions: {}
 jobs:
   gobernanza-pr-tests:
     name: "Gobernanza — prueba del verificador (sin red)"
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 3
     permissions:
       contents: read # solo para actions/checkout; el resto del job no llama a la API.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: scripts/verificar-gobernanza-pr.tests.sh
         run: bash scripts/verificar-gobernanza-pr.tests.sh
