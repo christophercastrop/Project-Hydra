@@ -275,7 +275,10 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
     {
         if (_desechada || _archivo is not { } retenido || _fase != Fase.Subir) return;
         var contenido = retenido.Contenido;
-        // Cancelar y volver a validar el mismo archivo puede dejar dos análisis vivos sobre él: se cuentan.
+        // Cancelar y volver a validar el mismo archivo puede dejar dos análisis vivos sobre él: se cuentan. La cuenta es de un
+        // solo archivo: si validar otro (B) la reemplaza con dos análisis de A vivos, el primero de A que termine suelta A
+        // antes que el segundo. No ocurre mientras el cupo por Tenant (OpcionesLimitesImportacion.AnalisisConcurrentesPorTenant)
+        // sea 1, porque el segundo análisis no obtiene permiso; si el cupo sube, esta cuenta debe pasar a ser por archivo.
         _analisisSobreElArchivo = ReferenceEquals(_archivoEnAnalisis, retenido) ? _analisisSobreElArchivo + 1 : 1;
         _archivoEnAnalisis = retenido;
 
