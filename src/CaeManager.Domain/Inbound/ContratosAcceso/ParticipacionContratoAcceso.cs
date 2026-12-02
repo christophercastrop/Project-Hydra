@@ -31,8 +31,10 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// </para>
 ///
 /// <para>
-/// En esta primera parte de IN-44 ningún lector la usa todavía: Application sigue leyendo
-/// <see cref="ContratoAcceso.EmpresaContratistaId"/>, que es la Empresa de la primera participación.
+/// Desde la parte 2a de IN-44 llegan por ella el alcance de Empresas contratistas del papel Inbound y el listado de
+/// contratos de acceso. La aptitud, el registro de accesos y la lectura entre Tenants siguen leyendo
+/// <see cref="ContratoAcceso.EmpresaContratistaId"/> y <see cref="ContratoAcceso.TenantContratistaId"/>. El vínculo con
+/// el Tenant TEC de cada participación, y lo que la base impone sobre él, están en <see cref="TenantContratistaId"/>.
 /// </para>
 /// </summary>
 public class ParticipacionContratoAcceso : EntidadBase
@@ -69,16 +71,17 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// El Tenant de esta Empresa contratista (Tenant TEC), el otro extremo de su participación (IN-44, parte 2b,
     /// DECISION_LOG 2026-12-02, D1): con varias Empresas contratistas, el vínculo es de cada participación y no del contrato.
     /// Null mientras no se haya vinculado. Nunca es el Tenant propietario del contrato
-    /// (<c>CK_ParticipacionesContratoAcceso_TenantContratistaAjeno</c>) y se escribe una sola vez
-    /// (<c>TR_ParticipacionesContratoAcceso_TenantContratistaUnaVez</c>), como <see cref="ContratoAcceso.TenantContratistaId"/>.
+    /// (<c>CK_ParticipacionesContratoAcceso_TenantContratistaAjeno</c>) y se escribe una sola vez, como
+    /// <see cref="ContratoAcceso.TenantContratistaId"/> (disparador <c>TR_ParticipacionesContratoAcceso_TenantContratista</c>).
     ///
     /// <para>
     /// Todavía no lo escribe el dominio ni lo lee ningún lector: mientras exista la columna de compatibilidad del contrato,
     /// la base lo copia de <see cref="ContratoAcceso.TenantContratistaId"/> a las participaciones de la Empresa contratista
-    /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato y al dar de alta una
-    /// participación de esa Empresa. Así vale también para la ranura anterior del relevo azul/verde, que solo conoce la
-    /// columna del contrato. Las participaciones de otras Empresas contratistas quedan sin vínculo hasta que exista su
-    /// comando.
+    /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato
+    /// (<c>TR_ContratosAcceso_CopiaTenantContratista</c>) y al dar de alta una participación de esa Empresa, y rechaza
+    /// cualquier otro valor. Así vale también para la ranura anterior del relevo azul/verde, que solo conoce la columna del
+    /// contrato. Las participaciones de otras Empresas contratistas no admiten vínculo hasta que exista su comando, que
+    /// traerá su propia migración.
     /// </para>
     /// </summary>
     public Guid? TenantContratistaId { get; private set; }

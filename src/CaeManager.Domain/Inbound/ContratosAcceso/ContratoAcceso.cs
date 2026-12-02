@@ -442,8 +442,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <para>
     /// Desde IN-44, parte 2b1, la base copia este vínculo a las participaciones de <see cref="EmpresaContratistaId"/>
     /// (<see cref="ParticipacionContratoAcceso.TenantContratistaId"/>, disparador
-    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>) y rechaza el vínculo si alguna ya nombra otro Tenant. Los lectores
-    /// siguen decidiendo por esta columna.
+    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor. Los lectores siguen decidiendo por
+    /// esta columna.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)

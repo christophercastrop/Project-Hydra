@@ -900,8 +900,9 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     /// <summary>
     /// IN-44, parte 2b1 (D1): el vínculo con el Tenant TEC vive también en la participación. Mientras exista la columna del
     /// contrato, la base lo copia solo a las participaciones de la Empresa contratista del contrato, al vincular y al dar de
-    /// alta; el vínculo de una participación se escribe una sola vez y nunca es el propio Tenant; y el contrato no se vincula
-    /// con un Tenant distinto del que ya nombra una participación de su Empresa contratista.
+    /// alta; el vínculo de una participación se escribe una sola vez; y ni un UPDATE ni un INSERT directos del runtime
+    /// escriben otro valor que el del contrato (hallazgo MEDIA del revisor-puente: sin esto, contrato y participación podían
+    /// nombrar Tenants distintos para la misma Empresa contratista).
     /// </summary>
     [Fact]
     public async Task Participaciones_el_Tenant_TEC_sigue_al_contrato_solo_en_las_de_su_Empresa_y_se_escribe_una_sola_vez_bajo_runtime()
@@ -925,8 +926,16 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         async Task RechazaAsync(Func<Task<int>> escribir, string restriccion, string porque) =>
             (await escribir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be(restriccion, porque);
 
-        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, $"'{_propietario.Id}'"),
-            "CK_ParticipacionesContratoAcceso_TenantContratistaAjeno", "el Tenant TEC nunca es el propietario del contrato");
+        Task<int> InsertarVinculada(Guid contratista, Guid tenant) => contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
+                "EmpresaContratistaId", "Estado", "FechaAlta", "TenantContratistaId", "Version", "CreadoEnUtc", "EstaEliminado")
+            VALUES ({Guid.NewGuid()}, {_propietario.Id}, {_contratoVigente}, {_cliente}, {contratista}, 'Activa', {hoy.AddDays(1)},
+                {tenant}, {Guid.NewGuid()}, now(), false);
+            """);
+        const string delContrato = "TR_ParticipacionesContratoAcceso_TenantContratistaDelContrato";
+
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, $"'{tec}'"), delContrato,
+            "la participación no se vincula antes que su contrato");
 
         (await VincularContrato(_contratoVigente, tec)).Should().Be(1);
         (await VinculosAsync(_contratoVigente)).Should().BeEquivalentTo(
@@ -937,6 +946,8 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, $"'{otroTec}'"), unaVez, "el vínculo no cambia");
         await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, "NULL"), unaVez, "ni se vacía");
         (await VincularParticipacion(_contratoVigente, _contratista, $"'{tec}'")).Should().Be(1, "reescribir el mismo valor no es un cambio");
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _segundaContratista, $"'{otroTec}'"), delContrato,
+            "la participación de otra Empresa contratista todavía no admite vínculo");
 
         // Una participación nueva de la Empresa contratista del contrato nace vinculada; la de otra Empresa, no.
         (await Ejecutar($"""
@@ -944,35 +955,37 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
                SET "Estado" = 'Retirada', "FechaRetirada" = '{hoy:yyyy-MM-dd}', "RetiradaPorUsuarioId" = '{_administrador}', "RetiradaEnUtc" = now()
              WHERE "ContratoAccesoId" = '{_contratoVigente}' AND "EmpresaContratistaId" = '{_contratista}';
             """)).Should().Be(1);
+        await RechazaAsync(() => InsertarVinculada(_contratista, otroTec), delContrato,
+            "un INSERT con otro Tenant no desvía la participación de la Empresa contratista del contrato");
+        await RechazaAsync(() => InsertarVinculada(_otroCliente, otroTec), delContrato,
+            "ni vincula por su cuenta la de otra Empresa contratista");
         (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _contratista, hoy.AddDays(1))).Should().Be(1);
         (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _otroCliente)).Should().Be(1);
         (await VinculosAsync(_contratoVigente)).Should().BeEquivalentTo(
             [$"{_contratista}|{tec}", $"{_contratista}|{tec}", $"{_segundaContratista}|sin vincular", $"{_otroCliente}|sin vincular"]);
 
-        // Falla cerrado: si una participación de la Empresa contratista del contrato ya nombra un Tenant, el contrato no
-        // se vincula con otro.
-        (await VincularParticipacion(_contratoCaducado, _contratista, $"'{otroTec}'")).Should().Be(1, "de NULL a un valor sí se escribe");
-        await RechazaAsync(() => VincularContrato(_contratoCaducado, tec), "TR_ContratosAcceso_CopiaTenantContratista",
-            "contrato y participación no nombran Tenants distintos para la misma Empresa contratista");
-        (await VincularContrato(_contratoCaducado, otroTec)).Should().Be(1);
+        // Un contrato que se guarda ya vinculado, con su primera participación en el mismo SaveChanges (así siembra la demo):
+        // EF inserta el contrato antes que la participación, y esta nace con el Tenant TEC del contrato.
+        var yaVinculado = ContratoAcceso.Crear(_cliente, _centro, _contratista, hoy, null, null);
+        yaVinculado.VincularTenantContratista(tec);
+        contexto.ContratosAcceso.Add(yaVinculado);
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(yaVinculado.Id)).Should().Equal($"{_contratista}|{tec}");
 
         (await contexto.Database.SqlQueryRaw<string>("""
                 SELECT p.proname || '|' || p.prosecdef::text || '|' || array_to_string(p.proconfig, ';') AS "Value"
                   FROM pg_proc p
                  WHERE p.pronamespace = 'public'::regnamespace
-                   AND p.proname IN ('participacion_contrato_acceso_tenant_contratista_una_vez',
-                                     'contrato_acceso_copia_tenant_contratista',
-                                     'participacion_contrato_acceso_hereda_tenant_contratista')
+                   AND p.proname IN ('participacion_contrato_acceso_tenant_contratista', 'contrato_acceso_copia_tenant_contratista')
                 """).ToListAsync())
             .Should().BeEquivalentTo(
                 [
-                    "participacion_contrato_acceso_tenant_contratista_una_vez|false|search_path=pg_catalog, pg_temp",
+                    "participacion_contrato_acceso_tenant_contratista|false|search_path=pg_catalog, pg_temp",
                     "contrato_acceso_copia_tenant_contratista|false|search_path=pg_catalog, pg_temp",
-                    "participacion_contrato_acceso_hereda_tenant_contratista|false|search_path=pg_catalog, pg_temp",
                 ],
                 "sin SECURITY DEFINER y con search_path fijo: escriben con los permisos y la RLS de quien ejecuta");
 
-        // Otro Tenant no ve ni vincula las participaciones del propietario.
+        // Otro Tenant no ve ni vincula las participaciones del Tenant propietario.
         await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
         (await ajeno.Database.ExecuteSqlAsync(
                 $"UPDATE \"ParticipacionesContratoAcceso\" SET \"TenantContratistaId\" = {otroTec} WHERE \"ContratoAccesoId\" = {_contratoVigente};"))

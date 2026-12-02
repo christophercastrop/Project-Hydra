@@ -66,11 +66,16 @@ public class AnadeTenantContratistaAParticipacionesTests : IAsyncLifetime
         var vinculado = await ContratoAsync(conexion, cliente, centro, contratista, _tec);
         var sinVincular = await ContratoAsync(conexion, cliente, centro, contratista, null);
         await ParticipacionAsync(conexion, vinculado, cliente, contratista);
+        await ParticipacionAsync(conexion, vinculado, cliente, contratista, retirada: true);
+        await ParticipacionAsync(conexion, vinculado, cliente, contratista, eliminada: true);
         await ParticipacionAsync(conexion, vinculado, cliente, otra);
         await ParticipacionAsync(conexion, sinVincular, cliente, contratista);
 
+        // También la retirada y la eliminada: el vínculo es de la Empresa contratista del contrato, no de un estado.
         (Guid, Guid, Guid?)[] esperado =
         [
+            (vinculado, contratista, _tec),
+            (vinculado, contratista, _tec),
             (vinculado, contratista, _tec),
             (vinculado, otra, null),
             (sinVincular, contratista, null),
@@ -88,7 +93,7 @@ public class AnadeTenantContratistaAParticipacionesTests : IAsyncLifetime
         await using var lectura = Contexto();
         (await lectura.ParticipacionesContratoAcceso
                 .Where(p => p.TenantContratistaId == _tec).Select(p => p.EmpresaContratistaId).ToListAsync())
-            .Should().Equal([contratista], "el modelo EF lee la columna nueva");
+            .Should().Equal([contratista, contratista], "el modelo EF lee la columna nueva; el filtro global quita la eliminada");
     }
 
     private async Task<Guid> ContratoAsync(NpgsqlConnection conexion, Guid cliente, Guid centro, Guid contratista, Guid? tec)
@@ -112,14 +117,20 @@ public class AnadeTenantContratistaAParticipacionesTests : IAsyncLifetime
         return id;
     }
 
-    private async Task ParticipacionAsync(NpgsqlConnection conexion, Guid contrato, Guid cliente, Guid empresa)
+    private async Task ParticipacionAsync(
+        NpgsqlConnection conexion, Guid contrato, Guid cliente, Guid empresa, bool retirada = false, bool eliminada = false)
     {
         await using var comando = conexion.CreateCommand();
         comando.CommandText = """
             INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
-                "EmpresaContratistaId", "Estado", "FechaAlta", "Version", "CreadoEnUtc", "EstaEliminado")
-            VALUES (@id, @tenant, @contrato, @cliente, @empresa, 'Activa', @alta, @version, now(), false);
+                "EmpresaContratistaId", "Estado", "FechaAlta", "FechaRetirada", "RetiradaPorUsuarioId", "RetiradaEnUtc",
+                "Version", "CreadoEnUtc", "EstaEliminado")
+            VALUES (@id, @tenant, @contrato, @cliente, @empresa, CASE WHEN @retirada THEN 'Retirada' ELSE 'Activa' END, @alta,
+                CASE WHEN @retirada THEN @alta END, CASE WHEN @retirada THEN @id END, CASE WHEN @retirada THEN now() END,
+                @version, now(), @eliminada);
             """;
+        comando.Parameters.AddWithValue("retirada", retirada);
+        comando.Parameters.AddWithValue("eliminada", eliminada);
         comando.Parameters.AddWithValue("id", Guid.NewGuid());
         comando.Parameters.AddWithValue("tenant", _tenant.Id);
         comando.Parameters.AddWithValue("contrato", contrato);
