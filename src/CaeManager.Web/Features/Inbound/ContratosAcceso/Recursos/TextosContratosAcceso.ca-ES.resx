@@ -534,6 +534,21 @@
   <data name="AltaEmpresaRazonSocial" xml:space="preserve">
     <value>Raó social</value>
   </data>
+  <data name="AltaEmpresaCifAyuda" xml:space="preserve">
+    <value>En escriure&apos;l, TALVEG comprova si l&apos;Empresa ja fa servir la plataforma.</value>
+  </data>
+  <data name="AltaEmpresaYaUsaTalveg" xml:space="preserve">
+    <value>{0} ja fa servir TALVEG</value>
+  </data>
+  <data name="AltaEmpresaRazonSocialRellenada" xml:space="preserve">
+    <value>Hem emplenat la seva raó social.</value>
+  </data>
+  <data name="AltaEmpresaRellenadoAutomaticamente" xml:space="preserve">
+    <value>Emplenat automàticament</value>
+  </data>
+  <data name="AltaEmpresaCotejoNoDisponible" xml:space="preserve">
+    <value>No hem pogut comprovar si aquesta Empresa ja fa servir TALVEG. Escriu la seva raó social per continuar.</value>
+  </data>
   <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
     <value>Donar d&apos;alta Empresa contractista</value>
   </data>
