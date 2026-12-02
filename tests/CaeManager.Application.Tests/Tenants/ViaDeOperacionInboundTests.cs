@@ -288,9 +288,12 @@ public class ViaDeOperacionInboundTests
     [InlineData("GestorCae")]
     public async Task Cerrar_la_operacion_Inbound_o_vencer_la_linea_la_revoca(string rol)
     {
-        var cerrada = ConEstado(Inbound(), EstadoAsignacion.Cerrada);
+        // La cartera se cuelga antes de cerrar la operación: el dominio no admite colgarla de una cerrada.
+        var abierta = Inbound();
+        var carteraDeLaCerrada = Cartera(abierta);
+        var cerrada = ConEstado(abierta, EstadoAsignacion.Cerrada);
         var caducada = Inbound(hasta: Ahora.AddMinutes(-1));
-        var contexto = new ConLineaInbound([cerrada, caducada], [Cartera(cerrada), Cartera(caducada)], [TenantTce]);
+        var contexto = new ConLineaInbound([cerrada, caducada], [carteraDeLaCerrada, Cartera(caducada)], [TenantTce]);
 
         (await ElegirInbound(contexto, rol)).Should().BeNull();
         (await Revalidar(contexto, cerrada.Id, rol)).Should().BeNull();
