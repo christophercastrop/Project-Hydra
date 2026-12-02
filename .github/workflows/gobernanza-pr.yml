@@ -28,8 +28,11 @@ name: Gobernanza de PR
 #   - mientras la PR no toque este fichero, el guion que corre es el de la
 #     base (`ref: base.sha` en el checkout de abajo), así que editar
 #     scripts/verificar-gobernanza-pr.sh en la PR no cambia su veredicto;
-#   - el token es de solo lectura (y sin secretos en PR de forks), así que una
-#     copia manipulada no gana autoridad: como mucho, falsea este check, que no
+#   - el bloque `permissions:` NO protege frente a esto (también lo edita la
+#     PR). El límite real es de GitHub: en una PR de fork el token es de solo
+#     lectura y sin secretos, haga lo que haga el YAML; en una rama propia el
+#     autor ya tiene escritura en el repositorio y no gana nada nuevo. Lo que
+#     se gana manipulando la copia es, como mucho, falsear este check, que no
 #     es `required`.
 # Por eso, una PR que toque este fichero o scripts/verificar-gobernanza-pr.sh
 # se revisa a mano: el verde de este check no prueba nada sobre ella.
@@ -117,9 +120,8 @@ jobs:
       contents: read # turno 2026-09-18 (T3): el paso nuevo hace checkout para
       # correr scripts/verificar-gobernanza-pr.sh y lista los ficheros de la
       # PR con GET /pulls/{n}/files, que documenta ese mismo permiso. NO
-      # subir a `write`: bajo `pull_request` una PR puede editar este YAML
-      # (riesgo residual de la cabecera), y el permiso de solo lectura es lo
-      # que impide que esa copia manipulada gane autoridad.
+      # subir a `write`: mínimo privilegio para el YAML de main. No es un
+      # control frente a una PR que edite este fichero (ver la cabecera).
     steps:
       # Checkout de la BASE, no de la PR. Bajo `pull_request` el checkout por
       # defecto traería el commit de merge (GITHUB_SHA), es decir, el guion
@@ -128,7 +130,9 @@ jobs:
       # el guion de la base, del instante del evento (inmune a que la base
       # avance mientras el job espera runner). NUNCA quitar este `ref` ni
       # cambiarlo a `head.sha`. Esto protege el guion, no este YAML: ver el
-      # riesgo residual de REC-213 en la cabecera.
+      # riesgo residual de REC-213 en la cabecera. Lo fija, junto con el
+      # runner alojado, GobernanzaPrEjecutaElGuionDeLaBaseTests
+      # (Architecture.Tests).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
