@@ -31,7 +31,8 @@ namespace CaeManager.Infrastructure.BandejaSalida;
 /// efecto del suscriptor y marca en el mismo <c>SaveChanges</c>. Si la marca choca con el índice único, otro despachador
 /// ganó: su transacción (efecto incluido) se deshace y se trata como ya procesado.</item>
 /// <item>Cierre: todos bien (o ninguno que lo atienda) → Despachado; si alguno falló → fallo con espera, y en el reintento
-/// los que ya marcaron no se repiten.</item>
+/// los que ya marcaron no se repiten. <see cref="EventoBandejaSalida.UltimoError"/> lleva solo la clasificación (suscriptor
+/// y tipo de la excepción); el detalle va al log.</item>
 /// </list>
 /// </para>
 ///
@@ -39,6 +40,19 @@ namespace CaeManager.Infrastructure.BandejaSalida;
 /// <b>Sin orden garantizado.</b> El reclamo va por (siguiente intento, ocurrido, id), pero un fallo reprograma un evento
 /// detrás de otros posteriores y dos transacciones pueden confirmar en otro orden que el de su <c>OcurridoEnUtc</c>: las
 /// reacciones no pueden depender del orden.
+/// </para>
+///
+/// <para>
+/// <b>Huecos declarados</b> (no resueltos en IN-41b):
+/// <list type="bullet">
+/// <item>Un evento sin suscriptores que lo atiendan queda Despachado y no se reentrega a un suscriptor que se registre
+/// después. Antes de que una reacción dependa de un hecho ya registrado (IN-09 y siguientes), hace falta un relleno de los
+/// eventos anteriores o que el suscriptor exista antes de que el hecho se registre.</item>
+/// <item>Un evento Fallido se queda en la tabla sin comando de reproceso ni alerta operativa: solo el log de error (diseño
+/// REC-022, § 5.5; qué fallos despiertan a alguien es la decisión D-1).</item>
+/// <item>Todo fallo gasta intento: no se distingue un fallo transitorio de uno definitivo, que no debería gastar los
+/// intentos restantes en algo que no va a cambiar (diseño REC-022, § 5.4).</item>
+/// </list>
 /// </para>
 /// </summary>
 public sealed class DespachadorBandejaSalida(
@@ -55,8 +69,12 @@ public sealed class DespachadorBandejaSalida(
 
     private const string IndiceMarcaUnica = "UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor";
 
-    /// <summary>Reclama y despacha un lote del Tenant. Devuelve cuántos eventos reclamó.</summary>
-    public async Task<int> DespacharTenantAsync(Guid tenantId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reclama y despacha un lote del Tenant. Devuelve cuántos eventos reclamó. Cada evento va aislado: si su lectura o su
+    /// cierre lanzan, se anota un fallo en ese evento (gasta intento, así que acaba en Fallido como cualquier otro) y el
+    /// lote sigue con el siguiente.
+    /// </summary>
+    internal async Task<int> DespacharTenantAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         IReadOnlyList<Guid> reclamados;
         using (AmbitoTenantExplicito.Establecer(tenantId))
@@ -69,7 +87,21 @@ public sealed class DespachadorBandejaSalida(
         foreach (var eventoId in reclamados)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await DespacharEventoAsync(tenantId, eventoId, cancellationToken);
+            try
+            {
+                await DespacharEventoAsync(tenantId, eventoId, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "Falló el despacho del evento {EventoId} del Tenant propietario {TenantId}; se sigue con el resto del lote.",
+                    eventoId, tenantId);
+                await AnotarFalloDelDespachoAsync(tenantId, eventoId, ex, cancellationToken);
+            }
         }
 
         return reclamados.Count;
@@ -116,10 +148,10 @@ public sealed class DespachadorBandejaSalida(
     }
 
     /// <summary>
-    /// Entrega un evento ya reclamado a sus suscriptores y lo cierra. Público para los tests de idempotencia, que lo llaman
-    /// a la vez desde dos conexiones sin pasar por el reclamo.
+    /// Entrega un evento ya reclamado a sus suscriptores y lo cierra. Lo que lance fuera de los suscriptores (la lectura o
+    /// el cierre) sale de aquí; <see cref="DespacharTenantAsync"/> lo aísla y lo anota en el evento.
     /// </summary>
-    public async Task DespacharEventoAsync(Guid tenantId, Guid eventoId, CancellationToken cancellationToken)
+    internal async Task DespacharEventoAsync(Guid tenantId, Guid eventoId, CancellationToken cancellationToken)
     {
         EventoBandejaSalidaLeido leido;
         List<string> suscriptores;
@@ -172,8 +204,9 @@ public sealed class DespachadorBandejaSalida(
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
 
+            // Solo la clasificación (quién y con qué tipo de excepción): el mensaje puede llevar datos y ya está en el log.
             if (primerFallo is { } fallo)
-                evento.RegistrarFallo($"Suscriptor {fallo.Suscriptor}: {fallo.Excepcion.GetType().Name}", fallo.Excepcion.Message, Ahora());
+                evento.RegistrarFallo($"Suscriptor {fallo.Suscriptor}: {fallo.Excepcion.GetType().Name}", Ahora());
             else
                 evento.MarcarDespachado(Ahora());
 
@@ -182,6 +215,38 @@ public sealed class DespachadorBandejaSalida(
             if (evento.Estado == EstadoEventoBandejaSalida.Fallido)
                 logger.LogError("El evento {EventoId} ({Tipo}) del Tenant propietario {TenantId} agotó sus {Maximo} intentos: Fallido.",
                     evento.Id, evento.Tipo, tenantId, EventoBandejaSalida.MaximoIntentos);
+        }
+    }
+
+    /// <summary>
+    /// La lectura o el cierre de un evento lanzaron: se anota como un fallo más, en un scope nuevo, para que gaste intento y
+    /// no se reintente sin fin al vencer cada reclamo. Si tampoco esto se puede guardar, queda en el log y el evento vuelve
+    /// a reclamarse al vencer el plazo.
+    /// </summary>
+    private async Task AnotarFalloDelDespachoAsync(Guid tenantId, Guid eventoId, Exception excepcion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var _ = AmbitoTenantExplicito.Establecer(tenantId);
+            using var ambito = ambitoFactory.CreateScope();
+            var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            var evento = await dbContext.EventosBandejaSalida
+                .SingleOrDefaultAsync(e => e.Id == eventoId && e.TenantId == tenantId, cancellationToken);
+            if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
+                return;
+
+            evento.RegistrarFallo($"Despacho: {excepcion.GetType().Name}", Ahora());
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "No se pudo anotar el fallo del evento {EventoId} del Tenant propietario {TenantId}; se reclamará al vencer el plazo.",
+                eventoId, tenantId);
         }
     }
 

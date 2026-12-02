@@ -325,7 +325,7 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
-    public async Task Cerrar_registra_el_hecho_ContratoAccesoCerrado_en_la_misma_unidad_de_trabajo_que_el_cierre()
+    public async Task Cerrar_registra_el_hecho_ContratoAccesoFinalizado_en_la_misma_unidad_de_trabajo_que_el_cierre()
     {
         var contrato = ContratoExistente();
         var bandeja = new BandejaSalidaFalsa(() => _unitOfWork.VecesGuardado);
@@ -337,18 +337,18 @@ public class ContratoAccesoAutorizacionTests
         _unitOfWork.VecesGuardado.Should().Be(1, "un solo guardado confirma el cierre y el hecho");
         var (evento, guardadosAlRegistrar) = bandeja.Registrados.Should().ContainSingle().Subject;
         guardadosAlRegistrar.Should().Be(0, "el hecho entra antes del guardado del comando, no en uno propio después");
-        var cerrado = evento.Should().BeOfType<ContratoAccesoCerrado>().Subject;
-        cerrado.Should().Be(new ContratoAccesoCerrado(contrato.Id, _centro.Id, _contratista.Id, Inicio.AddDays(5)));
-        cerrado.Tipo.Should().Be("Inbound.ContratoAccesoCerrado");
-        cerrado.VersionEsquema.Should().Be(1);
-        cerrado.AgregadoId.Should().Be(contrato.Id);
-        cerrado.ClaveIdempotencia.Should().Be(contrato.Id.ToString("D"), "un contrato se finaliza una vez: su id es la clave");
+        var finalizado = evento.Should().BeOfType<ContratoAccesoFinalizado>().Subject;
+        finalizado.Should().Be(new ContratoAccesoFinalizado(contrato.Id, _centro.Id, _contratista.Id, Inicio.AddDays(5)));
+        finalizado.Tipo.Should().Be("Inbound.ContratoAccesoFinalizado");
+        finalizado.VersionEsquema.Should().Be(1);
+        finalizado.AgregadoId.Should().Be(contrato.Id);
+        finalizado.ClaveIdempotencia.Should().Be(contrato.Id.ToString("D"), "un contrato se finaliza una vez: su id es la clave");
     }
 
     [Fact]
-    public void El_payload_de_ContratoAccesoCerrado_lleva_solo_las_referencias_del_hecho()
+    public void El_payload_de_ContratoAccesoFinalizado_lleva_solo_las_referencias_del_hecho()
     {
-        var hecho = new ContratoAccesoCerrado(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio);
+        var hecho = new ContratoAccesoFinalizado(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Inicio);
 
         using var payload = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(hecho, hecho.GetType()));
 

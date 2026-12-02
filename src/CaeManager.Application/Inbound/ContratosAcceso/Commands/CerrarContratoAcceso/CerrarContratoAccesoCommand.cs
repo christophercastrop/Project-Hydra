@@ -63,7 +63,7 @@ public class CerrarContratoAccesoCommandHandler(
         }
 
         // El hecho va en el mismo guardado que el cierre (bandeja de salida, IN-41): se confirman los dos o ninguno.
-        bandejaSalida.Registrar(new ContratoAccesoCerrado(
+        bandejaSalida.Registrar(new ContratoAccesoFinalizado(
             contrato.Id, contrato.CentroId, contrato.EmpresaContratistaId, contrato.FechaCierreReal ?? request.FechaCierre));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

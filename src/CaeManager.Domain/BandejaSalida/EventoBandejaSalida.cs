@@ -78,7 +78,11 @@ public class EventoBandejaSalida : EntidadConTenant
 
     public DateTime? DespachadoEnUtc { get; private set; }
 
-    /// <summary>Clasificación y mensaje saneado del último fallo; nunca la excepción cruda.</summary>
+    /// <summary>
+    /// Clasificación estable del último fallo, sin datos: quién falló y con qué tipo de excepción (p. ej.
+    /// <c>Suscriptor Inbound.X: InvalidOperationException</c>). Nunca el mensaje de la excepción, que puede llevar datos
+    /// del hecho o de terceros: el detalle va al log, no a la fila.
+    /// </summary>
     public string? UltimoError { get; private set; }
 
     private EventoBandejaSalida()
@@ -149,9 +153,10 @@ public class EventoBandejaSalida : EntidadConTenant
     /// Un suscriptor falló: gasta un intento, libera el reclamo y espera
     /// <see cref="EsperaBaseTrasFallo"/> × 2^(intentos − 1), como mucho <see cref="EsperaMaximaTrasFallo"/>. Al llegar a
     /// <see cref="MaximoIntentos"/> pasa a <see cref="EstadoEventoBandejaSalida.Fallido"/>. <see cref="UltimoError"/> guarda
-    /// la clasificación y el mensaje saneados (una línea, sin caracteres de control, recortada); nunca la excepción cruda.
+    /// solo la clasificación, saneada (una línea, sin caracteres de control, recortada sin partir un carácter): no hay
+    /// parámetro para el mensaje de la excepción, que va al log.
     /// </summary>
-    public void RegistrarFallo(string clasificacion, string? mensaje, DateTime ahoraUtc)
+    public void RegistrarFallo(string clasificacion, DateTime ahoraUtc)
     {
         if (string.IsNullOrWhiteSpace(clasificacion))
             throw new ArgumentException("Un fallo se clasifica.", nameof(clasificacion));
@@ -159,7 +164,7 @@ public class EventoBandejaSalida : EntidadConTenant
 
         Intentos++;
         ReclamadoHastaUtc = null;
-        UltimoError = Sanear(string.IsNullOrWhiteSpace(mensaje) ? clasificacion : $"{clasificacion}: {mensaje}");
+        UltimoError = Sanear(clasificacion);
 
         if (Intentos >= MaximoIntentos)
         {
@@ -207,6 +212,8 @@ public class EventoBandejaSalida : EntidadConTenant
         {
             var esEspacio = char.IsWhiteSpace(caracter) || char.IsControl(caracter);
             if (esEspacio && espacioPrevio) continue;
+            // Recorte en frontera de carácter: la mitad alta de un par surrogado no entra si su pareja ya no cabe.
+            if (char.IsHighSurrogate(caracter) && limpio.Length == LongitudMaximaUltimoError - 1) break;
             limpio.Append(esEspacio ? ' ' : caracter);
             espacioPrevio = esEspacio;
             if (limpio.Length == LongitudMaximaUltimoError) break;

@@ -4,8 +4,9 @@ using CaeManager.Application.BandejaSalida;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Eventos;
 
 /// <summary>
-/// <c>Inbound.ContratoAccesoCerrado</c> v1: un contrato de acceso pasó a Finalizado con su cierre real
-/// (<c>CerrarContratoAccesoCommand</c>). Es el disparador de la cadena C-2 del plan Inbound § 3.2 (baja en cascada,
+/// <c>Inbound.ContratoAccesoFinalizado</c> v1: un contrato de acceso pasó a Finalizado con su cierre real
+/// (<c>CerrarContratoAccesoCommand</c>; «Cerrar es Finalizar», D-21: el hecho se nombra por el estado al que llega). Es el
+/// disparador de la cadena C-2 del plan Inbound § 3.2 (baja en cascada,
 /// credenciales, entradas abiertas, reloj de conservación), que todavía no tiene suscriptores.
 ///
 /// <para>
@@ -18,13 +19,13 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Eventos;
 /// incluir una marca determinista del cierre (subiendo <see cref="VersionEsquema"/> si cambia el payload).
 /// </para>
 /// </summary>
-public sealed record ContratoAccesoCerrado(
+public sealed record ContratoAccesoFinalizado(
     Guid ContratoAccesoId,
     Guid CentroId,
     Guid EmpresaContratistaId,
     DateOnly FechaCierre) : IEventoDominio
 {
-    public const string TipoEstable = "Inbound.ContratoAccesoCerrado";
+    public const string TipoEstable = "Inbound.ContratoAccesoFinalizado";
 
     [JsonIgnore]
     public string Tipo => TipoEstable;

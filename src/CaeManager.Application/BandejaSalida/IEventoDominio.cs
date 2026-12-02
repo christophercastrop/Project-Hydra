@@ -8,13 +8,14 @@ namespace CaeManager.Application.BandejaSalida;
 /// <para>
 /// <b>Contrato de cada tipo de evento</b>, que su autor fija y no cambia sin subir <see cref="VersionEsquema"/>:
 /// <list type="bullet">
-/// <item><see cref="Tipo"/> estable y con su módulo (<c>Inbound.ContratoAccesoCerrado</c>).</item>
+/// <item><see cref="Tipo"/> estable y con su módulo (<c>Inbound.ContratoAccesoFinalizado</c>).</item>
 /// <item><see cref="ClaveIdempotencia"/> determinista: el mismo hecho da siempre la misma clave, y el índice único
 /// (Tenant, Tipo, Clave) impide registrarlo dos veces.</item>
 /// <item>El payload son las propiedades públicas del registro que no lleven <see cref="JsonIgnoreAttribute"/>, serializadas
 /// con System.Text.Json: <b>solo referencias</b> (identificadores, fechas, códigos de catálogo), nunca nombres ni otros datos
 /// personales. Las cuatro propiedades de esta interfaz se marcan <see cref="JsonIgnoreAttribute"/> en la implementación:
-/// ya tienen su columna.</item>
+/// ya tienen su columna. <c>PayloadEventosDominioSinTextoLibreTests</c> (Architecture) limita los tipos del payload a
+/// identificadores, enteros, booleanos, fechas y enumerados: ningún <c>string</c>.</item>
 /// </list>
 /// </para>
 /// </summary>

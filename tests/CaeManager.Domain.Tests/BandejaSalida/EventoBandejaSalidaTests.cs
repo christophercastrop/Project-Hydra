@@ -28,16 +28,16 @@ public class EventoBandejaSalidaTests
     }
 
     [Theory]
-    [InlineData("", 1, "{}", "k")]
-    [InlineData("   ", 1, "{}", "k")]
-    [InlineData("Inbound.Prueba", 0, "{}", "k")]
-    [InlineData("Inbound.Prueba", -1, "{}", "k")]
-    [InlineData("Inbound.Prueba", 1, "[]", "k")]
-    [InlineData("Inbound.Prueba", 1, "\"texto\"", "k")]
-    [InlineData("Inbound.Prueba", 1, "no es json", "k")]
-    [InlineData("Inbound.Prueba", 1, "", "k")]
-    [InlineData("Inbound.Prueba", 1, "{}", "")]
-    [InlineData("Inbound.Prueba", 1, "{}", "  ")]
+    [InlineData("", (short)1, "{}", "k")]
+    [InlineData("   ", (short)1, "{}", "k")]
+    [InlineData("Inbound.Prueba", (short)0, "{}", "k")]
+    [InlineData("Inbound.Prueba", (short)-1, "{}", "k")]
+    [InlineData("Inbound.Prueba", (short)1, "[]", "k")]
+    [InlineData("Inbound.Prueba", (short)1, "\"texto\"", "k")]
+    [InlineData("Inbound.Prueba", (short)1, "no es json", "k")]
+    [InlineData("Inbound.Prueba", (short)1, "", "k")]
+    [InlineData("Inbound.Prueba", (short)1, "{}", "")]
+    [InlineData("Inbound.Prueba", (short)1, "{}", "  ")]
     public void Registrar_rechaza_lo_que_rechazan_los_CHECK(string tipo, short version, string payload, string clave)
     {
         var registrar = () => EventoBandejaSalida.Registrar(tipo, version, Guid.NewGuid(), payload, clave, Ahora);
@@ -96,7 +96,7 @@ public class EventoBandejaSalidaTests
         evento.ReclamadoHastaUtc.Should().BeNull();
         evento.EsReclamableEn(Ahora.AddDays(1)).Should().BeFalse();
         FluentActions.Invoking(() => evento.MarcarDespachado(Ahora)).Should().Throw<InvalidOperationException>();
-        FluentActions.Invoking(() => evento.RegistrarFallo("X", "y", Ahora)).Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => evento.RegistrarFallo("X", Ahora)).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class EventoBandejaSalidaTests
         {
             evento.Reclamar(evento.SiguienteIntentoEnUtc, Plazo);
             var momento = evento.SiguienteIntentoEnUtc.AddSeconds(1);
-            evento.RegistrarFallo("Suscriptor A: InvalidOperationException", "falló", momento);
+            evento.RegistrarFallo("Suscriptor A: InvalidOperationException", momento);
 
             evento.Intentos.Should().Be(intento);
             evento.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
@@ -120,7 +120,7 @@ public class EventoBandejaSalidaTests
 
         esperas.Should().Equal(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(16));
 
-        evento.RegistrarFallo("Suscriptor A: InvalidOperationException", "falló", Ahora.AddDays(1));
+        evento.RegistrarFallo("Suscriptor A: InvalidOperationException", Ahora.AddDays(1));
 
         evento.Intentos.Should().Be(EventoBandejaSalida.MaximoIntentos);
         evento.Estado.Should().Be(EstadoEventoBandejaSalida.Fallido);
@@ -129,21 +129,38 @@ public class EventoBandejaSalidaTests
     }
 
     [Fact]
-    public void El_ultimo_error_se_guarda_saneado_en_una_linea_y_recortado()
+    public void El_ultimo_error_guarda_solo_la_clasificacion_saneada_en_una_linea_y_recortada()
     {
         var evento = Nuevo();
 
-        evento.RegistrarFallo("Suscriptor A: X", "línea uno\r\n\tlínea\u0000dos   " + new string('z', 1000), Ahora);
+        evento.RegistrarFallo("Suscriptor\r\n\tA:\u0000   X" + new string('z', 1000), Ahora);
 
-        evento.UltimoError.Should().StartWith("Suscriptor A: X: línea uno línea dos z");
-        evento.UltimoError!.Length.Should().BeLessThanOrEqualTo(EventoBandejaSalida.LongitudMaximaUltimoError);
+        evento.UltimoError.Should().StartWith("Suscriptor A: X");
+        evento.UltimoError!.Length.Should().Be(EventoBandejaSalida.LongitudMaximaUltimoError);
         evento.UltimoError.Should().NotContainAny("\r", "\n", "\t", "\u0000");
+    }
+
+    [Fact]
+    public void El_recorte_del_ultimo_error_no_parte_un_par_surrogado()
+    {
+        var evento = Nuevo();
+        // 499 caracteres y después un emoji (dos unidades UTF-16): solo cabe su mitad alta, así que no entra entero.
+        var clasificacion = new string('a', EventoBandejaSalida.LongitudMaximaUltimoError - 1) + "\U0001F600" + "b";
+
+        evento.RegistrarFallo(clasificacion, Ahora);
+
+        evento.UltimoError.Should().Be(new string('a', EventoBandejaSalida.LongitudMaximaUltimoError - 1));
+        char.IsHighSurrogate(evento.UltimoError![^1]).Should().BeFalse();
+
+        var conEmojiQueCabe = Nuevo();
+        conEmojiQueCabe.RegistrarFallo(new string('a', EventoBandejaSalida.LongitudMaximaUltimoError - 2) + "\U0001F600b", Ahora);
+        conEmojiQueCabe.UltimoError.Should().EndWith("\U0001F600", "un par que cabe entero se conserva");
     }
 
     [Fact]
     public void Un_fallo_sin_clasificar_se_rechaza()
     {
-        FluentActions.Invoking(() => Nuevo().RegistrarFallo(" ", "x", Ahora)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => Nuevo().RegistrarFallo(" ", Ahora)).Should().Throw<ArgumentException>();
     }
 }
 
