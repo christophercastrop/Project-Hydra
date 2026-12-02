@@ -36,7 +36,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // antes la autoridad con LecturaInboundAutoridad, como los tres de arriba.
         typeof(RegistrarEvidenciaInboundCommandHandler),
         // Demo mínima (DECISION_LOG 2026-11-17, opción b): la cola de validación lista los Documentos autorizados de cada
-        // contrato después de LecturaInboundAutoridad sobre ese contrato, igual que ObtenerDocumentosInboundQueryHandler.
+        // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
+        // que ObtenerDocumentosInboundQueryHandler.
         typeof(ObtenerColaValidacionInboundQueryHandler),
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.

@@ -11,6 +11,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// <see cref="AutorizacionEscrituraBehavior{TRequest, TResponse}.RolesConEscritura"/>: Consulta y Cliente no validan
 /// Documentos y tampoco abren los de otro Tenant, porque cada apertura deja traza en el Tenant propietario. Lo que no pasa
 /// responde «no encontrado», sin decir cuál de las dos condiciones falla ni si el contrato existe.
+/// <see cref="PuedeLeerAsync"/> decide un contrato; <see cref="LegiblesAsync"/>, la misma regla para una lista en la consulta
+/// (la cola de validación). Quien cambie una tiene que cambiar la otra.
 /// </summary>
 public static class LecturaInboundAutoridad
 {

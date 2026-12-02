@@ -27,7 +27,7 @@ public static class ContratoAccesoAutorizacion
     public static async Task<bool> VisibleAsync(
         Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        var clienteIdsVisibles = await CarteraAsync(alcanceDatos, cancellationToken);
         return clienteIdsVisibles is null || clienteIdsVisibles.Contains(clienteEmpresarialId);
     }
 
@@ -39,7 +39,14 @@ public static class ContratoAccesoAutorizacion
     public static async Task<IQueryable<ContratoAcceso>> VisiblesAsync(
         IQueryable<ContratoAcceso> contratos, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
-        return clienteIdsVisibles is null ? contratos : contratos.Where(c => clienteIdsVisibles.Contains(c.ClienteEmpresarialId));
+        var cartera = await CarteraAsync(alcanceDatos, cancellationToken);
+        return cartera is null ? contratos : contratos.Where(c => cartera.Contains(c.ClienteEmpresarialId));
     }
+
+    /// <summary>
+    /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos
+    /// formas de la regla (y para la lista congelada de nombres legacy, que solo puede decrecer).
+    /// </summary>
+    private static Task<IReadOnlyList<Guid>?> CarteraAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
 }

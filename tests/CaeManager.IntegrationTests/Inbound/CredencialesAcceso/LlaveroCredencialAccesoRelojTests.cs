@@ -10,8 +10,8 @@ namespace CaeManager.IntegrationTests.Inbound.CredencialesAcceso;
 /// <summary>
 /// H-6 del plan Inbound: el llavero de la credencial de acceso toma la hora del <see cref="TimeProvider"/> inyectado y no del
 /// reloj del sistema. La fecha de creación de cada clave (la primera, la de una rotación programada y la de una de
-/// emergencia) es la del reloj; la espera del cerrojo de fichero usa la marca monótona, así que un reloj de pared fijo no
-/// la deja colgada.
+/// emergencia) es la del reloj. La espera del cerrojo de fichero usa la marca monótona del mismo reloj; este test no la
+/// ejercita (no hay contención).
 /// </summary>
 public sealed class LlaveroCredencialAccesoRelojTests : IDisposable
 {
