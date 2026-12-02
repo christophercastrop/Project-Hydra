@@ -76,6 +76,10 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
     /// </summary>
     private ArchivoSubidoReservado? _archivo;
 
+    /// <summary>Archivo cuyo contenido usa un análisis en vuelo: soltarlo no devuelve su reserva hasta que el análisis acaba.</summary>
+    private ArchivoSubidoReservado? _archivoEnAnalisis;
+    private int _analisisSobreElArchivo;
+
     /// <summary>
     /// Token de la lectura en curso, uno por selección y ligado al de la página: una selección nueva, descartar o desmontar
     /// lo cancela, y la lectura anterior deja de esperar hueco en el presupuesto y de pedir bytes al navegador.
@@ -163,10 +167,15 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         _tamanoArchivo = 0;
     }
 
-    /// <summary>Suelta el contenido y su reserva pero conserva el nombre y el tamaño, que el historial y el informe nombran.</summary>
+    /// <summary>
+    /// Suelta el contenido y su reserva pero conserva el nombre y el tamaño, que el historial y el informe nombran. Si un
+    /// análisis en vuelo sigue usando ese contenido (el parseo de ClosedXML no observa la cancelación), la reserva la
+    /// devuelve el propio análisis al terminar: la reserva vive lo que vive el contenido, no lo que la pantalla lo nombra.
+    /// </summary>
     private void SoltarContenido()
     {
-        _archivo?.Dispose();
+        if (!ReferenceEquals(_archivo, _archivoEnAnalisis))
+            _archivo?.Dispose();
         _archivo = null;
     }
 
@@ -231,6 +240,12 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
             if (version != _versionAnalisis) return;
             Rechazar(PresupuestoMemoriaAgotadoException.MensajeUsuario, delArchivo: false);
         }
+        catch (EndOfStreamException)
+        {
+            // El navegador entregó menos de lo declarado: lectura fallida, no un archivo pasado de tamaño.
+            if (version != _versionAnalisis) return;
+            Rechazar(Textos["ErrorLecturaArchivo"].Value);
+        }
         catch (IOException)
         {
             // El navegador entrega más de lo declarado: se trata como pasado de tamaño.
@@ -258,7 +273,11 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
 
     private async Task ValidarArchivoAsync()
     {
-        if (_desechada || ContenidoRetenido is not { } contenido || _fase != Fase.Subir) return;
+        if (_desechada || _archivo is not { } retenido || _fase != Fase.Subir) return;
+        var contenido = retenido.Contenido;
+        // Cancelar y volver a validar el mismo archivo puede dejar dos análisis vivos sobre él: se cuentan.
+        _analisisSobreElArchivo = ReferenceEquals(_archivoEnAnalisis, retenido) ? _analisisSobreElArchivo + 1 : 1;
+        _archivoEnAnalisis = retenido;
 
         var version = ++_versionAnalisis;
         _rechazo = null;
@@ -329,6 +348,12 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         {
             if (ReferenceEquals(_cicloAnalisis, cicloAnalisis))
                 _cicloAnalisis = null;
+            // Si mientras tanto la pantalla soltó el archivo (plan hecho, descartar, otra selección, desmontaje), la reserva
+            // se devuelve aquí, cuando el análisis ya no toca el contenido. Dispose es idempotente.
+            if (ReferenceEquals(_archivoEnAnalisis, retenido) && --_analisisSobreElArchivo == 0)
+                _archivoEnAnalisis = null;
+            if (!ReferenceEquals(_archivo, retenido) && !ReferenceEquals(_archivoEnAnalisis, retenido))
+                retenido.Dispose();
         }
     }
 

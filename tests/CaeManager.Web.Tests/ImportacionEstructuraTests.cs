@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
 
@@ -86,7 +87,10 @@ public class ImportacionEstructuraTests : BunitContext
     /// Como el <c>BrowserFile</c> real: abrir con un límite menor que el tamaño declarado lanza, y el flujo trae exactamente
     /// los bytes que declara (la cabecera ZIP y relleno hasta el tamaño pedido).
     /// </summary>
-    private sealed class ArchivoDoble(string nombre, long? tamano = null, Task? puerta = null) : IBrowserFile
+    /// <param name="falloAlAbrir">Lo que lanza el navegador al abrir el flujo (p. ej. una JSException).</param>
+    /// <param name="faltan">Bytes que el flujo entrega de menos respecto de lo que declara <see cref="Size"/>.</param>
+    private sealed class ArchivoDoble(string nombre, long? tamano = null, Task? puerta = null, Exception? falloAlAbrir = null, int faltan = 0)
+        : IBrowserFile
     {
         private static readonly byte[] Cabecera = [0x50, 0x4B, 0x03, 0x04];
 
@@ -102,8 +106,9 @@ public class ImportacionEstructuraTests : BunitContext
                 throw new IOException($"Supplied file with size {Size} bytes exceeds the maximum of {maxAllowedSize} bytes.");
             cancellationToken.ThrowIfCancellationRequested();
             Aperturas++;
-            var contenido = new byte[Size];
-            Cabecera.AsSpan(0, (int)Math.Min(Cabecera.Length, Size)).CopyTo(contenido);
+            if (falloAlAbrir is not null) throw falloAlAbrir;
+            var contenido = new byte[Size - faltan];
+            Cabecera.AsSpan(0, Math.Min(Cabecera.Length, contenido.Length)).CopyTo(contenido);
             return puerta is null ? new MemoryStream(contenido) : new FlujoRetenido(contenido, puerta);
         }
     }
@@ -131,6 +136,8 @@ public class ImportacionEstructuraTests : BunitContext
         /// <summary>Filas que el análisis dio por válidas y que la escritura omitirá (razón social ocupada…).</summary>
         public List<ItemImportacionDto> OmitidosDeEscritura { get; } = [];
         public List<ResultadoImportacionMaestraDto> Previas { get; } = [];
+        /// <summary>Un análisis que no observa la cancelación, como el parseo de ClosedXML.</summary>
+        public Func<Task>? RetenerAnalisis { get; set; }
         public Func<Task>? RetenerPrevia { get; set; }
         public Func<Task>? RetenerEscritura { get; set; }
         /// <summary>Lo que la vista previa, al releer la base, ve distinto del análisis (otra sesión creó o dio de baja algo).</summary>
@@ -148,6 +155,7 @@ public class ImportacionEstructuraTests : BunitContext
             switch (peticion)
             {
                 case AnalizarPlantillaMaestraQuery:
+                    if (RetenerAnalisis is { } esperaAnalisis) await esperaAnalisis();
                     if (FalloDeAnalisis is not null) throw FalloDeAnalisis;
                     return RespuestaAnalisis ?? Result.Exito(Plan);
                 case PrevisualizarImportacionMaestraCommand p:
@@ -411,15 +419,22 @@ public class ImportacionEstructuraTests : BunitContext
     {
         var (cut, _) = Renderizar();
         var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var primera = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
-        _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor, "la lectura en vuelo reserva antes de leer");
+        try
+        {
+            var primera = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
+            _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor, "la lectura en vuelo reserva antes de leer");
 
-        await Subir(cut, "segundo.xlsx", tamano: 300);
-        await primera;
+            await Subir(cut, "segundo.xlsx", tamano: 300);
+            // Con plazo: si la lectura sustituida no se cancelara, esperaría a la puerta para siempre y el test se colgaría.
+            await primera.WaitAsync(TimeSpan.FromSeconds(10));
 
-        _presupuesto.Reservado.Should().Be(300, "la lectura sustituida se cancela y devuelve su reserva sin esperar al navegador");
-        cut.Find("[data-testid='est-archivo-listo']").TextContent.Should().Contain("segundo.xlsx");
-        puerta.TrySetResult();
+            _presupuesto.Reservado.Should().Be(300, "la lectura sustituida se cancela y devuelve su reserva sin esperar al navegador");
+            cut.Find("[data-testid='est-archivo-listo']").TextContent.Should().Contain("segundo.xlsx");
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
     }
 
     [Fact]
@@ -427,14 +442,75 @@ public class ImportacionEstructuraTests : BunitContext
     {
         var (cut, _) = Renderizar();
         var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var lectura = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
-        _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor);
+        try
+        {
+            var lectura = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
+            _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor);
 
-        await DisposeComponentsAsync();
-        await lectura;
+            await DisposeComponentsAsync();
+            await lectura.WaitAsync(TimeSpan.FromSeconds(10));
 
+            _presupuesto.Reservado.Should().Be(0);
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Subida_ElNavegadorPierdeElArchivo_AvisaDeLecturaSinLanzarYNoDejaReserva()
+    {
+        var (cut, servidor) = Renderizar();
+        var archivo = new ArchivoDoble("maestra.xlsx", 1000, falloAlAbrir: new JSException("El archivo ya no está disponible."));
+
+        await Subir(cut, archivo);
+
+        archivo.Aperturas.Should().Be(1);
+        Texto(cut.Find(".alerta-formulario")).Should().Be(
+            "No pudimos leer este archivo. Comprueba que sea el formato de importación de esta plantilla.");
+        cut.FindAll("[data-testid='est-archivo-listo']").Should().BeEmpty();
         _presupuesto.Reservado.Should().Be(0);
-        puerta.TrySetResult();
+        servidor.Recibidas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Subida_ElNavegadorEntregaMenosDeLoDeclarado_EsUnErrorDeLecturaNoDeTamano()
+    {
+        var (cut, _) = Renderizar();
+
+        await Subir(cut, new ArchivoDoble("maestra.xlsx", 1000, faltan: 10));
+
+        Texto(cut.Find(".alerta-formulario")).Should().Be(
+            "No pudimos leer este archivo. Comprueba que sea el formato de importación de esta plantilla.");
+        _presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Subida_DesmontarseConElAnalisisEnVuelo_LaReservaDuraLoQueElAnalisisUsaElContenido()
+    {
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (cut, _) = Renderizar(new Servidor { RetenerAnalisis = () => puerta.Task });
+        await Subir(cut, tamano: 1000);
+        try
+        {
+            var analisis = Pulsar(Primario(cut));
+            Fase(cut).Should().Be("Analizando");
+
+            await DisposeComponentsAsync();
+
+            _presupuesto.Reservado.Should().Be(1000,
+                "el parseo no observa la cancelación y sigue usando el contenido: su reserva no se devuelve todavía");
+
+            puerta.TrySetResult();
+            await analisis.WaitAsync(TimeSpan.FromSeconds(10));
+
+            _presupuesto.Reservado.Should().Be(0, "al terminar el análisis la reserva vuelve al presupuesto");
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
     }
 
     private const int ArchivoSubidoReservadoFactor = CaeManager.Web.Documentos.ArchivoSubidoReservado.FactorMemoriaLectura;
