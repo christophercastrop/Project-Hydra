@@ -25,9 +25,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// funciones <c>app_inbound_*</c>, con la autorización expresa del Tenant TEC.
     /// </para>
     /// <para>
-    /// Residual declarado, anterior a esta migración: el runtime tiene UPDATE de toda la tabla <c>ContratosAcceso</c>, y
-    /// cambiar <c>EmpresaContratistaId</c> por SQL directo dejaría sin vínculo las participaciones de la Empresa nueva (falla
-    /// cerrado). Ningún comando la cambia.
+    /// Residuales declarados:
+    /// la regla da por hecho que <c>ContratosAcceso.EmpresaContratistaId</c> no cambia tras el alta. Ningún comando la cambia,
+    /// pero el runtime tiene UPDATE de toda la tabla desde antes de esta migración: si la cambiara por SQL directo, las
+    /// participaciones de la Empresa anterior conservarían su vínculo y el runtime podría copiar a mano el del contrato a las
+    /// de la Empresa nueva, con lo que dos Empresas contratistas nombrarían el mismo Tenant TEC. La migración que pase los
+    /// lectores a la participación tiene que contar con ello.
+    /// El FOR SHARE del disparador solo se toma para una participación de la Empresa contratista del contrato. Dos altas
+    /// simultáneas de esa misma Empresa en un contrato (que el índice único de una activa ya enfrenta) pueden acabar en un
+    /// interbloqueo que PostgreSQL detecta (40P01) en vez de en un conflicto de concurrencia optimista: el comando que llame a
+    /// <c>ContratoAcceso.AnadirParticipacion</c> tendrá que traducirlo. Las altas de otras Empresas contratistas no toman
+    /// ese bloqueo.
     /// </para>
     /// </summary>
     public partial class AnadeTenantContratistaAParticipaciones : Migration
