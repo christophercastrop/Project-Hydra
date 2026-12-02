@@ -30,17 +30,17 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// Lectura entre Tenants de Inbound M1 (PR 3) bajo <c>cae_app_runtime</c> con contexto firmado, por
-/// <see cref="LectorDocumentosInboundEnBase"/> y las funciones <c>app_inbound_*</c>. X es el Tenant del Cliente empresarial
-/// (lector, dueño de los contratos de acceso); Y, el Tenant de la Empresa contratista (Tenant propietario de los Documentos
-/// y de las autorizaciones); W, un destinatario que no es X; Z, otro Tenant de Cliente empresarial que vincula por su
-/// cuenta un contrato suyo con Y. Lo que prueba la base: sin la línea Inbound vigente en el Producto Contratado de X
-/// (DN-7) no hay lectura; solo las dos mitades del apretón juntas dan lectura, y solo del
-/// alcance autorizado (sin sustituidos, anonimizados ni eliminados, y sin los de Empresa si la autorización no los
-/// incluye o si Y no tiene exactamente una Empresa propia no eliminada); nunca un tipo de categoría especial de salud; el Tenant lector y el usuario salen del token, no de la GUC;
-/// cada lectura deja su fila en Y, con el Tenant de origen del usuario, y el runtime no la escribe; el lector no llama
-/// dentro de una transacción; y la vigencia del contrato y de la autorización en SQL es la de
-/// <see cref="ContratoAcceso.VigenteEn"/> y <see cref="AutorizacionLecturaDocumental.VigenteEn"/>.
+/// Lectura entre Tenants de Inbound bajo <c>cae_app_runtime</c> con contexto firmado, por
+/// <see cref="LectorDocumentosInboundEnBase"/> y las funciones <c>app_inbound_*</c>, con el modelo del consentimiento único
+/// (B-09a2): X es el Tenant TCE (lector, dueño de los contratos de acceso); Y, el Tenant TEC (Tenant propietario de los
+/// Documentos, del consentimiento, de la confirmación del par y de las asignaciones de Trabajadores); W, otro Tenant TCE;
+/// Z, otro Tenant TCE que vincula por su cuenta un contrato suyo con Y. Lo que prueba la base: sin la línea Inbound vigente
+/// en el Producto Contratado de X (DN-7) no hay lectura; solo el contrato aceptado con el consentimiento y la confirmación
+/// de Y, sin revocación para X, da lectura, y solo del alcance (Empresa propia única de Y y Trabajadores asignados a ese
+/// contrato y Centro; sin sustituidos, anonimizados ni eliminados; nunca un tipo de categoría especial de salud); una
+/// autorización M1 ya no decide nada; el Tenant lector y el usuario salen del token, no de la GUC; cada lectura deja su
+/// fila en Y, amparada por el consentimiento, con el Tenant de origen del usuario, y el runtime no la escribe; el lector no
+/// llama dentro de una transacción; y la vigencia del contrato en SQL es la de <see cref="ContratoAcceso.VigenteEn"/>.
 /// </summary>
 public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
 {
