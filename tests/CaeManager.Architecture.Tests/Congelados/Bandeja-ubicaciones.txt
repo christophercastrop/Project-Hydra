@@ -184,8 +184,9 @@ src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: (n
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: BandejaSalida = 1
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: EventoBandejaSalidaLeido = 2
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: ISuscriptorEventoBandejaSalida = 1
-src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: BandejaSalida = 3
+src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: BandejaSalida = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: IBandejaSalidaEventos = 1
+src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: bandejaSalida = 2
 src/CaeManager.Application/Inbound/ContratosAcceso/Eventos/ContratoAccesoFinalizado.cs :: BandejaSalida = 1
 src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Domain/BandejaSalida/EventoBandejaSalida.cs :: BandejaSalida = 1
@@ -205,8 +206,8 @@ src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: IBandejaS
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: BandejaSalida = 3
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: DespachadorBandejaSalida = 2
-src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EstadoEventoBandejaSalida = 4
-src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalida = 1
+src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EstadoEventoBandejaSalida = 5
+src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalida = 2
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalidaLeido = 3
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventosBandejaSalida = 5
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: ISuscriptorEventoBandejaSalida = 2
