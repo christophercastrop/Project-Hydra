@@ -80,8 +80,18 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     private const string PagadorDelLector = "cus_PagadorDelLector";
     private Guid _lineaInbound;
 
+    // Lo que da lectura en Y desde B-09a2 (consentimiento y confirmación de X) y los Trabajadores de Y.
+    private Guid _consentimiento;
+    private Guid _confirmacion;
+    private DateTime _otorgadoEnUtc;
+    private Guid _ana;
+    private Guid _eva;
+    private Guid _iker;
+
+    // La autorización M1 de _vigente, que ya no da lectura.
+    private Guid _autorizacionM1;
+
     // Documentos de Y.
-    private Guid _autorizacion;
     private Guid _sustituido;
     private Guid _anonimizadoDoc;
     private Guid _deTrabajadorAnonimizado;
@@ -250,12 +260,32 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             anonimizado.Anonimizar(DateTime.UtcNow);
             await contexto.SaveChangesAsync();
 
-            _autorizacion = vigente.Id;
+            _autorizacionM1 = vigente.Id;
+            _ana = asignado.Id; _eva = eliminado.Id; _iker = anonimizado.Id;
             _deEmpresa = documentos[0].Id; _deTrabajador = documentos[1].Id; _deTrabajadorFuera = documentos[2].Id;
             _deTrabajadorEliminado = documentos[3].Id; _salud = documentos[4].Id; _eliminadoDoc = documentos[5].Id;
             _deContraparte = documentos[6].Id; _sustituido = documentos[7].Id; _anonimizadoDoc = documentos[8].Id;
             _deTrabajadorAnonimizado = documentos[9].Id; _deEmpresaPropiaEliminada = documentos[10].Id;
             _empresaPropia = propia.Id; _empresaPropiaEliminada = propiaEliminada.Id; _tipoDeEmpresa = deEmpresa.Id;
+        }
+
+        // B-09a2: lo que da lectura desde el corte. Y consiente, confirma a X (no a Z) y asigna a _vigente, en su Centro, a
+        // los mismos tres Trabajadores que tenía su autorización M1 (Ana, Eva eliminada e Iker anonimizado), bajo el runtime
+        // con el contexto firmado de Y. Las autorizaciones M1 de arriba se quedan: ya no dan lectura, y _sinEmpresa lo prueba.
+        // _otroDestinatario lleva la asignación de Ana para W, no para X.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow);
+            contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
+            var confirmacion = ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
+            contexto.ConfirmacionesTenantTce.Add(confirmacion);
+            foreach (var trabajador in new[] { _ana, _eva, _iker })
+                contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    _lector.Id, _vigente.Id, _vigente.CentroId, trabajador, _usuarioContratista, DateTime.UtcNow));
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tercero, _otroDestinatario.Id, _otroDestinatario.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+            (_consentimiento, _confirmacion, _otorgadoEnUtc) = (consentimiento.Id, confirmacion.Id, consentimiento.OtorgadoEnUtc);
         }
     }
 
@@ -285,8 +315,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, _eliminadoDoc)).Should().BeNull("un Documento eliminado no se abre");
 
         var autorizacion = await lector.AutorizacionDelContratoAsync(_vigente.Id);
-        autorizacion.Should().Be(new AutorizacionInboundDto(_autorizacion, _hoy.AddDays(-10), null, false, VigenteHoy: true, true, 1),
-            "de los tres Trabajadores asignados solo Ana se puede leer: Eva está eliminada e Iker anonimizado");
+        autorizacion.Should().Be(new AutorizacionInboundDto(_consentimiento, DiaDeNegocio.De(_otorgadoEnUtc), null, false, VigenteHoy: true, true, 1),
+            "desde B-09a2 el amparo es el consentimiento de Y, y de los tres Trabajadores asignados al contrato y su Centro solo " +
+            "Ana se puede leer: Eva está eliminada e Iker anonimizado");
     }
 
     /// <summary>
@@ -344,54 +375,79 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
         var ids = (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Select(d => d.DocumentoId).ToList();
-        ids.Should().NotContain(_deTrabajadorFuera, "su Trabajador no está entre los asignados a la autorización");
+        ids.Should().NotContain(_deTrabajadorFuera, "su Trabajador no está asignado al contrato");
         ids.Should().NotContain(_deTrabajadorEliminado, "su Trabajador está asignado pero eliminado, y la FK de la fila hija no lo ve");
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajadorFuera)).Should().BeNull();
         (await lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajadorEliminado)).Should().BeNull();
     }
 
     [Fact]
-    public async Task Una_autorizacion_revocada_no_da_lectura()
+    public async Task Un_consentimiento_revocado_no_da_lectura_y_no_deja_traza()
     {
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var consentimiento = await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+            consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
-        (await lector.DocumentosAutorizadosAsync(_revocada.Id)).Should().BeEmpty("la revocación corta la lectura desde ese instante");
-        (await lector.ArchivoAutorizadoAsync(_revocada.Id, _deTrabajador)).Should().BeNull("la revocación corta también la apertura");
-        // La autorización sigue visible como revocada: el Tenant del Cliente empresarial sabe por qué no puede validar.
-        (await lector.AutorizacionDelContratoAsync(_revocada.Id))!.Revocada.Should().BeTrue();
+        (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Should().BeEmpty("la revocación corta la lectura desde ese instante");
+        (await lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador)).Should().BeNull("la revocación corta también la apertura");
+        (await lector.AutorizacionDelContratoAsync(_vigente.Id)).Should().BeNull("sin consentimiento vigente no hay amparo que mostrar");
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty("una lectura que no se dio no deja traza");
     }
 
     [Fact]
-    public async Task Una_autorizacion_para_otro_Tenant_destinatario_no_da_lectura()
+    public async Task Una_asignacion_para_otro_Tenant_TCE_no_da_lectura_del_Trabajador_y_si_de_la_Empresa()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
-        (await lector.DocumentosAutorizadosAsync(_otroDestinatario.Id))
-            .Should().BeEmpty("Y autorizó a W para ese contrato, no a X, aunque el contrato de X esté vinculado con Y");
+        (await lector.DocumentosAutorizadosAsync(_otroDestinatario.Id)).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([_deEmpresa], "Y asignó a Ana a ese contrato para W, no para X");
         (await lector.ArchivoAutorizadoAsync(_otroDestinatario.Id, _deTrabajador)).Should().BeNull();
-        (await lector.AutorizacionDelContratoAsync(_otroDestinatario.Id)).Should().BeNull();
+        (await lector.AutorizacionDelContratoAsync(_otroDestinatario.Id))!.Trabajadores.Should().Be(0);
     }
 
     [Fact]
-    public async Task Sin_vinculo_sin_autorizacion_caducada_o_con_el_contrato_cerrado_eliminado_o_futuro_no_hay_lectura()
+    public async Task Sin_vinculo_o_con_el_contrato_cerrado_eliminado_o_futuro_no_hay_lectura()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
         foreach (var (contrato, motivo) in new[]
                  {
-                     (_sinVinculo, "sin vínculo"), (_sinAutorizacion, "sin autorización"), (_caducada, "autorización caducada"),
-                     (_cerrado, "contrato cerrado"), (_eliminado, "contrato eliminado"), (_futuro, "contrato futuro"),
+                     (_sinVinculo, "sin vínculo"), (_cerrado, "contrato cerrado"), (_eliminado, "contrato eliminado"),
+                     (_futuro, "contrato futuro"),
                  })
         {
             (await lector.DocumentosAutorizadosAsync(contrato.Id)).Should().BeEmpty(motivo);
             (await lector.ArchivoAutorizadoAsync(contrato.Id, _deTrabajador)).Should().BeNull(motivo);
+            (await lector.AutorizacionDelContratoAsync(contrato.Id)).Should().BeNull(motivo);
         }
 
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty("ninguna de esas llamadas dio lectura");
+    }
+
+    /// <summary>
+    /// B-09a2 retira la autorización M1 como amparo: un contrato sin autorización M1, o con una caducada, lee la Empresa
+    /// propia con el consentimiento de Y, y ningún Trabajador porque no hay asignación para ese contrato.
+    /// </summary>
+    [Fact]
+    public async Task Sin_autorizacion_M1_o_con_una_caducada_se_lee_la_Empresa_y_ningun_Trabajador_sin_asignacion()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+
+        foreach (var contrato in new[] { _sinAutorizacion, _caducada })
+        {
+            (await lector.DocumentosAutorizadosAsync(contrato.Id)).Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa]);
+            (await lector.ArchivoAutorizadoAsync(contrato.Id, _deTrabajador)).Should().BeNull();
+            (await lector.AutorizacionDelContratoAsync(contrato.Id))!.Trabajadores.Should().Be(0);
+        }
     }
 
     [Fact]
@@ -458,7 +514,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         accesos.Should().AllSatisfy(a =>
         {
             a.TenantId.Should().Be(_contratista.Id);
-            a.AutorizacionId.Should().Be(_autorizacion);
+            a.AutorizacionId.Should().BeNull("desde B-09a2 la traza no nace de una autorización M1");
+            a.ConsentimientoId.Should().Be(_consentimiento);
             a.ContratoAccesoId.Should().Be(_vigente.Id);
             a.TenantLectorId.Should().Be(_lector.Id);
             a.TenantOrigenLectorId.Should().BeNull("el usuario lector es del propio Tenant lector, no de un Operador CAE externo");
@@ -470,9 +527,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         foreach (var (escribir, que) in new (Func<Task<int>>, string)[]
                  {
                      (() => runtime.Database.ExecuteSqlInterpolatedAsync($"""
-                         INSERT INTO "AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ContratoAccesoId", "TenantLectorId",
+                         INSERT INTO "AccesosLecturaInbound" ("Id", "TenantId", "ConsentimientoId", "ContratoAccesoId", "TenantLectorId",
                              "UsuarioId", "Tipo", "MomentoUtc")
-                         VALUES ({Guid.NewGuid()}, {_contratista.Id}, {_autorizacion}, {_vigente.Id}, {_lector.Id}, {_usuarioLector}, 'Listado', now());
+                         VALUES ({Guid.NewGuid()}, {_contratista.Id}, {_consentimiento}, {_vigente.Id}, {_lector.Id}, {_usuarioLector}, 'Listado', now());
                          """), "INSERT"),
                      (() => runtime.Database.ExecuteSqlAsync($"UPDATE \"AccesosLecturaInbound\" SET \"UsuarioId\" = {Guid.NewGuid()} WHERE \"Id\" = {unAcceso};"), "UPDATE"),
                      (() => runtime.Database.ExecuteSqlAsync($"DELETE FROM \"AccesosLecturaInbound\" WHERE \"Id\" = {unAcceso};"), "DELETE"),
@@ -544,11 +601,14 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
             // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE del contexto firmado, sin parámetros.
             ["app_inbound_tce_tenants_tec_con_lectura"] = "",
+            // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
+            ["app_inbound_tec_contratos_vinculados"] = "",
+            ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
         };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
-            "app_inbound_nuevo_id",
+            "app_inbound_nuevo_id", "app_inbound_lectura_del_contrato", "app_inbound_documentos_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
 
@@ -637,6 +697,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
     [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]
+    [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
+    [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -674,22 +736,16 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Sin_confirmacion_o_con_un_rechazo_del_Tenant_TEC_el_Tenant_TCE_no_lee_y_con_la_confirmacion_vigente_si()
     {
-        // B-09a: X (Tenant TCE) escribió contratos Activos vinculados con Y (Tenant TEC); Y consiente bajo el runtime.
-        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        // B-09a y B-09a2: el fixture deja a Y con consentimiento y una confirmación vigente de X; X lee el contrato y Ana.
+        async Task<List<Guid>> DocumentosAsync()
         {
-            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow));
-            await contexto.SaveChangesAsync();
+            await using var contexto = Contexto(_lector.Id, _usuarioLector);
+            return (await new LectorDocumentosInboundEnBase(contexto).DocumentosAutorizadosAsync(_vigente.Id))
+                .Select(d => d.DocumentoId).ToList();
         }
-        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
-            "sin confirmación del Tenant TEC, un contrato Activo escrito por el Tenant TCE no da lectura");
 
-        var rechazo = ConfirmacionTenantTce.Rechazar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
-        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
-        {
-            contexto.ConfirmacionesTenantTce.Add(rechazo);
-            await contexto.SaveChangesAsync();
-        }
-        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty("el Tenant TEC rechazó al Tenant TCE");
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().Equal([_contratista.Id], "control de partida");
+        (await DocumentosAsync()).Should().BeEquivalentTo([_deEmpresa, _deTrabajador], "control de partida");
 
         // Cambiar de decisión: primero se cierra la vigente (una vigente por par en todo instante), luego la contraria.
         async Task<Guid> CambiarDecisionAsync(Guid vigenteId)
@@ -703,24 +759,30 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             return contraria.Id;
         }
 
-        var confirmacion = await CambiarDecisionAsync(rechazo.Id);
+        var rechazo = await CambiarDecisionAsync(_confirmacion);
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty("el Tenant TEC rechazó al Tenant TCE");
+        (await DocumentosAsync()).Should().BeEmpty("un rechazo del Tenant TEC corta también los Documentos del contrato");
+
+        var confirmacion = await CambiarDecisionAsync(rechazo);
         (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().Equal([_contratista.Id],
             "control: con consentimiento y confirmación vigente, el mismo contrato sí da lectura");
+        (await DocumentosAsync()).Should().BeEquivalentTo([_deEmpresa, _deTrabajador]);
         (await TenantsTecConLecturaAsync(_otroLector.Id, _usuarioOtroLector)).Should().BeEmpty(
             "Y confirmó a X, no a Z, aunque Z también tenga un contrato Activo vinculado con Y");
 
         await CambiarDecisionAsync(confirmacion);
         (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
             "una confirmación sustituida no da lectura aunque siga diciendo Confirmado");
+        (await DocumentosAsync()).Should().BeEmpty("la sustituida tampoco abre los Documentos");
 
         // El runtime no reescribe la decisión ni toca una fila sustituida.
         await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
             (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
-                    $"""UPDATE public."ConfirmacionesTenantTce" SET "Estado" = 'Confirmado' WHERE "Id" = {rechazo.Id}"""))
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "Estado" = 'Confirmado' WHERE "Id" = {rechazo}"""))
                 .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
             var segunda = (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
-                    $"""UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "Id" = {rechazo.Id}"""))
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "Id" = {rechazo}"""))
                 .Should().ThrowAsync<PostgresException>()).Which;
             segunda.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
             segunda.MessageText.Should().Contain("ya no cambia", "lo rechaza el disparador, no un CHECK");
@@ -821,17 +883,22 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// B-09a2 sustituye la prueba de <c>IncluyeDocumentosEmpresa</c>: la autorización M1 de <c>_sinEmpresa</c> asigna a Ana y
+    /// excluye la Empresa, y ya no manda en nada. Se lee la Empresa propia (el consentimiento la incluye siempre) y no Ana,
+    /// porque Y no la asignó a ese contrato.
+    /// </summary>
     [Fact]
-    public async Task Sin_IncluyeDocumentosEmpresa_no_salen_los_de_la_Empresa_propia_y_si_los_de_sus_Trabajadores()
+    public async Task Una_autorizacion_M1_ya_no_decide_la_lectura_ni_de_la_Empresa_ni_de_sus_Trabajadores()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
 
         (await lector.DocumentosAutorizadosAsync(_sinEmpresa.Id)).Select(d => d.DocumentoId)
-            .Should().BeEquivalentTo([_deTrabajador], "la autorización no incluye los de Empresa, solo los de Ana, su hija");
-        (await lector.ArchivoAutorizadoAsync(_sinEmpresa.Id, _deEmpresa)).Should().BeNull("tampoco se abre el de la Empresa propia");
-        (await lector.ArchivoAutorizadoAsync(_sinEmpresa.Id, _deTrabajador)).Should().NotBeNull();
-        (await lector.AutorizacionDelContratoAsync(_sinEmpresa.Id))!.IncluyeDocumentosEmpresa.Should().BeFalse();
+            .Should().BeEquivalentTo([_deEmpresa], "la Empresa sale por el consentimiento y Ana no está asignada a este contrato");
+        (await lector.ArchivoAutorizadoAsync(_sinEmpresa.Id, _deTrabajador)).Should().BeNull("Ana solo estaba en la autorización M1");
+        (await lector.AutorizacionDelContratoAsync(_sinEmpresa.Id)).Should().Be(
+            new AutorizacionInboundDto(_consentimiento, DiaDeNegocio.De(_otorgadoEnUtc), null, false, true, true, 0));
     }
 
     [Fact]
@@ -994,8 +1061,12 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         return documento.Id;
     }
 
+    /// <summary>
+    /// B-09a2: la vigencia de una autorización M1 ya no abre ni cierra nada. Con sus bordes (hasta hoy, desde hoy, desde
+    /// mañana) los tres contratos leen igual: la Empresa por el consentimiento y ningún Trabajador sin asignación.
+    /// </summary>
     [Fact]
-    public async Task Los_bordes_de_la_vigencia_de_la_autorizacion_coinciden_con_VigenteEn()
+    public async Task Los_bordes_de_la_vigencia_de_una_autorizacion_M1_ya_no_cambian_la_lectura()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var lector = new LectorDocumentosInboundEnBase(contexto);
@@ -1005,10 +1076,10 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         foreach (var (contrato, autorizacion) in _vigenciasAutorizacion)
         {
             var bordes = $"desde {autorizacion.VigenciaDesde}, hasta {autorizacion.VigenciaHasta}, hoy {_hoy}";
-            var vigente = autorizacion.VigenteEn(_hoy);
-            (await lector.DocumentosAutorizadosAsync(contrato.Id)).Any().Should().Be(vigente, $"listado: {bordes}");
-            (await lector.ArchivoAutorizadoAsync(contrato.Id, _deTrabajador) is not null).Should().Be(vigente, $"apertura: {bordes}");
-            (await lector.AutorizacionDelContratoAsync(contrato.Id))!.VigenteHoy.Should().Be(vigente, $"VigenteHoy: {bordes}");
+            (await lector.DocumentosAutorizadosAsync(contrato.Id)).Select(d => d.DocumentoId)
+                .Should().BeEquivalentTo([_deEmpresa], $"listado: {bordes}");
+            (await lector.ArchivoAutorizadoAsync(contrato.Id, _deTrabajador)).Should().BeNull($"apertura: {bordes}");
+            (await lector.AutorizacionDelContratoAsync(contrato.Id))!.VigenteHoy.Should().BeTrue($"VigenteHoy: {bordes}");
         }
     }
 

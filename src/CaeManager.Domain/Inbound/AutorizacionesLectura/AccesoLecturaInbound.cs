@@ -13,7 +13,7 @@ public enum TipoAccesoLecturaInbound
 }
 
 /// <summary>
-/// Una lectura entre Tenants (Inbound M1, PR 3): el Tenant del Cliente empresarial (<see cref="TenantLectorId"/>) leyó,
+/// Una lectura entre Tenants (Inbound M1, PR 3; amparo por consentimiento desde B-09a2): el Tenant del Cliente empresarial (<see cref="TenantLectorId"/>) leyó,
 /// por un contrato de acceso suyo, Documentos de este Tenant, el de la Empresa contratista, que es su Tenant propietario.
 /// Vive aquí, con <see cref="EntidadConTenant.TenantId"/> estándar, para que el Tenant propietario del dato sepa quién
 /// leyó qué de lo suyo.
@@ -29,12 +29,19 @@ public enum TipoAccesoLecturaInbound
 ///
 /// <para>
 /// <see cref="UsuarioId"/> es una cuenta de otro Tenant (sin FK), y <see cref="ContratoAccesoId"/> un contrato del
-/// Tenant lector, que aquí tampoco admite FK. <see cref="AutorizacionId"/> sí es de este Tenant (FK compuesta).
+/// Tenant lector, que aquí tampoco admite FK. Lo que amparó la lectura sí es de este Tenant (FK compuesta), y es
+/// exactamente uno de los dos (CHECK <c>CK_AccesosLecturaInbound_UnAmparo</c>): <see cref="ConsentimientoId"/> en toda
+/// lectura desde B-09a2, o <see cref="AutorizacionId"/> en las anteriores, de la autorización M1 que ya no da lectura.
 /// </para>
 /// </summary>
 public class AccesoLecturaInbound : EntidadConTenant
 {
-    public Guid AutorizacionId { get; private set; }
+    /// <summary>La autorización M1 que amparó la lectura; null desde B-09a2.</summary>
+    public Guid? AutorizacionId { get; private set; }
+
+    /// <summary>El consentimiento único del Tenant TEC que amparó la lectura (B-09a2); null en las lecturas anteriores.</summary>
+    public Guid? ConsentimientoId { get; private set; }
+
     public Guid ContratoAccesoId { get; private set; }
     public Guid TenantLectorId { get; private set; }
 
