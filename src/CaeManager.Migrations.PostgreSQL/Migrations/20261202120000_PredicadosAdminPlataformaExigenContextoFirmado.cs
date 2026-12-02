@@ -86,6 +86,12 @@ public partial class PredicadosAdminPlataformaExigenContextoFirmado : Migration
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
               SELECT CASE
+                WHEN true THEN EXISTS (SELECT 1 FROM public."ConcesionesPrivilegio" c
+                  WHERE c."UsuarioPlataformaId" = usuario AND c."Capacidad" = 'AdminPlataforma'
+                    AND c."Estado" = 'Vigente' AND c."VigenciaDesde" <= now()
+                    AND (c."VigenciaHasta" IS NULL OR now() < c."VigenciaHasta")
+                    AND (c."EsAlcanceGlobal" OR EXISTS (SELECT 1 FROM public."TenantsAlcanzadosPorConcesion" t
+                         WHERE t."ConcesionPrivilegioId" = c."Id" AND t."TenantId" = tenant)))
                 WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                               WHERE rolname = session_user AND (rolsuper OR rolbypassrls))
                   OR COALESCE(public.app_ctx_valido(), false)
