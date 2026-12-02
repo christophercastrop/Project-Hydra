@@ -35,8 +35,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// de <c>app_ctx_tenant_id()</c>, nunca de un parámetro, y debe tener la línea Inbound vigente (42501 si no). La capacidad
     /// del Gestor CAE (dar de alta Empresas contratistas) la comprueba la aplicación (B-07b). <c>EXECUTE</c> solo para
     /// <c>cae_app_runtime</c>. La tabla se crea con RLS <c>aislamiento_tenant</c> y el runtime solo la lee: ni inserta, ni
-    /// cambia, ni borra, así que no puede inventar ni borrar cotejos para esquivar el límite. Aditiva: la ranura anterior no
-    /// conoce ni la tabla ni la función.
+    /// cambia, ni borra, así que no puede inventar filas ni borrar las ya confirmadas. Aditiva: la ranura anterior no conoce ni
+    /// la tabla ni la función.
+    /// </para>
+    /// <para>
+    /// Límite de la garantía: la función escribe la traza y el contador en la transacción de quien la llama. Si quien llama la
+    /// ejecuta dentro de una transacción o de un SAVEPOINT y después la deshace, se deshacen también las filas de
+    /// <c>ConsultasCifInbound</c>, y ese cotejo ni queda trazado ni cuenta para el límite, aunque su resultado ya se haya
+    /// leído. Por eso el adaptador de la aplicación (B-07b) tiene que llamarla en su propia sentencia confirmada, fuera de toda
+    /// transacción ambiente, y rechazar la llamada si hay una abierta, como ya hace <c>LectorDocumentosInboundEnBase</c> con
+    /// las lecturas que dejan traza. Riesgo residual que esta migración no cierra: quien ejecute SQL arbitrario como
+    /// <c>cae_app_runtime</c> (una inyección SQL) puede cotejar CIF sin traza ni límite envolviendo la llamada en una
+    /// transacción que deshace.
     /// </para>
     /// </summary>
     public partial class AnadeCotejoCifInbound : Migration

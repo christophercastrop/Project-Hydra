@@ -6,7 +6,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 /// <summary>
 /// Traza y contador del cotejo de CIF (B-07). Solo la escribe <c>app_inbound_empresa_por_cif(p_cif)</c>; el runtime solo
-/// la lee, y la RLS <c>aislamiento_tenant</c>, los privilegios y el trigger de solo inserción van en la migración que la crea.
+/// la lee (sin INSERT, UPDATE ni DELETE), y la RLS <c>aislamiento_tenant</c> y esos privilegios van en la migración que la
+/// crea.
 /// </summary>
 public class ConsultaCifInboundConfiguration : IEntityTypeConfiguration<ConsultaCifInbound>
 {

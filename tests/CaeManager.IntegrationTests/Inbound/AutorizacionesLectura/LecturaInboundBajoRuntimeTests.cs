@@ -541,6 +541,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
+            // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
+            ["app_inbound_empresa_por_cif"] = "p_cif text",
         };
         var auxiliares = new[]
         {

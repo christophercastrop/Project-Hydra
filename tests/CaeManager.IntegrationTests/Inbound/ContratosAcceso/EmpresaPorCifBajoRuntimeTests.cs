@@ -29,6 +29,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private const string CifDosPropias = "B10380236";
     private const string CifOtroTec = "B10380244";
     private const string CifSinTenant = "B10380251";
+    private const string CifSoloDelTce = "B10380277";
+    private const string CifEliminada = "B10380285";
     private const string DniAutonomo = "12345678Z";
 
     // Contactos de la Empresa propia del Tenant TEC: ninguno puede salir del cotejo.
@@ -44,6 +46,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _noParticipante = new("Tenant sin marca de participante TEC");
     private readonly Tenant _tecDosPropias = new("Tenant TEC con dos Empresas propias");
     private readonly Tenant _tecAutonomo = new("Tenant TEC de un autónomo");
+    private readonly Tenant _tecGemelo = new("Tenant TEC con el mismo CIF que otro");
+    private readonly Tenant _tecEliminada = new("Tenant TEC con su Empresa propia eliminada");
     private readonly Guid _gestora = Guid.NewGuid();
 
     public async Task InitializeAsync()
@@ -51,15 +55,22 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id))
         {
             await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _tceSinLinea, _tec, _otroTec, _tecSuspendido, _noParticipante, _tecDosPropias, _tecAutonomo);
-            // El Tenant TCE ya tiene su propia ficha con el mismo CIF: no es un Tenant TEC y no cuenta.
+            contexto.Tenants.AddRange(_tce, _tceSinLinea, _tec, _otroTec, _tecSuspendido, _noParticipante, _tecDosPropias, _tecAutonomo,
+                _tecGemelo, _tecEliminada);
+            // El Tenant TCE también está marcado como participante TEC (abajo) y tiene sus propias Empresas, una con el mismo
+            // CIF que el Tenant TEC y otra con un CIF que solo tiene él: el Tenant que pregunta nunca cuenta como coincidencia,
+            // ni para revelarse a sí mismo ni para volver ambiguo el CIF del Tenant TEC.
             contexto.Empresas.Add(new Empresa("Copia del Tenant TCE de Montajes Moncayo", CifTec));
+            contexto.Empresas.Add(new Empresa("Logística Delta Sur S.A.", CifSoloDelTce));
             contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
         }
 
         await EmpresaPropiaAsync(_tec.Id, "Montajes Moncayo S.L.", CifTec);
         await EmpresaPropiaAsync(_otroTec.Id, "Otro contratista S.L.", CifOtroTec);
+        // Dos Tenants TEC con el mismo CIF: ambiguo, falla cerrado.
+        await EmpresaPropiaAsync(_tecGemelo.Id, "Gemelo contratista S.L.", CifOtroTec);
+        await EmpresaPropiaAsync(_tecEliminada.Id, "Eliminada S.L.", CifEliminada);
         await EmpresaPropiaAsync(_tecSuspendido.Id, "Suspendida S.L.", CifSuspendido);
         await EmpresaPropiaAsync(_noParticipante.Id, "Sin marca S.L.", CifNoParticipante);
         await EmpresaPropiaAsync(_tecDosPropias.Id, "Primera del grupo S.L.", CifDosPropias);
@@ -68,8 +79,10 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
 
         await EjecutarComoPropietarioAsync($"""
             UPDATE "Tenants" SET "EsParticipanteTec" = true
-             WHERE "Id" IN ('{_tec.Id}', '{_otroTec.Id}', '{_tecSuspendido.Id}', '{_tecDosPropias.Id}', '{_tecAutonomo.Id}');
+             WHERE "Id" IN ('{_tce.Id}', '{_tec.Id}', '{_otroTec.Id}', '{_tecSuspendido.Id}', '{_tecDosPropias.Id}',
+                            '{_tecAutonomo.Id}', '{_tecGemelo.Id}', '{_tecEliminada.Id}');
             UPDATE "Tenants" SET "Estado" = 'Suspendido' WHERE "Id" = '{_tecSuspendido.Id}';
+            UPDATE "Empresas" SET "EstaEliminado" = true WHERE "TenantId" = '{_tecEliminada.Id}';
             UPDATE "Empresas" SET "ContactoSpaCorreo" = '{Contactos[0]}', "ContactoSpaTelefono" = '{Contactos[1]}',
                    "OrganizacionSpa" = '{Contactos[2]}', "TecnicoPrlNombre" = '{Contactos[3]}', "TecnicoPrlCorreo" = '{Contactos[4]}',
                    "Mutua" = '{Contactos[5]}'
@@ -77,7 +90,7 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
             """);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
     public async Task Con_coincidencia_devuelve_solo_razon_social_CIF_y_domicilio_fiscal_y_ningun_contacto()
@@ -97,12 +110,16 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     [InlineData(CifSuspendido)]
     [InlineData(CifNoParticipante)]
     [InlineData(CifDosPropias)]
+    [InlineData(CifOtroTec)]
+    [InlineData(CifSoloDelTce)]
+    [InlineData(CifEliminada)]
     [InlineData(DniAutonomo)]
     public async Task Sin_Tenant_TEC_activo_con_una_sola_Empresa_propia_de_ese_CIF_no_devuelve_nada_y_lo_traza_como_no_encontrado(string cif)
     {
         var (_, filas) = await CotejarComoRuntimeAsync(_tce.Id, _gestora, cif);
 
-        filas.Should().BeEmpty("fallo cerrado: un Tenant TEC suspendido, sin marca, ambiguo o de persona física no se revela");
+        filas.Should().BeEmpty("fallo cerrado: un Tenant TEC suspendido, sin marca, con dos Empresas propias, con el CIF compartido " +
+            "con otro Tenant TEC, con su Empresa propia eliminada, de persona física o el propio Tenant que pregunta no se revela");
         (await ContarTrazaAsync($"""
             "TenantId" = '{_tce.Id}' AND "Papel" = 'Consultante' AND "UsuarioConsultanteId" = '{_gestora}'
             AND "Cif" = '{cif}' AND NOT "Encontrado"
@@ -191,6 +208,16 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         var rechazo = async () => await CotejarComoRuntimeAsync(_tce.Id, Guid.NewGuid(), CifTec);
 
         (await rechazo.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("54000");
+    }
+
+    [Fact]
+    public async Task Los_cotejos_del_Tenant_TCE_de_hace_mas_de_24_horas_no_cuentan()
+    {
+        await SembrarCotejosAsync(_tce.Id, null, AnadeCotejoCifInbound.LimiteCotejosPorTenantDia, "now() - interval '25 hours'");
+
+        var (_, filas) = await CotejarComoRuntimeAsync(_tce.Id, Guid.NewGuid(), CifTec);
+
+        filas.Should().ContainSingle();
     }
 
     [Fact]
