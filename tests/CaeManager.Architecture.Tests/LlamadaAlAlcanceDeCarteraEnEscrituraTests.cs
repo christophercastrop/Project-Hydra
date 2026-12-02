@@ -642,7 +642,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
         ["Configuracion"] =
             "parámetros, automatizaciones y presupuesto de IA del Tenant (por rol) y preferencias del propio usuario " +
-            "(filtros, vistas recordadas, orden de cajas); ninguna fila con cartera",
+            "(filtros, vistas recordadas, orden de cajas); y la configuración de Inbound del Tenant TCE " +
+            "(Inbound.Configuracion, IN-40b: GobernarInbound, una fila por Tenant); ninguna fila con cartera",
         ["Cumplimiento"] =
             "aceptación de términos de la propia persona (autoservicio) e instrucción de tratamiento de IA del " +
             "Tenant propietario: plano de Propiedad, autorizado por IAutorizacionAdminPlataforma o rol Administrador",

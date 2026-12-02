@@ -182,6 +182,16 @@ public class ConfiguracionInboundTenantApplicationTests
     }
 
     [Fact]
+    public async Task Una_cadena_fuera_de_la_lista_que_salte_el_validador_se_responde_como_invalida_sin_guardar()
+    {
+        var resultado = await Handler().Handle(Comando((CadenaInbound)0), default);
+
+        resultado.Error.Codigo.Should().Be("ConfiguracionInbound.Invalida");
+        _repositorio.Altas.Should().Be(0);
+        _unidad.Guardados.Should().Be(0);
+    }
+
+    [Fact]
     public void El_validador_rechaza_una_cadena_o_un_modo_fuera_de_su_lista_y_una_version_negativa()
     {
         var validador = new CambiarInterruptorCadenaInboundCommandValidator();
@@ -238,10 +248,13 @@ public class ConfiguracionInboundTenantApplicationTests
         var guardada = ConfiguracionInboundTenant.PorOmision();
         guardada.CambiarModo(CadenaInbound.CierreDelDia, ModoCadena.Activa, _usuario.Id, Ahora.UtcDateTime);
 
-        var dto = await QueryHandler(new QueryContextFalso([guardada], [.. guardada.Historial]), new Usuario(rol, papel), lineaInbound)
+        var contexto = new QueryContextFalso([guardada], [.. guardada.Historial]);
+
+        var dto = await QueryHandler(contexto, new Usuario(rol, papel), lineaInbound)
             .Handle(new ObtenerConfiguracionInboundQuery(), default);
 
         dto.Should().BeNull();
+        contexto.Lecturas.Should().Be(0, "la capacidad y la línea se comprueban antes de leer la base");
     }
 
     private ObtenerConfiguracionInboundQueryHandler QueryHandler(
@@ -301,11 +314,26 @@ public class ConfiguracionInboundTenantApplicationTests
     private sealed class QueryContextFalso(
         List<ConfiguracionInboundTenant> configuraciones, List<CambioConfiguracionInbound> cambios) : IConfiguracionInboundQueryContext
     {
-        public IQueryable<ConfiguracionInboundTenant> ConfiguracionesInboundTenant =>
-            new TestAsyncQueryable<ConfiguracionInboundTenant>(configuraciones.AsQueryable());
+        /// <summary>Accesos a cualquiera de las dos tablas: un rechazo no lee la base.</summary>
+        public int Lecturas { get; private set; }
 
-        public IQueryable<CambioConfiguracionInbound> CambiosConfiguracionInbound =>
-            new TestAsyncQueryable<CambioConfiguracionInbound>(cambios.AsQueryable());
+        public IQueryable<ConfiguracionInboundTenant> ConfiguracionesInboundTenant
+        {
+            get
+            {
+                Lecturas++;
+                return new TestAsyncQueryable<ConfiguracionInboundTenant>(configuraciones.AsQueryable());
+            }
+        }
+
+        public IQueryable<CambioConfiguracionInbound> CambiosConfiguracionInbound
+        {
+            get
+            {
+                Lecturas++;
+                return new TestAsyncQueryable<CambioConfiguracionInbound>(cambios.AsQueryable());
+            }
+        }
     }
 
     private sealed class ErrorDeBase(string sqlState) : System.Data.Common.DbException("error de base")

@@ -8,9 +8,12 @@ namespace CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 
 /// <summary>
 /// ¿Tiene el Tenant activo, como Tenant beneficiario, un Producto Contratado de la línea Inbound vigente? Es el plano
-/// comercial y nada más: decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta), nunca
-/// la autoridad de una Query o un Command de Inbound, que sigue siendo la suya, ni el gate de la lectura entre Tenants,
-/// que lo impone la base (DN-7, <c>app_inbound_tenant_contratista_del_contrato</c>).
+/// comercial y nada más: decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta). Nunca
+/// sustituye a la autoridad de una Query o un Command de Inbound, que sigue siendo su capacidad, ni al gate de la lectura
+/// entre Tenants, que lo impone la base (DN-7, <c>app_inbound_tenant_contratista_del_contrato</c>). Los actos de gobierno
+/// de la configuración de Inbound del Tenant TCE (IN-40b, <c>Inbound.Configuracion</c>) la exigen además de
+/// <c>GobernarInbound</c>, como condición y no como permiso: el Administrador de un Tenant TEC en su propio Tenant también
+/// tiene esa capacidad, y es la línea vigente la que lo deja fuera. Quitarla de esos handlers abre la configuración a él.
 ///
 /// <para>
 /// El criterio es exactamente el de ese gate de la base: línea <see cref="LineaProductoContratado.Inbound"/>, estado
