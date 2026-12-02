@@ -329,6 +329,9 @@ public class CaeManagerDbContext(
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();
+    // Configuración de Inbound del Tenant TCE (IN-40a): una por Tenant, versionada, y su historial de cambios, solo inserción.
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> ConfiguracionesInboundTenant => Set<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CambiosConfiguracionInbound => Set<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound>();
     // Estado materializado: las tablas (PR 2), que escribe el recálculo (PR 3 y 4) y leen los lectores de Centro (PR 6) por
     // IEstadoMaterializadoQueryContext.
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> EstadosRequisito => Set<CaeManager.Domain.EstadoMaterializado.EstadoRequisito>();
