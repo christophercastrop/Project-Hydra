@@ -308,7 +308,7 @@ public class ObtenerClientesAutorizadosQueryHandler(
             .ToHashSet();
         var deMiCartera = inboundIds.Count == 0
             ? []
-            : await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, ahora, cancellationToken);
+            : await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken);
 
         var conocidos = porTenant.ToDictionary(c => c.TenantId);
         var faltan = inboundIds.Where(id => !conocidos.ContainsKey(id)).ToList();
@@ -370,7 +370,8 @@ public class ObtenerClientesAutorizadosQueryHandler(
                 EsCarteraGestorCae: rolDeOrigen == TenantsBeneficiariosAutorizados.RolAcotadoPorCartera)
             {
                 Servicio = ServicioCae.Inbound,
-                EsDeMiCartera = (await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, ahora, cancellationToken))
+                EsDeMiCartera = (await TenantsDeMiCarteraInboundAsync(
+                        operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken))
                     .Contains(tenant.Id),
             };
     }
@@ -385,15 +386,21 @@ public class ObtenerClientesAutorizadosQueryHandler(
     /// lector de la cartera Inbound fuera de la autorización y el alcance (Q25, opción B, § 4 del diseño): solo pinta.
     /// </summary>
     private async Task<HashSet<Guid>> TenantsDeMiCarteraInboundAsync(
-        IQueryable<AsignacionOperacion> operacionesInbound, Guid usuarioId, DateTime ahora,
+        IQueryable<AsignacionOperacion> operacionesInbound, Guid usuarioId, Guid tenantOrigenId, DateTime ahora,
         CancellationToken cancellationToken) =>
-        (await operaciones.AsignacionesCartera
-            .Where(cartera => cartera.UsuarioId == usuarioId
-                              && cartera.Estado == EstadoAsignacion.Vigente
-                              && cartera.VigenciaDesde <= ahora
-                              && (cartera.VigenciaHasta == null || ahora < cartera.VigenciaHasta)
-                              && operacionesInbound.Any(operacion => operacion.Id == cartera.AsignacionOperacionId))
-            .Select(cartera => cartera.PropietarioTenantId)
+        // Acotada a mano a la posición de quien llama (los catálogos de asignación están fuera del filtro global de
+        // Tenant): su propia cartera (UsuarioId) y su Operador CAE de origen (OperadorTenantId), y al servicio Inbound
+        // por el Servicio de su Asignación de Operación (ADR-013 § 4.6).
+        (await (from cartera in operaciones.AsignacionesCartera
+                join operacion in operaciones.AsignacionesOperacion on cartera.AsignacionOperacionId equals operacion.Id
+                where operacion.Servicio == ServicioCae.Inbound
+                      && cartera.UsuarioId == usuarioId
+                      && cartera.OperadorTenantId == tenantOrigenId
+                      && cartera.Estado == EstadoAsignacion.Vigente
+                      && cartera.VigenciaDesde <= ahora
+                      && (cartera.VigenciaHasta == null || ahora < cartera.VigenciaHasta)
+                      && operacionesInbound.Any(autoriza => autoriza.Id == operacion.Id)
+                select cartera.PropietarioTenantId)
             .ToListAsync(cancellationToken))
         .ToHashSet();
 
