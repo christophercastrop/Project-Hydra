@@ -8580,6 +8580,52 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Cif")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("Encontrado")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("OcurridoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Papel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("TenantConsultanteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("UsuarioConsultanteId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Papel", "UsuarioConsultanteId", "OcurridoEnUtc")
+                        .HasDatabaseName("IX_ConsultasCifInbound_TenantId_Papel_UsuarioConsultanteId_Ocu~");
+
+                    b.ToTable("ConsultasCifInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConsultasCifInbound_CifNormalizado", "\"Cif\" ~ '^[0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ]{1,20}$'");
+
+                            t.HasCheckConstraint("CK_ConsultasCifInbound_FormaPorPapel", "(\"Papel\" = 'Consultante' AND \"TenantConsultanteId\" = \"TenantId\" AND \"UsuarioConsultanteId\" IS NOT NULL) OR (\"Papel\" = 'Consultado' AND \"TenantConsultanteId\" <> \"TenantId\" AND \"UsuarioConsultanteId\" IS NULL AND \"Encontrado\")");
+
+                            t.HasCheckConstraint("CK_ConsultasCifInbound_PapelValido", "\"Papel\" IN ('Consultante', 'Consultado')");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")

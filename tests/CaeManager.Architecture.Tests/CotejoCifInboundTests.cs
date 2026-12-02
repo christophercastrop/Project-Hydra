@@ -1,0 +1,98 @@
+using System.Text.RegularExpressions;
+using CaeManager.Migrations.PostgreSQL.Migrations;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+namespace CaeManager.Architecture.Tests;
+
+/// <summary>
+/// El cotejo de CIF del alta de una Empresa contratista (B-07, Q-2, cruce X-5, <c>app_inbound_empresa_por_cif(p_cif)</c>)
+/// sin base de datos: el texto de la migración que una revisión podría romper sin ponerla en rojo en local. Qué devuelve
+/// bajo <c>cae_app_runtime</c> (los tres campos o nada, la traza por Tenant y el límite) lo mide la suite de integración,
+/// solo en CI (<c>EmpresaPorCifBajoRuntimeTests</c>).
+/// </summary>
+public class CotejoCifInboundTests
+{
+    private static string Up => string.Join("\n", new AnadeCotejoCifInbound().UpOperations.OfType<SqlOperation>().Select(o => o.Sql));
+
+    private static string Cuerpo
+    {
+        get
+        {
+            var inicio = Up.IndexOf("CREATE FUNCTION public.app_inbound_empresa_por_cif(p_cif text)", StringComparison.Ordinal);
+            inicio.Should().BeGreaterThan(-1);
+            return Up[inicio..Up.IndexOf("$$;", inicio, StringComparison.Ordinal)];
+        }
+    }
+
+    [Fact]
+    public void Devuelve_solo_razon_social_CIF_y_domicilio_fiscal()
+    {
+        var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
+
+        Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value)
+            .Should().Equal("RazonSocial", "Cif", "DomicilioFiscal");
+        Cuerpo.Should().NotContainAny(
+            ["Contacto", "Correo", "Telefono", "Tecnico", "Mutua", "OrganizacionSpa", "Trabajador", "Documento", "Firmante", "Notas"],
+            "Q-2: nunca contactos, Trabajadores ni documentos del Tenant TEC");
+    }
+
+    [Fact]
+    public void Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
+    {
+        Cuerpo.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
+        Up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_empresa_por_cif(text) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_empresa_por_cif(text) TO cae_app_runtime;")
+            .And.Contain("REVOKE ALL ON TABLE public.\"ConsultasCifInbound\" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT SELECT ON TABLE public.\"ConsultasCifInbound\" TO cae_app_runtime;");
+        Regex.Matches(Up, @"GRANT\s").Should().HaveCount(2, "el runtime solo ejecuta la función y lee la traza; nadie más recibe nada");
+    }
+
+    [Fact]
+    public void Comprueba_rol_contexto_linea_Inbound_y_CIF_antes_del_limite_y_el_limite_antes_de_buscar()
+    {
+        int En(string texto)
+        {
+            var posicion = Cuerpo.IndexOf(texto, StringComparison.Ordinal);
+            posicion.Should().BeGreaterThan(-1, $"falta «{texto}»");
+            return posicion;
+        }
+
+        var guardia = En("WHERE rolname = current_user AND (rolsuper OR rolbypassrls)");
+        var contexto = En("IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN");
+        var linea = En("pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound'");
+        var cif = En("IF p_cif IS NULL OR p_cif !~");
+        var candado = En("pg_catalog.pg_advisory_xact_lock(");
+        var limite = En("USING ERRCODE = '54000'");
+        var busqueda = En("FROM public.\"Empresas\" e");
+
+        contexto.Should().BeGreaterThan(guardia);
+        linea.Should().BeGreaterThan(contexto);
+        cif.Should().BeGreaterThan(linea);
+        candado.Should().BeGreaterThan(cif);
+        limite.Should().BeGreaterThan(candado, "el recuento se hace con el candado tomado: dos cotejos a la vez no pasan los dos");
+        busqueda.Should().BeGreaterThan(limite, "un cotejo rechazado no llega a buscar el CIF");
+        Cuerpo.Should().Contain("v_tce := public.app_ctx_tenant_id();").And.NotContain("current_setting(");
+    }
+
+    [Fact]
+    public void Solo_cuenta_un_Tenant_TEC_activo_con_una_sola_Empresa_propia_y_falla_cerrado_ante_persona_fisica_o_ambiguedad()
+    {
+        var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
+
+        normalizado.Should().Contain("t.\"EsParticipanteTec\" AND t.\"Estado\" = 'Activo' AND NOT t.\"EsPlataforma\" AND t.\"Id\" <> v_tce")
+            .And.Contain("e.\"EsPropia\" AND NOT e.\"EstaEliminado\"")
+            .And.Contain("e2.\"TenantId\" = e.\"TenantId\" AND e2.\"EsPropia\" AND NOT e2.\"EstaEliminado\") = 1")
+            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_coincidencias = 1;");
+    }
+
+    [Fact]
+    public void Los_limites_son_positivos_y_son_los_que_usa_la_funcion()
+    {
+        AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora.Should().BePositive();
+        AnadeCotejoCifInbound.LimiteCotejosPorTenantDia.Should().BeGreaterThan(AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora);
+        Regex.Replace(Cuerpo, @"\s+", " ")
+            .Should().Contain($"interval '1 hour') >= {AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora}")
+            .And.Contain($"interval '24 hours') >= {AnadeCotejoCifInbound.LimiteCotejosPorTenantDia}");
+    }
+}
