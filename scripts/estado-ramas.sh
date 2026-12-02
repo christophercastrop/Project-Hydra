@@ -73,18 +73,48 @@ if ! git for-each-ref --count=1 --format='%(ahead-behind:HEAD)' refs/heads >/dev
   exit 1
 fi
 
-if [ $SIN_FETCH -eq 0 ]; then
-  echo "Actualizando referencias remotas..."
-  # Solo origin: es la base (origin/main) y donde se mira si una rama está
-  # empujada. Con --all, un remoto caído o deshabilitado (HydraProyect, el
-  # Forgejo sin credencial) tumbaba el informe entero.
-  if ! git fetch --prune --quiet origin; then
-    echo "fetch de origin falló: el resto del informe miraría referencias obsoletas." >&2
-    exit 1
-  fi
+# Remoto del repositorio vivo: da la base (<remoto>/main) y es donde se mira si
+# una rama está empujada. Mismo criterio que Resolve-RemotoDelRepositorio de
+# scripts/preflight-pr.ps1: desde 2026-11-30 el repositorio vive en
+# christophercastrop/Project-Hydra, y en los clones de la ROG `origin` sigue
+# apuntando a HydraProyect, que GitHub tiene deshabilitado. Con `origin` fijo el
+# fetch fallaba siempre, y con --sin-fetch el informe medía contra un main
+# congelado sin avisar. Primero el remoto cuya URL es el repositorio vivo (el
+# primero por nombre, como `git remote`); si ninguno lo es, el llamado
+# `personal`; si tampoco existe, se corta. Una sola llamada a git
+# (`git remote -v`, que ya aplica url.*.insteadOf) y la comparación en bash,
+# sin un subshell por remoto.
+REPO_VIVO="christophercastrop/Project-Hydra"
+URL_VIVA='^(https://([^/@]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)christophercastrop/Project-Hydra(\.git)?/?$'
+REMOTO=""
+HAY_PERSONAL=0
+shopt -s nocasematch
+while read -r nombre url tipo; do
+  [ "$tipo" = "(fetch)" ] || continue
+  [ "$nombre" = "personal" ] && HAY_PERSONAL=1
+  if [ -z "$REMOTO" ] && [[ "$url" =~ $URL_VIVA ]]; then REMOTO="$nombre"; fi
+done < <(git remote -v)
+shopt -u nocasematch
+if [ -z "$REMOTO" ] && [ $HAY_PERSONAL -eq 1 ]; then REMOTO=personal; fi
+if [ -z "$REMOTO" ]; then
+  echo "Ningún remoto apunta a $REPO_VIVO y no hay un remoto llamado 'personal'." >&2
+  echo "Añádelo:  git remote add personal https://github.com/$REPO_VIVO.git" >&2
+  exit 1
 fi
 
-BASE=origin/main
+if [ $SIN_FETCH -eq 0 ]; then
+  echo "Actualizando referencias remotas de '$REMOTO'..."
+  # Solo ese remoto. Con --all, un remoto caído o deshabilitado (HydraProyect,
+  # el Forgejo sin credencial) tumbaba el informe entero.
+  if ! git fetch --prune --quiet "$REMOTO"; then
+    echo "fetch de '$REMOTO' falló: el resto del informe miraría referencias obsoletas." >&2
+    exit 1
+  fi
+else
+  echo "Sin fetch: '$REMOTO' puede estar desactualizado."
+fi
+
+BASE="$REMOTO/main"
 if ! git rev-parse --verify --quiet "$BASE" >/dev/null; then
   echo "No existe $BASE." >&2; exit 1
 fi
@@ -97,21 +127,21 @@ echo
 echo "════ 1. TU BASE ════"
 echo "Rama actual: ${RAMA_ACTUAL:-(HEAD suelto)}"
 if git merge-base --is-ancestor "$BASE" HEAD 2>/dev/null; then
-  verde; echo "OK  origin/main es ancestro de HEAD: partes de la punta actual."; fin
+  verde; echo "OK  $BASE es ancestro de HEAD: partes de la punta actual."; fin
 else
   DETRAS=$(git rev-list --count "HEAD..$BASE")
-  rojo; echo "AVISO  origin/main NO es ancestro de HEAD ($DETRAS commits por delante)."; fin
-  echo "       Antes de trabajar:  git merge origin/main"
+  rojo; echo "AVISO  $BASE NO es ancestro de HEAD ($DETRAS commits por delante)."; fin
+  echo "       Antes de trabajar:  git merge $BASE"
   echo "       Cortar de una base vieja produce diffs enormes que no son tuyos."
 fi
 
 # ── Inventario de líneas vivas ────────────────────────────────────────────────
-# Línea viva = rama con commits fuera de origin/main. Una rama local y su copia
+# Línea viva = rama con commits fuera de $BASE. Una rama local y su copia
 # remota son la MISMA línea: se cuentan una vez, con el nombre local, que es el
 # que alguien está editando.
 #
 # Todo el inventario sale de UNA llamada: nombre, punta, upstream y el par
-# ahead/behind contra origin/main.
+# ahead/behind contra $BASE.
 #
 # El separador es 0x1F (unit separator), no un tabulador: `read` con IFS=tab
 # colapsa tabuladores consecutivos —tab es whitespace— y una rama SIN upstream
@@ -121,7 +151,7 @@ fi
 # en los nombres de ref, así que 0x1F no puede aparecer dentro de un campo.
 git for-each-ref \
   --format='%(refname)%1f%(objectname)%1f%(upstream:short)%1f%(ahead-behind:'"$BASE"')%1f%(upstream:track,nobracket)%1f%(committerdate:unix)' \
-  refs/heads refs/remotes/origin > "$TMP/refs"
+  refs/heads "refs/remotes/$REMOTO" > "$TMP/refs"
 
 declare -A PUNTA_DE AHEAD_DE BEHIND_DE UP_DE NOMBRE_POR_SHA PUBLICADA WT_DE
 declare -A SHA_REMOTA REMOTA_POR_SHA MUERTA FECHA_DE EXCLUIDA
@@ -132,7 +162,7 @@ N_EXCLUIDAS=0
 # preguntárselo a git una vez por rama.
 while IFS=$'\x1f' read -r refname sha _up _ab _tr _fe; do
   case "$refname" in
-    refs/remotes/origin/*)
+    "refs/remotes/$REMOTO/"*)
       SHA_REMOTA["${refname#refs/remotes/}"]="$sha"
       # Si varias remotas comparten punta, se queda la primera alfabéticamente,
       # que es el orden en que for-each-ref las entrega.
@@ -145,12 +175,12 @@ done < "$TMP/refs"
 while IFS=$'\x1f' read -r refname sha up ab track fecha; do
   case "$refname" in
     refs/heads/*)          ref="${refname#refs/heads/}" ;;
-    refs/remotes/origin/*) ref="origin/${refname#refs/remotes/origin/}" ;;
+    "refs/remotes/$REMOTO/"*) ref="${refname#refs/remotes/}" ;;
     *) continue ;;
   esac
   case "$ref" in
-    main|origin|origin/main|origin/staging|staging) continue ;;
-    origin/gh-readonly-queue/*) continue ;;
+    main|staging|"$REMOTO"|"$REMOTO/main"|"$REMOTO/staging") continue ;;
+    "$REMOTO/gh-readonly-queue/"*) continue ;;
   esac
   ahead="${ab%% *}"; behind="${ab##* }"
   # Un campo vacío aquí no es "esta rama no está adelantada": es que el informe
@@ -167,7 +197,7 @@ while IFS=$'\x1f' read -r refname sha up ab track fecha; do
   anterior="${NOMBRE_POR_SHA[$sha]:-}"
   if [ -n "$anterior" ]; then
     case "$ref" in
-      origin/*) PUBLICADA["$anterior"]=1; continue ;;
+      "$REMOTO/"*) PUBLICADA["$anterior"]=1; continue ;;
     esac
     # Llega la local y ya teníamos la remota: sustituimos el nombre. Se marca
     # como excluida en vez de reconstruir el array entero, que con 279 ramas
@@ -351,7 +381,7 @@ if [ "$TOTAL" -gt 0 ]; then
   while read -r i j; do
     otra="${VIVAS[$j]}"
     case "$otra" in
-      origin/*) nombre="$otra" ;;
+      "$REMOTO/"*) nombre="$otra" ;;
       *) nombre="${REMOTA_POR_SHA[${PUNTA_DE[$otra]}]:-}" ;;
     esac
     [ -z "$nombre" ] && continue
@@ -366,7 +396,7 @@ fi
 echo
 echo "════ 2. LÍNEAS DE TRABAJO VIVAS ════"
 if [ "$TOTAL" -eq 0 ]; then
-  echo "(ninguna: todo lo que existe está en origin/main)"
+  echo "(ninguna: todo lo que existe está en $BASE)"
 else
   OMITIDAS=0
   FILAS="$TMP/filas"; : > "$FILAS"
@@ -377,7 +407,7 @@ else
     F="${NFICH[$i]:-0}"
     notas=""
     case "$r" in
-      origin/*) ;;
+      "$REMOTO/"*) ;;
       *) # "Sin upstream" NO significa "sin publicar": el mismo commit puede estar
          # ya en el remoto bajo OTRO nombre de rama (p. ej. como cabeza de un PR
          # de dependabot). Falso positivo real, 2026-08-29: la rama local
@@ -385,24 +415,24 @@ else
          # cabeza del PR #333. La identidad de una rama no distingue "sin
          # publicar" de "publicado con otro nombre" — se pregunta por el commit.
          #
-         # Primero la respuesta barata: ¿origin/<misma rama> apunta ya a esta
+         # Primero la respuesta barata: ¿<remoto>/<misma rama> apunta ya a esta
          # punta? Sale del inventario. Si no, se mira si alguna otra línea viva
          # la contiene, que ya lo calculó la pasada del grafo. De paso corrige
          # un falso positivo de la versión anterior: tomaba `head -1` de TODAS
          # las remotas que contuvieran la punta, así que una rama correctamente
          # publicada podía salir marcada "publicada-como:<otra>" solo por orden
          # alfabético.
-         if [ "${SHA_REMOTA[origin/$r]:-}" = "${PUNTA_DE[$r]}" ]; then
+         if [ "${SHA_REMOTA[$REMOTO/$r]:-}" = "${PUNTA_DE[$r]}" ]; then
            :
          elif [ -n "${REMOTA_POR_SHA[${PUNTA_DE[$r]}]:-}" ]; then
            # Misma punta exacta que una remota de otro nombre. No sale de la
            # pasada del grafo: al compartir punta, el inventario las trata como
            # una sola línea y la remota no llega a ser una línea viva aparte.
-           notas="${notas}publicada-como:${REMOTA_POR_SHA[${PUNTA_DE[$r]}]#origin/} "
+           notas="${notas}publicada-como:${REMOTA_POR_SHA[${PUNTA_DE[$r]}]#"$REMOTO"/} "
          elif [ -n "${CONTENIDA_EN[$i]:-}" ]; then
            case "${CONTENIDA_EN[$i]}" in
-             "origin/$r") ;;
-             *) notas="${notas}publicada-como:${CONTENIDA_EN[$i]#origin/} " ;;
+             "$REMOTO/$r") ;;
+             *) notas="${notas}publicada-como:${CONTENIDA_EN[$i]#"$REMOTO"/} " ;;
            esac
          elif [ -z "${PUBLICADA[$r]:-}" ] && [ -z "${UP_DE[$r]}" ]; then
            notas="${notas}SIN-EMPUJAR "
@@ -429,7 +459,7 @@ else
     # deja la rama en la que alguien está trabajando ahora en mitad del muro.
     sort -rn -k1,1 "$FILAS" | cut -f2-
   else
-    echo "(ninguna línea viva con cambios de contenido sobre origin/main)"
+    echo "(ninguna línea viva con cambios de contenido sobre $BASE)"
   fi
   echo
   gris
@@ -468,7 +498,7 @@ if [ "$TOTAL" -gt 1 ] && [ -s "$TMP/pares" ]; then
     rojo; echo "AVISO  '$a' y '$b' comparten $comunes commit(s) fuera de main."; fin
     echo "       Una se cortó de la otra. Si la primera entra por squash, la"
     echo "       segunda traerá contenido ya integrado con SHA distinto."
-    echo "       Recorta la de después desde origin/main en cuanto aquella mergee."
+    echo "       Recorta la de después desde $BASE en cuanto aquella mergee."
     hallazgos=$((hallazgos+1))
   done < "$TMP/pares"
 fi
@@ -542,7 +572,9 @@ fi
 echo
 echo "════ 5. PRs ABIERTAS ════"
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-  gh pr list --state open --limit 100 \
+  # -R explícito: sin él, gh elige el repositorio por los remotos y en un clon
+  # con `origin` en HydraProyect listaba el repositorio deshabilitado.
+  gh pr list -R "$REPO_VIVO" --state open --limit 100 \
     --json number,title,headRefName,isDraft \
     --template '{{range .}}#{{.number}}  {{.headRefName}}{{if .isDraft}} (borrador){{end}}
     {{.title}}
