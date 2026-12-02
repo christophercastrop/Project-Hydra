@@ -79,6 +79,9 @@ env:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.lenguaje }})
+    # Alojado a propósito, nunca RUNNER_LIGERO: el GITHUB_TOKEN de este job
+    # escribe (permissions: write), y el runner propio es persistente y ejecuta
+    # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # El análisis de C# tarda ~10-12 min (medido en las PR del 2026-10-25); el
     # tope evita que un cuelgue del extractor retenga la cola hasta el timeout
@@ -117,6 +120,10 @@ jobs:
           languages: ${{ matrix.lenguaje }}
           build-mode: none
           queries: security-extended
+          # Job con escritura: sin las cachés de dependencias ni TRAP, que saldrían
+          # de la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          dependency-caching: false
+          trap-caching: false
 
       - name: Analizar
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
@@ -142,7 +149,7 @@ jobs:
   #     El nombre del job se conserva para no cambiar el check.
   zizmor:
     name: zizmor (workflows)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -179,7 +186,7 @@ jobs:
     # No `always()`: en una ejecución cancelada (push nuevo a la PR) el run está
     # obsoleto y no debe publicar un rojo sobre su SHA.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -207,7 +214,7 @@ jobs:
     name: SBOM CycloneDX
     # No es obligatorio: en la cola de fusión solo corre CodeQL.
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -221,6 +228,9 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          # Sin caché de Actions: puede ir al runner propio y no debe escribir la
+          # base de CVE en el ámbito de main.
+          cache: false
           format: cyclonedx
           output: sbom.cdx.json
 
@@ -259,7 +269,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -275,6 +285,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
+
       - name: Compilar la aplicación
         run: dotnet build src/CaeManager.Web -c Release
 
@@ -284,7 +303,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # Contraseña efímera de este runner, igual que AccesoBajoRolRuntimeTests:
@@ -294,7 +313,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # Entorno distinto de Development a propósito: activa el manejador de
@@ -305,8 +324,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Database=cae_zap;Username=postgres;Password=postgres
-          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           # Obligatoria fuera de Development (ValidadorUrlBasePublica): sin ella la aplicación
           # no arranca. Dominio .invalid reservado: los enlaces no apuntan a ningún sitio real
           # y, con la guarda de envío cerrada y sin SMTP configurado, ningún correo sale de este job.
@@ -388,7 +407,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -404,6 +423,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
+
       - name: Compilar la aplicación
         run: dotnet build src/CaeManager.Web -c Release
 
@@ -411,14 +439,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Dar LOGIN al rol de tráfico
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # El runner vuelca al log público del job, al parar, el log del contenedor de
@@ -430,12 +458,12 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET log_min_messages = 'panic'" \
             -c "ALTER SYSTEM SET log_min_error_statement = 'panic'" \
             -c "SELECT pg_reload_conf()"
           for i in $(seq 1 10); do
-            ajuste=$(psql -h localhost -U postgres -d postgres -At \
+            ajuste=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At \
               -c "SELECT current_setting('log_min_messages') || ' ' || current_setting('log_min_error_statement')")
             if [ "$ajuste" = "panic panic" ]; then
               exit 0
@@ -474,8 +502,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Database=cae_zap;Username=postgres;Password=postgres
-          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           Smtp__UrlBasePublica: https://escaneo-zap.invalid
           DatosPrueba__Activo: "true"
           RateLimiting__Cuenta__LimiteAnonimo: "1000000"
@@ -510,7 +538,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           hash=$(printf '%s' "$ZAP_CLAVE_API" | sha256sum | cut -d' ' -f1)
-          psql -h localhost -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
           WITH ventana AS (
             UPDATE "DelegacionesTenant" d
             SET "Activa" = true,
@@ -641,7 +669,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          sql() { psql -h localhost -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
+          sql() { psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
           tenant=$(sql "SELECT \"TenantId\" FROM \"AspNetUsers\" WHERE \"NormalizedEmail\" = upper('$ZAP_CUENTA')")
           primero() { sql "SELECT \"Id\" FROM \"$1\" WHERE \"TenantId\" = '$tenant' ORDER BY \"Id\" LIMIT 1"; }
           pedir() { curl -sS -o /dev/null -w "%{http_code} $1\n" -x "$ZAP_API" "$ZAP_BASE$1" || true; }

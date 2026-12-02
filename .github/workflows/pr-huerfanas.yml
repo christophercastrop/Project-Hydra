@@ -62,6 +62,9 @@ concurrency:
 jobs:
   huerfanas:
     name: Marcar PR huérfanas
+    # Alojado a propósito, nunca RUNNER_LIGERO: el GITHUB_TOKEN de este job
+    # escribe (permissions: write), y el runner propio es persistente y ejecuta
+    # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
