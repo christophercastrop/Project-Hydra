@@ -28,7 +28,7 @@ public class ImportarEmpresasContratistasCommandTests
 {
     private const string CifLibre = "B10380186";
     private const string CifContraparte = "B10380194";
-    private const string CifClienteFueraDeCartera = "B10380236";
+    private const string CifClienteEmpresarialFueraDeCartera = "B10380236";
 
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly EmpresaRepositorioFalso _repositorio = new();
@@ -50,14 +50,17 @@ public class ImportarEmpresasContratistasCommandTests
         ImportarAsync(CancellationToken.None, alEnviar: null, alcance, autorizacion, filas);
 
     private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
-        CancellationToken cancelacion, Action? alEnviar, IAlcanceDatosService? alcance, IAutorizacionInbound? autorizacion,
-        FilaEmpresaContratistaAImportar[] filas)
+        CancellationToken cancelacion, Func<DarDeAltaEmpresaContratistaCommand, Error?>? alEnviar, IAlcanceDatosService? alcance,
+        IAutorizacionInbound? autorizacion, FilaEmpresaContratistaAImportar[] filas, PuertaAccesoDatos? puerta = null)
     {
         _sender = new AltaPorElPipeline(new DarDeAltaEmpresaContratistaCommandHandler(
             _repositorio, _unitOfWork, new AutorizacionInboundQuePermite(), _contexto, new ContratosAccesoQueryContextFalso(),
             alcance ?? new AlcanceDatosServiceFalso(), new GestorCaeDelTenantDeOrigen()))
-        { AlEnviar = alEnviar };
-        return new ImportarEmpresasContratistasCommandHandler(autorizacion ?? new AutorizacionInboundQuePermite(), _sender)
+        {
+            AlEnviar = alEnviar
+        };
+        return new ImportarEmpresasContratistasCommandHandler(
+                autorizacion ?? new AutorizacionInboundQuePermite(), _sender, puerta ?? new PuertaAccesoDatos())
             .Handle(new ImportarEmpresasContratistasCommand(filas), cancelacion);
     }
 
@@ -76,18 +79,49 @@ public class ImportarEmpresasContratistasCommandTests
     }
 
     [Fact]
-    public async Task Si_quien_importa_cancela_no_se_envian_mas_filas()
+    public async Task Un_fallo_del_alta_que_no_es_de_la_fila_corta_el_lote_y_es_el_resultado_de_la_importacion()
     {
+        // La pestaña quedó con un contexto obsoleto a mitad de lote (GuardaPestanaObsoletaBehavior): valdría igual para todas las
+        // filas que faltan, así que no se envían ni se informan como rechazadas.
+        var obsoleta = Error.Crear(GuardaPestanaObsoletaBehavior<DarDeAltaEmpresaContratistaCommand, Result<EmpresaContratistaDadaDeAlta>>.CodigoError,
+            "La pestaña ya no corresponde a la organización activa.");
+        var enviadas = 0;
+
+        var resultado = await ImportarAsync(CancellationToken.None, alEnviar: _ => ++enviadas == 2 ? obsoleta : null,
+            alcance: null, autorizacion: null, filas:
+            [
+                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
+                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+                new FilaEmpresaContratistaAImportar(4, "B10380251", "Delta Montajes S.L."),
+            ]);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(obsoleta.Codigo);
+        _sender!.Enviadas.Should().Be(2, "la fila 4 ya no se envía");
+        _unitOfWork.VecesGuardado.Should().Be(1, "la fila 2, guardada antes del corte, persiste");
+    }
+
+    [Fact]
+    public async Task Si_quien_importa_cancela_o_se_cierra_el_circuito_no_se_envian_mas_filas()
+    {
+        FilaEmpresaContratistaAImportar[] filas =
+        [
+            new(2, CifLibre, "Montajes Moncayo S.L."),
+            new(3, CifContraparte, "Excavaciones Ebro S.L."),
+        ];
         using var cancelacion = new CancellationTokenSource();
 
-        var importar = () => ImportarAsync(cancelacion.Token, alEnviar: cancelacion.Cancel, alcance: null, autorizacion: null, filas:
-        [
-            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
-            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
-        ]);
-
+        var importar = () => ImportarAsync(cancelacion.Token, alEnviar: _ => { cancelacion.Cancel(); return null; }, null, null, filas);
         await importar.Should().ThrowAsync<OperationCanceledException>();
         _sender!.Enviadas.Should().Be(1, "la cancelación llega durante la primera fila y la segunda ya no se envía");
+
+        var puerta = new PuertaAccesoDatos();
+        var cerrar = default(Task);
+        var conCierre = () => ImportarAsync(CancellationToken.None, alEnviar: _ => { cerrar = puerta.CerrarAsync(TimeSpan.FromSeconds(1)); return null; }, null, null,
+            [new(2, "B10380251", "Delta Montajes S.L."), new(3, "B10380269", "Gamma Montajes S.L.")], puerta);
+        await conCierre.Should().ThrowAsync<OperationCanceledException>();
+        await cerrar!;
+        _sender!.Enviadas.Should().Be(1, "el circuito se cerró durante la primera fila");
     }
 
     /// <summary>El de la última importación: cuántas altas llegaron a enviarse.</summary>
@@ -163,19 +197,19 @@ public class ImportarEmpresasContratistasCommandTests
     [Fact]
     public async Task El_CIF_de_una_Empresa_fuera_del_alcance_se_rechaza_sin_reutilizarla_ni_nombrarla()
     {
-        var clienteB = Sembrar(Empresa.CrearComoCliente("Beta Cliente S.A.", CifClienteFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
+        var clienteEmpresarialB = Sembrar(Empresa.CrearComoCliente("Beta Cliente empresarial S.A.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
         var subcontrataB = Sembrar(Empresa.CrearComoSubcontrata("Delta Subcontrata de B S.L.", "B10380251", "Gestionada"));
-        _contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataB.Id, clienteB.Id, DateTime.UtcNow));
+        _contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataB.Id, clienteEmpresarialB.Id, DateTime.UtcNow));
         var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
 
-        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteFueraDeCartera, "Nombre escrito a mano S.L."));
+        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L."));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
         fila.EmpresaId.Should().BeNull("el Id de una Empresa que el Gestor CAE no puede elegir no sale de la importación");
         fila.Motivo.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Mensaje,
             "lo mismo que responde el alta mínima, y el alta de Empresa de Outbound, ante un CIF repetido");
-        fila.Motivo.Should().NotContain(clienteB.RazonSocial);
+        fila.Motivo.Should().NotContain(clienteEmpresarialB.RazonSocial);
         _repositorio.Empresas.Should().HaveCount(2);
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
@@ -185,7 +219,7 @@ public class ImportarEmpresasContratistasCommandTests
     {
         var ajena = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte), tenantId: Guid.NewGuid());
 
-        var resultado = await ImportarAsync(filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro Aragón S.L."));
+        var resultado = await ImportarAsync(filas: new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L."));
 
         var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
@@ -222,15 +256,19 @@ public class ImportarEmpresasContratistasCommandTests
         /// <summary>Si cada alta se envió dentro del ámbito de lote de la ventana de salud.</summary>
         public List<bool> DentroDelLote { get; } = [];
 
-        /// <summary>Se llama al enviar cada alta, antes de atenderla.</summary>
-        public Action? AlEnviar { get; set; }
+        /// <summary>
+        /// Se llama al enviar cada alta, antes de atenderla. Si devuelve un error, el alta responde con él sin llegar a su handler,
+        /// como haría un behavior del pipeline (la guarda de pestaña obsoleta, el gate comercial).
+        /// </summary>
+        public Func<DarDeAltaEmpresaContratistaCommand, Error?>? AlEnviar { get; init; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             var comando = request as DarDeAltaEmpresaContratistaCommand ?? throw new NotSupportedException(request.GetType().Name);
             Enviadas++;
             DentroDelLote.Add(AmbitoLoteDeSalud.Activo);
-            AlEnviar?.Invoke();
+            if (AlEnviar?.Invoke(comando) is { } error)
+                return (TResponse)(object)Result.Fallo<EmpresaContratistaDadaDeAlta>(error);
             await new DarDeAltaEmpresaContratistaCommandValidator().ValidateAndThrowAsync(comando, cancellationToken);
             return (TResponse)(object)await alta.Handle(comando, cancellationToken);
         }

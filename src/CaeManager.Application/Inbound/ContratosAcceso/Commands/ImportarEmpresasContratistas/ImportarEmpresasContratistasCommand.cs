@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Tenants.Encargo;
@@ -42,7 +43,10 @@ public sealed record InformeImportacionEmpresasContratistas(IReadOnlyList<FilaIm
 /// <para>
 /// Fila a fila, no todo o nada (decisión derivada de IN-34: el código vecino no fija la transaccionalidad de un alta masiva de
 /// Inbound): cada alta guarda su fila, una fila rechazada no deshace las anteriores y el informe dice qué pasó con cada una. Si una
-/// excepción inesperada corta el lote a medias, las filas ya guardadas persisten y el informe se pierde. Un
+/// excepción inesperada corta el lote a medias, las filas ya guardadas persisten y el informe se pierde. Un fallo del alta que
+/// no depende de la fila (contexto obsoleto, capacidad retirada, escritura cerrada del Tenant) también corta el lote: la
+/// importación devuelve ese error en vez de un informe con el resto de filas rechazadas por lo mismo, y las filas ya guardadas
+/// persisten. Si se cancela (o se cierra el circuito), no se envía ninguna fila más. Un
 /// segundo envío del mismo fichero no duplica nada: las filas ya creadas vuelven como reutilizadas.
 /// </para>
 /// <para>
@@ -76,7 +80,7 @@ public class ImportarEmpresasContratistasCommandValidator : AbstractValidator<Im
     }
 }
 
-public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound autorizacionInbound, ISender sender)
+public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta)
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
     // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
@@ -84,12 +88,30 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
     // alta al enviarla.
     private static readonly DarDeAltaEmpresaContratistaCommandValidator ValidadorAlta = new();
 
+    /// <summary>
+    /// Los rechazos del alta mínima que dependen de la fila: su CIF o su razón social. Cualquier otro fallo del alta (la pestaña
+    /// con un contexto obsoleto, la capacidad retirada a mitad de lote, la escritura cerrada del Tenant, un conflicto) no es de la
+    /// fila y valdría igual para todas las que faltan: corta el lote y es el resultado de la importación. Lista cerrada a
+    /// propósito: un código nuevo del alta corta el lote hasta que alguien decida que es de la fila.
+    /// </summary>
+    private static readonly HashSet<string> RechazosDeFila =
+    [
+        DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Codigo,
+        DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Codigo,
+        DarDeAltaEmpresaContratistaCommandHandler.CodigoEsEmpresaPropia,
+    ];
+
     public async Task<Result<InformeImportacionEmpresasContratistas>> Handle(
         ImportarEmpresasContratistasCommand request, CancellationToken cancellationToken)
     {
         // La misma capacidad que cada alta: sin ella no se lee ninguna fila ni se envía ningún alta.
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad);
+
+        // Un lote largo retiene la puerta de acceso a datos del circuito (reentrante para sus altas): si el circuito se cierra, se
+        // le pide que termine, y entre filas no se envía ninguna más.
+        using var cancelacion = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, puerta.AlCerrarse);
+        var token = cancelacion.Token;
 
         var informe = new List<FilaImportadaEmpresaContratista>(request.Filas.Count);
         var aceptadasPorCif = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -99,9 +121,9 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         using var lote = AmbitoLoteDeSalud.Abrir();
         foreach (var fila in request.Filas)
         {
-            // Entre filas: si quien importa se va o cancela, no se envían más altas. Las filas ya guardadas persisten (ver la
-            // nota de clase); el informe de las que no llegaron a enviarse no existe.
-            cancellationToken.ThrowIfCancellationRequested();
+            // Entre filas: si quien importa cancela o se cierra el circuito, no se envían más altas. Las filas ya guardadas
+            // persisten (ver la nota de clase); el informe de las que no llegaron a enviarse no existe.
+            token.ThrowIfCancellationRequested();
             var cif = (fila.Cif ?? string.Empty).Trim();
             // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
             var clave = cif.ToUpperInvariant();
@@ -111,22 +133,25 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
                 continue;
             }
 
-            var resultado = await AltaAsync(fila, cif, cancellationToken);
-            informe.Add(resultado);
-            if (resultado.Resultado != ResultadoFilaEmpresaContratista.Rechazada)
+            var (resultado, corte) = await AltaAsync(fila, cif, token);
+            if (corte is not null)
+                return Result.Fallo<InformeImportacionEmpresasContratistas>(corte);
+            informe.Add(resultado!);
+            if (resultado!.Resultado != ResultadoFilaEmpresaContratista.Rechazada)
                 aceptadasPorCif[clave] = fila.Fila;
         }
 
         return Result.Exito(new InformeImportacionEmpresasContratistas(informe));
     }
 
-    private async Task<FilaImportadaEmpresaContratista> AltaAsync(
+    /// <summary>La fila del informe o, si el alta falló por algo que no es de la fila, el error que corta el lote.</summary>
+    private async Task<(FilaImportadaEmpresaContratista? Fila, Error? Corte)> AltaAsync(
         FilaEmpresaContratistaAImportar fila, string cif, CancellationToken cancellationToken)
     {
         var comando = new DarDeAltaEmpresaContratistaCommand(cif, fila.RazonSocial ?? string.Empty);
         var validacion = await ValidadorAlta.ValidateAsync(comando, cancellationToken);
         if (!validacion.IsValid)
-            return Rechazada(fila, cif, string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct()));
+            return (Rechazada(fila, cif, string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct())), null);
 
         Result<EmpresaContratistaDadaDeAlta> alta;
         try
@@ -136,16 +161,16 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         catch (ValidationException invalida)
         {
             // Defensa: la validación del alta (ValidationBehavior) corre antes de su handler, así que la fila no ha escrito nada.
-            return Rechazada(fila, cif, string.Join(" ", invalida.Errors.Select(e => e.ErrorMessage).Distinct()));
+            return (Rechazada(fila, cif, string.Join(" ", invalida.Errors.Select(e => e.ErrorMessage).Distinct())), null);
         }
 
         if (alta.EsFallido)
-            return Rechazada(fila, cif, alta.Error.Mensaje);
+            return RechazosDeFila.Contains(alta.Error.Codigo) ? (Rechazada(fila, cif, alta.Error.Mensaje), null) : (null, alta.Error);
 
-        return new FilaImportadaEmpresaContratista(
+        return (new FilaImportadaEmpresaContratista(
             fila.Fila, cif,
             alta.Valor.Reutilizada ? ResultadoFilaEmpresaContratista.Reutilizada : ResultadoFilaEmpresaContratista.Creada,
-            alta.Valor.Id, Motivo: null);
+            alta.Valor.Id, Motivo: null), null);
     }
 
     private static FilaImportadaEmpresaContratista Rechazada(FilaEmpresaContratistaAImportar fila, string cif, string motivo) =>
