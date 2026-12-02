@@ -46,13 +46,48 @@ public class ImportarEmpresasContratistasCommandTests
     }
 
     private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
-        IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, params FilaEmpresaContratistaAImportar[] filas)
+        IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, params FilaEmpresaContratistaAImportar[] filas) =>
+        ImportarAsync(CancellationToken.None, alEnviar: null, alcance, autorizacion, filas);
+
+    private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
+        CancellationToken cancelacion, Action? alEnviar, IAlcanceDatosService? alcance, IAutorizacionInbound? autorizacion,
+        FilaEmpresaContratistaAImportar[] filas)
     {
         _sender = new AltaPorElPipeline(new DarDeAltaEmpresaContratistaCommandHandler(
             _repositorio, _unitOfWork, new AutorizacionInboundQuePermite(), _contexto, new ContratosAccesoQueryContextFalso(),
-            alcance ?? new AlcanceDatosServiceFalso(), new GestorCaeDelTenantDeOrigen()));
+            alcance ?? new AlcanceDatosServiceFalso(), new GestorCaeDelTenantDeOrigen()))
+        { AlEnviar = alEnviar };
         return new ImportarEmpresasContratistasCommandHandler(autorizacion ?? new AutorizacionInboundQuePermite(), _sender)
-            .Handle(new ImportarEmpresasContratistasCommand(filas), CancellationToken.None);
+            .Handle(new ImportarEmpresasContratistasCommand(filas), cancelacion);
+    }
+
+    [Fact]
+    public async Task Cada_alta_se_envia_dentro_del_lote_de_salud_y_el_lote_se_cierra_al_terminar()
+    {
+        var resultado = await ImportarAsync(filas:
+        [
+            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
+            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+        ]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _sender!.DentroDelLote.Should().Equal(true, true);
+        AmbitoLoteDeSalud.Activo.Should().BeFalse("la importación cuenta una vez, fuera del lote, al terminar");
+    }
+
+    [Fact]
+    public async Task Si_quien_importa_cancela_no_se_envian_mas_filas()
+    {
+        using var cancelacion = new CancellationTokenSource();
+
+        var importar = () => ImportarAsync(cancelacion.Token, alEnviar: cancelacion.Cancel, alcance: null, autorizacion: null, filas:
+        [
+            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
+            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+        ]);
+
+        await importar.Should().ThrowAsync<OperationCanceledException>();
+        _sender!.Enviadas.Should().Be(1, "la cancelación llega durante la primera fila y la segunda ya no se envía");
     }
 
     /// <summary>El de la última importación: cuántas altas llegaron a enviarse.</summary>
@@ -184,10 +219,18 @@ public class ImportarEmpresasContratistasCommandTests
     {
         public int Enviadas { get; private set; }
 
+        /// <summary>Si cada alta se envió dentro del ámbito de lote de la ventana de salud.</summary>
+        public List<bool> DentroDelLote { get; } = [];
+
+        /// <summary>Se llama al enviar cada alta, antes de atenderla.</summary>
+        public Action? AlEnviar { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             var comando = request as DarDeAltaEmpresaContratistaCommand ?? throw new NotSupportedException(request.GetType().Name);
             Enviadas++;
+            DentroDelLote.Add(AmbitoLoteDeSalud.Activo);
+            AlEnviar?.Invoke();
             await new DarDeAltaEmpresaContratistaCommandValidator().ValidateAndThrowAsync(comando, cancellationToken);
             return (TResponse)(object)await alta.Handle(comando, cancellationToken);
         }

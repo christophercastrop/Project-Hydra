@@ -80,8 +80,8 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
     // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
-    // llegue al pipeline como excepción (LoggingBehavior la contaría como fallo de salud y la registraría con su traza). El
-    // pipeline sigue validando el alta al enviarla.
+    // llegue al pipeline como excepción (LoggingBehavior la registraría como error con su traza). El pipeline sigue validando el
+    // alta al enviarla.
     private static readonly DarDeAltaEmpresaContratistaCommandValidator ValidadorAlta = new();
 
     public async Task<Result<InformeImportacionEmpresasContratistas>> Handle(
@@ -94,8 +94,14 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         var informe = new List<FilaImportadaEmpresaContratista>(request.Filas.Count);
         var aceptadasPorCif = new Dictionary<string, int>(StringComparer.Ordinal);
 
+        // Las altas por fila no cuentan en la ventana de salud: un rechazo de negocio por fila no es un fallo del sistema, y esta
+        // importación cuenta una vez al terminar (AmbitoLoteDeSalud).
+        using var lote = AmbitoLoteDeSalud.Abrir();
         foreach (var fila in request.Filas)
         {
+            // Entre filas: si quien importa se va o cancela, no se envían más altas. Las filas ya guardadas persisten (ver la
+            // nota de clase); el informe de las que no llegaron a enviarse no existe.
+            cancellationToken.ThrowIfCancellationRequested();
             var cif = (fila.Cif ?? string.Empty).Trim();
             // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
             var clave = cif.ToUpperInvariant();
@@ -125,7 +131,6 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         Result<EmpresaContratistaDadaDeAlta> alta;
         try
         {
-            // shortcut: rechazos por fila cuentan en VentanaSaludOperativa; arreglar con ámbito de lote antes de exponer el endpoint (parte 2)
             alta = await sender.Send(comando, cancellationToken);
         }
         catch (ValidationException invalida)

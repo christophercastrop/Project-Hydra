@@ -387,6 +387,73 @@ public class LoggingBehaviorTests
         medidas.Should().BeEmpty("navegar o reemplazar un debounce no es ni éxito ni fallo del servicio");
     }
 
+    // IN-34, parte 2: el ámbito de lote de la ventana de salud. 50 desenlaces llenan la ventana (VentanaSaludOperativa), y con 50
+    // fallos seguidos la tasa de error es del 100 %: si contasen, saldría la alerta crítica.
+
+    private static LoggingBehavior<FalsoCommand, Result> ConVentana(AlertaOperativaFalsa alerta) =>
+        new(new FabricaLoggerFalsa(), new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId), new TenantActualFalso(TenantId),
+            new VentanaSaludOperativa(alerta));
+
+    private static readonly Error RechazoDeNegocio = Error.Crear("Empresa.CifDuplicado", "Ya existe una Empresa con este CIF.");
+
+    [Fact]
+    public async Task Un_rechazo_anidado_en_un_lote_no_cuenta_en_la_ventana_de_salud_y_sigue_en_el_log()
+    {
+        var alerta = new AlertaOperativaFalsa();
+        var fabrica = new FabricaLoggerFalsa();
+        var behavior = new LoggingBehavior<FalsoCommand, Result>(
+            fabrica, new CurrentUserServiceFalso(UsuarioId, "GestorCae", TenantId), new TenantActualFalso(TenantId),
+            new VentanaSaludOperativa(alerta));
+
+        using (AmbitoLoteDeSalud.Abrir())
+        {
+            for (var i = 0; i < 50; i++)
+                await behavior.Handle(new FalsoCommand("x"), _ => Task.FromResult(Result.Fallo(RechazoDeNegocio)), CancellationToken.None);
+            // Una excepción anidada tampoco cuenta aquí: sube hasta la petición de lote, que cuenta al terminar.
+            var lanzar = () => behavior.Handle(new FalsoCommand("x"), _ => throw new InvalidOperationException(), CancellationToken.None);
+            await lanzar.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        alerta.Alertas.Should().BeEmpty("los rechazos por fila de un lote no son fallos del sistema");
+        fabrica.Logger.Eventos.Should().HaveCount(51, "fuera de la ventana de salud, cada envío anidado se sigue registrando");
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_nivel_superior_si_cuenta_en_la_ventana_de_salud_tambien_despues_de_cerrar_un_lote()
+    {
+        var alerta = new AlertaOperativaFalsa();
+        var behavior = ConVentana(alerta);
+
+        using (AmbitoLoteDeSalud.Abrir())
+            await behavior.Handle(new FalsoCommand("x"), _ => Task.FromResult(Result.Fallo(RechazoDeNegocio)), CancellationToken.None);
+        for (var i = 0; i < 50; i++)
+            await behavior.Handle(new FalsoCommand("x"), _ => Task.FromResult(Result.Fallo(RechazoDeNegocio)), CancellationToken.None);
+
+        alerta.Alertas.Should().ContainSingle(a => a.Nivel == NivelAlertaOperativa.Critica);
+    }
+
+    [Fact]
+    public async Task Una_tarea_que_copio_el_lote_vuelve_a_contar_cuando_el_lote_se_cierra()
+    {
+        var alerta = new AlertaOperativaFalsa();
+        var behavior = ConVentana(alerta);
+        var cerrado = new TaskCompletionSource();
+        Task tarea;
+
+        using (AmbitoLoteDeSalud.Abrir())
+            tarea = Task.Run(async () =>
+            {
+                await cerrado.Task;
+                for (var i = 0; i < 50; i++)
+                    await behavior.Handle(new FalsoCommand("x"), _ => Task.FromResult(Result.Fallo(RechazoDeNegocio)), CancellationToken.None);
+            });
+        cerrado.SetResult();
+        await tarea;
+
+        alerta.Alertas.Should().ContainSingle(a => a.Nivel == NivelAlertaOperativa.Critica,
+            "un lote cerrado no deja de contar en una tarea que siguió viva");
+    }
+
     private static LoggingBehavior<TRequest, TResponse> Construir<TRequest, TResponse>(
         FabricaLoggerFalsa fabrica, IClienteActivoSeleccionado? seleccion = null)
         where TRequest : notnull

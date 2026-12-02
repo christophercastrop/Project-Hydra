@@ -1173,6 +1173,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IPlantillaDocumentosService, ClosedXmlPlantillaDocumentosService>();
         services.AddScoped<IPlantillaCombinadaService, ClosedXmlPlantillaCombinadaService>();
         services.AddScoped<IPlantillaMaestraService, ClosedXmlPlantillaMaestraService>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas.ILectorEmpresasContratistasXlsx,
+            Inbound.Importacion.ClosedXmlLectorEmpresasContratistas>();
 
         return services;
     }
