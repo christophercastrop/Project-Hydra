@@ -15,7 +15,9 @@ namespace CaeManager.Architecture.Tests;
 /// Mide el texto de <c>src</c> sin comentarios. Las pruebas de comportamiento que lo acompañan
 /// (<c>ViaDeOperacionInboundTests.La_via_Inbound_no_lee_ninguna_Asignacion_de_Cartera</c> y
 /// <c>AlcanceConPapelInboundTests</c>, con un contexto sin servidor) observan la ejecución; esta fija la forma, para que
-/// un cambio futuro no vuelva a abrir la puerta sin que nadie lo decida.
+/// un cambio futuro no vuelva a abrir la puerta sin que nadie lo decida. Solo ve el literal `AsignacionesCartera` dentro
+/// de los miembros nombrados y la forma de `ObtenerCarteraAsync`: una llamada indirecta a la lectura de cartera desde la
+/// rama Inbound del alcance la detectan las pruebas de comportamiento, no esta.
 /// </para>
 /// </summary>
 public class CarteraInboundNoAutorizaTests

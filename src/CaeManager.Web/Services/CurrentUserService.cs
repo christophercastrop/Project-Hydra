@@ -252,8 +252,8 @@ public class CurrentUserService(
     /// (decisión Chris 2026-10-20): el rol de sesión en origen, salvo que la sesión esté
     /// limitada a Consulta por login local; entonces, el perfil anterior a esa restricción
     /// (<see cref="RestriccionLoginLocalClaimsTransformation.TipoClaimPerfilAntesDeRestringir"/>),
-    /// para que la restricción nunca amplíe el alcance de un Gestor CAE de su cartera a toda la
-    /// operación. No es rol efectivo: el rol sigue siendo <see cref="RolDeSesionEnOrigen"/>.
+    /// para que la restricción nunca amplíe el alcance de un Gestor CAE en Outbound de su cartera a
+    /// toda la operación (con papel Inbound su alcance ya es la operación entera, Q25, opción B). No es rol efectivo: el rol sigue siendo <see cref="RolDeSesionEnOrigen"/>.
     ///
     /// <para>
     /// Si el claim de la restricción existe, manda aunque esté vacío: la cuenta no traía rol

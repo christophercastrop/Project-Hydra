@@ -1,5 +1,3 @@
-using CaeManager.Application.Operaciones;
-using CaeManager.Domain.Operaciones;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Persistence;

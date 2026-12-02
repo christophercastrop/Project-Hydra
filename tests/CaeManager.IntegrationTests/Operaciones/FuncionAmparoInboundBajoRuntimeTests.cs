@@ -193,8 +193,13 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// El alcance a partir de las señales de papel y de vía de Operación del doble de usuario: no consulta la base, así que
+    /// no prueba la línea Inbound (la fija la vía Inbound de arriba). Fija que con papel Inbound la Gestora CAE no necesita
+    /// cartera y que con papel Outbound la sigue necesitando.
+    /// </summary>
     [Fact]
-    public async Task Con_papel_Inbound_la_Gestora_CAE_sin_cartera_alcanza_el_Tenant_entero_y_con_papel_Outbound_no()
+    public async Task Con_las_senales_de_papel_Inbound_la_Gestora_CAE_sin_cartera_alcanza_el_Tenant_entero_y_con_papel_Outbound_no()
     {
         var gestora = Guid.NewGuid();
         var (propietario, _) = _casos["con línea"];
@@ -246,6 +251,7 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
                 contexto, contexto, gestora, _operador.Id, propietario, operacionId, "GestorCae", ahora, default))
             .Should().BeNull("sin papel Inbound, AlcanceDatosService no da ningún alcance Inbound");
     }
+
     [Fact]
     public async Task Es_SECURITY_DEFINER_con_search_path_fijo_solo_devuelve_un_booleano_y_no_concede_la_tabla()
     {

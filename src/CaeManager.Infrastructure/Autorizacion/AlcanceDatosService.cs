@@ -357,7 +357,8 @@ public class AlcanceDatosService(
     /// escritura:
     /// <list type="bullet">
     /// <item>en un Tenant beneficiario delegado al que se entra por Asignación de Operación con
-    /// perfil de origen Gestor CAE, el de su Asignación de Cartera;</item>
+    /// perfil de origen Gestor CAE, en Outbound el de su Asignación de Cartera y con papel Inbound el
+    /// Tenant entero de la operación (Q25, opción B);</item>
     /// <item>un Gestor CAE o Coordinador CAE conserva el alcance de su rol real en vez del acceso
     /// total de Consulta (defecto corregido el 2026-10-22): en su Tenant de origen, su cartera o la
     /// de su equipo; por la vía de Operación, el Coordinador CAE alcanza el Tenant entero por

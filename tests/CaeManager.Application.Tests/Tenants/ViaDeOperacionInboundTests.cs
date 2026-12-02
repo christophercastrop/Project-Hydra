@@ -302,24 +302,28 @@ public class ViaDeOperacionInboundTests
         (await Revalidar(sinLinea, vigente.Id, rol)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task La_operacion_Inbound_de_otro_Operador_CAE_no_autoriza_a_esta_organizacion()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task La_operacion_Inbound_de_otro_Operador_CAE_no_autoriza_a_esta_organizacion(string rol)
     {
         var deOtro = Inbound(operador: Guid.NewGuid());
         var contexto = new ConLineaInbound([deOtro], [Cartera(deOtro)], [TenantTce]);
 
-        (await ElegirInbound(contexto, "Administrador")).Should().BeNull();
-        (await Revalidar(contexto, deOtro.Id, "Administrador")).Should().BeNull();
+        (await ElegirInbound(contexto, rol)).Should().BeNull();
+        (await Revalidar(contexto, deOtro.Id, rol)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Ni_el_Tenant_TCE_suspendido_ni_el_Operador_CAE_suspendido_se_abren_con_papel_Inbound()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task Ni_el_Tenant_TCE_suspendido_ni_el_Operador_CAE_suspendido_se_abren_con_papel_Inbound(string rol)
     {
         var operacion = Inbound();
 
-        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [TenantTce]), "Administrador"))
+        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [TenantTce]), rol))
             .Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [OperadorCaeExterno]), "Administrador"))
+        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [OperadorCaeExterno]), rol))
             .Should().BeNull();
     }
 
