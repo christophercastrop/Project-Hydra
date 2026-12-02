@@ -892,6 +892,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IEmpresasQueryContext"),
+        // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
+        // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
+        ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "IEmpresasQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "IEmpresasQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "IUsuarioControlAccesoCentroRepository"),
         // Registrar entrada y salida (AF-06b): reevalúan con el mismo ComprobadorCredencialEnCentro que la comprobación, así que
         // leen lo mismo que ella salvo la razón social. Escriben solo en su propia feature (RegistrosAcceso).
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IUsuarioControlAccesoCentroRepository"),
