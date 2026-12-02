@@ -25,7 +25,6 @@
 # entrado en origin/main después van aparte).
 ApiKeys.Queries.ObtenerClavesApi :: ObtenerClavesApiQueryHandler[ApiKeys.Queries.ObtenerClavesApi.ObtenerClavesApiQuery] = 1
 ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion :: ObtenerClavesApiDeMiOrganizacionQueryHandler[ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion.ObtenerClavesApiDeMiOrganizacionQuery] = 1
-Asignaciones.Queries.ObtenerTrabajadoresVisitaSinAsignacion :: ObtenerTrabajadoresVisitaSinAsignacionQueryHandler[Asignaciones.Queries.ObtenerTrabajadoresVisitaSinAsignacion.ObtenerTrabajadoresVisitaSinAsignacionQuery] = 1
 AsistenteIa.Candidatos :: ComprobarInstruccionIaCarteraQueryHandler[AsistenteIa.Candidatos.ComprobarInstruccionIaCarteraQuery] = 1
 AsistenteIa.Queries.PreguntarAlAsistente :: PreguntarAlAsistenteQueryHandler[AsistenteIa.Queries.PreguntarAlAsistente.PreguntarAlAsistenteQuery] = 1
 AsistenteIa.Queries.ProponerPlan :: ProponerPlanAsistenteQueryHandler[AsistenteIa.Queries.ProponerPlan.ProponerPlanAsistenteQuery] = 1
@@ -116,7 +115,6 @@ Dashboard.Queries :: ObtenerPreferenciaDashboardQueryHandler[Dashboard.Queries.O
 Dashboard.Queries :: ObtenerSerieCuadroDireccionQueryHandler[Dashboard.Queries.ObtenerSerieCuadroDireccionQuery] = 1
 Dashboard.Queries :: ObtenerTenantsCuadroDireccionQueryHandler[Dashboard.Queries.ObtenerTenantsCuadroDireccionQuery] = 1
 Dashboard.TarifasOperadorCae :: ObtenerTarifasOperadorCaeQueryHandler[Dashboard.TarifasOperadorCae.ObtenerTarifasOperadorCaeQuery] = 1
-Documentos.Queries.DetectarCamposDocumento :: DetectarCamposDocumentoQueryHandler[Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQuery] = 1
 Documentos.Queries.ObtenerFirmaGuardadaUsuario :: ObtenerFirmaGuardadaUsuarioQueryHandler[Documentos.Queries.ObtenerFirmaGuardadaUsuario.ObtenerFirmaGuardadaUsuarioQuery] = 1
 DocumentosIa.Queries :: ObtenerAuditoriaIaQueryHandler[DocumentosIa.Queries.ObtenerAuditoriaIaQuery] = 1
 Empresas.Queries.BuscarEmpresaPorCif :: BuscarEmpresaPorCifQueryHandler[Empresas.Queries.BuscarEmpresaPorCif.BuscarEmpresaPorCifQuery] = 1
