@@ -40,7 +40,9 @@ public class RequisitosOla1BajoRuntimeTests : IAsyncLifetime
         BloqueaAcceso: true, Criterio: null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
         AmbitoDocumentoRequisito.GeneralTec);
 
-    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    // Base sin crear, no clon de la plantilla: este fichero maneja el migrador (vuelve a la migración anterior y reaplica
+    // la del cambio), así que migra desde cero en InitializeAsync. Lo exige ClonDeLaPlantillaSoloParaQuienNoMigraTests.
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionDeBaseVacia();
     private readonly Tenant _tceX = new("Tenant TCE X");
     private readonly Tenant _tceY = new("Tenant TCE Y");
     private readonly Guid _usuarioX = Guid.NewGuid();
