@@ -1465,6 +1465,11 @@ using (var scope = app.Services.CreateScope())
         // ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
         await LineaInboundDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El marcador de Tenant TEC participante (D3) de sus tres Tenants TEC, con el mismo rol y por la misma razón: el
+        // trigger proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario (ver
+        // ParticipanteTecDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
+        await ParticipanteTecDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // El control de acceso físico de esa siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).

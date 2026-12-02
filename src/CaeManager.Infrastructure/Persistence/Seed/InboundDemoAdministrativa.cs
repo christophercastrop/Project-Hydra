@@ -56,10 +56,12 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 ///
 /// <para>
 /// <b>Dos identidades, como en el arranque.</b> Todo el lote va con el contexto de tráfico, bajo RLS y dentro del ámbito de
-/// su Tenant. La identidad de bootstrap se usa para dos cosas, las mismas que en el arranque de Development o en el del
+/// su Tenant. La identidad de bootstrap se usa para tres cosas, las mismas que en el arranque de Development o en el del
 /// piloto Outbound: la línea Inbound del Tenant TCE (<see cref="LineaInboundDemoSeeder.ContratarLineaAsync"/>; en
-/// <c>ProductosContratados</c> cae_app_runtime solo lee) y el backfill de asignaciones
-/// (<see cref="AsignacionesOperativasBackfillSeeder"/>). Por eso el modo se lanza con el servicio <c>migrador</c>.
+/// <c>ProductosContratados</c> cae_app_runtime solo lee), el marcador de Tenant TEC participante de los tres Tenants TEC
+/// (<see cref="ParticipanteTecDemoSeeder.MarcarTenantsTecAsync"/>; el trigger <c>proteger_es_participante_tec</c> se lo niega
+/// a cae_app_runtime) y el backfill de asignaciones (<see cref="AsignacionesOperativasBackfillSeeder"/>). Por eso el modo se
+/// lanza con el servicio <c>migrador</c>.
 /// </para>
 ///
 /// <para>
@@ -268,8 +270,13 @@ public static class InboundDemoAdministrativa
 
         // Con la identidad de bootstrap, como en el arranque: la línea Inbound del Tenant TCE (D10 y DN-7) y, como en el
         // piloto Outbound, la delegación de soporte —apagada— y el backfill de asignaciones de los Tenants recién creados.
+        // En el mismo contexto, el marcador de Tenant TEC participante (D3) de los tres Tenants TEC: el trigger
+        // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario.
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
+        {
             await LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap, logger, cancellationToken);
+            await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+        }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
             await AsignacionesOperativasBackfillSeeder.SeedAsync(dbContextBootstrap, logger, cancellationToken);

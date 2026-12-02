@@ -95,6 +95,8 @@ public sealed class InboundDemoSeederFixture : IAsyncLifetime
         // Como en Program.cs: la línea Inbound, con el contexto de bootstrap y después de la siembra que crea su Tenant.
         await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         await LineaInboundDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        // Y, como en Program.cs, el marcador de Tenant TEC participante de sus tres Tenants TEC, con el mismo contexto.
+        await ParticipanteTecDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     public Task DisposeAsync() => Arnes.DisposeAsync().AsTask();
@@ -193,6 +195,40 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
 
         foreach (var tec in new[] { InboundDemoSeeder.NombreTenantMoncayo, InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano })
             (await EnTenantAsync(tec, db => db.ProductosContratados.CountAsync())).Should().Be(0, $"{tec} no contrata la línea Inbound");
+    }
+
+    /// <summary>
+    /// D3 en la demo: los tres Tenants TEC llevan el marcador de Tenant TEC participante, puesto con el contexto de bootstrap
+    /// (el trigger proteger_es_participante_tec rechaza al runtime), y ningún otro Tenant de la base lo lleva, tampoco el
+    /// Tenant TCE. Se lee con el contexto de bootstrap, que ve todos los Tenants de la base.
+    /// </summary>
+    [Fact]
+    public async Task Solo_los_tres_Tenants_TEC_llevan_el_marcador_de_participante_TEC()
+    {
+        var marcados = await MarcadosAsync();
+
+        marcados.Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec,
+            "los Tenants TEC de la siembra, y ninguno más: ni el Tenant TCE ni el de plataforma ni los de otras siembras");
+        marcados.Should().NotContain(InboundDemoSeeder.NombreTenantTce);
+    }
+
+    /// <summary>
+    /// Idempotencia del marcador: otra pasada no lo quita ni lo pone en otro Tenant. Que tampoco escribe nada (ni la columna ni
+    /// su registro de auditoría) lo mide <see cref="Una_segunda_siembra_no_escribe_nada"/>, que cuenta la auditoría de los
+    /// cuatro Tenants.
+    /// </summary>
+    [Fact]
+    public async Task Una_segunda_siembra_no_desmarca_ni_marca_otro_Tenant()
+    {
+        await fixture.SembrarAsync();
+
+        (await MarcadosAsync()).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+    }
+
+    private async Task<List<string>> MarcadosAsync()
+    {
+        await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        return await bootstrap.Tenants.IgnoreQueryFilters().Where(t => t.EsParticipanteTec).Select(t => t.Nombre).ToListAsync();
     }
 
     [Fact]
@@ -462,6 +498,36 @@ public sealed class InboundDemoSeederMarcadorTests : IAsyncLifetime
         // La retirada aplica la misma regla: un Tenant con el nombre de la siembra pero sin marcador podría ser real.
         var retirada = () => RetiradaTenantDemoService.ValidarTenantRetirableAsync(sp.GetRequiredService<CaeManagerDbContext>(), ajeno.Id);
         await retirada.Should().ThrowAsync<InvalidOperationException>().WithMessage("*NO lleva el marcador de datos de demo*");
+    }
+
+    /// <summary>
+    /// El marcador de Tenant TEC participante, con el rol propietario, tampoco se pone sin los tres Tenants TEC de la siembra
+    /// ni sobre uno que se llama como ellos pero no lleva el marcador de datos de demo: podría ser un Tenant real.
+    /// </summary>
+    [Fact]
+    public async Task Sin_los_Tenants_TEC_o_sin_su_marcador_de_demo_no_se_marca_ninguno()
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        var sp = ambito.ServiceProvider;
+        await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+
+        var sinTenants = () => ParticipanteTecDemoSeeder.SeedAsync(bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await sinTenants.Should().ThrowAsync<InvalidOperationException>().WithMessage("*necesita el Tenant*");
+
+        // Un Tenant que se llama como el primer Tenant TEC de la siembra pero no lleva el marcador de datos de demo.
+        var ajeno = new CaeManager.Domain.Tenants.Tenant(InboundDemoSeeder.NombreTenantMoncayo, CaeManager.Domain.Tenants.PerfilVocabularioTenant.ClienteDirecto);
+        using (AmbitoTenantExplicito.Establecer(ajeno.Id))
+        {
+            bootstrap.Tenants.Add(ajeno);
+            await bootstrap.SaveChangesAsync();
+        }
+
+        var sinMarcador = () => ParticipanteTecDemoSeeder.SeedAsync(bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await sinMarcador.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no tiene el marcador de datos de demo*");
+
+        await using var lectura = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        (await lectura.Tenants.CountAsync(t => t.EsParticipanteTec)).Should().Be(0,
+            "se comprueban los tres Tenants antes de escribir en ninguno, y el que existe no es de la demo");
     }
 }
 

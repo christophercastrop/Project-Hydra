@@ -96,6 +96,21 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
         fixture.SalidaPrimera.Should().Contain("Autoverificación: el lote es el que la siembra declara");
     }
 
+    /// <summary>
+    /// D3 en staging: la vía administrativa marca como participantes TEC los tres Tenants TEC del lote, con la identidad de
+    /// bootstrap del servicio migrador, y ningún otro Tenant; el Tenant TCE no.
+    /// </summary>
+    [Fact]
+    public async Task Marca_como_participantes_TEC_solo_los_tres_Tenants_TEC_del_lote()
+    {
+        using var ambito = Arnes.Servicios.CreateScope();
+        await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        var marcados = await bootstrap.Tenants.IgnoreQueryFilters().Where(t => t.EsParticipanteTec).Select(t => t.Nombre).ToListAsync();
+
+        marcados.Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        marcados.Should().NotContain(InboundDemoSeeder.NombreTenantTce);
+    }
+
     [Fact]
     public void No_intenta_enviar_ningun_correo()
     {
