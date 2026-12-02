@@ -291,7 +291,8 @@ public partial class LoginLocalEnAsignacionDelegadaTests
         }
 
         public Task AplicarMiddlewareAsync() => new RolEfectivoDelWorkspaceMiddleware(_ => Task.CompletedTask)
-            .InvokeAsync(Contexto, Seleccion, Servicio, Servicio, NullLogger<RolEfectivoDelWorkspaceMiddleware>.Instance);
+            .InvokeAsync(Contexto, Seleccion, Servicio, Servicio, new RegistroDeCambiosDeRolEfectivo(TimeProvider.System),
+                NullLogger<RolEfectivoDelWorkspaceMiddleware>.Instance);
 
         public void Dispose() => proveedor.Dispose();
     }
