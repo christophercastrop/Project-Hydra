@@ -43,8 +43,8 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     }
 
     public Task<bool> ExisteConRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
-        // Como la consulta real: el filtro global deja fuera las bajas y compara sin distinguir mayúsculas.
-        Task.FromResult(Empresas.Any(e => !e.EstaEliminado
+        // Como la consulta real: el filtro global deja fuera las bajas y los otros Tenants, y compara sin distinguir mayúsculas.
+        Task.FromResult(Empresas.Any(e => !e.EstaEliminado && e.TenantId == TenantPropietarioId
             && string.Equals(e.RazonSocial, razonSocial, StringComparison.OrdinalIgnoreCase) && e.Id != excluirId));
 
     public Guid TenantPropietarioId { get; set; }
