@@ -118,6 +118,8 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.ExcepcionesRequisito => ExcepcionesRequisito.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.EquivalenciasDocumentales => EquivalenciasDocumentales.AsNoTracking();
 
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CatalogoActividades => Set<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo>();

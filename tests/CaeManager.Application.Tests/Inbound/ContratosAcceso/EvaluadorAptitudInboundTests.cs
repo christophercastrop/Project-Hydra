@@ -32,6 +32,7 @@ public class EvaluadorAptitudInboundTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
@@ -39,6 +40,7 @@ public class EvaluadorAptitudInboundTests
 
     public EvaluadorAptitudInboundTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         _contrato = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -164,11 +166,65 @@ public class EvaluadorAptitudInboundTests
         filtrada.Trabajadores.Single().Dto.Should().BeEquivalentTo(completa.Trabajadores.Single().Dto);
         filtrada.Trabajadores.Single().ContratoOrigenAjenoId.Should().Be(completa.Trabajadores.Single().ContratoOrigenAjenoId);
     }
+    [Fact]
+    public async Task Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_y_manda_el_nivel_que_peor_esta()
+    {
+        // El Centro pide la formación con 12 meses y tolerancia de 15 días; el Cliente empresarial, la misma con 6 meses.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _formacion, ModoVigenciaRequisito.Fija, 6);
+        _plantillas.Plantillas.Add(exigencias);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 3, 1)); // vale para el Centro, vencida para el Cliente
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var evaluada = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject;
+
+        evaluada.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        evaluada.Dto.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        evaluada.Dto.FechaVencimiento.Should().Be(new DateOnly(2026, 9, 1));
+        evaluada.Pendientes.Should().ContainSingle("un requisito que piden dos capas se pide una vez")
+            .Which.Nombre.Should().Be(_formacion.Nombre);
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_vigente_del_Trabajador_quita_el_requisito_y_el_de_otro_Trabajador_no()
+    {
+        var plantilla = _plantillas.Plantillas.Single();
+        var formacion = plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        var pilar = Guid.NewGuid();
+        var ivan = Guid.NewGuid();
+        foreach (var (id, nombre) in new[] { (pilar, "Pilar Sanjuán Aznar"), (ivan, "Iván Bescós Lacasa") })
+            Dar(id, nombre, _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, formacion, pilar, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
+
+        var evaluacion = await Evaluar(null);
+
+        evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar).Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan).Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
+    [Fact]
+    public async Task Una_evidencia_de_un_tipo_equivalente_acredita_el_requisito()
+    {
+        var plantilla = _plantillas.Plantillas.Single();
+        var formacion = plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        var equivalente = Tipo("Certificado de formación IPAF", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(equivalente, formacion));
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", equivalente, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evaluador = new EvaluadorAptitudInbound(
-            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             new AlcanceDatosServiceFalso());
         return await evaluador.EvaluarAsync(_centro, trabajador, CancellationToken.None);
     }
