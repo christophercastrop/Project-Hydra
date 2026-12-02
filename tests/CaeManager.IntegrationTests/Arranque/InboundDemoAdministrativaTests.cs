@@ -229,8 +229,9 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
 /// Aquí se prueba la mitad que depende de la base: que la negativa lanza, con su motivo, y no escribe.
 /// </para>
 /// <para>
-/// Y el control negativo de la autoverificación: sin la línea Inbound del Tenant TCE, <c>MedirAsync</c> da la discrepancia
-/// e <see cref="InboundDemoAdministrativa.Informar"/> devuelve 1.
+/// Y los controles negativos de la autoverificación: sin la línea Inbound del Tenant TCE, o sin el marcador de Tenant TEC
+/// participante en un Tenant TEC, <c>MedirAsync</c> da la discrepancia e <see cref="InboundDemoAdministrativa.Informar"/>
+/// devuelve 1.
 /// </para>
 /// </summary>
 public class InboundDemoAdministrativaNegativasTests

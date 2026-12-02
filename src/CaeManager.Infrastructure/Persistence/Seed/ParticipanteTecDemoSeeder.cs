@@ -28,8 +28,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// esa siembra, localizados por su nombre y con el marcador de datos de demo (un Tenant real que se llamara igual no se
 /// toca); una sola columna, <c>EsParticipanteTec</c>, por <see cref="Domain.Tenants.Tenant.MarcarComoParticipanteTec"/>,
 /// dentro del <see cref="AmbitoTenantExplicito"/> de cada Tenant (el registro de auditoría que el interceptor añade queda en
-/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. No lee ni escribe ninguna
-/// otra tabla ni ningún otro Tenant.
+/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. No escribe ninguna otra
+/// tabla ni ningún otro Tenant. La única lectura más es <see cref="NombresMarcadosAsync"/>: la columna de los cuatro Tenants
+/// del lote, Tenant TCE incluido, para la autoverificación de la vía administrativa, con el contexto de tráfico.
 /// </para>
 ///
 /// <para>
@@ -42,6 +43,13 @@ public static class ParticipanteTecDemoSeeder
     /// <summary>Los Tenants TEC de la siembra Inbound: los que se marcan. El Tenant TCE no está.</summary>
     public static readonly IReadOnlyList<string> NombresTenantsTec =
         [InboundDemoSeeder.NombreTenantMoncayo, InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano];
+
+    /// <summary>
+    /// Los cuatro Tenants del lote, solo con constantes (no <c>InboundDemoSeeder.NombresTenants</c>, que es un campo y
+    /// crearía una dependencia del Núcleo hacia la Composición): el Tenant TCE está para que la autoverificación vea un
+    /// Tenant TCE marcado por error.
+    /// </summary>
+    private static readonly string[] NombresDelLote = [.. NombresTenantsTec, InboundDemoSeeder.NombreTenantTce];
 
     public static async Task SeedAsync(
         CaeManagerDbContext dbContextBootstrap,
@@ -112,7 +120,7 @@ public static class ParticipanteTecDemoSeeder
     internal static async Task<IReadOnlyList<string>> NombresMarcadosAsync(
         CaeManagerDbContext dbContext, CancellationToken cancellationToken) =>
         await dbContext.Tenants
-            .Where(t => InboundDemoSeeder.NombresTenants.Contains(t.Nombre) && t.EsParticipanteTec)
+            .Where(t => NombresDelLote.Contains(t.Nombre) && t.EsParticipanteTec)
             .Select(t => t.Nombre)
             .ToListAsync(cancellationToken);
 }

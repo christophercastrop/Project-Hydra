@@ -263,7 +263,7 @@ MarcarNotificacionLeidaCommand	no-aplica
 MarcarNotificadoClienteCommand	no-aplica
 MarcarResueltaIncidenciaCommand	no-aplica
 MarcarTenantAvisadoCommand	no-aplica
-MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor del marcador, servicio de plataforma
+MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor de producción del marcador, servicio de plataforma (en la demostración, ParticipanteTecDemoSeeder)
 MigrarConversacionACorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ObjetarSubencargadoCommand	no-aplica
 OlvidarVistaRecordadaCommand	no-aplica

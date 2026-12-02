@@ -5,7 +5,7 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// La siembra administrativa de la demo Inbound llama a dos núcleos SIN la guarda de Development de la siembra local:
+/// La siembra administrativa de la demo Inbound llama a tres núcleos SIN la guarda de Development de la siembra local:
 /// <c>InboundDemoSeeder.SembrarLoteInboundAsync</c> (el lote, con el contexto de tráfico) y
 /// <c>LineaInboundDemoSeeder.ContratarLineaAsync</c> (la línea Inbound del Tenant TCE, con la identidad de bootstrap) y
 /// <c>ParticipanteTecDemoSeeder.MarcarTenantsTecAsync</c> (el marcador de Tenant TEC participante, con la misma identidad). Es lo
@@ -141,7 +141,7 @@ public class InboundDemoSoloDesdeElModoCliTests
 
     /// <summary>
     /// Cada escritura usa la identidad que le toca: lo que vive bajo RLS (el lote y la delegación de soporte) con el contexto
-    /// de tráfico, y solo la línea Inbound y el backfill con el de bootstrap, que además se sondea antes de escribir nada.
+    /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante y el backfill con el de bootstrap, que además se sondea antes de escribir nada.
     /// Cruzar una llamada (el lote entero por bootstrap, por ejemplo) compila igual y saltaría la RLS en staging.
     /// </summary>
     [Fact]
