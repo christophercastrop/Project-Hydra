@@ -89,7 +89,8 @@ public static class InboundDemoAdministrativa
 
     /// <summary>Lo que quien lanza el modo puede ver y registrar: ningún dato secreto.</summary>
     /// <param name="Escribio">
-    /// Si quedaba algo por sembrar al empezar: un Tenant pendiente o una cuenta del lote por crear. HUECO declarado: un PDF
+    /// Si quedaba algo por sembrar al empezar (un Tenant pendiente o una cuenta del lote por crear) o si esta ejecución ha
+    /// puesto el marcador de Tenant TEC participante a algún Tenant TEC del lote. HUECO declarado: un PDF
     /// de prueba que falte en un lote completo se vuelve a adjuntar sin que esto lo cuente.
     /// </param>
     /// <param name="Medido">Una línea por Tenant con lo medido, para la salida.</param>
@@ -272,10 +273,11 @@ public static class InboundDemoAdministrativa
         // piloto Outbound, la delegación de soporte —apagada— y el backfill de asignaciones de los Tenants recién creados.
         // En el mismo contexto, el marcador de Tenant TEC participante (D3) de los tres Tenants TEC: el trigger
         // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario.
+        int tenantsTecMarcados;
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
         {
             await LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap, logger, cancellationToken);
-            await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+            tenantsTecMarcados = await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
         }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
@@ -289,7 +291,9 @@ public static class InboundDemoAdministrativa
             "Demo Inbound sembrada en {Entorno} por la vía administrativa: {Tenants} Tenants, {Cuentas} cuentas ({Nuevas} nuevas), {Discrepancias} discrepancias.",
             entorno.EnvironmentName, tenants.Count, cuentasSembradas.Count, cuentasSembradas.Count(c => c.ContrasenaEntregada), discrepancias.Count);
 
-        return new Resultado(pendientes.Count > 0 || correosNuevos.Count > 0, tenants, cuentasSembradas, rutaFichero, medido, discrepancias);
+        return new Resultado(
+            pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0,
+            tenants, cuentasSembradas, rutaFichero, medido, discrepancias);
     }
 
     private static IReadOnlyList<(string Email, string Rol, string NombreTenant)> CuentasConSuTenant(CuentasInboundDemo cuentas) =>
@@ -466,6 +470,7 @@ public static class InboundDemoAdministrativa
             .Where(t => InboundDemoSeeder.NombresTenants.Contains(t.Nombre))
             .Select(t => new { t.Nombre, t.Id, t.DatosDemoCompletadosEnUtc })
             .ToListAsync(cancellationToken);
+        var marcadosComoTec = await ParticipanteTecDemoSeeder.NombresMarcadosAsync(dbContext, cancellationToken);
 
         var tenants = InboundDemoSeeder.NombresTenants
             .SelectMany(n => existentes.Where(t => t.Nombre == n).Select(t => (t.Nombre, t.Id)))
@@ -489,6 +494,8 @@ public static class InboundDemoAdministrativa
             }
 
             Esperar(nombre, "marcador de demo", tenant.DatosDemoCompletadosEnUtc is not null, true);
+            Esperar(nombre, "marcador de Tenant TEC participante (D3)", marcadosComoTec.Contains(nombre),
+                ParticipanteTecDemoSeeder.NombresTenantsTec.Contains(nombre));
 
             using (AmbitoTenantExplicito.Establecer(tenant.Id))
             {

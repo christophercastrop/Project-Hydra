@@ -8,9 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// D3 (decisiones de Chris del 2026-11-19): el marcador <c>Tenants.EsParticipanteTec</c> tiene un único escritor, el
-/// comando de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>, que lo escribe bajo
-/// <c>cae_app_aprovisionamiento</c>. En la base lo garantiza el trigger <c>proteger_es_participante_tec</c> (lo prueba la
+/// D3 (decisiones de Chris del 2026-11-19): el marcador <c>Tenants.EsParticipanteTec</c> tiene un único escritor de
+/// producción, el comando de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>, que lo escribe bajo
+/// <c>cae_app_aprovisionamiento</c>, y un escritor de demostración acotado, <c>ParticipanteTecDemoSeeder</c>, que lo escribe
+/// con la identidad de bootstrap en los tres Tenants TEC de la siembra Inbound. En la base lo garantiza el trigger <c>proteger_es_participante_tec</c> (lo prueba la
 /// integración); aquí se congela el código: quién nombra el marcador, quién llama al mutador y que ningún seeder ni SQL a
 /// mano fuera de la migración de D3 y de la siembra de demostración <c>ParticipanteTecDemoSeeder</c> lo escribe. Mismo método que <see cref="UsosDeEsPlataformaCongeladosTests"/>: barrido
 /// del árbol fuente, con los snapshots de EF excluidos por sufijo y nunca por carpeta.

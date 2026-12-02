@@ -525,9 +525,21 @@ public sealed class InboundDemoSeederMarcadorTests : IAsyncLifetime
         var sinMarcador = () => ParticipanteTecDemoSeeder.SeedAsync(bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await sinMarcador.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no tiene el marcador de datos de demo*");
 
+        // El primer Tenant TEC ya cumple (existe y lleva el marcador de datos de demo) y faltan los otros dos: si las
+        // comprobaciones fueran dentro del bucle que escribe, este quedaría marcado antes de que falle el segundo.
+        using (AmbitoTenantExplicito.Establecer(ajeno.Id))
+        {
+            ajeno.MarcarDatosDemoCompletados();
+            await bootstrap.SaveChangesAsync();
+        }
+
+        var faltanDos = () => ParticipanteTecDemoSeeder.SeedAsync(bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await faltanDos.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*necesita el Tenant «{InboundDemoSeeder.NombreTenantRibera}»*");
+
         await using var lectura = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         (await lectura.Tenants.CountAsync(t => t.EsParticipanteTec)).Should().Be(0,
-            "se comprueban los tres Tenants antes de escribir en ninguno, y el que existe no es de la demo");
+            "se comprueban los tres Tenants antes de escribir en ninguno, aunque el primero ya cumpla");
     }
 }
 

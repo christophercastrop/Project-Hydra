@@ -66,9 +66,10 @@ public static class ParticipanteTecDemoSeeder
     /// administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el contexto de
     /// bootstrap del servicio <c>migrador</c> (lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). Mismo acotamiento en los
     /// dos caminos. Comprueba los tres Tenants antes de escribir en ninguno: si falta uno o uno no lleva el marcador de datos de
-    /// demo, no marca nada.
+    /// demo, no marca nada. Devuelve cuántos Tenants ha marcado esta ejecución (0 si ya lo estaban todos), para que la vía
+    /// administrativa lo cuente como escritura.
     /// </summary>
-    internal static async Task MarcarTenantsTecAsync(
+    internal static async Task<int> MarcarTenantsTecAsync(
         CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
     {
         var tenants = await dbContextBootstrap.Tenants
@@ -100,5 +101,18 @@ public static class ParticipanteTecDemoSeeder
 
         if (marcados > 0)
             logger.LogInformation("Marcador de Tenant TEC participante puesto en {Marcados} Tenants TEC de la demostración.", marcados);
+
+        return marcados;
     }
+
+    /// <summary>
+    /// Los Tenants de la siembra Inbound que llevan el marcador, por nombre: lo lee la autoverificación de la vía
+    /// administrativa (<c>InboundDemoAdministrativa.MedirAsync</c>) para que el marcador solo se nombre en este fichero.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> NombresMarcadosAsync(
+        CaeManagerDbContext dbContext, CancellationToken cancellationToken) =>
+        await dbContext.Tenants
+            .Where(t => InboundDemoSeeder.NombresTenants.Contains(t.Nombre) && t.EsParticipanteTec)
+            .Select(t => t.Nombre)
+            .ToListAsync(cancellationToken);
 }

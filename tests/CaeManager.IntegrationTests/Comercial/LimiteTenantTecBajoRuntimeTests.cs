@@ -31,8 +31,8 @@ namespace CaeManager.IntegrationTests.Comercial;
 /// (<see cref="IMediator"/>, <c>AddApplication()</c>, el <see cref="TenantRlsConnectionInterceptor"/> y la elevación):
 /// el Tenant TEC marcado sin línea Outbound no ejecuta <see cref="CrearCentroCommand"/> ni
 /// <see cref="CrearDelegacionTenantCommand"/>; con la línea Outbound vigente, sí; la línea de otro Tenant no abre; y el
-/// marcador solo lo escribe <see cref="MarcarTenantComoParticipanteTecCommand"/> bajo <c>cae_app_aprovisionamiento</c>,
-/// nunca el runtime. Los handlers de los dos Commands de alta se sustituyen por uno que solo anota que llegó: aquí se prueba
+/// marcador solo lo escribe en producción <see cref="MarcarTenantComoParticipanteTecCommand"/> bajo
+/// <c>cae_app_aprovisionamiento</c>, nunca el runtime (la siembra de demostración lo escribe con la identidad de bootstrap). Los handlers de los dos Commands de alta se sustituyen por uno que solo anota que llegó: aquí se prueba
 /// la guarda con la línea leída bajo RLS, no el alta.
 /// </summary>
 public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime

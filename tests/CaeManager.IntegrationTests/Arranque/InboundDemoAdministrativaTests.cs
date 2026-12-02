@@ -408,6 +408,60 @@ public class InboundDemoAdministrativaNegativasTests
     }
 
     /// <summary>
+    /// D3 en un lote ya sembrado antes de que existiera el marcador: sin el marcador de Tenant TEC participante en un Tenant
+    /// TEC, la autoverificación da la discrepancia e <see cref="InboundDemoAdministrativa.Informar"/> devuelve 1; repetir la
+    /// orden lo pone, cuenta como escritura y el lote vuelve a cuadrar.
+    /// </summary>
+    [Fact]
+    public async Task Sin_el_marcador_de_Tenant_TEC_la_autoverificacion_da_la_discrepancia_y_repetir_la_orden_lo_pone()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var resultado = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            resultado.Discrepancias.Should().BeEmpty("control positivo: recién sembrado, el lote cuadra");
+
+            // Superusuario: el trigger proteger_es_participante_tec le deja quitar el marcador, como en un lote anterior a D3.
+            var desmarcados = await arnes.ComoBootstrapAsync(b => b.Tenants.IgnoreQueryFilters()
+                .Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo && t.EsParticipanteTec)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.EsParticipanteTec, false)));
+            desmarcados.Should().Be(1, "control: se quita el marcador de un Tenant TEC que la siembra marcó, y solo de ese");
+
+            IReadOnlyList<string> medido, discrepancias;
+            using (var ambito = arnes.Servicios.CreateScope())
+            {
+                var sp = ambito.ServiceProvider;
+                (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
+                    sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
+                    InboundDemoAdministrativa.CuentasDe(Dominio), CancellationToken.None);
+            }
+
+            discrepancias.Should().ContainSingle("solo falta el marcador de Tenant TEC participante")
+                .Which.Should().Contain(InboundDemoSeeder.NombreTenantMoncayo).And.Contain("marcador de Tenant TEC participante");
+
+            using var salida = new StringWriter();
+            using var errores = new StringWriter();
+            InboundDemoAdministrativa.Informar(resultado with { Medido = medido, Discrepancias = discrepancias }, "Production", salida, errores)
+                .Should().Be(1, "un lote que no cuadra termina el modo con 1");
+
+            var reanudacion = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            reanudacion.Escribio.Should().BeTrue("esta ejecución ha puesto el marcador de Tenant TEC participante");
+            reanudacion.Discrepancias.Should().BeEmpty("la repetición vuelve a marcar el Tenant TEC y el lote cuadra");
+
+            var marcados = await arnes.ComoBootstrapAsync(b => b.Tenants.IgnoreQueryFilters()
+                .Where(t => t.EsParticipanteTec).Select(t => t.Nombre).ToListAsync());
+            marcados.Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// Lanza la siembra en un directorio de credenciales vacío y comprueba que se niega con <paramref name="motivo"/> y que la
     /// base, el directorio, el almacén y el espía de correo quedan como estaban. <paramref name="controlAntes"/> afirma sobre
     /// el recuento previo que el instrumento ve el estado preparado.
