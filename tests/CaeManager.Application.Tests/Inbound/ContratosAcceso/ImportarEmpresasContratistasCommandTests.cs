@@ -88,6 +88,39 @@ public class ImportarEmpresasContratistasCommandTests
     }
 
     [Fact]
+    public void Los_rechazos_de_fila_son_exactamente_los_que_el_alta_minima_devuelve_por_el_CIF_o_la_razon_social() =>
+        ImportarEmpresasContratistasCommandHandler.RechazosDeFila.Should().BeEquivalentTo(
+        [
+            "Empresa.CifDuplicado", "Empresa.CifDeBaja", "Empresa.RazonSocialDuplicada", "Empresa.RazonSocialDeBaja",
+            "EmpresaContratista.EsEmpresaPropia",
+        ]);
+
+    [Theory]
+    [InlineData("Empresa.CifDuplicado")]
+    [InlineData("Empresa.CifDeBaja")]
+    [InlineData("Empresa.RazonSocialDuplicada")]
+    [InlineData("Empresa.RazonSocialDeBaja")]
+    [InlineData("EmpresaContratista.EsEmpresaPropia")]
+    public async Task Un_rechazo_del_alta_que_es_de_la_fila_no_corta_el_lote_y_la_fila_siguiente_se_envia(string codigo)
+    {
+        // Entre ellos, el de una Empresa contraparte dada de baja: el alta pide restaurarla y la importación lo dice en su fila.
+        var enviadas = 0;
+
+        var resultado = await ImportarAsync(CancellationToken.None,
+            alEnviar: _ => ++enviadas == 1 ? Error.Crear(codigo, "Motivo del alta.") : null, alcance: null, autorizacion: null, filas:
+            [
+                new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
+                new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+            ]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Filas.Select(f => (f.Fila, f.Resultado, f.Motivo)).Should().Equal(
+            (2, ResultadoFilaEmpresaContratista.Rechazada, "Motivo del alta."),
+            (3, ResultadoFilaEmpresaContratista.Creada, null));
+        _sender!.Enviadas.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Si_quien_importa_cancela_o_se_cierra_el_circuito_no_se_envian_mas_filas()
     {
         FilaEmpresaContratistaAImportar[] filas =

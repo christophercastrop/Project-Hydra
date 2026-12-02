@@ -94,10 +94,12 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
     /// fila y valdría igual para todas las que faltan: corta el lote y es el resultado de la importación. Lista cerrada a
     /// propósito: un código nuevo del alta corta el lote hasta que alguien decida que es de la fila.
     /// </summary>
-    private static readonly HashSet<string> RechazosDeFila =
+    internal static readonly HashSet<string> RechazosDeFila =
     [
         DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Codigo,
+        DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: true).Codigo,
         DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Codigo,
+        DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: true).Codigo,
         DarDeAltaEmpresaContratistaCommandHandler.CodigoEsEmpresaPropia,
     ];
 
