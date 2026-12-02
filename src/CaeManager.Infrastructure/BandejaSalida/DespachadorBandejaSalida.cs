@@ -1,6 +1,7 @@
 using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Domain.BandejaSalida;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -195,25 +196,20 @@ public sealed class DespachadorBandejaSalida(
 
         try
         {
-            await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            // La envoltura de los comandos: estrategia de ejecución, contexto vacío en cada intento y recálculo del estado
+            // materializado antes del COMMIT, porque el efecto de un suscriptor puede tocar entradas del cálculo.
+            await ambito.ServiceProvider.GetRequiredService<ITransaccionDeComando>().EjecutarAsync(async ct =>
             {
-                // Un reintento de la estrategia vuelve a empezar: sin lo que el intento anterior dejó en el seguimiento.
-                dbContext.ChangeTracker.Clear();
-                await using var transaccion = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
                 if (await dbContext.ProcesamientosEventoBandejaSalida
-                        .AnyAsync(p => p.EventoId == evento.Id && p.Suscriptor == nombreSuscriptor, cancellationToken))
-                {
-                    await transaccion.CommitAsync(cancellationToken);
-                    return;
-                }
+                        .AnyAsync(p => p.EventoId == evento.Id && p.Suscriptor == nombreSuscriptor, ct))
+                    return Result.Exito();
 
-                await suscriptor.ProcesarAsync(evento, cancellationToken);
+                await suscriptor.ProcesarAsync(evento, ct);
                 dbContext.ProcesamientosEventoBandejaSalida.Add(
                     ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, Ahora()));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                await transaccion.CommitAsync(cancellationToken);
-            });
+                await dbContext.SaveChangesAsync(ct);
+                return Result.Exito();
+            }, cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
                                            {
