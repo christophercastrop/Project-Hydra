@@ -145,6 +145,7 @@ public class ConfiguracionInboundTenant : EntidadBase
         if (!Enum.IsDefined(modo))
             throw new ArgumentOutOfRangeException(nameof(modo), modo, "Modo de cadena desconocido.");
         ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
 
         var anterior = ModoDe(cadena);
         if (anterior == modo)
@@ -161,7 +162,8 @@ public class ConfiguracionInboundTenant : EntidadBase
             case CadenaInbound.CambioDeActividadOCentro: ModoCambioDeActividadOCentro = modo; break;
             case CadenaInbound.RequisitoQueBloqueaPagoIncumplido: ModoRequisitoQueBloqueaPagoIncumplido = modo; break;
             case CadenaInbound.SlaDeValidacionRoto: ModoSlaDeValidacionRoto = modo; break;
-            default: ModoCierreDelDia = modo; break; // ModoDe ya rechazó una cadena desconocida.
+            case CadenaInbound.CierreDelDia: ModoCierreDelDia = modo; break;
+            default: throw new ArgumentOutOfRangeException(nameof(cadena), cadena, "Cadena de Inbound sin columna.");
         }
 
         Registrar(CambioConfiguracionInbound.CodigoDe(cadena), anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
@@ -176,6 +178,7 @@ public class ConfiguracionInboundTenant : EntidadBase
         if (!Enum.IsDefined(modo))
             throw new ArgumentOutOfRangeException(nameof(modo), modo, "Modo de alta por CIF desconocido.");
         ExigirUsuario(usuarioId);
+        ExigirUtc(ahoraUtc);
 
         var anterior = AltaPorCif;
         if (anterior == modo)
@@ -184,6 +187,12 @@ public class ConfiguracionInboundTenant : EntidadBase
         AltaPorCif = modo;
         Registrar(CambioConfiguracionInbound.CodigoAltaPorCif, anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
         return true;
+    }
+
+    private static void ExigirUtc(DateTime ahoraUtc)
+    {
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante del cambio va en UTC.", nameof(ahoraUtc));
     }
 
     private static void ExigirUsuario(Guid usuarioId)

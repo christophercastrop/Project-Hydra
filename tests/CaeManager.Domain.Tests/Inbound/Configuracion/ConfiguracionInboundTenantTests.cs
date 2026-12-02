@@ -111,6 +111,40 @@ public class ConfiguracionInboundTenantTests
     }
 
     [Fact]
+    public void Cada_cadena_tiene_su_propiedad_Modo_con_su_nombre_que_es_la_columna_de_la_base()
+    {
+        foreach (var cadena in Enum.GetValues<CadenaInbound>())
+        {
+            var propiedad = typeof(ConfiguracionInboundTenant).GetProperty($"Modo{cadena}");
+            propiedad.Should().NotBeNull($"la columna Modo{cadena} de ConfiguracionesInboundTenant");
+            propiedad!.PropertyType.Should().Be<ModoCadena>();
+
+            var configuracion = ConfiguracionInboundTenant.PorOmision();
+            configuracion.CambiarModo(cadena, ModoCadena.Activa, Usuario, Ahora);
+            propiedad.GetValue(configuracion).Should().Be(ModoCadena.Activa, cadena.ToString());
+        }
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Un_instante_que_no_es_UTC_se_rechaza_sin_cambiar_nada(DateTimeKind tipo)
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var instante = DateTime.SpecifyKind(Ahora, tipo);
+
+        FluentActions.Invoking(() => configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Usuario, instante))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, Usuario, instante))
+            .Should().Throw<ArgumentException>();
+
+        configuracion.ModoDocumentoCaducado.Should().Be(ModoCadena.Apagada);
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Una_cadena_o_un_modo_fuera_de_la_lista_se_rechazan_sin_cambiar_nada()
     {
         var configuracion = ConfiguracionInboundTenant.PorOmision();

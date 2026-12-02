@@ -247,6 +247,60 @@ public class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
         (await repetida.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
     }
 
+    [Fact]
+    public async Task Dos_editores_sobre_la_misma_version_el_segundo_no_se_guarda_y_no_deja_historial()
+    {
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, DateTime.UtcNow));
+
+        await using var primero = Contexto(_tceX.Id, _usuarioX);
+        await using var segundo = Contexto(_tceX.Id, _usuarioX);
+        var dePrimero = await primero.ConfiguracionesInboundTenant.SingleAsync();
+        var deSegundo = await segundo.ConfiguracionesInboundTenant.SingleAsync();
+
+        dePrimero.CambiarModo(CadenaInbound.ContratoFinalizado, ModoCadena.SoloProponer, _usuarioX, DateTime.UtcNow);
+        await primero.SaveChangesAsync();
+        deSegundo.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioX, DateTime.UtcNow);
+
+        // Lo para el token de concurrencia (DbUpdateConcurrencyException) o, si EF manda antes la fila del historial, el
+        // índice único de la versión nueva (23505): las dos son DbUpdateException y ninguna deja nada guardado.
+        var error = await FluentActions.Awaiting(() => segundo.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+        (error.Which is DbUpdateConcurrencyException || error.Which.InnerException is PostgresException { SqlState: "23505" })
+            .Should().BeTrue(error.Which.ToString());
+
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.ConfiguracionesInboundTenant.Select(c => c.NumeroVersion).SingleAsync()).Should().Be(2);
+        (await lectura.CambiosConfiguracionInbound.Select(h => h.Ajuste).OrderBy(a => a).ToListAsync())
+            .Should().Equal("C-1", "C-2");
+    }
+
+    [Fact]
+    public async Task Borrar_la_configuracion_con_la_identidad_propietaria_borra_su_historial_en_cascada()
+    {
+        var deX = await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, DateTime.UtcNow));
+        var deY = await GuardarCambioAsync(_tceY.Id, _usuarioY, c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioY, DateTime.UtcNow));
+
+        // Lo que hace RetiradaTenantDemoService con la identidad de bootstrap: quitar las filas del Tenant retirado.
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            var configuracion = await contexto.ConfiguracionesInboundTenant.IgnoreQueryFilters().SingleAsync(c => c.Id == deX);
+            contexto.ConfiguracionesInboundTenant.Remove(configuracion);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var propietario = await AbrirComoPropietarioAsync();
+        await using var orden = new NpgsqlCommand(
+            """
+            SELECT count(*) FILTER (WHERE "ConfiguracionInboundTenantId" = @x), count(*) FILTER (WHERE "ConfiguracionInboundTenantId" = @y)
+            FROM "CambiosConfiguracionInbound";
+            """, propietario);
+        orden.Parameters.AddWithValue("x", deX);
+        orden.Parameters.AddWithValue("y", deY);
+        await using var lector = await orden.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue();
+        lector.GetInt64(0).Should().Be(0, "el historial del Tenant retirado se va con su configuración");
+        lector.GetInt64(1).Should().Be(1, "el del otro Tenant no se toca");
+    }
+
     // Carga la configuración del Tenant (o parte de la por omisión), aplica el cambio y guarda.
     private async Task<Guid> GuardarCambioAsync(Guid tenantId, Guid usuario, Action<ConfiguracionInboundTenant> cambio)
     {

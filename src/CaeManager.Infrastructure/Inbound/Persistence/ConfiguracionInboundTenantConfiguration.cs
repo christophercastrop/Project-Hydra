@@ -6,20 +6,13 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public class ConfiguracionInboundTenantConfiguration : IEntityTypeConfiguration<ConfiguracionInboundTenant>
 {
-    /// <summary>Las columnas de los interruptores de las cadenas, en el orden de <see cref="CadenaInbound"/>.</summary>
+    /// <summary>
+    /// Las columnas de los interruptores, una por cada valor de <see cref="CadenaInbound"/> y en su orden: «Modo» más el nombre
+    /// de la cadena. Una cadena nueva sin su propiedad en el agregado rompe el modelo al construirlo (<c>Property(string)</c>),
+    /// no en silencio.
+    /// </summary>
     internal static readonly string[] ColumnasModoCadena =
-    [
-        nameof(ConfiguracionInboundTenant.ModoDocumentoCaducado),
-        nameof(ConfiguracionInboundTenant.ModoContratoFinalizado),
-        nameof(ConfiguracionInboundTenant.ModoNuevaVersionInformacionCentro),
-        nameof(ConfiguracionInboundTenant.ModoAltaDeSujeto),
-        nameof(ConfiguracionInboundTenant.ModoAccidenteOParalizacion),
-        nameof(ConfiguracionInboundTenant.ModoPermisoDeTrabajoAbierto),
-        nameof(ConfiguracionInboundTenant.ModoCambioDeActividadOCentro),
-        nameof(ConfiguracionInboundTenant.ModoRequisitoQueBloqueaPagoIncumplido),
-        nameof(ConfiguracionInboundTenant.ModoSlaDeValidacionRoto),
-        nameof(ConfiguracionInboundTenant.ModoCierreDelDia),
-    ];
+        [.. Enum.GetValues<CadenaInbound>().Select(c => $"Modo{c}")];
 
     public void Configure(EntityTypeBuilder<ConfiguracionInboundTenant> builder)
     {

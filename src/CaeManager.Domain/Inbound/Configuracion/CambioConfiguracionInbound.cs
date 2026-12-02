@@ -52,6 +52,8 @@ public class CambioConfiguracionInbound : EntidadConTenant
             throw new ArgumentException("Ajuste de configuración de Inbound desconocido.", nameof(ajuste));
         if (valorAnterior == valorNuevo)
             throw new ArgumentException("Un cambio cambia el valor del ajuste.", nameof(valorNuevo));
+        if (cambiadoEnUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante del cambio va en UTC.", nameof(cambiadoEnUtc));
 
         ConfiguracionInboundTenantId = configuracionInboundTenantId;
         VersionAnterior = versionAnterior;
