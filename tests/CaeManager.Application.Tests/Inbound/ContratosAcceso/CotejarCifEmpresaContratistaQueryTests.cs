@@ -1,7 +1,10 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
+using CaeManager.Application.Tests.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Tenants;
 using FluentAssertions;
 using MediatR;
 using Xunit;
@@ -148,6 +151,82 @@ public class CotejarCifEmpresaContratistaQueryTests
         var resultado = await Cotejar(CifTec);
 
         resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+    }
+
+    // Decisión de Chris del 2026-12-03: un Tenant TCE que no puede dar el alta no coteja. El gate comercial, con la misma
+    // regla que para el alta, decide antes del handler: ni capacidad, ni línea, ni función (sin traza y sin contar).
+    [Theory]
+    [InlineData(EstadoComercialTenant.Suspendida, "Comercial.Suspendido")]
+    [InlineData(EstadoComercialTenant.SoloLectura, "Comercial.SoloLectura")]
+    public async Task Un_Tenant_TCE_con_las_escrituras_bloqueadas_no_coteja(EstadoComercialTenant estado, string codigo)
+    {
+        var resultado = await CotejarTrasElGate(TenantConEstado(estado));
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        resultado.Error.Mensaje.Should().NotContainAny(["Tenant", "TCE", "TEC", "Inbound"]);
+        _cotejo.Cotejados.Should().BeEmpty("el cotejo denegado no llama a la función: ni traza en ConsultasCifInbound ni límite");
+        _puerta.Pedidas.Should().BeEmpty();
+        _linea.Consultas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_Tenant_TCE_en_suspension_operativa_no_coteja()
+    {
+        var tenant = TenantConEstado(EstadoComercialTenant.Activa);
+        tenant.Suspender();
+
+        var resultado = await CotejarTrasElGate(tenant);
+
+        resultado.Error.Codigo.Should().Be("Tenant.Suspendido");
+        _cotejo.Cotejados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(EstadoComercialTenant.Activa)]
+    [InlineData(EstadoComercialTenant.AvisoImpago)]
+    public async Task Un_Tenant_TCE_que_puede_dar_el_alta_sigue_cotejando(EstadoComercialTenant estado)
+    {
+        var resultado = await CotejarTrasElGate(TenantConEstado(estado));
+
+        resultado.Valor.Coincidencia.Should().Be(new CoincidenciaCifDto("Montajes Moncayo S.L.", CifTec));
+        _cotejo.Cotejados.Should().Equal([CifTec]);
+    }
+
+    private async Task<Result<CotejoCifEmpresaContratistaDto>> CotejarTrasElGate(Tenant tenant)
+    {
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.Add(tenant);
+        var gate = new GateComercialTenantBehavior<CotejarCifEmpresaContratistaQuery, Result<CotejoCifEmpresaContratistaDto>>(
+            new TenantActualFijo(tenant.Id), tenants, new UsuarioDelPropioTenant(tenant.Id));
+        var query = new CotejarCifEmpresaContratistaQuery(CifTec);
+
+        return await gate.Handle(
+            query,
+            ct => new CotejarCifEmpresaContratistaQueryHandler(_puerta, _linea, _cotejo).Handle(query, ct),
+            CancellationToken.None);
+    }
+
+    private static Tenant TenantConEstado(EstadoComercialTenant estado)
+    {
+        var tenant = new Tenant("Tenant TCE de prueba");
+        tenant.VincularSuscripcionStripe("cus_1", "sub_1", EstadoComercialTenant.Activa);
+        if (estado != EstadoComercialTenant.Activa)
+            tenant.ActualizarEstadoComercial(estado);
+        return tenant;
+    }
+
+    private sealed class TenantActualFijo(Guid tenantId) : ITenantActual
+    {
+        public Guid? TenantId => tenantId;
+    }
+
+    private sealed class UsuarioDelPropioTenant(Guid tenantId) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(null);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(null);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenantId);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(false);
     }
 
     private sealed class Puerta(bool concede) : IAutorizacionInbound

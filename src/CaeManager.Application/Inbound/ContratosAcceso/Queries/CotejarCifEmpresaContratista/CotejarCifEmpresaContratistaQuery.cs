@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants.Encargo;
@@ -35,9 +36,17 @@ public static class CotejoCifErrores
 /// Cotejo del CIF que escribe la Gestora CAE del Tenant TCE al dar de alta una Empresa contratista (B-07b; Q-2 y decisión de
 /// Chris del 2026-12-02 sobre B-07): dice si ese CIF ya tiene un Tenant TEC en TALVEG y, si lo tiene, devuelve solo razón
 /// social y CIF para autorrellenar. No vincula nada ni crea nada: el alta y la vinculación siguen siendo actos aparte.
+/// <para>
+/// Es una <see cref="IConsultaSujetaAlBloqueoDeEscritura"/> (decisión de Chris del 2026-12-03): un Tenant TCE cuyas
+/// escrituras están bloqueadas por su estado (suspensión o solo lectura comercial, suspensión operativa, o la suspensión
+/// del Tenant de origen del Actor real) no puede dar el alta, así que tampoco coteja. Lo decide
+/// <see cref="GateComercialTenantBehavior{TRequest,TResponse}"/> con la misma regla que para el alta y antes del handler:
+/// no se llama a la función, no queda traza en <c>ConsultasCifInbound</c> y no cuenta para los límites.
+/// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record CotejarCifEmpresaContratistaQuery(string Cif) : IRequest<Result<CotejoCifEmpresaContratistaDto>>;
+public record CotejarCifEmpresaContratistaQuery(string Cif)
+    : IRequest<Result<CotejoCifEmpresaContratistaDto>>, IConsultaSujetaAlBloqueoDeEscritura;
 
 /// <summary>
 /// Con el mismo criterio que el alta (<c>DarDeAltaEmpresaContratistaCommandValidator</c>): DNI, NIE o NIF de empresa con su
