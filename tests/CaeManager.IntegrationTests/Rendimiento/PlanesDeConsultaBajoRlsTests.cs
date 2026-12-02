@@ -30,36 +30,15 @@ using Xunit.Abstractions;
 namespace CaeManager.IntegrationTests.Rendimiento;
 
 /// <summary>
-/// Medición, no regla: los planes de PostgreSQL de las consultas de R-17, R-18 y R-19 del
-/// inventario de rendimiento, tal como las ejecuta la aplicación.
-///
-/// <para>
-/// <b>Qué se mide.</b> El SQL que EF manda de verdad al ejecutar el handler (o, en R-17, la
-/// misma consulta LINQ del servicio de fondo), capturado con un <see cref="DbCommandInterceptor"/>
-/// y vuelto a lanzar con <c>EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)</c> y sus mismos parámetros,
-/// por una conexión de LOGIN como <c>cae_app_runtime</c> con el contexto RLS firmado que pone
-/// <c>TenantRlsConnectionInterceptor</c>. Cada plan va precedido de la identidad efectiva de esa
-/// conexión (<c>current_user</c>, <c>rolbypassrls</c>, <c>row_security_active</c>).
-/// </para>
-///
-/// <para>
-/// <b>Dónde se lee.</b> En la salida del test (<see cref="ITestOutputHelper"/>), que el .trx del
-/// bloque de integración recoge; el .trx viaja en el artefacto de cobertura del bloque.
-/// </para>
-///
-/// <para>
-/// <b>Qué afirma.</b> Solo que el instrumento observa lo que dice observar: la conexión es la
-/// del rol de la aplicación, RLS está activo y oculta el Tenant ajeno, y cada medida capturó al
-/// menos una sentencia y obtuvo un plan. No afirma nada sobre el plan elegido: eso es el dato.
-/// </para>
-///
-/// <para>
-/// <b>Volumen.</b> Dos Tenants propietarios con <see cref="FilasPorTenant"/> Trabajadores,
-/// Documentos, Gestiones y Conversaciones cada uno. Se siembra una fila plantilla por tabla con
-/// las entidades del dominio y se clona en PostgreSQL con <c>generate_series</c>: las columnas
-/// salen de <c>information_schema.columns</c>, así que una columna nueva no rompe la siembra.
-/// Después, <c>ANALYZE</c>, para que el planificador vea estadísticas como en producción.
-/// </para>
+/// Medición, no regla: planes de PostgreSQL de las consultas de R-17, R-18 y R-19 del inventario
+/// de rendimiento. El SQL que EF manda de verdad (capturado con un <see cref="DbCommandInterceptor"/>)
+/// se relanza con <c>EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)</c> y sus parámetros por una conexión
+/// de LOGIN como <c>cae_app_runtime</c> con el contexto RLS firmado de producción, precedido de la
+/// identidad efectiva. Los planes salen por <see cref="ITestOutputHelper"/> al .trx del bloque, que
+/// viaja en su artefacto de cobertura. Solo se afirma la validez del instrumento (rol, RLS activo,
+/// Tenant ajeno oculto, sentencia capturada); el plan elegido es el dato. Volumen: dos Tenants
+/// propietarios con <see cref="FilasPorTenant"/> filas por tabla, clonadas en SQL desde una
+/// plantilla del dominio (columnas de <c>information_schema.columns</c>) y después <c>ANALYZE</c>.
 /// </summary>
 [Trait("Categoria", "Rendimiento")]
 public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario escenario, ITestOutputHelper salida)
@@ -275,25 +254,12 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
     {
         public List<ComandoCapturado> Comandos { get; } = [];
 
-        public override InterceptionResult<DbDataReader> ReaderExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
-        {
-            Guardar(command);
-            return result;
-        }
-
+        // Solo las variantes asíncronas: todo lo medido se ejecuta con ToListAsync/CountAsync.
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Guardar(command);
             return ValueTask.FromResult(result);
-        }
-
-        public override InterceptionResult<object> ScalarExecuting(
-            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
-        {
-            Guardar(command);
-            return result;
         }
 
         public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
