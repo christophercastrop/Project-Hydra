@@ -18,6 +18,11 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </list>
 /// Cualquier otro error (también el 25000 de un aislamiento distinto de READ COMMITTED) se propaga: es un fallo, no una
 /// respuesta del cotejo.
+/// <para>
+/// La estrategia de reintentos del contexto (<c>EnableRetryOnFailure</c>) puede repetir la llamada si la conexión cae después
+/// del commit implícito de la sentencia y antes de que llegue la respuesta: ese cotejo queda trazado y contado dos veces.
+/// Se acepta porque solo cuenta de más (nunca deja un cotejo sin traza ni fuera de los límites) y no revela nada.
+/// </para>
 /// </remarks>
 public class CotejoCifInboundEnBase(CaeManagerDbContext dbContext) : ICotejoCifInbound
 {
