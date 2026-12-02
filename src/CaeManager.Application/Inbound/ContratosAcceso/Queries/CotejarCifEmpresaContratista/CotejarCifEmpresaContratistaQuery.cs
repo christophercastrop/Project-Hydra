@@ -28,7 +28,7 @@ public static class CotejoCifErrores
     /// dice cuál ni si el CIF existía: la función rechaza antes de buscar.
     /// </summary>
     public static readonly Error LimiteSuperado = Error.Crear(
-        "CotejoCif.LimiteSuperado", "Has hecho demasiados cotejos de CIF. Inténtalo más tarde.");
+        "CotejoCif.LimiteSuperado", "Se ha alcanzado el límite de cotejos de CIF. Inténtalo más tarde.");
 }
 
 /// <summary>
