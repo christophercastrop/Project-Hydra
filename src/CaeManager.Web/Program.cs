@@ -744,8 +744,9 @@ builder.Services.AddSolicitudDemo(builder.Configuration);
 // número.
 //
 // Los valores viven en OpcionesCircuitosBlazor, que fija también los límites del hub
-// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR) y cuyo test
-// impide relajarlos sin tocarlo (OWASP API4:2023).
+// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR, un solo circuito
+// enlazado por conexión con FiltroUnCircuitoPorConexion) y cuyo test impide relajarlos sin
+// tocarlo (OWASP API4:2023).
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(opcionesCircuito =>
         CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarCircuito(opcionesCircuito, builder.Configuration))
