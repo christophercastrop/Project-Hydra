@@ -237,6 +237,11 @@ public sealed class DespachadorBandejaSalida(
 
             evento.RegistrarFallo($"Despacho: {excepcion.GetType().Name}", Ahora());
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            // La misma señal que el cierre normal: hoy el log es el único aviso de un Fallido.
+            if (evento.Estado == EstadoEventoBandejaSalida.Fallido)
+                logger.LogError("El evento {EventoId} ({Tipo}) del Tenant propietario {TenantId} agotó sus {Maximo} intentos: Fallido.",
+                    evento.Id, evento.Tipo, tenantId, EventoBandejaSalida.MaximoIntentos);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -277,9 +282,9 @@ public sealed class DespachadorBandejaSalida(
             }, cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-                                           {
-                                               SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: IndiceMarcaUnica,
-                                           })
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: IndiceMarcaUnica,
+        })
         {
             // Otro despachador procesó el mismo evento con este suscriptor y confirmó antes: su efecto es el que vale, y
             // el de esta transacción ya se deshizo con ella.
