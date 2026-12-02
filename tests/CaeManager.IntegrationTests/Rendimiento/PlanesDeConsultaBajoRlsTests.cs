@@ -89,7 +89,9 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
             var handler = new ObtenerTrabajadoresQueryHandler(
                 contexto, contexto, contexto, contexto, alcance, new CalculoEstadoDocumentalService(contexto, contexto, contexto),
                 contexto, contexto, RequisitosObligatoriosDePrueba.Servicio(contexto, alcance));
-            return handler.Handle(new ObtenerTrabajadoresQuery("garcia"), CancellationToken.None);
+            // Como la pantalla /trabajadores (Trabajadores.razor.cs): con desglose y recuentos por estado.
+            return handler.Handle(
+                new ObtenerTrabajadoresQuery("garcia", ConDesgloseDocumental: true, ConRecuentosPorEstado: true), CancellationToken.None);
         });
 
         var medidos = comandos.Where(c => c.Sql.Contains(TextoDeBusqueda.FuncionSqlTexto, StringComparison.Ordinal)).ToList();
@@ -103,11 +105,13 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         List<ComandoCapturado> comandos;
         using (AmbitoTenantExplicito.Establecer(escenario.TenantSesion))
         {
-            // Misma consulta que AvisosConversacionesCriticasHostedService.ProcesarAsync.
+            // Misma consulta y mismo contexto RLS que AvisosConversacionesCriticasHostedService.ProcesarAsync:
+            // ámbito de Tenant explícito, sin usuario ni Tenant de origen.
             comandos = await CapturarAsync(contexto => contexto.Conversaciones
-                .Where(c => c.AvisoCriticaPendienteId != null).Select(c => c.Id).ToListAsync(CancellationToken.None));
+                .Where(c => c.AvisoCriticaPendienteId != null).Select(c => c.Id).ToListAsync(CancellationToken.None), sinUsuario: true);
 
-            await ExplicarAsync("R-17 Conversaciones · AvisoCriticaPendienteId IS NOT NULL", "Conversaciones", comandos);
+            await ExplicarAsync("R-17 Conversaciones · AvisoCriticaPendienteId IS NOT NULL", "Conversaciones", comandos,
+                exigirPaginaYRecuento: false, sinUsuario: true);
         }
     }
 
@@ -135,7 +139,7 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
     {
         var comandos = await CapturarAsync(contexto =>
             new ObtenerGestionesQueryHandler(contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso())
-                .Handle(new ObtenerGestionesQuery(null, estado, null), CancellationToken.None));
+                .Handle(new ObtenerGestionesQuery(null, estado, null, ConRecuentosPorEstado: true), CancellationToken.None));
 
         await ExplicarAsync($"R-18 Gestiones · orden CreadoEnUtc · Estado={estado?.ToString() ?? "todos"}", "Gestiones",
             comandos.Where(c => c.Sql.Contains("FROM \"Gestiones\"", StringComparison.Ordinal) && EsPaginaOCuenta(c)).ToList());
@@ -151,7 +155,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
             var handler = new ObtenerTrabajadoresQueryHandler(
                 contexto, contexto, contexto, contexto, alcance, new CalculoEstadoDocumentalService(contexto, contexto, contexto),
                 contexto, contexto, RequisitosObligatoriosDePrueba.Servicio(contexto, alcance));
-            return handler.Handle(new ObtenerTrabajadoresQuery(null), CancellationToken.None);
+            return handler.Handle(
+                new ObtenerTrabajadoresQuery(null, ConDesgloseDocumental: true, ConRecuentosPorEstado: true), CancellationToken.None);
         });
 
         await ExplicarAsync("R-18 Trabajadores · orden Apellidos, Nombre", "Trabajadores",
@@ -165,7 +170,7 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         var comandos = await CapturarAsync(contexto =>
             new ObtenerDocumentosQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto,
                     new AlcanceDatosServiceFalso(), contexto, contexto)
-                .Handle(new ObtenerDocumentosQuery(null, null, null, OrdenarPor: nameof(DocumentoListaDto.FechaVencimiento)), CancellationToken.None));
+                .Handle(new ObtenerDocumentosQuery(null, null, null, OrdenarPor: nameof(DocumentoListaDto.FechaVencimiento), ConRecuentosPorEstado: true), CancellationToken.None));
 
         await ExplicarAsync("R-18 Documentos · orden FechaVencimiento", "Documentos",
             comandos.Where(c => c.Sql.Contains("\"Documentos\"", StringComparison.Ordinal) && EsPaginaOCuenta(c)).ToList());
@@ -173,34 +178,49 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
 
     // ------------------------------------------------------------------ Instrumento
 
-    /// <summary>La página (<c>LIMIT</c>) o el recuento del listado: las dos sentencias que recorren la tabla entera.</summary>
+    private static bool EsPagina(ComandoCapturado comando) => comando.Sql.Contains("LIMIT", StringComparison.Ordinal);
+
+    /// <summary>
+    /// La página (<c>LIMIT</c>) o el recuento del listado (<c>count(*)</c>, o el <c>GROUP BY</c> de los recuentos
+    /// por estado): las sentencias que recorren el conjunto filtrado entero.
+    /// </summary>
     private static bool EsPaginaOCuenta(ComandoCapturado comando) =>
-        comando.Sql.Contains("LIMIT", StringComparison.Ordinal) || comando.Sql.Contains("count(*)", StringComparison.Ordinal);
+        EsPagina(comando) || comando.Sql.Contains("count(*)", StringComparison.Ordinal)
+        || comando.Sql.Contains("GROUP BY", StringComparison.Ordinal);
 
     /// <summary>Ejecuta la consulta bajo RLS con un interceptor que guarda cada sentencia con sus parámetros.</summary>
-    private async Task<List<ComandoCapturado>> CapturarAsync<T>(Func<CaeManagerDbContext, Task<T>> consulta)
+    private async Task<List<ComandoCapturado>> CapturarAsync<T>(Func<CaeManagerDbContext, Task<T>> consulta, bool sinUsuario = false)
     {
         var captura = new CapturaDeComandos();
-        await using var contexto = escenario.ContextoRuntime(captura);
+        await using var contexto = escenario.ContextoRuntime(captura, sinUsuario);
         await consulta(contexto);
         captura.Comandos.Should().NotBeEmpty("la consulta medida tiene que haber llegado a PostgreSQL");
         return captura.Comandos;
     }
 
     private async Task ExplicarAsync(
-        string medida, string tabla, IReadOnlyList<ComandoCapturado> comandos, bool sinSeqScan = false, bool comoPropietario = false)
+        string medida, string tabla, IReadOnlyList<ComandoCapturado> comandos, bool sinSeqScan = false, bool comoPropietario = false,
+        bool exigirPaginaYRecuento = true, bool sinUsuario = false)
     {
         comandos.Should().NotBeEmpty($"«{medida}» tiene que haber capturado la sentencia que mide");
+        if (exigirPaginaYRecuento)
+        {
+            comandos.Should().Contain(c => EsPagina(c), $"«{medida}» tiene que medir la página del listado");
+            comandos.Should().Contain(c => !EsPagina(c), $"«{medida}» tiene que medir también el recuento del listado");
+        }
+
         var informe = new StringBuilder();
         informe.AppendLine($"=== PLAN {medida} ===");
 
-        await using var runtime = escenario.ContextoRuntime();
+        await using var runtime = escenario.ContextoRuntime(sinUsuario: sinUsuario);
         await runtime.Database.OpenConnectionAsync();
         var conexion = (NpgsqlConnection)runtime.Database.GetDbConnection();
         var identidad = await Identidad.LeerAsync(conexion, tabla);
         identidad.Usuario.Should().Be("cae_app_runtime");
         identidad.RlsActivo.Should().BeTrue();
-        informe.AppendLine($"Identidad: {identidad}");
+        var visibles = await ContarAsync(conexion, tabla);
+        visibles.Should().Be(FilasPorTenant + 1, "la conexión de medida tiene que ver, bajo RLS, las filas del Tenant de la sesión y solo esas");
+        informe.AppendLine($"Identidad: {identidad} · filas visibles de {tabla}: {visibles}");
 
         for (var i = 0; i < comandos.Count; i++)
         {
@@ -365,23 +385,37 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
 
             await using var conexion = new NpgsqlConnection(_cadenaConexion);
             await conexion.OpenAsync();
+            // El disparador del número de ticket haría 20 000 UPSERT sobre la misma fila del contador en una
+            // transacción; en esta base de un solo uso se apaga durante la siembra y el número se clona único.
+            await EjecutarAsync(conexion, "ALTER TABLE public.\"Conversaciones\" DISABLE TRIGGER asignar_numero_ticket_conversacion");
             foreach (var p in plantillas)
-                await ClonarAsync(conexion, p);
+                await ClonarAsync(conexion, p, DiaDeNegocio.Hoy());
+            await EjecutarAsync(conexion, "ALTER TABLE public.\"Conversaciones\" ENABLE TRIGGER asignar_numero_ticket_conversacion");
 
-            await using (var analizar = new NpgsqlCommand(
-                "ANALYZE public.\"Trabajadores\", public.\"Documentos\", public.\"Gestiones\", public.\"Conversaciones\"", conexion))
-                await analizar.ExecuteNonQueryAsync();
+            // VACUUM además de ANALYZE: mapa de visibilidad al día, como una tabla en régimen estable.
+            await EjecutarAsync(conexion,
+                "VACUUM (ANALYZE) public.\"Trabajadores\", public.\"Documentos\", public.\"Gestiones\", public.\"Conversaciones\"");
 
             DuracionSiembra = cronometro.Elapsed;
         }
 
         public async Task DisposeAsync() => await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-        /// <summary>Contexto de lectura como <c>cae_app_runtime</c>, con el Tenant de la sesión y RLS de producción.</summary>
-        public CaeManagerDbContext ContextoRuntime(params IInterceptor[] adicionales)
+        private static async Task EjecutarAsync(NpgsqlConnection conexion, string sql)
+        {
+            await using var comando = new NpgsqlCommand(sql, conexion) { CommandTimeout = 120 };
+            await comando.ExecuteNonQueryAsync();
+        }
+
+        /// <summary>
+        /// Contexto de lectura como <c>cae_app_runtime</c>, con el Tenant de la sesión y RLS de producción.
+        /// <paramref name="sinUsuario"/>: como un servicio de fondo, sin usuario ni Tenant de origen.
+        /// </summary>
+        public CaeManagerDbContext ContextoRuntime(IInterceptor? captura = null, bool sinUsuario = false)
         {
             var tenantDeLaPeticion = new TenantDeLaPeticion(TenantSesion);
-            var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: TenantSesion);
+            var usuario = sinUsuario ? new CurrentUserServiceFalso() : new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: TenantSesion);
+            IInterceptor[] adicionales = captura is null ? [] : [captura];
             var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
                 .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
                 .AddInterceptors(new IInterceptor[]
@@ -427,7 +461,7 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
             return new Plantillas(tenantId, trabajador.Id, documento.Id, gestion.Id, conversacion.Id);
         }
 
-        private static async Task ClonarAsync(NpgsqlConnection conexion, Plantillas p)
+        private static async Task ClonarAsync(NpgsqlConnection conexion, Plantillas p, DateOnly hoy)
         {
             // Nombres variados; uno de cada 50 apellidos lleva «García» (la búsqueda de R-19 devuelve un 2 %).
             await ClonarFilaAsync(conexion, "Trabajadores", p.TrabajadorId, new Dictionary<string, string>
@@ -445,7 +479,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
             await ClonarFilaAsync(conexion, "Documentos", p.DocumentoId, new Dictionary<string, string>
             {
                 ["TrabajadorId"] = trabajadorAleatorio,
-                ["FechaVencimiento"] = "current_date + (g % 900 - 200)",
+                // El día de negocio de la aplicación, no el del servidor: vencidos, en rojo, en ámbar y vigentes.
+                ["FechaVencimiento"] = $"DATE '{hoy:yyyy-MM-dd}' + (g % 900 - 200)",
             }, trabajadores, "t");
 
             await ClonarFilaAsync(conexion, "Gestiones", p.GestionId, new Dictionary<string, string>
@@ -461,6 +496,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
                 ["Asunto"] = "'Asunto de medida ' || g",
                 ["FechaUltimoMensajeUtc"] = "now() - g * interval '3 minutes'",
                 ["AvisoCriticaPendienteId"] = "CASE WHEN g % 500 = 0 THEN gen_random_uuid() END",
+                // Sin buzón, como la plantilla: está en un índice único sin ser clave ajena y se inventaría uno.
+                ["ConexionIntegracionId"] = "NULL",
             });
         }
 
