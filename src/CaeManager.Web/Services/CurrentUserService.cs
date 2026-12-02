@@ -344,7 +344,8 @@ public class CurrentUserService(
     /// le siga autorizando ese Tenant por el predicado único
     /// (<see cref="TenantsBeneficiariosAutorizados.RolEnTenantDelegadoAsync"/>):
     /// operación del Tenant entero de su organización para Administrador, Dirección
-    /// CAE, Coordinador CAE y Consulta; además cartera vigente para el Gestor CAE.
+    /// CAE, Coordinador CAE y Consulta; además cartera vigente para el Gestor CAE en Outbound (en Inbound,
+    /// sin cartera: Q25, opción B).
     /// El rol guardado en la cartera y el Encargo de administración ya no deciden.
     /// </summary>
     private async Task<RolEfectivoPorOperacion> ResolverRolViaOperacionAsync(

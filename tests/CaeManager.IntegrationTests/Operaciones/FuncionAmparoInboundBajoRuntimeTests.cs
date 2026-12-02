@@ -160,52 +160,49 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Q25, opción B («Solo Inbound», Chris 2026-11-30): bajo runtime, la Gestora CAE con papel Inbound abre el Tenant TCE
+    /// por la Asignación de Operación Inbound del Tenant entero de su Operador CAE, sin Asignación de Cartera. Lo que
+    /// la cierra es la operación, no la cartera: sin la línea Inbound vigente no abre, aunque tenga cartera bajo ella.
+    /// </summary>
     [Fact]
-    public async Task Bajo_runtime_el_Gestor_CAE_abre_con_papel_Inbound_solo_con_su_cartera_bajo_la_operacion()
+    public async Task Bajo_runtime_el_Gestor_CAE_abre_con_papel_Inbound_la_operacion_del_Tenant_entero_sin_cartera()
     {
         var gestora = Guid.NewGuid();
-        var (propietario, operacionId) = _casos["con línea"];
-        await using (var propio = ContextoPropietarioDeLaBase(tenant: null))
-        {
-            var operacion = await propio.AsignacionesOperacion.SingleAsync(o => o.Id == operacionId);
-            propio.AsignacionesCartera.Add(AsignacionCartera.Externa(
-                operacion, gestora, "GestorCae", AmbitoAsignacion.Universal, DateTime.UtcNow.AddDays(-1), null, DateTime.UtcNow));
-            await propio.SaveChangesAsync();
-        }
-
         var ahora = DateTime.UtcNow;
-        await using (var contexto = ContextoRuntime(_operador.Id, gestora))
-        {
-            (await TenantsBeneficiariosAutorizados.OperacionInboundQueAutorizaAsync(
-                    contexto, gestora, _operador.Id, propietario, "GestorCae", ahora, default))
-                .Should().Be(operacionId, "la cartera vigente de la Gestora CAE bajo la operación Inbound amparada");
-        }
+        await using var contexto = ContextoRuntime(_operador.Id, gestora);
 
-        var otraPersona = Guid.NewGuid();
-        await using (var contexto = ContextoRuntime(_operador.Id, otraPersona))
+        foreach (var caso in _casos.Keys)
         {
-            (await TenantsBeneficiariosAutorizados.OperacionInboundQueAutorizaAsync(
-                    contexto, otraPersona, _operador.Id, propietario, "GestorCae", ahora, default))
-                .Should().BeNull("sin cartera, un Gestor CAE no abre la operación");
+            var (propietario, operacion) = _casos[caso];
+            var elegida = await TenantsBeneficiariosAutorizados.OperacionInboundQueAutorizaAsync(
+                contexto, gestora, _operador.Id, propietario, "GestorCae", ahora, default);
+            var servicio = await TenantsBeneficiariosAutorizados.ServicioQueAutorizaLaOperacionAsync(
+                contexto, contexto, gestora, _operador.Id, propietario, operacion, "GestorCae", ahora, default);
+
+            if (caso == "con línea")
+            {
+                elegida.Should().Be(operacion, "sin cartera: la operación Inbound del Tenant entero de su Operador CAE");
+                servicio.Should().Be(ServicioCae.Inbound);
+            }
+            else
+            {
+                elegida.Should().BeNull(caso);
+                servicio.Should().NotBe(ServicioCae.Inbound, caso);
+            }
         }
     }
 
     [Fact]
-    public async Task Con_papel_Inbound_la_Gestora_CAE_alcanza_por_su_cartera_Inbound_y_con_papel_Outbound_no()
+    public async Task Con_papel_Inbound_la_Gestora_CAE_sin_cartera_alcanza_el_Tenant_entero_y_con_papel_Outbound_no()
     {
         var gestora = Guid.NewGuid();
-        var (propietario, operacionId) = _casos["con línea"];
-        await using (var propio = ContextoPropietarioDeLaBase(tenant: null))
-        {
-            var operacion = await propio.AsignacionesOperacion.SingleAsync(o => o.Id == operacionId);
-            propio.AsignacionesCartera.Add(AsignacionCartera.Externa(
-                operacion, gestora, "GestorCae", AmbitoAsignacion.Universal, DateTime.UtcNow.AddDays(-1), null, DateTime.UtcNow));
-            await propio.SaveChangesAsync();
-        }
+        var (propietario, _) = _casos["con línea"];
 
-        async Task<bool> AlcanzaElTenantTce(PapelActivo papel)
+        async Task<bool> AlcanzaElTenantTce(PapelActivo papel, bool porOperacion = true)
         {
-            var usuario = new CurrentUserServiceFalso(gestora, "GestorCae", tenantOrigenId: _operador.Id, porOperacion: true, papel: papel);
+            var usuario = new CurrentUserServiceFalso(gestora, "GestorCae", tenantOrigenId: _operador.Id,
+                porOperacion: porOperacion, papel: papel);
             await using var contexto = ContextoRuntimeEnTce(propietario, usuario);
             var alcance = new CaeManager.Infrastructure.Autorizacion.AlcanceDatosService(
                 contexto, usuario, new TenantActualAmbiental { TenantId = propietario }, new SesionPrivilegiadaAusente());
@@ -213,17 +210,22 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         using (AmbitoPeticionInbound.Abrir())
+        {
             (await AlcanzaElTenantTce(PapelActivo.Inbound)).Should().BeTrue(
-                "su Asignación de Cartera universal bajo la operación Inbound amparada por la línea Inbound del Tenant TCE");
+                "la operación Inbound del Tenant entero de su Operador CAE, sin Asignación de Cartera");
+            (await AlcanzaElTenantTce(PapelActivo.Inbound, porOperacion: false)).Should().BeFalse(
+                "sin la señal de la vía de Operación no hay alcance Inbound");
+        }
+
         (await AlcanzaElTenantTce(PapelActivo.Inbound)).Should().BeFalse(
             "fuera de una petición de Inbound, el papel Inbound no abre los lectores de Outbound");
         (await AlcanzaElTenantTce(PapelActivo.Outbound)).Should().BeFalse(
-            "con papel Outbound solo cuenta una cartera de Outbound, y no tiene ninguna");
+            "con papel Outbound la cartera sigue limitando al Gestor CAE, y no tiene ninguna");
         (await AlcanzaElTenantTce(PapelActivo.OperacionQueYaNoAutoriza)).Should().BeFalse();
     }
 
     [Fact]
-    public async Task Sin_la_linea_Inbound_vigente_la_cartera_Inbound_no_da_alcance()
+    public async Task Sin_la_linea_Inbound_vigente_una_cartera_bajo_la_operacion_no_abre_la_via_Inbound()
     {
         var gestora = Guid.NewGuid();
         var (propietario, operacionId) = _casos["sin línea"];
@@ -235,17 +237,15 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
             await propio.SaveChangesAsync();
         }
 
-        var usuario = new CurrentUserServiceFalso(gestora, "GestorCae", tenantOrigenId: _operador.Id, porOperacion: true,
-            papel: PapelActivo.Inbound);
-        await using var contexto = ContextoRuntimeEnTce(propietario, usuario);
-        var alcance = new CaeManager.Infrastructure.Autorizacion.AlcanceDatosService(
-            contexto, usuario, new TenantActualAmbiental { TenantId = propietario }, new SesionPrivilegiadaAusente());
-
-        using (AmbitoPeticionInbound.Abrir())
-            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeFalse(
-                "sin la línea Inbound vigente del Tenant TCE, app_operacion_inbound_amparada no ampara la operación");
+        var ahora = DateTime.UtcNow;
+        await using var contexto = ContextoRuntime(_operador.Id, gestora);
+        (await TenantsBeneficiariosAutorizados.OperacionInboundQueAutorizaAsync(
+                contexto, gestora, _operador.Id, propietario, "GestorCae", ahora, default))
+            .Should().BeNull("sin la línea Inbound vigente del Tenant TCE, app_operacion_inbound_amparada no ampara la operación");
+        (await TenantsBeneficiariosAutorizados.ServicioQueAutorizaLaOperacionAsync(
+                contexto, contexto, gestora, _operador.Id, propietario, operacionId, "GestorCae", ahora, default))
+            .Should().BeNull("sin papel Inbound, AlcanceDatosService no da ningún alcance Inbound");
     }
-
     [Fact]
     public async Task Es_SECURITY_DEFINER_con_search_path_fijo_solo_devuelve_un_booleano_y_no_concede_la_tabla()
     {
