@@ -27,9 +27,11 @@ namespace CaeManager.Application.Configuracion;
 /// </para>
 ///
 /// <para>
-/// Límite conocido: en el Tenant de origen el rol efectivo sale del principal del circuito, así que un Administrador
-/// degradado lo conserva hasta que la revalidación periódica del circuito invalida la sesión, igual que ante la
-/// puerta de la página.
+/// Límite conocido: tanto en el Tenant de origen como en los Tenants beneficiarios por Asignación de Operación, el
+/// rol sale del principal del circuito (en los segundos, el perfil de origen conservado por el middleware; en vivo
+/// solo se comprueba que la operación siga autorizando el Tenant). Un Administrador degradado conserva el rol hasta
+/// que <c>ProveedorAutenticacionRevalidada</c> invalida la sesión por el sello, que el cambio de rol rota, igual
+/// que ante la puerta de la página.
 /// </para>
 /// </summary>
 public static class AutoridadAjustesDelTenant
@@ -38,7 +40,7 @@ public static class AutoridadAjustesDelTenant
 
     public static readonly Error SoloAdministrador = Error.Crear(
         "Configuracion.SoloAdministrador",
-        "Solo el Administrador de esta organización puede cambiar su configuración.");
+        "Solo un Administrador puede cambiar esta configuración.");
 
     public static async Task<bool> PuedeEditarAsync(ICurrentUserService currentUserService) =>
         await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador;
