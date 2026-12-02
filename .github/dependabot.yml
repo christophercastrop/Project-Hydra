@@ -20,9 +20,27 @@
 # etiquetarla a mano. Declarar `labels` SUSTITUYE las etiquetas por defecto
 # de Dependabot, por eso se repiten "dependencies" y la del ecosistema
 # (".NET", "docker", "github_actions"), que son las que ya llevaban. El
-# milestone se da por número (12 = "Mantenimiento de dependencias
+# milestone se da por número (1 en el repositorio personal desde 2026-11-30; era 12 en HydraProyect = "Mantenimiento de dependencias
 # (Dependabot)"), que es lo que admite Dependabot; si se cierra o se
 # renumera, las PR vuelven a nacer sin milestone.
+#
+# PAUSA (2026-11-30, repositorio personal privado en cuenta Free):
+# open-pull-requests-limit 0 en los tres ecosistemas. Cada PR de Dependabot
+# lanzaba CI, Seguridad del código y Gobernanza en runners alojados y gastaba
+# los 2.000 minutos del mes. Para reactivar, quitar las tres líneas
+# open-pull-requests-limit (vuelve el límite por defecto, 5) en una PR, cuando
+# el runner propio (variable RUNNER_PESADO) esté activo. Dependabot lee esta
+# configuración de la rama por defecto: la pausa solo rige una vez fusionada
+# en main.
+#
+# La pausa solo para las actualizaciones de VERSIÓN. Las actualizaciones de
+# SEGURIDAD de Dependabot no obedecen open-pull-requests-limit (tienen su propio
+# tope) y se quieren activas: son pocas y valen los minutos. Pero dependen de dos
+# ajustes del repositorio, no de este fichero: las alertas de Dependabot
+# (vulnerability-alerts, que lleva el grafo de dependencias) y las
+# actualizaciones automáticas de seguridad (automated-security-fixes). El
+# 2026-11-30 las dos estaban DESACTIVADAS en el repositorio personal: hasta que
+# se activen, no llega ninguna PR de seguridad, con o sin esta pausa.
 version: 2
 updates:
   - package-ecosystem: "nuget"
@@ -34,7 +52,8 @@ updates:
       - ".NET"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)
     # Un grupo por paquete que usan varios proyectos (medido 2026-10-09 con
     # grep de PackageReference): cada grupo da UN PR que actualiza ese paquete
     # en todos sus proyectos. Solo minor y patch: un salto de versión mayor
@@ -130,7 +149,8 @@ updates:
       - "docker"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)
     ignore:
       # La imagen sdk va a la par con global.json y con el lock de
       # CaeManager.Web, que registra la versión de ASP.NET Core del SDK
@@ -148,4 +168,5 @@ updates:
       - "github_actions"
       - "Type: Enhancement"
       - "Priority: Low"
-    milestone: 12 # "Mantenimiento de dependencias (Dependabot)"
+    milestone: 1 # "Mantenimiento de dependencias (Dependabot)"
+    open-pull-requests-limit: 0 # PAUSA (ver la cabecera)

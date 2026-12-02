@@ -164,7 +164,8 @@ public class AltaEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(tenantId, usuario);
         return await new ObtenerEmpresasContratistasQueryHandler(
                 contexto, contexto, new AutorizacionQuePermite(), alcance ?? new AlcanceDatosServiceFalso(),
-                new CurrentUserServiceFalso(usuario, Roles.GestorCae, tenantOrigenId: tenantId, papel: papel))
+                new CurrentUserServiceFalso(usuario, Roles.GestorCae, tenantOrigenId: tenantId, papel: papel),
+                new TenantActualAmbiental { TenantId = tenantId })
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
     }
 

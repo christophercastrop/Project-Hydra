@@ -66,7 +66,8 @@ public class DarDeAltaEmpresaContratistaCommandTests
     private ObtenerEmpresasContratistasQueryHandler Selector(
         EmpresasQueryContextFalso contexto, IAlcanceDatosService alcance, IAutorizacionInbound? autorizacion = null,
         PapelActivo papel = PapelActivo.TenantDeOrigen) =>
-        new(contexto, _contratos, autorizacion ?? new AutorizacionInboundQuePermite(), alcance, new Usuario(papel));
+        new(contexto, _contratos, autorizacion ?? new AutorizacionInboundQuePermite(), alcance, new Usuario(papel),
+            new Configuracion.TenantActualFijo(_tenant));
 
     [Fact]
     public async Task Con_un_CIF_nuevo_crea_una_Empresa_contraparte_sin_rol_y_la_devuelve()
@@ -195,7 +196,10 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var contraparte = Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre);
         var baja = Empresa.CrearComoContraparte("Beta Bajas S.L.", "B10380210");
         baja.MarcarComoEliminado(Guid.NewGuid());
-        contexto.ListaEmpresas.AddRange([subcontrata, new Empresa("Valida Propia S.L.", CifPropia), contraparte, baja]);
+        Empresa[] empresas = [subcontrata, new Empresa("Valida Propia S.L.", CifPropia), contraparte, baja];
+        foreach (var empresa in empresas)
+            FijarTenant(empresa, _tenant);
+        contexto.ListaEmpresas.AddRange(empresas);
 
         var opciones = await Selector(contexto, new AlcanceDatosServiceFalso())
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
@@ -209,7 +213,10 @@ public class DarDeAltaEmpresaContratistaCommandTests
     public async Task Sin_la_capacidad_de_gestionar_Inbound_el_selector_sale_vacio()
     {
         var contexto = new EmpresasQueryContextFalso();
-        contexto.ListaEmpresas.Add(Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre));
+        // Del Tenant actual: que la lista vacía solo pueda venir de la capacidad, no del filtro de Tenant del selector.
+        var contraparte = Empresa.CrearComoContraparte("Alfa Andamios S.L.", CifLibre);
+        FijarTenant(contraparte, _tenant);
+        contexto.ListaEmpresas.Add(contraparte);
         var autorizacion = new AutorizacionQueNiega();
 
         var opciones = await Selector(contexto, new AlcanceDatosServiceFalso(), autorizacion)
@@ -402,6 +409,8 @@ public class DarDeAltaEmpresaContratistaCommandTests
         var primera = Empresa.CrearComoContraparte("Igual S.L.", CifLibre);
         var segunda = Empresa.CrearComoContraparte("Igual S.L.", "B10380269");
         var (menor, mayor) = primera.Id.CompareTo(segunda.Id) < 0 ? (primera, segunda) : (segunda, primera);
+        FijarTenant(primera, _tenant);
+        FijarTenant(segunda, _tenant);
         _contexto.ListaEmpresas.AddRange([mayor, menor]);
 
         var opciones = await SelectorAsync(_contexto, new AlcanceDatosServiceFalso());
