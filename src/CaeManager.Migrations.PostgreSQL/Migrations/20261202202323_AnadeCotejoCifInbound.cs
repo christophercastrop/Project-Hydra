@@ -18,7 +18,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// o más Empresas propias (la misma regla que <c>LecturaInboundEmpresaPropiaUnica</c>), si dos Tenants TEC casan con el
     /// mismo CIF, y si el identificador es de una persona física (DNI o NIE): para un autónomo, razón social y domicilio son
     /// su nombre y su casa, y esa revelación queda pendiente de decisión. El domicilio fiscal sale nulo: la Empresa no guarda
-    /// todavía ese dato y la columna queda en el contrato para cuando exista.
+    /// todavía ese dato y la columna queda en el contrato para cuando exista. «Suspendido» es aquí <c>Tenants."Estado"</c>
+    /// (<c>Activo</c> o <c>Suspendido</c>); el estado comercial de la suscripción (<c>EstadoComercial</c>, por ejemplo
+    /// <c>Suspendida</c> al acabar el impago) no se mira, y si también debe ocultar al Tenant TEC está pendiente de decisión.
     /// </para>
     /// <para>
     /// Traza y límite en <c>ConsultasCifInbound</c>: cada cotejo admitido deja una fila <c>Consultante</c> en el Tenant TCE (con
@@ -26,7 +28,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// TCE cotejó, sin Usuario). Las filas <c>Consultante</c> son el contador: más de <see cref="LimiteCotejosPorUsuarioHora"/>
     /// por Usuario en una hora o de <see cref="LimiteCotejosPorTenantDia"/> por Tenant TCE en 24 horas, y el cotejo se rechaza
     /// con 54000 antes de buscar. El recuento va bajo un candado transaccional por Tenant TCE, para que dos cotejos a la vez no
-    /// pasen los dos. Un cotejo sin coincidencia también cuenta: es el que sirve para enumerar CIF.
+    /// pasen los dos. Un cotejo sin coincidencia también cuenta: es el que sirve para enumerar CIF. Un cotejo rechazado por el
+    /// límite no deja fila (la excepción deshace la sentencia), y la fila <c>Consultante</c> guarda el identificador tal como se
+    /// escribió, también el DNI o NIE de un autónomo; la tabla no tiene todavía plazo de retención ni purga.
     /// </para>
     /// <para>
     /// Mismo contrato que <c>app_inbound_tec_credenciales()</c> y <c>app_inbound_tec_ingresos()</c>: plpgsql
@@ -78,7 +82,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-                    RAISE EXCEPTION 'El rol % no evita la RLS: el cotejo de CIF no puede ver los Tenants TEC', current_user;
+                    RAISE EXCEPTION 'El rol % no evita la RLS: el cotejo de CIF no puede ver las Empresas de otro Tenant propietario', current_user;
                 END IF;
                 IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se coteja ningún CIF.' USING ERRCODE = '42501';
@@ -129,13 +133,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                 INSERT INTO public."ConsultasCifInbound"
                        ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
-                VALUES (pg_catalog.gen_random_uuid(), v_tce, v_tce, v_usuario, p_cif, 'Consultante', v_encontrado, v_ahora);
+                VALUES (public.app_inbound_nuevo_id(), v_tce, v_tce, v_usuario, p_cif, 'Consultante', v_encontrado, v_ahora);
                 IF NOT v_encontrado THEN
                     RETURN;
                 END IF;
                 INSERT INTO public."ConsultasCifInbound"
                        ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
-                VALUES (pg_catalog.gen_random_uuid(), v_tec, v_tce, NULL, p_cif, 'Consultado', true, v_ahora);
+                VALUES (public.app_inbound_nuevo_id(), v_tec, v_tce, NULL, p_cif, 'Consultado', true, v_ahora);
                 RETURN QUERY SELECT v_razon_social, p_cif, NULL::text;
             END;
             $$;

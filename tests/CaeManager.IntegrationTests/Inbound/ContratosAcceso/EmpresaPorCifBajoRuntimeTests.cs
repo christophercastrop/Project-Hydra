@@ -40,6 +40,7 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");
     private readonly Tenant _tceSinLinea = new("Tenant TCE sin línea Inbound");
+    private readonly Tenant _tceLineaFutura = new("Tenant TCE con la línea Inbound aún sin empezar");
     private readonly Tenant _tec = new("Montajes Moncayo S.L.");
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
     private readonly Tenant _tecSuspendido = new("Tenant TEC suspendido");
@@ -55,14 +56,21 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id))
         {
             await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _tceSinLinea, _tec, _otroTec, _tecSuspendido, _noParticipante, _tecDosPropias, _tecAutonomo,
+            contexto.Tenants.AddRange(_tce, _tceSinLinea, _tceLineaFutura, _tec, _otroTec, _tecSuspendido, _noParticipante, _tecDosPropias, _tecAutonomo,
                 _tecGemelo, _tecEliminada);
-            // El Tenant TCE también está marcado como participante TEC (abajo) y tiene sus propias Empresas, una con el mismo
-            // CIF que el Tenant TEC y otra con un CIF que solo tiene él: el Tenant que pregunta nunca cuenta como coincidencia,
-            // ni para revelarse a sí mismo ni para volver ambiguo el CIF del Tenant TEC.
-            contexto.Empresas.Add(new Empresa("Copia del Tenant TCE de Montajes Moncayo", CifTec));
+            // El Tenant TCE también está marcado como participante TEC (abajo) y tiene una sola Empresa propia, con un CIF que
+            // solo tiene él: sin el predicado que excluye al Tenant que pregunta, se revelaría a sí mismo. Su ficha contraparte
+            // del Tenant TEC, con el mismo CIF, no es propia y no cuenta.
             contexto.Empresas.Add(new Empresa("Logística Delta Sur S.A.", CifSoloDelTce));
-            contexto.ProductosContratados.Add(LineaInbound());
+            contexto.Empresas.Add(Empresa.CrearComoContraparte("Copia del Tenant TCE de Montajes Moncayo", CifTec));
+            contexto.ProductosContratados.Add(LineaInbound(DateTime.UtcNow.AddDays(-30)));
+            await contexto.SaveChangesAsync();
+        }
+
+        // Línea Inbound contratada pero con la vigencia aún sin empezar: todavía no coteja.
+        await using (var contexto = Contexto(_tceLineaFutura.Id))
+        {
+            contexto.ProductosContratados.Add(LineaInbound(DateTime.UtcNow.AddDays(2)));
             await contexto.SaveChangesAsync();
         }
 
@@ -223,9 +231,13 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_Tenant_sin_linea_Inbound_vigente_recibe_42501_y_no_deja_traza()
     {
-        var rechazo = async () => await CotejarComoRuntimeAsync(_tceSinLinea.Id, _gestora, CifTec);
+        // Sin ninguna línea Inbound, y con la línea contratada pero con la vigencia aún sin empezar.
+        foreach (var tenant in new[] { _tceSinLinea.Id, _tceLineaFutura.Id })
+        {
+            var rechazo = async () => await CotejarComoRuntimeAsync(tenant, _gestora, CifTec);
 
-        (await rechazo.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+            (await rechazo.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+        }
         (await ContarTrazaAsync("true")).Should().Be(0);
     }
 
@@ -358,8 +370,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await comando.ExecuteNonQueryAsync();
     }
 
-    private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
-        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+    private static ProductoContratado LineaInbound(DateTime vigenteDesdeUtc) => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, vigenteDesdeUtc, DateTime.UtcNow);
 
     private CaeManagerDbContext Contexto(Guid tenantId)
     {

@@ -73,6 +73,17 @@ public class CotejoCifInboundTests
         limite.Should().BeGreaterThan(candado, "el recuento se hace con el candado tomado: dos cotejos a la vez no pasan los dos");
         busqueda.Should().BeGreaterThan(limite, "un cotejo rechazado no llega a buscar el CIF");
         Cuerpo.Should().Contain("v_tce := public.app_ctx_tenant_id();").And.NotContain("current_setting(");
+        Regex.Replace(Cuerpo, @"\s+", " ").Should().Contain(
+            "pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound' AND pc.\"Estado\" = 'Vigente' AND NOT pc.\"EstaEliminado\" " +
+            "AND pc.\"VigenteDesdeUtc\" <= pg_catalog.clock_timestamp()",
+            "la línea Inbound tiene que estar vigente hoy: ni finalizada, ni eliminada, ni con la vigencia aún sin empezar");
+    }
+
+    [Fact]
+    public void Los_Ids_de_la_traza_son_UUID_v7()
+    {
+        Cuerpo.Should().NotContain("gen_random_uuid", "P1-M3: un Id de entidad es UUID v7");
+        Regex.Matches(Cuerpo, @"public\.app_inbound_nuevo_id\(\)").Should().HaveCount(2, "una por cada fila de traza");
     }
 
     [Fact]
