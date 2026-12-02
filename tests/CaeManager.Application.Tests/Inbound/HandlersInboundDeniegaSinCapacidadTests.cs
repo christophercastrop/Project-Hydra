@@ -36,8 +36,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.Registrar.RegistrarEntradaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Registrar.RegistrarSalidaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         // Configuración de Inbound del Tenant TCE (IN-40b): gobierno, solo el Administrador en su propio Tenant.
-        ["Configuracion.CambiarInterruptorCadenaInboundCommandHandler"] = CapacidadInbound.GobernarInbound,
-        ["Configuracion.ObtenerConfiguracionInboundQueryHandler"] = CapacidadInbound.GobernarInbound,
+        ["ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler"] = CapacidadInbound.GobernarInbound,
+        ["ConfiguracionTenant.ObtenerConfiguracionInboundQueryHandler"] = CapacidadInbound.GobernarInbound,
         ["AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion.AsignarTrabajadoresAutorizacionCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Commands.ConcederAutorizacionLectura.ConcederAutorizacionLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Commands.RetirarTrabajadorAutorizacion.RetirarTrabajadorAutorizacionCommandHandler"] = CapacidadInbound.ParticipanteTec,

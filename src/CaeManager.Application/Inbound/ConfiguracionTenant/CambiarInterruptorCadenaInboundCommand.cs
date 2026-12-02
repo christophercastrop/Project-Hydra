@@ -9,7 +9,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
-namespace CaeManager.Application.Inbound.Configuracion;
+namespace CaeManager.Application.Inbound.ConfiguracionTenant;
 
 // Interruptor de una cadena de reacción de Inbound (IN-40b; plan de backend Inbound § 3.3). Solo guarda el valor: ninguna
 // cadena lo lee todavía, y qué parte de cada cadena obedece a su interruptor lo fija el incremento que la construya.

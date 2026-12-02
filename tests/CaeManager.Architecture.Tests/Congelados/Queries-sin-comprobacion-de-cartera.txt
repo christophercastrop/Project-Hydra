@@ -52,7 +52,7 @@ Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequeri
 # historial; configuracion del Tenant entero, no filas de una cartera. Decide la capacidad GobernarInbound de IAutorizacionInbound
 # (solo el Administrador en su propio Tenant, que no tiene Asignacion de Cartera) mas la linea Inbound vigente. Si la lectura se
 # abre a un rol con cartera, sigue sin haber fila que recortar: la linea solo sale si la Query empieza a leer datos de una cartera.
-Inbound.Configuracion :: ObtenerConfiguracionInboundQueryHandler[Inbound.Configuracion.ObtenerConfiguracionInboundQuery] = 1
+Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.ConfiguracionTenant.ObtenerConfiguracionInboundQuery] = 1
 # Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,
 # solo origen el Tenant TEC) y el nombre, el puesto y la Empresa de los Trabajadores propios. Como ObtenerRequerimientosTec, solo
 # para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant

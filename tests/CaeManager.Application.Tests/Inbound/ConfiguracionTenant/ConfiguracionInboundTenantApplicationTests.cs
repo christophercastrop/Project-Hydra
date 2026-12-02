@@ -1,7 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
-using CaeManager.Application.Inbound.Configuracion;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Inbound.Configuracion;
 using FluentAssertions;

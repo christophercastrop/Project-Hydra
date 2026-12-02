@@ -5,7 +5,7 @@ using CaeManager.Domain.Inbound.Configuracion;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
-namespace CaeManager.Application.Inbound.Configuracion;
+namespace CaeManager.Application.Inbound.ConfiguracionTenant;
 
 /// <summary>Lectura de la configuración de Inbound del Tenant activo y de su historial (IN-40b). Solo lectura.</summary>
 public interface IConfiguracionInboundQueryContext
