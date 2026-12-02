@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Marco.Queries.ObtenerContextoMarco;
 using CaeManager.Application.Plataforma;
