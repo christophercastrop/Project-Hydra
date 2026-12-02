@@ -110,6 +110,9 @@ jobs:
     # conservarlo evita que la pestaña de checks de las PR ya abiertas
     # muestre un check nuevo sin historial en vez de continuar el mismo.
     name: "Gobernanza — metadatos de PR"
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -138,6 +141,7 @@ jobs:
       # siempre sigue en rojo, porque el guion que corre es el de la base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
 
       # REC-162, revertido a propósito. El job original en ci.yml leía

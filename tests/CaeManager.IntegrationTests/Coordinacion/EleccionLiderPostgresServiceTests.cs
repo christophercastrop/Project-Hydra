@@ -17,7 +17,7 @@ namespace CaeManager.IntegrationTests.Coordinacion;
 public class EleccionLiderPostgresServiceTests
 {
     private static readonly string CadenaConexion =
-        $"{Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG") ?? "Host=localhost;Username=postgres;Password=postgres"};Database=postgres";
+        $"{BaseDatosPostgresDePruebas.Servidor};Database=postgres";
 
     // Development sin CaeManagerDbRuntime: ResolverCadenaDeTrafico cae al rol
     // propietario, que es lo que estos tests de exclusión mutua necesitan (el

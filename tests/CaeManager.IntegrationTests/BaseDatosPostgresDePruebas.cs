@@ -33,9 +33,24 @@ namespace CaeManager.IntegrationTests;
 /// </summary>
 internal static class BaseDatosPostgresDePruebas
 {
-    private static readonly string Servidor =
-        Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG")
-        ?? "Host=localhost;Username=postgres;Password=postgres";
+    /// <summary>
+    /// Cadena del servidor, sin <c>Database=</c>. En GitHub Actions la variable es
+    /// obligatoria: el servicio de PostgreSQL del job publica un puerto dinámico
+    /// y el valor por defecto (5432) apuntaría a otro clúster del mismo host,
+    /// p. ej. el de desarrollo en el runner propio. Mejor fallar que conectarse ahí.
+    /// </summary>
+    internal static readonly string Servidor = ResolverServidor();
+
+    private static string ResolverServidor()
+    {
+        var servidor = Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG");
+        if (!string.IsNullOrWhiteSpace(servidor))
+            return servidor;
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            throw new InvalidOperationException(
+                "CAEMANAGER_TESTS_PG no está definida en CI: falta el paso «Exponer el puerto de PostgreSQL del job».");
+        return "Host=localhost;Username=postgres;Password=postgres";
+    }
 
     /// <summary>
     /// Tope de conexiones POR CLASE de test — la causa de la inestabilidad que
