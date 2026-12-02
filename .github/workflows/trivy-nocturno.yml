@@ -44,7 +44,7 @@ concurrency:
 jobs:
   escanear:
     name: Escaneo nocturno sin filtro (Trivy)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 45
     permissions:
       contents: read
