@@ -15,7 +15,9 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// <c>/_blazor</c> solo acepta WebSocket (<see cref="TransporteBlazor.SoloWebSocket"/>; decisión del 2026-12-01
-/// tras la PR #36): la negociación anuncia solo WebSockets y el servidor rechaza el sondeo largo y SSE. Monta un host
+/// tras la PR #36): la negociación anuncia solo WebSockets y el servidor rechaza abrir el transporte por sondeo largo o
+/// por SSE. No cubre el <c>POST /_blazor?id=</c> de envío sobre una conexión negociada y sin transporte: el framework no
+/// consulta ahí los transportes admitidos, no arranca el hub y lo acota el cupo de <c>LimitadorConexionesBlazor</c>. Monta un host
 /// mínimo en el bucle local con la misma composición que <c>Program.cs</c> (que <c>Program.cs</c> la usa lo vigila
 /// <c>ProteccionCircuitosBlazorEnProgramTests</c>), sin base de datos ni el resto de la aplicación.
 /// </summary>
