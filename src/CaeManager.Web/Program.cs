@@ -1756,8 +1756,11 @@ if (app.Environment.IsEnvironment("Escaneo"))
 else
     documentoOpenApi.RequireAuthorization("ApiPublica").AddEndpointFilter<IEndpointConventionBuilder, RastroUsoApiEndpointFilter>();
 
+// /_blazor solo con WebSocket, para que LimitadorConexionesBlazor cuente conexiones vivas
+// (ver TransporteBlazor).
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .Finally(CaeManager.Web.Services.TransporteBlazor.SoloWebSocket);
 
 app.Run();
 

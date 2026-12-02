@@ -11,8 +11,9 @@ namespace CaeManager.Web.Services;
 ///
 /// <para>
 /// <b>Por qué estas cifras.</b> No hay una decisión de producto sobre cuántas pestañas abre una persona; son valores
-/// técnicos prudentes y configurables. Veinte conexiones simultáneas son diez pestañas con dos peticiones cada una: los
-/// transportes de respaldo (sondeo largo, SSE) mantienen a la vez la petición que recibe y la que envía. Sesenta
+/// técnicos prudentes y configurables. Veinte conexiones simultáneas son veinte pestañas: <c>/_blazor</c> solo admite
+/// WebSocket (<see cref="TransporteBlazor"/>), una petición viva por conexión; la cifra se fijó cuando aún admitía los
+/// transportes de respaldo (sondeo largo, SSE), con dos peticiones por pestaña, y se mantiene sin decisión nueva. Sesenta
 /// conexiones nuevas por minuto absorben la reconexión de diez pestañas tras un corte de red, con reintentos. Sesenta
 /// desconexiones por minuto son una por cada conexión nueva que el cupo anterior admite: cerrar una pestaña envía una.
 /// </para>
