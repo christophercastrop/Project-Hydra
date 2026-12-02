@@ -71,6 +71,9 @@ jobs:
     # Solo desde main: el job usa VPS_SSH_KEY, y un workflow_dispatch lanzado
     # desde otra rama ejecutaría el YAML de esa rama con el secreto.
     if: github.ref == 'refs/heads/main'
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # Verificación (~15 s) + 405 s de ventana + hasta 60 s de espera del
     # muestreo, con holgura.

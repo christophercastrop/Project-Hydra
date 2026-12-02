@@ -30,7 +30,7 @@ concurrency:
 jobs:
   paquetes-vulnerables:
     name: Paquetes NuGet vulnerables (semanal)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
