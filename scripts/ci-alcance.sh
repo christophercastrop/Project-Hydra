@@ -20,9 +20,15 @@
 #                 terminado en `success` y con el mismo SHA que se acaba de
 #                 empujar. Un push directo o un revert manual no lo tienen:
 #                 corre todo.
-#   pull_request  Integración y E2E corren si el diff toca las rutas de abajo
-#                 o si la PR lleva la etiqueta `CI: completo`. k6 solo con la
-#                 etiqueta o si cambia la propia infraestructura de CI.
+#   pull_request  SIN cola de fusión (COLA_DE_FUSION distinto de `true`): todo.
+#                 Sin grupo de fusión que lo pruebe después, saltar en la PR
+#                 dejaría fusionar sin integración ni E2E. Es el caso del
+#                 repositorio personal privado (2026-11-30): una cuenta Free no
+#                 tiene cola de fusión.
+#                 CON cola (COLA_DE_FUSION=true): integración y E2E corren si el
+#                 diff toca las rutas de abajo o si la PR lleva la etiqueta
+#                 `CI: completo`. k6 solo con la etiqueta o si cambia la propia
+#                 infraestructura de CI.
 #   otro evento   Todo.
 #
 # FALLO CERRADO = CORRER. Cada salida es `true` salvo que este guion pueda
@@ -51,7 +57,9 @@
 # Web a re_integracion.
 #
 # Entradas (entorno): EVENTO, GITHUB_REPOSITORY, GITHUB_SHA, PR_NUMERO (solo en
-# pull_request), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
+# pull_request), COLA_DE_FUSION (`true` solo si main tiene cola de fusión con
+# este workflow en `merge_group`; cualquier otro valor, o vacío, es «no hay
+# cola»), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
 # `carga`, `true` o `false`, en $GITHUB_OUTPUT y en la salida estándar.
 # Sin `jq`: todo el filtrado usa el `--jq` integrado de `gh`.
 set -uo pipefail
@@ -70,6 +78,7 @@ EVENTO="${EVENTO:-}"
 REPO="${GITHUB_REPOSITORY:-}"
 SHA="${GITHUB_SHA:-}"
 PR_NUMERO="${PR_NUMERO:-}"
+COLA_DE_FUSION="${COLA_DE_FUSION:-}"
 
 integracion=true
 e2e=true
@@ -221,7 +230,8 @@ alcance_pr() {
   # activaría nada y la PR saldría con el alcance mínimo.
   done < <(printf '%s\n' "$ficheros")
 
-  local txt_i="se deja para el grupo de fusión" txt_e="se deja para el grupo de fusión"
+  # Solo se llega aquí con COLA_DE_FUSION=true: el grupo de fusión corre todo.
+  local txt_i="no corre en la PR; lo prueba el grupo de fusión" txt_e="no corre en la PR; lo prueba el grupo de fusión"
   [[ -n "$porque_integracion" ]] && txt_i="corre por «$porque_integracion»"
   [[ -n "$porque_e2e" ]] && txt_e="corre por «$porque_e2e»"
   motivo="PR #$PR_NUMERO — integración: $txt_i; E2E: $txt_e. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."
@@ -231,6 +241,11 @@ alcance_pr() {
 case "$EVENTO" in
   merge_group)  todo "grupo de fusión: corre todo, siempre." ;;
   push)         alcance_push ;;
-  pull_request) alcance_pr ;;
+  pull_request)
+    if [[ "$COLA_DE_FUSION" == "true" ]]; then
+      alcance_pr
+    else
+      todo "PR sin cola de fusión (COLA_DE_FUSION=${COLA_DE_FUSION:-<vacío>}): ningún grupo la probará después, corre todo."
+    fi ;;
   *)            todo "evento no previsto: corre todo." ;;
 esac

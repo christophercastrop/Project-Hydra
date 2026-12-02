@@ -15,5 +15,14 @@
 #
 # Antes de añadir una línea: mide. Una clase fijada a un bloque nuevo corre con
 # vecinas con las que nunca había corrido.
+#
+# Medido el 2026-11-30 en el run 46460518864 (runner alojado de 2 núcleos del
+# repositorio personal privado, mucho más lento): el paso tardó 23,4, 27,9 y
+# 28,7 min en los bloques 1, 2 y 4, y el bloque 3 se cortó a los 40 min con
+# 138 de sus 143 clases terminadas, sin cuelgue (ritmo constante). En el
+# bloque 3 se juntaban SeedersBajoRuntimeTests (1.242 s) y
+# PilotoOutboundOtraVersionTests (840 s), que cae ahí por hash. Esta última
+# pasa al bloque 4, el más corto.
 CaeManager.IntegrationTests.Arranque.SeedersBajoRuntimeTests 3
 CaeManager.IntegrationTests.Arranque.DelegacionDemoSeederSobreBaseConDatosPreviosTests 4
+CaeManager.IntegrationTests.Arranque.PilotoOutboundOtraVersionTests 4
