@@ -9250,6 +9250,56 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Senales.SenalInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ObjetoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ProcesadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CreadaEnUtc")
+                        .HasDatabaseName("IX_SenalesInbound_SinProcesar")
+                        .HasFilter("\"ProcesadaEnUtc\" IS NULL");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "Tipo", "ObjetoId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SenalesInbound_UnaSinProcesar")
+                        .HasFilter("\"ProcesadaEnUtc\" IS NULL");
+
+                    b.ToTable("SenalesInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SenalesInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
+
+                            t.HasCheckConstraint("CK_SenalesInbound_ProcesadaNoAnterior", "\"ProcesadaEnUtc\" IS NULL OR \"ProcesadaEnUtc\" >= \"CreadaEnUtc\"");
+
+                            t.HasCheckConstraint("CK_SenalesInbound_Tipo", "\"Tipo\" IN ('DocumentoSubido')");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Incidencias.Incidencia", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14445,6 +14495,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Senales.SenalInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
