@@ -43,7 +43,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// confirmado tras tomar el candado; en REPEATABLE READ o SERIALIZABLE la instantánea puede ser anterior, y la función
     /// rechaza esa llamada con 25000 antes de contar. Un cotejo sin coincidencia también cuenta: es el que sirve
     /// para enumerar CIF. Un cotejo rechazado por el límite no deja fila (la excepción deshace la sentencia), y la fila
-    /// <c>Consultante</c> guarda el identificador tal como se escribió, también el DNI o NIE de un autónomo. Plazo de
+    /// <c>Consultante</c> guarda el identificador tal como se escribió, también el DNI o NIE de un autónomo. Las filas son del
+    /// Tenant en que están (su Tenant propietario) y entran, a propósito, en la exportación completa de ese Tenant: el Tenant
+    /// TCE exporta sus cotejos con sus Usuarios y el Tenant TEC, qué Tenants TCE cotejaron su CIF. Plazo de
     /// retención decidido: 12 meses, salvo otro criterio de Legal y cumplimiento; la purga va en un incremento posterior.
     /// </para>
     /// <para>

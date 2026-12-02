@@ -81,7 +81,11 @@ public class CotejoCifInboundTests
         busqueda.Should().BeGreaterThan(limite, "un cotejo rechazado no llega a buscar el CIF");
         empresaPropia.Should().BeGreaterThan(busqueda);
         Regex.Matches(Cuerpo, @"pg_advisory_xact_lock\(").Should().HaveCount(2);
-        Cuerpo.Should().Contain("v_tce := public.app_ctx_tenant_id();").And.NotContain("current_setting(");
+        // El Tenant y el Usuario salen del contexto firmado, nunca de un GUC suelto; el único current_setting es el de la
+        // guarda de READ COMMITTED.
+        Cuerpo.Should().Contain("v_tce := public.app_ctx_tenant_id();").And.NotContain("current_setting('app.");
+        Regex.Matches(Cuerpo, @"current_setting\(").Should().ContainSingle()
+            .Which.Index.Should().Be(aislamiento + "IF pg_catalog.".Length);
         Regex.Replace(Cuerpo, @"\s+", " ").Should().Contain(
             "pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound' AND pc.\"Estado\" = 'Vigente' AND NOT pc.\"EstaEliminado\" " +
             "AND pc.\"VigenteDesdeUtc\" <= pg_catalog.clock_timestamp()",
