@@ -509,8 +509,9 @@ public partial class SelectorClienteActivo
             // Selector de papel (D-4; O-2 (b), Chris 2026-11-17): lo tiene quien llega a un Tenant por una Asignación de
             // Operación, sea cual sea su perfil; no se decide aquí por el rol, sino en la consulta, con los mismos
             // predicados que el POST. Sin ninguna (el Administrador del Tenant propio, la vía heredada) la lista vuelve
-            // sin papel y el selector queda como estaba.
-            _entradas = ConPapeles(_clientes, await Mediator.Send(new ObtenerClientesAutorizadosQuery { PorPapel = true }));
+            // sin papel y el selector queda como estaba. Se pide al contexto del ámbito (R-22): una lectura por ámbito y
+            // contexto exacto, y en el circuito la del prerenderizado si viajó.
+            _entradas = ConPapeles(_clientes, await ContextoMarco.ObtenerListaPorPapelAsync());
             papel = await CurrentUserService.ObtenerPapelActivoAsync();
             if (_usuarioId is { } dueno && ProveedorServicios.GetService<ILectorPapelRecordadoSelectorTenant>() is { } lector)
                 _papelesRecordados = lector.Leer(dueno);
