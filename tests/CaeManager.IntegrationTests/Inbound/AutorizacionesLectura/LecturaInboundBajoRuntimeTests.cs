@@ -603,6 +603,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
             ["app_inbound_tec_contratos_vinculados"] = "",
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
+            // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
+            // TCE los calcula la función con la condición de X-1.
+            ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
         };
         var auxiliares = new[]
         {
