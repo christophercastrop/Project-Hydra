@@ -194,9 +194,10 @@ public class FuncionAmparoInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// El alcance a partir de las señales de papel y de vía de Operación del doble de usuario: no consulta la base, así que
-    /// no prueba la línea Inbound (la fija la vía Inbound de arriba). Fija que con papel Inbound la Gestora CAE no necesita
-    /// cartera y que con papel Outbound la sigue necesitando.
+    /// El alcance a partir de las señales de papel y de vía de Operación del doble de usuario. Con papel Inbound no consulta
+    /// la base, así que no prueba la línea Inbound (la fija la vía Inbound de arriba); con papel Outbound sí la consulta y no
+    /// encuentra cartera. Fija que con papel Inbound la Gestora CAE no necesita cartera y que con papel Outbound la sigue
+    /// necesitando.
     /// </summary>
     [Fact]
     public async Task Con_las_senales_de_papel_Inbound_la_Gestora_CAE_sin_cartera_alcanza_el_Tenant_entero_y_con_papel_Outbound_no()
