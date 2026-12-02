@@ -71,8 +71,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         identidad.Usuario.Should().Be("cae_app_runtime");
         identidad.BypassRls.Should().BeFalse();
         identidad.RlsActivo.Should().BeTrue();
-        visibles.Should().Be(FilasPorTenant + 1, "RLS deja ver solo el Tenant de la sesión: sus clones y su plantilla");
-        todas.Should().Be(2 * (FilasPorTenant + 1), "control positivo: las filas del Tenant ajeno existen");
+        visibles.Should().Be((FilasPorTenant + 1L, 0L), "RLS deja ver solo el Tenant de la sesión: sus clones y su plantilla");
+        todas.Should().Be((FilasPorTenant + 1L, FilasPorTenant + 1L), "control positivo: las filas del Tenant ajeno existen");
     }
 
     /// <summary>
@@ -219,15 +219,16 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         identidad.Usuario.Should().Be("cae_app_runtime");
         identidad.RlsActivo.Should().BeTrue();
         var visibles = await ContarAsync(conexion, tabla);
-        visibles.Should().Be(FilasPorTenant + 1, "la conexión de medida tiene que ver, bajo RLS, las filas del Tenant de la sesión y solo esas");
-        informe.AppendLine($"Identidad: {identidad} · filas visibles de {tabla}: {visibles}");
+        visibles.Should().Be((FilasPorTenant + 1L, 0L), "la conexión de medida tiene que ver, bajo RLS, las filas del Tenant de la sesión y solo esas");
+        informe.AppendLine($"Identidad: {identidad} · filas visibles de {tabla}: {visibles.DelTenant}");
 
         for (var i = 0; i < comandos.Count; i++)
         {
+            var exigirFilas = EsPagina(comandos[i]) || !exigirPaginaYRecuento;
             informe.AppendLine($"--- Sentencia {i + 1} de {comandos.Count}");
             informe.AppendLine(comandos[i].Sql);
             informe.AppendLine($"--- Bajo RLS como {identidad.Usuario}");
-            informe.Append(await PlanAsync(conexion, comandos[i]));
+            informe.Append(await PlanAsync(conexion, comandos[i], exigirFilas: exigirFilas));
 
             if (sinSeqScan)
             {
@@ -235,7 +236,7 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
                 await using (var ajuste = new NpgsqlCommand("SET LOCAL enable_seqscan = off", conexion, transaccion))
                     await ajuste.ExecuteNonQueryAsync();
                 informe.AppendLine($"--- Bajo RLS como {identidad.Usuario} con enable_seqscan = off");
-                informe.Append(await PlanAsync(conexion, comandos[i], transaccion));
+                informe.Append(await PlanAsync(conexion, comandos[i], transaccion, exigirFilas));
                 await transaccion.RollbackAsync();
             }
 
@@ -251,7 +252,8 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         salida.WriteLine(informe.ToString());
     }
 
-    private static async Task<string> PlanAsync(NpgsqlConnection conexion, ComandoCapturado comando, NpgsqlTransaction? transaccion = null)
+    private static async Task<string> PlanAsync(
+        NpgsqlConnection conexion, ComandoCapturado comando, NpgsqlTransaction? transaccion = null, bool exigirFilas = false)
     {
         await using var explicar = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + comando.Sql, conexion, transaccion);
         foreach (var parametro in comando.Parametros)
@@ -259,13 +261,32 @@ public class PlanesDeConsultaBajoRlsTests(PlanesDeConsultaBajoRlsTests.Escenario
         var json = Convert.ToString(await explicar.ExecuteScalarAsync())!;
         var resumen = ResumenDePlan.Desde(json);
         resumen.Should().NotBeNullOrWhiteSpace();
+        // Un plan sobre cero filas también tiene resumen: la siembra garantiza resultados en estas sentencias.
+        if (exigirFilas)
+            FilasDeLaRaiz(json).Should().BeGreaterThan(0, "la sentencia medida tiene que trabajar sobre la población sembrada");
         return resumen + "JSON: " + json.ReplaceLineEndings(" ") + Environment.NewLine;
     }
 
-    private static async Task<long> ContarAsync(NpgsqlConnection conexion, string tabla)
+    /// <summary>
+    /// Filas visibles de la tabla, separadas por Tenant: con dos Tenants del mismo tamaño, el total solo no
+    /// distingue «veo el Tenant de la sesión» de «veo el ajeno».
+    /// </summary>
+    private async Task<(long DelTenant, long Ajenas)> ContarAsync(NpgsqlConnection conexion, string tabla)
     {
-        await using var comando = new NpgsqlCommand($"SELECT count(*) FROM public.\"{tabla}\"", conexion);
-        return (long)(await comando.ExecuteScalarAsync())!;
+        await using var comando = new NpgsqlCommand(
+            $"SELECT count(*) FILTER (WHERE \"TenantId\" = @tenant), count(*) FILTER (WHERE \"TenantId\" <> @tenant) FROM public.\"{tabla}\"",
+            conexion);
+        comando.Parameters.AddWithValue("tenant", escenario.TenantSesion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        await lector.ReadAsync();
+        return (lector.GetInt64(0), lector.GetInt64(1));
+    }
+
+    /// <summary>Filas que devolvió la raíz del plan (PostgreSQL 18 las da con decimales).</summary>
+    private static double FilasDeLaRaiz(string json)
+    {
+        using var documento = JsonDocument.Parse(json);
+        return documento.RootElement[0].GetProperty("Plan").GetProperty("Actual Rows").GetDouble();
     }
 
     public sealed record ComandoCapturado(string Sql, IReadOnlyList<NpgsqlParameter> Parametros);
