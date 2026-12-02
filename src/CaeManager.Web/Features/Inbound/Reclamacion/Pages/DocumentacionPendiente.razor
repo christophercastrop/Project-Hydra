@@ -1,6 +1,8 @@
 @page "/inbound/documentacion-pendiente"
 @* Pantalla «Documentación pendiente» (maqueta Reclamar): lo que el Gestor CAE tiene que reclamar a cada Empresa contratista, con lo
-   que ya está vencido o en tolerancia y lo que vence a 30, 15 y 7 días (ObtenerReclamacionRequisitosInboundQuery, IN-52a). Sin
+   que ya está vencido o en tolerancia y lo que vence de hoy a 30 días (ObtenerReclamacionRequisitosInboundQuery, IN-52a, en modo
+   Proximos30Dias; las olas exactas de 30, 15 y 7 días son del reclamo automático diario). Sin menú hasta que haya envío (Chris,
+   2026-12-02, «Sin menú hasta que envíe»). Sin
    prerender, como el resto de listados interactivos. Los roles son los de «Documentos por validar»: la consulta pide además
    ValidarInbound y la Asignación de Cartera, y sin ellas devuelve vacío, no un error; el rol de control de acceso, el de consulta y
    el rol Cliente no entran y Routes.razor los lleva a «Acceso denegado». Solo lectura: el envío del correo es de Comunicaciones y
@@ -129,7 +131,7 @@
                                                         <li>
                                                             <span class="dpe-requisito">@a.Requisito</span>
                                                             <span class="inbound-secundario">@Sujeto(a.Sujeto, a.Trabajador)</span>
-                                                            <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["VenceEl", MascaraFecha.Formatear(a.Vencimiento)] · @Textos["EnDias", (int)a.Ola]</Badge>
+                                                            <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@CuandoVence(a)</Badge>
                                                         </li>
                                                     }
                                                 </ul>

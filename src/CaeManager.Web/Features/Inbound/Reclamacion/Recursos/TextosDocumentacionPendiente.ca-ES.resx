@@ -57,8 +57,8 @@
   <data name="Ninguno" xml:space="preserve">
     <value>Cap</value>
   </data>
-  <data name="ProximosOla" xml:space="preserve">
-    <value>{0} en {1} dies</value>
+  <data name="ProximosEnRango" xml:space="preserve">
+    <value>{0} els propers 30 dies</value>
   </data>
   <data name="VerDocumentos" xml:space="preserve">
     <value>Veure documents</value>
@@ -116,6 +116,15 @@
   </data>
   <data name="EnDias" xml:space="preserve">
     <value>D&apos;aquí a {0} dies</value>
+  </data>
+  <data name="EnUnDia" xml:space="preserve">
+    <value>Demà</value>
+  </data>
+  <data name="VenceHoy" xml:space="preserve">
+    <value>Venç avui</value>
+  </data>
+  <data name="VenceEnRango" xml:space="preserve">
+    <value>Venç els propers 30 dies</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>No s&apos;ha pogut carregar la documentació pendent</value>

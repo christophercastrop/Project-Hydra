@@ -57,8 +57,8 @@
   <data name="Ninguno" xml:space="preserve">
     <value>Ninguno</value>
   </data>
-  <data name="ProximosOla" xml:space="preserve">
-    <value>{0} en {1} días</value>
+  <data name="ProximosEnRango" xml:space="preserve">
+    <value>{0} en los próximos 30 días</value>
   </data>
   <data name="VerDocumentos" xml:space="preserve">
     <value>Ver documentos</value>
@@ -116,6 +116,15 @@
   </data>
   <data name="EnDias" xml:space="preserve">
     <value>En {0} días</value>
+  </data>
+  <data name="EnUnDia" xml:space="preserve">
+    <value>Mañana</value>
+  </data>
+  <data name="VenceHoy" xml:space="preserve">
+    <value>Vence hoy</value>
+  </data>
+  <data name="VenceEnRango" xml:space="preserve">
+    <value>Vence en los próximos 30 días</value>
   </data>
   <data name="ErrorCargaTitulo" xml:space="preserve">
     <value>No se pudo cargar la documentación pendiente</value>

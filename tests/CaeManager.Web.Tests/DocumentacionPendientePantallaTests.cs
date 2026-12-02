@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using Bunit;
@@ -5,6 +6,7 @@ using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Reclamacion.Pages;
@@ -19,8 +21,8 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Pantalla «Documentación pendiente» (reclamación de documentación a las Empresas contratistas, maqueta Reclamar): pinta lo que
-/// devuelve <see cref="ObtenerReclamacionRequisitosInboundQuery"/> agrupado por Empresa contratista, con las olas de aviso a 30, 15 y
-/// 7 días, y no envía nada (no hay contacto de reclamación legible ni envío todavía). Los datos son de prueba.
+/// devuelve <see cref="ObtenerReclamacionRequisitosInboundQuery"/> agrupado por Empresa contratista, con lo que vence de hoy a
+/// 30 días, y no envía nada (no hay contacto de reclamación legible ni envío todavía). Los datos son de prueba.
 /// </summary>
 public class DocumentacionPendientePantallaTests : BunitContext
 {
@@ -45,8 +47,14 @@ public class DocumentacionPendientePantallaTests : BunitContext
         DateOnly? vencimiento = null, Guid? contrato = null) =>
         new(contrato ?? Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, sujeto, trabajadorId, trabajador, enTolerancia, causa, vencimiento);
 
-    private static AvisoVencimientoDto Aviso(string requisito, Guid tipo, OlaAvisoVencimientoInbound ola, DateOnly vencimiento) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, SujetoDelRequisitoInbound.EmpresaContratista, null, null, ola, vencimiento);
+    // La pantalla cuenta los días con el día de negocio real; los avisos se fijan respecto de él.
+    private static DateOnly Hoy => DiaDeNegocio.Hoy();
+
+    private static string Fecha(DateOnly dia) => dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    // En el modo de la pantalla (próximos 30 días) el selector no manda ola; un tipo que revela salud llega sin fecha.
+    private static AvisoVencimientoDto Aviso(string requisito, Guid tipo, DateOnly? vencimiento) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, SujetoDelRequisitoInbound.EmpresaContratista, null, null, null, vencimiento);
 
     private static ReclamacionEmpresaContratistaDto Empresa(
         Guid id, string nombre, IReadOnlyList<RequisitoPendienteDto>? pendientes = null, IReadOnlyList<AvisoVencimientoDto>? avisos = null) =>
@@ -128,7 +136,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
             Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.Vencido, vencimiento: new DateOnly(2026, 10, 31)),
             Pendiente("Formación en prevención de riesgos", FormacionId, SujetoDelRequisitoInbound.Trabajador, "Ana Bielsa", Guid.NewGuid()),
         ],
-        [Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7))]);
+        [Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(7))]);
 
     // ------------------------------------------------------------ Lectura
 
@@ -151,13 +159,16 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Pide_a_la_consulta_el_dia_de_hoy_y_no_deja_enviar_nada()
+    public void Pide_a_la_consulta_el_dia_de_hoy_con_los_proximos_30_dias_y_no_deja_enviar_nada()
     {
         var mediador = Preparar(Moncayo());
 
         var cut = Cargada();
 
-        mediador.Enviadas.Should().ContainSingle().Which.Should().Be(new ObtenerReclamacionRequisitosInboundQuery());
+        // El subtítulo promete los próximos 30 días: la petición pide ese rango, no las olas exactas del reclamo diario.
+        mediador.Enviadas.Should().ContainSingle().Which.Should().Be(
+            new ObtenerReclamacionRequisitosInboundQuery(Dia: null, Modo: ModoAvisosVencimientoInbound.Proximos30Dias));
+        cut.Find("[data-pieza=subtitulo]").TextContent.Should().Contain("lo que vence en los próximos 30 días");
         var reclamar = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reclamar documentación");
         reclamar.HasAttribute("disabled").Should().BeTrue();
         reclamar.GetAttribute("title").Should().Contain("llegará más adelante");
@@ -273,7 +284,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     [Fact]
     public void Cada_causa_se_dice_con_su_texto_y_un_aviso_repetido_entre_contratos_sale_una_vez()
     {
-        var aviso = Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7));
+        var aviso = Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(7));
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.",
         [
             Pendiente("Certificado de estar al corriente con la TGSS", TgssId, causa: CausaNoAptitudInbound.SinDocumentoValidado),
@@ -283,7 +294,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
 
         var cut = Cargada();
 
-        cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en 7 días");
+        cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en los próximos 30 días");
         cut.Find("tbody[data-empresa] button").Click();
         var detalle = cut.Find("tr[data-detalle]");
         detalle.TextContent.Should().Contain("Sin documento validado").And.Contain("Sin fecha de vencimiento");
@@ -307,27 +318,42 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.FindAll("tbody[data-empresa] button").Last().GetAttribute("aria-label").Should().Be("Reclamar documentación a Montajes Moncayo S.L.");
     }
 
-    // ------------------------------------------------------------ Las olas
+    // ------------------------------------------------------------ Próximos a vencer (de hoy a 30 días)
 
     [Fact]
-    public void Las_olas_de_aviso_se_cuentan_de_la_mas_cercana_a_la_mas_lejana_y_el_detalle_dice_cuando_vence()
+    public void Los_proximos_a_vencer_cubren_todo_el_rango_de_30_dias_y_el_detalle_dice_cuando_vence_cada_uno()
     {
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
         [
-            Aviso("Póliza de responsabilidad civil", PolizaId, OlaAvisoVencimientoInbound.Dias30, new DateOnly(2026, 12, 30)),
-            Aviso("Certificado de estar al corriente con la TGSS", TgssId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7)),
-            Aviso("Formación en prevención de riesgos", FormacionId, OlaAvisoVencimientoInbound.Dias7, new DateOnly(2026, 12, 7)),
-            Aviso("Evaluación de riesgos", AptitudId, OlaAvisoVencimientoInbound.Dias15, new DateOnly(2026, 12, 15)),
+            Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(30)),
+            Aviso("Certificado de estar al corriente con la TGSS", TgssId, Hoy.AddDays(20)),
+            Aviso("Formación en prevención de riesgos", FormacionId, Hoy.AddDays(1)),
+            Aviso("Evaluación de riesgos", AptitudId, Hoy),
         ]));
 
         var cut = Cargada();
 
-        var celda = cut.Find("td[data-celda=proximos]").TextContent;
-        celda.Should().Contain("2 en 7 días · 1 en 15 días · 1 en 30 días");
+        cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("4 en los próximos 30 días");
         cut.Find("td[data-celda=pendientes]").TextContent.Should().Contain("Ninguno");
         cut.Find("tbody[data-empresa] button").Click();
         var detalle = cut.Find("tr[data-detalle]").TextContent;
-        detalle.Should().Contain("Vence el 30/12/2026").And.Contain("En 30 días").And.Contain("En 15 días").And.Contain("En 7 días");
+        detalle.Should().Contain($"Vence el {Fecha(Hoy.AddDays(30))} · En 30 días")
+            .And.Contain($"Vence el {Fecha(Hoy.AddDays(20))} · En 20 días", "un vencimiento a 20 días no es una ola exacta y también sale")
+            .And.Contain($"Vence el {Fecha(Hoy.AddDays(1))} · Mañana")
+            .And.Contain("Vence hoy");
+    }
+
+    [Fact]
+    public void Un_proximo_a_vencer_sin_fecha_dice_solo_que_vence_en_los_proximos_30_dias()
+    {
+        // Un tipo que revela salud llega sin fecha (Chris, 2026-12-02): la pantalla no la inventa ni cuenta días.
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos: [Aviso("Certificado de aptitud médica", AptitudId, null)]));
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]").TextContent;
+        detalle.Should().Contain("Vence en los próximos 30 días").And.NotContain("Vence el").And.NotContain("Vence hoy");
     }
 
     // ------------------------------------------------------------ Estados

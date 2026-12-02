@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -8,7 +9,8 @@ namespace CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 
 /// <summary>
 /// «Documentación pendiente»: una fila por Empresa contratista con lo que le falta (<see cref="ReclamacionEmpresaContratistaDto.Pendientes"/>)
-/// y lo que vence a 30, 15 y 7 días (<see cref="ReclamacionEmpresaContratistaDto.Avisos"/>). La pantalla no calcula nada: la autoridad
+/// y lo que vence de hoy a 30 días (<see cref="ReclamacionEmpresaContratistaDto.Avisos"/>, con
+/// <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>; Chris, 2026-12-02, «Rango hasta 30 días»). La pantalla no calcula nada: la autoridad
 /// es la de <see cref="ObtenerReclamacionRequisitosInboundQuery"/> (ValidarInbound y Asignación de Cartera), y solo agrupa por
 /// documento y filtra por nombre. Huecos declarados: sin contacto de reclamación legible ni historial de reclamaciones (Comunicaciones),
 /// no hay envío, «Última reclamación», «Cuenta» ni CIF; el selector de Cliente empresarial de la maqueta falta: el DTO solo trae el Centro, no el Cliente empresarial de cada fila.
@@ -23,6 +25,7 @@ public partial class DocumentacionPendiente
     private bool _error;
     private string _busqueda = string.Empty;
     private int _solicitud;
+    private DateOnly _hoy;
 
     private bool HayDatos => !_cargando && !_error && _empresas.Count > 0;
 
@@ -36,6 +39,9 @@ public partial class DocumentacionPendiente
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
+    /// <summary>La petición de la pantalla: el día de hoy y todo lo que vence en los próximos 30 días.</summary>
+    private static readonly ObtenerReclamacionRequisitosInboundQuery Peticion = new(Modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+
     private async Task CargarAsync()
     {
         var solicitud = ++_solicitud;
@@ -43,9 +49,13 @@ public partial class DocumentacionPendiente
         _error = false;
         try
         {
-            var datos = await Mediator.Send(new ObtenerReclamacionRequisitosInboundQuery());
+            var hoy = DiaDeNegocio.Hoy();
+            var datos = await Mediator.Send(Peticion);
             if (solicitud == _solicitud)
+            {
+                _hoy = hoy;
                 _empresas = LogicaDocumentacionPendiente.Preparar(datos);
+            }
         }
         catch (Exception)
         {
@@ -78,10 +88,24 @@ public partial class DocumentacionPendiente
         return enTolerancia == 0 ? texto : $"{texto} · {Textos["PendientesEnTolerancia", enTolerancia].Value}";
     }
 
-    // «2 en 7 días · 1 en 30 días»: de la ola más cercana a la más lejana.
+    // «2 en los próximos 30 días»: el rango que pide la pantalla; el detalle dice cuándo vence cada uno.
     private string TextoProximos(ReclamacionEmpresaContratistaDto empresa) =>
-        string.Join(" · ", empresa.Avisos.GroupBy(a => (int)a.Ola).OrderBy(g => g.Key)
-            .Select(g => Textos["ProximosOla", g.Count(), g.Key].Value));
+        Textos["ProximosEnRango", empresa.Avisos.Count].Value;
+
+    // Un tipo que revela salud llega sin fecha (Chris, 2026-12-02, «Ocultarla en ambos»): solo se dice que vence dentro del rango.
+    private string CuandoVence(AvisoVencimientoDto aviso)
+    {
+        if (aviso.Vencimiento is not { } vence)
+            return Textos["VenceEnRango"].Value;
+        var dias = vence.DayNumber - _hoy.DayNumber;
+        var fecha = Textos["VenceEl", MascaraFecha.Formatear(vence)].Value;
+        return dias switch
+        {
+            <= 0 => Textos["VenceHoy"].Value,
+            1 => $"{fecha} · {Textos["EnUnDia"].Value}",
+            _ => $"{fecha} · {Textos["EnDias", dias].Value}",
+        };
+    }
 
     private string Sujeto(SujetoDelRequisitoInbound sujeto, string? trabajador) =>
         sujeto == SujetoDelRequisitoInbound.EmpresaContratista
