@@ -428,6 +428,35 @@ public class BloqueoRespuestaSugeridaTests
         resultado.EsExitoso.Should().Be(sale);
     }
 
+    /// <summary>
+    /// El mismo desempate en la consulta de candidatas del bloqueo por buzón: con igual FechaUtc, el «último entrante» es
+    /// el de Id mayor (orden de uuid de PostgreSQL), y solo la descartada de ese bloquea el texto con firma.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Por_buzon_con_dos_entrantes_de_igual_FechaUtc_el_ultimo_es_el_de_Id_mayor(bool origenEsElMayor, bool sale)
+    {
+        var conexion = Buzon();
+        var conversacion = HiloDeCorreo(conexion);
+        var fecha = new DateTime(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
+        Guid Entrante(string id)
+        {
+            var mensaje = conversacion.AgregarMensaje(
+                DireccionMensaje.Entrante, CanalConversacion.Correo, Ana, "<p>Otra cosa</p>", fecha);
+            typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(mensaje, Guid.Parse(id));
+            _comunicaciones.ListaMensajes.Add(mensaje);
+            return mensaje.Id;
+        }
+
+        // El menor entra primero: sin desempate por Id, el orden estable de OrderByDescending lo elegiría a él.
+        var menor = Entrante("7fffffff-ffff-ffff-ffff-ffffffffffff");
+        var mayor = Entrante("80000000-0000-0000-0000-000000000000");
+        Sugerencia(conversacion, EstadoRespuestaSugerida.Descartada, origen: origenEsElMayor ? mayor : menor);
+
+        (await PorBuzon(conexion, TextoSugerido + "<p>Un saludo</p>")).EsExitoso.Should().Be(sale);
+    }
+
     [Fact]
     public async Task El_texto_descartado_para_un_entrante_anterior_si_sale()
     {

@@ -10,7 +10,8 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerRecordatorioPropu
 public record ObtenerRecordatorioPropuestoConversacionQuery(Guid ConversacionId) : IRequest<RecordatorioPropuestoDto?>;
 
 /// <param name="Destinatario">
-/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo, el mismo al que responde
+/// A quién sale si se aprueba: el remitente del último mensaje entrante con id externo (FechaUtc descendente y, a igual
+/// FechaUtc, Id descendente con el orden de uuid de PostgreSQL), el mismo al que responde
 /// <see cref="Commands.ResponderConversacion.ResponderConversacionCommandHandler"/>. Nulo si no hay ninguno.
 /// </param>
 public record RecordatorioPropuestoDto(Guid PropuestaId, DateTime EsperaDesdeUtc, DateTime PropuestaEnUtc, string? Destinatario = null);
@@ -53,12 +54,14 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
             return null;
 
         // Mismo filtro que el envío (ResponderConversacionCommandHandler.EnviarPorGraphAsync): responde al último entrante
-        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
+        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad. Con el mismo desempate que el envío
+        // (UltimoMensajeEntrante.Elegir): a igual FechaUtc gana el Id mayor en orden de uuid de PostgreSQL.
         var destinatario = await comunicacionesContext.Mensajes
             .Where(m => m.ConversacionId == request.ConversacionId
                         && m.Direccion == DireccionMensaje.Entrante
                         && m.MensajeExternoId != null)
             .OrderByDescending(m => m.FechaUtc)
+            .ThenByDescending(m => m.Id)
             .Select(m => m.Remitente)
             .FirstOrDefaultAsync(cancellationToken);
 

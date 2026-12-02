@@ -95,14 +95,24 @@ public class ResponderConversacionUltimoEntranteTests
         UltimoMensajeEntrante.Elegir(conversacion.Mensajes)!.Remitente.Should().Be("mayor@x.com");
     }
 
-    [Fact]
-    public async Task El_envio_responde_al_remitente_del_entrante_con_Id_mayor_cuando_empatan_en_FechaUtc()
+    /// <summary>
+    /// Los dos órdenes de inserción: con el menor primero, un «último» sin desempate (orden estable por FechaUtc) elegiría
+    /// al menor, así que este caso mata la reversión. El par invierte además el orden por bytes little-endian.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_envio_responde_al_remitente_del_entrante_con_Id_mayor_cuando_empatan_en_FechaUtc(bool menorPrimero)
     {
         var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
         var conversacion = new Conversacion("Hilo");
         conversacion.AsociarConexion(conexion.Id, "graph-thread-1");
-        Entrante(conversacion, Guid.Parse("80000000-0000-0000-0000-000000000000"), "mayor@x.com", Fecha);
-        Entrante(conversacion, Guid.Parse("7fffffff-ffff-ffff-ffff-ffffffffffff"), "menor@x.com", Fecha);
+        var mayor = Guid.Parse("80000000-0000-0000-0000-000000000000");
+        var menor = Guid.Parse("7fffffff-ffff-ffff-ffff-ffffffffffff");
+        foreach (var (id, remitente) in menorPrimero
+                     ? new[] { (menor, "menor@x.com"), (mayor, "mayor@x.com") }
+                     : new[] { (mayor, "mayor@x.com"), (menor, "menor@x.com") })
+            Entrante(conversacion, id, remitente, Fecha);
         var repositorio = new ConversacionRepositorioFalso();
         repositorio.Agregar(conversacion);
         var graphClient = new Microsoft365GraphClientFalso();

@@ -1952,10 +1952,16 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     private RespuestaSugeridaPanel? _panelSugerencia;
 
-    /// <summary>Mensaje que contestaría una sugerencia: el último entrante del hilo abierto.</summary>
+    private static readonly IComparer<Guid> OrdenUuidPostgres = Comparer<Guid>.Create(UltimoMensajeEntrante.CompararComoPostgres);
+
+    /// <summary>
+    /// Mensaje que contestaría una sugerencia: el último entrante del hilo abierto, con el mismo desempate que el servidor
+    /// (<see cref="UltimoMensajeEntrante"/>): a igual FechaUtc, el Id mayor en orden de uuid de PostgreSQL.
+    /// </summary>
     private Guid? UltimoMensajeEntranteId => _detalle?.Mensajes
         .Where(m => m.Direccion == DireccionMensaje.Entrante)
         .OrderByDescending(m => m.FechaUtc)
+        .ThenByDescending(m => m.Id, OrdenUuidPostgres)
         .Select(m => (Guid?)m.Id)
         .FirstOrDefault();
 
