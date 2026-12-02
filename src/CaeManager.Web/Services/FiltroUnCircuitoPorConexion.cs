@@ -44,7 +44,9 @@ public sealed class FiltroUnCircuitoPorConexion : IHubFilter
         {
             contextoInvocacion.ServiceProvider.GetService<ILoggerFactory>()?
                 .CreateLogger(typeof(FiltroUnCircuitoPorConexion).FullName!)
-                .LogWarning("Rechazado un segundo enlace de circuito en la misma conexión de /_blazor; se corta la conexión");
+                .LogWarning(
+                    "Rechazado un segundo enlace de circuito en la conexión {ConnectionId} de /_blazor; se corta la conexión",
+                    conexion.ConnectionId);
             conexion.Abort();
             return false;
         }

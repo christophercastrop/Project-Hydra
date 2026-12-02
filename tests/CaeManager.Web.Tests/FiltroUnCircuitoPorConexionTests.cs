@@ -11,9 +11,10 @@ using Xunit;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// <see cref="FiltroUnCircuitoPorConexion"/>: una conexión de <c>/_blazor</c> enlaza como mucho un circuito. Que el filtro
-/// llega al <c>ComponentHub</c> real lo fija <see cref="OpcionesCircuitosBlazorTests"/>; aquí, su comportamiento y que los
-/// nombres de método que vigila siguen existiendo en el hub del framework.
+/// <see cref="FiltroUnCircuitoPorConexion"/>: una conexión de <c>/_blazor</c> enlaza como mucho un circuito. Que las
+/// <c>HubOptions</c> del <c>ComponentHub</c> real llevan el filtro lo fija <see cref="OpcionesCircuitosBlazorTests"/> (que
+/// el manejador de SignalR las use es el mismo supuesto que el resto de esas opciones; ningún test abre una conexión real);
+/// aquí, su comportamiento y que los métodos que vigila siguen existiendo en el hub del framework.
 /// </summary>
 public class FiltroUnCircuitoPorConexionTests
 {
