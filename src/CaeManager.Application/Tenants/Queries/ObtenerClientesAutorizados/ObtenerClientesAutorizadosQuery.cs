@@ -101,6 +101,17 @@ public record ClienteAutorizadoDto(
     /// § 1.4 de la interfaz Inbound y Outbound; O-2 (b)). Es una coordenada de presentación, no una autoridad.
     /// </summary>
     public ServicioCae? Servicio { get; init; }
+
+    /// <summary>
+    /// Marca «es de mi cartera» de una entrada Inbound (Q25, opción B; IN-D6): <c>true</c> si la persona tiene una
+    /// Asignación de Cartera vigente bajo una de las Asignaciones de Operación Inbound de su Operador CAE que autorizan
+    /// esta entrada (las de <see cref="TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan"/> sobre este
+    /// Tenant); <c>false</c> si no la tiene; <c>null</c> (no aplica) en toda entrada cuyo <see cref="Servicio"/> no es
+    /// Inbound: el Tenant de origen, la vía heredada, las entradas de Outbound y la lista por Tenant de siempre. Es solo
+    /// presentación (la cola por defecto del selector): no decide qué entradas salen, no autoriza ni da alcance, y el
+    /// POST <c>/cuenta/cliente-activo</c> revalida igual con o sin ella.
+    /// </summary>
+    public bool? EsDeMiCartera { get; init; }
 }
 
 public static class ClientesAutorizados
@@ -278,7 +289,8 @@ public class ObtenerClientesAutorizadosQueryHandler(
     /// con Outbound) con su servicio; la de Inbound sale de <see cref="TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan"/>,
     /// el predicado que aplica el POST con <c>servicio=Inbound</c>, y existe aunque el Tenant no tenga entrada de Outbound.
     /// Una entrada Inbound es de cartera de Gestor CAE (<see cref="ClienteAutorizadoDto.EsCarteraGestorCae"/>) solo con
-    /// ese perfil, como la de Outbound. El origen y la vía heredada quedan como estaban, sin servicio. Se lee siempre de
+    /// ese perfil, como la de Outbound. Cada entrada Inbound lleva su marca <see cref="ClienteAutorizadoDto.EsDeMiCartera"/>,
+    /// que no cambia qué entradas salen. El origen y la vía heredada quedan como estaban, sin servicio. Se lee siempre de
     /// la base (sin memo): la clave del memo no distingue esta forma.
     /// </summary>
     private async Task<List<ClienteAutorizadoDto>> PorPapelAsync(
@@ -287,12 +299,16 @@ public class ObtenerClientesAutorizadosQueryHandler(
     {
         var ahora = DateTime.UtcNow;
         var esCarteraGestorCae = rolDeOrigen == TenantsBeneficiariosAutorizados.RolAcotadoPorCartera;
-        var inboundIds = (await TenantsBeneficiariosAutorizados
-            .OperacionesInboundQueAutorizan(operaciones, usuarioId, tenantOrigenId, rolDeOrigen, ahora)
+        var operacionesInbound = TenantsBeneficiariosAutorizados
+            .OperacionesInboundQueAutorizan(operaciones, usuarioId, tenantOrigenId, rolDeOrigen, ahora);
+        var inboundIds = (await operacionesInbound
             .Select(o => o.PropietarioTenantId)
             .ToListAsync(cancellationToken))
             .Where(id => id != tenantOrigenId)
             .ToHashSet();
+        var deMiCartera = inboundIds.Count == 0
+            ? []
+            : await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, ahora, cancellationToken);
 
         var conocidos = porTenant.ToDictionary(c => c.TenantId);
         var faltan = inboundIds.Where(id => !conocidos.ContainsKey(id)).ToList();
@@ -316,7 +332,7 @@ public class ObtenerClientesAutorizadosQueryHandler(
                             LogoVersion: t.LogoVersion, EsCarteraGestorCae: esCarteraGestorCae))
                         .FirstOrDefault())
                 .OfType<ClienteAutorizadoDto>()
-                .Select(c => c with { Servicio = ServicioCae.Inbound }))
+                .Select(c => c with { Servicio = ServicioCae.Inbound, EsDeMiCartera = deMiCartera.Contains(c.TenantId) }))
             .OrderBy(c => c.Nombre)
             .ThenBy(c => c.TenantId)
             .ThenBy(c => c.Servicio is null ? 0 : c.Servicio == ServicioCae.Outbound ? 1 : 2);
@@ -337,10 +353,11 @@ public class ObtenerClientesAutorizadosQueryHandler(
         if (activoId == tenantOrigenId || await currentUserService.ObtenerPapelActivoAsync() != PapelActivo.Inbound)
             return null;
 
-        var alcanzado = await TenantsBeneficiariosAutorizados
-            .OperacionesInboundQueAutorizan(operaciones, usuarioId, tenantOrigenId, rolDeOrigen, DateTime.UtcNow)
-            .AnyAsync(o => o.PropietarioTenantId == activoId, cancellationToken);
-        if (!alcanzado) return null;
+        var ahora = DateTime.UtcNow;
+        var operacionesInbound = TenantsBeneficiariosAutorizados
+            .OperacionesInboundQueAutorizan(operaciones, usuarioId, tenantOrigenId, rolDeOrigen, ahora)
+            .Where(o => o.PropietarioTenantId == activoId);
+        if (!await operacionesInbound.AnyAsync(cancellationToken)) return null;
 
         var tenant = await dbContext.Tenants
             .Where(t => t.Id == activoId)
@@ -351,8 +368,34 @@ public class ObtenerClientesAutorizadosQueryHandler(
             : new ClienteAutorizadoDto(tenant.Id, tenant.Nombre, EsOrigen: false, EsGestionadoPorOperacion: true,
                 LogoVersion: tenant.LogoVersion,
                 EsCarteraGestorCae: rolDeOrigen == TenantsBeneficiariosAutorizados.RolAcotadoPorCartera)
-            { Servicio = ServicioCae.Inbound };
+            {
+                Servicio = ServicioCae.Inbound,
+                EsDeMiCartera = (await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, ahora, cancellationToken))
+                    .Contains(tenant.Id),
+            };
     }
+
+    /// <summary>
+    /// Los Tenants de las entradas Inbound que son «de mi cartera» (<see cref="ClienteAutorizadoDto.EsDeMiCartera"/>):
+    /// aquellos en los que la persona tiene una Asignación de Cartera vigente (vigencia semiabierta, como
+    /// <see cref="AsignacionResponsabilidad.EstaVigenteEn"/>) colgada de una de <paramref name="operacionesInbound"/>.
+    /// Parte del mismo universo que decide las entradas, <see cref="TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan"/>
+    /// (vigentes, amparadas, no raíz, del Operador CAE de origen y sin suspensión), así que una cartera de otro Operador
+    /// CAE, de una operación cerrada o de otro servicio no marca, y la marca nunca añade ni quita una entrada. Es el único
+    /// lector de la cartera Inbound fuera de la autorización y el alcance (Q25, opción B, § 4 del diseño): solo pinta.
+    /// </summary>
+    private async Task<HashSet<Guid>> TenantsDeMiCarteraInboundAsync(
+        IQueryable<AsignacionOperacion> operacionesInbound, Guid usuarioId, DateTime ahora,
+        CancellationToken cancellationToken) =>
+        (await operaciones.AsignacionesCartera
+            .Where(cartera => cartera.UsuarioId == usuarioId
+                              && cartera.Estado == EstadoAsignacion.Vigente
+                              && cartera.VigenciaDesde <= ahora
+                              && (cartera.VigenciaHasta == null || ahora < cartera.VigenciaHasta)
+                              && operacionesInbound.Any(operacion => operacion.Id == cartera.AsignacionOperacionId))
+            .Select(cartera => cartera.PropietarioTenantId)
+            .ToListAsync(cancellationToken))
+        .ToHashSet();
 
     /// <summary>La lista real, sin lente de demo, leída de la base con el contexto actual.</summary>
     private async Task<IReadOnlyList<ClienteAutorizadoDto>> CalcularAsync(
