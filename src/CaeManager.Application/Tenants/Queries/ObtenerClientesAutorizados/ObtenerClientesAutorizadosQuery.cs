@@ -308,7 +308,8 @@ public class ObtenerClientesAutorizadosQueryHandler(
             .ToHashSet();
         var deMiCartera = inboundIds.Count == 0
             ? []
-            : await TenantsDeMiCarteraInboundAsync(operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken);
+            : await MarcaDeMiCarteraInbound.TenantsAsync(
+                operaciones, operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken);
 
         var conocidos = porTenant.ToDictionary(c => c.TenantId);
         var faltan = inboundIds.Where(id => !conocidos.ContainsKey(id)).ToList();
@@ -370,39 +371,11 @@ public class ObtenerClientesAutorizadosQueryHandler(
                 EsCarteraGestorCae: rolDeOrigen == TenantsBeneficiariosAutorizados.RolAcotadoPorCartera)
             {
                 Servicio = ServicioCae.Inbound,
-                EsDeMiCartera = (await TenantsDeMiCarteraInboundAsync(
-                        operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken))
+                EsDeMiCartera = (await MarcaDeMiCarteraInbound.TenantsAsync(
+                        operaciones, operacionesInbound, usuarioId, tenantOrigenId, ahora, cancellationToken))
                     .Contains(tenant.Id),
             };
     }
-
-    /// <summary>
-    /// Los Tenants de las entradas Inbound que son «de mi cartera» (<see cref="ClienteAutorizadoDto.EsDeMiCartera"/>):
-    /// aquellos en los que la persona tiene una Asignación de Cartera vigente (vigencia semiabierta, como
-    /// <see cref="AsignacionResponsabilidad.EstaVigenteEn"/>) colgada de una de <paramref name="operacionesInbound"/>.
-    /// Parte del mismo universo que decide las entradas, <see cref="TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan"/>
-    /// (vigentes, amparadas, no raíz, del Operador CAE de origen y sin suspensión), así que una cartera de otro Operador
-    /// CAE, de una operación cerrada o de otro servicio no marca, y la marca nunca añade ni quita una entrada. Es el único
-    /// lector de la cartera Inbound fuera de la autorización y el alcance (Q25, opción B, § 4 del diseño): solo pinta.
-    /// </summary>
-    private async Task<HashSet<Guid>> TenantsDeMiCarteraInboundAsync(
-        IQueryable<AsignacionOperacion> operacionesInbound, Guid usuarioId, Guid tenantOrigenId, DateTime ahora,
-        CancellationToken cancellationToken) =>
-        // Acotada a mano a la posición de quien llama (los catálogos de asignación están fuera del filtro global de
-        // Tenant): su propia cartera (UsuarioId) y su Operador CAE de origen (OperadorTenantId), y al servicio Inbound
-        // por el Servicio de su Asignación de Operación (ADR-013 § 4.6).
-        (await (from cartera in operaciones.AsignacionesCartera
-                join operacion in operaciones.AsignacionesOperacion on cartera.AsignacionOperacionId equals operacion.Id
-                where operacion.Servicio == ServicioCae.Inbound
-                      && cartera.UsuarioId == usuarioId
-                      && cartera.OperadorTenantId == tenantOrigenId
-                      && cartera.Estado == EstadoAsignacion.Vigente
-                      && cartera.VigenciaDesde <= ahora
-                      && (cartera.VigenciaHasta == null || ahora < cartera.VigenciaHasta)
-                      && operacionesInbound.Any(autoriza => autoriza.Id == operacion.Id)
-                select cartera.PropietarioTenantId)
-            .ToListAsync(cancellationToken))
-        .ToHashSet();
 
     /// <summary>La lista real, sin lente de demo, leída de la base con el contexto actual.</summary>
     private async Task<IReadOnlyList<ClienteAutorizadoDto>> CalcularAsync(

@@ -162,9 +162,12 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
         await e.Db.SaveChangesAsync();
         var antes = await Pedir(e, "DireccionCae");
 
-        // La misma persona con cartera bajo la Asignación de Operación Inbound de OTRO Operador CAE, en el mismo Tenant
-        // y en otro que su Operador CAE no opera.
-        Cartera(e, Inbound(e, e.Norte, operador: e.OtroOperador));
+        // La misma persona con cartera vigente bajo Asignaciones de Operación Inbound de OTRO Operador CAE: en Empresa
+        // Norte, que su Operador CAE opera, la del otro está suspendida (en PostgreSQL solo una Asignación de Operación
+        // Inbound vigente por Tenant); en Empresa Sur, que su Operador CAE no opera, está vigente.
+        var deOtroEnNorte = Inbound(e, e.Norte, operador: e.OtroOperador);
+        Cartera(e, deOtroEnNorte);
+        deOtroEnNorte.Suspender();
         Cartera(e, Inbound(e, e.Sur, operador: e.OtroOperador));
         await e.Db.SaveChangesAsync();
         var despues = await Pedir(e, "DireccionCae");
@@ -172,6 +175,47 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
         EntradaInbound(despues, e.Norte).EsDeMiCartera.Should().BeFalse();
         despues.Should().NotContain(c => c.TenantId == e.Sur.Id);
         despues.Should().Equal(antes);
+    }
+
+    /// <summary>
+    /// La marca solo mira las Asignaciones de Operación que autorizan la entrada: una cartera vigente colgada de otra
+    /// Asignación de Operación Inbound del mismo Operador CAE sobre el mismo Tenant que no autoriza (suspendida) no marca.
+    /// </summary>
+    [Fact]
+    public async Task Una_cartera_bajo_una_Asignacion_de_Operacion_que_no_autoriza_la_entrada_no_marca()
+    {
+        var e = await CrearAsync();
+        await using var _ = e.Db;
+        var suspendida = Inbound(e, e.Norte);
+        Cartera(e, suspendida);
+        suspendida.Suspender();
+        Inbound(e, e.Norte);
+        await e.Db.SaveChangesAsync();
+
+        EntradaInbound(await Pedir(e, "DireccionCae"), e.Norte).EsDeMiCartera.Should().BeFalse();
+    }
+
+    [Fact]
+    public void El_selector_conserva_la_marca_al_rehacer_las_entradas_con_papel_del_marco()
+    {
+        var origen = new ClienteAutorizadoDto(Guid.NewGuid(), "Operador CAE externo", EsOrigen: true);
+        var norte = new ClienteAutorizadoDto(Guid.NewGuid(), "Empresa Norte", EsOrigen: false, EsGestionadoPorOperacion: true);
+        var sur = new ClienteAutorizadoDto(Guid.NewGuid(), "Empresa Sur", EsOrigen: false, EsGestionadoPorOperacion: true);
+        var porPapel = new[]
+        {
+            origen,
+            norte with { Servicio = ServicioCae.Outbound },
+            norte with { Servicio = ServicioCae.Inbound, EsDeMiCartera = true },
+            sur with { Servicio = ServicioCae.Inbound, EsDeMiCartera = false },
+        };
+
+        var entradas = CaeManager.Web.Components.Layout.SelectorClienteActivo.ConPapeles([origen, norte], porPapel);
+
+        entradas.Select(c => (c.TenantId, c.Servicio, c.EsDeMiCartera)).Should().Equal(
+            (origen.TenantId, (ServicioCae?)null, (bool?)null),
+            (norte.TenantId, ServicioCae.Outbound, null),
+            (norte.TenantId, ServicioCae.Inbound, true),
+            (sur.TenantId, ServicioCae.Inbound, false));
     }
 
     [Fact]
@@ -225,6 +269,7 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
     [Theory]
     [InlineData("GestorCae", true)]
     [InlineData("DireccionCae", false)]
+    [InlineData("DireccionCae", true)]
     public async Task Para_el_Tenant_activo_alcanzado_solo_por_Inbound_la_entrada_lleva_la_marca(string rol, bool conCartera)
     {
         var e = await CrearAsync();

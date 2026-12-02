@@ -205,8 +205,9 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // decide qué entradas salen (las decide TenantsBeneficiariosAutorizados), solo pinta. Lee
         // las Asignaciones de Cartera de la propia persona (UsuarioId) bajo su Operador CAE de
         // origen (OperadorTenantId = Tenant de origen), con Servicio Inbound por su Asignación de
-        // Operación y solo bajo las operaciones que ya autorizan la entrada.
-        "src/CaeManager.Application/Tenants/Queries/ObtenerClientesAutorizados/ObtenerClientesAutorizadosQuery.cs",
+        // Operación y solo bajo las operaciones que ya autorizan la entrada. Fichero propio para
+        // que el handler del selector no quede autorizado entero.
+        "src/CaeManager.Application/Tenants/Queries/ObtenerClientesAutorizados/MarcaDeMiCarteraInbound.cs",
 
         // Tarifas del Operador CAE externo: comprueba que el Operador (Tenant de
         // ORIGEN, OperadorTenantId) opera hoy a la Empresa gestionada antes de
