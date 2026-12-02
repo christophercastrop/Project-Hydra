@@ -22,8 +22,8 @@
 #                 corre todo.
 #   pull_request  SIN cola de fusión (COLA_DE_FUSION distinto de `true`):
 #                 integración y E2E corren, salvo si TODOS los ficheros son
-#                 tests de unidad, bUnit o arquitectura (no entran en esas dos
-#                 suites); k6 solo con la etiqueta o si cambia la
+#                 tests de arquitectura o bUnit (no entran en esas dos suites
+#                 ni en el trinquete del núcleo); k6 solo con la etiqueta o si cambia la
 #                 infraestructura. Sin grupo de fusión que lo pruebe después,
 #                 saltar más dejaría fusionar sin integración ni E2E. Es el
 #                 caso del repositorio personal (2026-11-30): una cuenta Free
@@ -254,13 +254,22 @@ alcance_pr() {
 
 # Sin cola de fusión (2026-12-02): ningún grupo probará la PR después, así que
 # integración y E2E corren en la PR salvo en el único caso en que su resultado
-# no puede depender de ella: TODOS sus ficheros son tests de unidad, bUnit o
-# arquitectura, que ni CaeManager.IntegrationTests ni CaeManager.E2ETests
-# compilan, enlazan ni leen (medido: ninguno de los dos los referencia). Un
-# .csproj o un packages.lock.json de esos proyectos cae en RE_INFRA y corre
-# todo. Lo que la PR sí cambia (esos tests) lo ejecuta «Compilación y tests
-# unitarios» (bUnit incluido), que no depende del alcance, y
-# el `push` a main vuelve a correrlo todo sobre el commit fusionado.
+# no puede depender de ella: TODOS sus ficheros son tests de arquitectura o
+# bUnit (tests/CaeManager.Architecture.Tests, tests/CaeManager.Web.Tests), que
+# ni CaeManager.IntegrationTests ni CaeManager.E2ETests compilan, enlazan ni
+# leen (medido: ninguno de los dos los referencia). Un .csproj o un
+# packages.lock.json de esos proyectos cae en RE_INFRA y corre todo. Lo que
+# la PR sí cambia (esos tests) lo ejecuta «Compilación y tests unitarios»
+# (bUnit incluido), que no depende del alcance, y el `push` a main vuelve a
+# correrlo todo sobre el commit fusionado.
+#
+# Domain.Tests y Application.Tests NO entran, aunque tampoco los compilen las
+# suites pesadas: su cobertura se suma a la de integración en el trinquete del
+# núcleo de «Build, format y tests», que se salta cuando se salta la
+# integración. Una PR que borrara tests de Application bajaría el núcleo sin
+# que ningún trinquete la parase antes de fusionar. Arquitectura no recoge
+# cobertura, y la de bUnit solo alimenta el trinquete de la Web, que no
+# depende del alcance.
 #
 # k6 («Prueba de carga base») no es obligatorio ni bloquea (continue-on-error,
 # fuera de «Build, format y tests»): en la PR corre solo con la etiqueta o si
@@ -269,7 +278,7 @@ alcance_pr() {
 alcance_pr_sin_cola() {
   local ficheros=""
   leer_pr
-  local re_solo_unitarios='^tests/CaeManager\.(Domain|Application|Architecture|Web)\.Tests/'
+  local re_solo_unitarios='^tests/CaeManager\.(Architecture|Web)\.Tests/'
   integracion=false; e2e=false; carga=false
   local porque_pesados="" porque_carga="" f
   while IFS= read -r f; do
@@ -285,7 +294,7 @@ alcance_pr_sin_cola() {
     fi
   done < <(printf '%s\n' "$ficheros")
 
-  local txt_p="no corren: la PR solo toca tests de unidad, bUnit o arquitectura" txt_c="no corre en la PR (no obligatoria; corre en main)"
+  local txt_p="no corren: la PR solo toca tests de arquitectura o bUnit" txt_c="no corre en la PR (no obligatoria; corre en main)"
   [[ -n "$porque_pesados" ]] && txt_p="corren por «$porque_pesados»"
   [[ -n "$porque_carga" ]] && txt_c="corre por «$porque_carga»"
   motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."

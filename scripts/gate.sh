@@ -16,7 +16,7 @@
 #   aplicacion     dotnet test tests/CaeManager.Application.Tests                   (CI: ídem)
 #   migraciones    dotnet tool restore + dotnet ef migrations has-pending-model-changes (CI: job
 #                  «Detectar migraciones EF olvidadas»); solo fuera de --rapido
-#   web            dotnet test tests/CaeManager.Web.Tests (CI: job de bUnit). Web.Tests referencia Web y
+#   web            dotnet test tests/CaeManager.Web.Tests (CI: pasos de bUnit de «Compilación y tests unitarios»). Web.Tests referencia Web y
 #                  esta arrastra Application, Infrastructure y Domain: un cambio en cualquier parte de src/
 #                  puede romperlos, así que solo se OMITE si el diff no toca src/, ni los tests de Web, ni
 #                  la configuración de compilación (Directory.Build.props, *.csproj, packages.lock.json,

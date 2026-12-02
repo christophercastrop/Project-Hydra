@@ -140,13 +140,21 @@ jobs:
   # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
   # falla y el workflow entero no arranca: se nota enseguida, pero en rojo.
   #
-  # Sin cola de fusión, ni protección de rama, ni rulesets (privado en Free): nada
-  # impone que el agregador «Build, format y tests» esté en verde antes de
-  # fusionar. Es disciplina, no un control. Por eso, sin la variable de
-  # repositorio COLA_DE_FUSION=true, ci-alcance.sh corre TODO en `pull_request`:
-  # no hay grupo de fusión que pruebe después lo que la PR se saltara. Y sin
-  # `merge_group`, en un push a main nunca encuentra un grupo verde para su SHA,
-  # así que en main los pesados corren siempre.
+  # Sin cola de fusión, ni protección de rama, ni rulesets (cuenta Free; el
+  # repositorio es público desde el 2026-12-02): nada impone que el agregador
+  # «Build, format y tests» esté en verde antes de fusionar. Es disciplina, no
+  # un control. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
+  # ci-alcance.sh corre integración y E2E en todo `pull_request` salvo en las
+  # PR que solo tocan tests de arquitectura o bUnit (no entran en esas suites
+  # ni en el trinquete del núcleo), y k6, que no es obligatorio, solo con la
+  # etiqueta «CI: completo» o un cambio de infraestructura: no hay grupo de
+  # fusión que pruebe después lo que la PR se saltara. Y sin `merge_group`, en
+  # un push a main nunca encuentra un grupo verde para su SHA, así que en main
+  # los pesados corren siempre.
+  #
+  # Con el repositorio público los minutos alojados no cuentan, pero la cuenta
+  # Free tiene un tope de 20 jobs simultáneos: con muchas PR a la vez lo que
+  # marca el ritmo son los minutos-job de cada run, no su reloj.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -161,9 +169,9 @@ jobs:
   # pesadas de scripts/integracion-clases-fijadas.txt, que se fijan a un
   # bloque para que el hash no las junte.
   #
-  # En el repositorio privado los minutos de los runners alojados cuentan
-  # (2.000 al mes en Free): cuatro bloques en paralelo gastan cuatro veces el
-  # tiempo de reloj. Ese gasto es lo que lleva los jobs pesados al runner
+  # Mientras el repositorio fue privado (2026-11-30 a 2026-12-02) los minutos
+  # de los runners alojados contaban (2.000 al mes en Free): cuatro bloques en
+  # paralelo gastan cuatro veces el tiempo de reloj. Ese gasto es lo que lleva los jobs pesados al runner
   # propio (RUNNER_PESADO, arriba); apilar PRs lo multiplica igual (§ 22).
   #
   # ALCANCE (2026-10-09). Este job, los E2E y la prueba de carga son los
@@ -177,7 +185,9 @@ jobs:
   #     pasó el CI completo en un grupo de fusión;
   #   - en `pull_request`, solo si la variable COLA_DE_FUSION es `true`, corren
   #     si el diff toca rutas sensibles o la PR lleva la etiqueta «CI: completo».
-  #     Sin cola de fusión (el repositorio personal, 2026-11-30) corren siempre.
+  #     Sin cola de fusión (el repositorio personal, desde 2026-11-30) corren
+  #     siempre, salvo lo que se describe arriba (PR solo de tests de
+  #     arquitectura o bUnit; k6 sin etiqueta ni cambio de infraestructura).
   #
   # La decisión vive en scripts/ci-alcance.sh (job `alcance`, abajo), y la
   # condición de cada job pesado está escrita para CORRER ante la duda: solo
@@ -728,6 +738,7 @@ jobs:
       # -warnaserror: ningún warning nuevo pasa desapercibido — coherente con
       # el nivel de rigor que ya pide Project-Hydra-Negocio/tecnico/CODING_STANDARDS.md, ahora ejecutable.
       - name: Compilar (warnings como errores)
+        id: compilar
         run: dotnet build CaeManager.slnx --no-restore -warnaserror
 
       - name: Tests de Domain
@@ -785,7 +796,13 @@ jobs:
       # Va en coverage-web y no bajo coverage/: así no entra en el artefacto
       # `cobertura-unitarios` de arriba, y la Web conserva su propio universo y
       # su propio trinquete.
+      #
+      # Corre aunque hayan fallado los tests de Domain, Application o
+      # arquitectura (como cuando era un job aparte, que daba su resultado
+      # siempre), pero solo si la compilación pasó: sin ella no hay nada que
+      # ejecutar con --no-build.
       - name: Tests de componentes Blazor
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
         timeout-minutes: 20
         run: >
           dotnet test tests/CaeManager.Web.Tests --no-build --logger "console;verbosity=normal"
@@ -821,8 +838,8 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:MarkdownSummaryGithub
-          cat coveragereport-web/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:MarkdownSummaryGithub
+          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
   # EL GATE FINAL. Conserva el nombre "Build, format y tests" a proposito.
   #
@@ -1274,7 +1291,7 @@ jobs:
           dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
           echo "## Núcleo (Domain + Application + Infrastructure)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$INTEGRACION" != "ejecutada" ]; then
-            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión." >> "$GITHUB_STEP_SUMMARY"
+            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main." >> "$GITHUB_STEP_SUMMARY"
           fi
           cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
           dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"

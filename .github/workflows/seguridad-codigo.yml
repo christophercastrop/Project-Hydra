@@ -21,9 +21,10 @@ name: Seguridad del código
 # (protección de la rama main); SBOM y ZAP informan y dejan evidencia, pero no
 # bloquean la cola de fusión.
 #
-# Como `CodeQL (resultado)` es obligatorio, este workflow DEBE correr en
-# `merge_group`: la cola espera ahí los checks obligatorios y, sin el
-# disparador, se quedaría colgada en silencio para todas las PR. En `merge_group`
+# Si `CodeQL (resultado)` vuelve a ser obligatorio con una cola de fusión, este
+# workflow DEBE correr en `merge_group`: la cola espera ahí los checks
+# obligatorios y, sin el disparador, se quedaría colgada en silencio para todas
+# las PR. Hoy (cuenta Free, 2026-12-02) no hay cola y el disparador está fuera. En `merge_group`
 # CodeQL analiza pero no sube el SARIF (`upload: never`): la subida solo tiene
 # sentido sobre la rama o la PR, y un fallo de subida no debe expulsar de la
 # cola un cambio cuyo código no tiene nada. Los hallazgos se publican en el run
