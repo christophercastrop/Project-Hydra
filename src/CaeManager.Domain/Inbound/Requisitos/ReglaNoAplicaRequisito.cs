@@ -14,6 +14,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// (ModeloConfiguracionInbound.AdmiteNoAplica), se alinea con esta regla cuando se descongele.
 /// </summary>
 // shortcut: sin consumidor hasta que B-16 añada la entidad (necesita esquema); la guarda de duplicados exige además un índice único parcial
+// shortcut: la clave (requisito + sujeto) no lleva el contrato de acceso; si el «No aplica» de un Trabajador, una Empresa contratista o un
+// vehículo vale por contrato o para todo el Tenant TCE no está decidido (Q-9 tampoco nombra a la Empresa contratista): DECISIÓN NECESARIA antes de B-16
 public static class ReglaNoAplicaRequisito
 {
     public const int LongitudMaximaDescripcion = 2000;
