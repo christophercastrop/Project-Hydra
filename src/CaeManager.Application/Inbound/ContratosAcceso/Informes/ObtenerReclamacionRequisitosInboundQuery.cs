@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,6 +25,19 @@ public enum OlaAvisoVencimientoInbound
 }
 
 /// <summary>
+/// Qué avisos de vencimiento devuelve el selector. Los dos modos comparten el universo, la autorización y los Pendientes; solo
+/// cambia qué requisito al día entra en Avisos (Chris, 2026-12-02, «Rango hasta 30 días»).
+/// </summary>
+public enum ModoAvisosVencimientoInbound
+{
+    /// <summary>Reclamo automático diario: solo lo que vence exactamente dentro de 30, 15 o 7 días, con su ola.</summary>
+    OlasDelDia = 0,
+
+    /// <summary>Pantalla «Documentación pendiente»: todo lo que vence desde el día pedido hasta 30 días después, ambos incluidos.</summary>
+    Proximos30Dias = 1,
+}
+
+/// <summary>
 /// Un requisito obligatorio que no está al día, o que lo está solo por su tolerancia, de la Empresa contratista o de uno de sus
 /// Trabajadores en un contrato de acceso. <see cref="Causa"/> y <see cref="Vencimiento"/> van vacíos cuando el tipo revela salud:
 /// no se dice por qué un certificado de aptitud no acredita ni si está vencido (como «Aptos hoy», art. 9 RGPD).
@@ -32,10 +46,15 @@ public record RequisitoPendienteDto(
     Guid ContratoAccesoId, Guid CentroId, Guid TipoDocumentoId, string Requisito, SujetoDelRequisitoInbound Sujeto,
     Guid? TrabajadorOrigenId, string? Trabajador, bool EnTolerancia, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento);
 
-/// <summary>Un requisito al día cuya vigencia vence exactamente dentro de 30, 15 o 7 días.</summary>
+/// <summary>
+/// Un requisito al día que vence pronto: exactamente dentro de 30, 15 o 7 días (<see cref="ModoAvisosVencimientoInbound.OlasDelDia"/>,
+/// con <see cref="Ola"/>) o en los próximos 30 días (<see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>, sin ola). Si el tipo
+/// revela salud, ni <see cref="Vencimiento"/> ni <see cref="Ola"/> (que, con el día, da la fecha) salen del selector (Chris,
+/// 2026-12-02, «Ocultarla en ambos»).
+/// </summary>
 public record AvisoVencimientoDto(
     Guid ContratoAccesoId, Guid CentroId, Guid TipoDocumentoId, string Requisito, SujetoDelRequisitoInbound Sujeto,
-    Guid? TrabajadorOrigenId, string? Trabajador, OlaAvisoVencimientoInbound Ola, DateOnly Vencimiento);
+    Guid? TrabajadorOrigenId, string? Trabajador, OlaAvisoVencimientoInbound? Ola, DateOnly? Vencimiento);
 
 /// <summary>
 /// Lo que hay que reclamar a una Empresa contratista. Sin contacto: el modelo no tiene un contacto de reclamación de la Empresa
@@ -53,22 +72,47 @@ public record ReclamacionRequisitosInboundDto(IReadOnlyList<ReclamacionEmpresaCo
 }
 
 /// <summary>
-/// Selector de la reclamación diaria de requisitos Inbound (IN-52a): para el Tenant TCE del contexto y un día de negocio
+/// Selector de la reclamación de requisitos Inbound (IN-52a): para el Tenant TCE del contexto y un día de negocio
 /// (<paramref name="Dia"/>; sin él, hoy), qué hay que reclamar a cada Empresa contratista. No envía nada ni recuerda qué se
 /// reclamó: el envío y la programación diaria son de Comunicaciones. <paramref name="Dia"/> sirve para ver o programar un día de
-/// hoy en adelante: el valorador lee las evidencias tal como están ahora, así que para un día pasado no reconstruye lo que
-/// entonces se habría reclamado.
+/// hoy en adelante: el valorador lee las evidencias tal como están ahora, así que un día pasado no reconstruye lo que entonces se
+/// habría reclamado; lo rechaza <see cref="ObtenerReclamacionRequisitosInboundQueryValidator"/> y, sin el pipeline, el handler lo
+/// trata como hoy. <paramref name="Modo"/> elige los avisos: las olas exactas del reclamo diario o el rango de 30 días de la
+/// pantalla.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerReclamacionRequisitosInboundQuery(DateOnly? Dia = null) : IRequest<ReclamacionRequisitosInboundDto>;
+public record ObtenerReclamacionRequisitosInboundQuery(
+    DateOnly? Dia = null, ModoAvisosVencimientoInbound Modo = ModoAvisosVencimientoInbound.OlasDelDia)
+    : IRequest<ReclamacionRequisitosInboundDto>;
+
+/// <summary>Rechaza un día anterior a hoy y un modo fuera de la lista antes de leer nada.</summary>
+public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidator<ObtenerReclamacionRequisitosInboundQuery>
+{
+    public ObtenerReclamacionRequisitosInboundQueryValidator()
+    {
+        RuleFor(q => q.Dia)
+            .Must(dia => dia is not { } d || d >= DiaDeNegocio.Hoy())
+            .WithMessage("El día de la reclamación no puede ser anterior a hoy.");
+        RuleFor(q => q.Modo).IsInEnum();
+    }
+}
 
 /// <summary>
 /// <b>Qué entra.</b> Con el mismo valorador que «Aptos hoy», la portería y el informe de cumplimiento
 /// (<see cref="ValoradorRequisitoInbound"/>), solo requisitos obligatorios (activos, que bloquean el acceso; vehículo y máquina
-/// fuera). (1) Pendientes: los que no están al día, incluido un documento subido sin veredicto del Gestor CAE, y los que están
-/// al día solo por su tolerancia (vencidos, marcados <c>EnTolerancia</c>). (2) Avisos: los al día cuyo vencimiento cae
-/// exactamente dentro de 30, 15 o 7 días; a 29 o 16 no se avisa. Un requisito sale como mucho en una ola por día. Un opcional no
-/// sale nunca.
+/// fuera). (1) Pendientes: los que no están al día (sin documento validado, con el último rechazado, vencidos) y los que están al
+/// día solo por su tolerancia (vencidos, marcados <c>EnTolerancia</c>). (2) Avisos: los al día que vencen pronto. Con
+/// <see cref="ModoAvisosVencimientoInbound.OlasDelDia"/>, exactamente dentro de 30, 15 o 7 días (a 29 o 16 no se avisa; un
+/// requisito sale como mucho en una ola por día). Con <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>, todo lo que
+/// vence entre el día pedido y 30 días después, ambos incluidos. Un opcional no sale nunca.
+///
+/// <para>
+/// <b>IN-D7 sin aplicar todavía.</b> Chris decidió el 2026-11-30 que un documento que la Empresa contratista ya subió y que el
+/// Gestor CAE aún no ha validado no se reclama (uno rechazado, sí). El selector no puede filtrarlo hoy: una evidencia nace
+/// Aceptada (solo se registra lo validado) y el documento sin veredicto vive en el Tenant de la Empresa contratista, legible solo
+/// con <c>ILectorDocumentosInbound</c>, que deja traza en ese Tenant y exige el contexto firmado de un usuario. Hasta que se
+/// decida cómo leerlo, ese requisito sigue saliendo en Pendientes como sin documento validado.
+/// </para>
 ///
 /// <para>
 /// <b>Autorización.</b> Como el informe: <see cref="CapacidadInbound.ValidarInbound"/>, actor del lado de gestión y recorte por
@@ -80,9 +124,9 @@ public record ObtenerReclamacionRequisitosInboundQuery(DateOnly? Dia = null) : I
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
 /// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
-/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud, un
-/// Pendiente no lleva ni la causa ni el vencimiento (decisión conservadora). Un Aviso de ese tipo sí lleva el vencimiento: solo hay
-/// un Apto vigente y «Aptos hoy» ya lo publica.
+/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud,
+/// ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
+/// 2026-12-02, «Ocultarla en ambos»). Que el Aviso exista sí dice que vence en los próximos 30 días (o, con las olas, a 30, 15 o 7).
 /// </para>
 /// </summary>
 public class ObtenerReclamacionRequisitosInboundQueryHandler(
@@ -97,6 +141,9 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
 {
     private static readonly int[] OlasEnDias = [30, 15, 7];
 
+    /// <summary>Hasta cuántos días después del día pedido entra un vencimiento en <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>.</summary>
+    public const int DiasDelRangoDeAvisos = 30;
+
     public async Task<ReclamacionRequisitosInboundDto> Handle(
         ObtenerReclamacionRequisitosInboundQuery request, CancellationToken cancellationToken)
     {
@@ -105,7 +152,10 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return ReclamacionRequisitosInboundDto.Vacio;
 
-        var hoy = request.Dia ?? DiaDeNegocio.Hoy();
+        // Un día pasado lo rechaza el validador; sin el pipeline, se trata como hoy (ver la petición).
+        var diaDeNegocio = DiaDeNegocio.Hoy();
+        var hoy = request.Dia is { } pedido && pedido > diaDeNegocio ? pedido : diaDeNegocio;
+        var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
@@ -119,12 +169,17 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                     var resultado = r.Valorado.Resultado;
                     if (resultado.Estado == EstadoAptitudInbound.Apto)
                     {
-                        // Una ola por requisito y día: el vencimiento cae exactamente a 30, 15 o 7 días.
-                        if (resultado.Vencimiento is { } vence && OlasEnDias.Contains(vence.DayNumber - hoy.DayNumber))
+                        // Con las olas, una por requisito y día: el vencimiento cae exactamente a 30, 15 o 7 días. Con el rango,
+                        // cualquier día entre hoy y 30 días después.
+                        if (resultado.Vencimiento is { } vence && vence.DayNumber - hoy.DayNumber is var dias
+                            && (enRango ? dias is >= 0 and <= DiasDelRangoDeAvisos : OlasEnDias.Contains(dias)))
                         {
+                            var revelaSalud = r.Valorado.RevelaSalud;
                             avisos.Add((contrato.EmpresaContratistaId, new AvisoVencimientoDto(
                                 contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
-                                r.TrabajadorOrigenId, r.TrabajadorNombre, (OlaAvisoVencimientoInbound)(vence.DayNumber - hoy.DayNumber), vence)));
+                                r.TrabajadorOrigenId, r.TrabajadorNombre,
+                                enRango || revelaSalud ? null : (OlaAvisoVencimientoInbound)dias,
+                                revelaSalud ? null : vence)));
                         }
                     }
                     else

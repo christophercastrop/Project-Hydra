@@ -238,7 +238,111 @@ public class ObtenerReclamacionRequisitosInboundTests
     public async Task La_peticion_no_lleva_ninguna_coordenada_de_Tenant_ni_de_Centro()
     {
         typeof(ObtenerReclamacionRequisitosInboundQuery).GetProperties()
-            .Where(p => p.Name != "EqualityContract").Select(p => p.Name).Should().Equal("Dia");
+            .Where(p => p.Name != "EqualityContract").Select(p => p.Name).Should().Equal("Dia", "Modo");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(20)]
+    [InlineData(29)]
+    [InlineData(30)]
+    public async Task Con_el_rango_de_30_dias_sale_todo_lo_que_vence_desde_hoy_hasta_30_dias_sin_ola(int dias)
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(dias));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var aviso = (await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias))
+            .EmpresasContratistas.Should().ContainSingle().Subject.Avisos.Should().ContainSingle().Subject;
+
+        aviso.Vencimiento.Should().Be(Dia.AddDays(dias));
+        aviso.Ola.Should().BeNull("el rango no es una ola del reclamo diario");
+    }
+
+    [Fact]
+    public async Task Un_vencimiento_a_20_dias_sale_en_el_rango_y_no_en_las_olas_del_dia()
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(20));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var rango = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+        var olas = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.OlasDelDia);
+
+        rango.EmpresasContratistas.Single().Avisos.Should().ContainSingle().Which.Vencimiento.Should().Be(Dia.AddDays(20));
+        olas.Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio, "a 20 días no toca ola");
+    }
+
+    [Fact]
+    public async Task Con_el_rango_de_30_dias_no_sale_lo_que_vence_a_31_dias()
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(31));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        (await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias))
+            .Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task El_rango_no_cambia_los_pendientes()
+    {
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+
+        var olas = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.OlasDelDia);
+        var rango = await Pedir(Dia, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+
+        rango.Should().BeEquivalentTo(olas, "los dos modos comparten universo y pendientes");
+        rango.EmpresasContratistas.Single().Pendientes.Should().HaveCount(2, "el seguro sin documento y la formación rechazada");
+    }
+
+    [Theory]
+    [InlineData(ModoAvisosVencimientoInbound.OlasDelDia, 7)]
+    [InlineData(ModoAvisosVencimientoInbound.Proximos30Dias, 20)]
+    public async Task Un_aviso_de_un_tipo_que_revela_salud_no_lleva_ni_el_vencimiento_ni_la_ola(ModoAvisosVencimientoInbound modo, int dias)
+    {
+        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        Requisito(_plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        // Vigencia fija de 12 meses: vence justo `dias` días después del día pedido.
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, Dia.AddDays(dias).AddMonths(-12), conclusion: ConclusionAptitud.Apto);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var empresa = (await Pedir(Dia, modo: modo)).EmpresasContratistas.Should().ContainSingle().Subject;
+
+        empresa.Pendientes.Should().BeEmpty("el certificado está al día");
+        var aviso = empresa.Avisos.Should().ContainSingle().Subject;
+        aviso.Requisito.Should().Be("Certificado de aptitud");
+        aviso.Vencimiento.Should().BeNull("la fecha de un tipo que revela salud no sale del selector");
+        aviso.Ola.Should().BeNull("la ola, con el día, da la fecha");
+    }
+
+    [Fact]
+    public void El_validador_rechaza_un_dia_anterior_a_hoy_y_admite_hoy_un_dia_futuro_o_ninguno()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var validador = new ObtenerReclamacionRequisitosInboundQueryValidator();
+
+        validador.Validate(new ObtenerReclamacionRequisitosInboundQuery(Dia.AddDays(-1))).IsValid.Should().BeFalse();
+        validador.Validate(new ObtenerReclamacionRequisitosInboundQuery(Dia)).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerReclamacionRequisitosInboundQuery(Dia.AddDays(1))).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerReclamacionRequisitosInboundQuery()).IsValid.Should().BeTrue();
+        validador.Validate(new ObtenerReclamacionRequisitosInboundQuery(Dia, (ModoAvisosVencimientoInbound)99)).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Sin_el_pipeline_un_dia_pasado_se_trata_como_hoy()
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(7));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var ayer = await Pedir(Dia.AddDays(-1));
+
+        ayer.EmpresasContratistas.Single().Avisos.Should().ContainSingle()
+            .Which.Ola.Should().Be(OlaAvisoVencimientoInbound.Dias7, "con el día de ayer serían 8 días y no tocaría ola");
     }
 
     [Theory]
@@ -310,13 +414,14 @@ public class ObtenerReclamacionRequisitosInboundTests
 
     // Con dia nulo la peticion usa el dia de negocio del flujo: el del reloj fijado.
     private async Task<ReclamacionRequisitosInboundDto> Pedir(
-        DateOnly? dia, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null)
+        DateOnly? dia, IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null,
+        ModoAvisosVencimientoInbound modo = ModoAvisosVencimientoInbound.OlasDelDia)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
-        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia), CancellationToken.None);
+        return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
     }
 
     private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null)
