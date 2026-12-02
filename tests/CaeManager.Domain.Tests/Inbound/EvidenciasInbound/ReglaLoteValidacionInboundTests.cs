@@ -85,6 +85,17 @@ public class ReglaLoteValidacionInboundTests
     }
 
     [Fact]
+    public void El_cruce_de_Tenants_TCE_es_el_primer_motivo_aunque_haya_otros()
+    {
+        ElementoLoteValidacionInbound[] conOtroTrabajador = [Elemento(), Elemento(tenantTce: Guid.NewGuid(), trabajador: Guid.NewGuid())];
+        ElementoLoteValidacionInbound[] conUnoSinTrabajador =
+            [Elemento(), new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Documento, null, Requisito)];
+
+        ReglaLoteValidacionInbound.MotivoDeRechazo(conOtroTrabajador).Should().Be(MotivoRechazoLoteValidacionInbound.TenantsTceDistintos);
+        ReglaLoteValidacionInbound.MotivoDeRechazo(conUnoSinTrabajador).Should().Be(MotivoRechazoLoteValidacionInbound.TenantsTceDistintos);
+    }
+
+    [Fact]
     public void Un_lote_vacio_se_rechaza()
     {
         ReglaLoteValidacionInbound.MotivoDeRechazo([]).Should().Be(MotivoRechazoLoteValidacionInbound.LoteVacio);

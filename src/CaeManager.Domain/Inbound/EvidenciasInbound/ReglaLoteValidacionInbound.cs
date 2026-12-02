@@ -4,7 +4,7 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// Un elemento propuesto para una validación en lote: el Documento original presentado en un contrato de acceso, con el Tenant
 /// TCE en el que vive ese contrato y el Centro al que da acceso.
 /// </summary>
-/// <param name="TenantTceId">El Tenant TCE del contrato de acceso (su TenantId): un lote nunca cruza Tenants TCE (Q16).</param>
+/// <param name="TenantTceId">El Tenant TCE del contrato de acceso (su TenantId, el Tenant propietario): un lote nunca cruza Tenants TCE.</param>
 /// <param name="CentroId">El Centro del contrato de acceso: el lote compara Centros, no contratos (Q1 y Q15).</param>
 /// <param name="TrabajadorId">Null en un Documento de la Empresa contratista: nunca entra en un lote.</param>
 /// <param name="TipoDocumentoId">El requisito que acredita; null si el catálogo no tiene tipo: sin requisito no hay lote.</param>
@@ -36,8 +36,10 @@ public enum MotivoRechazoLoteValidacionInbound
 /// «Todo correcto».
 /// <para>
 /// Se compara por Centro y no por contrato de acceso: un Centro puede tener a la vez varios contratos de acceso (Q1), y dos
-/// contratos del mismo Centro no son «varios Centros». El lote tampoco cruza Tenants TCE: cada Tenant TCE valida lo suyo y nada
-/// se da por bueno porque lo haya validado otro Operador CAE (Q16).
+/// contratos del mismo Centro no son «varios Centros». El lote tampoco cruza Tenants TCE: cada Tenant TCE, como Tenant
+/// propietario de sus contratos de acceso, valida lo suyo, aunque el mismo Operador CAE opere varios Tenants TCE. Q16 lo
+/// refuerza: nada se da por bueno porque lo haya validado otro Operador CAE. Es la primera guarda tras el lote vacío, para que
+/// el motivo devuelto nunca oculte un cruce entre Tenants TCE.
 /// </para>
 /// <para>
 /// Un lote de un solo elemento se admite: equivale a validar ese Documento en su único contrato de acceso, y la regla no exige
