@@ -10,9 +10,21 @@ namespace CaeManager.E2ETests;
 /// </summary>
 internal static class BaseDatosPostgresDePruebas
 {
-    private static readonly string Servidor =
-        Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG")
-        ?? "Host=localhost;Username=postgres;Password=postgres";
+    // En GitHub Actions la variable es obligatoria (puerto dinámico del servicio;
+    // el 5432 por defecto apuntaría a otro clúster del mismo host). Mismo criterio
+    // que en CaeManager.IntegrationTests.BaseDatosPostgresDePruebas.
+    private static readonly string Servidor = ResolverServidor();
+
+    private static string ResolverServidor()
+    {
+        var servidor = Environment.GetEnvironmentVariable("CAEMANAGER_TESTS_PG");
+        if (!string.IsNullOrWhiteSpace(servidor))
+            return servidor;
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            throw new InvalidOperationException(
+                "CAEMANAGER_TESTS_PG no está definida en CI: falta el paso «Exponer el puerto de PostgreSQL del job».");
+        return "Host=localhost;Username=postgres;Password=postgres";
+    }
 
     internal static string CadenaConexionUnica(string prefijo) =>
         $"{Servidor};Database=caemanager_{prefijo}_{Guid.NewGuid():N}";
