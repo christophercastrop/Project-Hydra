@@ -91,6 +91,9 @@ concurrency:
 jobs:
   escanear:
     name: Escanear imágenes desplegadas
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -109,11 +112,15 @@ jobs:
       # (docker-build) y trivy-nocturno.yml, y que la que instala por dentro la
       # trivy-action v0.36.0 fijada en deploy.yml y seguridad-codigo.yml. Al subir
       # cualquiera de ellas, subir las demás.
+      # Sin caché: este job tiene secretos y un token que escribe, y la caché de
+      # Trivy del ámbito de main la pueden escribir jobs del runner propio
+      # (docker-build, trivy-nocturno). setup-trivy no comprueba el hash del
+      # binario al restaurarlo. Ver RUNNER LIGERO en la cabecera de ci.yml.
       - name: Instalar Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.70.0
-          cache: true
+          cache: false
 
       - name: Descargar la base de CVE del día
         run: |
