@@ -9,11 +9,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # La cola de merge construye cada PR sobre una referencia temporal
-  # (`gh-readonly-queue/main/...`) que incluye los que van delante, y espera ahí
-  # los mismos checks obligatorios. Sin este disparador esos checks no se
-  # ejecutan nunca y la cola se queda colgada en silencio — no falla, espera.
-  merge_group:
+  # SIN `merge_group` desde el 2026-12-02: el repositorio personal (cuenta Free)
+  # no tiene cola de fusión, así que el evento no llega nunca. Las condiciones
+  # `github.event_name == 'merge_group'` de los jobs y de los guiones se quedan
+  # (no cambian nada sin el evento): si vuelve a haber cola, basta con devolver
+  # aquí `merge_group:` y poner COLA_DE_FUSION=true (ver scripts/ci-alcance.sh).
+  # Sin este disparador, una cola que exija estos checks se quedaría colgada
+  # en silencio — no falla, espera.
 
 # Cancela ejecuciones anteriores del mismo PR/rama cuando llega un push nuevo
 # — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
@@ -679,6 +681,12 @@ jobs:
   compilacion-y-unitarios:
     name: Compilación y tests unitarios
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Techo del job entero. Medido el 2026-12-02 (run 46951406283, alojado de
+    # 4 núcleos): 8,8 min sin bUnit, más ~4 de los tests de componentes que
+    # ahora corren aquí. 45 es ~3,5× eso y cubre los 20 del paso de bUnit con
+    # una compilación lenta; sin techo, el de GitHub es de 6 h (ver el paso
+    # «Tests de componentes Blazor»).
+    timeout-minutes: 45
     permissions:
       contents: read
     # Ya no espera a los bloques: la agregacion vive en su propio job, asi
@@ -742,6 +750,79 @@ jobs:
           name: cobertura-unitarios
           path: coverage
           retention-days: 1
+
+      # TESTS DE COMPONENTES (bUnit). Hasta el 2026-12-02 eran un job propio,
+      # «Tests de componentes (bUnit)», que restauraba y volvía a compilar
+      # CaeManager.Web.Tests: medido en el run alojado 46951406283, 6,9 min de
+      # job, unos 3 de ellos recompilando lo que «Compilar (warnings como
+      # errores)» de este job ya acaba de compilar (la solución entera, Web.Tests
+      # incluido, y con -warnaserror, que aquel job no pasaba). Con el repositorio
+      # público el recurso escaso son los 20 jobs simultáneos de la cuenta, así
+      # que aquí corren con --no-build sobre esa compilación, como ya hace
+      # scripts/preflight.ps1. Mismos tests, mismo filtro de cobertura, mismo
+      # artefacto `cobertura-web` (lo exige el trinquete de la Web de «Build,
+      # format y tests»): si este paso falla, este job falla y el agregador
+      # también, como antes.
+      #
+      # --settings acota la instrumentación a [CaeManager.Web]*: sin él,
+      # coverlet instrumentaba todo el árbol de dependencias de la suite y la
+      # cifra era «cuánto del código TOTAL toca bUnit de refilón» (0,4 % en
+      # local), que no significaba nada. Acotada, alimenta el trinquete de la
+      # Web del gate "Build, format y tests" (ver el comentario de ese paso).
+      #
+      # CUELGUES: mismo mecanismo que «Ejecutar el bloque» de tests-integracion
+      # (ver su comentario): --blame-hang mata el testhost cuando pasan 5 min
+      # sin que empiece ni termine ningún test, y deja en la consola el test en
+      # curso y en coverage-web/<guid>/Sequence_*.xml la secuencia; volcado
+      # `none` por la misma razón. 5 y no 10: en el run 43248669783 el test más
+      # lento tardó 48 s (BancoModelosIaTests, el siguiente 6 s) y la suite
+      # entera 3,5 min, así que 5 min sin actividad solo se dan con un cuelgue.
+      # El timeout del paso (20 min) es la red si blame no llega a cortar; al
+      # ser del paso y no del job, el paso de diagnóstico de abajo se ejecuta.
+      # Antes el job tenía un techo de 30 min por un cuelgue de casi 5 h en la
+      # PR #2182; ahora lo cubre el techo de este job (ver `timeout-minutes`).
+      #
+      # Va en coverage-web y no bajo coverage/: así no entra en el artefacto
+      # `cobertura-unitarios` de arriba, y la Web conserva su propio universo y
+      # su propio trinquete.
+      - name: Tests de componentes Blazor
+        timeout-minutes: 20
+        run: >
+          dotnet test tests/CaeManager.Web.Tests --no-build --logger "console;verbosity=normal"
+          --collect "XPlat Code Coverage" --results-directory ./coverage-web
+          --settings tests/CaeManager.Web.Tests/coverlet.runsettings
+          --blame-hang --blame-hang-timeout 5min --blame-hang-dump-type none
+
+      # Tras un cuelgue cortado por --blame-hang, el Sequence_*.xml con los
+      # tests que estaban en curso. cancelled() se suma a failure() para cubrir
+      # el job cortado por su timeout-minutes o cancelado a mano. El intento va
+      # en el nombre porque «Re-run failed jobs» repite el job en la misma
+      # ejecución y dos artefactos no pueden llamarse igual.
+      - name: Publicar la secuencia de blame si los tests fallaron o se cortaron
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-bunit-intento-${{ github.run_attempt }}
+          path: coverage-web/**/Sequence_*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Publicar la cobertura de la Web
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-web
+          path: coverage-web
+          retention-days: 1
+
+      # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
+      # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
+      # "Build, format y tests", que recoge el artefacto de arriba.
+      - name: Informe de cobertura de la Web
+        if: always()
+        continue-on-error: true
+        run: |
+          dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:MarkdownSummaryGithub
+          cat coveragereport-web/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
   # EL GATE FINAL. Conserva el nombre "Build, format y tests" a proposito.
   #
@@ -929,7 +1010,7 @@ jobs:
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
-    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses]
+    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses]
     # SIEMPRE se ejecuta, incluso si sus dependencias fallan. No es un detalle:
     # un job que se salta reporta su check como "skipped", y la proteccion de
     # rama trata un check obligatorio omitido como aprobado. Sin esto, un bloque
@@ -1626,89 +1707,6 @@ jobs:
             --severity CRITICAL,HIGH --ignore-unfixed --ignorefile .trivyignore \
             --format table --exit-code 1 caemanager:ci
 
-  bunit-tests:
-    name: Tests de componentes (bUnit)
-    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
-    # Techo del job entero, preparación incluida. Medido en los 17 runs verdes
-    # de main del 2026-11-11 y 2026-11-12: 4,7 a 7,1 min, p90 6,7. 30 es 4,5×
-    # ese p90 y cubre los 20 del paso «Tests de componentes Blazor» más una
-    # restauración lenta. Sin esto, el techo es el de GitHub, 6 h: en la PR
-    # #2182 el job estuvo colgado de 17:59 a 22:57 UTC del 2026-11-12, casi
-    # 5 h, hasta que se canceló.
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Instalar .NET SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          global-json-file: global.json
-
-      - name: Restaurar dependencias
-        run: dotnet restore CaeManager.slnx
-
-      - name: Restaurar herramientas locales
-        run: dotnet tool restore
-
-      # --settings acota la instrumentación a [CaeManager.Web]*: sin él,
-      # coverlet instrumentaba todo el árbol de dependencias de la suite y la
-      # cifra era «cuánto del código TOTAL toca bUnit de refilón» (0,4 % en
-      # local), que no significaba nada. Acotada, alimenta el trinquete de la
-      # Web del gate "Build, format y tests" (ver el comentario de ese paso).
-      #
-      # CUELGUES: mismo mecanismo que «Ejecutar el bloque» de tests-integracion
-      # (ver su comentario): --blame-hang mata el testhost cuando pasan 5 min
-      # sin que empiece ni termine ningún test, y deja en la consola el test en
-      # curso y en coverage/web/<guid>/Sequence_*.xml la secuencia; volcado
-      # `none` por la misma razón. 5 y no 10: en el run 43248669783 el test más
-      # lento tardó 48 s (BancoModelosIaTests, el siguiente 6 s) y la suite
-      # entera 3,5 min, así que 5 min sin actividad solo se dan con un cuelgue.
-      # El timeout del paso (20 min) es la red si blame no llega a cortar: el
-      # paso compila además de probar, medido 4,1 a 6,4 min (p90 6,0) en los
-      # mismos 17 runs, y un cuelgue en el peor momento acaba hacia 6,4 + 5.
-      # Al ser del paso y no del job, el paso de diagnóstico de abajo se ejecuta.
-      - name: Tests de componentes Blazor
-        timeout-minutes: 20
-        run: >
-          dotnet test tests/CaeManager.Web.Tests --logger "console;verbosity=normal"
-          --collect "XPlat Code Coverage" --results-directory ./coverage/web
-          --settings tests/CaeManager.Web.Tests/coverlet.runsettings
-          --blame-hang --blame-hang-timeout 5min --blame-hang-dump-type none
-
-      # Tras un cuelgue cortado por --blame-hang, el Sequence_*.xml con los
-      # tests que estaban en curso. cancelled() se suma a failure() para cubrir
-      # el job cortado por su timeout-minutes o cancelado a mano. El intento va
-      # en el nombre porque «Re-run failed jobs» repite el job en la misma
-      # ejecución y dos artefactos no pueden llamarse igual.
-      - name: Publicar la secuencia de blame si los tests fallaron o se cortaron
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: blame-bunit-intento-${{ github.run_attempt }}
-          path: coverage/web/**/Sequence_*.xml
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Publicar la cobertura de la Web
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cobertura-web
-          path: coverage/web
-          retention-days: 1
-
-      # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
-      # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
-      # "Build, format y tests", que recoge el artefacto de arriba.
-      - name: Informe de cobertura
-        if: always()
-        continue-on-error: true
-        run: |
-          dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:MarkdownSummaryGithub
-          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
   # E2E EN CUATRO BLOQUES, POR COLECCIÓN DE XUNIT.
   #

@@ -3,8 +3,8 @@
     Preflight local antes de abrir una PR: lo que el CI rechazaria despues, aqui y ahora.
 
 .DESCRIPTION
-    Espeja .github/workflows/ci.yml (jobs "compilacion-y-unitarios", "formato" y
-    "bunit-tests"), sin anadir pasos propios:
+    Espeja .github/workflows/ci.yml (jobs "compilacion-y-unitarios", que incluye los tests
+    bUnit, y "formato"), sin anadir pasos propios:
       1. dotnet build-server shutdown (sin servidores de compilacion viejos).
       2. dotnet build CaeManager.slnx -warnaserror -nodeReuse:false. Compila TODA la solucion,
          incluidos tests/CaeManager.IntegrationTests y tests/CaeManager.E2ETests (solo compilar).
