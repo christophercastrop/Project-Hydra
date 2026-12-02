@@ -54,8 +54,7 @@ public class ObtenerRecordatorioPropuestoConversacionQueryHandler(
             return null;
 
         // Mismo filtro que el envío (ResponderConversacionCommandHandler.EnviarPorGraphAsync): responde al último entrante
-        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad. Con el mismo desempate que el envío
-        // (UltimoMensajeEntrante.Elegir): a igual FechaUtc gana el Id mayor en orden de uuid de PostgreSQL.
+        // con id externo, así que el «Para» que ve el Gestor CAE es el de verdad.
         var destinatario = await comunicacionesContext.Mensajes
             .Where(m => m.ConversacionId == request.ConversacionId
                         && m.Direccion == DireccionMensaje.Entrante
