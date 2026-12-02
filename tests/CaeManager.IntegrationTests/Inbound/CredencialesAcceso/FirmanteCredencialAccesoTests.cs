@@ -7,7 +7,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 
-namespace CaeManager.Web.Tests.Inbound;
+namespace CaeManager.IntegrationTests.Inbound.CredencialesAcceso;
 
 /// <summary>
 /// AF-03: la firma de la credencial de acceso. Lo que se prueba es la propiedad de seguridad (un token alterado, de otra
