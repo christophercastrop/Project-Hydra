@@ -88,5 +88,9 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(IdsConTrabajadoresComoSubcontrata.Contains(empresaId));
 
+    /// <summary>
+    /// No pone el Tenant propietario en la Empresa (en la base lo hace el guardado): con <see cref="TenantPropietarioId"/> fijado,
+    /// las consultas de duplicado de este doble no ven lo que el propio handler acaba de agregar.
+    /// </summary>
     public void Agregar(Empresa empresa) => Empresas.Add(empresa);
 }
