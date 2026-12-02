@@ -204,8 +204,9 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
         _empresas.ListaEmpresas.Add(cimentaciones);
-        var contrato2 = Contrato(_centro.Id, cimentaciones.Id);
-        // Montajes: seguro que vence a 15 días (aviso) y formación sin documento (pendiente).
+        // Más antiguo que el de Montajes: el universo lo valora después, así que el orden alfabético lo fija el selector.
+        var contrato2 = Contrato(_centro.Id, cimentaciones.Id, inicio: new DateOnly(2025, 6, 1));
+        // Montajes: seguro que vence a 15 días (aviso); sus Trabajadores no tienen evidencia, así que no hay pendientes.
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(15));
         // Cimentaciones: seguro validado que vence a 30 días (aviso). Ninguna tiene Trabajadores con evidencia.
         Dar(null, "Cimentaciones Cinca S.A.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(30), contrato: contrato2);
@@ -320,6 +321,27 @@ public class ObtenerReclamacionRequisitosInboundTests
         aviso.Ola.Should().BeNull("la ola, con el día, da la fecha");
     }
 
+    [Theory]
+    [InlineData(ModoAvisosVencimientoInbound.OlasDelDia, 15)]
+    [InlineData(ModoAvisosVencimientoInbound.Proximos30Dias, 20)]
+    public async Task Un_aviso_cuya_evidencia_llego_como_solo_conclusion_de_aptitud_no_lleva_fecha_aunque_el_tipo_no_revele_salud(
+        ModoAvisosVencimientoInbound modo, int dias)
+    {
+        // El tipo del catálogo no está marcado: revela salud porque la evidencia llegó como solo conclusión de aptitud.
+        var reconocimiento = Tipo("Reconocimiento médico de empresa", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(_plantilla, reconocimiento, ModoVigenciaRequisito.Fija, 12);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", reconocimiento, Dia.AddDays(dias).AddMonths(-12), conclusion: ConclusionAptitud.Apto);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var aviso = (await Pedir(Dia, modo: modo)).EmpresasContratistas.Single().Avisos.Should().ContainSingle().Subject;
+
+        aviso.Requisito.Should().Be("Reconocimiento médico de empresa");
+        aviso.Vencimiento.Should().BeNull();
+        aviso.Ola.Should().BeNull();
+    }
+
     [Fact]
     public void El_validador_rechaza_un_dia_anterior_a_hoy_y_admite_hoy_un_dia_futuro_o_ninguno()
     {
@@ -424,9 +446,9 @@ public class ObtenerReclamacionRequisitosInboundTests
         return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
     }
 
-    private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null)
+    private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null, DateOnly? inicio = null)
     {
-        var contrato = ContratoAcceso.Crear(clienteId ?? _cliente, centroId, empresaId, new DateOnly(2026, 1, 1), null, null);
+        var contrato = ContratoAcceso.Crear(clienteId ?? _cliente, centroId, empresaId, inicio ?? new DateOnly(2026, 1, 1), null, null);
         contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(contrato);
         return contrato;
