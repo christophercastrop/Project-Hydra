@@ -9,7 +9,9 @@ namespace CaeManager.Domain.BandejaSalida;
 /// para que una reacción pueda descartar un hecho más antiguo que el último que ya aplicó.
 ///
 /// <para>
-/// Sin constructor público ni métodos todavía: este incremento solo define la tabla y su RLS.
+/// La escribe el despachador, no el suscriptor, en la misma transacción y el mismo guardado que el efecto del suscriptor:
+/// si el guardado choca con el índice único es que otro despachador ya lo procesó, y la transacción entera (efecto incluido)
+/// se deshace.
 /// </para>
 /// </summary>
 public class ProcesamientoEventoBandejaSalida : EntidadConTenant
@@ -28,5 +30,23 @@ public class ProcesamientoEventoBandejaSalida : EntidadConTenant
     private ProcesamientoEventoBandejaSalida()
     {
         // Requerido por EF Core.
+    }
+
+    /// <summary>Marca que <paramref name="suscriptor"/> procesó el evento; espeja el CHECK de la tabla.</summary>
+    public static ProcesamientoEventoBandejaSalida Registrar(Guid eventoId, string suscriptor, DateTime procesadoEnUtc)
+    {
+        if (eventoId == Guid.Empty)
+            throw new ArgumentException("La marca nombra el evento procesado.", nameof(eventoId));
+        if (string.IsNullOrWhiteSpace(suscriptor))
+            throw new ArgumentException("El suscriptor tiene un nombre estable.", nameof(suscriptor));
+        if (suscriptor.Length > LongitudMaximaSuscriptor)
+            throw new ArgumentException($"Como mucho {LongitudMaximaSuscriptor} caracteres.", nameof(suscriptor));
+
+        return new ProcesamientoEventoBandejaSalida
+        {
+            EventoId = eventoId,
+            Suscriptor = suscriptor,
+            ProcesadoEnUtc = procesadoEnUtc,
+        };
     }
 }

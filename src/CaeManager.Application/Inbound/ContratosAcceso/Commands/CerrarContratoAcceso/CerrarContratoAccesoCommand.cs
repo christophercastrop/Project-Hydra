@@ -1,4 +1,6 @@
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Eventos;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -25,7 +27,8 @@ public class CerrarContratoAccesoCommandValidator : AbstractValidator<CerrarCont
 }
 
 public class CerrarContratoAccesoCommandHandler(
-    IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    IBandejaSalidaEventos bandejaSalida)
     : IRequestHandler<CerrarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -58,6 +61,10 @@ public class CerrarContratoAccesoCommandHandler(
         {
             return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
         }
+
+        // El hecho va en el mismo guardado que el cierre (bandeja de salida, IN-41): se confirman los dos o ninguno.
+        bandejaSalida.Registrar(new ContratoAccesoCerrado(
+            contrato.Id, contrato.CentroId, contrato.EmpresaContratistaId, contrato.FechaCierreReal ?? request.FechaCierre));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

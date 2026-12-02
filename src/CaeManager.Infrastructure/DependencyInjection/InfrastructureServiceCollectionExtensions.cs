@@ -990,6 +990,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddHostedService<Proyectos.CierreEventosTerminadosHostedService>();
         services.AddHostedService<Dashboard.CierreMensualCuadroDireccionHostedService>();
 
+        // Bandeja de salida transaccional de eventos de dominio (IN-41): el puerto del productor comparte el DbContext del
+        // comando (mismo SaveChanges); el despachador recorre los Tenants uno a uno, por elección de líder.
+        services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos>();
+        services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
+        services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
+
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();
         // Pasada de medianoche de Madrid, reposición al arrancar y cotejo nocturno (PR 5 del plan), también por líder.
