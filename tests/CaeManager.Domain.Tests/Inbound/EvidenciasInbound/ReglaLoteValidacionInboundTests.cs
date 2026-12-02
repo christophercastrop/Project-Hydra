@@ -4,16 +4,19 @@ using Xunit;
 
 namespace CaeManager.Domain.Tests.Inbound.EvidenciasInbound;
 
-/// <summary>Q15 (2026-11-25): el lote solo vale para el mismo requisito del mismo Trabajador en varios Centros.</summary>
+/// <summary>Q15 (2026-11-25): el lote solo vale para el mismo requisito del mismo Trabajador en varios Centros de un mismo Tenant TCE.</summary>
 public class ReglaLoteValidacionInboundTests
 {
+    private static readonly Guid TenantTce = Guid.NewGuid();
     private static readonly Guid Trabajador = Guid.NewGuid();
     private static readonly Guid Requisito = Guid.NewGuid();
     private static readonly Guid Documento = Guid.NewGuid();
 
     private static ElementoLoteValidacionInbound Elemento(
-        Guid? trabajador = null, Guid? requisito = null, Guid? documento = null, Guid? contrato = null) =>
-        new(contrato ?? Guid.NewGuid(), documento ?? Documento, trabajador ?? Trabajador, requisito ?? Requisito);
+        Guid? trabajador = null, Guid? requisito = null, Guid? documento = null, Guid? contrato = null, Guid? centro = null,
+        Guid? tenantTce = null) =>
+        new(tenantTce ?? TenantTce, centro ?? Guid.NewGuid(), contrato ?? Guid.NewGuid(), documento ?? Documento,
+            trabajador ?? Trabajador, requisito ?? Requisito);
 
     [Fact]
     public void Mismo_requisito_del_mismo_Trabajador_en_varios_Centros_es_un_lote_valido()
@@ -55,12 +58,30 @@ public class ReglaLoteValidacionInboundTests
     }
 
     [Fact]
-    public void El_mismo_Centro_dos_veces_no_es_un_lote_de_varios_Centros()
+    public void Dos_contratos_de_acceso_del_mismo_Centro_no_son_varios_Centros()
+    {
+        var centro = Guid.NewGuid();
+        ElementoLoteValidacionInbound[] lote = [Elemento(centro: centro), Elemento(centro: centro)];
+
+        lote[0].ContratoAccesoId.Should().NotBe(lote[1].ContratoAccesoId, "Q1: un Centro puede tener varios contratos de acceso a la vez");
+        ReglaLoteValidacionInbound.MotivoDeRechazo(lote).Should().Be(MotivoRechazoLoteValidacionInbound.CentroRepetido);
+    }
+
+    [Fact]
+    public void El_mismo_contrato_de_acceso_dos_veces_se_rechaza_aunque_lleguen_Centros_distintos()
     {
         var contrato = Guid.NewGuid();
         ElementoLoteValidacionInbound[] lote = [Elemento(contrato: contrato), Elemento(contrato: contrato)];
 
         ReglaLoteValidacionInbound.MotivoDeRechazo(lote).Should().Be(MotivoRechazoLoteValidacionInbound.CentroRepetido);
+    }
+
+    [Fact]
+    public void Un_lote_entre_Tenants_TCE_distintos_se_rechaza()
+    {
+        ElementoLoteValidacionInbound[] lote = [Elemento(), Elemento(tenantTce: Guid.NewGuid())];
+
+        ReglaLoteValidacionInbound.MotivoDeRechazo(lote).Should().Be(MotivoRechazoLoteValidacionInbound.TenantsTceDistintos);
     }
 
     [Fact]
@@ -72,7 +93,7 @@ public class ReglaLoteValidacionInboundTests
     [Fact]
     public void Un_Documento_de_la_Empresa_contratista_sin_Trabajador_nunca_entra_en_lote()
     {
-        ElementoLoteValidacionInbound[] lote = [new(Guid.NewGuid(), Documento, null, Requisito)];
+        ElementoLoteValidacionInbound[] lote = [new(TenantTce, Guid.NewGuid(), Guid.NewGuid(), Documento, null, Requisito)];
 
         ReglaLoteValidacionInbound.MotivoDeRechazo(lote).Should().Be(MotivoRechazoLoteValidacionInbound.ElementoSinTrabajador);
     }
@@ -80,7 +101,7 @@ public class ReglaLoteValidacionInboundTests
     [Fact]
     public void Un_Documento_sin_tipo_en_el_catalogo_no_entra_en_lote()
     {
-        ElementoLoteValidacionInbound[] lote = [new(Guid.NewGuid(), Documento, Trabajador, null)];
+        ElementoLoteValidacionInbound[] lote = [new(TenantTce, Guid.NewGuid(), Guid.NewGuid(), Documento, Trabajador, null)];
 
         ReglaLoteValidacionInbound.MotivoDeRechazo(lote).Should().Be(MotivoRechazoLoteValidacionInbound.ElementoSinRequisito);
     }

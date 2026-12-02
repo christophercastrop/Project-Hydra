@@ -1,15 +1,22 @@
 namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 
-/// <summary>Un elemento propuesto para una validación en lote: el Documento original de un contrato de acceso (un Centro).</summary>
+/// <summary>
+/// Un elemento propuesto para una validación en lote: el Documento original presentado en un contrato de acceso, con el Tenant
+/// TCE en el que vive ese contrato y el Centro al que da acceso.
+/// </summary>
+/// <param name="TenantTceId">El Tenant TCE del contrato de acceso (su TenantId): un lote nunca cruza Tenants TCE (Q16).</param>
+/// <param name="CentroId">El Centro del contrato de acceso: el lote compara Centros, no contratos (Q1 y Q15).</param>
 /// <param name="TrabajadorId">Null en un Documento de la Empresa contratista: nunca entra en un lote.</param>
 /// <param name="TipoDocumentoId">El requisito que acredita; null si el catálogo no tiene tipo: sin requisito no hay lote.</param>
 public readonly record struct ElementoLoteValidacionInbound(
+    Guid TenantTceId,
+    Guid CentroId,
     Guid ContratoAccesoId,
     Guid DocumentoOrigenId,
     Guid? TrabajadorId,
     Guid? TipoDocumentoId);
 
-/// <summary>Por qué un lote de validación no se admite (Q15).</summary>
+/// <summary>Por qué un lote de validación no se admite (Q15 y Q16).</summary>
 public enum MotivoRechazoLoteValidacionInbound
 {
     LoteVacio = 0,
@@ -18,15 +25,26 @@ public enum MotivoRechazoLoteValidacionInbound
     TrabajadoresDistintos = 3,
     RequisitosDistintos = 4,
     DocumentosDistintos = 5,
-    CentroRepetido = 6
+    CentroRepetido = 6,
+    TenantsTceDistintos = 7
 }
 
 /// <summary>
 /// Regla del lote de validación Inbound (decisión de Chris Q15, 2026-11-25): un lote solo vale para el mismo requisito del
-/// mismo Trabajador en varios Centros, es decir, el mismo Documento original presentado en varios contratos de acceso.
-/// Documentos distintos, requisitos distintos o Trabajadores distintos nunca van juntos, por mucho que cada uno salga
-/// «Todo correcto». Es una regla pura sobre lo que se propone: no mira la lectura con IA, el tope ni el muestreo (B-27),
-/// que se suman a esta regla y no la sustituyen.
+/// mismo Trabajador en varios Centros, es decir, el mismo Documento original presentado en contratos de acceso de Centros
+/// distintos. Documentos distintos, requisitos distintos o Trabajadores distintos nunca van juntos, por mucho que cada uno salga
+/// «Todo correcto».
+/// <para>
+/// Se compara por Centro y no por contrato de acceso: un Centro puede tener a la vez varios contratos de acceso (Q1), y dos
+/// contratos del mismo Centro no son «varios Centros». El lote tampoco cruza Tenants TCE: cada Tenant TCE valida lo suyo y nada
+/// se da por bueno porque lo haya validado otro Operador CAE (Q16).
+/// </para>
+/// <para>
+/// Un lote de un solo elemento se admite: equivale a validar ese Documento en su único contrato de acceso, y la regla no exige
+/// un mínimo de dos. Quien construya la pantalla decide si lo ofrece como lote o como validación suelta.
+/// </para>
+/// Es una regla pura sobre lo que se propone: no mira la lectura con IA, el tope ni el muestreo (B-27), que se suman a esta
+/// regla y no la sustituyen.
 /// </summary>
 public static class ReglaLoteValidacionInbound
 {
@@ -36,6 +54,9 @@ public static class ReglaLoteValidacionInbound
         ArgumentNullException.ThrowIfNull(elementos);
         if (elementos.Count == 0)
             return MotivoRechazoLoteValidacionInbound.LoteVacio;
+
+        if (elementos.Select(e => e.TenantTceId).Distinct().Count() > 1)
+            return MotivoRechazoLoteValidacionInbound.TenantsTceDistintos;
 
         if (elementos.Any(e => e.TrabajadorId is null))
             return MotivoRechazoLoteValidacionInbound.ElementoSinTrabajador;
@@ -49,9 +70,10 @@ public static class ReglaLoteValidacionInbound
         if (elementos.Select(e => e.DocumentoOrigenId).Distinct().Count() > 1)
             return MotivoRechazoLoteValidacionInbound.DocumentosDistintos;
 
-        // Varios Centros: cada elemento es un contrato de acceso distinto.
-        // shortcut: el contrato de acceso sustituye al Centro porque hoy cada contrato tiene un solo Centro (DL 1437), si un contrato llega a abarcar varios Centros la clave debe pasar a ser el Centro.
-        if (elementos.Select(e => e.ContratoAccesoId).Distinct().Count() != elementos.Count)
+        // Varios Centros: cada elemento es un Centro distinto. El mismo contrato de acceso dos veces es también el mismo Centro
+        // (un contrato da acceso a un solo Centro), aunque quien llama pasara Centros distintos por error.
+        if (elementos.Select(e => e.CentroId).Distinct().Count() != elementos.Count
+            || elementos.Select(e => e.ContratoAccesoId).Distinct().Count() != elementos.Count)
             return MotivoRechazoLoteValidacionInbound.CentroRepetido;
 
         return null;
