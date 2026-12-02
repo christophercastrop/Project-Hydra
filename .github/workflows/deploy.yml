@@ -1,5 +1,27 @@
 name: Desplegar
 
+# --- REPOSITORIO PERSONAL (2026-11-30): este workflow está APAGADO ----------
+#
+# Desde el traslado a un repositorio PRIVADO en una cuenta Free, todos los jobs
+# exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`, y esa
+# variable NO está puesta. Sin ella, cada CI verde en main dispara este
+# workflow, que termina con todos sus jobs saltados.
+#
+# Por qué no se enciende sin más:
+#   - En privado Free no existen las reglas de protección de environments: el
+#     environment `produccion` NO pide aprobación, así que el job de producción
+#     correría solo detrás de staging. Por eso VPS_SSH_KEY y
+#     VPS_SSH_KEY_PRODUCCION no deben cargarse NUNCA en este repositorio
+#     (DECISION_LOG 5a6f320, opción A: producción la despliega Chris a mano).
+#     Solo VPS_SSH_KEY_STAGING, cuyo comando forzado (`--clave staging` en
+#     deploy/ci-deploy.sh) no admite producción.
+#   - Los pasos `git ls-remote` y `git fetch` de abajo son ANÓNIMOS por HTTPS y
+#     daban por hecho un repositorio público: en uno privado fallan.
+#   - La firma cosign lleva la identidad del workflow de ESTE repositorio, y
+#     deploy/ci-deploy.sh exige la de HydraProyect: el VPS la rechazaría.
+# Encender la variable exige resolver antes esos tres puntos, cada uno en su
+# propia PR.
+#
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #
 # Staging se despliega cuando el workflow `CI` TERMINA EN VERDE sobre un
@@ -172,8 +194,10 @@ name: Desplegar
 #     `id-token: write`, sin el cual GitHub no emite el token OIDC que Fulcio
 #     certifica (ver "Permisos del GITHUB_TOKEN").
 #   - La firma queda en el registro público de transparencia de Sigstore
-#     (Rekor) con el repositorio, el workflow y el SHA. El repositorio ya es
-#     público; no se publica nada que no lo fuera.
+#     (Rekor) con el repositorio, el workflow y el SHA. Mientras el repositorio
+#     fue público no se publicaba nada que no lo fuera. Desde que es privado
+#     (2026-11-30), firmar publica en Rekor su nombre y el SHA: es otra razón
+#     para que este workflow siga apagado (ver arriba).
 #   - La firma exige `refs/heads/main`: un `workflow_dispatch` lanzado sobre
 #     otra rama produce una firma que el VPS rechaza. La vía manual solo
 #     despliega commits de main lanzándola sobre main.
@@ -273,8 +297,8 @@ name: Desplegar
 # GitHub con `gh` ni con `actions/github-script`, y su único secreto es
 # `secrets.VPS_SSH_KEY` — que no es el `GITHUB_TOKEN` y no depende de
 # `permissions:`. La comprobación de la punta de `main` (más abajo) tampoco
-# lo necesita: usa `git ls-remote` anónimo por HTTPS, válido porque el
-# repositorio es público — mide estrictamente menos privilegio que pedir
+# lo necesita: usa `git ls-remote` anónimo por HTTPS, válido SOLO mientras el
+# repositorio era público (en el privado falla: ver arriba) — mide estrictamente menos privilegio que pedir
 # `contents: read` por la API de GitHub, que sí habría exigido conceder ese
 # scope a un job (fuente: docs.github.com, "Using jobs" → "Assigning
 # permissions to jobs", consultado 2026-09-03: "As a good security practice,
@@ -375,12 +399,17 @@ jobs:
   imagen:
     # Construye, firma y publica como artefacto del run la imagen que staging
     # y producción van a arrancar. Ver "La imagen se construye en el runner"
-    # en la cabecera. Mismo gate que `staging` (ver el comentario de allí).
+    # en la cabecera. Mismo gate que `staging` (ver el comentario de allí),
+    # y además el interruptor DESPLIEGUE_DESDE_GITHUB (ver la cabecera).
     if: >-
-      github.event_name == 'workflow_dispatch'
+      vars.DESPLIEGUE_DESDE_GITHUB == 'true'
+      && (github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.event == 'push'
-      && github.event.workflow_run.conclusion == 'success')
+      && github.event.workflow_run.conclusion == 'success'))
     name: Construir y firmar la imagen
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # 60 y no 30 (#2432): con las fuentes oficiales de Ubuntu lentas, solo el apt
     # del build se come unos 30 min y el job se cancelaba a mitad del paso
@@ -466,8 +495,8 @@ jobs:
 
       - name: Obtener el código del SHA exacto
         # `git fetch` anónimo por el SHA, no actions/checkout: el GITHUB_TOKEN
-        # de este job no tiene `contents: read` (ver la cabecera) y el
-        # repositorio es público. `test` del final: lo que se construye es
+        # de este job no tiene `contents: read` (ver la cabecera). Daba por hecho
+        # un repositorio público; en el privado falla. `test` del final: lo que se construye es
         # exactamente SHA_DESPLEGADO, no otra cosa que se llame igual.
         run: |
           set -euo pipefail
@@ -597,6 +626,9 @@ jobs:
     # "Re-run failed jobs": el artefacto sigue en el run.
     name: Escanear la imagen firmada (Trivy)
     needs: imagen
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -646,6 +678,11 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: caemanager:${{ env.SHA_DESPLEGADO }}
+          # Sin caché de Actions: trivy-action la activa por defecto y restauraría la
+          # base de CVE del ámbito de main, que también escriben jobs del runner
+          # propio. El gate del despliegue descarga siempre su base.
+          # RunnerPropioSinSecretosNiEscrituraTests lo exige.
+          cache: false
           format: table
           severity: CRITICAL,HIGH
           ignore-unfixed: true
@@ -661,8 +698,8 @@ jobs:
     # hacia producción, que cuelga de este `needs:`.
     #
     # Las DOS condiciones hacen falta. `branches: [main]` de arriba compara el
-    # NOMBRE de la rama en la que corrió CI, no el evento: este repositorio es
-    # público, así que cualquiera puede abrir una PR desde la rama `main` de
+    # NOMBRE de la rama en la que corrió CI, no el evento: si el repositorio es
+    # público (lo fue hasta 2026-11-30), cualquiera puede abrir una PR desde la rama `main` de
     # su fork, y el run de CI de esa PR lleva `head_branch` = `main`. Sin
     # `workflow_run.event == 'push'`, ese run verde activaría este workflow,
     # que sí tiene acceso a `secrets.VPS_SSH_KEY` aunque el de la PR no lo
@@ -681,14 +718,22 @@ jobs:
     # verde, en rojo o todavía corriendo. Comprobar CI también ahí es una
     # decisión de producto pendiente, no un olvido — hoy la vía manual existe
     # justamente para los casos en que el camino automático no sirve.
+    #
+    # Las dos vías exigen además DESPLIEGUE_DESDE_GITHUB = `true` (cabecera).
+    # Se repite aquí aunque `needs: imagen` ya lo arrastre: si alguien quita la
+    # condición de `imagen`, staging sigue apagado.
     if: >-
-      github.event_name == 'workflow_dispatch'
+      vars.DESPLIEGUE_DESDE_GITHUB == 'true'
+      && (github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.event == 'push'
-      && github.event.workflow_run.conclusion == 'success')
+      && github.event.workflow_run.conclusion == 'success'))
     name: Desplegar a staging
     # `escanear-imagen`: la imagen firmada no se despliega si Trivy encuentra
     # vulnerabilidades CRITICAL/HIGH (ver ese job).
     needs: [imagen, escanear-imagen]
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # Concurrencia por entorno, no por workflow entero: dos deploys de
     # staging no deben chocar entre sí (causa real del run #47, dos runs
@@ -770,6 +815,9 @@ jobs:
   aprobacion-produccion:
     name: Aprobar despliegue a producción
     needs: staging
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     environment: produccion
     # cancel-in-progress: true a propósito — ver el comentario de arriba.
@@ -915,6 +963,9 @@ jobs:
   produccion:
     name: Desplegar a producción
     needs: aprobacion-produccion
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # D6: el environment da acceso a VPS_SSH_KEY_PRODUCCION y pide una SEGUNDA
     # aprobación por despliegue (ver "Cambio D6" en la cabecera).
