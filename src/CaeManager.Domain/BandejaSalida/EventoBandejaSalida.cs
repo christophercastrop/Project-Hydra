@@ -27,8 +27,11 @@ namespace CaeManager.Domain.BandejaSalida;
 /// </para>
 ///
 /// <para>
-/// Sin constructor público ni métodos todavía: este incremento solo define la tabla y su RLS. La escritura y el despacho
-/// llegan en el incremento siguiente.
+/// <b>Ciclo.</b> <see cref="Registrar"/> lo deja <see cref="EstadoEventoBandejaSalida.Pendiente"/>. El despachador lo
+/// reclama con un plazo (<see cref="Reclamar"/>), y al terminar lo marca <see cref="EstadoEventoBandejaSalida.Despachado"/>
+/// o anota el fallo (<see cref="RegistrarFallo"/>): espera exponencial con techo y, al agotar <see cref="MaximoIntentos"/>,
+/// <see cref="EstadoEventoBandejaSalida.Fallido"/>, que se queda en la tabla como evidencia (diseño REC-022, § 5.5). Solo
+/// cambian las columnas del despacho: son las únicas que el runtime puede actualizar.
 /// </para>
 /// </summary>
 public class EventoBandejaSalida : EntidadConTenant
@@ -36,6 +39,15 @@ public class EventoBandejaSalida : EntidadConTenant
     public const int LongitudMaximaTipo = 120;
     public const int LongitudMaximaClaveIdempotencia = 200;
     public const int LongitudMaximaUltimoError = 500;
+
+    /// <summary>Como <c>EventoWebhook</c>: al quinto fallo, Fallido.</summary>
+    public const int MaximoIntentos = 5;
+
+    /// <summary>Espera tras el primer fallo; se dobla en cada uno (2, 4, 8, 16 minutos), como la cola del estado materializado.</summary>
+    public static readonly TimeSpan EsperaBaseTrasFallo = TimeSpan.FromMinutes(2);
+
+    /// <summary>Techo de la espera entre intentos.</summary>
+    public static readonly TimeSpan EsperaMaximaTrasFallo = TimeSpan.FromHours(1);
 
     /// <summary>Nombre estable del hecho, con su módulo (p. ej. <c>Inbound.DocumentoValidado</c>).</summary>
     public string Tipo { get; private set; } = null!;
@@ -72,6 +84,135 @@ public class EventoBandejaSalida : EntidadConTenant
     private EventoBandejaSalida()
     {
         // Requerido por EF Core.
+    }
+
+    /// <summary>
+    /// Registra un hecho. Las validaciones espejan los CHECK de la tabla, para que un hecho mal formado falle aquí, con su
+    /// motivo, y no como una violación de restricción al guardar la transacción del comando. El
+    /// <see cref="EntidadConTenant.TenantId"/> lo sella el interceptor al guardar, como en toda entidad del Tenant.
+    /// </summary>
+    public static EventoBandejaSalida Registrar(
+        string tipo, short versionEsquema, Guid agregadoId, string payload, string claveIdempotencia, DateTime ocurridoEnUtc)
+    {
+        ExigirTexto(tipo, LongitudMaximaTipo, nameof(tipo));
+        ExigirTexto(claveIdempotencia, LongitudMaximaClaveIdempotencia, nameof(claveIdempotencia));
+        if (versionEsquema <= 0)
+            throw new ArgumentOutOfRangeException(nameof(versionEsquema), "La versión del esquema empieza en 1.");
+        if (agregadoId == Guid.Empty)
+            throw new ArgumentException("Un hecho nombra el agregado que lo produjo.", nameof(agregadoId));
+        if (!EsObjetoJson(payload))
+            throw new ArgumentException("El payload es un objeto JSON con referencias.", nameof(payload));
+
+        return new EventoBandejaSalida
+        {
+            Tipo = tipo,
+            VersionEsquema = versionEsquema,
+            AgregadoId = agregadoId,
+            Payload = payload,
+            ClaveIdempotencia = claveIdempotencia,
+            OcurridoEnUtc = ocurridoEnUtc,
+            Estado = EstadoEventoBandejaSalida.Pendiente,
+            SiguienteIntentoEnUtc = ocurridoEnUtc,
+        };
+    }
+
+    /// <summary>Pendiente, sin espera por delante y sin un reclamo vigente de otro despachador.</summary>
+    public bool EsReclamableEn(DateTime ahoraUtc) =>
+        Estado == EstadoEventoBandejaSalida.Pendiente
+        && SiguienteIntentoEnUtc <= ahoraUtc
+        && (ReclamadoHastaUtc is null || ReclamadoHastaUtc <= ahoraUtc);
+
+    /// <summary>
+    /// Lo reserva para un despachador hasta <paramref name="ahoraUtc"/> + <paramref name="plazo"/>. Si el proceso muere con
+    /// el evento reclamado, al vencer el plazo otro lo vuelve a reclamar: la entrega es al menos una vez.
+    /// </summary>
+    public void Reclamar(DateTime ahoraUtc, TimeSpan plazo)
+    {
+        if (plazo <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(plazo), "El reclamo necesita un plazo positivo.");
+        if (!EsReclamableEn(ahoraUtc))
+            throw new InvalidOperationException($"El evento en estado {Estado} no se puede reclamar ahora.");
+
+        ReclamadoHastaUtc = ahoraUtc + plazo;
+    }
+
+    /// <summary>Todos sus suscriptores lo procesaron (o no tiene ninguno). Solo desde Pendiente.</summary>
+    public void MarcarDespachado(DateTime ahoraUtc)
+    {
+        ExigirPendiente("despachar");
+        Estado = EstadoEventoBandejaSalida.Despachado;
+        DespachadoEnUtc = ahoraUtc;
+        ReclamadoHastaUtc = null;
+    }
+
+    /// <summary>
+    /// Un suscriptor falló: gasta un intento, libera el reclamo y espera
+    /// <see cref="EsperaBaseTrasFallo"/> × 2^(intentos − 1), como mucho <see cref="EsperaMaximaTrasFallo"/>. Al llegar a
+    /// <see cref="MaximoIntentos"/> pasa a <see cref="EstadoEventoBandejaSalida.Fallido"/>. <see cref="UltimoError"/> guarda
+    /// la clasificación y el mensaje saneados (una línea, sin caracteres de control, recortada); nunca la excepción cruda.
+    /// </summary>
+    public void RegistrarFallo(string clasificacion, string? mensaje, DateTime ahoraUtc)
+    {
+        if (string.IsNullOrWhiteSpace(clasificacion))
+            throw new ArgumentException("Un fallo se clasifica.", nameof(clasificacion));
+        ExigirPendiente("anotar un fallo en");
+
+        Intentos++;
+        ReclamadoHastaUtc = null;
+        UltimoError = Sanear(string.IsNullOrWhiteSpace(mensaje) ? clasificacion : $"{clasificacion}: {mensaje}");
+
+        if (Intentos >= MaximoIntentos)
+        {
+            Estado = EstadoEventoBandejaSalida.Fallido;
+            return;
+        }
+
+        var espera = EsperaBaseTrasFallo * Math.Pow(2, Intentos - 1);
+        SiguienteIntentoEnUtc = ahoraUtc + (espera < EsperaMaximaTrasFallo ? espera : EsperaMaximaTrasFallo);
+    }
+
+    private void ExigirPendiente(string accion)
+    {
+        if (Estado != EstadoEventoBandejaSalida.Pendiente)
+            throw new InvalidOperationException($"No se puede {accion} un evento en estado {Estado}.");
+    }
+
+    private static void ExigirTexto(string valor, int longitudMaxima, string parametro)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            throw new ArgumentException("No puede estar vacío.", parametro);
+        if (valor.Length > longitudMaxima)
+            throw new ArgumentException($"Como mucho {longitudMaxima} caracteres.", parametro);
+    }
+
+    private static bool EsObjetoJson(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload)) return false;
+        try
+        {
+            using var documento = System.Text.Json.JsonDocument.Parse(payload);
+            return documento.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static string Sanear(string texto)
+    {
+        var limpio = new System.Text.StringBuilder(Math.Min(texto.Length, LongitudMaximaUltimoError));
+        var espacioPrevio = false;
+        foreach (var caracter in texto)
+        {
+            var esEspacio = char.IsWhiteSpace(caracter) || char.IsControl(caracter);
+            if (esEspacio && espacioPrevio) continue;
+            limpio.Append(esEspacio ? ' ' : caracter);
+            espacioPrevio = esEspacio;
+            if (limpio.Length == LongitudMaximaUltimoError) break;
+        }
+
+        return limpio.ToString().Trim();
     }
 }
 
