@@ -19,10 +19,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// el de plataforma ni el que pregunta, y con exactamente una Empresa propia no eliminada, de la que sale la razón social.
     /// El CIF de esa Empresa propia (<c>Empresas."Cif"</c>) no se mira: el Tenant TEC puede reescribirlo, y con él suplantaría
     /// a una empresa ajena u ocultaría a otro Tenant TEC volviendo ambiguo su CIF. Falla cerrado (no devuelve nada) si el
-    /// Tenant no tiene CIF de Tenant propietario declarado (los Tenants anteriores al alta autónoma no lo tienen), si está
-    /// suspendido, con la suscripción suspendida o sin marca, si no tiene exactamente una Empresa propia (la misma regla que
-    /// <c>LecturaInboundEmpresaPropiaUnica</c>), y si el identificador es de una persona física (DNI o NIE): para un
-    /// autónomo, la razón social es su nombre.
+    /// Tenant no tiene CIF de Tenant propietario declarado, si está suspendido, con la suscripción suspendida o sin marca, si
+    /// no tiene exactamente una Empresa propia (la misma regla que <c>LecturaInboundEmpresaPropiaUnica</c>), y si el
+    /// identificador es de una persona física (DNI o NIE): para un autónomo, la razón social es su nombre.
+    /// </para>
+    /// <para>
+    /// Premisas que esta migración no cierra. (1) Hoy ningún código escribe <c>CifsPropietarioTenant</c>: ni el alta autónoma
+    /// (que aún no crea Tenants) ni ninguna migración la rellena, y los Tenants ya existentes, también los marcados como
+    /// participantes TEC, no tienen fila. Hasta que exista ese escritor el cotejo no encuentra a nadie (falla cerrado), y la
+    /// acreditación vale lo que valga ese escritor: tiene que comprobar que quien declara el CIF lo controla antes de
+    /// insertarlo. (2) La razón social es la que el Tenant TEC declara en su Empresa propia y puede reescribirla: la
+    /// aplicación la presenta como dato declarado y editable, nunca como acreditado.
     /// </para>
     /// <para>
     /// Traza y límite en <c>ConsultasCifInbound</c>: cada cotejo admitido deja una fila <c>Consultante</c> en el Tenant TCE (con
@@ -32,7 +39,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <see cref="LimiteCotejosPorTenantDia"/> del Tenant TCE en las últimas 24 horas, el cotejo se rechaza con 54000 antes de
     /// buscar. El recuento por Usuario cruza Tenants, así que la RLS no lo permite desde la aplicación y va aquí. Se cuenta bajo
     /// dos candados transaccionales, primero el del Usuario y después el del Tenant TCE (siempre en ese orden, sin ciclo
-    /// posible), para que dos cotejos a la vez no pasen los dos. Un cotejo sin coincidencia también cuenta: es el que sirve
+    /// posible), para que dos cotejos a la vez no pasen los dos. Eso solo vale en READ COMMITTED, donde cada sentencia ve lo
+    /// confirmado tras tomar el candado; en REPEATABLE READ o SERIALIZABLE la instantánea puede ser anterior, y la función
+    /// rechaza esa llamada con 25000 antes de contar. Un cotejo sin coincidencia también cuenta: es el que sirve
     /// para enumerar CIF. Un cotejo rechazado por el límite no deja fila (la excepción deshace la sentencia), y la fila
     /// <c>Consultante</c> guarda el identificador tal como se escribió, también el DNI o NIE de un autónomo. Plazo de
     /// retención decidido: 12 meses, salvo otro criterio de Legal y cumplimiento; la purga va en un incremento posterior.
@@ -107,6 +116,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_persona_fisica := p_cif !~ '^[ABCDEFGHJNPQRSUVW]';
 
+                IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'El cotejo de CIF solo se ejecuta en READ COMMITTED: con otra instantánea el límite no se cumple.' USING ERRCODE = '25000';
+                END IF;
                 -- Primero el candado del Usuario y después el del Tenant TCE, siempre en este orden: el recuento por Usuario
                 -- suma entre Tenants TCE y el del Tenant, entre Usuarios, y ninguno de los dos puede pasar a la vez el límite.
                 PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_empresa_por_cif:usuario:' || v_usuario::text, 0));

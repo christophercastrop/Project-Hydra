@@ -1,3 +1,4 @@
+using System.Data;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Empresas;
@@ -37,7 +38,9 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private const string CifSuplantado = "B10380319";
     private const string CifOcultador = "B10380327";
     private const string CifSoloEliminada = "B10380335";
+    private const string CifPlataforma = "B10380343";
     private const string DniAutonomo = "12345678Z";
+    private const string NieAutonomo = "X1234567L";
 
     // Contactos de la Empresa propia del Tenant TEC: ninguno puede salir del cotejo.
     private static readonly string[] Contactos =
@@ -48,6 +51,9 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _otroTce = new("Segundo Tenant TCE que opera la misma Gestora CAE");
     private readonly Tenant _tceSinLinea = new("Tenant TCE sin línea Inbound");
     private readonly Tenant _tceLineaFutura = new("Tenant TCE con la línea Inbound aún sin empezar");
+    private readonly Tenant _tceLineaFinalizada = new("Tenant TCE con la línea Inbound finalizada");
+    private readonly Tenant _tceLineaEliminada = new("Tenant TCE con la línea Inbound eliminada");
+    private readonly Tenant _tceSoloOutbound = new("Tenant TCE con solo la línea Outbound");
     private readonly Tenant _tec = new("Montajes Moncayo S.L.");
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
     private readonly Tenant _tecSuspendido = new("Tenant TEC suspendido");
@@ -55,6 +61,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _noParticipante = new("Tenant sin marca de participante TEC");
     private readonly Tenant _tecDosPropias = new("Tenant TEC con dos Empresas propias");
     private readonly Tenant _tecAutonomo = new("Tenant TEC de un autónomo");
+    private readonly Tenant _tecAutonomoNie = new("Tenant TEC de un autónomo con NIE");
+    private readonly Tenant _tecPlataforma = new("Tenant de plataforma marcado como participante TEC");
     private readonly Tenant _tecImpostor = new("Tenant TEC sin CIF de Tenant propietario declarado");
     private readonly Tenant _tecOcultador = new("Tenant TEC que reescribe el CIF de su Empresa propia");
     private readonly Tenant _tecEliminada = new("Tenant TEC con una Empresa propia eliminada y otra activa");
@@ -66,8 +74,9 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id))
         {
             await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _otroTce, _tceSinLinea, _tceLineaFutura, _tec, _otroTec, _tecSuspendido, _tecSuspendidaComercial,
-                _noParticipante, _tecDosPropias, _tecAutonomo, _tecImpostor, _tecOcultador, _tecEliminada, _tecSoloEliminada);
+            contexto.Tenants.AddRange(_tce, _otroTce, _tceSinLinea, _tceLineaFutura, _tceLineaFinalizada, _tceLineaEliminada, _tceSoloOutbound,
+                _tec, _otroTec, _tecSuspendido, _tecSuspendidaComercial, _noParticipante, _tecDosPropias, _tecAutonomo, _tecAutonomoNie,
+                _tecPlataforma, _tecImpostor, _tecOcultador, _tecEliminada, _tecSoloEliminada);
             // El Tenant TCE también está marcado como participante TEC (abajo), con su CIF de Tenant propietario y una sola
             // Empresa propia: sin el predicado que excluye al Tenant que pregunta, se revelaría a sí mismo.
             contexto.Empresas.Add(new Empresa("Logística Delta Sur S.A.", CifSoloDelTce));
@@ -75,10 +84,16 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        foreach (var tenant in new[] { _otroTce.Id, _tceLineaFutura.Id })
+        // Líneas Inbound que se pasan abajo a una vigencia aún sin empezar, a finalizada o a eliminada: ninguna coteja.
+        foreach (var tenant in new[] { _otroTce.Id, _tceLineaFutura.Id, _tceLineaFinalizada.Id, _tceLineaEliminada.Id })
         {
             await using var contexto = Contexto(tenant);
             contexto.ProductosContratados.Add(LineaInbound());
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_tceSoloOutbound.Id))
+        {
+            contexto.ProductosContratados.Add(Linea(LineaProductoContratado.OutboundGestionPropia));
             await contexto.SaveChangesAsync();
         }
 
@@ -97,6 +112,10 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await EmpresaPropiaAsync(_tecDosPropias.Id, "Primera del grupo S.L.", CifDosPropias);
         await EmpresaPropiaAsync(_tecDosPropias.Id, "Hermana del grupo S.L.", "B10380269");
         await EmpresaPropiaAsync(_tecAutonomo.Id, "Juan Autónomo Pérez", DniAutonomo);
+        await EmpresaPropiaAsync(_tecAutonomoNie.Id, "Ana Autónoma Extranjera", NieAutonomo);
+        // Un Tenant marcado como de plataforma (abajo) y como participante TEC, con su CIF y una sola Empresa propia: solo el
+        // predicado que excluye la plataforma lo oculta.
+        await EmpresaPropiaAsync(_tecPlataforma.Id, "Plataforma S.L.", CifPlataforma);
         // Suplantación: un Tenant TEC sin CIF de Tenant propietario pone en su Empresa propia el CIF de una empresa ajena.
         await EmpresaPropiaAsync(_tecImpostor.Id, "Impostor S.L.", CifSuplantado);
         // Ocultación: un Tenant TEC con su propio CIF de Tenant propietario pone en su Empresa propia el CIF del Tenant TEC
@@ -113,14 +132,19 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
                 ('{_tce.Id}', '{CifSoloDelTce}'), ('{_tec.Id}', '{CifTec}'), ('{_otroTec.Id}', '{CifOtroTec}'),
                 ('{_tecSuspendido.Id}', '{CifSuspendido}'), ('{_tecSuspendidaComercial.Id}', '{CifSuspendidaComercial}'),
                 ('{_noParticipante.Id}', '{CifNoParticipante}'), ('{_tecDosPropias.Id}', '{CifDosPropias}'),
-                ('{_tecAutonomo.Id}', '{DniAutonomo}'), ('{_tecOcultador.Id}', '{CifOcultador}'),
+                ('{_tecAutonomo.Id}', '{DniAutonomo}'), ('{_tecAutonomoNie.Id}', '{NieAutonomo}'),
+                ('{_tecPlataforma.Id}', '{CifPlataforma}'), ('{_tecOcultador.Id}', '{CifOcultador}'),
                 ('{_tecEliminada.Id}', '{CifEliminada}'), ('{_tecSoloEliminada.Id}', '{CifSoloEliminada}');
             UPDATE "Tenants" SET "EsParticipanteTec" = true
              WHERE "Id" IN ('{_tce.Id}', '{_tec.Id}', '{_otroTec.Id}', '{_tecSuspendido.Id}', '{_tecSuspendidaComercial.Id}',
-                            '{_tecDosPropias.Id}', '{_tecAutonomo.Id}', '{_tecImpostor.Id}', '{_tecOcultador.Id}',
+                            '{_tecDosPropias.Id}', '{_tecAutonomo.Id}', '{_tecAutonomoNie.Id}', '{_tecPlataforma.Id}',
+                            '{_tecImpostor.Id}', '{_tecOcultador.Id}',
                             '{_tecEliminada.Id}', '{_tecSoloEliminada.Id}');
             UPDATE "Tenants" SET "Estado" = 'Suspendido' WHERE "Id" = '{_tecSuspendido.Id}';
             UPDATE "Tenants" SET "EstadoComercial" = 'Suspendida' WHERE "Id" = '{_tecSuspendidaComercial.Id}';
+            UPDATE "Tenants" SET "EsPlataforma" = true WHERE "Id" = '{_tecPlataforma.Id}';
+            UPDATE "ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = '{_tceLineaFinalizada.Id}';
+            UPDATE "ProductosContratados" SET "EstaEliminado" = true WHERE "TenantId" = '{_tceLineaEliminada.Id}';
             UPDATE "Empresas" SET "EstaEliminado" = true
              WHERE ("TenantId" = '{_tecEliminada.Id}' AND "Cif" = '{CifEliminada}') OR "TenantId" = '{_tecSoloEliminada.Id}';
             UPDATE "ProductosContratados" SET "VigenteDesdeUtc" = now() + interval '2 days' WHERE "TenantId" = '{_tceLineaFutura.Id}';
@@ -169,14 +193,16 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     [InlineData(CifSuplantado)]
     [InlineData(CifSoloDelTce)]
     [InlineData(CifSoloEliminada)]
+    [InlineData(CifPlataforma)]
     [InlineData(DniAutonomo)]
+    [InlineData(NieAutonomo)]
     public async Task Sin_Tenant_TEC_activo_con_ese_CIF_y_una_sola_Empresa_propia_no_devuelve_nada_y_lo_traza_como_no_encontrado(string cif)
     {
         var (_, filas) = await CotejarComoRuntimeAsync(_tce.Id, _gestora, cif);
 
         filas.Should().BeEmpty("fallo cerrado: un CIF sin Tenant propietario declarado (aunque una Empresa propia lo lleve), " +
             "un Tenant TEC suspendido, con la suscripción suspendida, sin marca, con dos Empresas propias o sin ninguna no " +
-            "eliminada, de persona física o el propio Tenant que pregunta no se revela");
+            "eliminada, de plataforma, de persona física (DNI o NIE) o el propio Tenant que pregunta no se revela");
         (await ContarTrazaAsync($"""
             "TenantId" = '{_tce.Id}' AND "Papel" = 'Consultante' AND "UsuarioConsultanteId" = '{_gestora}'
             AND "Cif" = '{cif}' AND NOT "Encontrado"
@@ -268,6 +294,34 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_cotejo_por_debajo_de_los_dos_limites_pasa()
+    {
+        // Un cotejo menos que cada límite: el umbral es «llega al límite», no «lo supera».
+        await SembrarCotejosAsync(_tce.Id, _gestora, AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora - 1, "now() - interval '50 minutes'");
+        await SembrarCotejosAsync(_tce.Id, null,
+            AnadeCotejoCifInbound.LimiteCotejosPorTenantDia - AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora, "now() - interval '23 hours'");
+
+        var (_, filas) = await CotejarComoRuntimeAsync(_tce.Id, _gestora, CifTec);
+
+        filas.Should().ContainSingle();
+        var rechazo = async () => await CotejarComoRuntimeAsync(_tce.Id, Guid.NewGuid(), CifTec);
+        (await rechazo.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("54000",
+            "con ese cotejo el Tenant TCE ha llegado a su límite del día");
+    }
+
+    [Theory]
+    [InlineData(IsolationLevel.RepeatableRead)]
+    [InlineData(IsolationLevel.Serializable)]
+    public async Task Fuera_de_READ_COMMITTED_recibe_25000_y_no_deja_traza(IsolationLevel aislamiento)
+    {
+        var rechazo = async () => await CotejarComoRuntimeAsync(_tce.Id, _gestora, CifTec, aislamiento);
+
+        (await rechazo.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
+            "con una instantánea anterior al candado, dos cotejos a la vez pasarían el límite");
+        (await ContarTrazaAsync("true")).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Los_cotejos_fuera_de_la_ventana_no_cuentan()
     {
         await SembrarCotejosAsync(_tce.Id, _gestora, AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora, "now() - interval '61 minutes'");
@@ -302,8 +356,8 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_Tenant_sin_linea_Inbound_vigente_recibe_42501_y_no_deja_traza()
     {
-        // Sin ninguna línea Inbound, y con la línea contratada pero con la vigencia aún sin empezar.
-        foreach (var tenant in new[] { _tceSinLinea.Id, _tceLineaFutura.Id })
+        // Sin ninguna línea, con solo la Outbound, y con la Inbound aún sin empezar, finalizada o eliminada.
+        foreach (var tenant in new[] { _tceSinLinea.Id, _tceSoloOutbound.Id, _tceLineaFutura.Id, _tceLineaFinalizada.Id, _tceLineaEliminada.Id })
         {
             var rechazo = async () => await CotejarComoRuntimeAsync(tenant, _gestora, CifTec);
 
@@ -365,11 +419,12 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         lector.GetBoolean(8).Should().BeFalse();
     }
 
-    private async Task<(List<string> Columnas, List<string?[]> Filas)> CotejarComoRuntimeAsync(Guid tenant, Guid usuario, string cif)
+    private async Task<(List<string> Columnas, List<string?[]> Filas)> CotejarComoRuntimeAsync(Guid tenant, Guid usuario, string cif,
+        IsolationLevel aislamiento = IsolationLevel.ReadCommitted)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
-        await using var transaccion = await conexion.BeginTransactionAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync(aislamiento);
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
             local: true, transaccion: transaccion);
 
@@ -441,7 +496,9 @@ public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         await comando.ExecuteNonQueryAsync();
     }
 
-    private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+    private static ProductoContratado LineaInbound() => Linea(LineaProductoContratado.Inbound);
+
+    private static ProductoContratado Linea(LineaProductoContratado linea) => ProductoContratado.Contratar(linea,
         "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
 
     private CaeManagerDbContext Contexto(Guid tenantId)

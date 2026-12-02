@@ -64,6 +64,7 @@ public class CotejoCifInboundTests
         var contexto = En("IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN");
         var linea = En("pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound'");
         var cif = En("IF p_cif IS NULL OR p_cif !~");
+        var aislamiento = En("IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN");
         var candadoUsuario = En("'app_inbound_empresa_por_cif:usuario:' || v_usuario::text");
         var candadoTenant = En("'app_inbound_empresa_por_cif:tenant:' || v_tce::text");
         var limite = En("USING ERRCODE = '54000'");
@@ -73,7 +74,8 @@ public class CotejoCifInboundTests
         contexto.Should().BeGreaterThan(guardia);
         linea.Should().BeGreaterThan(contexto);
         cif.Should().BeGreaterThan(linea);
-        candadoUsuario.Should().BeGreaterThan(cif);
+        aislamiento.Should().BeGreaterThan(cif);
+        candadoUsuario.Should().BeGreaterThan(aislamiento, "los candados solo garantizan el límite en READ COMMITTED");
         candadoTenant.Should().BeGreaterThan(candadoUsuario, "siempre el del Usuario antes que el del Tenant: sin ciclo entre cotejos");
         limite.Should().BeGreaterThan(candadoTenant, "el recuento se hace con los dos candados tomados: dos cotejos a la vez no pasan los dos");
         busqueda.Should().BeGreaterThan(limite, "un cotejo rechazado no llega a buscar el CIF");
@@ -102,7 +104,9 @@ public class CotejoCifInboundTests
             .And.Contain("t.\"EsParticipanteTec\" AND t.\"Estado\" = 'Activo' AND t.\"EstadoComercial\" <> 'Suspendida' " +
                          "AND NOT t.\"EsPlataforma\" AND t.\"Id\" <> v_tce")
             .And.Contain("WHERE e.\"TenantId\" = v_tec AND e.\"EsPropia\" AND NOT e.\"EstaEliminado\";")
-            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;");
+            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;")
+            .And.Contain("v_persona_fisica := p_cif !~ '^[ABCDEFGHJNPQRSUVW]';",
+                "decisión de Chris del 2026-12-02: todo lo que no es un NIF de persona jurídica (DNI o NIE) falla cerrado");
         Regex.Matches(Cuerpo, "\"Cif\"").Select(m => Cuerpo[Math.Max(0, m.Index - 2)..m.Index])
             .Should().NotContain("e.", "decisión de Chris del 2026-12-02: Empresas.\"Cif\" lo reescribe el propio Tenant TEC y no acredita nada");
         Cuerpo.Should().NotContain("translate(").And.NotContain("regexp_replace(",
