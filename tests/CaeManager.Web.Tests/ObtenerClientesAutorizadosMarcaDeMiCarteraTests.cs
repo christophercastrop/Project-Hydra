@@ -123,6 +123,7 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
     [InlineData("caducada")]
     [InlineData("suspendida")]
     [InlineData("programada")]
+    [InlineData("vigente con inicio futuro")]
     public async Task Una_cartera_que_no_esta_vigente_no_marca(string caso)
     {
         var e = await CrearAsync();
@@ -132,11 +133,14 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
         var cartera = caso switch
         {
             "caducada" => Cartera(e, operacion, desde: ahora.AddDays(-3), hasta: ahora.AddDays(-1)),
-            "programada" => Cartera(e, operacion, desde: ahora.AddDays(1)),
+            "programada" or "vigente con inicio futuro" => Cartera(e, operacion, desde: ahora.AddDays(1)),
             _ => Cartera(e, operacion),
         };
         if (caso == "cerrada") cartera.Cerrar(MotivoCierreAsignacion.Revocada, ahora);
         if (caso == "suspendida") cartera.Suspender();
+        // Activar() no mira la fecha: el estado queda Vigente y solo la cláusula VigenciaDesde <= ahora la excluye
+        // (a «programada» la excluye ya el estado Programada).
+        if (caso == "vigente con inicio futuro") cartera.Activar();
         await e.Db.SaveChangesAsync();
 
         EntradaInbound(await Pedir(e, "DireccionCae"), e.Norte).EsDeMiCartera.Should().BeFalse();
@@ -162,9 +166,10 @@ public class ObtenerClientesAutorizadosMarcaDeMiCarteraTests
         await e.Db.SaveChangesAsync();
         var antes = await Pedir(e, "DireccionCae");
 
-        // La misma persona con cartera vigente bajo Asignaciones de Operación Inbound de OTRO Operador CAE: en Empresa
-        // Norte, que su Operador CAE opera, la del otro está suspendida (en PostgreSQL solo una Asignación de Operación
-        // Inbound vigente por Tenant); en Empresa Sur, que su Operador CAE no opera, está vigente.
+        // La misma persona con cartera vigente bajo Asignaciones de Operación Inbound de OTRO Operador CAE: en el Tenant
+        // «Empresa Norte», sobre el que su Operador CAE tiene Asignación de Operación Inbound, la del otro está
+        // suspendida (en PostgreSQL solo una Asignación de Operación Inbound vigente del Tenant entero por Tenant); en el
+        // Tenant «Empresa Sur», sobre el que su Operador CAE no tiene Asignación de Operación, está vigente.
         var deOtroEnNorte = Inbound(e, e.Norte, operador: e.OtroOperador);
         Cartera(e, deOtroEnNorte);
         deOtroEnNorte.Suspender();

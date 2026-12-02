@@ -26,9 +26,11 @@ internal static class MarcaDeMiCarteraInbound
         Guid usuarioId, Guid tenantOrigenId, DateTime ahora, CancellationToken cancellationToken) =>
         // Acotada a mano a la posición de quien llama (los catálogos de asignación están fuera del filtro global de
         // Tenant): su propia cartera (UsuarioId) y su Operador CAE de origen (OperadorTenantId), y al servicio Inbound
-        // por el Servicio de su Asignación de Operación (ADR-013 § 4.6). El filtro de OperadorTenantId repite el que ya
-        // traen las operaciones que autorizan (la cartera lo hereda de su operación por FK): es la posición explícita
-        // que exige el ratchet y la que comprueba la política RLS de los catálogos.
+        // por el Servicio de su Asignación de Operación (ADR-013 § 4.6). El OperadorTenantId de la cartera se copia de su
+        // operación en el dominio (AsignacionCartera), sin FK ni CHECK que lo ate: la FK solo ata
+        // (AsignacionOperacionId, PropietarioTenantId). El filtro es la posición del Operador CAE que exige el ratchet, y
+        // hace falta: la política RLS de los catálogos también deja ver, por PropietarioTenantId, las carteras de
+        // cualquier Operador CAE sobre el Tenant activo, y es este filtro el que las excluye.
         (await (from cartera in operaciones.AsignacionesCartera
                 join operacion in operaciones.AsignacionesOperacion on cartera.AsignacionOperacionId equals operacion.Id
                 where operacion.Servicio == ServicioCae.Inbound
