@@ -127,6 +127,30 @@ public class ResolucionRequisitosPorCapasTests
     }
 
     [Fact]
+    public void Un_No_aplica_vencido_no_quita_nada()
+    {
+        var requisito = _centro.AnadirRequisito(Tipo(), null, Basicos);
+        var vencido = ExcepcionRequisito.Marcar(Contrato, requisito, null, "Trabajo puntual sin exposición", "Ana Ruiz",
+            "Directora de PRL", Guid.NewGuid(), Guid.NewGuid(), Hoy.AddDays(-30), Hoy.AddDays(-1), Hoy.AddDays(-30));
+
+        Resolver([EnCapa(_centro, requisito)], [vencido]).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Un_No_aplica_nunca_quita_un_requisito_N1_aunque_la_fila_exista()
+    {
+        // Ni el dominio ni la base (CHECK y FK compuesta de la ola 1) dejan un «No aplica» sobre un N1: el estado se fuerza
+        // por reflexión para probar que la resolución tampoco lo aplicaría (Q-9, defensa en profundidad).
+        var requisito = _centro.AnadirRequisito(Tipo(), null, Basicos);
+        var noAplica = NoAplica(requisito);
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(requisito, NivelExigencia.N1);
+
+        var efectivo = Resolver([EnCapa(_centro, requisito)], [noAplica]).Should().ContainSingle().Subject;
+
+        efectivo.NivelesNoAplica.Should().BeEmpty("un N1 nunca admite «No aplica» (Q-9), aunque la fila exista");
+    }
+
+    [Fact]
     public void Las_equivalencias_activas_cubren_solo_el_nivel_al_que_apuntan()
     {
         var tipo = Tipo();

@@ -204,7 +204,13 @@ internal sealed class EvaluadorAptitudInbound(
                             // Un tipo que no se encuentra se trata como si revelara salud: falla cerrado. Revela salud también
                             // si lo revela cualquier tipo que cubre el nivel.
                             n.TiposQueLoCubren.Any(id => !tipos.TryGetValue(id, out var cubre) || cubre.RevelaSalud),
-                            n.TiposQueLoCubren))
+                            n.TiposQueLoCubren,
+                            // R-6 se decide por el tipo que acredita: la evidencia de un tipo equivalente que no admite
+                            // tolerancia (o que no se encuentra) no la tiene, aunque la admita el tipo propio del requisito.
+                            n.TiposQueLoCubren
+                                .Where(id => id != r.TipoDocumentoId
+                                             && (!tipos.TryGetValue(id, out var cubre) || !ReglaToleranciaRequisito.AdmiteTolerancia(cubre)))
+                                .ToHashSet()))
                         .ToList();
                     return new ExigidoEfectivo(niveles[0].Nombre, r.TipoDocumentoId, niveles);
                 })
@@ -304,30 +310,35 @@ internal sealed class EvaluadorAptitudInbound(
         exigidos
             .Select(efectivo =>
             {
+                // Revela salud si lo revela el tipo de cualquier nivel (propio o equivalente) o cualquier evidencia que llegó como
+                // solo conclusión de aptitud: la marca dice de qué clase es el documento, no qué concluye, así que no delata nada.
+                // Se decide para el requisito entero, antes de evaluar: un nivel que no es de salud no puede dejarlo en tolerancia
+                // ni sacarle una fecha.
+                var revelaSalud = efectivo.Niveles.Any(x =>
+                    x.RevelaSalud || delSujeto.Any(e => e.SoloConclusionAptitud && x.Tipos.Contains(e.TipoDocumentoId)));
                 var porNivel = efectivo.Niveles
                     .Select(x =>
                     {
                         var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)).ToList();
-                        // Revela salud el tipo del Tenant TCE o cualquier evidencia que llegó como solo conclusión de aptitud: la
-                        // marca dice de qué clase es el documento, no qué concluye, así que no delata nada.
-                        var revelaSalud = x.RevelaSalud || delTipo.Any(e => e.SoloConclusionAptitud);
                         // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
                         // no el tipo del Tenant TCE.
                         var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
                             exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy);
-                        return (Resultado: resultado, RevelaSalud: revelaSalud, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
+                        return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
                     .ToList();
-                var revelaSaludRequisito = porNivel.Any(n => n.RevelaSalud);
                 // El peor nivel; a igualdad, el que vence antes.
                 var peor = porNivel
                     .OrderByDescending(n => Rango(n.Resultado))
                     .ThenBy(n => n.Resultado.Vencimiento ?? DateOnly.MaxValue)
-                    .First();
-                return new Evaluado(
-                    efectivo.Nombre, sujeto, peor.Resultado, revelaSaludRequisito,
-                    !revelaSaludRequisito && porNivel.Any(n => n.HayRechazada));
+                    .First().Resultado;
+                // El estado procede de un «No apto» ajeno solo si todos los niveles que lo fijan lo deben a uno ajeno: si otro
+                // nivel ya lo deja igual por lo propio, procede de lo propio (la misma regla que Resumir entre requisitos).
+                if (peor.ContratoAjenoId is not null
+                    && porNivel.Any(n => n.Resultado.Estado == peor.Estado && n.Resultado.ContratoAjenoId is null))
+                    peor = peor with { ContratoAjenoId = null };
+                return new Evaluado(efectivo.Nombre, sujeto, peor, revelaSalud, !revelaSalud && porNivel.Any(n => n.HayRechazada));
             })
             .ToList();
 
@@ -461,7 +472,8 @@ internal sealed class EvaluadorAptitudInbound(
 
         if (hoy.DayNumber <= dia.DayNumber)
             return new Resultado(EstadoAptitudInbound.Apto, null, dia);
-        if (hoy.DayNumber <= dia.DayNumber + exigido.ToleranciaDias)
+        var tolerancia = exigido.TiposSinTolerancia.Contains(evidencia.TipoDocumentoId) ? 0 : exigido.ToleranciaDias;
+        if (hoy.DayNumber <= dia.DayNumber + tolerancia)
             return new Resultado(EstadoAptitudInbound.EnTolerancia, null, dia);
         return new Resultado(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia);
     }
@@ -492,8 +504,13 @@ internal sealed class EvaluadorAptitudInbound(
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;
 
-    /// <summary>Un nivel exigido: el requisito de una capa, su tolerancia efectiva y los tipos que lo cubren.</summary>
-    private sealed record Exigido(RequisitoPlantilla Requisito, string Nombre, int ToleranciaDias, bool RevelaSalud, IReadOnlySet<Guid> Tipos);
+    /// <summary>
+    /// Un nivel exigido: el requisito de una capa, su tolerancia efectiva, los tipos que lo cubren y, de ellos, los equivalentes
+    /// cuya evidencia no tiene tolerancia (R-6 por el tipo que acredita).
+    /// </summary>
+    private sealed record Exigido(
+        RequisitoPlantilla Requisito, string Nombre, int ToleranciaDias, bool RevelaSalud, IReadOnlySet<Guid> Tipos,
+        IReadOnlySet<Guid> TiposSinTolerancia);
 
     /// <summary>Un requisito efectivo para el sujeto: un tipo de documento y sus niveles (al menos uno).</summary>
     private sealed record ExigidoEfectivo(string Nombre, Guid TipoDocumentoId, IReadOnlyList<Exigido> Niveles);

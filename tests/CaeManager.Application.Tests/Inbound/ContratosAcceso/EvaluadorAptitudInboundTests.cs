@@ -174,16 +174,57 @@ public class EvaluadorAptitudInboundTests
         Requisito(exigencias, _formacion, ModoVigenciaRequisito.Fija, 6);
         _plantillas.Plantillas.Add(exigencias);
         var pilar = Guid.NewGuid();
-        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 3, 1)); // vale para el Centro, vencida para el Cliente
+        // Emitida el 10/11/2025: para el Centro vence el 10/11/2026 y está en tolerancia; para el Cliente venció el 10/05/2026.
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 10));
         Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
 
         var evaluada = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject;
 
         evaluada.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         evaluada.Dto.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
-        evaluada.Dto.FechaVencimiento.Should().Be(new DateOnly(2026, 9, 1));
-        evaluada.Pendientes.Should().ContainSingle("un requisito que piden dos capas se pide una vez")
-            .Which.Nombre.Should().Be(_formacion.Nombre);
+        evaluada.Dto.FechaVencimiento.Should().Be(new DateOnly(2026, 5, 10));
+        var pendiente = evaluada.Pendientes.Should().ContainSingle("un requisito que piden dos capas se pide una vez").Subject;
+        pendiente.Nombre.Should().Be(_formacion.Nombre);
+        pendiente.Estado.Should().Be(EstadoAptitudInbound.NoApto, "manda el nivel que peor está, no el que está en tolerancia");
+    }
+
+    [Fact]
+    public async Task La_evidencia_de_un_equivalente_que_no_admite_tolerancia_no_la_tiene_aunque_la_admita_el_requisito()
+    {
+        var formacionPrl = Equivalente("Curso PRL 60 h", GrupoTipoDocumento.FormacionPrl, SensibilidadDocumental.DatosPersonales);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", formacionPrl, new DateOnly(2025, 11, 10)); // vencida el 10/11/2026, hace 7 días
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, "R-6 se decide por el tipo que acredita");
+        fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+    }
+
+    [Fact]
+    public async Task Un_requisito_cubierto_por_un_equivalente_de_salud_no_filtra_causa_ni_fecha()
+    {
+        var reconocimiento = Equivalente("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", reconocimiento, new DateOnly(2024, 1, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+        fila.FechaVencimiento.Should().BeNull("un tipo de salud que cubre el requisito lo vuelve de salud (art. 9 RGPD)");
+    }
+
+    /// <summary>Un tipo de Trabajador que la equivalencia activa hace cubrir el requisito de formación del Centro.</summary>
+    private TipoDocumento Equivalente(string nombre, GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad)
+    {
+        var formacion = _plantillas.Plantillas.Single().Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        var tipo = Tipo(nombre, AmbitoAplicacion.Trabajador, grupo, sensibilidad);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(tipo, formacion));
+        return tipo;
     }
 
     [Fact]
@@ -208,11 +249,8 @@ public class EvaluadorAptitudInboundTests
     [Fact]
     public async Task Una_evidencia_de_un_tipo_equivalente_acredita_el_requisito()
     {
-        var plantilla = _plantillas.Plantillas.Single();
-        var formacion = plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
-        var equivalente = Tipo("Certificado de formación IPAF", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+        var equivalente = Equivalente("Certificado de formación IPAF", GrupoTipoDocumento.HabilitacionesYOficios,
             SensibilidadDocumental.DatosPersonales);
-        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(equivalente, formacion));
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar Sanjuán Aznar", equivalente, new DateOnly(2026, 6, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);

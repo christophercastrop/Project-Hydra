@@ -41,8 +41,9 @@ public class DetectorEstadoMaterializadoTests
         // reclamaciones, verificaciones, detecciones, vehículos y visitas. Si alguna pasa a leerse, sale de aquí y entra
         // en InventarioDisparadoresEstado.
         "CaeManager.Domain.Auditoria.RegistroAccesoDocumentoSensible",
-        // Equivalencias documentales (IN-07, ola 1): solo esquema; ningún servicio del cálculo las lee todavía. La ola que
-        // las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
+        // Equivalencias documentales (IN-07, ola 1): desde B-15a las lee EvaluadorAptitudInbound, que calcula la aptitud al
+        // leer y no materializa nada (como las evidencias Inbound de arriba); ningún servicio del cálculo materializado las lee
+        // todavía. La ola que las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
