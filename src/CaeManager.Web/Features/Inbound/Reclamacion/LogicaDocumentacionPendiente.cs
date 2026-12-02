@@ -33,9 +33,12 @@ public static class LogicaDocumentacionPendiente
             .Select(g => g.OrderBy(f => f.EnTolerancia).ThenBy(f => f.Causa is null ? 0 : 1).First()),
     ];
 
+    // Un aviso por documento. Si un contrato oculta la fecha (su evidencia revela salud) y otro la trae, manda la fila sin fecha: si no,
+    // la otra delataría lo que esa oculta. Entre filas con fecha, la que vence antes.
     private static IReadOnlyList<AvisoVencimientoDto> Unicos(IReadOnlyList<AvisoVencimientoDto> filas) =>
     [
-        .. filas.GroupBy(f => (f.Sujeto, f.TipoDocumentoId, f.TrabajadorOrigenId, f.Vencimiento)).Select(g => g.First()),
+        .. filas.GroupBy(f => (f.Sujeto, f.TipoDocumentoId, f.TrabajadorOrigenId))
+            .Select(g => g.OrderBy(f => f.Vencimiento is null ? 0 : 1).ThenBy(f => f.Vencimiento).First()),
     ];
 
     /// <summary>El filtro de la pantalla: el nombre de la Empresa contratista contiene el texto, sin mayúsculas ni tildes.</summary>

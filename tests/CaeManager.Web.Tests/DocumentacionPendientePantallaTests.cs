@@ -6,9 +6,9 @@ using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
-using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.Reclamacion.Pages;
 using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
@@ -47,8 +47,9 @@ public class DocumentacionPendientePantallaTests : BunitContext
         DateOnly? vencimiento = null, Guid? contrato = null) =>
         new(contrato ?? Guid.NewGuid(), Guid.NewGuid(), tipo, requisito, sujeto, trabajadorId, trabajador, enTolerancia, causa, vencimiento);
 
-    // La pantalla cuenta los días con el día de negocio real; los avisos se fijan respecto de él.
-    private static DateOnly Hoy => DiaDeNegocio.Hoy();
+    // La pantalla cuenta los días con el día de negocio; los tests que los leen fijan el reloj (RelojDePrueba) en este instante.
+    private static readonly DateTimeOffset Ahora = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly Hoy = new(2026, 11, 30);
 
     private static string Fecha(DateOnly dia) => dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
@@ -323,6 +324,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
     [Fact]
     public void Los_proximos_a_vencer_cubren_todo_el_rango_de_30_dias_y_el_detalle_dice_cuando_vence_cada_uno()
     {
+        using var reloj = RelojDePrueba.FijarEn(Ahora);
         Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
         [
             Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(30)),
@@ -341,6 +343,49 @@ public class DocumentacionPendientePantallaTests : BunitContext
             .And.Contain($"Vence el {Fecha(Hoy.AddDays(20))} · En 20 días", "un vencimiento a 20 días no es una ola exacta y también sale")
             .And.Contain($"Vence el {Fecha(Hoy.AddDays(1))} · Mañana")
             .And.Contain("Vence hoy");
+    }
+
+    [Fact]
+    public void Un_aviso_que_ya_no_vence_en_el_futuro_por_cruzar_la_medianoche_se_dice_vence_hoy_y_no_con_dias_negativos()
+    {
+        // La consulta se resolvió el día anterior y la pantalla ya cuenta desde hoy: no pinta «En -1 días».
+        using var reloj = RelojDePrueba.FijarEn(Ahora);
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos: [Aviso("Póliza de responsabilidad civil", PolizaId, Hoy.AddDays(-1))]));
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]").TextContent;
+        detalle.Should().Contain("Vence hoy").And.NotContain("-1");
+    }
+
+    [Fact]
+    public void Si_un_aviso_repetido_oculta_la_fecha_en_un_contrato_manda_esa_fila_y_no_se_pinta_la_fecha_del_otro()
+    {
+        // Un contrato recibió el certificado como solo conclusión de aptitud (sin fecha); otro, del mismo Trabajador, con fecha.
+        using var reloj = RelojDePrueba.FijarEn(Ahora);
+        var conFecha = Aviso("Certificado de aptitud médica", AptitudId, Hoy.AddDays(10)) with
+        {
+            Sujeto = SujetoDelRequisitoInbound.Trabajador, TrabajadorOrigenId = LuisId, Trabajador = "Luis Ferrer",
+        };
+        Preparar(Empresa(MoncayoId, "Montajes Moncayo S.L.", avisos:
+            [conFecha, conFecha with { ContratoAccesoId = Guid.NewGuid(), Vencimiento = null }]));
+
+        var cut = Cargada();
+
+        cut.Find("td[data-celda=proximos]").TextContent.Should().Contain("1 en los próximos 30 días");
+        cut.Find("tbody[data-empresa] button").Click();
+        var detalle = cut.Find("tr[data-detalle]");
+        detalle.QuerySelectorAll("li").Should().ContainSingle();
+        detalle.TextContent.Should().Contain("Vence en los próximos 30 días").And.NotContain(Fecha(Hoy.AddDays(10))).And.NotContain("En 10 días");
+    }
+
+    [Fact]
+    public void La_pagina_no_tiene_entrada_de_menu_hasta_que_haya_envio()
+    {
+        // Chris, 2026-12-02, «Sin menú hasta que envíe»: ni enlace ni subopción del buscador de la cabecera llevan a la ruta.
+        CatalogoMenuLateral.Enlaces.Should().NotContain(e => e.Ruta.Contains("documentacion-pendiente"));
+        CatalogoMenuLateral.Subopciones.Should().NotContain(s => s.Ruta.Contains("documentacion-pendiente"));
     }
 
     [Fact]
