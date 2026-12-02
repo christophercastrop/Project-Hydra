@@ -38,17 +38,49 @@ public class ReglaNoAplicaRequisitoTests
     public void Dos_activos_sobre_el_mismo_requisito_y_sujeto_chocan_y_el_resto_no()
     {
         var requisito = Guid.NewGuid();
-        var trabajador = Guid.NewGuid();
-        var activos = new List<(Guid, Guid?)> { (requisito, trabajador), (Guid.NewGuid(), null) };
+        var trabajador = SujetoNoAplica.DeTrabajador(Guid.NewGuid());
+        var activos = new List<(Guid, SujetoNoAplica)> { (requisito, trabajador) };
 
         ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, trabajador).Should().BeTrue();
-        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, Guid.NewGuid()).Should().BeFalse("otro sujeto");
-        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, null).Should().BeFalse("la Empresa no es el Trabajador");
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeTrabajador(Guid.NewGuid())).Should().BeFalse("otro Trabajador");
         ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, Guid.NewGuid(), trabajador).Should().BeFalse("otro requisito");
         ReglaNoAplicaRequisito.HayDuplicadoActivo([], requisito, trabajador).Should().BeFalse();
+    }
 
-        var delaEmpresa = new List<(Guid, Guid?)> { (requisito, null) };
-        ReglaNoAplicaRequisito.HayDuplicadoActivo(delaEmpresa, requisito, null).Should().BeTrue("dos de la Empresa sobre el mismo requisito");
+    [Fact]
+    public void El_de_una_Empresa_contratista_no_bloquea_el_de_otra_ni_el_de_un_contrato_de_acceso()
+    {
+        var requisito = Guid.NewGuid();
+        var empresaA = SujetoNoAplica.DeEmpresaContratista(Guid.NewGuid());
+        var activos = new List<(Guid, SujetoNoAplica)> { (requisito, empresaA) };
+
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, empresaA).Should().BeTrue("dos de la misma Empresa contratista");
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeEmpresaContratista(Guid.NewGuid()))
+            .Should().BeFalse("la Empresa contratista A no bloquea a la B");
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeContratoAcceso(Guid.NewGuid()))
+            .Should().BeFalse("todo un contrato de acceso no es una Empresa contratista");
+    }
+
+    [Fact]
+    public void Dos_sujetos_de_tipo_distinto_con_el_mismo_id_no_chocan()
+    {
+        var requisito = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var activos = new List<(Guid, SujetoNoAplica)> { (requisito, SujetoNoAplica.DeContratoAcceso(id)) };
+
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeContratoAcceso(id)).Should().BeTrue();
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeEmpresaContratista(id)).Should().BeFalse();
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeTrabajador(id)).Should().BeFalse();
+        ReglaNoAplicaRequisito.HayDuplicadoActivo(activos, requisito, SujetoNoAplica.DeVehiculoOMaquina(id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Un_sujeto_sin_id_o_sin_tipo_no_vale()
+    {
+        FluentActions.Invoking(() => SujetoNoAplica.DeEmpresaContratista(Guid.Empty)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => new SujetoNoAplica((TipoSujetoNoAplica)0, Guid.NewGuid())).Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => ReglaNoAplicaRequisito.HayDuplicadoActivo([], Guid.NewGuid(), default))
+            .Should().Throw<ArgumentException>();
     }
 
     [Theory]
