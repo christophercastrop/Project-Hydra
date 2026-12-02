@@ -47,7 +47,7 @@ public class InboundDemoSoloDesdeElModoCliTests
             "es el camino sin la guarda de Development: un tercer llamador es un tercer camino a un servidor real sin revisar");
 
         var declaracion = Texto(Path.Combine(Seed(), propietario));
-        declaracion.Should().MatchRegex(@"internal static async Task " + Regex.Escape(metodo),
+        declaracion.Should().MatchRegex(@"internal static async Task(<\w+>)? " + Regex.Escape(metodo),
             "si fuera público, otro ensamblado podría sembrar sin pasar por las guardas de la siembra local ni por el modo de CLI");
     }
 
