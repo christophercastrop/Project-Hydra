@@ -2,8 +2,10 @@
    propio para que lo incruste cualquier pantalla de Inbound (hoy, el paso 1 del alta de un contrato de acceso): devuelve la Empresa
    que queda elegida, la nueva o la que ya tenía ese CIF, por OnDadaDeAlta.
    Cotejo de CIF (B-07c, Q-2 y decisión de Chris del 2026-12-02): cuando lo escrito es una identificación fiscal completa y válida
-   se envía CotejarCifEmpresaContratistaQuery, una vez por CIF distinto (cada cotejo cuenta para sus límites). Si esa Empresa ya
-   usa TALVEG se dice y se rellena su razón social, que sigue siendo editable; no se vincula nada: el alta es el mismo Command.
+   se envía CotejarCifEmpresaContratistaQuery, una vez por CIF distinto mientras vive este formulario (cada cotejo cuenta para sus
+   límites; volver al paso o reabrir el cajón lo monta de nuevo y vuelve a preguntar). Si esa Empresa ya usa TALVEG se dice y se
+   rellena su razón social si el campo está vacío, y sigue siendo editable; no se vincula nada: el alta es el mismo Command.
+   Límite conocido: lo tecleado en la razón social que CampoTexto aún no ha notificado (su espera de 300 ms) no cuenta como escrito.
    «Sin coincidencia» no enseña nada, porque no distingue «no existe» de «no se revela». Un cotejo que falla (límite, denegación
    o error) no impide el alta: se avisa de que no se ha podido comprobar, sin decir por qué. *@
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista

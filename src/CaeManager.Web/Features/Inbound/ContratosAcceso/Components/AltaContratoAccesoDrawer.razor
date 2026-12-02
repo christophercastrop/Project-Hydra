@@ -29,8 +29,8 @@
     }
     else if (_paso == PasoEmpresa)
     {
-        @* shortcut: alta mínima (B-06: CIF y razón social); cablear cuando entren B-07 (cotejo de CIF con datos registrales y
-           autorrelleno de razón social y domicilio fiscal) y el resto de B-06 (país y contacto obligatorio). *@
+        @* shortcut: alta mínima (B-06: CIF y razón social, con el cotejo de CIF de B-07c, que solo rellena la razón social);
+           cablear el domicilio fiscal cuando el cotejo lo devuelva y el resto de B-06 (país y contacto obligatorio). *@
         @if (_empresas.Count == 0)
         {
             <EstadoVacio NombreIcono="empresas" Titulo="@Textos["AltaSinEmpresasTitulo"]" Descripcion="@Textos["AltaSinEmpresasDescripcion"]" />
@@ -244,7 +244,7 @@
         try
         {
             // Empresas contratistas: las Empresas contraparte del Tenant actual (B-06). Una que no esté se da de alta en el
-            // mismo paso (AltaEmpresaContratistaFormulario); su cotejo con datos registrales es B-07.
+            // mismo paso (AltaEmpresaContratistaFormulario), que coteja el CIF con las Empresas que ya usan TALVEG (B-07c).
             _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
             _centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
         }

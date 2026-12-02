@@ -629,6 +629,33 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Descartar_lo_escrito_con_un_cotejo_en_vuelo_no_rellena_el_formulario_vacio_y_olvida_lo_cotejado()
+    {
+        var espera = new TaskCompletionSource();
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaCotejo = ConCoincidencia().RespuestaCotejo,
+            EsperaCotejo = (CifQueYaUsaTalveg, espera),
+        };
+        var cut = AbrirAlta(mediador);
+        cut.Find("select").Change(EmpresaId.ToString());
+
+        var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        BotonPie(cut, "Continuar").Click();
+        cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").Click();
+        espera.SetResult();
+        await enVuelo;
+
+        cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().BeEmpty("la respuesta era de un formulario ya descartado");
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input").Should().OnlyContain(i => string.IsNullOrEmpty(i.GetAttribute("value")));
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().HaveCount(2, "descartar olvida lo cotejado: se vuelve a preguntar");
+    }
+
+    [Fact]
     public void Los_textos_del_cotejo_no_llevan_jerga_interna_en_es_ni_en_ca()
     {
         string[] claves =
