@@ -438,6 +438,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// comprobación la repiten <c>VincularTenantContratistaCommand</c>, contra el Tenant activo, y el CHECK
     /// <c>CK_ContratosAcceso_TenantContratistaAjeno</c> en la base.
     /// </para>
+    ///
+    /// <para>
+    /// Desde IN-44, parte 2b1, la base copia este vínculo a las participaciones de <see cref="EmpresaContratistaId"/>
+    /// (<see cref="ParticipacionContratoAcceso.TenantContratistaId"/>, disparador
+    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>) y rechaza el vínculo si alguna ya nombra otro Tenant. Los lectores
+    /// siguen decidiendo por esta columna.
+    /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)
     {

@@ -65,6 +65,24 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// <summary>Cuándo se registró la retirada o la anulación. Null mientras está activa.</summary>
     public DateTime? RetiradaEnUtc { get; private set; }
 
+    /// <summary>
+    /// El Tenant de esta Empresa contratista (Tenant TEC), el otro extremo de su participación (IN-44, parte 2b,
+    /// DECISION_LOG 2026-12-02, D1): con varias Empresas contratistas, el vínculo es de cada participación y no del contrato.
+    /// Null mientras no se haya vinculado. Nunca es el Tenant propietario del contrato
+    /// (<c>CK_ParticipacionesContratoAcceso_TenantContratistaAjeno</c>) y se escribe una sola vez
+    /// (<c>TR_ParticipacionesContratoAcceso_TenantContratistaUnaVez</c>), como <see cref="ContratoAcceso.TenantContratistaId"/>.
+    ///
+    /// <para>
+    /// Todavía no lo escribe el dominio ni lo lee ningún lector: mientras exista la columna de compatibilidad del contrato,
+    /// la base lo copia de <see cref="ContratoAcceso.TenantContratistaId"/> a las participaciones de la Empresa contratista
+    /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato y al dar de alta una
+    /// participación de esa Empresa. Así vale también para la ranura anterior del relevo azul/verde, que solo conoce la
+    /// columna del contrato. Las participaciones de otras Empresas contratistas quedan sin vínculo hasta que exista su
+    /// comando.
+    /// </para>
+    /// </summary>
+    public Guid? TenantContratistaId { get; private set; }
+
     public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
 
     private ParticipacionContratoAcceso()
