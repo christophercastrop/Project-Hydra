@@ -11,6 +11,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// ranura anterior, que no conoce la tabla, sigue dando de alta contratos sin participación; sin este relleno, la Empresa
     /// contratista de esos contratos dejaría de ser elegible para quien trabaja en el papel Inbound. Solo datos: no cambia el
     /// modelo, el Designer ni el snapshot.
+    /// Orden de despliegue: solo cierra el hueco si la parte 1 ya está desplegada y la ranura anterior a ella retirada, porque
+    /// desde entonces el dominio crea la participación en el alta. Si la parte 1 y esta salen en el mismo despliegue, la ranura
+    /// previa a la parte 1 sigue dando de alta contratos sin participación después de los dos rellenos.
     /// </summary>
     public partial class RepiteRellenoParticipacionesContratoAcceso : Migration
     {

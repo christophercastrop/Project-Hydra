@@ -50,11 +50,11 @@ public class RepiteRellenoParticipacionesContratoAccesoTests : IAsyncLifetime
         Guid cliente, centro, contratista, otra;
         await using (var contexto = Contexto())
         {
-            var empresaCliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
+            var empresaCliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
             var empresaContratista = new Empresa("Empresa contratista", "B10380194");
             var empresaOtra = new Empresa("Otra Empresa contratista", "B10380210");
             contexto.Empresas.AddRange(empresaCliente, empresaContratista, empresaOtra);
-            var centroTitular = new Centro(empresaCliente.Id, empresaCliente.Id, "Centro de trabajo del titular");
+            var centroTitular = new Centro(empresaCliente.Id, empresaCliente.Id, "Centro de trabajo del Cliente empresarial");
             contexto.Centros.Add(centroTitular);
             await contexto.SaveChangesAsync();
             (cliente, centro, contratista, otra) = (empresaCliente.Id, centroTitular.Id, empresaContratista.Id, empresaOtra.Id);

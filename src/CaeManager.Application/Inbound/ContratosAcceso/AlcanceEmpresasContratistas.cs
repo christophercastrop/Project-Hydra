@@ -35,7 +35,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// que una Subcontrata que dejó de trabajar para un Cliente empresarial fuera de cartera no reaparezca como contraparte libre. Lo que
 /// esta regla no ve: un Cliente empresarial o una Subcontrata sin ninguna Relación Empresarial (recién dados de alta, sin nadie
 /// que trabaje para ellos ni Cliente empresarial para el que trabajen) cuentan como contraparte sin rol. El Tenant lo deciden el
-/// filtro global de EF y la RLS de <c>Empresas</c>, <c>RelacionesEmpresariales</c> y <c>ContratosAcceso</c>; aquí no se ignora
+/// filtro global de EF y la RLS de <c>Empresas</c>, <c>RelacionesEmpresariales</c>, <c>ContratosAcceso</c> y <c>ParticipacionesContratoAcceso</c>; aquí no se ignora
 /// ningún filtro.
 /// </summary>
 internal static class AlcanceEmpresasContratistas

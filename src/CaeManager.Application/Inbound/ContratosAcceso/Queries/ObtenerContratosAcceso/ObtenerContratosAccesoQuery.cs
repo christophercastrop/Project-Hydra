@@ -43,7 +43,10 @@ public class ObtenerContratosAccesoQueryHandler(
         if (request.SoloVigentesEn is { } fecha)
             consulta = consulta.Where(ContratoAcceso.EstaVigenteEn(fecha));
 
+        // ContratoAccesoDto.Desde necesita las participaciones cargadas; la navegación no tiene AutoInclude.
         var contratos = await consulta
+            .Include(c => c.Participaciones)
+            .AsSplitQuery()
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
 
