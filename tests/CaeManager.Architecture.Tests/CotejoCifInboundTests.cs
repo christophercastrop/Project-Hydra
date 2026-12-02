@@ -8,7 +8,7 @@ namespace CaeManager.Architecture.Tests;
 /// <summary>
 /// El cotejo de CIF del alta de una Empresa contratista (B-07, Q-2, cruce X-5, <c>app_inbound_empresa_por_cif(p_cif)</c>)
 /// sin base de datos: el texto de la migración que una revisión podría romper sin ponerla en rojo en local. Qué devuelve
-/// bajo <c>cae_app_runtime</c> (los tres campos o nada, la traza por Tenant y el límite) lo mide la suite de integración,
+/// bajo <c>cae_app_runtime</c> (los dos campos o nada, la traza por Tenant y el límite) lo mide la suite de integración,
 /// solo en CI (<c>EmpresaPorCifBajoRuntimeTests</c>).
 /// </summary>
 public class CotejoCifInboundTests
@@ -26,15 +26,17 @@ public class CotejoCifInboundTests
     }
 
     [Fact]
-    public void Devuelve_solo_razon_social_CIF_y_domicilio_fiscal()
+    public void Devuelve_solo_razon_social_y_CIF()
     {
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
 
         Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value)
-            .Should().Equal("RazonSocial", "Cif", "DomicilioFiscal");
+            .Should().Equal(["RazonSocial", "Cif"], "decisión de Chris del 2026-12-02: el domicilio fiscal entra cuando Empresa tenga una columna fiable");
         Cuerpo.Should().NotContainAny(
-            ["Contacto", "Correo", "Telefono", "Tecnico", "Mutua", "OrganizacionSpa", "Trabajador", "Documento", "Firmante", "Notas"],
-            "Q-2: nunca contactos, Trabajadores ni documentos del Tenant TEC");
+            ["Contacto", "Correo", "Telefono", "Tecnico", "Mutua", "OrganizacionSpa", "Trabajador", "Documento", "Firmante", "Notas",
+             "Domicilio", "Direccion"],
+            "Q-2: nunca domicilio, contactos, Trabajadores ni documentos del Tenant TEC");
+        Cuerpo.Should().Contain("RETURN QUERY SELECT v_razon_social, p_cif;");
     }
 
     [Fact]
@@ -62,16 +64,21 @@ public class CotejoCifInboundTests
         var contexto = En("IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN");
         var linea = En("pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound'");
         var cif = En("IF p_cif IS NULL OR p_cif !~");
-        var candado = En("pg_catalog.pg_advisory_xact_lock(");
+        var candadoUsuario = En("'app_inbound_empresa_por_cif:usuario:' || v_usuario::text");
+        var candadoTenant = En("'app_inbound_empresa_por_cif:tenant:' || v_tce::text");
         var limite = En("USING ERRCODE = '54000'");
-        var busqueda = En("FROM public.\"Empresas\" e");
+        var busqueda = En("FROM public.\"CifsPropietarioTenant\" c");
+        var empresaPropia = En("FROM public.\"Empresas\" e");
 
         contexto.Should().BeGreaterThan(guardia);
         linea.Should().BeGreaterThan(contexto);
         cif.Should().BeGreaterThan(linea);
-        candado.Should().BeGreaterThan(cif);
-        limite.Should().BeGreaterThan(candado, "el recuento se hace con el candado tomado: dos cotejos a la vez no pasan los dos");
+        candadoUsuario.Should().BeGreaterThan(cif);
+        candadoTenant.Should().BeGreaterThan(candadoUsuario, "siempre el del Usuario antes que el del Tenant: sin ciclo entre cotejos");
+        limite.Should().BeGreaterThan(candadoTenant, "el recuento se hace con los dos candados tomados: dos cotejos a la vez no pasan los dos");
         busqueda.Should().BeGreaterThan(limite, "un cotejo rechazado no llega a buscar el CIF");
+        empresaPropia.Should().BeGreaterThan(busqueda);
+        Regex.Matches(Cuerpo, @"pg_advisory_xact_lock\(").Should().HaveCount(2);
         Cuerpo.Should().Contain("v_tce := public.app_ctx_tenant_id();").And.NotContain("current_setting(");
         Regex.Replace(Cuerpo, @"\s+", " ").Should().Contain(
             "pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound' AND pc.\"Estado\" = 'Vigente' AND NOT pc.\"EstaEliminado\" " +
@@ -87,23 +94,32 @@ public class CotejoCifInboundTests
     }
 
     [Fact]
-    public void Solo_cuenta_un_Tenant_TEC_activo_con_una_sola_Empresa_propia_y_falla_cerrado_ante_persona_fisica_o_ambiguedad()
+    public void El_CIF_sale_de_CifsPropietarioTenant_y_solo_cuenta_un_Tenant_TEC_activo_con_una_sola_Empresa_propia()
     {
         var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
 
-        normalizado.Should().Contain("t.\"EsParticipanteTec\" AND t.\"Estado\" = 'Activo' AND NOT t.\"EsPlataforma\" AND t.\"Id\" <> v_tce")
-            .And.Contain("e.\"EsPropia\" AND NOT e.\"EstaEliminado\"")
-            .And.Contain("e2.\"TenantId\" = e.\"TenantId\" AND e2.\"EsPropia\" AND NOT e2.\"EstaEliminado\") = 1")
-            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_coincidencias = 1;");
+        normalizado.Should().Contain("FROM public.\"CifsPropietarioTenant\" c JOIN public.\"Tenants\" t ON t.\"Id\" = c.\"TenantId\" WHERE c.\"Cif\" = p_cif")
+            .And.Contain("t.\"EsParticipanteTec\" AND t.\"Estado\" = 'Activo' AND t.\"EstadoComercial\" <> 'Suspendida' " +
+                         "AND NOT t.\"EsPlataforma\" AND t.\"Id\" <> v_tce")
+            .And.Contain("WHERE e.\"TenantId\" = v_tec AND e.\"EsPropia\" AND NOT e.\"EstaEliminado\";")
+            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;");
+        Regex.Matches(Cuerpo, "\"Cif\"").Select(m => Cuerpo[Math.Max(0, m.Index - 2)..m.Index])
+            .Should().NotContain("e.", "decisión de Chris del 2026-12-02: Empresas.\"Cif\" lo reescribe el propio Tenant TEC y no acredita nada");
+        Cuerpo.Should().NotContain("translate(").And.NotContain("regexp_replace(",
+            "CifsPropietarioTenant ya está normalizado: no se reduce ningún CIF de Empresa");
     }
 
     [Fact]
-    public void Los_limites_son_positivos_y_son_los_que_usa_la_funcion()
+    public void Los_limites_son_los_decididos_y_el_del_Usuario_suma_entre_Tenants()
     {
-        AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora.Should().BePositive();
-        AnadeCotejoCifInbound.LimiteCotejosPorTenantDia.Should().BeGreaterThan(AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora);
-        Regex.Replace(Cuerpo, @"\s+", " ")
-            .Should().Contain($"interval '1 hour') >= {AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora}")
-            .And.Contain($"interval '24 hours') >= {AnadeCotejoCifInbound.LimiteCotejosPorTenantDia}");
+        AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora.Should().Be(30, "decisión de Chris del 2026-12-02");
+        AnadeCotejoCifInbound.LimiteCotejosPorTenantDia.Should().Be(200, "decisión de Chris del 2026-12-02");
+        var normalizado = Regex.Replace(Cuerpo, @"\s+", " ");
+        normalizado.Should()
+            .Contain("WHERE q.\"Papel\" = 'Consultante' AND q.\"UsuarioConsultanteId\" = v_usuario " +
+                     $"AND q.\"OcurridoEnUtc\" > v_ahora - interval '1 hour') >= {AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora}",
+                "el recuento por Usuario no filtra por Tenant: suma entre todos los Tenants TCE que opera")
+            .And.Contain("WHERE q.\"TenantId\" = v_tce AND q.\"Papel\" = 'Consultante' " +
+                         $"AND q.\"OcurridoEnUtc\" > v_ahora - interval '24 hours') >= {AnadeCotejoCifInbound.LimiteCotejosPorTenantDia}");
     }
 }

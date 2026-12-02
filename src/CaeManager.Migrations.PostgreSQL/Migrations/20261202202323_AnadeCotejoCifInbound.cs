@@ -8,29 +8,34 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <summary>
     /// Cotejo de CIF del alta de una Empresa contratista (B-07a; Q-2 del 2026-11-12; cruce X-5 del plan de backend Inbound):
     /// cuando la Gestora CAE del Tenant TCE escribe un CIF, <c>app_inbound_empresa_por_cif(p_cif)</c> le dice si ese CIF ya
-    /// tiene un Tenant TEC en TALVEG y le da solo los tres datos de identificación de la Empresa (razón social, CIF y domicilio
-    /// fiscal), nunca contactos, Trabajadores ni documentos: antes de que el Tenant TEC confirme no existe ningún consentimiento
-    /// suyo. No vincula nada.
+    /// tiene un Tenant TEC en TALVEG y le da solo dos datos de identificación (razón social y CIF), nunca domicilio,
+    /// contactos, Trabajadores ni documentos: antes de que el Tenant TEC confirme no existe ningún consentimiento suyo. No
+    /// vincula nada. Reglas de la decisión de Chris del 2026-12-02 sobre B-07 (DECISION_LOG, «B-07: cotejo del CIF del
+    /// Tenant TEC»).
     /// <para>
-    /// Qué cuenta como coincidencia: un Tenant marcado como participante TEC (<c>"EsParticipanteTec"</c>), en estado
-    /// <c>Activo</c>, que no es el de plataforma ni el que pregunta, con exactamente una Empresa propia no eliminada, cuyo CIF
-    /// normalizado es <c>p_cif</c>. Falla cerrado (no devuelve nada) si el Tenant TEC está suspendido o sin marca, si tiene dos
-    /// o más Empresas propias (la misma regla que <c>LecturaInboundEmpresaPropiaUnica</c>), si dos Tenants TEC casan con el
-    /// mismo CIF, y si el identificador es de una persona física (DNI o NIE): para un autónomo, razón social y domicilio son
-    /// su nombre y su casa, y esa revelación queda pendiente de decisión. El domicilio fiscal sale nulo: la Empresa no guarda
-    /// todavía ese dato y la columna queda en el contrato para cuando exista. «Suspendido» es aquí <c>Tenants."Estado"</c>
-    /// (<c>Activo</c> o <c>Suspendido</c>); el estado comercial de la suscripción (<c>EstadoComercial</c>, por ejemplo
-    /// <c>Suspendida</c> al acabar el impago) no se mira, y si también debe ocultar al Tenant TEC está pendiente de decisión.
+    /// Qué cuenta como coincidencia: el Tenant cuyo CIF de Tenant propietario (<c>CifsPropietarioTenant</c>, con índice
+    /// único global y cerrada a los roles de la aplicación) es <c>p_cif</c>, marcado como participante TEC
+    /// (<c>"EsParticipanteTec"</c>), en estado <c>Activo</c>, con un estado comercial distinto de <c>Suspendida</c>, que no es
+    /// el de plataforma ni el que pregunta, y con exactamente una Empresa propia no eliminada, de la que sale la razón social.
+    /// El CIF de esa Empresa propia (<c>Empresas."Cif"</c>) no se mira: el Tenant TEC puede reescribirlo, y con él suplantaría
+    /// a una empresa ajena u ocultaría a otro Tenant TEC volviendo ambiguo su CIF. Falla cerrado (no devuelve nada) si el
+    /// Tenant no tiene CIF de Tenant propietario declarado (los Tenants anteriores al alta autónoma no lo tienen), si está
+    /// suspendido, con la suscripción suspendida o sin marca, si no tiene exactamente una Empresa propia (la misma regla que
+    /// <c>LecturaInboundEmpresaPropiaUnica</c>), y si el identificador es de una persona física (DNI o NIE): para un
+    /// autónomo, la razón social es su nombre.
     /// </para>
     /// <para>
     /// Traza y límite en <c>ConsultasCifInbound</c>: cada cotejo admitido deja una fila <c>Consultante</c> en el Tenant TCE (con
     /// su Usuario, el CIF y si hubo coincidencia) y, con coincidencia, una fila <c>Consultado</c> en el Tenant TEC (qué Tenant
-    /// TCE cotejó, sin Usuario). Las filas <c>Consultante</c> son el contador: más de <see cref="LimiteCotejosPorUsuarioHora"/>
-    /// por Usuario en una hora o de <see cref="LimiteCotejosPorTenantDia"/> por Tenant TCE en 24 horas, y el cotejo se rechaza
-    /// con 54000 antes de buscar. El recuento va bajo un candado transaccional por Tenant TCE, para que dos cotejos a la vez no
-    /// pasen los dos. Un cotejo sin coincidencia también cuenta: es el que sirve para enumerar CIF. Un cotejo rechazado por el
-    /// límite no deja fila (la excepción deshace la sentencia), y la fila <c>Consultante</c> guarda el identificador tal como se
-    /// escribió, también el DNI o NIE de un autónomo; la tabla no tiene todavía plazo de retención ni purga.
+    /// TCE cotejó, sin Usuario). Las filas <c>Consultante</c> son el contador: con <see cref="LimiteCotejosPorUsuarioHora"/>
+    /// cotejos de un Usuario en la última hora, sumados entre todos los Tenants TCE que opera, o con
+    /// <see cref="LimiteCotejosPorTenantDia"/> del Tenant TCE en las últimas 24 horas, el cotejo se rechaza con 54000 antes de
+    /// buscar. El recuento por Usuario cruza Tenants, así que la RLS no lo permite desde la aplicación y va aquí. Se cuenta bajo
+    /// dos candados transaccionales, primero el del Usuario y después el del Tenant TCE (siempre en ese orden, sin ciclo
+    /// posible), para que dos cotejos a la vez no pasen los dos. Un cotejo sin coincidencia también cuenta: es el que sirve
+    /// para enumerar CIF. Un cotejo rechazado por el límite no deja fila (la excepción deshace la sentencia), y la fila
+    /// <c>Consultante</c> guarda el identificador tal como se escribió, también el DNI o NIE de un autónomo. Plazo de
+    /// retención decidido: 12 meses, salvo otro criterio de Legal y cumplimiento; la purga va en un incremento posterior.
     /// </para>
     /// <para>
     /// Mismo contrato que <c>app_inbound_tec_credenciales()</c> y <c>app_inbound_tec_ingresos()</c>: plpgsql
@@ -55,17 +60,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </summary>
     public partial class AnadeCotejoCifInbound : Migration
     {
-        // shortcut: límites de frecuencia conservadores sin decisión de producto (B-07); se fijan con Chris o se pasan a
-        // ParametrosSistema cuando haya datos de uso real del alta de Empresas contratistas.
+        // Decisión de Chris del 2026-12-02 (B-07, límites): 30 cotejos por Usuario y hora, sumados entre todos los Tenants
+        // TCE que opera ese Usuario.
         public const int LimiteCotejosPorUsuarioHora = 30;
 
-        // shortcut: ver LimiteCotejosPorUsuarioHora.
+        // Decisión de Chris del 2026-12-02 (B-07, límites): 200 cotejos por Tenant TCE al día (ventana de 24 horas).
         public const int LimiteCotejosPorTenantDia = 200;
 
         public static string CreaFuncionEmpresaPorCif { get; } =
             $$"""
             CREATE FUNCTION public.app_inbound_empresa_por_cif(p_cif text)
-                RETURNS TABLE("RazonSocial" text, "Cif" text, "DomicilioFiscal" text)
+                RETURNS TABLE("RazonSocial" text, "Cif" text)
                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
@@ -75,14 +80,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 v_usuario uuid;
                 v_ahora timestamp with time zone;
                 v_persona_fisica boolean;
-                v_coincidencias integer := 0;
                 v_tec uuid;
+                v_propias integer := 0;
                 v_razon_social text;
                 v_encontrado boolean;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-                    RAISE EXCEPTION 'El rol % no evita la RLS: el cotejo de CIF no puede ver las Empresas de otro Tenant propietario', current_user;
+                    RAISE EXCEPTION 'El rol % no evita la RLS: el cotejo de CIF no puede ver el CIF ni la Empresa propia de otro Tenant propietario', current_user;
                 END IF;
                 IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se coteja ningún CIF.' USING ERRCODE = '42501';
@@ -102,10 +107,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_persona_fisica := p_cif !~ '^[ABCDEFGHJNPQRSUVW]';
 
-                PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_empresa_por_cif:' || v_tce::text, 0));
+                -- Primero el candado del Usuario y después el del Tenant TCE, siempre en este orden: el recuento por Usuario
+                -- suma entre Tenants TCE y el del Tenant, entre Usuarios, y ninguno de los dos puede pasar a la vez el límite.
+                PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_empresa_por_cif:usuario:' || v_usuario::text, 0));
+                PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('app_inbound_empresa_por_cif:tenant:' || v_tce::text, 0));
                 v_ahora := pg_catalog.clock_timestamp();
                 IF (SELECT pg_catalog.count(*) FROM public."ConsultasCifInbound" q
-                     WHERE q."TenantId" = v_tce AND q."Papel" = 'Consultante' AND q."UsuarioConsultanteId" = v_usuario
+                     WHERE q."Papel" = 'Consultante' AND q."UsuarioConsultanteId" = v_usuario
                        AND q."OcurridoEnUtc" > v_ahora - interval '1 hour') >= {{LimiteCotejosPorUsuarioHora}}
                    OR (SELECT pg_catalog.count(*) FROM public."ConsultasCifInbound" q
                         WHERE q."TenantId" = v_tce AND q."Papel" = 'Consultante'
@@ -114,22 +122,22 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
 
                 IF NOT v_persona_fisica THEN
-                    -- Empresas."Cif" se guardó con Trim y mayúsculas, no siempre normalizado: se reduce a [0-9A-Z] como en
-                    -- app_alta_completar_datos_organizacion.
-                    SELECT pg_catalog.count(*)::integer, (pg_catalog.array_agg(e."TenantId"))[1], (pg_catalog.array_agg(e."RazonSocial"::text))[1]
-                      INTO v_coincidencias, v_tec, v_razon_social
-                      FROM public."Empresas" e
-                      JOIN public."Tenants" t ON t."Id" = e."TenantId"
-                      CROSS JOIN LATERAL (SELECT pg_catalog.regexp_replace(
-                                                 pg_catalog.translate(e."Cif", 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
-                                                 '[^0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ]', '', 'g') AS limpio) n
-                     WHERE t."EsParticipanteTec" AND t."Estado" = 'Activo' AND NOT t."EsPlataforma" AND t."Id" <> v_tce
-                       AND e."EsPropia" AND NOT e."EstaEliminado" AND e."Cif" IS NOT NULL
-                       AND n.limpio = p_cif
-                       AND (SELECT pg_catalog.count(*) FROM public."Empresas" e2
-                             WHERE e2."TenantId" = e."TenantId" AND e2."EsPropia" AND NOT e2."EstaEliminado") = 1;
+                    -- CifsPropietarioTenant guarda el CIF ya normalizado (CifPropietarioTenant.Declarar) y su índice único
+                    -- global deja como mucho un Tenant por CIF: no hay ambigüedad que resolver.
+                    SELECT c."TenantId" INTO v_tec
+                      FROM public."CifsPropietarioTenant" c
+                      JOIN public."Tenants" t ON t."Id" = c."TenantId"
+                     WHERE c."Cif" = p_cif
+                       AND t."EsParticipanteTec" AND t."Estado" = 'Activo' AND t."EstadoComercial" <> 'Suspendida'
+                       AND NOT t."EsPlataforma" AND t."Id" <> v_tce;
+                    IF v_tec IS NOT NULL THEN
+                        SELECT pg_catalog.count(*)::integer, (pg_catalog.array_agg(e."RazonSocial"::text))[1]
+                          INTO v_propias, v_razon_social
+                          FROM public."Empresas" e
+                         WHERE e."TenantId" = v_tec AND e."EsPropia" AND NOT e."EstaEliminado";
+                    END IF;
                 END IF;
-                v_encontrado := NOT v_persona_fisica AND v_coincidencias = 1;
+                v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;
 
                 INSERT INTO public."ConsultasCifInbound"
                        ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
@@ -140,7 +148,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 INSERT INTO public."ConsultasCifInbound"
                        ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
                 VALUES (public.app_inbound_nuevo_id(), v_tec, v_tce, NULL, p_cif, 'Consultado', true, v_ahora);
-                RETURN QUERY SELECT v_razon_social, p_cif, NULL::text;
+                RETURN QUERY SELECT v_razon_social, p_cif;
             END;
             $$;
             REVOKE ALL ON FUNCTION public.app_inbound_empresa_por_cif(text) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
@@ -172,12 +180,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_ConsultasCifInbound_TenantId_Papel_UsuarioConsultanteId_Ocu~",
+                name: "IX_ConsultasCifInbound_Papel_UsuarioConsultanteId_OcurridoEnUtc",
                 table: "ConsultasCifInbound",
-                columns: new[] { "TenantId", "Papel", "UsuarioConsultanteId", "OcurridoEnUtc" });
+                columns: new[] { "Papel", "UsuarioConsultanteId", "OcurridoEnUtc" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ConsultasCifInbound_TenantId_Papel_OcurridoEnUtc",
+                table: "ConsultasCifInbound",
+                columns: new[] { "TenantId", "Papel", "OcurridoEnUtc" });
 
             // RLS con el patrón de RegistrosAcceso. El runtime solo lee: la única escritura es la de la función, con su
-            // propietario. Soporte TALVEG y aprovisionamiento no la tocan. Sin purga: el plazo de retención está sin decidir.
+            // propietario. Soporte TALVEG y aprovisionamiento no la tocan. Retención decidida de 12 meses; la purga va en un
+            // incremento posterior.
             migrationBuilder.Sql("""
                 ALTER TABLE public."ConsultasCifInbound" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."ConsultasCifInbound" FORCE ROW LEVEL SECURITY;

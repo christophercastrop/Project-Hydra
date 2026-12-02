@@ -44,9 +44,9 @@ public class UnicoEscritorDeEsParticipanteTecTests
         Comando,
         // El lector de D3.
         "src/CaeManager.Application/Comercial/LineaOutbound/OutboundCerradoTenantTec.cs",
-        // Lector de Inbound (B-07, cotejo de CIF): app_inbound_empresa_por_cif solo cuenta como coincidencia un Tenant
-        // marcado. El diseño de D3 fija el marcador como el único que distingue un Tenant TEC y prevé que Inbound lo
-        // consuma; aquí solo se lee, en un WHERE, y no se escribe.
+        // Lector de Inbound (B-07, cotejo de CIF), confirmado por la coordinadora superior el 2026-12-02 como lector previsto
+        // en el diseño de D3 (DECISION_LOG, «B-07: cotejo del CIF del Tenant TEC»): app_inbound_empresa_por_cif solo cuenta
+        // como coincidencia un Tenant marcado. Aquí solo se lee, en un WHERE, y no se escribe.
         "src/CaeManager.Migrations.PostgreSQL/Migrations/20261202202323_AnadeCotejoCifInbound.cs",
     ];
 

@@ -31,9 +31,12 @@ public class ConsultaCifInboundConfiguration : IEntityTypeConfiguration<Consulta
         builder.Property(c => c.Cif).IsRequired().HasMaxLength(ConsultaCifInbound.LongitudMaximaCif);
         builder.Property(c => c.Papel).HasConversion<string>().HasMaxLength(20).IsRequired();
 
-        // El límite de frecuencia cuenta las filas Consultante del Tenant TCE por Usuario y por Tenant en una ventana.
-        builder.HasIndex(c => new { c.TenantId, c.Papel, c.UsuarioConsultanteId, c.OcurridoEnUtc })
-            .HasDatabaseName("IX_ConsultasCifInbound_TenantId_Papel_UsuarioConsultanteId_Ocu~");
+        // El límite de frecuencia cuenta las filas Consultante en una ventana: por Usuario, sumadas entre todos los Tenants
+        // TCE que opera (sin TenantId, decisión de Chris del 2026-12-02), y por Tenant TCE.
+        builder.HasIndex(c => new { c.Papel, c.UsuarioConsultanteId, c.OcurridoEnUtc })
+            .HasDatabaseName("IX_ConsultasCifInbound_Papel_UsuarioConsultanteId_OcurridoEnUtc");
+        builder.HasIndex(c => new { c.TenantId, c.Papel, c.OcurridoEnUtc })
+            .HasDatabaseName("IX_ConsultasCifInbound_TenantId_Papel_OcurridoEnUtc");
 
         // Sin FK: TenantConsultanteId es un Tenant ajeno en la fila del Tenant TEC y UsuarioConsultanteId vive en Identity.
         // Filtro global de tenant centralizado en CaeManagerDbContext.OnModelCreating.
