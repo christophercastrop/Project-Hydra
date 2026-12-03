@@ -114,6 +114,8 @@ public class CaeManagerDbContext(
     // Plantillas de requisitos del Tenant TCE (B-14), con RLS por Tenant.
     public DbSet<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> PlantillasRequisitos => Set<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> RequisitosPlantilla => Set<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> ExcepcionesRequisito => Set<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
 
@@ -306,6 +308,7 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato> HistorialVigenciaContratos => Set<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso> ParticipacionesContratoAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso>();
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> AutorizacionesLecturaDocumental => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
@@ -466,6 +469,11 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado> IncidentesSeguridadSospechados => Set<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado>();
     public DbSet<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad> TransicionesIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad>();
     public DbSet<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad> EnviosAvisoIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad>();
+
+    // Auditoría de plataforma (O0-2): plano de Plataforma, sin TenantId ni filtro de EF. La leen y la
+    // escriben solo quien tenga AdminPlataforma global vigente, el alta a su propio nombre, y
+    // cae_app_runtime no tiene UPDATE ni DELETE (AnadeRegistrosAuditoriaPlataforma).
+    public DbSet<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma> RegistrosAuditoriaPlataforma => Set<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma>();
     public DbSet<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> TenantsAlcanzadosPorConcesion => Set<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion>();
     IQueryable<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> CaeManager.Application.Plataforma.IPlataformaQueryContext.TenantsAlcanzadosPorConcesion => TenantsAlcanzadosPorConcesion;
     public DbSet<Incidencia> Incidencias => Set<Incidencia>();
