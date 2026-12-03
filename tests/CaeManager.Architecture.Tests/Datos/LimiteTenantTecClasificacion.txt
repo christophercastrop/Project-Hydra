@@ -50,6 +50,7 @@ AsignarClienteConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC 
 AsignarEjecutivoConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarRolACuentaCommand	abierto	cambio de rol, no un alta de Outbound; su asignación automática de principal al primer usuario elegible (RelevarPrincipalAsync puede emitir una Asignación de Cartera nueva) es asumir sin baja previa y AsignacionAutomaticaDePrincipal la deniega con el Tenant beneficiario o el Tenant de origen del Operador CAE externo cerrados (R1, DECISION_LOG 2026-11-20 punto 5)
 AsignarTecnicoProyectoCommand	no-aplica
+AsignarTrabajadorContratoAccesoCommand	no-aplica
 AsignarTrabajadoresAutorizacionCommand	no-aplica
 AsumirPrincipalDeOperacionCommand	cerrado-handler	asumir sin baja previa (una operación que nunca tuvo principal, o con la cartera del principal Expirada sin relevo), por el Tenant beneficiario y por el Tenant de origen del Operador CAE externo (R1, DECISION_LOG 2026-11-20 punto 5), con la misma regla con que ObtenerOperacionesSinPrincipalQuery ofrece «Asumir»; el relevo como consecuencia de una baja no pasa por aquí y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
 AutoConcederPrivilegioCommand	no-aplica
@@ -130,7 +131,9 @@ DarDeAltaEmpresaContratistaCommand	no-aplica	alta de Inbound (B-06): Empresa con
 DarDeBajaAsignacionCommand	no-aplica
 DarDeBajaAsignacionesCommand	no-aplica
 DarDeBajaLineaInboundCommand	no-aplica
+DecidirContratoAccesoTecCommand	no-aplica
 DecidirIncidenteSeguridadCommand	no-aplica
+DecidirTenantTceCommand	no-aplica
 DenegarSolicitudDerechoCommand	no-aplica
 DesactivarDelegacionTenantCommand	abierto	baja (DN-7: las bajas se permiten)
 DesasignarTecnicoProyectoCommand	no-aplica
@@ -346,6 +349,7 @@ RetirarPropuestaApoyoCarteraCommand	abierto	no da de alta nada de Outbound (rech
 RetirarRequisitoPlantillaCommand	no-aplica
 RetirarSubencargadoCommand	no-aplica
 RetirarTrabajadorAutorizacionCommand	no-aplica
+RetirarTrabajadorContratoAccesoCommand	no-aplica
 RevocarApoyoCarteraCommand	abierto	baja (DN-7: las bajas se permiten)
 RevocarAsignacionOperadorDelegadoCommand	abierto	baja (DN-7: las bajas se permiten)
 RevocarAutorizacionLecturaCommand	no-aplica

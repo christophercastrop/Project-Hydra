@@ -42,6 +42,7 @@ public class DecisionesTenantTecHandlersTests
     private readonly DescarteCambiosPendientesFalso _descarte = new();
     private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly List<Trabajador> _trabajadores = [];
+    private ISesionPrivilegiadaActual _sesion = new SesionFija(obtener: null, revalidar: null);
     private readonly ContratoVinculadoTecDto _activo;
     private readonly ContratoVinculadoTecDto _pendiente;
     private readonly ContratoVinculadoTecDto _otroPendiente;
@@ -95,6 +96,69 @@ public class DecisionesTenantTecHandlersTests
             resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
 
         AssertNadaEscritoNiLeido();
+    }
+
+    [Fact]
+    public async Task Con_una_Sesion_Privilegiada_activa_ni_el_Administrador_decide_ni_asigna()
+    {
+        // Solo la revalidación da la sesión: es la que vale en un punto de mutación.
+        _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
+
+        foreach (var resultado in await EjecutarTodosAsync(Admin(), new PuertaQuePermite()))
+            resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    [Fact]
+    public async Task Con_una_Sesion_Privilegiada_de_impersonacion_ni_el_Administrador_decide_ni_asigna()
+    {
+        var actorReal = Guid.NewGuid();
+        var simulado = Guid.NewGuid();
+        var sesion = SesionActiva(usuarioSimuladoId: simulado);
+        _sesion = new SesionFija(obtener: sesion, revalidar: sesion);
+        var actor = new ActorFijo(new ActorAuditoria(actorReal, simulado, TipoViaAcceso.Normal, null));
+
+        foreach (var resultado in await EjecutarTodosAsync(Admin(), new PuertaQuePermite(), actor))
+            resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    [Fact]
+    public async Task Bajo_impersonacion_sin_ParticipanteTec_la_capacidad_se_niega_primero_y_no_se_lee_nada()
+    {
+        var actor = new ActorFijo(new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.Normal, null));
+        var usuario = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen);
+
+        foreach (var resultado in await EjecutarTodosAsync(usuario, new PuertaQueNiega(), actor))
+            resultado.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    /// <summary>
+    /// Ata la exención de cartera de <c>AsignarTrabajadorContratoAccesoCommandHandler</c>
+    /// (<c>EscriturasSobreEntidadesConCarteraTests.Exentos</c>) a su motivo: de los roles del sistema (los de
+    /// <c>Roles.Todos</c>, que Application no puede referenciar) y sin rol, solo Administrador pasa
+    /// <see cref="AutoridadDecisionTenantTec"/>. Si se amplía a un rol con cartera, este test falla y la exención se retira.
+    /// </summary>
+    [Fact]
+    public async Task La_autoridad_de_las_decisiones_del_Tenant_TEC_es_solo_el_rol_Administrador()
+    {
+        string?[] roles = ["Administrador", "DireccionCae", "CoordinadorCae", "GestorCae", "Consulta", "Cliente", "ControlAcceso", null];
+
+        var quePasan = new List<string?>();
+        foreach (var rol in roles)
+        {
+            var resultado = await AutoridadDecisionTenantTec.ComprobarAsync(
+                new PuertaQuePermite(), new SesionFija(null, null), new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+                new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen), default);
+            if (resultado.EsExitoso)
+                quePasan.Add(rol);
+        }
+
+        quePasan.Should().Equal(["Administrador"]);
     }
 
     // ── Decidir un contrato ───────────────────────────────────────────────────────────
@@ -274,24 +338,24 @@ public class DecisionesTenantTecHandlersTests
 
     private DecidirContratoAccesoTecCommandHandler Decidir(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), _lector, _decisor, _auditoria, _transaccion);
 
     private DecidirTenantTceCommandHandler Par(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, _repositorio, _decisor, _auditoria, _transaccion,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private AsignarTrabajadorContratoAccesoCommandHandler Asignar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, new TrabajadoresFalsos(_trabajadores), _repositorio,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), _repositorio, _unitOfWork, _descarte, TimeProvider.System);
 
     private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
@@ -405,13 +469,22 @@ public class DecisionesTenantTecHandlersTests
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
-    private sealed class SinSesion : ISesionPrivilegiadaActual
+    private sealed class PuertaQueNiega : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private static SesionPrivilegiadaActiva SesionActiva(Guid? usuarioSimuladoId) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), default(CaeManager.Domain.Plataforma.CapacidadPrivilegio), usuarioSimuladoId);
+
+    /// <summary>La sesión que dan la lectura y la revalidación por separado: el handler tiene que mirar la revalidación.</summary>
+    private sealed class SesionFija(SesionPrivilegiadaActiva? obtener, SesionPrivilegiadaActiva? revalidar) : ISesionPrivilegiadaActual
     {
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+            Task.FromResult(obtener);
 
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+            Task.FromResult(revalidar);
     }
 
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria

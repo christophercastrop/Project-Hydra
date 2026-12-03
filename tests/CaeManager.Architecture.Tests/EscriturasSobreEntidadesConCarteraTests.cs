@@ -69,6 +69,13 @@ public class EscriturasSobreEntidadesConCarteraTests
             "La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
         ["AsignarTrabajadoresAutorizacionCommandHandler"] = "mismo motivo que ConcederAutorizacionLecturaCommandHandler",
         ["RetirarTrabajadorAutorizacionCommandHandler"] = "mismo motivo que ConcederAutorizacionLecturaCommandHandler",
+        ["AsignarTrabajadorContratoAccesoCommandHandler"] =
+            "asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE (B-09b, PR 2, C4): mismo " +
+            "motivo que ConcederAutorizacionLecturaCommandHandler. AutoridadDecisionTenantTec exige el rol efectivo " +
+            "Administrador por AutorizacionLecturaAutoridad.EsAdministradorAsync (alcance null en IAlcanceDatosService), " +
+            "sin Sesión Privilegiada ni impersonación, y el Trabajador se comprueba contra el propio Tenant TEC; el " +
+            "Trabajador solo se lee para validarlo. La atan La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador " +
+            "y, en Application, La_autoridad_de_las_decisiones_del_Tenant_TEC_es_solo_el_rol_Administrador",
         ["IniciarLoteGeneracionDocumentosCommandHandler"] =
             "solo encola el lote; cada documento lo escribe GenerarDocumentoIndividualCommandHandler, que comprueba " +
             "el alcance del Trabajador o Cliente empresarial ítem a ítem",
