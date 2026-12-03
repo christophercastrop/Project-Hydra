@@ -852,6 +852,19 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // solo por su Id, igual que AsignarTecnicoProyecto.
         ("AutorizacionesLectura.ConcederAutorizacionLecturaCommandHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.AsignarTrabajadoresAutorizacionCommandHandler", "ITrabajadoresQueryContext"),
+        // «Quién lee mis documentos» (B-09b): cuenta solo los Trabajadores asignados que no están eliminados ni
+        // anonimizados (C4), por su Id. Solo lectura, del propio Tenant TEC.
+        ("ConsentimientoLectura.ObtenerQuienLeeQueryHandler", "ITrabajadoresQueryContext"),
+        // Asignar un Trabajador a un contrato de acceso (B-09b, PR 2, C4): comprueba que el Trabajador es del propio Tenant
+        // TEC y no está eliminado ni anonimizado, solo por su Id, como AsignarTrabajadoresAutorizacion. No escribe en
+        // Trabajadores.
+        ("ConsentimientoLectura.AsignarTrabajadorContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
+        // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o
+        // ContratoRechazado) en el Tenant TEC, dentro de la misma ITransaccionDeComando: sin fila no hay transición. Solo
+        // inserta por GuardarAsync, como RegistroExportacionService; no lee ni modifica la auditoría.
+        ("ConsentimientoLectura.DecidirContratoAccesoTecCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
+        ("ConsentimientoLectura.DecidirTenantTceCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.

@@ -50,6 +50,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioOtroTce = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
     private readonly Guid _gestorTec = Guid.NewGuid();
+    private readonly Guid _adminTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private const string Pagador = "cus_PagadorAsignacionYCorte";
@@ -89,6 +90,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             Cuenta(contexto, _usuarioOtroTce, _otroTce.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _usuarioOtroTec, _otroTec.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _gestorTec, _tec.Id, roles[Roles.GestorCae]);
+            Cuenta(contexto, _adminTce, _tce.Id, roles[Roles.Administrador]);
 
             var propia = new Empresa(NombreTce, "B10380186");
             var contratistaLocal = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
@@ -372,11 +374,16 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Decidir_acepta_o_rechaza_solo_un_contrato_pendiente_vinculado_con_el_Tenant_TEC_del_contexto()
     {
         (await DecidirAsync(_otroTec.Id, _usuarioOtroTec, _pendiente, true)).Should().BeNull("el contrato no está vinculado con OTRO_TEC");
+        // El Tenant TCE no decide su propio contrato, ni con su Administrador: la función pasa la guardia de rol (es
+        // Administrador de su Tenant), pero solo toca contratos vinculados con el Tenant del contexto como Tenant TEC, así que
+        // no cambia nada; que el contrato sigue Pendiente lo prueba la aceptación de abajo. Esto prueba la propiedad, no el rol.
+        (await DecidirAsync(_tce.Id, _adminTce, _pendiente, true)).Should().BeNull("el Tenant TCE no acepta su propio contrato, ni con su Administrador");
+        (await DecidirAsync(_tce.Id, _adminTce, _pendiente, false)).Should().BeNull("ni lo rechaza");
         // Solo un Administrador del Tenant TEC del contexto: ni el Gestor CAE del Tenant TCE sobre su propio contrato, ni una
         // cuenta del Tenant TEC sin ese rol, ni el Administrador del Tenant TEC con el contexto de otro Tenant.
         foreach (var (tenant, usuario, aceptar, motivo) in new (Guid, Guid, bool, string)[]
                  {
-                     (_tce.Id, _usuarioTce, true, "el Tenant TCE no decide su propio contrato"),
+                     (_tce.Id, _usuarioTce, true, "el Gestor CAE del Tenant TCE no es Administrador"),
                      (_tec.Id, _gestorTec, true, "una cuenta del Tenant TEC que no es Administrador no acepta"),
                      (_tec.Id, _gestorTec, false, "ni rechaza, que además es irreversible"),
                      (_otroTec.Id, _usuarioTec, false, "el Administrador del Tenant TEC no lo es del Tenant del contexto"),
