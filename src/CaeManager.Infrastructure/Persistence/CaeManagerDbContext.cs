@@ -295,7 +295,12 @@ public class CaeManagerDbContext(
     public DbSet<ParametroSistema> ParametrosSistema => Set<ParametroSistema>();
     // Sin seguimiento (MJ-05): el contexto de un circuito de Blazor vive todo el circuito, y con seguimiento EF devuelve
     // la instancia ya rastreada sin refrescar sus valores, de modo que un cambio de umbrales hecho por otro usuario
-    // no se veía hasta recargar. Las escrituras pasan por IParametroSistemaRepository, no por este contrato.
+    // no se veía hasta recargar. Las escrituras pasan por IParametroSistemaRepository o por la función SQL de
+    // AjusteSegundoFactorPorPlataforma, no por este contrato. Las lecturas de las Queries de Inicio y del marco y las de
+    // CalculoEstadoCentroService (con todos sus consumidores) pasan por MemoParametrosSistema (Application): un cambio hecho
+    // desde otro circuito se ve en ellas como mucho a los 10 s (MemoPorContexto.Caducidad), y uno del mismo circuito al
+    // instante (el Command lo invalida). El recálculo del estado materializado lee también por el memo, pero lo descarta al
+    // empezar cada conjunto, y TransaccionDeComando lo descarta en cada intento. Las demás lecturas siguen yendo a la base.
     IQueryable<ParametroSistema> IConfiguracionQueryContext.ParametrosSistema => ParametrosSistema.AsNoTracking();
     public DbSet<RegistroAuditoria> RegistrosAuditoria => Set<RegistroAuditoria>();
     IQueryable<RegistroAuditoria> IAuditoriaQueryContext.RegistrosAuditoria => RegistrosAuditoria;

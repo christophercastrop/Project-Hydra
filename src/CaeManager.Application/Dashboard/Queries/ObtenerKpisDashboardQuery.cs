@@ -171,7 +171,7 @@ public record KpisDashboardDto(
 /// Centros (<c>KpisCentrosBloqueadosBajoRlsTests</c>).
 /// </para>
 /// </summary>
-public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, ILectorEstadoCentros? lectorEstadoCentros = null)
+public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, ITrabajadoresQueryContext trabajadoresContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ICalculoEstadoCentroService calculoEstadoCentro, IEvaluacionDeAccesoPorCentroService evaluacionDeAcceso, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IProyectosQueryContext proyectosContext, ILectorEstadoCentros? lectorEstadoCentros = null, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerKpisDashboardQuery, KpisDashboardDto>
 {
     /// <summary>
@@ -277,7 +277,7 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             .Distinct()
             .Count();
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
         var hoyParaVisitas = DiaDeNegocio.Hoy();
         var visitasQuery = visitasContext.Visitas.TagWith(EtiquetaRecuentoVisitas)

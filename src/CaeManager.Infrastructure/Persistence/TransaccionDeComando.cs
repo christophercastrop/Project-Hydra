@@ -21,11 +21,17 @@ namespace CaeManager.Infrastructure.Persistence;
 /// En el primer intento de un Command es redundante con el behavior y no cambia nada; en una Query solo obliga a
 /// resolver otra vez lo que se pida después.
 ///
+/// Por lo mismo descarta en cada intento las lecturas memoizadas del ámbito (<see cref="IMemoPorContexto"/>), las mismas
+/// que el behavior descarta antes y después del Command. Entre ellas está la fila de <c>ParametrosSistema</c> del Tenant
+/// efectivo (<c>MemoParametrosSistema</c>), que alimenta el estado materializado que el intento escribe: sin descartarla, un
+/// reintento tras un cambio de umbrales entre intentos calcularía el estado con los umbrales del intento deshecho.
+///
 /// Es también la envoltura del estado materializado (diseño § 4.3): antes del COMMIT recalcula lo que el detector recogió
 /// de los guardados de la operación, dentro de un SAVEPOINT (<see cref="DetectorCambiosEstadoInterceptor"/>). Un fallo de
 /// ese recálculo no hace fallar la operación: va a la cola.
 /// </remarks>
-public class TransaccionDeComando(CaeManagerDbContext dbContext, IInvalidadorAlcance? invalidadorAlcance = null)
+public class TransaccionDeComando(
+    CaeManagerDbContext dbContext, IInvalidadorAlcance? invalidadorAlcance = null, IEnumerable<IMemoPorContexto>? memos = null)
     : ITransaccionDeComando
 {
     public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
@@ -43,6 +49,7 @@ public class TransaccionDeComando(CaeManagerDbContext dbContext, IInvalidadorAlc
         return estrategia.ExecuteAsync(async ct =>
         {
             invalidadorAlcance?.Invalidar();
+            foreach (var memo in memos ?? []) memo.Invalidar();
             await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
             try
             {
