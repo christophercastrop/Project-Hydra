@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Tenants;
 using MediatR;
@@ -77,15 +78,64 @@ public record DelegacionDto(
     public bool AccesoVigente => Activa && !VentanaCaducada;
 }
 
+/// <summary>
+/// <para>
+/// <b>Quién lee.</b> La lista sale siempre acotada al Tenant de origen: cada extremo de la
+/// DelegacionTenant (el Tenant propietario y el Operador CAE externo que la recibe) ve solo las
+/// suyas, y un tercero no ve ninguna. Sin usuario o sin Tenant de origen, vacía. Lee quien tiene
+/// uno de los perfiles que abren un Tenant beneficiario por la vía de Operación (Administrador,
+/// Dirección CAE, Coordinador CAE, Consulta y Gestor CAE; decisión de Chris del 2026-10-20) como rol
+/// efectivo de la sesión en el Tenant de origen, confirmado en Identity sobre la cuenta activa
+/// (<see cref="EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync"/>): una Sesión Privilegiada de
+/// plataforma no tiene rol de negocio, y una sesión limitada a Consulta sobre una cuenta de otro perfil
+/// no la confirma Identity. Cliente, Control de acceso o un rol nulo no leen la lista. Leer no es
+/// revocar: «Revocar acceso» sigue sin Consulta (<see cref="EquipoDelOperadorCaeExterno.PuedeAsync"/>).
+/// </para>
+/// <para>
+/// <b>Recorte (Outbound).</b> Administrador y Dirección CAE ven todas las del Tenant de origen.
+/// Coordinador CAE y Consulta, las que su organización recibe como Operador CAE externo hacia un
+/// Tenant propietario que opera entero (Asignación de Operación del Tenant entero; una acotada no lo
+/// abre). El Coordinador CAE, además, las de los Tenants propietarios de su cartera viva y de la de los
+/// Gestores CAE de su equipo. El Gestor CAE, solo las de su cartera viva: en Outbound la Asignación de
+/// Cartera limita su autorización (DECISION_LOG 2026-11-30, «Solo Inbound»). Las que su Tenant de
+/// origen concede como Tenant propietario no las ven estos tres perfiles, igual que no las revocan ni
+/// las reactivan: solo Administrador y Dirección CAE (decisión de Chris del 2026-12-01, opción A, en el
+/// DECISION_LOG de Negocio).
+/// </para>
+/// <para>
+/// La única otra entrada es la concesión AdminPlataforma global vigente
+/// (<see cref="IAutorizacionAdminPlataforma"/>, el mismo predicado que <c>EsAdministradorPlataformaQuery</c>),
+/// sin recorte de cartera y acotada igual al Tenant de origen: una sesión de plataforma puede no llevar
+/// rol de negocio y es quien crea delegaciones desde esta pantalla. Sin el servicio (dobles de
+/// prueba), esa entrada queda cerrada.
+/// </para>
+/// <para>
+/// La Query sigue en la lista congelada de la red de lectura: la comprobación de cartera de
+/// <c>IAlcanceDatosService</c> acota Clientes empresariales dentro del Tenant activo, y aquí se acotan
+/// Tenants propietarios desde el Tenant de origen, con el catálogo de carteras vivas.
+/// </para>
+/// </summary>
 public class ObtenerDelegacionesQueryHandler(
-    ITenantsQueryContext dbContext, ICurrentUserService currentUserService, IOperacionesQueryContext operaciones)
+    ITenantsQueryContext dbContext, ICurrentUserService currentUserService, IOperacionesQueryContext operaciones,
+    IDirectorioUsuariosService directorioUsuarios, ICatalogoIncorporacionCartera catalogo,
+    Usuarios.IDirectorioEquipoCoordinador equipoCoordinador,
+    IAutorizacionAdminPlataforma? autorizacionPlataforma = null)
     : IRequestHandler<ObtenerDelegacionesQuery, IReadOnlyList<DelegacionDto>>
 {
     public async Task<IReadOnlyList<DelegacionDto>> Handle(
         ObtenerDelegacionesQuery request, CancellationToken cancellationToken)
     {
+        var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         var tenantOrigenId = await currentUserService.ObtenerTenantOrigenIdAsync();
-        if (tenantOrigenId is null) return [];
+        if (usuarioId is null || tenantOrigenId is null) return [];
+
+        var alcance = await EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync(
+            null, currentUserService, directorioUsuarios, catalogo, equipoCoordinador, operaciones, dbContext, cancellationToken);
+        if (alcance is not { TodoElOrigen: true }
+            && autorizacionPlataforma is not null
+            && await autorizacionPlataforma.PuedeGlobalmenteAsync(usuarioId.Value, cancellationToken))
+            alcance = new AlcanceDeLectura(tenantOrigenId.Value, null);
+        if (alcance is null || alcance.OrigenTenantId != tenantOrigenId.Value) return [];
 
         var tenantAfectadoId = request.TenantAfectadoId;
         var delegaciones = await (
@@ -110,6 +160,12 @@ public class ObtenerDelegacionesQueryHandler(
                 delegacion.ExpiraEnUtc
             })
             .ToListAsync(cancellationToken);
+
+        // Coordinador CAE, Consulta y Gestor CAE: solo como Operador CAE externo y hacia un Tenant propietario que alcanzan.
+        if (!alcance.TodoElOrigen)
+            delegaciones = delegaciones
+                .Where(d => d.TenantConsultoraId == tenantOrigenId.Value && alcance.Alcanza(d.TenantClienteId))
+                .ToList();
 
         if (delegaciones.Count == 0) return [];
 

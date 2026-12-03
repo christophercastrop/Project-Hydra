@@ -202,6 +202,21 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     }
 
     [Fact]
+    public void Un_token_vencido_con_su_clave_vigente_sigue_verificando_para_la_salida_de_DI_4()
+    {
+        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide CaducadoEn, no la firma.
+        var f = Crear();
+        var hoy = DateOnly.FromDateTime(_reloj.GetUtcNow().UtcDateTime);
+        var vencido = f.Firmar(new CredencialParaFirmar(CredencialId, 3, [new CentroConFechaMaxima(Centro1, hoy.AddDays(-1))])).Single();
+
+        var verificada = f.Verificar(vencido);
+
+        verificada.Should().NotBeNull("la clave que lo firmó sigue en el llavero");
+        verificada!.Admite(Centro1, hoy, 3).Should().BeFalse();
+        verificada.CaducadoEn(Centro1, hoy, 3).Should().BeTrue();
+    }
+
+    [Fact]
     public void Con_los_Centros_bajo_el_tope_sale_un_solo_token_y_por_encima_uno_por_Centro()
     {
         var f = Crear(tope: 2);
@@ -250,10 +265,11 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Verificar(t0).Should().NotBeNull("sus credenciales siguen vivas");
         f.Verificar(t1).Should().NotBeNull();
 
-        // Pasada la mayor fecha máxima firmada, la siguiente rotación retira las anteriores.
+        // Pasada la mayor fecha máxima firmada, la siguiente rotación retira las anteriores. Con ello, un Trabajador que siga
+        // dentro con t0 ya no puede registrar la salida de DI-4: límite declarado en CredencialVerificada.CaducadoEn.
         _reloj.Ahora = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
         f.Rotar();
-        f.Verificar(t0).Should().BeNull("la clave de t0 ya no tiene credenciales vivas");
+        f.Verificar(t0).Should().BeNull("la clave de t0 se retiró y ya no verifica ningún token, tampoco el caducado que DI-4 querría para la salida");
         f.Verificar(t1).Should().BeNull();
     }
 

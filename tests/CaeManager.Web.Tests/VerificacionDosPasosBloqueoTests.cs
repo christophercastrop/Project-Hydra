@@ -32,10 +32,12 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
 
     private readonly SignInManagerFalso _signIn = new();
     private readonly RegistroCapturado _registro = new();
+    private readonly RevocacionesCapturadas _revocaciones = new();
 
     public VerificacionDosPasosBloqueoTests()
     {
         Services.AddSingleton<SignInManager<ApplicationUser>>(_signIn);
+        Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         Services.AddSingleton<ILoggerFactory>(new LoggerFactory([_registro]));
         Services.AddSingleton<IEleccionLiderService>(new CerrojoSiempreConcedidoFalso());
         Services.AddLocalization();
@@ -256,7 +258,7 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
         cut.Find("[role=alert]").TextContent.Should().Contain("Introduce un código de recuperación.");
     }
 
-    // ── Primera vinculación de Microsoft sin TOTP (decisión de 2026-10-28) ─────
+    // ── Primera vinculación de Microsoft sin TOTP (decisiones de 2026-10-28 y A de 2026-12-01) ─────
 
     /// <summary>
     /// TwoFactorAuthenticatorSignInAsync no mira si el TOTP está activado: sin esta guarda,
@@ -274,122 +276,67 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/cuenta/iniciar-sesion");
     }
 
-    [Fact]
-    public async Task Con_marca_de_alta_se_ensena_una_clave_nueva_y_no_la_verificacion()
+    /// <summary>
+    /// Decisión A de 2026-12-01 (fallo cerrado): Microsoft no da de alta el TOTP. La cookie de dos pasos de una primera
+    /// vinculación de una cuenta sin TOTP, también la que el callback dejaba antes de la decisión con la marca del alta,
+    /// vuelve al inicio con el aviso: ni se genera ni se enseña una clave, ni se activa el TOTP, ni se revoca nada.
+    /// </summary>
+    [Theory]
+    [InlineData("GET", true)]
+    [InlineData("POST", true)]
+    [InlineData("GET", false)]
+    public void Una_cookie_de_Microsoft_sin_TOTP_activado_no_da_de_alta_el_TOTP_y_vuelve_con_el_aviso(
+        string metodo, bool conMarcaRetirada)
     {
         _signIn.Usuarios.TotpActivado = false;
 
-        var cut = RenderizarAlta("GET");
+        var cut = RenderizarConCookieDeMicrosoft(metodo, conMarcaRetirada);
 
-        cut.FindAll("#codigo").Should().BeEmpty("durante el alta no se verifica ni se vincula");
-        cut.FindAll("#codigo-alta").Should().ContainSingle();
-        _signIn.Usuarios.Reinicios.Should().Be(1, "una clave de un alta abandonada no se reutiliza");
-
-        await EnviarCodigoAltaAsync(cut, "000000");
-
-        cut.Find("[role=alert]").Should().NotBeNull();
-        _signIn.Usuarios.Activaciones.Should().Be(0, "un código incorrecto no activa el TOTP");
+        cut.FindAll("#codigo").Should().BeEmpty("sin TOTP activado no se verifica nada");
+        cut.FindAll("#codigo-alta, img, code").Should().BeEmpty("no se enseña ninguna clave ni QR");
+        _signIn.Usuarios.Reinicios.Should().Be(0, "no se genera una clave nueva");
+        _signIn.Usuarios.Activaciones.Should().Be(0, "no se activa el TOTP");
         _signIn.Usuarios.Vinculos.Should().BeEmpty();
-
-        await EnviarCodigoAltaAsync(cut, UsuariosConBloqueoFalso.CodigoValido);
-
-        _signIn.Usuarios.Activaciones.Should().Be(1);
-        _signIn.Usuarios.Vinculos.Should().BeEmpty("el vínculo se guarda solo al superar la verificación");
-        _signIn.LlamadasVerificacion.Should().Be(0, "activar no emite sesión");
-    }
-
-    [Fact]
-    public void El_POST_del_alta_no_cambia_la_clave_enseñada()
-    {
-        _signIn.Usuarios.TotpActivado = false;
-
-        RenderizarAlta("POST");
-
-        _signIn.Usuarios.Reinicios.Should().Be(0, "cambiarla invalidaría el código que se está enviando");
-    }
-
-    [Fact]
-    public async Task Superado_el_TOTP_del_alta_se_vincula_y_se_termina_en_la_pagina_de_la_2FA()
-    {
-        _signIn.Resultado = SignInResult.Success;
-        Services.GetRequiredService<NavigationManager>().NavigateTo("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");
-        var cut = RenderizarAlta("POST");
-
-        await EnviarCodigoAsync(cut);
-
-        _signIn.Usuarios.Vinculos.Should().ContainSingle().Which.ProviderKey.Should().Be("sub-1");
-        Services.GetRequiredService<NavigationManager>().Uri.Should().Contain("/cuenta/configurar-2fa").And.Contain("returnUrl=%2Fdocumentos",
-            "los códigos de recuperación nacen con la 2FA y necesitan la sesión recién emitida");
+        _revocaciones.DemasCerradas.Should().BeEmpty();
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/cuenta/iniciar-sesion?errorSso=sin-totp",
+            "la persona ve el aviso de que con Microsoft no se configura la verificación en dos pasos");
     }
 
     /// <summary>
-    /// La recarga tras activar conserva la marca de alta en la cookie: con el TOTP ya activo
-    /// pide el código y no toca la clave, que es la del autenticador recién enlazado.
+    /// Con el TOTP ya activado, la cookie de dos pasos de Microsoft (aunque traiga la marca retirada) pide el código como
+    /// cualquier inicio y no toca la clave.
     /// </summary>
     [Fact]
-    public void Con_el_TOTP_ya_activado_la_marca_de_alta_no_cambia_la_clave_y_pide_el_codigo()
+    public void Con_el_TOTP_ya_activado_la_cookie_de_Microsoft_pide_el_codigo_y_no_toca_la_clave()
     {
-        var cut = RenderizarAlta("GET");
+        var cut = RenderizarConCookieDeMicrosoft("GET", conMarcaRetirada: true);
 
         _signIn.Usuarios.Reinicios.Should().Be(0);
         cut.FindAll("#codigo").Should().ContainSingle();
         cut.FindAll("#codigo-alta").Should().BeEmpty();
     }
 
-    /// <summary>
-    /// D-L6 (revisión puente de la #2099): la cookie de dos pasos vive minutos. Si entre el callback y el alta
-    /// la invitación se activa con contraseña, o la cuenta entra con otro login, ya está en uso: no se le
-    /// reinicia la clave ni se le da de alta un TOTP desde la identidad hallada por correo.
-    /// </summary>
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Con_la_cuenta_activada_desde_el_callback_no_se_da_de_alta_el_TOTP(bool conContrasena, bool conOtroLogin)
-    {
-        _signIn.Usuarios.TotpActivado = false;
-        if (conContrasena)
-            _signIn.Pendiente.PasswordHash = "hash-de-una-contrasena";
-        if (conOtroLogin)
-            _signIn.Usuarios.Vinculos.Add(new UserLoginInfo("OtroProveedor", "clave-de-otro-proveedor", "OtroProveedor"));
-
-        var cut = RenderizarAlta("GET");
-
-        cut.FindAll("#codigo-alta").Should().BeEmpty();
-        cut.FindAll("#codigo").Should().BeEmpty();
-        _signIn.Usuarios.Reinicios.Should().Be(0, "no se toca la clave de una cuenta en uso");
-        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/cuenta/iniciar-sesion");
-    }
-
     [Fact]
-    public void Si_no_se_puede_reiniciar_la_clave_no_se_ensena_ninguna()
+    public async Task Superado_el_TOTP_de_una_primera_vinculacion_se_vincula_y_se_termina_en_el_destino()
     {
-        _signIn.Usuarios.TotpActivado = false;
-        _signIn.Usuarios.ReinicioFalla = true;
+        _signIn.Resultado = SignInResult.Success;
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/cuenta/verificar-2fa?ReturnUrl=%2Fdocumentos");
+        var cut = RenderizarConCookieDeMicrosoft("POST", conMarcaRetirada: true);
 
-        var cut = RenderizarAlta("GET");
+        await EnviarCodigoAsync(cut);
 
-        cut.FindAll("#codigo-alta").Should().BeEmpty("una clave anterior pudo verla otra persona");
-        cut.Find("[role=alert]").TextContent.Should().NotBeNullOrWhiteSpace();
+        _signIn.Usuarios.Vinculos.Should().ContainSingle().Which.ProviderKey.Should().Be("sub-1");
+        Services.GetRequiredService<NavigationManager>().Uri.Should().Contain("/documentos").And.NotContain("configurar-2fa",
+            "la marca retirada ya no desvía a la página del alta");
     }
 
-    [Fact]
-    public async Task Si_no_se_puede_activar_el_TOTP_no_se_avanza()
-    {
-        _signIn.Usuarios.TotpActivado = false;
-        _signIn.Usuarios.ActivacionFalla = true;
-        var cut = RenderizarAlta("GET");
-
-        await EnviarCodigoAltaAsync(cut, UsuariosConBloqueoFalso.CodigoValido);
-
-        cut.Find("[role=alert]").TextContent.Should().Contain("fallo");
-        _signIn.Usuarios.TotpActivado.Should().BeFalse();
-        Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("configurar-2fa");
-    }
-
-    private IRenderedComponent<LoginCon2fa> RenderizarAlta(string metodo)
+    private IRenderedComponent<LoginCon2fa> RenderizarConCookieDeMicrosoft(string metodo, bool conMarcaRetirada)
     {
         var principal = InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(Guid.NewGuid(),
-            new UserLoginInfo(IdentityEndpointsExtensions.EsquemaMicrosoft, "sub-1", "Microsoft"), altaTotp: true);
+            new UserLoginInfo(IdentityEndpointsExtensions.EsquemaMicrosoft, "sub-1", "Microsoft"));
+        if (conMarcaRetirada)
+            ((System.Security.Claims.ClaimsIdentity)principal.Identity!).AddClaim(
+                new System.Security.Claims.Claim(InicioSesionMicrosoftTests.MarcaAltaTotpRetirada, "1"));
         var contexto = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection()
@@ -399,13 +346,6 @@ public class VerificacionDosPasosBloqueoTests : BunitContext
         contexto.Request.Method = metodo;
         return Render<LoginCon2fa>(p => p.AddCascadingValue(contexto));
     }
-
-    private static async Task EnviarCodigoAltaAsync(IRenderedComponent<LoginCon2fa> cut, string codigo)
-    {
-        await cut.Find("#codigo-alta").ChangeAsync(new ChangeEventArgs { Value = codigo });
-        await cut.Find("form").SubmitAsync();
-    }
-
     private sealed class AutenticacionDosPasosFalsa(System.Security.Claims.ClaimsPrincipal principal) : IAuthenticationService
     {
         public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme) =>

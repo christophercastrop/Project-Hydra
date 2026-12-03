@@ -26,6 +26,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         ["AccesoFisico.Bitacora.ObtenerBitacoraIngresosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["AccesoFisico.Presentes.ObtenerPresentesAhoraDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["AccesoFisico.Presentes.ObtenerPresentesAhoraEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Informes.ObtenerInformePermanenciaQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -185,6 +187,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Informes.InformePermanenciaDto informe)
             return informe.DiasLaborables == 0 && informe.PorTrabajador.Count == 0
                    && informe.PorEmpresaContratista.Count == 0 && informe.PorCentro.Count == 0;
+        // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
+        if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
+            return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;
