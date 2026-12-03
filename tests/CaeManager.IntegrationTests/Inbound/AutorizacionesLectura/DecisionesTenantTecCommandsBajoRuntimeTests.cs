@@ -344,11 +344,41 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         await NoLeeAsync("nada de lo denegado abre C3");
     }
 
+    /// <summary>
+    /// «Sin fila de auditoría no hay cambio», contra la base real y con el Administrador de verdad: la auditoría falla
+    /// después de que la función de la base ya cambió el contrato dentro de la transacción. El rechazo, que sería final,
+    /// se deshace; y al confirmar el par, el primer contrato ya aceptado y auditado se deshace con el fallo del segundo.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_auditoria_falla_se_deshace_el_contrato_ya_decidido_y_la_confirmacion_del_par()
+    {
+        await FluentActions.Awaiting(() => EjecutarAsync(_tec.Id, _usuarioTec, p => (p with { FallaLaAuditoriaEnLaLlamada = 1 }).Decidir().Handle(
+                new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default)))
+            .Should().ThrowAsync<InvalidOperationException>();
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar", "sin fila de auditoría el contrato no queda Rechazado para siempre");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
+
+        await FluentActions.Awaiting(() => EjecutarAsync(_tec.Id, _usuarioTec, p => (p with { FallaLaAuditoriaEnLaLlamada = 2 }).Par().Handle(
+                new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .Should().ThrowAsync<InvalidOperationException>();
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar", "el contrato aceptado antes del fallo se deshace con él");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+        (await ConfirmacionesAsync(_tec.Id, _usuarioTec)).Should().Be((0, 0));
+        await NoLeeAsync("nada de lo deshecho abre C3");
+
+        // Control: sin el fallo, la misma decisión acepta los dos contratos.
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .Valor.Should().Be(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 2));
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
     /// <summary>Los handlers reales sobre el contexto del Tenant y el usuario de cada llamada.</summary>
     private sealed record Piezas(CaeManagerDbContext C, ICurrentUserService U, IActorAuditoria Actor, Guid Tenant)
     {
+        /// <summary>Si tiene valor, la auditoría lanza en esa escritura (la primera es 1) y deja pasar las demás.</summary>
+        public int? FallaLaAuditoriaEnLaLlamada { get; init; }
         public DecidirContratoAccesoTecCommandHandler Decidir() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, new LectorContratosVinculadosTecEnBase(C),
                 new DecisorContratoAccesoTecEnBase(C), Auditoria(), new TransaccionDeComando(C));
@@ -369,8 +399,21 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         public DarConsentimientoLecturaCommandHandler Dar() =>
             new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C);
 
-        private RegistroAccesoDatoSensibleRepository Auditoria() =>
-            new(C, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
+        private IRegistroAccesoDatoSensibleRepository Auditoria()
+        {
+            var real = new RegistroAccesoDatoSensibleRepository(C, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
+            return FallaLaAuditoriaEnLaLlamada is { } llamada ? new AuditoriaQueFalla(real, llamada) : real;
+        }
+    }
+
+    private sealed class AuditoriaQueFalla(IRegistroAccesoDatoSensibleRepository real, int llamadaQueFalla) : IRegistroAccesoDatoSensibleRepository
+    {
+        private int _llamadas;
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default) =>
+            ++_llamadas == llamadaQueFalla
+                ? throw new InvalidOperationException("Auditoría caída (simulada).")
+                : real.GuardarAsync(registro, cancellationToken);
     }
 
     private async Task<TResultado> EjecutarAsync<TResultado>(

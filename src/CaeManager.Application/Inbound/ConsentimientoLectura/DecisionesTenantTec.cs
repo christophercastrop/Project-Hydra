@@ -31,13 +31,6 @@ public enum ResultadoDecisionContratoTec
 }
 
 /// <summary>
-/// Acepta o rechaza un contrato de acceso del Tenant TCE que está Pendiente de confirmar, por la función
-/// <c>SECURITY DEFINER</c> <c>app_inbound_tec_decidir_contrato(uuid, boolean)</c> (migración
-/// <c>AnadeAsignacionYCorteLecturaInbound</c>): el contrato vive en el Tenant TCE y RLS lo oculta, como debe, a la conexión
-/// del Tenant TEC. La función toma el Tenant TEC y el usuario del contexto firmado y repite la autoridad (Administrador del
-/// Tenant TEC). No escribe auditoría: la escribe quien llama, en la misma transacción.
-/// </summary>
-/// <summary>
 /// Lo que el Administrador del Tenant TEC decide sobre un contrato de acceso. <see cref="SinDecidir"/> es el valor por
 /// defecto a propósito: rechazar es final, así que ninguna petición incompleta puede acabar en un rechazo.
 /// </summary>
@@ -48,6 +41,13 @@ public enum DecisionContratoTec
     Rechazar = 2,
 }
 
+/// <summary>
+/// Acepta o rechaza un contrato de acceso del Tenant TCE que está Pendiente de confirmar, por la función
+/// <c>SECURITY DEFINER</c> <c>app_inbound_tec_decidir_contrato(uuid, boolean)</c> (migración
+/// <c>AnadeAsignacionYCorteLecturaInbound</c>): el contrato vive en el Tenant TCE y RLS lo oculta, como debe, a la conexión
+/// del Tenant TEC. La función toma el Tenant TEC y el usuario del contexto firmado y repite la autoridad (Administrador del
+/// Tenant TEC). No escribe auditoría: la escribe quien llama, en la misma transacción.
+/// </summary>
 public interface IDecisorContratoAccesoTec
 {
     Task<ResultadoDecisionContratoTec> DecidirAsync(Guid contratoAccesoId, bool aceptar, CancellationToken cancellationToken = default);
