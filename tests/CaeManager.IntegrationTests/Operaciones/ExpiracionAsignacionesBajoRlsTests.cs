@@ -654,6 +654,83 @@ public class ExpiracionAsignacionesBajoRlsTests
     }
 
     /// <summary>
+    /// Medio previo de la PR #2215: la activación de Outbound no espera al cierre de Inbound. Cada servicio activa sus
+    /// programadas justo después de confirmar su propio cierre, así que cuando el pase Inbound guarda el cierre de su
+    /// operación vencida, la cartera programada de Outbound ya está activada y confirmada. Antes las dos activaciones
+    /// iban al final de los dos cierres, y un pase Inbound lento, en reintentos o cancelado retrasaba la de Outbound.
+    /// </summary>
+    [Fact]
+    public async Task La_activacion_de_Outbound_no_espera_al_cierre_de_Inbound()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+
+        var ahora = DateTime.UtcNow;
+        var hace3h = ahora.AddHours(-3);
+        var operadorExterno = new Tenant("Operador CAE externo del orden de activación", PerfilVocabularioTenant.Consultora);
+        var propietario = new Tenant("Propietario con Outbound programada e Inbound vencida", PerfilVocabularioTenant.ClienteDirecto);
+
+        var outbound = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: null, ahora: hace3h);
+        var inboundVencida = AsignacionOperacion.Externa(
+            propietario.Id, operadorExterno.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal,
+            vigenciaDesde: hace3h, vigenciaHasta: ahora.AddHours(-1), ahora: hace3h);
+        var programadaOutbound = AsignacionCartera.Externa(
+            outbound, Guid.NewGuid(), Roles.GestorCae, AmbitoAsignacion.Universal,
+            vigenciaDesde: ahora.AddHours(-2), vigenciaHasta: null, ahora: hace3h);
+        programadaOutbound.Estado.Should().Be(EstadoAsignacion.Programada, "precondición de la siembra");
+
+        await using (var propietarioBd = CrearContextoPropietario(arnes.CadenaPropietario))
+        {
+            propietarioBd.Tenants.AddRange(operadorExterno, propietario);
+            propietarioBd.AsignacionesOperacion.AddRange(outbound, inboundVencida);
+            propietarioBd.AsignacionesCartera.Add(programadaOutbound);
+            await propietarioBd.SaveChangesAsync();
+        }
+
+        var observador = new EstadoDeCarteraAlCerrarServicio(arnes.CadenaPropietario, ServicioCae.Inbound, programadaOutbound.Id);
+        await using var pase = CrearContextoPropietario(arnes.CadenaPropietario, observador);
+
+        await ExpiracionAsignacionesHostedService.ProcesarParaPruebasAsync(
+            pase, NullLogger<ExpiracionAsignacionesHostedService>.Instance, CancellationToken.None);
+
+        observador.EstadoObservado.Should().NotBeNull("precondición: el pase Inbound guardó el cierre de su operación vencida");
+        observador.EstadoObservado.Should().Be(EstadoAsignacion.Vigente,
+            "la programada de Outbound se activa y confirma antes de que el pase Inbound cierre nada");
+
+        await using var verificacion = CrearContextoPropietario(arnes.CadenaPropietario);
+        (await verificacion.AsignacionesOperacion.AsNoTracking().SingleAsync(o => o.Id == inboundVencida.Id))
+            .Estado.Should().Be(EstadoAsignacion.Cerrada, "control: el pase Inbound cierra igual");
+    }
+
+    /// <summary>
+    /// Lee desde otra conexión, en el primer guardado que cierra una Asignación de Operación del servicio dado, el
+    /// estado confirmado de una cartera: lo que el resto del sistema ve en ese instante.
+    /// </summary>
+    private sealed class EstadoDeCarteraAlCerrarServicio(string cadenaPropietario, ServicioCae servicio, Guid carteraId)
+        : SaveChangesInterceptor
+    {
+        public EstadoAsignacion? EstadoObservado { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var cierra = eventData.Context!.ChangeTracker.Entries<AsignacionOperacion>()
+                .Any(e => e.State == EntityState.Modified
+                          && e.Entity.Servicio == servicio
+                          && e.Entity.Estado == EstadoAsignacion.Cerrada);
+            if (EstadoObservado is null && cierra)
+            {
+                await using var otra = CrearContextoPropietario(cadenaPropietario);
+                EstadoObservado = await otra.AsignacionesCartera.AsNoTracking()
+                    .Where(c => c.Id == carteraId).Select(c => c.Estado).SingleAsync(cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
     /// Provoca un conflicto de versión real en el primer guardado que cierra una Asignación de Operación del servicio
     /// dado: antes de que el job emita su UPDATE, otra conexión le renueva la versión.
     /// </summary>

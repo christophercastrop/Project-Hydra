@@ -168,6 +168,32 @@ public class RecordatorioPropuestoTests : BunitContext
             "Deshacer la devuelve a propuesta"));
     }
 
+    /// <summary>
+    /// La vista «Propuestas» de la bandeja (L-16) sale de la misma definición de propuesta pendiente que esta fila: al descartar y al
+    /// deshacer el descarte el componente avisa a la página para que recargue la lista y su cifra.
+    /// </summary>
+    [Fact]
+    public async Task Descartar_y_Deshacer_avisan_a_la_pagina_para_que_recargue_la_lista()
+    {
+        Proponer();
+        var avisos = 0;
+        var componente = Render<RecordatorioPropuesto>(p => p
+            .Add(c => c.ConversacionId, _conversacionId)
+            .Add(c => c.Asunto, "Documentación de octubre")
+            .Add(c => c.Estado, EstadoConversacion.EsperandoRespuestaExterna)
+            .Add(c => c.OnDescartadoORestaurado, () => avisos++));
+        Revisar(componente);
+
+        Pulsar(componente, "Descartar");
+
+        avisos.Should().Be(1, "descartar cambia la lista de propuestas pendientes");
+        var aviso = Toasts.Mensajes.Should().ContainSingle(t => t.Mensaje == "Recordatorio descartado.").Subject;
+
+        await componente.InvokeAsync(() => aviso.OnAccion!());
+
+        avisos.Should().Be(2, "deshacer el descarte la devuelve a la lista");
+    }
+
     [Fact]
     public async Task Deshacer_devuelve_el_texto_que_el_Gestor_CAE_habia_editado()
     {

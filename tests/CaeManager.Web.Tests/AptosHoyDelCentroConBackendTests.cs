@@ -59,7 +59,7 @@ public class AptosHoyDelCentroConBackendTests
 
     private static ContratoAccesoDto Contrato(Guid empresaId) =>
         new(Guid.NewGuid(), ClienteId, CentroId, empresaId, new DateOnly(2020, 1, 1), new DateOnly(2099, 12, 31), null, true, true, null,
-            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null);
+            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, null, []);
 
     private static AptoHoyDto Fila(
         string nombre, EstadoAptitudInbound estado, string? requisito = null, SujetoDelRequisitoInbound? sujeto = null,

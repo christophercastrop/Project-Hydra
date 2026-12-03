@@ -23,7 +23,7 @@
 }
 
 /* Nivel Overlay (06 § 3). Panel lateral «Panel Formulario TALVEG»: ancho estándar de 480 px (una columna) o ancho de 640 px
-   (dos columnas, AnchoDrawer.Ancho); en móvil ocupa la pantalla entera. Relleno único de 24 px en cabecera, cuerpo y pie. */
+   (dos columnas o una columna decidida más ancha, AnchoDrawer.Ancho); en móvil ocupa la pantalla entera. Relleno único de 24 px en cabecera, cuerpo y pie. */
 .drawer-panel {
     background-color: var(--color-overlay);
     box-shadow: var(--shadow-overlay);

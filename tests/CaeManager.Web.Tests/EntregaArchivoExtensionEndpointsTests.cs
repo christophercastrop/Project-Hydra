@@ -260,7 +260,7 @@ public class EntregaArchivoExtensionEndpointsTests
         };
         if (autenticado)
             cliente.DefaultRequestHeaders.Add("Authorization",
-                "Extension " + TokenSesionExtension.Proteger(_proteccion, Usuario, sello, sesion ?? Guid.NewGuid(), MarcasSesionDePrueba.Recientes()));
+                "Extension " + TokenSesionExtension.Proteger(_proteccion, Usuario, sello, sesion ?? Guid.NewGuid(), MarcasSesionDePrueba.Recientes(), 0));
         return cliente;
     }
 

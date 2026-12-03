@@ -32,9 +32,11 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         "20261101140000_TrazaPropiaDePurgas:TrazasPurga",
         "20261101163000_AnadeEnviosAvisoIncidenteSeguridad:EnviosAvisoIncidenteSeguridad",
         "20261112110000_CaducidadYBorradoSolicitudesAlta:TrazasPurga",
+        // Entró en main antes que esta regla (auditoría de plataforma, O0-2): misma deuda, no una excepción revisada.
+        "20261130210904_AnadeRegistrosAuditoriaPlataforma:RegistrosAuditoriaPlataforma",
     };
 
-    private const int TopeDeGuardasAnteriores = 3;
+    private const int TopeDeGuardasAnteriores = 4;
 
     private const string AsignacionYCorte = "20261202195442_AnadeAsignacionYCorteLecturaInbound";
 
