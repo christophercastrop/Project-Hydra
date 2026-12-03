@@ -6,9 +6,9 @@ public interface IContratosAccesoQueryContext
 {
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
-    /// <summary>Actividades del catálogo base de cada contrato (Q-5), sin tracking. Ningún lector de negocio aún: B-15b.</summary>
+    /// <summary>Actividades del catálogo base de cada contrato (Q-5), sin tracking. Las lee la aptitud Inbound (B-15b).</summary>
     IQueryable<ActividadContrato> ActividadesContrato { get; }
 
-    /// <summary>Riesgos del catálogo base de cada contrato (CA-4), sin tracking. Ningún lector de negocio aún: B-15b.</summary>
+    /// <summary>Riesgos del catálogo base de cada contrato (CA-4), sin tracking. La aptitud Inbound solo lee los Validados (B-15b).</summary>
     IQueryable<RiesgoContrato> RiesgosContrato { get; }
 }

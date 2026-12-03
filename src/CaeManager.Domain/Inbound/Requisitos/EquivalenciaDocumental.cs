@@ -10,7 +10,9 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 ///
 /// <para>
 /// Solo cubre un requisito del mismo sujeto (un documento de Trabajador no acredita a la Empresa contratista) y nunca el
-/// suyo propio. No se borra: se retira con <see cref="Activa"/>. Cómo cuenta en la resolución por capas lo decide B-15.
+/// suyo propio. No se borra: se retira con <see cref="Activa"/>. En la resolución por capas
+/// (<see cref="ResolucionRequisitosPorCapas"/>, B-15) una activa cubre el requisito al que apunta como su propio tipo, y solo
+/// ese nivel: si otra capa pide el mismo tipo sin la equivalencia, ese nivel sigue pidiendo el tipo propio.
 /// </para>
 /// </summary>
 public sealed class EquivalenciaDocumental : EntidadBase
