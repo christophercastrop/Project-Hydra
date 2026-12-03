@@ -91,7 +91,32 @@ public class CentrosOrdenacionSqlTests : IAsyncLifetime
             _ => throw new ArgumentOutOfRangeException(nameof(columna), columna, "Columna no cubierta por el test.")
         };
 
-    private async Task<ResultadoPaginado<CentroListaDto>> ObtenerAsync(string? columna, bool descendente)
+    /// <summary>
+    /// El listado de Centros pide siempre la franja de estado, así que va por el camino con estado: de todos los Centros lee
+    /// solo las columnas que compara el orden pedido (una proyección distinta por columna) y la fila entera solo de la
+    /// página. Cada una de esas proyecciones tiene que traducirse en PostgreSQL y dar el mismo orden y la misma página que el
+    /// camino que pagina en SQL.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(CentroListaDto.Nombre))]
+    [InlineData(nameof(CentroListaDto.CodigoCentro))]
+    [InlineData(nameof(CentroListaDto.ClienteRazonSocial))]
+    [InlineData(nameof(CentroListaDto.EmpresaRazonSocial))]
+    public async Task Con_la_franja_de_estado_cada_columna_ordena_igual_que_el_camino_que_pagina_en_SQL(string columna)
+    {
+        foreach (var descendente in new[] { false, true })
+        {
+            var conFranja = await ObtenerAsync(columna, descendente, conRecuentosPorEstado: true);
+            var sinFranja = await ObtenerAsync(columna, descendente);
+
+            conFranja.TotalElementos.Should().Be(2);
+            conFranja.RecuentosPorEstado.Should().NotBeNull();
+            conFranja.Elementos.Select(c => (c.Id, c.Nombre, c.CodigoCentro, c.ClienteRazonSocial, c.EmpresaRazonSocial))
+                .Should().Equal(sinFranja.Elementos.Select(c => (c.Id, c.Nombre, c.CodigoCentro, c.ClienteRazonSocial, c.EmpresaRazonSocial)));
+        }
+    }
+
+    private async Task<ResultadoPaginado<CentroListaDto>> ObtenerAsync(string? columna, bool descendente, bool conRecuentosPorEstado = false)
     {
         await using var contexto = CrearContexto();
         var handler = new ObtenerCentrosQueryHandler(
@@ -99,7 +124,8 @@ public class CentrosOrdenacionSqlTests : IAsyncLifetime
             new CalculoEstadoCentroService(contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto), new CaeManager.Application.EstadoMaterializado.LectorEstadoCentros(contexto));
 
         return await handler.Handle(
-            new ObtenerCentrosQuery(null, null, Estado: null, OrdenarPor: columna, Descendente: descendente),
+            new ObtenerCentrosQuery(null, null, Estado: null, OrdenarPor: columna, Descendente: descendente,
+                ConRecuentosPorEstado: conRecuentosPorEstado),
             CancellationToken.None);
     }
 
