@@ -97,6 +97,17 @@ public class ParticipacionContratoAccesoTests
     }
 
     [Fact]
+    public void Una_participacion_eliminada_no_esta_vigente_ningun_dia()
+    {
+        var participacion = Contrato(Guid.NewGuid()).Participaciones.Single();
+        participacion.VigenteEn(Inicio.AddDays(1)).Should().BeTrue("control");
+
+        participacion.MarcarComoEliminado(Usuario);
+
+        participacion.VigenteEn(Inicio.AddDays(1)).Should().BeFalse();
+    }
+
+    [Fact]
     public void Vincular_el_contrato_refleja_el_Tenant_TEC_solo_en_las_participaciones_de_su_Empresa_contratista()
     {
         var primera = Guid.NewGuid();

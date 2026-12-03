@@ -162,7 +162,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// evidencias propias de su contrato (y no de un «No apto» ajeno) y, si no hay ninguna así o hay varias, la del contrato más
 /// reciente; (b) si el estado de la fila procede de un «No apto» de otro contrato, la proyección completa cita el contrato que
 /// lo tiene (el vigente que bloquea o, si es por el corte, el de emisión más reciente), con su Empresa e identidad, salvo que
-/// ese contrato no cuente (no tiene fila ni Empresa en el listado). En la proyección restringida la fila cita, en cambio, el
+/// ese contrato no cuente o el Tenant TEC del Trabajador no tenga en él participación vigente (no tiene fila ni Empresa en el
+/// listado). En la proyección restringida la fila cita, en cambio, el
 /// contrato, la Empresa y la identidad (nombre y DNI parcial) del contrato más reciente que
 /// cuenta. (9) En una fila Apto de
 /// la proyección completa, el próximo vencimiento puede ser el del certificado de aptitud (una revisión anticipada que fija el médico); solo lo ve quien tiene
@@ -206,8 +207,9 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// <summary>
     /// Proyección completa: si el estado de la fila depende de un «No apto» de otro contrato (la fila salió de un contrato cuyas
     /// evidencias propias no lo dan), cita el contrato, la Empresa contratista y la identidad del contrato que tiene ese «No apto»,
-    /// no el contrato que solo lo sufre. Si ese contrato no cuenta (Suspendido, Finalizado...) no se cita: no tiene fila ni
-    /// Empresa en el listado, y la fila se queda con el contrato que la produjo.
+    /// no el contrato que solo lo sufre. Si ese contrato no cuenta (Suspendido, Finalizado...), o cuenta pero el Tenant TEC del
+    /// Trabajador no tiene hoy en él una participación vigente (IN-44, parte 2c1), no se cita: no tiene fila ni Empresa en el
+    /// listado, y la fila se queda con el contrato que la produjo.
     /// </summary>
     private static AptoHoyDto CitarElContratoDelNoApto(
         AptoHoyDto fila, Guid? contratoOrigenId, EvaluacionAptitudCentro evaluacion)

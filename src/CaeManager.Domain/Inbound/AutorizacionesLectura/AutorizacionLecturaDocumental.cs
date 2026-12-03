@@ -158,8 +158,9 @@ public class AutorizacionLecturaDocumental : EntidadConTenant, IVersionable
     /// <summary>
     /// Sin revocar y dentro de su vigencia; el primer y el último día cuentan como vigentes. Es la versión en memoria
     /// de <see cref="EstaVigenteEn"/>: un test de dominio comprueba que las dos coinciden en cada borde. Que la lectura
-    /// surta efecto exige además el contrato de acceso vigente y vinculado: lo comprueban, con este mismo criterio escrito
-    /// en SQL, las funciones <c>app_inbound_*</c> de la migración <c>AnadeLecturaInboundEntreTenants</c>.
+    /// surta efecto exige además el contrato de acceso vigente y una participación vigente y vinculada del Tenant que
+    /// autoriza (IN-44, parte 2b3): lo comprueban las funciones <c>app_inbound_*</c>, que escriben en SQL este mismo criterio
+    /// de vigencia de la autorización (migraciones <c>AnadeLecturaInboundEntreTenants</c> y <c>LecturaInboundPorParticipacion</c>).
     /// </summary>
     public bool VigenteEn(DateOnly fecha) =>
         RevocadaEnUtc == null

@@ -469,11 +469,17 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
 
         var clave = Guid.NewGuid();
         await RegistrarAsync(_tceX, _usuarioX, _lugarX, _credencialX, clave);
-        (await CitadaAsync(clave)).Should().Be(deSuEmpresa, "el dominio aún no escribe la participación: la pone la base");
+        (await CitadaAsync(clave)).Should().Be(deSuEmpresa, "sin participación en el lugar, la pone la base");
+
+        // IN-44, parte 2c2: la que escribe el dominio (la vigente que dio la aptitud) se guarda tal cual.
+        clave = Guid.NewGuid();
+        await RegistrarAsync(_tceX, _usuarioX, _lugarX with { ParticipacionContratoAccesoId = deSuEmpresa }, _credencialX, clave);
+        (await CitadaAsync(clave)).Should().Be(deSuEmpresa);
 
         await RechazaAsync(otraEmpresa, null, "una Empresa contratista que no participa en el contrato no registra");
 
-        // Por el repositorio: el rechazo sube como error, pero el lote no queda en el contexto para el siguiente guardado.
+        // Por el repositorio: el rechazo sube como error de dominio (parte 2c2), con el de la base dentro, y el lote no queda en
+        // el contexto para el siguiente guardado.
         await using (var circuito = Contexto(_tceX.Id, _usuarioX))
         {
             var repositorio = new RegistroAccesoRepository(circuito);
@@ -483,7 +489,8 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
                 new RegistroAcceso.LugarRegistroAcceso(_lugarX.CentroId, contrato, otraEmpresa),
                 new RegistroAcceso.Sujeto(_credencialX, _tecT.Id, _trabajador, "Ana Pérez"),
                 VeredictoRegistroAcceso.Autorizado, ahora, ahora, _usuarioX, null, Guid.NewGuid()));
-            (await FluentActions.Awaiting(() => repositorio.GuardarAsync()).Should().ThrowAsync<DbUpdateException>())
+            (await FluentActions.Awaiting(() => repositorio.GuardarAsync()).Should().ThrowAsync<RegistroSinParticipacionException>())
+                .Which.InnerException.Should().BeOfType<DbUpdateException>()
                 .Which.InnerException.Should().BeOfType<PostgresException>()
                 .Which.ConstraintName.Should().Be(RegistroAccesoConfiguration.FkParticipacion);
             circuito.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added,

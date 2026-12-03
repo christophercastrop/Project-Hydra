@@ -126,7 +126,8 @@ public class LecturaInboundPorParticipacionTests
         var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
             .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
-                .Any(o => Regex.IsMatch(o.Sql, @"\bFUNCTION\s+public\.app_inbound_tec_\w+\s*\(")))
+                .Any(o => Regex.IsMatch(
+                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_\w+""?\s*\(", RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
         definidoras.Should().BeEquivalentTo(

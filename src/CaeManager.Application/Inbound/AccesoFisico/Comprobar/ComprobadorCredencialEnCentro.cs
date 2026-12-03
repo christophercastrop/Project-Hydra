@@ -83,7 +83,12 @@ internal sealed class ComprobadorCredencialEnCentro(
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
-        return new CredencialComprobada(credencial, fechaMaxima, aptitud);
+        // La participación que ampara la entrada (parte 2c2): la misma que acaba de dar la aptitud.
+        var participacionId = aptitud is null
+            ? null
+            : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
+
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId);
     }
 
     private async Task<bool> PuedeOperarElCentroAsync(Guid centroId, bool completa, CancellationToken cancellationToken)
@@ -100,9 +105,10 @@ internal sealed class ComprobadorCredencialEnCentro(
 
 /// <summary>
 /// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
-/// participación vigente de su Tenant TEC).
+/// participación vigente de su Tenant TEC) y, con aptitud, la participación vigente que la da.
 /// </summary>
-internal sealed record CredencialComprobada(CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud)
+internal sealed record CredencialComprobada(
+    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {
