@@ -79,8 +79,8 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (_contratoX, _tipoX, _requisitoX, _requisitoQueSube) = await SembrarTceAsync(_tceX.Id, "X");
-        (_contratoY, _tipoY, _, _) = await SembrarTceAsync(_tceY.Id, "Y");
+        (_contratoX, _tipoX, _requisitoX, _requisitoQueSube, var tipoDelQueSube) = await SembrarTceAsync(_tceX.Id, "X");
+        (_contratoY, _tipoY, _, _, _) = await SembrarTceAsync(_tceY.Id, "Y");
 
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
@@ -90,7 +90,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
                 _contratoX, _requisitoX, _tipoX, SinBloqueo, "Visita puntual", _usuarioX, Hoy, null, Hoy);
             var inclusion = AjusteRequisitoContrato.Incluir(_contratoX, _tipoX, Inclusion, "Exigencia del contrato", _usuarioX, Hoy, null, Hoy);
             var delQueSube = AjusteRequisitoContrato.Modificar(
-                _contratoX, _requisitoQueSube, _tipoX, SinBloqueo, "Nivel que cambia", _usuarioX, Hoy, null, Hoy);
+                _contratoX, _requisitoQueSube, tipoDelQueSube, SinBloqueo, "Nivel que cambia", _usuarioX, Hoy, null, Hoy);
             contexto.ActividadesContrato.Add(actividad);
             contexto.RiesgosContrato.Add(riesgo);
             contexto.AjustesRequisitoContrato.AddRange(modificacion, inclusion, delQueSube);
@@ -100,7 +100,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
         }
     }
 
-    private async Task<(Guid Contrato, TipoDocumento Tipo, RequisitoPlantilla Requisito, RequisitoPlantilla QueSube)> SembrarTceAsync(
+    private async Task<(Guid Contrato, TipoDocumento Tipo, RequisitoPlantilla Requisito, RequisitoPlantilla QueSube, TipoDocumento TipoDelQueSube)> SembrarTceAsync(
         Guid tenantId, string sufijo)
     {
         await using var contexto = Contexto(tenantId);
@@ -123,7 +123,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
         var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
-        return (contrato.Id, tipo, requisito, queSube);
+        return (contrato.Id, tipo, requisito, queSube, otroTipo);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
