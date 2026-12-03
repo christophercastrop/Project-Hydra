@@ -530,9 +530,11 @@ public partial class SelectorClienteActivo
     /// nombre y el logo del marco, y se añaden al final, en orden, los Tenants que solo alcanza la vía Inbound. Un Tenant
     /// del marco sin entradas con papel (vía heredada, o lista por papel vacía tras una desconexión) queda como estaba, y
     /// uno que llega por la vía heredada y además por Inbound conserva su entrada sin papel junto a la de Inbound: la vía
-    /// heredada sigue siendo una opción autorizada y la única desde la que se vuelve a ella.
+    /// heredada sigue siendo una opción autorizada y la única desde la que se vuelve a ella. Cada entrada con papel
+    /// conserva su marca <see cref="ClienteAutorizadoDto.EsDeMiCartera"/> (Q25, opción B). Pública para poder probarla
+    /// (función pura, sin InternalsVisibleTo en CaeManager.Web).
     /// </summary>
-    internal static IReadOnlyList<ClienteAutorizadoDto> ConPapeles(
+    public static IReadOnlyList<ClienteAutorizadoDto> ConPapeles(
         IReadOnlyList<ClienteAutorizadoDto> marco, IReadOnlyList<ClienteAutorizadoDto> porPapel)
     {
         var resultado = new List<ClienteAutorizadoDto>();
@@ -542,7 +544,7 @@ public partial class SelectorClienteActivo
                 ? []
                 : porPapel.Where(p => !p.EsOrigen && p.TenantId == cliente.TenantId).ToList();
             if (!delTenant.Any(p => p.Servicio is not null)) resultado.Add(cliente);
-            else resultado.AddRange(delTenant.Select(p => cliente with { Servicio = p.Servicio }));
+            else resultado.AddRange(delTenant.Select(p => cliente with { Servicio = p.Servicio, EsDeMiCartera = p.EsDeMiCartera }));
         }
 
         var delMarco = marco.Select(c => c.TenantId).ToHashSet();
