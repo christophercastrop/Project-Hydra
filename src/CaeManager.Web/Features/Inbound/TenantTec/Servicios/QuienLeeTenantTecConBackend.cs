@@ -33,6 +33,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         [ConsentimientoLecturaErrores.SinRevocacion.Codigo] = "QlErrorSinRevocacion",
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "QlErrorSinContrato",
         [AutorizacionLecturaAutoridad.SoloAdministrador.Codigo] = "QlErrorSinPermiso",
+        // B9-2: el Administrador que opera la organización desde otra (Operador CAE externo, encargo) no la decide.
+        [AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo] = "QlErrorSinCuentaPropia",
     };
 
     public bool Disponible => true;

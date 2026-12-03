@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
@@ -103,6 +104,10 @@ public class QuienLeeTenantTecConBackendTests
 
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
         (await servicio.AutorizarAsync(Tce)).Mensaje.Should().Be("QlErrorSinRevocacion");
+
+        // B9-2: el Administrador que opera la organización desde otra recibe su motivo, no el de «no eres Administrador».
+        mediador.Resultado = Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
+        (await servicio.RevocarAsync(Tce)).Mensaje.Should().Be("QlErrorSinCuentaPropia");
 
         mediador.Resultado = Result.Fallo(Error.Crear("Otro.Codigo", "texto interno"));
         (await servicio.RevocarAsync(Tce)).Mensaje.Should().BeNull("un código sin traducir cae al mensaje genérico de la página");

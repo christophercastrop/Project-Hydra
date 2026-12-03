@@ -7,8 +7,9 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
 /// <summary>
 /// Errores de negocio del consentimiento único de lectura documental y de la revocación por Tenant TCE (B-09b). La
-/// autoridad no se repite aquí: es <see cref="AutorizacionLecturaAutoridad"/> (solo rol efectivo Administrador, B9-2,
-/// «como ya exige el Command actual»), después de la capacidad ParticipanteTec de <c>IAutorizacionInbound</c>.
+/// autoridad no se repite aquí: es <see cref="AutorizacionLecturaAutoridad"/> (rol efectivo Administrador y, además, una
+/// cuenta Administrador del propio Tenant TEC: B9-2, Chris, 2026-12-03), después de la capacidad ParticipanteTec de
+/// <c>IAutorizacionInbound</c>.
 /// Los textos los ve el Administrador del Tenant TEC: sin jerga interna. Deuda terminológica: «cliente» a secas es aquí
 /// el Tenant TCE lector (el Cliente empresarial de la Relación Empresarial); la Web traduce estos códigos con sus textos.
 /// </summary>

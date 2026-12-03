@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
@@ -23,10 +24,12 @@ namespace CaeManager.Application.Tests.Inbound.ConsentimientoLectura;
 
 /// <summary>
 /// Consentimiento único de lectura documental y revocación por Tenant TCE (B-09b, PR 1). Solo los da, revoca y restablece
-/// el Administrador del Tenant TEC (B9-2, «como ya exige el Command actual»): con la puerta real
+/// una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03): con la puerta real
 /// <see cref="AutorizacionInbound"/>, el Gestor CAE, Consulta, el papel Inbound y una Sesión Privilegiada de Soporte
 /// TALVEG (sin papel ni rol de negocio) se quedan en ParticipanteTec; con una puerta que deja pasar, un rol que no es
-/// Administrador se queda en <see cref="AutorizacionLecturaAutoridad.SoloAdministrador"/>. Ninguno guarda nada.
+/// Administrador se queda en <see cref="AutorizacionLecturaAutoridad.SoloAdministrador"/>; y el Administrador de un
+/// Operador CAE externo que opera el Tenant, en <see cref="AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia"/>.
+/// Ninguno guarda nada.
 /// </summary>
 public class ConsentimientoLecturaHandlersTests
 {
@@ -39,13 +42,33 @@ public class ConsentimientoLecturaHandlersTests
     private readonly LectorFalso _lector = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly AdministradoresDelTenantFalsos _cuentas = new();
     private readonly List<Trabajador> _trabajadores = [];
 
     public ConsentimientoLecturaHandlersTests() =>
         _lector.Contratos.Add(new ContratoVinculadoTecDto(Guid.NewGuid(), _tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta",
             "Activo", new DateOnly(2026, 1, 1), null, null));
 
-    private static UsuarioConPapel Admin() => new(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen);
+    /// <summary>El Administrador del Tenant TEC: rol efectivo Administrador y cuenta Administrador del propio Tenant en la base.</summary>
+    private UsuarioConPapel Admin()
+    {
+        var usuarioId = Guid.NewGuid();
+        _cuentas.Con(usuarioId, _tenantPropio);
+        return new UsuarioConPapel(usuarioId, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+    }
+
+    /// <summary>
+    /// El Administrador de un Operador CAE externo que opera el Tenant TEC, por Asignación de Operación Outbound o con
+    /// encargo pleno: rol efectivo Administrador y la capacidad ParticipanteTec, pero su cuenta es Administrador de otro
+    /// Tenant (B9-2).
+    /// </summary>
+    private UsuarioConPapel AdministradorDeOperadorCaeExterno(PapelActivo papel)
+    {
+        var usuarioId = Guid.NewGuid();
+        var tenantOperador = Guid.NewGuid();
+        _cuentas.Con(usuarioId, tenantOperador);
+        return new UsuarioConPapel(usuarioId, Administrador, papel, tenantOperador);
+    }
 
     // ── Autoridad ─────────────────────────────────────────────────────────────────────
 
@@ -102,20 +125,53 @@ public class ConsentimientoLecturaHandlersTests
         _lector.Llamadas.Should().Be(0, "el rol se mira antes de leer nada");
     }
 
-    [Theory]
-    [InlineData(PapelActivo.TenantDeOrigen)]
-    [InlineData(PapelActivo.Outbound)]
-    public async Task El_Administrador_del_Tenant_TEC_da_el_consentimiento_en_su_Tenant_o_como_Operador_CAE_que_lo_opera(PapelActivo papel)
+    [Fact]
+    public async Task El_Administrador_del_Tenant_TEC_con_cuenta_propia_da_el_consentimiento()
     {
-        var usuario = new UsuarioConPapel(Guid.NewGuid(), Administrador, papel);
-
-        var resultado = await Dar(usuario).Handle(new DarConsentimientoLecturaCommand("v1"), CancellationToken.None);
+        var resultado = await Dar(Admin()).Handle(new DarConsentimientoLecturaCommand("v1"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var consentimiento = _repositorio.Consentimientos.Should().ContainSingle().Subject;
         consentimiento.VersionTexto.Should().Be("v1");
         consentimiento.EstaRevocado.Should().BeFalse();
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    // B9-2 (Chris, 2026-12-03): pasa ParticipanteTec y tiene rol efectivo Administrador, pero su cuenta es de otro Tenant.
+    // Outbound: Asignación de Operación; TenantDeOrigen: la vía sin papel de Operación, como el encargo pleno.
+    [Theory]
+    [InlineData(PapelActivo.Outbound)]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    public async Task El_Administrador_de_un_Operador_CAE_externo_no_da_revoca_ni_restablece_y_no_se_lee_ni_guarda_nada(PapelActivo papel)
+    {
+        PrepararRevocacionVigente(_otroTce);
+        var consentimiento = PrepararConsentimiento();
+        var usuario = AdministradorDeOperadorCaeExterno(papel);
+
+        foreach (var resultado in await EjecutarTodosAsync(usuario, new AutorizacionInbound(usuario)))
+        {
+            resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+            resultado.Error.Mensaje.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound");
+        }
+
+        AssertSinCambios(consentimiento);
+        _lector.Llamadas.Should().Be(0, "la autoridad se mira antes de leer con qué Tenants hay contratos");
+
+        // B9-2 habla de dar, revocar y restablecer: ver el panorama sigue con el rol efectivo Administrador.
+        (await Quien(usuario, new AutorizacionInbound(usuario)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None))
+            .Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Una_cuenta_del_Tenant_TEC_que_ya_no_es_Administrador_en_la_base_no_da_el_consentimiento_aunque_la_sesion_lo_diga()
+    {
+        var degradada = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+
+        var resultado = await Dar(degradada).Handle(new DarConsentimientoLecturaCommand("v1"), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        _repositorio.Consentimientos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     // ── Consentimiento ────────────────────────────────────────────────────────────────
@@ -426,8 +482,9 @@ public class ConsentimientoLecturaHandlersTests
         (await RevocarTce(Admin()).Handle(new RevocarLecturaTenantTceCommand(_tenantPropio), CancellationToken.None))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo);
 
+        // Sin Tenant resuelto no hay cuenta del propio Tenant que comprobar: falla cerrado en la autoridad (B9-2).
         (await RevocarTce(Admin(), sinTenant: true).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None))
-            .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo);
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
 
         _repositorio.Revocaciones.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -437,18 +494,21 @@ public class ConsentimientoLecturaHandlersTests
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
     private DarConsentimientoLecturaCommandHandler Dar(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
-        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte);
+        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
+            new TenantActualFalso(_tenantPropio), _cuentas);
 
     private RevocarConsentimientoLecturaCommandHandler RevocarGlobal(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
-        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte);
+        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
+            new TenantActualFalso(_tenantPropio), _cuentas);
 
     private RevocarLecturaTenantTceCommandHandler RevocarTce(
         ICurrentUserService usuario, IAutorizacionInbound? puerta = null, bool sinTenant = false) =>
         new(_repositorio, _lector, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario),
-            new TenantActualFalso(sinTenant ? null : _tenantPropio), _descarte);
+            new TenantActualFalso(sinTenant ? null : _tenantPropio), _descarte, _cuentas);
 
     private RestablecerLecturaTenantTceCommandHandler Restablecer(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
-        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte);
+        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
+            new TenantActualFalso(_tenantPropio), _cuentas);
 
     private ObtenerQuienLeeQueryHandler Quien(ICurrentUserService usuario, IAutorizacionInbound puerta, IDirectorioUsuariosService? directorio = null) =>
         new(new QueryContextFalso(_repositorio), _lector, new TrabajadoresFalsos(_trabajadores),
@@ -585,8 +645,8 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     /// <summary><see cref="CurrentUserServiceFalso"/> con el papel activo que decide la capacidad ParticipanteTec.</summary>
-    private sealed class UsuarioConPapel(Guid? usuarioId, string? rol, PapelActivo papel)
-        : CurrentUserServiceFalso(usuarioId, rol), ICurrentUserService
+    private sealed class UsuarioConPapel(Guid? usuarioId, string? rol, PapelActivo papel, Guid? tenantOrigenId = null)
+        : CurrentUserServiceFalso(usuarioId, rol, tenantOrigenId), ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }

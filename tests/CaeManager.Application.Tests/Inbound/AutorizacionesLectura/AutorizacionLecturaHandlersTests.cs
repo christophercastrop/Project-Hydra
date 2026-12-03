@@ -15,8 +15,9 @@ namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Autorización de lectura que el Tenant de la Empresa contratista concede al Tenant del Cliente
-/// empresarial (M1, PR 2). Solo la concede, amplía, recorta o revoca el rol efectivo Administrador;
-/// cualquier otro rol falla sin guardar nada. Los Trabajadores se comprueban contra el propio Tenant: uno
+/// empresarial (M1, PR 2). Solo la concede, amplía, recorta o revoca el rol efectivo Administrador con una cuenta
+/// Administrador del propio Tenant (B9-2, Chris, 2026-12-03); cualquier otro rol, y el Administrador de un Operador CAE
+/// externo que opera el Tenant, fallan sin guardar nada. Los Trabajadores se comprueban contra el propio Tenant: uno
 /// de otro Tenant no existe para el handler (en la base lo oculta RLS y lo repite la FK compuesta).
 /// </summary>
 public class AutorizacionLecturaHandlersTests
@@ -30,6 +31,7 @@ public class AutorizacionLecturaHandlersTests
     private readonly AutorizacionLecturaRepositorioFalso _repositorio = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly AdministradoresDelTenantFalsos _cuentas = new();
     private readonly Trabajador _trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Pérez", "12345678Z");
     private readonly Trabajador _otroTrabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Luis", "García", "00000000T");
 
@@ -38,10 +40,46 @@ public class AutorizacionLecturaHandlersTests
 
     public static TheoryData<string?> RolesQueNoConceden => ["GestorCae", "CoordinadorCae", "Consulta", "DireccionCae", null];
 
-    private static CurrentUserServiceFalso Usuario(string? rol) => new(Guid.NewGuid(), rol);
+    /// <summary>
+    /// Una cuenta del Tenant indicado (por defecto el propio) con ese rol efectivo. Si el rol es Administrador, la cuenta
+    /// también lo es en la base: el Administrador del propio Tenant.
+    /// </summary>
+    private CurrentUserServiceFalso Usuario(string? rol, Guid? tenantDeLaCuenta = null)
+    {
+        var usuarioId = Guid.NewGuid();
+        var tenant = tenantDeLaCuenta ?? _tenantPropio;
+        if (rol == Administrador)
+            _cuentas.Con(usuarioId, tenant);
+        return new CurrentUserServiceFalso(usuarioId, rol, tenant);
+    }
+
+    /// <summary>
+    /// El Administrador de un Operador CAE externo que opera el Tenant (por Asignación de Operación o con encargo pleno):
+    /// su rol efectivo aquí es Administrador, pero su cuenta es Administrador de otro Tenant (B9-2).
+    /// </summary>
+    private CurrentUserServiceFalso AdministradorDeOperadorCaeExterno()
+    {
+        var usuarioId = Guid.NewGuid();
+        var tenantOperador = Guid.NewGuid();
+        _cuentas.Con(usuarioId, tenantOperador);
+        return new CurrentUserServiceFalso(usuarioId, Administrador, tenantOperador);
+    }
 
     private ConcederAutorizacionLecturaCommandHandler Conceder(string? rol, Guid? tenantActual = null) =>
-        new(_repositorio, _trabajadores, Usuario(rol), new TenantActualFijo(tenantActual ?? _tenantPropio), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite());
+        Conceder(Usuario(rol, tenantActual), tenantActual);
+
+    private ConcederAutorizacionLecturaCommandHandler Conceder(CurrentUserServiceFalso usuario, Guid? tenantActual = null) =>
+        new(_repositorio, _trabajadores, usuario, new TenantActualFijo(tenantActual ?? _tenantPropio), TimeProvider.System, _unitOfWork,
+            new AutorizacionInboundQuePermite(), _cuentas);
+
+    private AsignarTrabajadoresAutorizacionCommandHandler Asignar(CurrentUserServiceFalso usuario) =>
+        new(_repositorio, _trabajadores, usuario, _unitOfWork, new AutorizacionInboundQuePermite(), new TenantActualFijo(_tenantPropio), _cuentas);
+
+    private RetirarTrabajadorAutorizacionCommandHandler Retirar(CurrentUserServiceFalso usuario) =>
+        new(_repositorio, usuario, _unitOfWork, new AutorizacionInboundQuePermite(), new TenantActualFijo(_tenantPropio), _cuentas);
+
+    private RevocarAutorizacionLecturaCommandHandler Revocar(CurrentUserServiceFalso usuario) =>
+        new(_repositorio, usuario, TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite(), new TenantActualFijo(_tenantPropio), _cuentas);
 
     private ConcederAutorizacionLecturaCommand ComandoConceder(params Guid[] trabajadorIds) =>
         new(_tenantDestinatario, _contrato, true, Desde, null, trabajadorIds);
@@ -147,13 +185,13 @@ public class AutorizacionLecturaHandlersTests
         var autorizacion = Existente(trabajadorIds: [_trabajador.Id]);
         var version = autorizacion.Version;
 
-        (await new AsignarTrabajadoresAutorizacionCommandHandler(_repositorio, _trabajadores, Usuario(rol), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Asignar(Usuario(rol))
                 .Handle(new AsignarTrabajadoresAutorizacionCommand(autorizacion.Id, [_otroTrabajador.Id]), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
-        (await new RetirarTrabajadorAutorizacionCommandHandler(_repositorio, Usuario(rol), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Retirar(Usuario(rol))
                 .Handle(new RetirarTrabajadorAutorizacionCommand(autorizacion.Id, _trabajador.Id, version), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
-        (await new RevocarAutorizacionLecturaCommandHandler(_repositorio, Usuario(rol), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Revocar(Usuario(rol))
                 .Handle(new RevocarAutorizacionLecturaCommand(autorizacion.Id, version), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
 
@@ -168,11 +206,11 @@ public class AutorizacionLecturaHandlersTests
     {
         var inexistente = Guid.NewGuid(); // también la de otro Tenant: RLS la oculta igual
 
-        var asignar = await new AsignarTrabajadoresAutorizacionCommandHandler(_repositorio, _trabajadores, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        var asignar = await Asignar(Usuario(Administrador))
             .Handle(new AsignarTrabajadoresAutorizacionCommand(inexistente, [_trabajador.Id]), CancellationToken.None);
-        var retirar = await new RetirarTrabajadorAutorizacionCommandHandler(_repositorio, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        var retirar = await Retirar(Usuario(Administrador))
             .Handle(new RetirarTrabajadorAutorizacionCommand(inexistente, _trabajador.Id), CancellationToken.None);
-        var revocar = await new RevocarAutorizacionLecturaCommandHandler(_repositorio, Usuario(Administrador), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite())
+        var revocar = await Revocar(Usuario(Administrador))
             .Handle(new RevocarAutorizacionLecturaCommand(inexistente), CancellationToken.None);
 
         foreach (var resultado in new[] { asignar, retirar, revocar })
@@ -189,13 +227,13 @@ public class AutorizacionLecturaHandlersTests
         var autorizacion = Existente(revocada: true, trabajadorIds: [_trabajador.Id]);
         var version = autorizacion.Version;
 
-        (await new AsignarTrabajadoresAutorizacionCommandHandler(_repositorio, _trabajadores, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Asignar(Usuario(Administrador))
                 .Handle(new AsignarTrabajadoresAutorizacionCommand(autorizacion.Id, [_otroTrabajador.Id], version), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.Revocada.Codigo);
-        (await new RetirarTrabajadorAutorizacionCommandHandler(_repositorio, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Retirar(Usuario(Administrador))
                 .Handle(new RetirarTrabajadorAutorizacionCommand(autorizacion.Id, _trabajador.Id, version), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.Revocada.Codigo);
-        (await new RevocarAutorizacionLecturaCommandHandler(_repositorio, Usuario(Administrador), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Revocar(Usuario(Administrador))
                 .Handle(new RevocarAutorizacionLecturaCommand(autorizacion.Id, version), CancellationToken.None))
             .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.Revocada.Codigo);
 
@@ -208,7 +246,7 @@ public class AutorizacionLecturaHandlersTests
     {
         var autorizacion = Existente();
 
-        var resultado = await new AsignarTrabajadoresAutorizacionCommandHandler(_repositorio, _trabajadores, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        var resultado = await Asignar(Usuario(Administrador))
             .Handle(new AsignarTrabajadoresAutorizacionCommand(autorizacion.Id, [_trabajador.Id, Guid.NewGuid()]), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
@@ -221,12 +259,12 @@ public class AutorizacionLecturaHandlersTests
     {
         var autorizacion = Existente(trabajadorIds: [_trabajador.Id]);
 
-        (await new AsignarTrabajadoresAutorizacionCommandHandler(_repositorio, _trabajadores, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Asignar(Usuario(Administrador))
                 .Handle(new AsignarTrabajadoresAutorizacionCommand(autorizacion.Id, [_trabajador.Id, _otroTrabajador.Id]), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         _repositorio.Trabajadores.Select(t => t.TrabajadorId).Should().BeEquivalentTo([_trabajador.Id, _otroTrabajador.Id]);
 
-        (await new RetirarTrabajadorAutorizacionCommandHandler(_repositorio, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        (await Retirar(Usuario(Administrador))
                 .Handle(new RetirarTrabajadorAutorizacionCommand(autorizacion.Id, _trabajador.Id, autorizacion.Version), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
         _repositorio.Trabajadores.Select(t => t.TrabajadorId).Should().Equal(_otroTrabajador.Id);
@@ -238,7 +276,7 @@ public class AutorizacionLecturaHandlersTests
     {
         var autorizacion = Existente(trabajadorIds: [_trabajador.Id]);
 
-        var resultado = await new RetirarTrabajadorAutorizacionCommandHandler(_repositorio, Usuario(Administrador), _unitOfWork, new AutorizacionInboundQuePermite())
+        var resultado = await Retirar(Usuario(Administrador))
             .Handle(new RetirarTrabajadorAutorizacionCommand(autorizacion.Id, _otroTrabajador.Id, autorizacion.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
@@ -249,16 +287,73 @@ public class AutorizacionLecturaHandlersTests
     public async Task Revocar_anota_al_usuario_y_guarda_una_vez()
     {
         var autorizacion = Existente();
-        var usuario = Guid.NewGuid();
+        var usuario = Usuario(Administrador);
 
-        var resultado = await new RevocarAutorizacionLecturaCommandHandler(
-                _repositorio, new CurrentUserServiceFalso(usuario, Administrador), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite())
+        var resultado = await Revocar(usuario)
             .Handle(new RevocarAutorizacionLecturaCommand(autorizacion.Id, autorizacion.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         autorizacion.EstaRevocada.Should().BeTrue();
-        autorizacion.RevocadaPorUsuarioId.Should().Be(usuario);
+        autorizacion.RevocadaPorUsuarioId.Should().Be(await usuario.ObtenerUsuarioActualIdAsync());
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    // ── B9-2: solo una cuenta Administrador del propio Tenant ───────────────────────────
+
+    [Fact]
+    public async Task El_Administrador_de_un_Operador_CAE_externo_no_concede_y_no_se_lee_ni_guarda_nada()
+    {
+        var resultado = await Conceder(AdministradorDeOperadorCaeExterno()).Handle(ComandoConceder(_trabajador.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        resultado.Error.Mensaje.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound");
+        _repositorio.Autorizaciones.Should().BeEmpty();
+        _repositorio.Trabajadores.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_Administrador_de_un_Operador_CAE_externo_no_amplia_recorta_ni_revoca_una_autorizacion()
+    {
+        var autorizacion = Existente(trabajadorIds: [_trabajador.Id]);
+        var version = autorizacion.Version;
+
+        (await Asignar(AdministradorDeOperadorCaeExterno())
+                .Handle(new AsignarTrabajadoresAutorizacionCommand(autorizacion.Id, [_otroTrabajador.Id], version), CancellationToken.None))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        (await Retirar(AdministradorDeOperadorCaeExterno())
+                .Handle(new RetirarTrabajadorAutorizacionCommand(autorizacion.Id, _trabajador.Id, version), CancellationToken.None))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        (await Revocar(AdministradorDeOperadorCaeExterno())
+                .Handle(new RevocarAutorizacionLecturaCommand(autorizacion.Id, version), CancellationToken.None))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+
+        autorizacion.EstaRevocada.Should().BeFalse();
+        autorizacion.Version.Should().Be(version);
+        _repositorio.Trabajadores.Select(t => t.TrabajadorId).Should().Equal(_trabajador.Id);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_cuenta_del_propio_Tenant_que_ya_no_es_Administrador_en_la_base_no_concede_aunque_la_sesion_lo_diga()
+    {
+        // La sesión trae rol efectivo Administrador y la cuenta es del propio Tenant, pero en la base ya no lo es
+        // (degradada o desactivada con la sesión abierta): decide la base.
+        var degradada = new CurrentUserServiceFalso(Guid.NewGuid(), Administrador, _tenantPropio);
+
+        var resultado = await Conceder(degradada).Handle(ComandoConceder(_trabajador.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+        _repositorio.Autorizaciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_rol_efectivo_Administrador_no_se_pregunta_a_la_base()
+    {
+        await Conceder("GestorCae").Handle(ComandoConceder(_trabajador.Id), CancellationToken.None);
+
+        _cuentas.Consultas.Should().Be(0, "el rol efectivo se exige antes y la cuenta propia solo se añade, nunca lo sustituye");
     }
 
     [Fact]
@@ -266,7 +361,7 @@ public class AutorizacionLecturaHandlersTests
     {
         var autorizacion = Existente();
 
-        var resultado = await new RevocarAutorizacionLecturaCommandHandler(_repositorio, Usuario(Administrador), TimeProvider.System, _unitOfWork, new AutorizacionInboundQuePermite())
+        var resultado = await Revocar(Usuario(Administrador))
             .Handle(new RevocarAutorizacionLecturaCommand(autorizacion.Id, Guid.NewGuid()), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeFalse();

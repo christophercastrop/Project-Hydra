@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
@@ -26,6 +27,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -48,6 +51,9 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioTce = Guid.NewGuid();
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+
+    /// <summary>Cuenta de TEC que en la base es Gestor CAE, no Administrador (B9-2).</summary>
+    private readonly Guid _gestorTec = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private const string Pagador = "cus_PagadorConsentimientoCommands";
@@ -65,6 +71,7 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
             Cuenta(contexto, _usuarioTce, _tce.Id, roles[Roles.GestorCae]);
             Cuenta(contexto, _usuarioTec, _tec.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _usuarioOtroTec, _otroTec.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _gestorTec, _tec.Id, roles[Roles.GestorCae]);
 
             var propia = new Empresa("Cliente empresarial propia", "B10380186");
             var contratistaLocal = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
@@ -103,7 +110,7 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => Dar(c, u).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
             .EsExitoso.Should().BeTrue();
     }
 
@@ -114,14 +121,14 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     {
         await LeeAsync("control: consentimiento por el Command, contrato vinculado y par confirmado");
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => RevocarTce(c, u, _tec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("revocación vigente para el Tenant TCE");
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => RevocarTce(c, u, _tec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo);
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => Restablecer(c, u).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Restablecer(c, u, t).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue();
         await LeeAsync("revocación restablecida");
     }
@@ -130,17 +137,17 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task La_revocacion_por_Command_sobrevive_a_la_revocacion_global_y_al_consentimiento_nuevo_por_Command()
     {
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => RevocarTce(c, u, _tec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue();
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => RevocarGlobal(c, u).Handle(new RevocarConsentimientoLecturaCommand(), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(new RevocarConsentimientoLecturaCommand(), default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("consentimiento revocado");
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => Dar(c, u).Handle(new DarConsentimientoLecturaCommand("v2"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v2"), default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("la revocación del Tenant TCE sigue vigente con el consentimiento nuevo");
 
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u) => Restablecer(c, u).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Restablecer(c, u, t).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue();
         await LeeAsync("con el consentimiento nuevo y la revocación restablecida");
     }
@@ -148,11 +155,11 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_Tenant_TEC_no_escribe_ni_revoca_el_consentimiento_de_otro_ni_revoca_a_un_Tenant_TCE_sin_contrato()
     {
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => RevocarGlobal(c, u).Handle(new RevocarConsentimientoLecturaCommand(), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(new RevocarConsentimientoLecturaCommand(), default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinConsentimiento.Codigo, "el consentimiento de TEC no existe para OTRO_TEC");
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => RevocarTce(c, u, _otroTec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo, "OTRO_TEC no tiene ningún contrato con TCE");
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => Dar(c, u).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
             .EsExitoso.Should().BeTrue("el consentimiento de OTRO_TEC es suyo: no choca con el de TEC");
 
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
@@ -171,6 +178,45 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// B9-2 (Chris, 2026-12-03), bajo el runtime y con el predicado real leído en Identity: una cuenta de TEC que en la base
+    /// es Gestor CAE pero cuya sesión declara rol efectivo Administrador no da, no revoca y no restablece, y no deja filas.
+    /// </summary>
+    [Fact]
+    public async Task Una_cuenta_de_TEC_que_no_es_Administrador_en_la_base_no_decide_la_lectura_aunque_la_sesion_lo_declare()
+    {
+        await NingunaEscrituraDeAsync(_gestorTec, tenantDeLaSesion: null);
+    }
+
+    /// <summary>
+    /// B9-2: el Administrador de otra organización (cuenta Administrador de OTRO_TEC) que opera TEC, como haría el
+    /// Administrador de un Operador CAE externo por Asignación de Operación o con encargo pleno, tampoco decide la lectura.
+    /// </summary>
+    [Fact]
+    public async Task El_Administrador_con_cuenta_de_otro_Tenant_que_opera_TEC_no_decide_la_lectura()
+    {
+        await NingunaEscrituraDeAsync(_usuarioOtroTec, tenantDeLaSesion: _otroTec.Id);
+    }
+
+    private async Task NingunaEscrituraDeAsync(Guid usuario, Guid? tenantDeLaSesion)
+    {
+        var resultados = new[]
+        {
+            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v9"), default), tenantDeLaSesion),
+            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => RevocarGlobal(c, u, t).Handle(new RevocarConsentimientoLecturaCommand(), default), tenantDeLaSesion),
+            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default), tenantDeLaSesion),
+            await EjecutarAsync(_tec.Id, usuario, (c, u, t) => Restablecer(c, u, t).Handle(new RestablecerLecturaTenantTceCommand(_tce.Id), default), tenantDeLaSesion),
+        };
+
+        foreach (var resultado in resultados)
+            resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
+
+        (await ConsentimientosAsync(_tec.Id)).Should().ContainSingle().Which.Should().Be(("v1", false),
+            "ni se dio otro consentimiento ni se revocó el de TEC");
+        (await RevocacionesAsync(_tec.Id)).Should().Be(0, "no se revocó a ningún Tenant TCE");
+        await LeeAsync("la lectura que da TEC sigue igual");
+    }
+
+    /// <summary>
     /// B-09b, ronda 1: el panorama de un Tenant TEC bajo el runtime no muestra nada de otro Tenant TEC. OTRO_TEC siembra su
     /// propio consentimiento, un rechazo del par con TCE y una revocación de TCE; TEC sigue viendo a TCE confirmado, sin
     /// revocar y leyendo, con su propio consentimiento. OTRO_TEC ve a TCE solo por su revocación, sin contratos ni nombre.
@@ -178,14 +224,14 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_panorama_bajo_el_runtime_no_mezcla_lo_de_otro_Tenant_TEC()
     {
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => Dar(c, u).Handle(new DarConsentimientoLecturaCommand("otro-v7"), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("otro-v7"), default)))
             .EsExitoso.Should().BeTrue();
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
         {
             contexto.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Rechazar(_tce.Id, _usuarioOtroTec, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
         }
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => RevocarTce(c, u, _otroTec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue("OTRO_TEC tiene una confirmación propia del par con TCE");
         await LeeAsync("control: TCE lee de TEC y deja traza en TEC, no en OTRO_TEC");
 
@@ -215,26 +261,38 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
         tceDesdeOtro.UltimaLecturaUtc.Should().BeNull("la traza de las lecturas de TEC no es de OTRO_TEC");
     }
 
-    private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c);
+    private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
+        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
-    private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(CaeManagerDbContext c, ICurrentUserService u) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c);
+    private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
+        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
     private static RevocarLecturaTenantTceCommandHandler RevocarTce(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(new ConsentimientoLecturaRepository(c), new LectorContratosVinculadosTecEnBase(c), u, TimeProvider.System, c,
-            new PuertaQuePermite(), new TenantActualAmbiental { TenantId = tenant }, c);
+            new PuertaQuePermite(), new TenantActualAmbiental { TenantId = tenant }, c, Cuentas(c, tenant));
 
-    private static RestablecerLecturaTenantTceCommandHandler Restablecer(CaeManagerDbContext c, ICurrentUserService u) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c);
+    private static RestablecerLecturaTenantTceCommandHandler Restablecer(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
+        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
     private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u) =>
         new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite());
 
-    private async Task<Result> EjecutarAsync(Guid tenant, Guid usuario, Func<CaeManagerDbContext, ICurrentUserService, Task<Result>> accion)
+    /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
+    private static AdministradorDelTenantPropietarioEnBase Cuentas(CaeManagerDbContext c, Guid tenant) =>
+        new(new UserManager<ApplicationUser>(
+            new AlmacenUsuarios(c, new TenantActualAmbiental { TenantId = tenant }), Options.Create(new IdentityOptions()),
+            new PasswordHasher<ApplicationUser>(), [], [], new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!,
+            NullLogger<UserManager<ApplicationUser>>.Instance));
+
+    /// <param name="tenantDeLaSesion">El Tenant de origen que declara la sesión; por defecto, el Tenant activo.</param>
+    private async Task<Result> EjecutarAsync(
+        Guid tenant, Guid usuario, Func<CaeManagerDbContext, ICurrentUserService, Guid, Task<Result>> accion, Guid? tenantDeLaSesion = null)
     {
-        await using var contexto = Contexto(tenant, usuario);
-        return await accion(contexto, Usuario(tenant, usuario));
+        await using var contexto = Contexto(tenant, usuario, tenantDeLaSesion);
+        return await accion(contexto, Usuario(tenantDeLaSesion ?? tenant, usuario), tenant);
     }
 
     private async Task LeeAsync(string motivo)
@@ -268,6 +326,16 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
         return filas;
     }
 
+    private async Task<long> RevocacionesAsync(Guid tenant)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """SELECT count(*) FROM public."RevocacionesLecturaTenantTce" WHERE "TenantId" = @t""", conexion);
+        comando.Parameters.AddWithValue("t", tenant);
+        return (long)(await comando.ExecuteScalarAsync())!;
+    }
+
     private static ICurrentUserService Usuario(Guid tenant, Guid usuario) =>
         new CurrentUserServiceFalso(usuario, Roles.Administrador, tenantOrigenId: tenant);
 
@@ -293,9 +361,9 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantDeLaSesion = null)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantId, id) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
