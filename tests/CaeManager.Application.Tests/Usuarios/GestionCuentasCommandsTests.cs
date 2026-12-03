@@ -28,7 +28,7 @@ namespace CaeManager.Application.Tests.Usuarios;
 /// que dejar el registro vacío. La frontera de tenant contra PostgreSQL real está
 /// en <c>FronteraDeTenantEnGestionDeUsuariosTests</c> (IntegrationTests).
 /// </summary>
-public class GestionCuentasCommandsTests
+public partial class GestionCuentasCommandsTests
 {
     private static readonly Guid Tenant = Guid.NewGuid();
     private static readonly Guid OtroTenant = Guid.NewGuid();
@@ -623,7 +623,8 @@ public class GestionCuentasCommandsTests
     /// </summary>
     private static EscenarioDeCartera DesactivacionDeGestorConCartera(
         string rolActor = "Administrador", bool identityConfirmaAlActor = true, Guid? tenantOrigen = null,
-        IEncargoDeAdministracionActual? encargo = null, CaeManager.Application.Comercial.LineaOutbound.IOutboundCerradoTenantTec? outbound = null)
+        IEncargoDeAdministracionActual? encargo = null, CaeManager.Application.Comercial.LineaOutbound.IOutboundCerradoTenantTec? outbound = null,
+        CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa? inbound = null)
     {
         var catalogo = new CatalogoIncorporacionCarteraFalso { IncorporacionDirectaComoLaReal = true };
         catalogo.RegistrarAsignable(Tenant, OperacionUno, "Beneficiario Uno");
@@ -647,7 +648,7 @@ public class GestionCuentasCommandsTests
         var bloqueo = new BloqueoCarteraUsuarioFalso();
         var aviso = new AvisoSinGestorCaeAnotado();
         var handler = new CambiarActivacionUsuarioCommandHandler(
-            cuentas, ActorCon(rolActor, tenantOrigen), EnSuTenant, transaccion, bloqueo, catalogo, destinos, roles, HayOtroAdministrador, aviso, outbound ?? CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa(),
+            cuentas, ActorCon(rolActor, tenantOrigen), EnSuTenant, transaccion, bloqueo, catalogo, destinos, roles, HayOtroAdministrador, aviso, outbound ?? CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), inbound ?? new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa(),
             encargo);
         return new(handler, catalogo, transaccion, aviso, cuentas, bloqueo, destinos);
     }
