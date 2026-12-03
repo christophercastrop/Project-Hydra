@@ -304,7 +304,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         //   app_inbound_tec_contratos_vinculados(): los contratos de acceso no eliminados de cualquier Tenant TCE vinculados
         //     al Tenant TEC del contexto, en cualquier estado. "NombreTce" es la razón social de la Empresa propia del Tenant
         //     TCE si tiene exactamente una no eliminada, y NULL si no: no se inventa (Chris, 2026-12-02). Nada de sus
-        //     Trabajadores ni de sus Documentos.
+        //     Trabajadores ni de sus Documentos. Devuelve
+        //     "FechaCierreReal" porque el gate D10 corta la lectura en ella: sin el cierre real el Tenant TEC vería como en
+        //     vigor un contrato ya cerrado (revisión de B-09b sobre 7fad61ca2).
         //   app_inbound_tec_decidir_contrato(p_contrato, p_aceptar): la transición de
         //     ContratoAcceso.ConfirmarPorTenantContratista (a Activo) o RechazarPorTenantContratista (a Rechazado), sin otra
         //     regla, solo sobre un contrato vinculado al Tenant TEC del contexto, no eliminado y Pendiente de confirmar.
@@ -329,7 +331,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             """
             CREATE FUNCTION public.app_inbound_tec_contratos_vinculados()
                 RETURNS TABLE("ContratoAccesoId" uuid, "TenantTceId" uuid, "NombreTce" text, "CentroId" uuid, "CentroNombre" text,
-                              "Estado" text, "FechaInicio" date, "FechaFin" date)
+                              "Estado" text, "FechaInicio" date, "FechaFin" date, "FechaCierreReal" date)
                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
@@ -350,7 +352,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            (SELECT CASE WHEN pg_catalog.count(*) = 1 THEN pg_catalog.max(e."RazonSocial")::text END
                               FROM public."Empresas" e
                              WHERE e."TenantId" = c."TenantId" AND e."EsPropia" AND NOT e."EstaEliminado"),
-                           c."CentroId", ce."Nombre"::text, c."Estado"::text, c."FechaInicio", c."FechaFin"
+                           c."CentroId", ce."Nombre"::text, c."Estado"::text, c."FechaInicio", c."FechaFin", c."FechaCierreReal"
                       FROM public."ContratosAcceso" c
                       LEFT JOIN public."Centros" ce ON ce."TenantId" = c."TenantId" AND ce."Id" = c."CentroId"
                      WHERE c."TenantContratistaId" = v_tec
