@@ -8586,6 +8586,138 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("DecididaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DecididaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("SustituidaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SustituidaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TenantTceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ConfirmacionesTenantTce_UnaVigentePorPar")
+                        .HasFilter("\"SustituidaEnUtc\" IS NULL");
+
+                    b.ToTable("ConfirmacionesTenantTce", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_Estado", "\"Estado\" IN ('Confirmado', 'Rechazado')");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_SustitucionEntera", "(\"SustituidaEnUtc\" IS NULL) = (\"SustituidaPorUsuarioId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_SustitucionNoAnterior", "\"SustituidaEnUtc\" IS NULL OR \"SustituidaEnUtc\" >= \"DecididaEnUtc\"");
+
+                            t.HasCheckConstraint("CK_ConfirmacionesTenantTce_TceAjeno", "\"TenantTceId\" <> \"TenantId\"");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OtorgadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OtorgadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RevocadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RevocadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VersionTexto")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ConsentimientosLectura_UnoSinRevocarPorTenant")
+                        .HasFilter("\"RevocadoEnUtc\" IS NULL");
+
+                    b.ToTable("ConsentimientosLecturaDocumental", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConsentimientosLectura_RevocacionEntera", "(\"RevocadoEnUtc\" IS NULL) = (\"RevocadoPorUsuarioId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ConsentimientosLectura_RevocacionNoAnterior", "\"RevocadoEnUtc\" IS NULL OR \"RevocadoEnUtc\" >= \"OtorgadoEnUtc\"");
+
+                            t.HasCheckConstraint("CK_ConsentimientosLectura_VersionTextoNoVacia", "btrim(\"VersionTexto\") <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RestablecidaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RestablecidaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RevocadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RevocadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantTceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TenantTceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RevocacionesLecturaTce_UnaVigentePorPar")
+                        .HasFilter("\"RestablecidaEnUtc\" IS NULL");
+
+                    b.ToTable("RevocacionesLecturaTenantTce", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RevocacionesLecturaTce_RestablecimientoEntero", "(\"RestablecidaEnUtc\" IS NULL) = (\"RestablecidaPorUsuarioId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_RevocacionesLecturaTce_RestablecimientoNoAnterior", "\"RestablecidaEnUtc\" IS NULL OR \"RestablecidaEnUtc\" >= \"RevocadaEnUtc\"");
+
+                            t.HasCheckConstraint("CK_RevocacionesLecturaTce_TceAjeno", "\"TenantTceId\" <> \"TenantId\"");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
