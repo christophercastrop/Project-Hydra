@@ -119,6 +119,15 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
 
+    // Capas del contrato de acceso (B-15-esquema), del Tenant TCE con RLS por Tenant: Actividades y riesgos del contrato y
+    // ajustes por contrato y requisito. Solo esquema: los lee la resolución por capas de B-15b.
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> ActividadesContrato => Set<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> RiesgosContrato => Set<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> AjustesRequisitoContrato => Set<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato>();
+    IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ActividadesContrato => ActividadesContrato.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.RiesgosContrato => RiesgosContrato.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();
+
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CatalogoActividades => Set<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo>();
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.CodigoOficialActividad> CatalogoActividadesCodigosOficiales => Set<CaeManager.Domain.Inbound.CatalogoBase.CodigoOficialActividad>();
