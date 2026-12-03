@@ -301,7 +301,10 @@
             }
             else
             {
-                _errorAccion = Textos[claveError];
+                // NoDisponible no es un fallo que se arregle reintentando (hoy, conceder hasta B-09c): se dice tal cual.
+                _errorAccion = resultado == ResultadoAccionTec.NoDisponible
+                    ? Textos["QlAutorizarNoDisponible"]
+                    : Textos[claveError];
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

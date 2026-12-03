@@ -1,5 +1,7 @@
+using System.Data.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Common;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
@@ -32,4 +34,18 @@ public static class ConsentimientoLecturaErrores
         "ConsentimientoLectura.SinContratoVinculado", "No tienes ningún contrato de acceso con este cliente.");
 
     public static Error Invalido(string mensaje) => Error.Crear("ConsentimientoLectura.Invalido", mensaje);
+
+    private const string ViolacionDeUnicidad = "23505";
+    private const string ViolacionDeCheck = "23514";
+
+    /// <summary>
+    /// Dos peticiones a la vez sobre la misma fila: la segunda choca con el índice único filtrado
+    /// (<c>IX_ConsentimientosLectura_UnoSinRevocarPorTenant</c>, <c>IX_RevocacionesLecturaTce_UnaVigentePorPar</c>), con
+    /// el disparador que no deja cerrar dos veces (<c>check_violation</c>) o con el token de concurrencia. Mismo criterio
+    /// que <c>GenerarRespuestaSugeridaCommandHandler.EsConflictoConOtraGeneracion</c>; quien lo atrapa descarta los
+    /// cambios pendientes y responde el error de negocio que habría dado la comprobación previa.
+    /// </summary>
+    public static bool EsCarrera(DbUpdateException excepcion) =>
+        excepcion is DbUpdateConcurrencyException
+        || excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad or ViolacionDeCheck };
 }

@@ -1,4 +1,3 @@
-using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -22,10 +21,6 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// </remarks>
 public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos) : IQuienLeeTenantTec
 {
-    // shortcut: versión fija del texto que muestra el diálogo de esta pantalla; cuando exista el texto legal versionado del
-    // consentimiento (B9-1, modal de B-09c), la versión sale de él y no de esta constante.
-    internal const string VersionTextoDialogo = "quien-lee-dialogo-v1";
-
     private const string EstadoActivo = "Activo";
 
     public bool Disponible => true;
@@ -64,8 +59,13 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<RegistroLecturaTec>>([]);
 
-    public async Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
-        Traducir((await mediator.Send(new DarConsentimientoLecturaCommand(VersionTextoDialogo), ct)).EsExitoso);
+    /// <summary>
+    /// Dar el consentimiento desde esta pantalla no está publicado: el plan (B9-1) exige el texto legal versionado y
+    /// aprobado, y lo conecta B-09c. Hasta entonces responde «no disponible», como el sustituto sin backend, y no envía
+    /// ningún Command: un consentimiento creado aquí sería real y no caduca.
+    /// </summary>
+    public Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
+        Task.FromResult(ResultadoAccionTec.NoDisponible);
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
     public async Task<ResultadoAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>

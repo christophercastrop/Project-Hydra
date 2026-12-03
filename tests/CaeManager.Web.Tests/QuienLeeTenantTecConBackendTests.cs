@@ -1,4 +1,3 @@
-using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -76,17 +75,24 @@ public class QuienLeeTenantTecConBackendTests
 
         (await servicio.RevocarAsync(Tce)).Should().Be(ResultadoAccionTec.Hecho);
         (await servicio.AutorizarAsync(Tce)).Should().Be(ResultadoAccionTec.Hecho);
-        (await servicio.ConcederAutorizacionUnicaAsync()).Should().Be(ResultadoAccionTec.Hecho);
 
-        mediador.Enviados.Should().HaveCount(3);
+        mediador.Enviados.Should().HaveCount(2);
         mediador.Enviados[0].Should().Be(new RevocarLecturaTenantTceCommand(Tce));
         mediador.Enviados[1].Should().Be(new RestablecerLecturaTenantTceCommand(Tce));
-        var version = mediador.Enviados[2].Should().BeOfType<DarConsentimientoLecturaCommand>().Which.VersionTexto;
-        version.Should().NotBeNullOrWhiteSpace();
-        version.Length.Should().BeLessThanOrEqualTo(32, "es el máximo que admite el consentimiento");
 
         mediador.Resultado = Result.Fallo(Error.Crear("X", "fallo"));
         (await servicio.RevocarAsync(Tce)).Should().Be(ResultadoAccionTec.Error);
+    }
+
+    [Fact]
+    public async Task Conceder_no_envia_ningun_Command_y_responde_no_disponible_hasta_el_texto_aprobado()
+    {
+        var mediador = new MediatorFalso();
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+
+        (await servicio.ConcederAutorizacionUnicaAsync()).Should().Be(ResultadoAccionTec.NoDisponible);
+
+        mediador.Enviados.Should().BeEmpty("sin el texto legal aprobado (B-09c) no se crea ningún consentimiento");
     }
 
     private sealed class TextosFalsos : IStringLocalizer<TextosInboundTenantTec>

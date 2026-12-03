@@ -15,6 +15,11 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConse
 /// que tengan una revocación vigente. No devuelve el id del consentimiento: no le hace falta a nadie y nunca sale del
 /// Tenant TEC.
 /// </summary>
+/// <remarks>
+/// Hoy no tiene llamador en Web, a propósito: el plan (B9-1) no publica la concesión sin el texto legal versionado y
+/// aprobado. Lo conecta B-09c con ese texto; hasta entonces «Quién lee mis documentos» responde «no disponible» al
+/// conceder y no envía este Command.
+/// </remarks>
 /// <param name="VersionTexto">La versión del texto del consentimiento que se mostró y se aceptó. El texto legal no vive aquí (B9-1).</param>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record DarConsentimientoLecturaCommand(string VersionTexto) : ICommand;

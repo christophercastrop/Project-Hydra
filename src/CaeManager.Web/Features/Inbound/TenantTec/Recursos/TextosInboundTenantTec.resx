@@ -438,6 +438,9 @@
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Cliente sin nombre disponible</value>
   </data>
+  <data name="QlAutorizarNoDisponible" xml:space="preserve">
+    <value>Todavía no puedes dar la autorización desde aquí: estará disponible cuando se publique el texto que la acompaña.</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>
   </data>
