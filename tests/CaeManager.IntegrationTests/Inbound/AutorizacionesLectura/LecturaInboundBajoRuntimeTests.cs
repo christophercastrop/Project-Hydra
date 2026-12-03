@@ -603,6 +603,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
             ["app_inbound_tec_contratos_vinculados"] = "",
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
+            // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
+            ["app_inbound_empresa_por_cif"] = "p_cif text",
         };
         var auxiliares = new[]
         {
@@ -698,6 +700,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
+    [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

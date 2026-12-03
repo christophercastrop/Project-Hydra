@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
@@ -260,8 +262,16 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             new ObtenerContratosAccesoQuery(_centro, _contratista, DiaDeNegocio.Hoy()), CancellationToken.None);
         vigentes.Select(c => c.Id).Should().Equal([_contratoVigente]);
         vigentes.Single().VigenteHoy.Should().BeTrue();
+        // IN-44, parte 2a: el listado carga las participaciones (Include en EF real, no el grafo del doble en memoria).
+        vigentes.Single().Participaciones.Should().ContainSingle()
+            .Which.Should().Match<ParticipacionContratoAccesoDto>(p =>
+                p.EmpresaContratistaId == _contratista && p.Estado == EstadoParticipacionContrato.Activa);
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().NotContain(_contratoAjeno);
+
+        var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);
+        porId!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal([_contratista]);
     }
 
     // ── B-05: estado, condiciones e historial de vigencia ───────────────────────────────────────────────────────────
