@@ -251,6 +251,7 @@ GuardarPlataformaCaeClienteCommand	cerrado-behavior
 GuardarPreferenciaDashboardCommand	no-aplica	autoservicio (IComandoDeAutoservicio): preferencia del propio usuario, D3 § 3 la deja pasar aunque su área sea de Outbound
 GuardarSelloEmpresaCommand	no-aplica
 GuardarVistaRecordadaCommand	no-aplica
+ImportarEmpresasContratistasCommand	no-aplica	importación de Inbound (IN-34): cada fila es un DarDeAltaEmpresaContratistaCommand por el pipeline completo, con su propia clasificación
 IniciarLoteGeneracionDocumentosCommand	no-aplica
 IniciarTramitacionSolicitudDerechoCommand	no-aplica
 MarcarAcreditacionAceptadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
