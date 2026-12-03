@@ -129,6 +129,21 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
     }
 
     [Fact]
+    public void Listado_usa_la_cabecera_del_design_system_con_un_unico_h1_y_su_entradilla()
+    {
+        var m = Montar();
+        m.Listado = new ListadoGestionesAutomaticasDto([Fila(Guid.NewGuid(), EstadoGestionAutomatica.EnCurso)], Recuentos());
+
+        var cut = Render<GestionesAutomaticas>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().NotBeEmpty());
+
+        cut.FindAll("h1").Should().ContainSingle();
+        cut.Find(".contenedor-pagina header.cabecera-pagina h1.titulo-pagina").TextContent.Should().Be("Gestiones automáticas");
+        cut.Find("header.cabecera-pagina p.cabecera-pagina-descripcion").TextContent.Should().NotBeNullOrWhiteSpace();
+        cut.FindAll(".ga-cabecera").Should().BeEmpty("la cabecera a mano se sustituyó por la del design system");
+    }
+
+    [Fact]
     public void Listado_no_ofrece_nueva_gestion_ni_reasignar_ni_marcar_como_resueltas()
     {
         var m = Montar();
@@ -232,6 +247,22 @@ public partial class GestionesAutomaticasPantallaTests : BunitContext
         cut.Find("[data-estado-gestion]").TextContent.Should().Be("En curso");
         cut.Find("[data-ver-documento]").GetAttribute("href").Should().Be($"documentos/{DocumentoId}");
         cut.Find(".gp-migas").TextContent.Should().Contain("Operación").And.Contain("Gestiones");
+    }
+
+    [Fact]
+    public void Detalle_usa_la_cabecera_del_design_system_con_el_estado_junto_al_titulo_y_las_acciones_a_la_derecha()
+    {
+        var m = Montar();
+        var cut = Detallar(m, Detalle(SeisPasosNuevos()));
+
+        cut.FindAll("h1").Should().ContainSingle();
+        var titulo = cut.Find(".gp-resumen header.cabecera-pagina h1.titulo-pagina");
+        titulo.TextContent.Should().Be("Actualizar Reconocimiento médico de Laura Gil Pardo");
+        cut.Find(".cabecera-pagina-titular [data-estado-gestion]").TextContent.Should().Be("En curso");
+        cut.Find(".cabecera-pagina-descripcion [data-origen]").TextContent.Should().StartWith("Nació al renovar");
+        cut.Find("header.cabecera-pagina .acciones-cabecera [data-ver-documento]").GetAttribute("href").Should().Be($"documentos/{DocumentoId}");
+        cut.FindAll("header.cabecera-pagina .acciones-cabecera .gp-boton-primario, header.cabecera-pagina .acciones-cabecera button.boton-primario")
+            .Should().BeEmpty("la cabecera no lleva un primario: el de la pantalla es el del pie del paso abierto");
     }
 
     [Fact]

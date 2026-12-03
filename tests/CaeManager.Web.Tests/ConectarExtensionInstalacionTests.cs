@@ -29,6 +29,7 @@ public class ConectarExtensionInstalacionTests : BunitContext
         Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         Services.AddSingleton<IRegistroSesionesUsuario>(new SesionesQueNadieDebeTocar());
         Services.AddSingleton<ISelloSeguridadCuenta>(new SellosQueNadieDebeTocar());
+        Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         Services.AddScoped(_ => new UserManager<ApplicationUser>(
             new AlmacenQueNadieDebeTocar(), null!, null!, null!, null!, null!, null!, null!, null!));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
@@ -116,6 +117,18 @@ public class ConectarExtensionInstalacionTests : BunitContext
 
         cut.FindAll("section.instalar-extension a").Should().BeEmpty();
         cut.FindAll("ol.pasos-instalar-extension li").Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void La_pagina_usa_la_cabecera_del_design_system_con_un_unico_h1_y_la_accion_de_generar_en_ella()
+    {
+        var cut = Renderizar(null);
+
+        cut.FindAll("h1").Should().ContainSingle();
+        cut.Find("header.cabecera-pagina h1.titulo-pagina").TextContent.Should().Be("Conectar extensión de navegador");
+        cut.Find("header.cabecera-pagina p.cabecera-pagina-descripcion").TextContent.Should().Contain("Genera un token");
+        cut.FindAll("header.cabecera-pagina .acciones-cabecera button").Select(b => b.TextContent.Trim())
+            .Should().Equal("Generar token");
     }
 
     [Fact]
