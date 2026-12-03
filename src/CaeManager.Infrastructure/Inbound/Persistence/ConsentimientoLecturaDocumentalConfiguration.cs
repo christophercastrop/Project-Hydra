@@ -25,6 +25,9 @@ public class ConsentimientoLecturaDocumentalConfiguration : IEntityTypeConfigura
                 $"OR \"{nameof(ConsentimientoLecturaDocumental.RevocadoEnUtc)}\" >= \"{nameof(ConsentimientoLecturaDocumental.OtorgadoEnUtc)}\"");
         });
         builder.HasKey(c => c.Id);
+        // Principal de la FK compuesta de AccesosLecturaInbound (B-09a2): la traza y el consentimiento que la ampara son
+        // siempre del mismo Tenant TEC.
+        builder.HasAlternateKey(c => new { c.TenantId, c.Id });
         builder.Property(c => c.VersionTexto).HasMaxLength(ConsentimientoLecturaDocumental.LongitudMaximaVersionTexto);
 
         // Un solo consentimiento sin revocar por Tenant TEC: cierra la carrera entre dos altas simultáneas. Revocar libera el
