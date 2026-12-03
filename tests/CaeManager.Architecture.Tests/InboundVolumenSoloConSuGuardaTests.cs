@@ -126,7 +126,8 @@ public class InboundVolumenSoloConSuGuardaTests
         throw new InvalidOperationException($"El bloque de «{marca}» no tiene llaves balanceadas.");
     }
 
-    private static string Program() => Texto(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs"));
+    /// <summary>Program.cs sin comentarios: una guarda comentada no se ejecuta y el ancla no puede darla por buena.</summary>
+    private static string Program() => SinComentarios(Texto(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")));
 
     private static string Seed() => Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Infrastructure", "Persistence", "Seed");
 

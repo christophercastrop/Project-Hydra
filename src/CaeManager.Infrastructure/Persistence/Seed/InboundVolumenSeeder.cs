@@ -98,7 +98,8 @@ public static class InboundVolumenSeeder
 
     // Los siete nombres de los Tenants TEC, como constantes literales y no calculados: la allowlist de retirada del Núcleo
     // (RetiradaTenantDemoService) las enumera una a una y se incrustan al compilar, así que ese tipo no lee en ejecución esta
-    // siembra (Composición). PerfilVolumenInboundTests fija que cada una coincide con la razón social de su Empresa contratista.
+    // siembra (Composición). InboundVolumenGuardasTests.Cada_nombre_de_Tenant_TEC_es_su_constante_literal_y_la_razon_social_de_su_Empresa_contratista
+    // fija que cada una coincide con la razón social de su Empresa contratista.
     public const string NombreTenantTec1 = "Montajes Cierzo S.L. (Inbound volumen)";
     public const string NombreTenantTec2 = "Electricidad Valdelinares S.L. (Inbound volumen)";
     public const string NombreTenantTec3 = "Limpiezas Matarraña S.L. (Inbound volumen)";
@@ -238,7 +239,7 @@ public static class InboundVolumenSeeder
                     await writer.AsegurarCarteraTenantEnteroAsync(tceId, gestora.Id, c);
                     await dbContext.SaveChangesAsync(c);
 
-                    await new ConstructorTce(dbContext, hoy, tecs, gestora.Id).ConstruirAsync(c);
+                    await new ConstructorTce(dbContext, hoy, tecs, gestora.Id, logger).ConstruirAsync(c);
                 }, cancellationToken);
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
@@ -258,7 +259,7 @@ public static class InboundVolumenSeeder
                 var dniPrimero = DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, 0));
                 if (!await dbContext.Trabajadores.AnyAsync(t => t.Dni == dniPrimero, cancellationToken))
                     await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
-                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratoPorNotas).ConstruirAsync(c), cancellationToken);
+                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratoPorNotas, logger).ConstruirAsync(c), cancellationToken);
                 dbContext.ChangeTracker.Clear();
             }
 
@@ -356,16 +357,19 @@ public static class InboundVolumenSeeder
     private static async Task<Dictionary<string, TipoDocumento>> TiposAsync(CaeManagerDbContext db, CancellationToken cancellationToken) =>
         await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, cancellationToken);
 
-    private static TipoDocumento Tipo(Dictionary<string, TipoDocumento> tipos, string nombre) =>
-        tipos.TryGetValue(nombre, out var tipo)
-            ? tipo
-            : throw new InvalidOperationException($"El catálogo del Tenant no tiene el Tipo de documento «{nombre}».");
+    /// <summary>
+    /// El Tipo de documento por su nombre, o nulo si el catálogo del Tenant ya no lo tiene (se pudo dar de baja a mano): quien lo
+    /// pide omite lo que lo usa y avisa, en vez de tumbar el arranque de Development.
+    /// </summary>
+    private static TipoDocumento? BuscarTipo(Dictionary<string, TipoDocumento> tipos, string nombre) =>
+        tipos.GetValueOrDefault(nombre);
 
     /// <summary>
     /// El Tenant TCE: Cliente empresarial, Centros, contrapartes locales, contratos de acceso y plantillas. Cada pieza va con su
     /// guardado, todas dentro de la transacción de quien llama.
     /// </summary>
-    private sealed class ConstructorTce(CaeManagerDbContext db, DateOnly hoy, IReadOnlyList<TenantTecDeVolumen> tecs, Guid gestoraId)
+    private sealed class ConstructorTce(
+        CaeManagerDbContext db, DateOnly hoy, IReadOnlyList<TenantTecDeVolumen> tecs, Guid gestoraId, ILogger logger)
     {
         public async Task ConstruirAsync(CancellationToken cancellationToken)
         {
@@ -430,10 +434,17 @@ public static class InboundVolumenSeeder
                     BloqueaAcceso: bloquea, Criterio: criterio, SePideA: DestinatarioRequisito.Todos,
                     TiposContratacion: TiposContratacion.Todos, Equivalencias: [], AmbitoDocumento: ambito);
 
+            var omitidos = new HashSet<string>(StringComparer.Ordinal);
+
             void Requisito(PlantillaRequisitos plantilla, string nombreTipo, OrigenRequisito origen, ModoVigenciaRequisito modo,
                 int? meses, bool bloquea, string? criterio, AmbitoDocumentoRequisito ambito)
             {
-                var tipo = Tipo(tipos, nombreTipo);
+                if (BuscarTipo(tipos, nombreTipo) is not { } tipo)
+                {
+                    omitidos.Add(nombreTipo);
+                    return;
+                }
+
                 plantilla.AnadirRequisito(tipo, requisitoBase: null, Atributos(tipo, origen, modo, meses, bloquea, criterio, ambito));
             }
 
@@ -466,6 +477,11 @@ public static class InboundVolumenSeeder
                     null, AmbitoDocumentoRequisito.EspecificoTce);
                 db.PlantillasRequisitos.Add(delCentro);
             }
+
+            if (omitidos.Count > 0)
+                logger.LogWarning(
+                    "La siembra de volumen Inbound omite los requisitos de los Tipos de documento {Tipos}: el catálogo del Tenant no los tiene.",
+                    string.Join(", ", omitidos));
         }
     }
 
@@ -474,7 +490,8 @@ public static class InboundVolumenSeeder
     /// contrato que la tiene.
     /// </summary>
     private sealed class ConstructorTec(
-        CaeManagerDbContext db, DateOnly hoy, TenantTecDeVolumen tec, Guid tceId, IReadOnlyDictionary<string, Guid> contratoPorNotas)
+        CaeManagerDbContext db, DateOnly hoy, TenantTecDeVolumen tec, Guid tceId, IReadOnlyDictionary<string, Guid> contratoPorNotas,
+        ILogger logger)
     {
         public async Task ConstruirAsync(CancellationToken cancellationToken)
         {
@@ -497,32 +514,59 @@ public static class InboundVolumenSeeder
                     ? VigenciaDocumento.VenceEl(hoy.AddDays(dias))
                     : VigenciaDocumento.NoCaduca;
 
+            // Sin el Tipo de documento en el catálogo (se pudo dar de baja a mano) no se siembra ese documento: se avisa una vez.
+            var tiposOmitidos = new HashSet<string>(StringComparer.Ordinal);
+
             for (var i = 0; i < trabajadores.Count; i++)
                 for (var t = 0; t < PerfilVolumenInbound.TiposDeTrabajador.Count; t++)
                 {
                     var nombreTipo = PerfilVolumenInbound.TiposDeTrabajador[t];
+                    if (BuscarTipo(tipos, nombreTipo) is not { } tipo)
+                    {
+                        tiposOmitidos.Add(nombreTipo);
+                        continue;
+                    }
+
                     var semilla = tec.Indice * 1001 + i * 7 + t;
                     db.Documentos.Add(Documento.DeTrabajador(
-                        trabajadores[i].Id, Tipo(tipos, nombreTipo).Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
+                        trabajadores[i].Id, tipo.Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
                         Vigencia(nombreTipo, semilla)));
                 }
 
             for (var t = 0; t < PerfilVolumenInbound.TiposDeEmpresa.Count; t++)
             {
                 var nombreTipo = PerfilVolumenInbound.TiposDeEmpresa[t];
+                if (BuscarTipo(tipos, nombreTipo) is not { } tipo)
+                {
+                    tiposOmitidos.Add(nombreTipo);
+                    continue;
+                }
+
                 var semilla = tec.Indice * 1001 + 900 + t;
                 db.Documentos.Add(Documento.DeEmpresa(
-                    propia.Id, Tipo(tipos, nombreTipo).Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
+                    propia.Id, tipo.Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
                     Vigencia(nombreTipo, semilla)));
             }
 
+            if (tiposOmitidos.Count > 0)
+                logger.LogWarning(
+                    "La siembra de volumen Inbound omite en {Tec} los documentos de los Tipos {Tipos}: el catálogo del Tenant no los tiene.",
+                    tec.RazonSocial, string.Join(", ", tiposOmitidos));
+
             await db.SaveChangesAsync(cancellationToken);
 
-            // Una autorización por contrato con ella, con sus Trabajadores. Se concede en un único guardado.
+            // Una autorización por contrato con ella, con sus Trabajadores. Se concede en un único guardado. Si el revisor cambió
+            // las Notas de un contrato tras una pasada cortada, ya no se reencuentra por ellas: se omite su autorización y se avisa.
             var desde = hoy.AddDays(-DiasDeAntiguedad);
+            var sinContrato = 0;
             foreach (var contrato in PerfilVolumenInbound.Contratos.Where(c => c.Tec == tec.Indice && c.ConAutorizacion))
             {
-                var contratoId = contratoPorNotas[PerfilVolumenInbound.NotasDelContrato(contrato.Indice)];
+                if (!contratoPorNotas.TryGetValue(PerfilVolumenInbound.NotasDelContrato(contrato.Indice), out var contratoId))
+                {
+                    sinContrato++;
+                    continue;
+                }
+
                 var autorizacion = AutorizacionLecturaDocumental.Conceder(
                     tceId, contratoId, contrato.IncluyeDocumentosEmpresa, desde, null, tec.UsuarioUnicoId,
                     desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
@@ -530,6 +574,11 @@ public static class InboundVolumenSeeder
                 foreach (var trabajador in contrato.Trabajadores)
                     db.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(trabajadores[trabajador].Id));
             }
+
+            if (sinContrato > 0)
+                logger.LogWarning(
+                    "La siembra de volumen Inbound omite {Omitidas} autorizaciones de {Tec}: no encuentra su contrato por las Notas.",
+                    sinContrato, tec.RazonSocial);
 
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -635,6 +684,12 @@ public static class InboundVolumenSeeder
                     continue;
                 }
 
+                if (BuscarTipo(tipos, documento.Tipo) is not { } tipoDocumento)
+                {
+                    omitidas++;
+                    continue;
+                }
+
                 var sujeto = documento.Trabajador is { } w
                     ? new EvidenciaInbound.Sujeto(lectura.Trabajadores[w].Id, lectura.Trabajadores[w].Nombre, lectura.Trabajadores[w].Dni)
                     : new EvidenciaInbound.Sujeto(null, lectura.Tec.RazonSocial, lectura.Tec.Cif);
@@ -642,7 +697,7 @@ public static class InboundVolumenSeeder
                 var evidencia = EvidenciaInbound.Registrar(
                     new EvidenciaInbound.Procedencia(
                         contratoId, lectura.Tec.Id, original.Id, autorizacionId),
-                    Tipo(tipos, documento.Tipo).Id, sujeto, original.FechaEmision, original.FechaVencimiento,
+                    tipoDocumento.Id, sujeto, original.FechaEmision, original.FechaVencimiento,
                     soloConclusionAptitud: false, conclusion: null,
                     new EvidenciaInbound.ArchivoCopiado($"{tceId:N}/volumen/{original.Id:N}-{contratoId:N}.pdf", Huella(original.Id, contratoId)),
                     gestoraId, ahora);
