@@ -30,6 +30,7 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _tce = new("Tenant TCE con línea Inbound");
     private readonly Tenant _tceSinLinea = new("Tenant TCE sin línea Inbound");
     private readonly Tenant _tceOutbound = new("Tenant beneficiario Outbound");
+    private readonly Tenant _tceDelOtroOperador = new("Tenant TCE con línea Inbound del otro Operador CAE");
     private readonly Guid _gestora = Guid.NewGuid();
     private readonly Guid _otraGestora = Guid.NewGuid();
     private readonly Guid _administrador = Guid.NewGuid();
@@ -42,14 +43,17 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
         var ahora = DateTime.UtcNow;
         await using (var contexto = ContextoPropietarioDeLaBase(tenant: null))
         {
-            contexto.Tenants.AddRange(_operador, _otroOperador, _tce, _tceSinLinea, _tceOutbound);
+            contexto.Tenants.AddRange(_operador, _otroOperador, _tce, _tceSinLinea, _tceOutbound, _tceDelOtroOperador);
             var inbound = AsignacionOperacion.Externa(
                 _tce.Id, _operador.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora);
             contexto.AsignacionesOperacion.Add(inbound); // Inbound no lleva DelegacionTenant: la ampara la línea
             contexto.AsignacionesOperacion.Add(AsignacionOperacion.Externa(
                 _tceSinLinea.Id, _operador.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+            // IX_AsignacionesOperacion_DelegacionTotalVigente admite una sola operación externa del Tenant entero por Tenant
+            // propietario y servicio: la del otro Operador CAE va sobre su propio Tenant TCE, también con línea Inbound, para
+            // que solo la RLS del Tenant de origen la oculte.
             contexto.AsignacionesOperacion.Add(AsignacionOperacion.Externa(
-                _tce.Id, _otroOperador.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
+                _tceDelOtroOperador.Id, _otroOperador.Id, ServicioCae.Inbound, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));
             var outbound = AsignacionOperacion.Externa(
                 _tceOutbound.Id, _operador.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora);
             OperacionExternaAmparada.Agregar(contexto, outbound);
@@ -68,6 +72,13 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
                 TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
             await contexto.SaveChangesAsync();
         }
+
+        await using (var contexto = ContextoPropietarioDeLaBase(_tceDelOtroOperador.Id))
+        {
+            contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorInboundDelOtroOperador",
+                TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahora));
+            await contexto.SaveChangesAsync();
+        }
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
@@ -81,7 +92,7 @@ public class ResponsabilidadInboundBajoRuntimeTests : IAsyncLifetime
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tce.Id)).Should().BeTrue();
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceSinLinea.Id)).Should().BeFalse("sin línea Inbound no se ampara");
             (await responsabilidad.TieneOperacionVigenteAsync(_operador.Id, _tceOutbound.Id)).Should().BeFalse("una Outbound no cuenta");
-            (await responsabilidad.TieneOperacionVigenteAsync(_otroOperador.Id, _tce.Id)).Should().BeFalse(
+            (await responsabilidad.TieneOperacionVigenteAsync(_otroOperador.Id, _tceDelOtroOperador.Id)).Should().BeFalse(
                 "la operación de otro Operador CAE no se ve desde este Tenant de origen");
 
             using (AmbitoTenantExplicito.Establecer(_tce.Id))

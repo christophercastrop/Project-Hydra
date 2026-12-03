@@ -148,9 +148,9 @@ public class ResponsabilidadInbound(CaeManagerDbContext dbContext) : IResponsabi
         }
         // Solo la carrera esperada: dos altas simultáneas del mismo Gestor CAE bajo la misma operación.
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-                                           {
-                                               SqlState: "23505", ConstraintName: "IX_AsignacionesCartera_UsuarioUniversalVigente"
-                                           })
+        {
+            SqlState: "23505", ConstraintName: "IX_AsignacionesCartera_UsuarioUniversalVigente"
+        })
         {
             dbContext.ChangeTracker.Clear();
             return false;
