@@ -57,6 +57,12 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 /// <see cref="ConversacionesVisibles.FiltrarAsync"/>, así que no abre ninguna conversación nueva. Un id que no sea de una conexión
 /// del Tenant activo (de otro Tenant, eliminada o inexistente) o que sea el buzón personal de otro Gestor CAE no coincide con
 /// ninguna conversación visible y devuelve la lista vacía, sin error que distinga un caso de otro.
+///
+/// <see cref="SoloConRecordatorioPropuesto"/> es la vista «Propuestas» (lienzo, L-16; decisión D3): deja solo las conversaciones con un
+/// recordatorio propuesto pendiente, con la definición única de <see cref="RecordatoriosPropuestosPendientes"/> (la misma de la fila
+/// «Propuesto» del hilo). Se suma con AND a <see cref="ConversacionesVisibles.FiltrarAsync"/>, así que respeta la cartera y la regla de buzón y
+/// nunca amplía lo que se ve; una propuesta de una conversación fuera de alcance no cuenta ni en la lista ni en el recuento. Con este filtro,
+/// cada fila trae además <see cref="ConversacionListaDto.RecordatorioPropuesto"/> y a quién saldría el recordatorio.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerConversacionesQuery(
@@ -74,7 +80,8 @@ public record ObtenerConversacionesQuery(
     IntencionCae? Intencion = null,
     bool SoloFueraDeSla = false,
     GrupoEstadoConversacion? GrupoEstado = null,
-    Guid? ConexionIntegracionId = null)
+    Guid? ConexionIntegracionId = null,
+    bool SoloConRecordatorioPropuesto = false)
     : IRequest<ResultadoPaginado<ConversacionListaDto>>;
 
 public record ConversacionListaDto(
@@ -100,9 +107,16 @@ public record ConversacionListaDto(
     bool AccionPorAprobar = false,
     string? BuzonNombre = null,
     bool BuzonEsPersonal = false,
-    string? EjecutivoAsignadoNombre = null)
+    string? EjecutivoAsignadoNombre = null,
+    bool RecordatorioPropuesto = false,
+    string? RecordatorioPropuestoDestinatario = null)
 {
-    // Los cinco últimos campos son datos de la fila del lienzo «Pulida: bandeja de la cartera» (L-12). Van al final y con
+    // RecordatorioPropuesto / RecordatorioPropuestoDestinatario (vista «Propuestas», L-16): solo se rellenan cuando la consulta pide
+    // SoloConRecordatorioPropuesto; en el resto de vistas la fila no pregunta por propuestas.
+    // El destinatario es a quien saldría el recordatorio si se aprueba (el remitente del último entrante con id externo, como el «Para»
+    // de la fila del hilo); null si no hay ninguno.
+    //
+    // Los cinco campos anteriores son datos de la fila del lienzo «Pulida: bandeja de la cartera» (L-12). Van al final y con
     // valor por defecto: quien construye el DTO sin ellos sigue compilando.
     //  - TotalAdjuntos: archivos adjuntos de todos los mensajes del hilo, de cualquier estado de reparto (el clip dice que
     //    el hilo trae archivos, no cuántos faltan por repartir).
@@ -188,6 +202,16 @@ public class ObtenerConversacionesQueryHandler(
         // Desplegable «Buzón» (L-9): estrecha lo que la visibilidad ya dejó pasar, después de ella y nunca en su lugar.
         if (request.ConexionIntegracionId is { } conexionId)
             consulta = consulta.Where(c => c.ConexionIntegracionId == conexionId);
+
+        // Vista «Propuestas» (L-16): después de la visibilidad y nunca en su lugar. La subconsulta no depende de la fila, así que
+        // Postgres la resuelve una vez; la definición de «propuesta pendiente» es la de la fila «Propuesto» del hilo.
+        if (request.SoloConRecordatorioPropuesto)
+        {
+            var conPropuesta = comunicacionesContext.PropuestasRecordatorioConversacion
+                .PendientesDeEsperaVigente(comunicacionesContext.Conversaciones)
+                .Select(p => p.ConversacionId);
+            consulta = consulta.Where(c => conPropuesta.Contains(c.Id));
+        }
 
         if (request.Estado is not null)
             consulta = consulta.Where(c => c.Estado == request.Estado);
@@ -376,6 +400,9 @@ public class ObtenerConversacionesQueryHandler(
         var nombresAsignados = await ObtenerNombresAsignadosAsync(
             conversaciones.Where(c => c.EjecutivoAsignadoId != null).Select(c => c.EjecutivoAsignadoId!.Value).Distinct().ToList(),
             cancellationToken);
+        var destinatariosDeRecordatorio = request.SoloConRecordatorioPropuesto
+            ? await ObtenerDestinatariosDeRecordatorioAsync(conversacionIds, cancellationToken)
+            : [];
 
         var elementos = conversaciones.Select(c =>
         {
@@ -400,7 +427,9 @@ public class ObtenerConversacionesQueryHandler(
                 adjuntosPorConversacion.GetValueOrDefault(c.Id),
                 conversacionesConAccionPorAprobar.Contains(c.Id),
                 c.BuzonNombre, c.BuzonEsPersonal,
-                c.EjecutivoAsignadoId is { } ejecutivoId && nombresAsignados.TryGetValue(ejecutivoId, out var nombreAsignado) ? nombreAsignado : null);
+                c.EjecutivoAsignadoId is { } ejecutivoId && nombresAsignados.TryGetValue(ejecutivoId, out var nombreAsignado) ? nombreAsignado : null,
+                request.SoloConRecordatorioPropuesto,
+                destinatariosDeRecordatorio.GetValueOrDefault(c.Id));
         }).ToList();
 
         return new ResultadoPaginado<ConversacionListaDto>(elementos, total, request.Pagina, request.TamanoPagina);
@@ -561,6 +590,40 @@ public class ObtenerConversacionesQueryHandler(
     {
         if (directorioUsuarios is null || usuarioIds.Count == 0) return new Dictionary<Guid, string>();
         return await directorioUsuarios.ObtenerNombresVisiblesAsync(usuarioIds, cancellationToken);
+    }
+
+    /// <summary>
+    /// A quién saldría el recordatorio de cada conversación de la página: el remitente del último mensaje entrante con id externo, el mismo
+    /// filtro y el mismo orden que el «Para» de la fila del hilo (<see cref="RecordatoriosPropuestosPendientes.AQuienResponderia"/>). Una sola
+    /// lectura por los Ids de la página ya paginada, resuelta en la base de datos: una subconsulta escalar por conversación con
+    /// <c>ORDER BY ... LIMIT 1</c>, así que viaja un remitente por conversación y no todos sus entrantes. Sin entrante, la conversación no
+    /// aparece en el diccionario.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> ObtenerDestinatariosDeRecordatorioAsync(
+        List<Guid> conversacionIds, CancellationToken cancellationToken)
+    {
+        if (conversacionIds.Count == 0) return [];
+
+        // Capturada fuera de la expresión: EF no expande un método de extensión dentro de la proyección, sí un IQueryable capturado.
+        var aQuienResponderia = comunicacionesContext.Mensajes.AQuienResponderia();
+
+        // Con dos entrantes del mismo instante (Graph da la fecha al segundo) desempata por Id, igual que la fila del hilo.
+        var destinatarios = await comunicacionesContext.Conversaciones
+            .Where(c => conversacionIds.Contains(c.Id))
+            .Select(c => new
+            {
+                c.Id,
+                Remitente = aQuienResponderia
+                    .Where(m => m.ConversacionId == c.Id)
+                    .OrderByDescending(m => m.FechaUtc)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => m.Remitente)
+                    .FirstOrDefault()
+            })
+            .Where(d => d.Remitente != null)
+            .ToListAsync(cancellationToken);
+
+        return destinatarios.ToDictionary(d => d.Id, d => d.Remitente!);
     }
 
     private static string TruncarParaPreview(string? cuerpoHtml)

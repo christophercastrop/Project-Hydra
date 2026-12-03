@@ -8,7 +8,7 @@ namespace CaeManager.Application.Integraciones;
 /// perdidos al reiniciar): la fuente de verdad sigue siendo la cola durable
 /// <c>EventoWebhook</c> en PostgreSQL; perder una señal (reinicio, o el
 /// webhook cayó en una réplica que no es la líder) cuesta como máximo un
-/// tick de sondeo. Costura multi-réplica: cuando haga falta señal
+/// tick de sondeo (10 s, hasta 60 s con la cola en reposo). Costura multi-réplica: cuando haga falta señal
 /// cross-proceso, esta interfaz se reimplementa sobre pub/sub de Redis
 /// (SignalRRedisOptions ya modela el backplane) sin tocar a los llamadores.
 /// </summary>

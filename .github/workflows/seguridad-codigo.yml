@@ -512,6 +512,9 @@ jobs:
           RateLimiting__Extension__LimitePorMinuto: "1000000"
           ApiPublica__RateLimitPorMinuto: "1000000"
           ApiPublica__RateLimitPorMinutoPorIp: "1000000"
+          RateLimiting__Blazor__ConexionesSimultaneas: "1000000"
+          RateLimiting__Blazor__NegociacionesPorMinuto: "1000000"
+          RateLimiting__Blazor__DesconexionesPorMinuto: "1000000"
         run: |
           export DatosPrueba__Contrasena="$ZAP_CONTRASENA"
           export DatosPrueba__ClaveApiActiva="$ZAP_CLAVE_API"

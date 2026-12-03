@@ -80,18 +80,20 @@
         var abierto = PasoAbierto;
         var rechazados = Rechazados;
         <section class="gp-resumen" aria-label="@Textos["GpAriaResumen"]">
-            <div class="gp-resumen-fila">
-                <div class="gp-resumen-texto">
-                    <div class="gp-kicker" data-empresa-gestionada="">@resumen.EmpresaGestionadaNombre@if (_detalle.EmpresaGestionadaCif is { } cif && !string.IsNullOrWhiteSpace(resumen.EmpresaGestionadaNombre)){<text> · </text><span class="gp-kicker-cif" data-cif-empresa=""><BotonCopiar EnLinea="true" ConfirmarConIcono="true" Texto="@cif" Valor="@cif" NombreAccesible="@Textos["GpCopiarCampo", Textos["GpCif"]]" /></span>}</div>
-                    <h1>@TituloGestion</h1>
-                    <span class="gp-origen" data-origen="">@TextoOrigen(resumen)</span>
-                </div>
-                <div class="gp-resumen-acciones">
+            @* Cabecera del design system: el h1 de la Gestión, su origen como entradilla, el estado junto al título y las
+               acciones de la página a la derecha. Sin primario aquí: el de la pantalla es el del pie del paso abierto. El
+               kicker de la Empresa gestionada va encima porque lleva el botón de copiar el CIF (el kicker del DS es solo texto). *@
+            <div class="gp-kicker" data-empresa-gestionada="">@resumen.EmpresaGestionadaNombre@if (_detalle.EmpresaGestionadaCif is { } cif && !string.IsNullOrWhiteSpace(resumen.EmpresaGestionadaNombre)){<text> · </text><span class="gp-kicker-cif" data-cif-empresa=""><BotonCopiar EnLinea="true" ConfirmarConIcono="true" Texto="@cif" Valor="@cif" NombreAccesible="@Textos["GpCopiarCampo", Textos["GpCif"]]" /></span>}</div>
+            <CabeceraPagina Titulo="@TituloGestion">
+                <JuntoAlTitulo>
                     <span class="gp-pastilla" data-tono="@PresentacionGestionAutomatica.TonoEstado(estado)" data-estado-gestion="@estado">@Textos[PresentacionGestionAutomatica.ClaveEstado(estado)]</span>
                     @if (rechazados > 0)
                     {
                         <span class="gp-pastilla" data-tono="peligro" data-rechazados="">@Textos[rechazados == 1 ? "GpUnPasoRechazado" : "GpPasosRechazados", rechazados]</span>
                     }
+                </JuntoAlTitulo>
+                <Descripcion><span class="gp-origen" data-origen="">@TextoOrigen(resumen)</span></Descripcion>
+                <Acciones>
                     <a class="gp-boton gp-boton-secundario gp-boton-pequeno" href="documentos/@resumen.DocumentoId" data-ver-documento="">@Textos["GpVerDocumento"]</a>
                     <span class="gp-menu-marco">
                         <button type="button" class="gp-boton gp-boton-secundario gp-boton-pequeno gp-menu-boton" aria-haspopup="menu"
@@ -111,8 +113,8 @@
                             </div>
                         }
                     </span>
-                </div>
-            </div>
+                </Acciones>
+            </CabeceraPagina>
             <div class="gp-avance">
                 <BarraAvanceGestion Avance="avance" AriaLabel="@Textos["AutoAriaAvance"]" />
                 <div class="gp-avance-texto">
