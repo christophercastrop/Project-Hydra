@@ -372,7 +372,115 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
             (await TieneAsync("cae_app_aprovisionamiento", p)).Should().BeFalse(p);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Down_se_niega_con_senales_de_otros_Tenants_aunque_el_propietario_no_evite_la_RLS(bool conTenantTecFijado)
+    {
+        await SenalarAsync(_tec.Id, _usuarioTec, _deEmpresa);
+
+        // Mata: contar con FORCE puesto, o quitar FORCE después de contar. Un propietario sin SUPERUSER ni BYPASSRLS, sin
+        // Tenant en el contexto o con el de TEC (que no ve ninguna), no vería las señales de TCE y OTRO_TCE y el Down las
+        // borraría. Quitar solo el NO FORCE también lo mata: la negativa por RLS activa da otro mensaje.
+        var (error, _) = await NegarDownComoRolDePruebaAsync(propietario: true, conTenantTecFijado ? _tec.Id : null);
+
+        error.Should().NotBeNull("hay señales de TCE y de OTRO_TCE");
+        error!.MessageText.Should().Contain("hay señales del Tenant TEC");
+    }
+
+    [Fact]
+    public async Task Sin_senales_el_Down_del_propietario_sin_BYPASSRLS_pasa_porque_quita_FORCE()
+    {
+        // Mata: quitar el NO FORCE (con FORCE la RLS sigue activa para el propietario y la guarda se niega aunque no haya
+        // nada). Control positivo de la prueba anterior: la negativa de allí es por las señales y no por el rol.
+        var (error, forceTrasLaGuarda) = await NegarDownComoRolDePruebaAsync(propietario: true, tenantFijado: null);
+
+        error.Should().BeNull();
+        forceTrasLaGuarda.Should().BeFalse("la guarda quita FORCE dentro de la transacción del Down");
+        (await ForceDeSenalesAsync()).Should().BeTrue("la transacción se deshizo y la tabla vuelve a tener FORCE");
+    }
+
+    [Fact]
+    public async Task Un_rol_que_no_es_propietario_no_pasa_la_guarda_del_Down_ni_con_la_tabla_vacia()
+    {
+        // Mata: saltarse el NO FORCE cuando el rol no es propietario y contar igualmente (con RLS, cero filas siempre).
+        var (error, _) = await NegarDownComoRolDePruebaAsync(propietario: false, tenantFijado: null);
+
+        error.Should().NotBeNull("sin ser propietario no puede garantizar que ve todas las señales: falla cerrada");
+        error!.SqlState.Should().Be("42501");
+    }
+
+    [Fact]
+    public async Task El_Down_real_se_niega_con_senales_y_deja_la_tabla_con_FORCE()
+    {
+        await SenalarAsync(_tec.Id, _usuarioTec, _deEmpresa);
+
+        // Mata: sacar el NO FORCE de la transacción de la migración (otra operación con suppressTransaction): quedaría
+        // aplicado aunque el Down se negara.
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var migraciones = contexto.Database.GetMigrations().ToList();
+            var indice = migraciones.FindIndex(m => m.EndsWith("_AnadeSenalesInbound", StringComparison.Ordinal));
+            indice.Should().BeGreaterThan(0);
+            var migrador = global::Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+                .GetService<global::Microsoft.EntityFrameworkCore.Migrations.IMigrator>(contexto);
+            (await FluentActions.Awaiting(() => migrador.MigrateAsync(migraciones[indice - 1]))
+                .Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("hay señales del Tenant TEC");
+        }
+
+        (await SenalesAsync()).Should().HaveCount(2);
+        (await ForceDeSenalesAsync()).Should().BeTrue();
+    }
+
     private sealed record Senal(Guid TenantId, Guid TenantOrigenId, Guid ContratoAccesoId, string Tipo, Guid ObjetoId, bool Procesada);
+
+    // La guarda del Down bajo un rol de prueba sin SUPERUSER ni BYPASSRLS, como el propietario de una base que no es
+    // superusuario. Miembro de cae_app_runtime para que la política (llama a app_ctx_tenant_id) se evalúe y no falle por
+    // privilegios, como para ese propietario. Todo en una transacción que se deshace: el rol es de clúster y no debe quedar.
+    // Devuelve el error de la guarda, o, si pasa, si la tabla sigue con FORCE dentro de la transacción.
+    private async Task<(PostgresException? Error, bool? ForceTrasLaGuarda)> NegarDownComoRolDePruebaAsync(bool propietario, Guid? tenantFijado)
+    {
+        var rol = "prueba_down_senales_" + Guid.NewGuid().ToString("N")[..12];
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        if (tenantFijado is { } tenant)
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, local: true, transaccion: transaccion);
+        await using (var preparar = new NpgsqlCommand(
+            $"CREATE ROLE {rol} NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT cae_app_runtime TO {rol}; " +
+            (propietario ? $"ALTER TABLE public.\"SenalesInbound\" OWNER TO {rol}; " : "") +
+            $"SET LOCAL ROLE {rol};", conexion, transaccion))
+            await preparar.ExecuteNonQueryAsync();
+
+        PostgresException? error = null;
+        bool? force = null;
+        try
+        {
+            await using var negar = new NpgsqlCommand(
+                global::CaeManager.Migrations.PostgreSQL.Migrations.AnadeSenalesInbound.NegarDownConDatos, conexion, transaccion);
+            await negar.ExecuteNonQueryAsync();
+            await using var consulta = new NpgsqlCommand(
+                """SELECT relforcerowsecurity FROM pg_catalog.pg_class WHERE oid = 'public."SenalesInbound"'::regclass""",
+                conexion, transaccion);
+            force = (bool)(await consulta.ExecuteScalarAsync())!;
+        }
+        catch (PostgresException e)
+        {
+            error = e;
+        }
+
+        await transaccion.RollbackAsync();
+        return (error, force);
+    }
+
+    private async Task<bool> ForceDeSenalesAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var consulta = new NpgsqlCommand(
+            """SELECT relforcerowsecurity FROM pg_catalog.pg_class WHERE oid = 'public."SenalesInbound"'::regclass""", conexion);
+        return (bool)(await consulta.ExecuteScalarAsync())!;
+    }
 
     private async Task SenalarAsync(Guid tenant, Guid usuario, Guid objeto)
     {
