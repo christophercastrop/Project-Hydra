@@ -598,13 +598,19 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que VerificarIdentidadSolicitudDerechoCommand", Guardas: CapacidadDerechosDelInteresado),
         ["DerechosInteresado.TramitarSolicitudDerechoInteresadoCommandHandler[DenegarSolicitudDerechoCommand]"] = new(
             "mismo motivo que VerificarIdentidadSolicitudDerechoCommand", Guardas: CapacidadDerechosDelInteresado),
+
+        // ── Importación masiva de Inbound: cada fila es el alta mínima por el pipeline completo ──────
+        ["ContratosAcceso.ImportarEmpresasContratistasCommandHandler"] = new(
+            "IN-34: no escribe nada por su cuenta; cada fila envía DarDeAltaEmpresaContratistaCommand por MediatR, " +
+            "cuyo handler aplica el alcance de Empresas contratistas (AlcanceEmpresasContratistas) y su capacidad",
+            DelegaEn: typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista.DarDeAltaEmpresaContratistaCommand)),
     };
 
     /// <summary>
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 52;
+    private const int MaximoDeExentos = 53;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;

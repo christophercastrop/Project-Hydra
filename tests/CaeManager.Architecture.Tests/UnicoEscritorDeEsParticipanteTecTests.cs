@@ -8,11 +8,12 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// D3 (decisiones de Chris del 2026-11-19): el marcador <c>Tenants.EsParticipanteTec</c> tiene un único escritor, el
-/// comando de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>, que lo escribe bajo
-/// <c>cae_app_aprovisionamiento</c>. En la base lo garantiza el trigger <c>proteger_es_participante_tec</c> (lo prueba la
+/// D3 (decisiones de Chris del 2026-11-19): el marcador <c>Tenants.EsParticipanteTec</c> tiene un único escritor de
+/// producción, el comando de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>, que lo escribe bajo
+/// <c>cae_app_aprovisionamiento</c>, y un escritor de demostración acotado, <c>ParticipanteTecDemoSeeder</c>, que lo escribe
+/// con la identidad de bootstrap en los tres Tenants TEC de la siembra Inbound. En la base lo garantiza el trigger <c>proteger_es_participante_tec</c> (lo prueba la
 /// integración); aquí se congela el código: quién nombra el marcador, quién llama al mutador y que ningún seeder ni SQL a
-/// mano fuera de la migración de D3 lo escribe. Mismo método que <see cref="UsosDeEsPlataformaCongeladosTests"/>: barrido
+/// mano fuera de la migración de D3 y de la siembra de demostración <c>ParticipanteTecDemoSeeder</c> lo escribe. Mismo método que <see cref="UsosDeEsPlataformaCongeladosTests"/>: barrido
 /// del árbol fuente, con los snapshots de EF excluidos por sufijo y nunca por carpeta.
 /// </summary>
 public class UnicoEscritorDeEsParticipanteTecTests
@@ -33,6 +34,14 @@ public class UnicoEscritorDeEsParticipanteTecTests
     private const string Entidad = "src/CaeManager.Domain/Tenants/Tenant.cs";
 
     /// <summary>
+    /// La única siembra que pone el marcador: los tres Tenants TEC de la siembra Inbound, en Development o por el modo de CLI
+    /// de staging, con la identidad de bootstrap (diseño de D3, «Protección del marcador en la base de datos», comprobación
+    /// (2): los seeders de demo y de staging marcan con un rol que el trigger admite). Sus límites los fijan
+    /// <c>FronteraDeSeedersDeBootstrapTests</c> e <c>InboundDemoSoloDesdeElModoCliTests</c>.
+    /// </summary>
+    private const string SiembraDeDemo = "src/CaeManager.Infrastructure/Persistence/Seed/ParticipanteTecDemoSeeder.cs";
+
+    /// <summary>
     /// Todo fichero de <c>src</c> que nombra el marcador. Uno nuevo tiene que verse aquí: un lector más es una decisión de
     /// D3 (qué cierra), un escritor más rompe la regla del único escritor.
     /// </summary>
@@ -44,6 +53,7 @@ public class UnicoEscritorDeEsParticipanteTecTests
         Comando,
         // El lector de D3.
         "src/CaeManager.Application/Comercial/LineaOutbound/OutboundCerradoTenantTec.cs",
+        SiembraDeDemo,
         // Lector de Inbound (B-07, cotejo de CIF), confirmado por la coordinadora superior el 2026-12-02 como lector previsto
         // en el diseño de D3 (DECISION_LOG, «B-07: cotejo del CIF del Tenant TEC»): app_inbound_empresa_por_cif solo cuenta
         // como coincidencia un Tenant marcado. Aquí solo se lee, en un WHERE, y no se escribe.
@@ -61,12 +71,12 @@ public class UnicoEscritorDeEsParticipanteTecTests
     }
 
     [Fact]
-    public void Solo_el_comando_de_plataforma_llama_al_mutador()
+    public void Solo_el_comando_de_plataforma_y_la_siembra_de_demo_llaman_al_mutador()
     {
         var (conteos, _) = Escanear(LlamadaAlMutador);
 
-        conteos.Should().BeEquivalentTo(new Dictionary<string, int> { [Comando] = 1 },
-            "MarcarTenantComoParticipanteTecCommand es el único escritor del marcador");
+        conteos.Should().BeEquivalentTo(new Dictionary<string, int> { [Comando] = 1, [SiembraDeDemo] = 1 },
+            "MarcarTenantComoParticipanteTecCommand es el único escritor de producción del marcador, y ParticipanteTecDemoSeeder el de la demostración");
     }
 
     [Fact]
@@ -93,7 +103,7 @@ public class UnicoEscritorDeEsParticipanteTecTests
     }
 
     [Fact]
-    public void Ningun_seeder_ni_script_escribe_el_marcador()
+    public void Ningun_otro_seeder_ni_script_escribe_el_marcador()
     {
         var raiz = RaizDelRepositorio();
         var encontrados = new List<string>();
@@ -105,7 +115,7 @@ public class UnicoEscritorDeEsParticipanteTecTests
             {
                 if (!NoEstaEnBinNiObj(archivo) || EsGenerado(archivo)) continue;
                 var relativa = Relativa(raiz, archivo);
-                if (relativa == Migracion) continue;
+                if (relativa == Migracion || relativa == SiembraDeDemo) continue;
                 if (!Path.GetFileName(archivo).Contains("Seed", StringComparison.OrdinalIgnoreCase)
                     && !Path.GetExtension(archivo).Equals(".sql", StringComparison.OrdinalIgnoreCase)
                     && !Path.GetExtension(archivo).Equals(".sh", StringComparison.OrdinalIgnoreCase)
@@ -116,7 +126,8 @@ public class UnicoEscritorDeEsParticipanteTecTests
             }
         }
 
-        encontrados.Should().BeEmpty("ningún seeder ni guion pone el marcador: solo el comando de plataforma (D3)");
+        encontrados.Should().BeEmpty(
+            "ningún otro seeder ni guion pone el marcador: solo el comando de plataforma y ParticipanteTecDemoSeeder (D3)");
     }
 
     [Fact]

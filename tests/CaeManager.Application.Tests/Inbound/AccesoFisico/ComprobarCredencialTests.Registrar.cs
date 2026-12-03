@@ -99,6 +99,27 @@ public partial class ComprobarCredencialTests
         (salida.ContratoAccesoId, salida.EmpresaContratistaId).Should().Be((_contrato.Id, _contrato.EmpresaContratistaId));
     }
 
+    // ---------------------------------------------------------------- Auditoría (O0-1)
+
+    [Fact]
+    public async Task La_entrada_y_la_salida_piden_su_accion_de_auditoria_con_quien_registra_y_el_nombre_enmascarado()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+
+        _registros.Filas.Select(f => (AccionAlta(f), f.RegistradoPorUsuarioId)).Should().Equal(
+            (CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada, (Guid?)_portero),
+            (CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada, (Guid?)_portero));
+        foreach (var fila in _registros.Filas)
+            ((CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria)fila).PropiedadesSensiblesAuditoria.Should().Contain(
+                nameof(RegistroAcceso.SujetoNombre), "el detalle de la fila de auditoría no lleva el nombre del Trabajador en claro");
+    }
+
+    private static string? AccionAlta(RegistroAcceso fila) => ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)fila).AccionAuditoriaAlta;
+
     // La salida con el token caducado (DI-4, opción A) está en ComprobarCredencialTests.SalidaTokenCaducado.cs.
 
     [Fact]

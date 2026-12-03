@@ -534,7 +534,7 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             if (!esDominio && !esIdentidadAuditada) continue;
 
             // Acción propia pedida por la entidad (p. ej. «Restaurado»): solo sustituye al genérico
-            // «Modificado»; Creado/Eliminado no se renombran. Se consume SIEMPRE, incluso si la entidad
+            // «Modificado»; Eliminado no se renombra y Creado solo con IAccionAuditoriaAlta, abajo. Se consume SIEMPRE, incluso si la entidad
             // quedó sin cambios, para que la marca no sobreviva a este guardado y etiquete el siguiente.
             var accionPropia = (entrada.Entity as IAccionAuditoriaPropia)?.ConsumirAccionAuditoria();
 
@@ -550,6 +550,11 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
 
             if (accionPropia is not null && entrada.State == EntityState.Modified)
                 accion = accionPropia;
+
+            // Acción de alta pedida por la entidad (p. ej. «CredencialEmitida»): solo sustituye al genérico «Creado», y la
+            // decide el estado de la entidad, no una marca (IAccionAuditoriaAlta). La fila sigue siendo la del alta entera.
+            if (entrada.State == EntityState.Added && (entrada.Entity as IAccionAuditoriaAlta)?.AccionAuditoriaAlta is { } accionAlta)
+                accion = accionAlta;
 
             var (entidadTipo, entidadId) = ResolverTipoEId(entrada);
             var sensibles = EsAnonimizacionDeTrabajador(entrada)

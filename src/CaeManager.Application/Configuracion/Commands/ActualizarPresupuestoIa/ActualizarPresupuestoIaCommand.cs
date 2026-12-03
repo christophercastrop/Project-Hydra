@@ -27,11 +27,18 @@ public class ActualizarPresupuestoIaCommandValidator : AbstractValidator<Actuali
     }
 }
 
-public class ActualizarPresupuestoIaCommandHandler(IParametroSistemaRepository repositorio, IUnitOfWork unitOfWork)
+/// <summary>Solo el Administrador (<see cref="AutoridadAjustesDelTenant"/>): el presupuesto vale para todo el Tenant.</summary>
+public class ActualizarPresupuestoIaCommandHandler(
+    ICurrentUserService currentUserService,
+    IParametroSistemaRepository repositorio,
+    IUnitOfWork unitOfWork)
     : IRequestHandler<ActualizarPresupuestoIaCommand, Result>
 {
     public async Task<Result> Handle(ActualizarPresupuestoIaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadAjustesDelTenant.PuedeEditarAsync(currentUserService))
+            return Result.Fallo(AutoridadAjustesDelTenant.SoloAdministrador);
+
         var parametros = await repositorio.ObtenerAsync(cancellationToken);
 
         try

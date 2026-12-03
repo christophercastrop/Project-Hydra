@@ -103,7 +103,7 @@ public class DarDeAltaEmpresaContratistaCommandTests
     {
         var ajena = Sembrar(Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte), tenantId: Guid.NewGuid());
 
-        // Otra razón social: el doble de ExisteConRazonSocialAsync no filtra por Tenant (la consulta real, sí).
+        // Otra razón social a propósito: aquí se fija el CIF; la misma razón social en otro Tenant la cubre la importación.
         var resultado = await Handler().Handle(
             new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro Aragón S.L."), CancellationToken.None);
 

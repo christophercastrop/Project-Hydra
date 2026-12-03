@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -8,6 +9,7 @@ using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
@@ -86,8 +88,11 @@ public record ComprobacionCredencialDto(
 }
 
 /// <summary>
-/// Comprueba en el Centro la credencial QR de un Trabajador (AF-05b del plan de control de acceso físico). <b>No escribe nada</b>
-/// (O6): ni bitácora, ni auditoría por lectura, ni cambios en la credencial; registrar la entrada es AF-06.
+/// Comprueba en el Centro la credencial QR de un Trabajador (AF-05b del plan de control de acceso físico). Comprobar no es
+/// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza de la
+/// comprobación (O0-1, decisión del 2026-11-25, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una
+/// fila de auditoría por comprobación admitida (con capacidad y en un Centro que se puede operar), sea cual sea su resultado,
+/// con el Centro, el resultado, la hora y quién comprobó, sin el token ni ningún dato del Trabajador.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<Result<ComprobacionCredencialDto>>;
@@ -143,10 +148,45 @@ public class ComprobarCredencialQueryHandler(
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IActorAuditoria actorAuditoria,
+    IRegistroAccesoDatoSensibleRepository trazas)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
+    {
+        var resultado = await ComprobarAsync(request, cancellationToken);
+        // Sin capacidad, con un Centro fuera de alcance o no asignado, no hay traza: la denegación no escribe nada.
+        if (resultado.EsExitoso)
+            await DejarTrazaAsync(request.CentroId, resultado.Valor.Resultado, cancellationToken);
+        return resultado;
+    }
+
+    /// <summary>
+    /// La fila de esta comprobación (O0-1: una por comprobación): el Centro, el resultado, la hora y quién comprobó (Actor real
+    /// y Usuario simulado, como cualquier fila de auditoría). Ni el token, ni la credencial, ni el Trabajador: la fila sola no
+    /// nombra a la persona comprobada, aunque por el Centro y la hora se pueda cruzar con la entrada que se registre después
+    /// (aviso al DPD de la decisión). La guarda el repositorio de las lecturas auditadas, que falla cerrado si el contexto
+    /// tiene cambios ajenos pendientes.
+    /// </summary>
+    private async Task DejarTrazaAsync(Guid centroId, ResultadoComprobacionCredencial resultado, CancellationToken cancellationToken)
+    {
+        var actor = await actorAuditoria.ObtenerAsync();
+        var traza = new RegistroAuditoria(
+            RegistroAuditoria.EntidadTipoComprobacionCredencial,
+            centroId,
+            RegistroAuditoria.AccionCredencialComprobada,
+            datosAntes: null,
+            datosDespues: JsonSerializer.Serialize(new { Resultado = resultado.ToString() }),
+            usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
+            tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),
+            actorRealUsuarioId: actor.ActorRealUsuarioId,
+            viaAcceso: (TipoViaAccesoAuditoria)actor.Via,
+            viaAccesoId: actor.ViaAccesoId);
+        await trazas.GuardarAsync(traza, cancellationToken);
+    }
+
+    private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
         // El mismo cálculo con el que registran entrada y salida (AF-06b); la salida admite además el token caducado (DI-4).
         var comprobador = new ComprobadorCredencialEnCentro(

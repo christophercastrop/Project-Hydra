@@ -17,19 +17,22 @@ name: Seguridad del código
 # runner pesado si existe (RUNNER_PESADO, ver ci.yml).
 # Pruebas de código seguro que no caben en el CI obligatorio: análisis estático
 # (CodeQL), inventario de dependencias (SBOM CycloneDX) y escaneo pasivo de la
-# aplicación en marcha (ZAP baseline). Solo `CodeQL (resultado)` es `required`
-# (protección de la rama main); SBOM y ZAP informan y dejan evidencia, pero no
-# bloquean la cola de fusión.
+# aplicación en marcha (ZAP baseline). `CodeQL (resultado)` es el veredicto del
+# fichero; SBOM y ZAP informan y dejan evidencia, pero no bloquean.
 #
-# Como `CodeQL (resultado)` es obligatorio, este workflow DEBE correr en
-# `merge_group`: la cola espera ahí los checks obligatorios y, sin el
-# disparador, se quedaría colgada en silencio para todas las PR. En `merge_group`
-# CodeQL analiza pero no sube el SARIF (`upload: never`): la subida solo tiene
-# sentido sobre la rama o la PR, y un fallo de subida no debe expulsar de la
-# cola un cambio cuyo código no tiene nada. Los hallazgos se publican en el run
-# de la PR y en el push a main.
+# En el repositorio personal no hay protección de rama, ni rulesets, ni cola de
+# fusión (privado en Free): ningún check es `required` y mirar el agregador en
+# verde antes de fusionar es disciplina, no una regla de GitHub. Lo que sigue
+# describe cómo estaba montado en HydraProyect y cómo debe seguir funcionando si
+# vuelven la protección y la cola: `CodeQL (resultado)` era obligatorio, así que
+# este workflow DEBE correr en `merge_group` (la cola espera ahí los checks
+# obligatorios y, sin el disparador, se quedaría colgada en silencio para todas
+# las PR). En `merge_group` CodeQL analiza pero no sube el SARIF
+# (`upload: never`): la subida solo tiene sentido sobre la rama o la PR, y un
+# fallo de subida no debe expulsar de la cola un cambio cuyo código no tiene
+# nada. Los hallazgos se publican en el run de la PR y en el push a main.
 #
-# El check obligatorio es el job agregador, no los de la matriz: el nombre del
+# El check que se mira es el job agregador, no los de la matriz: el nombre del
 # agregador es estable aunque cambien los lenguajes, y un job de matriz saltado
 # (PR de fork o de Dependabot) no se publica con su nombre expandido, así que
 # exigirlo dejaría esas PR esperando para siempre un check que nunca llega.
@@ -39,8 +42,8 @@ name: Seguridad del código
 # recorre formularios podría disparar envíos.
 #
 # Los artefactos, logs y resúmenes de run los descarga cualquiera con acceso al
-# repositorio (sin cuenta mientras fue público, y lo sería otra vez si vuelve a
-# serlo): se escribe como si fueran públicos. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
+# repositorio. Hoy es privado, pero fue público hasta 2026-11-30 y podría volver
+# a serlo: se escribe como si fueran públicos. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
 # riesgo y por nombre de alerta. El informe completo y el log de la aplicación se
 # quedan en el runner y mueren con él; para ver un detalle se repite el escaneo en
 # local.
@@ -141,6 +144,9 @@ jobs:
   #     ref-confusion, known-vulnerable-actions): las acciones ya van fijadas
   #     por SHA y Dependabot vigila sus versiones.
   #   - --min-severity medium: medio o mayor bloquea. Lo bajo no se mira.
+  #   - Analiza `.github` entero, no solo `.github/workflows`: también la
+  #     acción compuesta propia (actions/apt-acotado) y dependabot.yml.
+  #     El nombre del job se conserva para no cambiar el check.
   zizmor:
     name: zizmor (workflows)
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
@@ -155,7 +161,7 @@ jobs:
       # La rueda de PyPI lleva el binario compilado: se descarga, se comprueba
       # su sha256 y se extrae sin pip (el Python del runner es «externally
       # managed», PEP 668) y sin tocar GITHUB_PATH.
-      - name: Instalar zizmor 1.32.0 y analizar los workflows
+      - name: Instalar zizmor 1.32.0 y analizar .github
         run: |
           set -euo pipefail
           rueda="$RUNNER_TEMP/zizmor.whl"
@@ -166,9 +172,10 @@ jobs:
             "$rueda" "$RUNNER_TEMP/zizmor"
           chmod +x "$RUNNER_TEMP/zizmor"
           "$RUNNER_TEMP/zizmor" --version
-          "$RUNNER_TEMP/zizmor" --offline --min-severity medium --config .github/zizmor.yml --format plain .github/workflows
+          "$RUNNER_TEMP/zizmor" --offline --min-severity medium --config .github/zizmor.yml --format plain .github
 
-  # Check obligatorio de la rama main. Falla si zizmor no pasa, o si algún
+  # Veredicto del fichero (era el check obligatorio de la rama main en
+  # HydraProyect; aquí no hay protección, ver la cabecera). Falla si zizmor no pasa, o si algún
   # lenguaje de CodeQL falla o se cancela. Pasa si zizmor pasa y CodeQL termina
   # bien o se salta (sin GHAS, siempre; antes también en las PR de fork o de
   # Dependabot, que no pueden subir el SARIF). No ejecuta código del repositorio

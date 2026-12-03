@@ -399,9 +399,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // Lo enviado es la documentación de la violación (art. 33.5 RGPD): revertir no la descarta en silencio.
+            // La comprobación tiene que ver los envíos de todos los Tenants. Con FORCE, ni el propietario evita la RLS: sin
+            // contexto vería cero filas y el Down las borraría. Por eso quita FORCE antes de contar (precedente:
+            // AnadeSenalesInbound): solo puede el propietario de la tabla o un miembro con INHERIT de su rol, y cualquier otro
+            // rol falla aquí, cerrado, como fallaría después en el DROP TABLE. La negativa por row_security_active es defensa:
+            // si la RLS siguiera activa, se niega en vez de contar cero. Todo va en la transacción de la migración: si la
+            // guarda aborta, el ALTER se deshace y la tabla queda con FORCE; si no aborta, la tabla se borra a continuación.
             migrationBuilder.Sql(
                 """
+                LOCK TABLE public."EnviosAvisoIncidenteSeguridad" IN ACCESS EXCLUSIVE MODE;
+                ALTER TABLE ONLY public."EnviosAvisoIncidenteSeguridad" NO FORCE ROW LEVEL SECURITY;
                 DO $evidencia$ BEGIN
+                  IF pg_catalog.row_security_active('public."EnviosAvisoIncidenteSeguridad"'::regclass) THEN
+                    RAISE EXCEPTION 'AnadeEnviosAvisoIncidenteSeguridad no se revierte: el rol % sigue sujeto a la RLS de EnviosAvisoIncidenteSeguridad y no vería los envíos de todos los Tenants.', current_user
+                        USING ERRCODE = '42501';
+                  END IF;
                   IF EXISTS (SELECT 1 FROM public."EnviosAvisoIncidenteSeguridad") THEN
                     RAISE EXCEPTION 'No se puede eliminar la evidencia de los avisos de seguridad enviados';
                   END IF;
