@@ -18,8 +18,8 @@ namespace CaeManager.Application.Tests.Common;
 /// <summary>
 /// D3 (decisiones de Chris del 2026-11-19): <see cref="LimiteTenantTecBehavior{TRequest,TResponse}"/> cierra los Commands
 /// de alta de Centros, de Clientes empresariales, de delegaciones y las importaciones cuando Outbound está cerrado para el
-/// Tenant beneficiario o, sobre una delegación, para el Tenant de origen de su Operador CAE (EP-4), y deja pasar todo lo
-/// demás. La tarifa del Operador CAE, la cartera, la edición de una Empresa (<c>EditarEmpresaCommand</c>) y la Papelera de
+/// Tenant beneficiario o, sobre una delegación, para el Tenant de origen de su Operador CAE (EP-4). El resto de Outbound que
+/// DN-4 cierra, con sus bajas abiertas por DN-7, lo prueba <see cref="LimiteTenantTecTodoOutboundTests"/>. La tarifa del Operador CAE, la cartera, la edición de una Empresa (<c>EditarEmpresaCommand</c>) y la Papelera de
 /// Empresas se cierran en su handler (<c>cerrado-handler</c> en <c>LimiteTenantTecClasificacion.txt</c>). La lista de tipos de este test se escribe
 /// a mano, aparte de <see cref="RegistroLimiteTenantTec"/>: si alguien quita una entrada del registro, este test da rojo
 /// (la mutación «quitar la guarda de un Command»). Qué es «cerrado» (marcador y línea) lo prueba
@@ -52,6 +52,8 @@ public class LimiteTenantTecBehaviorTests
         "Importacion.Commands.EjecutarImportacionMaestra.EjecutarImportacionMaestraCommand",
         "Importacion.Commands.EjecutarImportacionMaestra.PrevisualizarImportacionMaestraCommand",
         "Importacion.Commands.RegistrarHistorialImportacion.RegistrarHistorialImportacionCommand",
+        "Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommand",
+        "Documentos.Commands.ConfirmarSubidaDesdeExtension.DeshacerSubidaDesdeExtensionCommand",
     ];
 
     /// <summary>

@@ -52,7 +52,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     private static ContratoAccesoDto Contrato(
         EstadoContratoAcceso estado = EstadoContratoAcceso.Activo, DateOnly? fin = null, Guid? id = null, DateOnly? inicio = null) =>
         new(id ?? ContratoId, ClienteId, CentroId, EmpresaId, inicio ?? new DateOnly(2020, 1, 1), fin, null, true, true, null,
-            VersionContrato, estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado");
+            VersionContrato, estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado", []);
 
     private sealed class MediadorDePrueba : IMediator
     {
@@ -272,7 +272,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").Click();
-        cut.Markup.Should().Contain("Finalizar contrato");
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Finalizar contrato"), TimeSpan.FromSeconds(5));
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle());
@@ -326,6 +326,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.Find("button[aria-haspopup=menu]").Click();
         cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().NotBeEmpty(), TimeSpan.FromSeconds(5));
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarContratoAccesoCommand>().Should().ContainSingle());

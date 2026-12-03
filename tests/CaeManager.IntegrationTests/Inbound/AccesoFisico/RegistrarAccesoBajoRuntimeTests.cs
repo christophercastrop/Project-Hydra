@@ -151,11 +151,40 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(0);
     }
 
-    private async Task<Result<RegistroAccesoDto>> Salida(CaeManagerDbContext contexto, Guid centroId, Guid clave)
+    // DI-4 (opción A): con el token caducado, la salida se registra bajo el runtime sobre la entrada abierta de esa credencial,
+    // y sin ella responde «credencial no válida» sin fila.
+    [Fact]
+    public async Task La_portería_registra_la_salida_con_el_token_caducado_solo_sobre_la_entrada_abierta_de_esa_credencial()
+    {
+        Result<RegistroAccesoDto> sinEntrada;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            sinEntrada = await Salida(contexto, _asignado.CentroId, Guid.NewGuid(), diasFechaMaxima: -1);
+        sinEntrada.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            contexto.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        var clave = Guid.NewGuid();
+        Result<RegistroAccesoDto> resultado;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            resultado = await Salida(contexto, _asignado.CentroId, clave, diasFechaMaxima: -1);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        (resultado.Valor.Tipo, resultado.Valor.Veredicto).Should().Be((TipoRegistroAcceso.Salida, VeredictoRegistroAcceso.NoAutorizado));
+        await using var control = Contexto(_tceX.Id);
+        var fila = await control.RegistrosAcceso.AsNoTracking().SingleAsync(r => r.ClaveIdempotencia == clave);
+        (fila.CentroId, fila.CredencialId, fila.RegistradoPorUsuarioId).Should().Be((_asignado.CentroId, _credencial.Id, (Guid?)_portero));
+        (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(1);
+    }
+
+    private async Task<Result<RegistroAccesoDto>> Salida(CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30)
     {
         var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
         var handler = new RegistrarSalidaCommandHandler(
-            new FirmanteQueAcepta(_credencial, centroId), new CredencialAccesoRepository(contexto),
+            new FirmanteQueAcepta(_credencial, centroId, diasFechaMaxima), new CredencialAccesoRepository(contexto),
             new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), usuario, new AutorizacionInbound(usuario),
             new RegistroAccesoRepository(contexto), TimeProvider.System);
@@ -208,13 +237,16 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    /// <summary>La firma se prueba en AF-05a; aquí cualquier token es la credencial sembrada, válida en el Centro pedido.</summary>
-    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    /// <summary>
+    /// La firma se prueba en AF-05a; aquí cualquier token es la credencial sembrada en el Centro pedido, con la fecha máxima a
+    /// <paramref name="diasFechaMaxima"/> días de hoy (negativa: caducado).
+    /// </summary>
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId, int diasFechaMaxima = 30) : IFirmanteCredencialAcceso
     {
         public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
 
         public CredencialVerificada Verificar(string? token) =>
-            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(diasFechaMaxima))]);
 
         public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }

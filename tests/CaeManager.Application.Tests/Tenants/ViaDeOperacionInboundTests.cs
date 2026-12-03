@@ -111,14 +111,61 @@ public class ViaDeOperacionInboundTests
             .Should().Be(operacion.Id);
     }
 
-    [Fact]
-    public async Task Una_operacion_Inbound_acotada_no_se_abre_sin_cartera_y_si_con_ella()
+    /// <summary>
+    /// Una fila Inbound con una dimensión de ámbito que ya está en la base (escrita por SQL, por la ranura anterior o antes de
+    /// Q25): el dominio no la construye (<c>OperacionInboundExternaUniversalTests</c>), así que se fija aquí la dimensión por
+    /// reflexión, como la materializaría EF.
+    /// </summary>
+    private static AsignacionOperacion InboundConDimension(string dimension)
     {
-        var acotada = Inbound(AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()));
+        var operacion = Inbound();
+        typeof(AsignacionResponsabilidad).GetProperty(dimension)!.SetValue(operacion, (Guid?)Guid.NewGuid());
+        operacion.Ambito.EsUniversal.Should().BeFalse();
+        return operacion;
+    }
 
-        (await ElegirInbound(new ConLineaInbound([acotada], [], [TenantTce]), "Administrador")).Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([acotada], [Cartera(acotada)], [TenantTce]), "GestorCae"))
-            .Should().Be(acotada.Id);
+    public static TheoryData<string, string> PerfilesPorDimension()
+    {
+        var datos = new TheoryData<string, string>();
+        foreach (var dimension in new[] { "AmbitoRelacionClienteId", "AmbitoCentroId", "AmbitoTrabajadorId", "AmbitoProyectoId" })
+            foreach (var rol in new[] { "Administrador", "DireccionCae", "CoordinadorCae", "Consulta", "GestorCae" })
+                datos.Add(dimension, rol);
+        return datos;
+    }
+
+    /// <summary>
+    /// Q25: la vía Inbound exige la operación del Tenant entero a todos los perfiles, también al Gestor CAE con su Asignación
+    /// de Cartera vigente bajo ella. Antes de la PR-1 de Q25 el Gestor CAE sí abría la operación acotada con cartera.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PerfilesPorDimension))]
+    public async Task Una_operacion_Inbound_con_dimension_de_ambito_no_abre_el_Tenant_TCE_a_ningun_perfil(string dimension, string rol)
+    {
+        var acotada = InboundConDimension(dimension);
+        var contexto = new ConLineaInbound([acotada], [Cartera(acotada)], [TenantTce]);
+
+        (await ElegirInbound(contexto, rol)).Should().BeNull();
+        (await Revalidar(contexto, acotada.Id, rol)).Should().BeNull();
+        (await TenantsBeneficiariosAutorizados.SigueAutorizadoPorOperacionAsync(
+            contexto, SinDelegaciones, Usuario, OperadorCaeExterno, TenantTce, acotada.Id, rol, Ahora, default)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Control del anterior: la misma persona, con la misma cartera, abre la operación Inbound del Tenant entero. Si el filtro de
+    /// ámbito cerrara también la universal, el test de arriba pasaría sin probar nada.
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task Con_una_acotada_y_una_del_Tenant_entero_solo_autoriza_la_del_Tenant_entero(string rol)
+    {
+        var acotada = InboundConDimension("AmbitoRelacionClienteId");
+        var entera = Inbound();
+        var contexto = new ConLineaInbound([acotada, entera], [Cartera(acotada), Cartera(entera)], [TenantTce]);
+
+        (await ElegirInbound(contexto, rol)).Should().Be(entera.Id);
+        TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan(contexto, Usuario, OperadorCaeExterno, rol, Ahora)
+            .Select(o => o.Id).Should().Equal(entera.Id);
     }
 
     [Theory]
