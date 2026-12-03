@@ -15,10 +15,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// a exigir una participación vigente de ese Tenant TEC en el contrato (<see cref="ParticipacionVigenteDelTenantTec"/>).
     /// El resto del cuerpo es, literalmente, el de la migración que creó cada función.</item>
     /// <item><c>app_inbound_tenant_contratista_del_contrato</c> (auxiliar de la lectura del Tenant TCE): devuelve el Tenant
-    /// TEC de las participaciones vigentes y vinculadas del contrato. De ella dependen
-    /// <c>app_inbound_autorizacion_aplicable</c>, <c>app_inbound_autorizacion_del_contrato</c>,
-    /// <c>app_inbound_documentos_autorizados</c> y <c>app_inbound_archivo_autorizado</c>, que no cambian de texto.</item>
+    /// TEC de las participaciones vigentes y vinculadas del contrato. De ella depende <c>app_inbound_lectura_del_contrato</c>
+    /// (B-09a2), y de esta <c>app_inbound_autorizacion_del_contrato</c>, <c>app_inbound_documentos_autorizados</c> y
+    /// <c>app_inbound_archivo_autorizado</c>, que no cambian de texto (también <c>app_inbound_autorizacion_aplicable</c>, M1,
+    /// ya sin uso).</item>
     /// </list>
+    /// <para>
+    /// Fuera de esta migración: <c>app_inbound_tec_contratos_vinculados</c> y <c>app_inbound_tec_decidir_contrato</c>
+    /// (B-09a2) siguen filtrando por la columna de compatibilidad. No abren nada que la participación cerrara (la base solo
+    /// admite en la participación el Tenant TEC del contrato), y decidir un contrato Pendiente de confirmar no puede exigir
+    /// una participación ya empezada.
+    /// </para>
     /// <para>
     /// Vigencia de la participación (D3, DECISION_LOG del 2026-12-02): empezada (<c>FechaAlta</c> ≤ hoy) y Activa, o Retirada
     /// con hoy anterior a <c>FechaRetirada</c>; la Anulada y la eliminada, nunca. Se suma al gate del contrato y de la línea

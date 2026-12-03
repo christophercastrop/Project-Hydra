@@ -54,7 +54,7 @@ public class InicioSesionMicrosoftNoCreaCuentasTests
             "el vínculo nuevo es exactamente el de la decisión de vincular por correo");
         sinEspacios.Should().MatchRegex(@"DecidirSegundoFactor\([^;]*,vinculoNuevo\);",
             "la decisión del segundo factor recibe si el vínculo es nuevo");
-        callback.Should().Contain("PrincipalSegundoFactorPendiente(usuario.Id, vinculoNuevo ? identidad : null, altaTotp)",
+        callback.Should().Contain("PrincipalSegundoFactorPendiente(usuario.Id, vinculoNuevo ? identidad : null))",
             "el desvío al TOTP de un vínculo nuevo deja la identidad pendiente en la cookie de dos pasos");
         sinEspacios.Should().Contain("varidentidad=newUserLoginInfo(infoExterna.LoginProvider,claveEstable,",
             "la identidad que se vincula lleva la clave estable oid + tid, nunca el sub del manejador");
@@ -74,14 +74,18 @@ public class InicioSesionMicrosoftNoCreaCuentasTests
             File.ReadAllText(Absoluta("src/CaeManager.Web/Components/Account/Pages/LoginCon2fa.razor")), razor: true);
 
         // Sin TOTP activado no se verifica nada: TwoFactorAuthenticatorSignInAsync no lo
-        // mira, y un código de la clave del alta vincularía sin activar el TOTP.
+        // mira, y un código de una clave sin activar vincularía sin TOTP. Y aquí no se da de
+        // alta (decisión A de 2026-12-01): ni se genera ni se lee la clave, ni se activa el TOTP.
         var sinPagina = SinEspacios(pagina);
-        sinPagina.Should().Contain("if(Entradaisnull||_usuarioPendienteisnull||_altaTotp)return;",
-            "el código de la aplicación no se verifica durante el alta");
-        sinPagina.Should().Contain("if(EntradaRecuperacionisnull||_usuarioPendienteisnull||_altaTotp)return;",
-            "el código de recuperación no se verifica durante el alta");
-        sinPagina.Should().Contain("elseif(!awaitSignInManager.UserManager.GetTwoFactorEnabledAsync(_usuarioPendiente))",
+        sinPagina.Should().Contain(
+            "elseif(!awaitSignInManager.UserManager.GetTwoFactorEnabledAsync(_usuarioPendiente)){",
             "la inicialización mira si el TOTP está activado antes de enseñar la verificación");
+        var sinTotp = sinPagina.IndexOf(
+            "elseif(!awaitSignInManager.UserManager.GetTwoFactorEnabledAsync(_usuarioPendiente)){", StringComparison.Ordinal);
+        sinPagina[sinTotp..].Should().Contain("_usuarioPendiente=null;",
+            "sin TOTP activado no queda cuenta pendiente con la que verificar");
+        foreach (var alta in new[] { "SetTwoFactorEnabledAsync(", "ResetAuthenticatorKeyAsync(", "GetAuthenticatorKeyAsync(" })
+            sinPagina.Should().NotContain(alta, "Microsoft no da de alta el TOTP en el paso de dos pasos");
 
         var llamadas = Posiciones(pagina, "await CompletarVinculoPendienteAsync(");
         llamadas.Should().HaveCount(2,

@@ -633,6 +633,9 @@
   <data name="Visita360FilaSinDocumento" xml:space="preserve">
     <value>No hi ha document</value>
   </data>
+  <data name="Visita360FilaNoAcredita" xml:space="preserve">
+    <value>El document no acredita el requisit</value>
+  </data>
   <data name="Visita360FilaNoCaduca" xml:space="preserve">
     <value>No caduca</value>
   </data>

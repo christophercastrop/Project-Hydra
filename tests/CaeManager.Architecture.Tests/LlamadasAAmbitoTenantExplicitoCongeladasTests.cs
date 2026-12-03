@@ -327,7 +327,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Application/Tenants/Commands/ReactivarDelegacionTenant/ReactivarDelegacionTenantCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado, "delegacion.TenantClienteId, tras autorizar al Administrador del Tenant propietario en su Tenant de origen, con ese Tenant activo (AdministradorQueReactiva, decisión SEG-7 del 2026-10-31); la transacción entera se abre en el Tenant propietario y guarda la operación y las carteras restauradas"),
         ["src/CaeManager.Application/Tenants/EquipoDelOperadorCaeExterno.cs"] =
-            new(Categoria.TenantDeOrigenDelUsuario, "el Tenant de origen del usuario (ICurrentUserService.ObtenerTenantOrigenIdAsync), y solo si coincide con el Operador CAE externo; lee el rol del equipo de su propia cuenta y sus carteras vivas en origen, mismo criterio que ContextoOperadorCae y AutoridadSobreCarteraDeGestorCae"),
+            new(Categoria.TenantDeOrigenDelUsuario, "el Tenant de origen del usuario (ICurrentUserService.ObtenerTenantOrigenIdAsync), en sus dos llamadas: al revocar, y solo si coincide con el Operador CAE externo; y en AlcanceDeLecturaAsync, la lectura de Outbound de ObtenerDelegacionesQuery y ObtenerPersonasConCarteraQuery, recortada por Tenant operado entero o por cartera viva. Lee el rol de su propia cuenta (rol efectivo confirmado en Identity), las Asignaciones de Operación del Tenant entero de su organización (TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion), el equipo del Coordinador CAE y las carteras vivas en origen, mismo criterio que ContextoOperadorCae y AutoridadSobreCarteraDeGestorCae; no ensancha nada, solo estrecha"),
         ["src/CaeManager.Application/Tenants/Commands/DesactivarDelegacionTenant/DesactivarDelegacionTenantCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado, "delegacion.TenantClienteId, tras cargarla y autorizar al equipo del Operador CAE externo en origen con alcance sobre el Tenant propietario (EquipoDelOperadorCaeExterno; las de Soporte, por DelegacionAdministrablePorElUsuarioAsync) y comprobar que el Tenant activo es esa casa o el propietario; solo guarda el cierre de la Asignación de Operación del Tenant propietario al revocar"),
         ["src/CaeManager.Application/Tenants/Commands/CrearClienteDelegante/CrearClienteDeleganteCommand.cs"] =
@@ -383,7 +383,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
                 "ObtenerTenantOrigenIdAsync() del propio usuario, para leer su rol en Identity y el catálogo de carteras de su propia organización; no ensancha nada (mismo criterio que ObtenerPersonasConCarteraQuery). Las líneas Outbound con que decide si ofrece «Asumir» (D3, R1) se leen en EscaladoDePrincipalDeCartera"),
         ["src/CaeManager.Application/Usuarios/Queries/ObtenerPersonasConCartera/ObtenerPersonasConCarteraQuery.cs"] =
             new(Categoria.TenantDeOrigenDelUsuario,
-                "ObtenerTenantOrigenIdAsync() del propio usuario, para leer su rol en Identity y los nombres de su propia organización; no ensancha nada (mismo criterio que ContextoOperadorCae). Las líneas Outbound con que decide si se puede designar principal donde no lo hay (D3, R1) se leen en EscaladoDePrincipalDeCartera"),
+                "alcance.OrigenTenantId, el Tenant de origen del propio usuario que devuelve EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync tras confirmar su rol en Identity, para leer las carteras vivas de su organización (recortadas por ese alcance) y los nombres de su propia organización; no ensancha nada (mismo criterio que ContextoOperadorCae). Las líneas Outbound con que decide si se puede designar principal donde no lo hay (D3, R1) se leen en EscaladoDePrincipalDeCartera"),
         ["src/CaeManager.Application/Usuarios/Queries/ObtenerEquipoDeCoordinador/ObtenerEquipoDeCoordinadorQuery.cs"] =
             new(Categoria.TenantDeOrigenDelUsuario,
                 "ObtenerTenantOrigenIdAsync() del propio Coordinador CAE, para leer su rol en Identity y la lista de su equipo en la propia organización; no ensancha nada (mismo criterio que ContextoOperadorCae)"),
@@ -515,6 +515,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.ServicioDePlataformaConGuardaPropia, "tenant.Id de un Tenant del piloto que RetiradaTenantDemoService.ValidarTenantRetirableAsync acaba de validar (nombre en la allowlist de demo y marcador), para leer con identidad no privilegiada las claves de los PDF que se eliminan del almacén antes de retirarlo; solo se alcanza desde el modo de CLI --retirar-piloto-outbound"),
         ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "2 llamadas — el Tenant de la cuenta que se busca, se escribe o cuyos roles se leen, resuelto por app_tenant_de_cuenta / app_cuenta_por_nombre_normalizado / app_cuentas_por_email_normalizado, solo sin Tenant en el contexto y dentro de AmbitoIdentificacionSinTenant"),
+        ["src/CaeManager.Infrastructure/Persistence/GeneracionPoliticaExtension.cs"] =
+            new(Categoria.IdentificacionDeCuentaSinSesion, "1 llamada — el tenantPropietarioId que recibe es siempre usuario.TenantId de la cuenta cargada con UserManager.FindByIdAsync: en ExtensionAuthenticationHandler, por el UsuarioId del token descifrado y verificado con Data Protection; en EmisorTokenExtension, por el NameIdentifier del principal ya autenticado con cookie. Lee la generación y el plazo de la política de su Tenant propietario (#2294); nunca un Tenant de la petición, de un Workspace operativo derivado ni de una Sesión Privilegiada"),
         ["src/CaeManager.Infrastructure/Identity/TenantClaimsPrincipalFactory.cs"] =
             new(Categoria.IdentificacionDeCuentaSinSesion, "1 llamada — user.TenantId de la cuenta que Identity acaba de cargar, para leer sus roles y la seguridad de acceso de su Tenant propietario al construir el principal"),
         ["src/CaeManager.Infrastructure/Seguridad/VigilanciaInicioSesionService.cs"] =
@@ -663,6 +665,9 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Application/Dashboard/TarifasOperadorCae/TarifasOperadorCae.cs"] = 3,
             // Las dos con el emisor (Tenant de origen de quien pide): lectura y escritura de sus marcas de cobro.
             ["src/CaeManager.Application/Facturacion/LiquidacionesOperadorCae/CobrosLiquidacionOperadorCae.cs"] = 2,
+            // Las dos con el Tenant de origen de quien pide: autorizar la revocación (PuedeEnLoteAsync) y la regla de
+            // lectura de Outbound (AlcanceDeLecturaAsync).
+            ["src/CaeManager.Application/Tenants/EquipoDelOperadorCaeExterno.cs"] = 2,
             // Las dos con el Tenant de origen de quien pide: rol efectivo y vigencias del mes.
             ["src/CaeManager.Application/Dashboard/TarifasOperadorCae/FuenteLiquidacionOperadorCae.cs"] = 2,
             // Una por Tenant beneficiario (fan-out) y otra con el Tenant de origen del Operador CAE que pasó la guarda.
@@ -684,6 +689,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundAutoverificacion.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/AlmacenUsuarios.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/TenantClaimsPrincipalFactory.cs"] = 1,
+            ["src/CaeManager.Infrastructure/Persistence/GeneracionPoliticaExtension.cs"] = 1,
             ["src/CaeManager.Infrastructure/Seguridad/VigilanciaInicioSesionService.cs"] = 3,
             ["src/CaeManager.Infrastructure/Identity/RegistroSesionesUsuario.cs"] = 2,
             ["src/CaeManager.Infrastructure/Identity/SelloSeguridadCuenta.cs"] = 1,

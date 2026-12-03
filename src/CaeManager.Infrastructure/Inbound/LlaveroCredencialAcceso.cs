@@ -106,6 +106,8 @@ public sealed class LlaveroCredencialAcceso
     /// <summary>
     /// Nace una activa nueva; la activa pasa a anterior y se conservan las anteriores que aún firmaron fechas no
     /// vencidas (<paramref name="hoy"/>, el día de negocio de Europe/Madrid, el mismo con el que se compara la fecha máxima); el resto se retira.
+    /// Retirarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
+    /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.CaducadoEn"/>).
     /// </summary>
     public void Rotar(DateOnly hoy)
     {

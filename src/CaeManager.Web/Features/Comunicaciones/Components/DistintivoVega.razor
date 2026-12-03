@@ -1,0 +1,9 @@
+@*
+    Distintivo «Propuesto por Vega» del lienzo (`.badge-sistema badge-pequeno`, L-16): lo que propone Vega y una persona todavía no ha aprobado.
+    Cian de sistema (DDL-009), no un tono de estado. Lo usan la cabecera de la vista «Propuestas» y cada fila de esa vista.
+*@
+@using CaeManager.Web.Features.Comunicaciones.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosPlazoConversacion> Textos
+
+<span class="badge-sistema" data-testid="distintivo-vega"><Icono Nombre="ia" Tamano="TamanoIcono.Pequeno" />@Textos["PropuestoPorVega"]</span>
