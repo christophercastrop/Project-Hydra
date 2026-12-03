@@ -308,6 +308,24 @@ public partial class Visita360PaginaTests : BunitContext
         }
     }
 
+    /// <summary>
+    /// Un «Faltante» con Documento (el que no cubre el requisito, como una renuncia) no dice «No hay documento»: el Documento
+    /// existe y se sigue pudiendo abrir; el hueco sin Documento conserva su texto.
+    /// </summary>
+    [Fact]
+    public void Un_Faltante_con_Documento_no_dice_que_no_hay_documento_y_el_hueco_sin_Documento_si()
+    {
+        var conDocumento = Documento("Aptitud médica", EstadoDocumento.Vigente, Paula) with { Estado = EstadoDocumento.Faltante };
+        var hueco = Documento("Entrega de EPI", EstadoDocumento.Faltante, Paula);
+        var documentacion = new DocumentacionVisitaDto(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
+            [new(Paula, "Paula Campos", "Empresa Demo", new(EstadoDocumento.Faltante, [conDocumento, hueco]))]);
+        var (cut, _) = Montar(Detalle(porCorreo: false), documentacion: documentacion);
+
+        string TextoDe(string tipo) => FilaDeDocumento(cut, tipo).QuerySelector("[data-pieza=fila-detalle]")!.TextContent.Trim();
+        TextoDe("Aptitud médica").Should().Be("El documento no acredita el requisito");
+        TextoDe("Entrega de EPI").Should().Be("No hay documento");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

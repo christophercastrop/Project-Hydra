@@ -6,8 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// Guarda de D3 en el pipeline: un Command de <see cref="RegistroLimiteTenantTec.CerradasSinLinea"/> (o uno
-/// <see cref="ILimiteTenantTecSegunDatos"/> que lo pida) no pasa si Outbound está cerrado para el Tenant beneficiario
+/// Guarda de D3 en el pipeline: un Command que <see cref="RegistroLimiteTenantTec.CierraSinLinea"/> cierra (la lista
+/// explícita de <see cref="RegistroLimiteTenantTec.CerradasSinLinea"/> y todo Outbound salvo lo que una decisión deja
+/// abierto), o uno <see cref="ILimiteTenantTecSegunDatos"/> que lo pida, no pasa si Outbound está cerrado para el Tenant beneficiario
 /// (<see cref="IOutboundCerradoTenantTec"/>: marcado como participante TEC y sin línea Outbound vigente). Va justo después de
 /// <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/> y aparte de ella: responde a «¿tiene este Tenant contratado
 /// lo que se pide?», no a «¿es este el papel?» ni a «¿puede escribir este actor?».

@@ -62,8 +62,15 @@ public static class LimitadorExtension
         }
     }
 
+    /// <summary>
+    /// Rechazo común del limitador (el <c>OnRejected</c> global): pone <c>Retry-After</c> en <c>/extension</c> y
+    /// delega el de <c>/_blazor</c> en <see cref="LimitadorConexionesBlazor.RechazarAsync"/>.
+    /// </summary>
     public static ValueTask RechazarAsync(OnRejectedContext contexto, CancellationToken cancelacion)
     {
+        if (LimitadorConexionesBlazor.EsRutaBlazor(contexto.HttpContext))
+            return LimitadorConexionesBlazor.RechazarAsync(contexto);
+
         if (contexto.HttpContext.Request.Path.StartsWithSegments("/extension") &&
             contexto.Lease.TryGetMetadata(MetadataName.RetryAfter, out var espera))
             contexto.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(espera.TotalSeconds))

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CaeManager.Application.Common;
+using Microsoft.AspNetCore.StaticAssets;
 
 namespace CaeManager.Web.Services;
 
@@ -72,8 +73,10 @@ namespace CaeManager.Web.Services;
 /// <c>UseAuthorization</c>, después del middleware del plano 3: es la ventana
 /// en la que el principal ya existe y todavía no lo ha leído ninguna puerta.
 /// Solo paga quien trae cookie de selección —los Operadores Delegados—, que ya
-/// pagan una consulta equivalente en <see cref="RevalidacionClienteActivoMiddleware"/>.
-/// Para todos los demás el middleware mira una cabecera y sigue.
+/// pagan una consulta equivalente en <see cref="RevalidacionClienteActivoMiddleware"/>,
+/// y nunca en un recurso estático de <c>MapStaticAssets</c> (ver
+/// <see cref="EsRecursoEstatico"/>). Para todos los demás el middleware mira
+/// una cabecera y sigue.
 /// </para>
 ///
 /// <para>
@@ -131,6 +134,7 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
         IClienteActivoSeleccionado clienteActivoSeleccionado,
         ICurrentUserService currentUserService,
         IEncargoDeAdministracionActual encargoDeAdministracionActual,
+        RegistroDeCambiosDeRolEfectivo registroDeCambios,
         ILogger<RolEfectivoDelWorkspaceMiddleware> logger)
     {
         // Antes de decidir nada: el claim del encargo solo lo pone este
@@ -162,35 +166,47 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
             // [Authorize(Roles = …)]— sería indistinguible desde fuera de
             // una sustitución legítima si ninguna de las dos se registrara.
             //
+            // Solo cuando la sustitución CAMBIA respecto de la última
+            // registrada para esta sesión de autenticación (E-05, decisión de
+            // Chris del 2026-12-01): la definición de cambio, el peor caso y
+            // su cota están en RegistroDeCambiosDeRolEfectivo. La sustitución
+            // del principal, arriba, no depende de esto: se hace en cada
+            // petición, se registre o no.
+            //
             // Nivel distinto según lo que representa, no el mismo para las
             // dos ramas: operar un Tenant delegado con el rol que le
             // corresponde es el camino feliz de cualquier Operador Delegado
-            // activo, en cada petición no estática — avisar ahí con Warning
-            // fabricaría el defecto que REC-162 documentó (un aviso que
-            // siempre suena se aprende a ignorar, y se ignorará el día que
-            // tenga razón). Solo la retirada del rol —la delegación dejó de
-            // valer— es la anomalía real, y es la que comparte nivel con
+            // activo — avisar ahí con Warning fabricaría el defecto que
+            // REC-162 documentó (un aviso que siempre suena se aprende a
+            // ignorar, y se ignorará el día que tenga razón). Solo la
+            // retirada del rol —la delegación dejó de valer— es la anomalía
+            // real, y es la que comparte nivel con
             // RevalidacionClienteActivoMiddleware para que los dos se lean
             // igual en el mismo artefacto cuando algo va mal.
-            if (rolEfectivo is null)
+            var sustitucion = new SustitucionDeRolEfectivo(
+                clienteActivoSeleccionado.TenantIdSeleccionado!.Value, operacionSeleccionada, rolEfectivo, rolDeSesion);
+            registroDeCambios.RegistrarSiCambia(contexto.User, sustitucion, () =>
             {
-                logger.LogWarning(
-                    "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
-                    + "sustituto para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
-            else
-            {
-                logger.LogInformation(
-                    "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
-                    + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    ValoresParaLog.Sanear(rolEfectivo),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
+                if (rolEfectivo is null)
+                {
+                    logger.LogWarning(
+                        "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
+                        + "sustituto para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+                else
+                {
+                    logger.LogInformation(
+                        "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
+                        + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        ValoresParaLog.Sanear(rolEfectivo),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+            });
         }
 
         await siguiente(contexto);
@@ -198,23 +214,43 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
 
     /// <summary>
     /// Servido por el middleware de ficheros estáticos y por el propio Blazor,
-    /// nunca por una página o endpoint con <c>[Authorize(Roles = …)]</c>. No es
-    /// una lista de conveniencia: este middleware corre <b>antes</b> del
-    /// enrutado —tiene que hacerlo, o las puertas ya habrían contestado—, así
-    /// que sin este corte cada JS y cada CSS de un Operador Delegado costaría
-    /// una consulta a base de datos.
+    /// nunca por una página o endpoint con <c>[Authorize(Roles = …)]</c>. Corte
+    /// anterior al de <see cref="EsRecursoEstatico"/>, que se conserva tal cual:
+    /// sin él, cada JS y cada CSS de un Operador Delegado costaría una consulta
+    /// a base de datos.
     ///
     /// <para>
     /// <c>/_blazor</c> queda fuera de la lista a propósito: por ahí se negocia
     /// el circuito, y es justo la petición en la que el principal corregido
-    /// tiene que llegar. Los assets de <c>wwwroot</c> (<c>/css</c>, <c>/js</c>)
-    /// tampoco se recortan, porque su prefijo no es distinguible del de una
-    /// ruta de negocio sin adivinar — siguen costando lo mismo que ya cuestan
-    /// en <see cref="RevalidacionClienteActivoMiddleware"/>, que hace una
-    /// consulta equivalente y tampoco los filtra.
+    /// tiene que llegar. Los assets de <c>wwwroot</c> (<c>/css</c>, <c>/js</c>,
+    /// nombres con huella) no se recortan por prefijo, porque su ruta no es
+    /// distinguible de la de una ruta de negocio sin adivinar: los reconoce
+    /// <see cref="EsRecursoEstatico"/> por el endpoint que los sirve.
     /// </para>
     /// </summary>
     private static readonly string[] PrefijosSinAutorizacionDeRol = ["/_framework", "/_content"];
+
+    /// <summary>
+    /// Si el endpoint resuelto para esta petición lo publica
+    /// <c>MapStaticAssets</c> (<c>Program.cs</c>): CSS, JS, fuentes e imágenes
+    /// del manifiesto de compilación de <c>wwwroot</c>, que ya se sirven a
+    /// anónimos (<c>AllowAnonymous()</c>) y no llevan puerta de rol ni datos de
+    /// ningún Tenant. Se decide por el metadato <see cref="StaticAssetDescriptor"/>
+    /// del endpoint y nunca por la ruta, que controla quien hace la petición:
+    /// <c>/algo.css</c> que no sea un asset no trae ese metadato y se ajusta como
+    /// cualquier otra (mismo criterio que <c>CuentaAMedioActivarSinAccesoMiddleware</c>).
+    ///
+    /// <para>
+    /// El endpoint ya está resuelto aquí: <c>Program.cs</c> no llama a
+    /// <c>UseRouting</c>, así que <c>WebApplication</c> enruta al principio del
+    /// pipeline, antes de todos los <c>app.Use…</c> (<c>UseAuthorization</c>, dos
+    /// middlewares más abajo, lee el mismo endpoint). Sin endpoint
+    /// (<c>GetEndpoint()</c> nulo) no hay metadato y se ajusta: el fallo va hacia
+    /// el lado que consulta, nunca hacia el que se salta la sustitución.
+    /// </para>
+    /// </summary>
+    internal static bool EsRecursoEstatico(HttpContext contexto) =>
+        contexto.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null;
 
     private static bool DebeAjustarse(HttpContext contexto, IClienteActivoSeleccionado seleccion)
     {
@@ -223,6 +259,9 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
         // su selección no viene de la cookie, la fijó ContextoExtensionMiddleware.
         if (!ContextoExtension.Es(contexto)
             && string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie]))
+            return false;
+
+        if (EsRecursoEstatico(contexto))
             return false;
 
         if (PrefijosSinAutorizacionDeRol.Any(

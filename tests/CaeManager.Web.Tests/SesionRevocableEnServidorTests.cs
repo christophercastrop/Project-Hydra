@@ -448,6 +448,56 @@ public class SesionRevocableEnServidorTests
         autenticacion.Emitido.Should().NotBeSameAs(autenticacion.Cookie);
     }
 
+    /// <summary>
+    /// #1831: un refresco no crea la marca de autenticación reciente, tampoco cuando su cookie no lleva un
+    /// talveg:sid legible y la emisión se registra como sesión nueva.
+    /// </summary>
+    [Fact]
+    public async Task Refrescar_una_cookie_sin_sid_no_crea_la_marca_de_autenticacion_reciente()
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar();
+        await gestor.SignInAsync(cuenta, isPersistent: false);
+        autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)
+            .Should().BeTrue("control: el inicio con contraseña sí la lleva");
+        autenticacion.Cookie = new ClaimsPrincipal(new ClaimsIdentity(
+            autenticacion.Emitido.Claims.Where(c => c.Type is not SignInManagerCuentaDesactivada.ClaimSid
+                and not SignInManagerCuentaDesactivada.ClaimAutenticacionSesion),
+            autenticacion.Emitido.Identity!.AuthenticationType));
+
+        await gestor.RefreshSignInAsync(cuenta);
+
+        autenticacion.Emitido.Should().NotBeSameAs(autenticacion.Cookie, "control: se reemite");
+        autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA) y decisión A de 2026-12-01: una cookie de Microsoft que trae la marca de
+    /// autenticación reciente vigente (emitida antes del fallo cerrado) no la conserva al refrescarse. Control: la
+    /// misma cookie sin rastro de Microsoft sí la conserva.
+    /// </summary>
+    [Theory]
+    [InlineData("contrasena", true)]
+    [InlineData("proveedor", false)]
+    [InlineData("sso", false)]
+    public async Task Refrescar_una_cookie_de_Microsoft_con_la_marca_vigente_no_la_conserva(string metodo, bool conserva)
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar();
+        await gestor.SignInAsync(cuenta, isPersistent: false);
+        var marca = autenticacion.Emitido!.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)?.Value;
+        marca.Should().NotBeNull("control: el inicio con contraseña la lleva");
+        var claims = autenticacion.Emitido.Claims.ToList();
+        if (metodo == "proveedor") claims.Add(new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema));
+        if (metodo == "sso") claims.Add(new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
+            RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
+        autenticacion.Cookie = new ClaimsPrincipal(new ClaimsIdentity(claims, autenticacion.Emitido.Identity!.AuthenticationType));
+
+        await gestor.RefreshSignInAsync(cuenta);
+
+        autenticacion.Emitido.Should().NotBeSameAs(autenticacion.Cookie, "control: se reemite");
+        autenticacion.Emitido!.FindFirst(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion)?.Value
+            .Should().Be(conserva ? marca : null);
+    }
+
     [Fact]
     public async Task Refrescar_con_una_cuenta_cargada_antes_del_cambio_de_credencial_no_reemite()
     {
@@ -676,6 +726,43 @@ public class SesionRevocableEnServidorTests
         resultado.Succeeded.Should().BeTrue();
         autenticacion.Emitido.Should().NotBeNull();
         vigilancia.Resultados.Should().Contain(ResultadoInicioSesion.Correcto);
+    }
+
+    /// <summary>
+    /// #1831: tras el paso de Microsoft, el TOTP de TALVEG es un inicio interactivo y concede la marca de
+    /// autenticación reciente; un código de recuperación no, porque Microsoft no la concede (decisión A de
+    /// 2026-12-01) y el código de recuperación no es el TOTP de TALVEG. Tras la contraseña, sí la lleva.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Tras_Microsoft_solo_el_TOTP_de_TALVEG_concede_la_marca_de_autenticacion_reciente(bool conTotp, bool conMarca)
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar(vigilancia: new VigilanciaAnotada(), segundoFactorValido: true);
+        autenticacion.PasoDosFactores = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Name, cuenta.Id.ToString()), new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema)],
+            IdentityConstants.TwoFactorUserIdScheme));
+
+        var resultado = conTotp
+            ? await gestor.TwoFactorAuthenticatorSignInAsync("123456", isPersistent: false, rememberClient: false)
+            : await gestor.TwoFactorRecoveryCodeSignInAsync("codigo-de-recuperacion");
+
+        resultado.Succeeded.Should().BeTrue("control: se emite la sesión");
+        autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().Be(conMarca);
+    }
+
+    /// <summary>Decisión A de 2026-12-01: tras la contraseña de TALVEG, su TOTP también concede la marca.</summary>
+    [Fact]
+    public async Task Tras_la_contrasena_el_TOTP_de_TALVEG_concede_la_marca_de_autenticacion_reciente()
+    {
+        var (gestor, autenticacion, _, cuenta) = Montar(vigilancia: new VigilanciaAnotada(), segundoFactorValido: true);
+        autenticacion.PasoDosFactores = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Name, cuenta.Id.ToString())], IdentityConstants.TwoFactorUserIdScheme));
+
+        var resultado = await gestor.TwoFactorAuthenticatorSignInAsync("123456", isPersistent: false, rememberClient: false);
+
+        resultado.Succeeded.Should().BeTrue("control: se emite la sesión");
+        autenticacion.Emitido!.HasClaim(c => c.Type == SignInManagerCuentaDesactivada.ClaimAutenticacionSesion).Should().BeTrue();
     }
 
     /// <summary>

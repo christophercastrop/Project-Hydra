@@ -25,7 +25,9 @@ namespace CaeManager.Domain.Operaciones;
 /// <c>CK_AsignacionesCartera_TenantEnteroSalvoCerrada</c>) y los datos que
 /// existían se convirtieron al Tenant entero (migración
 /// <c>ConvierteCarterasPorClienteATenantEntero</c>). Una Asignación de Operación
-/// acotada a un Cliente empresarial sigue siendo representable. Las otras tres
+/// Outbound acotada a un Cliente empresarial sigue siendo representable; una
+/// Inbound de un Operador CAE externo no (Q25: <c>AsignacionOperacion.Externa</c>
+/// la rechaza con cualquier dimensión de ámbito). Las otras tres
 /// dimensiones existen como
 /// columnas para no tener que migrar el esquema cuando entren, pero no hay UI
 /// ni comandos que las creen — y habilitarlas exige antes la revisión de la
