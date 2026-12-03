@@ -65,6 +65,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
     // El acuse envía correo externo: activarlo pide confirmar, con las reglas a la vista. Desactivarlo no.
     private ConexionIntegracionListaDto? _acuseAActivar;
     private bool _guardandoAcuse;
+    private string? _errorAcuse;
+    private Drawer? _drawerAcuse;
 
     /// <summary>El texto del acuse es fijo y mientras sea borrador (pendiente de aprobación) se dice al activarlo.</summary>
     private static bool TextoDelAcuseEsBorrador => PlantillaAcuseBuzon.EsBorrador;
@@ -547,6 +549,7 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
 
         if (!conexion.AcuseAutomaticoActivo)
         {
+            _errorAcuse = null;
             _acuseAActivar = conexion;
             return;
         }
@@ -554,40 +557,64 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         await FijarAcuseAsync(conexion, activo: false);
     }
 
-    private Task CerrarModalAcuse(bool visible)
+    // «Cancelar» sale como la X (SolicitarCierreAsync), igual que el pie de DrawerFormulario.
+    private Task CancelarCajonAcuseAsync() =>
+        _drawerAcuse is { } drawer ? drawer.SolicitarCierreAsync() : CerrarCajonAcuse(false);
+
+    private Task CerrarCajonAcuse(bool visible)
     {
         if (visible || _guardandoAcuse) return Task.CompletedTask;
         _acuseAActivar = null;
+        _errorAcuse = null;
         return Task.CompletedTask;
     }
 
+    // Un guardado que falla deja el cajón abierto con el aviso arriba del cuerpo (como MensajeError de DrawerFormulario): cerrarlo
+    // sin más dejaba el error en un toast y a la persona sin saber si reintentar.
     private async Task ConfirmarActivacionAcuseAsync()
     {
         if (_acuseAActivar is not { } conexion || _guardandoAcuse) return;
         _guardandoAcuse = true;
+        _errorAcuse = null;
+        var salioBien = false;
         try
         {
-            await FijarAcuseAsync(conexion, activo: true);
+            salioBien = await FijarAcuseAsync(conexion, activo: true, enCajon: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al activar el acuse automático de la conexión {ConexionId}.", conexion.Id);
+            _errorAcuse = Textos["ErrorAcuse"];
         }
         finally
         {
             _guardandoAcuse = false;
-            _acuseAActivar = null;
+            if (salioBien) _acuseAActivar = null;
         }
     }
 
-    private async Task FijarAcuseAsync(ConexionIntegracionListaDto conexion, bool activo)
+    // Devuelve si el comando salió bien. Con enCajon el error va al aviso del cajón (_errorAcuse) y no a un toast; la desactivación
+    // desde la fila no tiene cajón y sigue avisando con un toast.
+    private async Task<bool> FijarAcuseAsync(ConexionIntegracionListaDto conexion, bool activo, bool enCajon = false)
     {
         _procesandoId = conexion.Id;
         StateHasChanged();
+        var salioBien = false;
         try
         {
             var resultado = await Mediator.Send(new FijarAcuseAutomaticoBuzonCommand(conexion.Id, activo));
             if (resultado.EsFallido)
-                ToastService.MostrarError(resultado.Error);
+            {
+                // Un mensaje vacío dejaría el cajón bloqueado sin explicación (AvisoFormulario no pinta texto en blanco).
+                if (enCajon) _errorAcuse = string.IsNullOrWhiteSpace(resultado.Error.Mensaje) ? Textos["ErrorAcuse"] : resultado.Error.Mensaje;
+                else ToastService.MostrarError(resultado.Error);
+            }
             else
+            {
+                salioBien = true;
                 ToastService.Mostrar(
                     Textos[activo ? "ToastAcuseActivado" : "ToastAcuseDesactivado", conexion.Nombre], TonoToast.Exito);
+            }
 
             // Con éxito o sin él se recarga: el estado que se enseña es siempre el guardado.
             await RecargarSinPropagarAsync();
@@ -595,7 +622,9 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error al cambiar el acuse automático de la conexión {ConexionId}.", conexion.Id);
-            ToastService.Mostrar(Textos["ErrorAcuse"], TonoToast.Error);
+            salioBien = false;
+            if (enCajon) _errorAcuse = Textos["ErrorAcuse"];
+            else ToastService.Mostrar(Textos["ErrorAcuse"], TonoToast.Error);
 
             // Una excepción no dice si el comando llegó a guardar: el estado que se enseña tiene que volver del servidor, o la
             // fila seguiría mostrando el anterior (p. ej. «Desactivado» con el acuse ya enviando correo). Si la recarga también
@@ -606,7 +635,17 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         {
             _procesandoId = null;
         }
+
+        return salioBien;
     }
+
+    private RenderFragment AvisoAcuse => builder =>
+    {
+        builder.OpenComponent<AvisoFormulario>(0);
+        builder.AddAttribute(1, nameof(AvisoFormulario.Mensaje), _errorAcuse);
+        builder.AddAttribute(2, nameof(AvisoFormulario.EnPanel), true);
+        builder.CloseComponent();
+    };
 
     // ---- Responsable ----
 

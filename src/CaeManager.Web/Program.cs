@@ -315,6 +315,9 @@ builder.Services.AddScoped<IClienteActivoSeleccionado, CaeManager.Web.Services.C
 // Guarda de pestaña obsoleta (D-6 b, R-2): la selección vigente de cada sesión de navegador, en memoria del proceso.
 builder.Services.AddSingleton<CaeManager.Web.Services.RegistroSeleccionVigente>();
 builder.Services.AddScoped<IGuardaSeleccionVigente, CaeManager.Web.Services.GuardaSeleccionVigente>();
+// E-05: la última sustitución de rol registrada por sesión, en memoria del proceso; el log de RolEfectivoDelWorkspaceMiddleware
+// solo se escribe cuando cambia (ver RegistroDeCambiosDeRolEfectivo).
+builder.Services.AddSingleton(_ => new CaeManager.Web.Services.RegistroDeCambiosDeRolEfectivo(TimeProvider.System));
 // Una petición de la extensión ya resuelta no se vuelve a autenticar (ver EvaluadorPoliticaExtension).
 builder.Services.AddTransient<Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator, CaeManager.Web.Services.EvaluadorPoliticaExtension>();
 builder.Services.AddSingleton<CaeManager.Web.Services.IContadorPendientesSelectorTenant>(
