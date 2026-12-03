@@ -73,11 +73,20 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         // El Down no borra entradas del índice: si hay alguna, se niega (precedente: AnadeSenalesInbound). Revertir con
         // entradas pendientes haría que el reclamo volviera a pedir lo que ya está subido (IN-D7).
+        // La comprobación tiene que ver las entradas de todos los Tenants, con el mismo patrón que AnadeSenalesInbound: con
+        // FORCE ni el propietario evita la RLS, así que quita FORCE antes de contar (solo puede el propietario de la tabla;
+        // cualquier otro rol falla aquí, cerrado) y, si aun así la RLS sigue activa para el rol, se niega. El ALTER va en la
+        // transacción de la migración: si la guarda aborta, se deshace; si no, la tabla se borra a continuación.
         public static readonly string NegarDownConDatos =
             """
-            LOCK TABLE public."PendientesValidacionInbound" IN SHARE ROW EXCLUSIVE MODE;
+            LOCK TABLE public."PendientesValidacionInbound" IN ACCESS EXCLUSIVE MODE;
+            ALTER TABLE ONLY public."PendientesValidacionInbound" NO FORCE ROW LEVEL SECURITY;
             DO $migracion$
             BEGIN
+                IF pg_catalog.row_security_active('public."PendientesValidacionInbound"'::regclass) THEN
+                    RAISE EXCEPTION 'AnadeIndicePendientesValidacionInbound no se revierte: el rol % sigue sujeto a la RLS de PendientesValidacionInbound y no vería las entradas de todos los Tenants.', current_user
+                        USING ERRCODE = '42501';
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."PendientesValidacionInbound") THEN
                     RAISE EXCEPTION 'AnadeIndicePendientesValidacionInbound no se revierte: hay entradas en el índice de pendientes, y revertir las borraría.';
                 END IF;

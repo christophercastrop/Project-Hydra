@@ -151,8 +151,22 @@ public class PendientesValidacionInboundEsquemaTests
         down.First().Should().BeOfType<SqlOperation>()
             .Which.Sql.Should().Be(AnadeIndicePendientesValidacionInbound.NegarDownConDatos);
         AnadeIndicePendientesValidacionInbound.NegarDownConDatos.Should()
-            .Contain($"LOCK TABLE {Pendientes} IN SHARE ROW EXCLUSIVE MODE;")
+            .Contain($"LOCK TABLE {Pendientes} IN ACCESS EXCLUSIVE MODE;")
             .And.Contain($"IF EXISTS (SELECT 1 FROM {Pendientes}) THEN");
+
+        // Mata: contar las entradas con FORCE puesto (sin Tenant en el contexto, el propietario no vería ninguna y el Down
+        // borraría las de todos), quitar FORCE después de contar, o quitar la negativa cuando la RLS sigue activa.
+        var negar = Normalizar(AnadeIndicePendientesValidacionInbound.NegarDownConDatos);
+        var sinForce = negar.IndexOf($"ALTER TABLE ONLY {Pendientes} NO FORCE ROW LEVEL SECURITY;", StringComparison.Ordinal);
+        var rlsActiva = negar.IndexOf(
+            "IF pg_catalog.row_security_active('public.\"PendientesValidacionInbound\"'::regclass) THEN RAISE EXCEPTION",
+            StringComparison.Ordinal);
+        var cuenta = negar.IndexOf($"IF EXISTS (SELECT 1 FROM {Pendientes}) THEN", StringComparison.Ordinal);
+        sinForce.Should().BeGreaterThan(-1);
+        rlsActiva.Should().BeGreaterThan(sinForce);
+        cuenta.Should().BeGreaterThan(rlsActiva);
+        negar.Should().NotContain("DISABLE ROW LEVEL SECURITY", "basta con quitar FORCE: el propietario deja de estar sujeto")
+            .And.NotContain("SECURITY DEFINER");
 
         var todo = AnadeIndicePendientesValidacionInbound.TablaPendientes + AnadeIndicePendientesValidacionInbound.QuitaDisparador;
         todo.Should().NotContain("gen_random_uuid").And.NotContain("current_setting(");
