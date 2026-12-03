@@ -85,10 +85,13 @@ public record ObtenerClientesAutorizadosQuery : IRequest<IReadOnlyList<ClienteAu
 /// logo (contrato del selector, § 4.1.5). No es un secreto ni autoriza nada; el endpoint revalida.
 /// </param>
 /// <param name="EsCarteraGestorCae">
-/// La Asignación de Cartera vigente que da acceso a ese Tenant es de rol Gestor CAE
-/// (leído del dato vigente, nunca de la claim). Condición de la decisión 7 quater
-/// para el Tenant por defecto; no autoriza nada. Siempre falso para el origen y para
-/// la vía heredada.
+/// Condición de la decisión 7 quater para el Tenant por defecto; no autoriza nada. Siempre falso para el origen y
+/// para la vía heredada. En una entrada Outbound (y en la lista por Tenant de siempre) es la cartera del Gestor CAE: la
+/// persona tiene el perfil Gestor CAE y llega al Tenant por Operación, y la vía Outbound solo deja entrar al Gestor CAE
+/// con una Asignación de Cartera vigente (leído del dato vigente, nunca de la claim). En una entrada Inbound
+/// es el perfil Gestor CAE de la persona (su rol de origen), no una cartera: con Q25 PR-2/3 el Gestor CAE con papel
+/// Inbound entra sin cartera. Si la entrada Inbound es responsabilidad de la persona («es de mi cartera») lo dice
+/// <see cref="ClienteAutorizadoDto.EsDeMiCartera"/>, no este campo.
 /// </param>
 public record ClienteAutorizadoDto(
     Guid TenantId, string Nombre, bool EsOrigen, bool EsGestionadoPorOperacion = false, string? LogoVersion = null,
