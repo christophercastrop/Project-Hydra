@@ -131,6 +131,7 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
         IClienteActivoSeleccionado clienteActivoSeleccionado,
         ICurrentUserService currentUserService,
         IEncargoDeAdministracionActual encargoDeAdministracionActual,
+        RegistroDeCambiosDeRolEfectivo registroDeCambios,
         ILogger<RolEfectivoDelWorkspaceMiddleware> logger)
     {
         // Antes de decidir nada: el claim del encargo solo lo pone este
@@ -162,35 +163,47 @@ public class RolEfectivoDelWorkspaceMiddleware(RequestDelegate siguiente)
             // [Authorize(Roles = …)]— sería indistinguible desde fuera de
             // una sustitución legítima si ninguna de las dos se registrara.
             //
+            // Solo cuando la sustitución CAMBIA respecto de la última
+            // registrada para esta sesión de autenticación (E-05, decisión de
+            // Chris del 2026-12-01): la definición de cambio, el peor caso y
+            // su cota están en RegistroDeCambiosDeRolEfectivo. La sustitución
+            // del principal, arriba, no depende de esto: se hace en cada
+            // petición, se registre o no.
+            //
             // Nivel distinto según lo que representa, no el mismo para las
             // dos ramas: operar un Tenant delegado con el rol que le
             // corresponde es el camino feliz de cualquier Operador Delegado
-            // activo, en cada petición no estática — avisar ahí con Warning
-            // fabricaría el defecto que REC-162 documentó (un aviso que
-            // siempre suena se aprende a ignorar, y se ignorará el día que
-            // tenga razón). Solo la retirada del rol —la delegación dejó de
-            // valer— es la anomalía real, y es la que comparte nivel con
+            // activo — avisar ahí con Warning fabricaría el defecto que
+            // REC-162 documentó (un aviso que siempre suena se aprende a
+            // ignorar, y se ignorará el día que tenga razón). Solo la
+            // retirada del rol —la delegación dejó de valer— es la anomalía
+            // real, y es la que comparte nivel con
             // RevalidacionClienteActivoMiddleware para que los dos se lean
             // igual en el mismo artefacto cuando algo va mal.
-            if (rolEfectivo is null)
+            var sustitucion = new SustitucionDeRolEfectivo(
+                clienteActivoSeleccionado.TenantIdSeleccionado!.Value, operacionSeleccionada, rolEfectivo, rolDeSesion);
+            registroDeCambios.RegistrarSiCambia(contexto.User, sustitucion, () =>
             {
-                logger.LogWarning(
-                    "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
-                    + "sustituto para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
-            else
-            {
-                logger.LogInformation(
-                    "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
-                    + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
-                    ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
-                    ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
-                    ValoresParaLog.Sanear(rolEfectivo),
-                    clienteActivoSeleccionado.TenantIdSeleccionado);
-            }
+                if (rolEfectivo is null)
+                {
+                    logger.LogWarning(
+                        "Rol efectivo del Workspace operativo derivado retirado en {Ruta}: {RolDeSesion} sin "
+                        + "sustituto para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+                else
+                {
+                    logger.LogInformation(
+                        "Rol efectivo del Workspace operativo derivado ajustado en {Ruta}: de {RolDeSesion} a "
+                        + "{RolEfectivo} para el tenant {TenantSeleccionado}.",
+                        ValoresParaLog.Sanear(contexto.Request.Path.ToUriComponent()),
+                        ValoresParaLog.Sanear(rolDeSesion ?? "(ninguno)"),
+                        ValoresParaLog.Sanear(rolEfectivo),
+                        clienteActivoSeleccionado.TenantIdSeleccionado);
+                }
+            });
         }
 
         await siguiente(contexto);
