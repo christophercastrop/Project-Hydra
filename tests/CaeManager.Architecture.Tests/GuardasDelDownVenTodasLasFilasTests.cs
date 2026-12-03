@@ -14,12 +14,13 @@ namespace CaeManager.Architecture.Tests;
 /// borraría. Valen dos formas, y una de las dos tiene que preceder al conteo:
 /// (A) quitar FORCE a la tabla (<c>ALTER TABLE [ONLY] public."T" NO FORCE ROW LEVEL SECURITY</c>) en la misma
 /// operación o en una anterior del mismo Down (B-21a, B-21b);
-/// (B) en el mismo bloque <c>DO</c> que cuenta, exigir un rol que evite la RLS y fallar si no lo es
+/// (B) como primera sentencia del bloque <c>DO</c> que cuenta, exigir un rol que evite la RLS y fallar si no lo es
 /// (<c>IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls))
 /// THEN RAISE EXCEPTION</c>) (B-09a2, AnadeAsignacionYCorteLecturaInbound).
 /// El reconocimiento es léxico y estricto: una variante equivalente de (B) que no siga esa forma se rechaza, y quien la
-/// escriba la ajusta a la forma o amplía el trinquete con su control. Las guardas anteriores a la regla que no cumplen
-/// ninguna de las dos quedan en una lista cerrada que solo puede encoger.
+/// escriba la ajusta a la forma o amplía el trinquete con su control. Límites conocidos: no ve un cambio de rol entre
+/// (B) y el conteo, ni un manejador EXCEPTION del bloque detrás del conteo que se trague el RAISE. Las guardas
+/// anteriores a la regla que no cumplen ninguna de las dos quedan en una lista cerrada que solo puede encoger.
 /// </summary>
 public partial class GuardasDelDownVenTodasLasFilasTests
 {
@@ -40,13 +41,16 @@ public partial class GuardasDelDownVenTodasLasFilasTests
     [GeneratedRegex(@"IF\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+(?:public\.)?""(?<tabla>[^""]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex GuardaConDatos();
 
-    [GeneratedRegex(@"\bDO\s+(?<etiqueta>\$\w*\$)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bDO\s+(?:LANGUAGE\s+\w+\s+)?(?<etiqueta>\$\w*\$)", RegexOptions.IgnoreCase)]
     private static partial Regex AperturaDeBloqueDo();
 
+    // La exigencia es la primera sentencia del bloque (tras su DECLARE, si lo hay): así no queda dentro de un IF, un
+    // ELSIF ni un sub-bloque con EXCEPTION que la salte o se trague el RAISE.
     [GeneratedRegex(
-        @"IF\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+(?:pg_catalog\.)?pg_roles\s+WHERE\s+rolname\s*=\s*current_user\s+AND\s+" +
-        @"\(\s*(?:rolsuper\s+OR\s+rolbypassrls|rolbypassrls\s+OR\s+rolsuper)\s*\)\s*\)\s*THEN\s+RAISE\s+EXCEPTION\b",
-        RegexOptions.IgnoreCase)]
+        @"^\s*(?:DECLARE\b(?:(?!\bBEGIN\b).)*)?\bBEGIN\s+IF\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+(?:pg_catalog\.)?pg_roles\s+WHERE\s+" +
+        @"rolname\s*=\s*current_user\s+AND\s+\(\s*(?:rolsuper\s+OR\s+rolbypassrls|rolbypassrls\s+OR\s+rolsuper)\s*\)\s*\)\s*" +
+        @"THEN\s+RAISE\s+EXCEPTION\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex ExigeRolQueEvitaRls();
 
     [GeneratedRegex(@"--[^\n]*|/\*.*?\*/", RegexOptions.Singleline)]
@@ -84,8 +88,9 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         GuardasAnteriores.Where(c => !sinFormaValida.Contains(c))
             .Should().BeEmpty("una entrada de la lista cerrada que ya cumple (A) o (B), o que no existe, se quita");
 
-        // Mata: añadir una entrada a la lista. Subir el tope es un cambio que la revisión tiene que justificar.
-        GuardasAnteriores.Should().HaveCountLessThanOrEqualTo(TopeDeGuardasAnteriores);
+        // Mata: añadir una entrada a la lista, también después de quitar otra arreglada. El tope es exacto: al arreglar
+        // una guarda se baja, y subirlo es un cambio que la revisión tiene que justificar.
+        GuardasAnteriores.Should().HaveCount(TopeDeGuardasAnteriores);
     }
 
     // Formas válidas escritas a mano: el instrumento las acepta.
@@ -96,6 +101,14 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         """DO $m$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol %', current_user; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
     [InlineData( // (B) con el orden de los atributos invertido y sin esquema.
         """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolbypassrls OR rolsuper)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM "T") THEN RAISE EXCEPTION 'x'; END IF; END $$;""")]
+    [InlineData( // (B) tras un DECLARE y con un comentario de línea delante. Mata: no quitar los comentarios, o no admitir DECLARE.
+        "DO $m$ DECLARE n int; BEGIN -- exige un rol que evite la RLS\nIF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public.\"T\") THEN RAISE EXCEPTION 'x'; END IF; END $m$;")]
+    [InlineData( // (B) con un comentario de bloque delante. Mata: quitar solo los comentarios de línea.
+        """DO $m$ BEGIN /* exige un rol que evite la RLS */ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // (B) en un bloque DO precedido de otro ya cerrado. Mata: tomar la primera apertura de DO en lugar de la última.
+        """DO $a$ BEGIN NULL; END $a$; DO $b$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $b$;""")]
+    [InlineData( // (B) en un DO con LANGUAGE explícito. Mata: no reconocer DO LANGUAGE plpgsql $x$ como apertura.
+        """DO LANGUAGE plpgsql $n$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $n$;""")]
     public void Control_positivo_el_instrumento_acepta_las_dos_formas(string sql)
     {
         GuardasDe("prueba", [sql]).Should().ContainSingle().Which.Valida.Should().BeTrue();
@@ -105,7 +118,7 @@ public partial class GuardasDelDownVenTodasLasFilasTests
     [Theory]
     [InlineData( // Sin (A) ni (B). Mata: Valida siempre verdadero.
         """DO $m$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
-    [InlineData( // (B) detrás del conteo. Mata: buscar la exigencia en todo el bloque y no solo antes del conteo.
+    [InlineData( // (B) detrás del conteo. Mata: quitar el ancla de primera sentencia y buscar en todo el bloque.
         """DO $m$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; END $m$;""")]
     [InlineData( // (B) que solo avisa. Mata: aceptar cualquier RAISE en lugar de RAISE EXCEPTION.
         """DO $m$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE NOTICE 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
@@ -113,14 +126,22 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         """DO $m$ BEGIN IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
     [InlineData( // Solo superusuario: un rol con BYPASSRLS fallaría sin motivo y uno sin él no está cubierto. Mata: aceptar uno de los dos atributos.
         """DO $m$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
-    [InlineData( // (B) comentada con --. Mata: no quitar los comentarios antes de buscar la exigencia.
-        "DO $m$ BEGIN -- IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF;\nIF EXISTS (SELECT 1 FROM public.\"T\") THEN RAISE EXCEPTION 'x'; END IF; END $m$;")]
-    [InlineData( // (B) comentada con /* */. Mata: quitar solo los comentarios de línea.
-        """DO $m$ BEGIN /* IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; */ IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
-    [InlineData( // (B) en el cuerpo de una función creada antes, que no se ejecuta. Mata: buscar la exigencia fuera del bloque DO del conteo.
+    [InlineData( // (B) comentada con --. Mata: quitar el ancla y buscar sin quitar los comentarios.
+        "DO $m$ BEGIN NULL; -- IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF;\nIF EXISTS (SELECT 1 FROM public.\"T\") THEN RAISE EXCEPTION 'x'; END IF; END $m$;")]
+    [InlineData( // (B) comentada con /* */. Mata: quitar el ancla y buscar sin quitar los comentarios de bloque.
+        """DO $m$ BEGIN NULL; /* IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; */ IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // (B) dentro de un IF que no se ejecuta. Mata: quitar el ancla de primera sentencia.
+        """DO $m$ BEGIN IF false THEN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // (B) como ELSIF de un IF que siempre entra. Mata: quitar el ancla de primera sentencia.
+        """DO $m$ BEGIN IF true THEN NULL; ELSIF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // (B) en un sub-bloque que se traga el RAISE. Mata: aceptar un BEGIN cualquiera y no el del bloque DO.
+        """DO $m$ BEGIN NULL; BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; EXCEPTION WHEN OTHERS THEN NULL; END; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // Lo mismo tras un DECLARE. Mata: dejar que el DECLARE se extienda más allá del primer BEGIN.
+        """DO $m$ DECLARE n int; BEGIN NULL; BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; EXCEPTION WHEN OTHERS THEN NULL; END; IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
+    [InlineData( // (B) en el cuerpo de una función creada antes, que no se ejecuta. Mata: buscar la exigencia en todo el texto anterior al conteo y no en el bloque DO que cuenta.
         """CREATE FUNCTION public.f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; END $$; DO $m$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
-    [InlineData( // (B) en un bloque DO anterior ya cerrado. Mata: no comprobar que el bloque sigue abierto en el conteo.
-        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; END $$; SELECT 1; DO $$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $$;""")]
+    [InlineData( // (B) en un bloque DO ya cerrado y el conteo en el cuerpo de una función. Mata: no comprobar que el bloque DO sigue abierto en el conteo.
+        """DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN RAISE EXCEPTION 'rol'; END IF; END $$; CREATE FUNCTION public.f() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $f$;""")]
     [InlineData( // NO FORCE de otra tabla. Mata: no exigir que (A) nombre la tabla del conteo.
         """ALTER TABLE ONLY public."Otra" NO FORCE ROW LEVEL SECURITY; DO $m$ BEGIN IF EXISTS (SELECT 1 FROM public."T") THEN RAISE EXCEPTION 'x'; END IF; END $m$;""")]
     public void Control_negativo_una_guarda_que_cuenta_sin_A_ni_B_se_detecta(string sql)
@@ -181,8 +202,8 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         return guardas;
     }
 
-    // (B): la exigencia tiene que estar en el bloque DO que todavía está abierto en el conteo, entre su apertura y el
-    // conteo, fuera de comentarios. Un bloque DO ya cerrado o el cuerpo de una función creada no cuentan.
+    // (B): la exigencia tiene que ser la primera sentencia del bloque DO que todavía está abierto en el conteo, sin
+    // contar comentarios. Un bloque DO ya cerrado o el cuerpo de una función creada no cuentan.
     private static bool ExigeRolAntesDelConteo(string sqlHastaElConteo)
     {
         var apertura = AperturaDeBloqueDo().Matches(sqlHastaElConteo).LastOrDefault();
