@@ -271,11 +271,16 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         Fila(filas, _espana, "modificado").Should().BeEquivalentTo(new
         {
-            ModoVigencia = "Fija", VigenciaMeses = (int?)6, BloqueaAcceso = false, ModoVigenciaAdicional = (string?)null,
+            ModoVigencia = "Fija",
+            VigenciaMeses = (int?)6,
+            BloqueaAcceso = false,
+            ModoVigenciaAdicional = (string?)null,
         });
         Fila(filas, _francia, "modificado").Should().BeEquivalentTo(new
         {
-            ModoVigencia = "LaPoneElDocumento", VigenciaMeses = (int?)null, BloqueaAcceso = true,
+            ModoVigencia = "LaPoneElDocumento",
+            VigenciaMeses = (int?)null,
+            BloqueaAcceso = true,
         });
     }
 
@@ -286,16 +291,24 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         Fila(filas, _espana, "n1 endurece").Should().BeEquivalentTo(new
         {
-            ModoVigencia = "Fija", VigenciaMeses = (int?)12, ModoVigenciaAdicional = "Fija", VigenciaMesesAdicional = (int?)6,
+            ModoVigencia = "Fija",
+            VigenciaMeses = (int?)12,
+            ModoVigenciaAdicional = "Fija",
+            VigenciaMesesAdicional = (int?)6,
             BloqueaAcceso = true,
         }, "la vigencia que endurece se suma a la del requisito y cada evidencia se valora con la peor");
         Fila(filas, _espana, "n1 relaja").Should().BeEquivalentTo(new
         {
-            ModoVigencia = "Fija", VigenciaMeses = (int?)6, ModoVigenciaAdicional = (string?)null, BloqueaAcceso = true,
+            ModoVigencia = "Fija",
+            VigenciaMeses = (int?)6,
+            ModoVigenciaAdicional = (string?)null,
+            BloqueaAcceso = true,
         }, "24 meses y dejar de bloquear relajarían un N1: se ignoran campo a campo");
         Fila(filas, _espana, "n1 incomparable").Should().BeEquivalentTo(new
         {
-            ModoVigencia = "Fija", VigenciaMeses = (int?)12, ModoVigenciaAdicional = "LaPoneElDocumento",
+            ModoVigencia = "Fija",
+            VigenciaMeses = (int?)12,
+            ModoVigenciaAdicional = "LaPoneElDocumento",
             VigenciaMesesAdicional = (int?)null,
         }, "entre «Lo pone el documento» y «Fija» ninguna es más exigente: cuentan las dos");
         Fila(filas, _francia, "n1 endurece").ModoVigenciaAdicional.Should().BeNull();
