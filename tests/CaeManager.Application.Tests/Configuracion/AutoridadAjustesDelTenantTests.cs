@@ -192,6 +192,8 @@ public class AutoridadAjustesDelTenantTests
     private sealed class ParametrosFalsos(ParametroSistema parametros) : IParametroSistemaRepository
     {
         public Task<ParametroSistema> ObtenerAsync(CancellationToken cancellationToken = default) => Task.FromResult(parametros);
+        public Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int minutosInactividadSesion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
         public void Agregar(ParametroSistema parametro) { }
     }
 
