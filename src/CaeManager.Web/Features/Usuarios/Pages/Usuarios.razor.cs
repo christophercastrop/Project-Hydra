@@ -1756,7 +1756,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         try
         {
             var empresas = await Mediator.Send(new ObtenerCarteraDeGestorCaeQuery(usuario.Id), _ciclo.Token);
-            var carteras = await Mediator.Send(new ObtenerPersonasConCarteraQuery(), _ciclo.Token);
+            var carteras = await Mediator.Send(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), _ciclo.Token);
             if (_usuarioAAsignarEmpresas?.Id != usuario.Id) return;
             _empresasDelGestor = empresas;
             // «Asignar empresas» asigna sobre una operación por empresa; si hubiera más de una
@@ -1847,7 +1847,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
             }
 
             ToastService.Mostrar(TextosUsuarios["PrincipalDesignado", usuario.NombreCompleto, empresa.Nombre], TonoToast.Exito);
-            var carteras = await Mediator.Send(new ObtenerPersonasConCarteraQuery(), _ciclo.Token);
+            var carteras = await Mediator.Send(new ObtenerPersonasConCarteraQuery(TodosLosTenantsOperados: true), _ciclo.Token);
             if (_usuarioAAsignarEmpresas?.Id != usuario.Id) return;
             _carterasPorEmpresa = carteras
                 .GroupBy(c => c.TenantId)

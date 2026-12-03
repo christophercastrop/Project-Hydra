@@ -772,6 +772,14 @@ public partial class UsuariosGen2Tests : BunitContext
         _fuente.Visibles = _ => Task.FromResult<IReadOnlyList<ApplicationUser>>(cuentas);
     }
 
+    /// <summary>
+    /// Catálogos de asignación vacíos para la lectura de personas con cartera: en estos escenarios la organización no
+    /// opera ningún Tenant entero, así que el Coordinador CAE solo alcanza por cartera, como antes. Uno por test, que el
+    /// contenedor de bUnit libera al acabar.
+    /// </summary>
+    private ClienteActivoEndpointsAutorizacionTests.ContextoPrueba OperacionesSinTenantsEnteros() =>
+        Services.GetRequiredService<ClienteActivoEndpointsAutorizacionTests.ContextoPrueba>();
+
     private IRenderedComponent<UsuariosControlados> Renderizar(
         Guid? actorId = null, string rolActor = RolesIdentidad.Administrador, bool integrada = false, string? url = null,
         TimeSpan? tiempoMaximoBusquedaCif = null, ILogger<PaginaUsuarios>? registro = null)
@@ -789,6 +797,7 @@ public partial class UsuariosGen2Tests : BunitContext
             _ => new AutenticacionFalsa(actorId ?? MartaId, rolActor));
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddScoped(_ => CrearDirectorio());
+        Services.AddSingleton(_ => ClienteActivoEndpointsAutorizacionTests.CrearContexto().GetAwaiter().GetResult());
 
         var tenantActual = new TenantActualFalso();
         var usuarioActual = new UsuarioActualFalso(actorId ?? MartaId, rolActor, () => _mediador.RolesNoAsignables.Count > 0);
@@ -814,7 +823,8 @@ public partial class UsuariosGen2Tests : BunitContext
                 cuentas, usuarioActual, tenantActual, new TransaccionQueDeshaceSiFalla(_identidad), new SinBloqueoCartera(), _catalogo, directorioCartera, directorioCartera,
                 new OtroAdministradorSiempre(), _aviso, new OutboundTenantTecAbiertoWeb()).Handle(c, ct),
             ObtenerPersonasConCarteraQuery q => await new ObtenerPersonasConCarteraQueryHandler(
-                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(q, ct),
+                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados), directorioCartera,
+                OperacionesSinTenantsEnteros(), OperacionesSinTenantsEnteros()).Handle(q, ct),
             DesignarGestorCaePrincipalCommand c => await new DesignarGestorCaePrincipalCommandHandler(
                 usuarioActual, directorioCartera, directorioCartera, _catalogo, new TransaccionDirecta(), new SinBloqueoCartera(),
                 new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(c, ct),

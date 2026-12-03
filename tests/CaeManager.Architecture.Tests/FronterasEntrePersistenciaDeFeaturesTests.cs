@@ -99,6 +99,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // /delegaciones rotula el rol que se ejerce (hallazgo 16, 2026-10-21) con el mismo
         // predicado de operación del Tenant entero que da el acceso (TenantsBeneficiariosAutorizados).
         ("Tenants.ObtenerDelegacionesQueryHandler", "IOperacionesQueryContext"),
+        // La lectura de personas con cartera recorta con la regla común de Outbound
+        // (EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync): Coordinador CAE y Consulta leen los
+        // Tenants operados enteros, el universo de la vía sin cartera
+        // (TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion), que pide
+        // Asignaciones de Operación y Tenants.
+        ("Usuarios.ObtenerPersonasConCarteraQueryHandler", "IOperacionesQueryContext"),
+        ("Usuarios.ObtenerPersonasConCarteraQueryHandler", "ITenantsQueryContext"),
         // Ficha de Vehículo: valida la selección de Trabajadores del mismo Tenant propietario.
         ("Vehiculos.EditarFichaVehiculoCommandHandler", "ITrabajadoresQueryContext"),
         ("Alertas.ObtenerAlertasQueryHandler", "IAsignacionesQueryContext"),
