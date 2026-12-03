@@ -8969,6 +8969,135 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EliminadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EliminadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EstaEliminado")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "RequisitoId");
+
+                    b.HasIndex("TenantId", "TipoDocumentoId", "RequisitoId")
+                        .IsUnique()
+                        .HasFilter("\"Activa\"");
+
+                    b.ToTable("EquivalenciasDocumentales", (string)null);
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AutorizadoPorCargo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("AutorizadoPorNombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DocumentoRespaldoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EliminadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EliminadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EstaEliminado")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("MarcadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("NivelOrigenRequisito")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SujetoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DocumentoRespaldoId");
+
+                    b.HasIndex("TenantId", "RequisitoId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "RequisitoId");
+
+                    b.ToTable("ExcepcionesRequisito", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExcepcionesRequisito_NuncaN1", "\"NivelOrigenRequisito\" IN ('N2', 'N3')");
+
+                            t.HasCheckConstraint("CK_ExcepcionesRequisito_TextosObligatorios", "btrim(\"Motivo\") <> '' AND btrim(\"AutorizadoPorNombre\") <> '' AND btrim(\"AutorizadoPorCargo\") <> ''");
+
+                            t.HasCheckConstraint("CK_ExcepcionesRequisito_Vigencia", "\"VigenteHasta\" IS NULL OR \"VigenteHasta\" >= \"VigenteDesde\"");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9047,7 +9176,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<bool>("Activo")
@@ -9058,7 +9186,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("BaseNormativa")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<bool>("BloqueaAcceso")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("BloqueaPago")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Criterio")
@@ -9075,6 +9210,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("NivelOrigen")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<string>("Origen")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -9082,6 +9222,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("PlantillaId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ReferenciaNormativa")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid?>("RequisitoBaseId")
                         .HasColumnType("uuid");
@@ -9131,9 +9275,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_ModoVigencia", "\"ModoVigencia\" IN ('Fija', 'LaPoneElDocumento', 'SinVencimiento')");
 
+                            t.HasCheckConstraint("CK_RequisitosPlantilla_NivelOrigen", "\"NivelOrigen\" IN ('N1', 'N2', 'N3')");
+
+                            t.HasCheckConstraint("CK_RequisitosPlantilla_NivelSegunOrigen", "(\"Origen\" <> 'LegalN1' OR \"NivelOrigen\" = 'N1') AND (\"Origen\" <> 'Convenio' OR \"NivelOrigen\" <> 'N3') AND (\"NivelOrigen\" = 'N3' OR \"Origen\" IN ('LegalN1', 'Convenio') OR \"RequisitoBaseId\" IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_RequisitosPlantilla_Origen", "\"Origen\" IN ('LegalN1', 'Convenio', 'Actividad', 'ExigenciaN3', 'PropioTenant')");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_PropioSinBase", "\"Origen\" <> 'PropioTenant' OR \"RequisitoBaseId\" IS NULL");
+
+                            t.HasCheckConstraint("CK_RequisitosPlantilla_ReferenciaConBase", "\"ReferenciaNormativa\" IS NULL OR \"BaseNormativa\" IS NOT NULL");
 
                             t.HasCheckConstraint("CK_RequisitosPlantilla_SePideA", "\"SePideA\" IN ('Todos', 'Nacionales', 'Extranjeros')");
 
@@ -14302,6 +14452,47 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RequisitoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Documentos.Documento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DocumentoRespaldoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RequisitoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

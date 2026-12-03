@@ -83,6 +83,65 @@ public sealed class MedidorConsultasSqlTests : IDisposable
         Assert.Equal(1, MedidorConsultasSql.Contar(comandos, "FROM \"Empresas\""));
     }
 
+    /// <summary>
+    /// R-14: el presupuesto de comandos totales por navegación cuenta TODO lo que el servidor ejecutó (también los
+    /// <c>set_config</c> del Tenant, cada uno una ida y vuelta) y se excede con uno de más; el límite exacto cabe. Este
+    /// test es la mitad local del guardián de <c>ConsultasPorNavegacionTests</c> (E2E, solo CI): comprueba que el
+    /// comparador se pone en rojo exactamente al pasar el techo, con un log sintético.
+    /// </summary>
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(4, true)]
+    [InlineData(6, false)]
+    public void El_presupuesto_de_comandos_totales_cuenta_los_set_config_y_se_excede_con_uno_de_mas(int techo, bool excede)
+    {
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada("SELECT set_config('app.tenant', 'x', false)") + Entrada("SELECT 1 FROM \"Empresas\"") +
+            Entrada("SELECT 1 FROM \"Empresas\"") + Entrada("SELECT set_config('app.tenant', 'y', false)") +
+            Entrada("SELECT 1 FROM \"Incidencias\""));
+
+        var comandos = medidor.ComandosDesde(marca);
+
+        Assert.Equal(5, MedidorConsultasSql.ContarTotal(comandos));
+        Assert.Equal(3, MedidorConsultasSql.Contar(comandos, "SELECT 1"));
+        Assert.Equal(excede, MedidorConsultasSql.Excede(comandos, techo));
+    }
+
+    [Fact]
+    public void El_desglose_agrupa_por_forma_de_comando_del_mas_repetido_al_menos()
+    {
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada("SELECT 1 FROM \"A\"") + Entrada("SELECT set_config('app.tenant', 'x', false)") +
+            Entrada("SELECT set_config('app.tenant', 'y', false)") + Entrada("SELECT set_config('app.tenant', 'z', false)") +
+            Entrada("SELECT 1 FROM \"A\""));
+
+        Assert.Equal(
+            "3x set_config(tenant) | 2x SELECT 1 FROM \"A\"",
+            MedidorConsultasSql.Desglose(medidor.ComandosDesde(marca)));
+    }
+
+    [Fact]
+    public void El_desglose_no_funde_dos_SELECT_con_las_mismas_columnas_y_distinta_tabla()
+    {
+        var columnas = "SELECT e.\"Id\", e.\"RazonSocial\", e.\"Cif\", e.\"CreadoEnUtc\", e.\"NivelServicio\", e.\"Otra\"";
+        var medidor = new MedidorConsultasSql(_directorio, "log-*.txt");
+        var marca = medidor.MarcarAhora();
+        File.WriteAllText(Path.Combine(_directorio, "log-20261025.txt"),
+            Entrada($"{columnas} FROM \"Empresas\" AS e") + Entrada($"{columnas} FROM \"Subcontratas\" AS e") +
+            Entrada($"{columnas} FROM \"Subcontratas\" AS e"));
+
+        var desglose = MedidorConsultasSql.Desglose(medidor.ComandosDesde(marca));
+
+        Assert.StartsWith("2x ", desglose);
+        Assert.Contains("FROM \"Subcontratas\"", desglose);
+        Assert.Contains(" | 1x ", desglose);
+        Assert.Contains("FROM \"Empresas\"", desglose);
+    }
+
     [Fact]
     public void La_retencion_de_ficheros_anteriores_a_la_marca_no_invalida_el_recuento()
     {
