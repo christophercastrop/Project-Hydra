@@ -1533,7 +1533,8 @@ public partial class GestionCuentasCommandsTests
         IGestionCuentasUsuario puerto, ICurrentUserService actor, IEncargoDeAdministracionActual? encargoActual = null) =>
         new(puerto, actor, EnSuTenant, new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(),
             new CaeManager.Application.Tests.Clientes.BloqueoCarteraUsuarioFalso(), new CatalogoIncorporacionCarteraFalso(),
-            new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(), HayOtroAdministrador, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(), encargoActual);
+            new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(), HayOtroAdministrador, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
+            new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa(), encargoActual);
 
     [Theory]
     [InlineData("Administrador", "Administrador")]
@@ -2098,7 +2099,8 @@ public partial class GestionCuentasCommandsTests
         IAdministradoresDelTenant administradores) =>
         new(puerto, actor, EnSuTenant, transaccion, new CaeManager.Application.Tests.Clientes.BloqueoCarteraUsuarioFalso(),
             new CatalogoIncorporacionCarteraFalso(), new DirectorioDestinosCarteraFalso(null), new DirectorioRolesEnOrigen(),
-            administradores, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
+            administradores, new AvisoSinGestorCaeAnotado(), CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto(),
+            new CaeManager.Application.Tests.Operaciones.ResponsabilidadInboundFalsa());
 
     private sealed class AdministradoresDelTenantFalso(bool hayOtro) : IAdministradoresDelTenant
     {

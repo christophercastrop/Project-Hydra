@@ -3,7 +3,6 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Operaciones;
 using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
 using CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
-using CaeManager.Application.Usuarios.Commands.ResponsabilidadInboundGestorCae;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
 using FluentAssertions;

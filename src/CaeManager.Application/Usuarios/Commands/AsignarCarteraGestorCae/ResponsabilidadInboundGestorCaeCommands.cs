@@ -1,13 +1,12 @@
-using CaeManager.Application.Clientes;
+﻿using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Encargo;
-using CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
-namespace CaeManager.Application.Usuarios.Commands.ResponsabilidadInboundGestorCae;
+namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 
 /// <summary>
 /// Hace a un Gestor CAE responsable de un Tenant TCE en la línea Inbound: abre su Asignación de Cartera Inbound bajo la
