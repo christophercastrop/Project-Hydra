@@ -14,7 +14,7 @@ namespace CaeManager.Architecture.Tests;
 public class EnlacesQueRedirigenFueraDelSitioSinNavegacionMejoradaTests
 {
     private static readonly Regex EnlaceExterno = new(
-        @"<(?:a|Boton)\b[^>]*\b(?:href|Href)=""[^""]*(?:conectar-|iniciar-sesion-microsoft|UrlConectar|EnlaceLoginMicrosoft|EnlaceReautenticacionMicrosoft)[^""]*""[^>]*>",
+        @"<(?:a|Boton)\b[^>]*\b(?:href|Href)=""[^""]*(?:conectar-|iniciar-sesion-microsoft|UrlConectar|EnlaceLoginMicrosoft)[^""]*""[^>]*>",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     [Fact]
@@ -25,8 +25,8 @@ public class EnlacesQueRedirigenFueraDelSitioSinNavegacionMejoradaTests
             .SelectMany(f => EnlaceExterno.Matches(File.ReadAllText(f)).Select(m => (Fichero: Path.GetRelativePath(web, f), Etiqueta: m.Value)))
             .ToList();
 
-        enlaces.Select(e => Path.GetFileName(e.Fichero)).Should().Contain(["Conexiones.razor", "Login.razor", "ConfigurarAutenticadorDosFactores.razor"],
-            "el control positivo prueba que el patrón encuentra cada uno de los enlaces conocidos");
+        enlaces.Select(e => Path.GetFileName(e.Fichero)).Should().Contain(["Conexiones.razor", "Login.razor"],
+            "el control positivo prueba que el patrón encuentra cada uno de los enlaces conocidos (la página del segundo factor ya no enlaza con Microsoft: decisión A de 2026-12-01)");
         enlaces.Where(e => !e.Etiqueta.Contains("data-enhance-nav=\"false\"", StringComparison.Ordinal))
             .Select(e => $"{e.Fichero}: {e.Etiqueta}")
             .Should().BeEmpty("la navegación mejorada intercepta el enlace y la CSP bloquea la redirección a Microsoft");

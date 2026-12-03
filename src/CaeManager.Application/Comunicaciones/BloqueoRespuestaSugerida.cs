@@ -47,6 +47,7 @@ public static class BloqueoRespuestaSugerida
         var ultimoEntrante = await comunicaciones.Mensajes
             .Where(m => m.ConversacionId == conversacionId && m.Direccion == DireccionMensaje.Entrante && !m.EsAutomatico)
             .OrderByDescending(m => m.FechaUtc)
+            .ThenByDescending(m => m.Id)
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -197,6 +198,7 @@ public static class BloqueoRespuestaSugerida
             let ultimoEntrante = comunicaciones.Mensajes
                 .Where(m => m.ConversacionId == conversacion.Id && m.Direccion == DireccionMensaje.Entrante && !m.EsAutomatico)
                 .OrderByDescending(m => m.FechaUtc)
+                .ThenByDescending(m => m.Id)
                 .Select(m => (Guid?)m.Id)
                 .FirstOrDefault()
             where respuesta.Estado == EstadoRespuestaSugerida.Propuesta || respuesta.Estado == EstadoRespuestaSugerida.SinRevisar ||

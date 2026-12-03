@@ -194,6 +194,12 @@ public class WebAppFixture : IAsyncLifetime
         infoInicio.Environment["RateLimiting__Cuenta__LimiteAnonimo"] = "1000";
         infoInicio.Environment["RateLimiting__Cuenta__LimiteAutenticado"] = "1000";
 
+        // Mismo motivo para el limitador de /_blazor (OpcionesLimitadorBlazor): la
+        // suite abre muchas páginas con los mismos usuarios desde 127.0.0.1.
+        infoInicio.Environment["RateLimiting__Blazor__ConexionesSimultaneas"] = "2000";
+        infoInicio.Environment["RateLimiting__Blazor__NegociacionesPorMinuto"] = "100000";
+        infoInicio.Environment["RateLimiting__Blazor__DesconexionesPorMinuto"] = "100000";
+
         // REC-216: un fichero de log propio por fixture. xUnit paraleliza por
         // colección y cada colección arranca su propio proceso de
         // CaeManager.Web; con la ruta por defecto (App_Data/logs/log-.txt)
