@@ -28,6 +28,9 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 /// CalculoEstadoCentroService, que solo lo calculan para Trabajador; aquí sí
 /// se extiende a Empresa a petición explícita del usuario para esta vista.
 ///
+/// Un Documento en renuncia no cubre el requisito: si el Tipo es exigido y nada más lo cubre, se lista el Documento
+/// (con su id y archivo) en estado «Faltante».
+///
 /// Cada sección viene pre-ordenada por severidad (Faltante, Vencido,
 /// Urgente, Próximo, Vigente) y sin SinCaducidad — es el orden en el que el
 /// Gestor quiere verlos, y el peor estado de la sección es el primer
@@ -151,10 +154,13 @@ public class ObtenerDocumentacionVisitaQueryHandler(
 
         var documentos = await documentosDelPropietario
             .Where(d => tiposPorId.Keys.Contains(d.TipoDocumentoId))
-            .Select(d => new { d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl })
+            .Select(d => new { d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.ArchivoUrl, d.EsRenuncia })
             .ToListAsync(cancellationToken);
 
-        var tipoIdsConDocumento = documentos.Select(d => d.TipoDocumentoId).ToHashSet();
+        // Una renuncia (Documento.EsRenuncia, decisión del 2026-10-17) nunca es conforme ni sustituye al apto: no cubre el
+        // requisito (criterio de la evaluación de acceso del Centro y de PlanAltaVisita, que dispara la Gestión), pero el
+        // Gestor CAE la sigue viendo, con su documento, para decidir.
+        var tipoIdsConDocumento = documentos.Where(d => !d.EsRenuncia).Select(d => d.TipoDocumentoId).ToHashSet();
 
         var items = new List<DocumentoVisitaItemDto>();
 
@@ -162,6 +168,9 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         {
             var estado = CalculadoraEstadoDocumento.Calcular(
                 documento.EstadoVigencia, documento.FechaVencimiento, hoy, umbralAmbarDias, umbralRojoDias);
+            // Una renuncia en un Tipo exigido que ningún otro Documento cubre cuenta como requisito sin cubrir.
+            if (documento.EsRenuncia && tiposPorId[documento.TipoDocumentoId].Requerido && !tipoIdsConDocumento.Contains(documento.TipoDocumentoId))
+                estado = EstadoDocumento.Faltante;
             // Solo se omite lo confirmado como que no caduca; lo sin confirmar se lista.
             if (estado == EstadoDocumento.SinCaducidad) continue;
 
@@ -173,7 +182,8 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         foreach (var tipo in tiposAplicables)
         {
             if (!tipo.Requerido) continue;
-            if (tipoIdsConDocumento.Contains(tipo.Id)) continue;
+            // La renuncia ya salió arriba como «Faltante», con su Documento: no se duplica con el marcador sin Documento.
+            if (tipoIdsConDocumento.Contains(tipo.Id) || documentos.Any(d => d.TipoDocumentoId == tipo.Id)) continue;
 
             items.Add(new DocumentoVisitaItemDto(null, trabajadorId, tipo.Id, tipo.Nombre, EstadoDocumento.Faltante, null, null));
         }

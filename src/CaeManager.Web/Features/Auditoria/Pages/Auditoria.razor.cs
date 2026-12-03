@@ -314,6 +314,23 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     private bool FiltroFueraDelCatalogo =>
         _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo);
 
+    /// <summary>
+    /// Nombre que lee la persona para un <c>EntidadTipo</c> (el nombre simple de la clase del dominio, que es lo que
+    /// guarda el registro y lo que viaja en la URL y en el filtro). Sale de <c>TextosAuditoria</c>, es-ES y ca-ES,
+    /// con la clave <c>Entidad_{tipo}</c>. Un tipo sin texto (el interceptor registra el nombre de CUALQUIER entidad
+    /// del dominio) se muestra con un rótulo genérico y nunca con el identificador interno.
+    /// </summary>
+    private string NombreEntidad(string entidadTipo) => TextoOGenerico("Entidad_", entidadTipo, "EntidadOtra");
+
+    /// <summary>Nombre que lee la persona para una acción registrada; misma regla que <see cref="NombreEntidad"/>, con la clave <c>Accion_{accion}</c>.</summary>
+    private string NombreAccion(string accion) => TextoOGenerico("Accion_", accion, "AccionOtra");
+
+    private string TextoOGenerico(string prefijo, string valor, string claveGenerica)
+    {
+        var texto = Textos[prefijo + valor];
+        return texto.ResourceNotFound ? Textos[claveGenerica].Value : texto.Value;
+    }
+
     private string NombreUsuario(Guid? usuarioId) =>
         usuarioId is null ? "Sistema" : _usuariosPorId.GetValueOrDefault(usuarioId.Value, "—");
 
@@ -369,7 +386,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
 
         _restaurando.Remove(registro.Id);
         ToastService.Mostrar(
-            resultado.EsExitoso ? $"{registro.EntidadTipo} restaurado(a) correctamente." : resultado.Error.Mensaje,
+            resultado.EsExitoso ? $"{NombreEntidad(registro.EntidadTipo)} restaurado(a) correctamente." : resultado.Error.Mensaje,
             resultado.EsExitoso ? TonoToast.Exito : TonoToast.Error);
 
         if (resultado.EsExitoso)
