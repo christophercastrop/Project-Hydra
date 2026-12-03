@@ -773,6 +773,120 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("RegistrosAuditoria", (string)null);
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.BandejaSalida.EventoBandejaSalida", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgregadoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClaveIdempotencia")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("DespachadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("Estado")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("OcurridoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime?>("ReclamadoHastaUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("SiguienteIntentoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<short>("VersionEsquema")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("AK_EventosBandejaSalida_TenantId_Id");
+
+                    b.HasIndex("TenantId", "Tipo", "ClaveIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EventosBandejaSalida_Clave");
+
+                    b.HasIndex("TenantId", "SiguienteIntentoEnUtc", "OcurridoEnUtc", "Id")
+                        .HasDatabaseName("IX_EventosBandejaSalida_Pendientes")
+                        .HasFilter("\"Estado\" = 0");
+
+                    b.ToTable("EventosBandejaSalida", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_ClaveNoVacia", "btrim(\"ClaveIdempotencia\") <> ''");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_DespachadoCoherente", "(\"Estado\" = 1) = (\"DespachadoEnUtc\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_Estado", "\"Estado\" IN (0, 1, 2)");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_Intentos", "\"Intentos\" >= 0");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_PayloadObjeto", "jsonb_typeof(\"Payload\") = 'object'");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_TipoNoVacio", "btrim(\"Tipo\") <> ''");
+
+                            t.HasCheckConstraint("CK_EventosBandejaSalida_VersionEsquema", "\"VersionEsquema\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EventoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ProcesadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Suscriptor")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EventoId", "Suscriptor")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor");
+
+                    b.ToTable("ProcesamientosEventoBandejaSalida", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProcesamientosEventoBandejaSalida_Suscriptor", "btrim(\"Suscriptor\") <> ''");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14015,6 +14129,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida", b =>
+                {
+                    b.HasOne("CaeManager.Domain.BandejaSalida.EventoBandejaSalida", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "EventoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProcesamientosEventoBandejaSalida_Evento");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss", b =>
