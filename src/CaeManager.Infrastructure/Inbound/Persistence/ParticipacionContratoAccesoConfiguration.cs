@@ -38,6 +38,11 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
                 $"OR \"{nameof(ParticipacionContratoAcceso.TenantContratistaId)}\" <> \"{nameof(ParticipacionContratoAcceso.TenantId)}\"");
         });
         builder.HasKey(p => p.Id);
+        // IN-44, parte 2b2: la participación se descubre por la colección del contrato y pasa a ser principal de una FK
+        // compuesta con TenantId (la de RegistrosAcceso). Como en MensajeConfiguration: con el Id generado por defecto, EF
+        // clasificaría como Modified la participación nueva de un contrato ya cargado y DetectChanges lanzaría «is part of
+        // a key». Con ValueGeneratedNever entra como Added. Lo vigila ClavesForaneasCompuestasConTenantTests.
+        builder.Property(p => p.Id).ValueGeneratedNever();
 
         // Texto, como el estado del contrato.
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(30);

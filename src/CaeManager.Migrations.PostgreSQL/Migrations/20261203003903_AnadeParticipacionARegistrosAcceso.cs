@@ -40,7 +40,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Residuales: (1) <c>ContratosAcceso.EmpresaContratistaId</c> ya no queda congelada por la FK en un contrato con
     /// registros; ningún comando la cambia y ningún lector de registros deduce nada de ella, pero el runtime tiene UPDATE de
     /// la tabla desde antes (el mismo residual de la parte 2b1). (2) El disparador no bloquea la participación que elige:
-    /// una anulación simultánea podría dejar una fila que cita una participación recién anulada. Hoy ningún comando anula;
+    /// una anulación simultánea podría dejar una fila que cita una participación recién anulada. Tampoco rechaza cuando la
+    /// única participación no anulada todavía no ha empezado: la cita, y esa participación aún se puede anular después.
+    /// Hoy ningún comando anula ni da de alta participaciones con fecha futura, y la aptitud exige el contrato vigente;
     /// el comando que lo haga y la parte 2c (que escribirá la participación desde el dominio) tienen que cerrarlo.
     /// (3) Hasta la parte 2c, la auditoría del alta de un registro guarda la participación a null: el interceptor serializa
     /// la entidad antes de que el disparador rellene la columna. La fila de <c>RegistrosAcceso</c> sí la cita.
@@ -172,7 +174,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // Sin participación, pone la de esa Empresa contratista en ese contrato que ya había empezado el día del
             // registro (día de negocio de Europe/Madrid): la activa y, si ya salió, la más reciente (D-4 admite la salida
             // de quien ya no está autorizado). Una activa con alta futura no va antes que la que ya había empezado: todavía
-            // se puede anular, y la fila no se corrige. Si no hay ninguna, o si la que llega escrita está
+            // se puede anular, y la fila no se corrige. Si ninguna había empezado, pone igualmente la más reciente (residual
+            // 2 del resumen). Si no hay ninguna participación no anulada, o si la que llega escrita está
             // anulada, rechaza con el código y el nombre de la FK: es la misma regla, que la FK sola no puede imponer con
             // la columna en NULL. Una participación escrita que no sea de ese contrato y esa Empresa la rechaza la FK.
             migrationBuilder.Sql("""
