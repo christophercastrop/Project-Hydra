@@ -55,13 +55,13 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
         // B-09b, PR 2: decidir un contrato de acceso o el par y asignar o retirar Trabajadores también son del lado del Tenant TEC.
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommand"] =
-            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador); la función de la base exige además Administrador con cuenta propia",
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2); la función de la base repite la cuenta propia",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommand"] =
-            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommand"] =
-            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso.RetirarTrabajadorContratoAccesoCommand"] =
-            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
     };
 
     private static IReadOnlyList<Type> Comandos() =>
