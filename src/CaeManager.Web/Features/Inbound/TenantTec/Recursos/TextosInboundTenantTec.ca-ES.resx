@@ -484,13 +484,13 @@
     <value>No tens permís per veure qui llegeix els teus documents</value>
   </data>
   <data name="QlSinPermisoDescripcion" xml:space="preserve">
-    <value>Només ho pot veure l&apos;Administrador de la teva organització.</value>
+    <value>El teu usuari no pot veure aquesta pàgina amb l&apos;accés amb què has entrat.</value>
   </data>
   <data name="QlErrorYaRevocada" xml:space="preserve">
     <value>Ja havies revocat la lectura a aquest Client.</value>
   </data>
   <data name="QlErrorSinRevocacion" xml:space="preserve">
-    <value>Aquest Client ja té la lectura autoritzada.</value>
+    <value>La lectura d&apos;aquest Client ja no està revocada.</value>
   </data>
   <data name="QlErrorSinContrato" xml:space="preserve">
     <value>No tens cap contracte d&apos;accés amb aquest Client.</value>

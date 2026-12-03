@@ -4,6 +4,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// Un contrato de acceso de un Tenant TCE vinculado con el Tenant TEC activo, visto desde el Tenant TEC.
 /// </summary>
 /// <param name="NombreTce">Razón social de la Empresa propia única del Tenant TCE; null si no tiene exactamente una. No se inventa.</param>
+/// <param name="FechaCierreReal">El cierre real del contrato, que puede adelantarse a su fin: la base deja de dar lectura al pasarlo.</param>
 /// <param name="Estado">El estado del contrato tal y como lo guarda la base (<c>ContratosAcceso.Estado</c>).</param>
 public sealed record ContratoVinculadoTecDto(
     Guid ContratoAccesoId,
@@ -13,7 +14,8 @@ public sealed record ContratoVinculadoTecDto(
     string? CentroNombre,
     string Estado,
     DateOnly FechaInicio,
-    DateOnly? FechaFin);
+    DateOnly? FechaFin,
+    DateOnly? FechaCierreReal);
 
 /// <summary>
 /// Los contratos de acceso de los Tenants TCE vinculados con el Tenant TEC activo, en cualquier estado. Viven en los

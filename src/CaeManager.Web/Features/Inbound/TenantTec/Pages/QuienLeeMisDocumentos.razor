@@ -29,7 +29,8 @@
     }
     else if (_panorama is null && QuienLee.Disponible)
     {
-        @* Con backend, un panorama null es que quien mira no es el Administrador del Tenant TEC: no es «todavía no». *@
+        @* Con backend, un panorama null es que quien mira no es el Administrador del Tenant TEC o no entra con el papel de
+           Empresa contratista: no es «todavía no», y el texto no culpa a un rol concreto. *@
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["QlSinPermisoTitulo"]" Descripcion="@Textos["QlSinPermisoDescripcion"]" />
     }
     else if (_panorama is null)

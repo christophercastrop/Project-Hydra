@@ -187,6 +187,7 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
         }
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, (c, u) => RevocarTce(c, u, _otroTec.Id).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
             .EsExitoso.Should().BeTrue("OTRO_TEC tiene una confirmación propia del par con TCE");
+        await LeeAsync("control: TCE lee de TEC y deja traza en TEC, no en OTRO_TEC");
 
         QuienLeeDto? deTec;
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
@@ -199,6 +200,7 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
         tceDesdeTec.RevocadaEnUtc.Should().BeNull("la revocación de OTRO_TEC no es de TEC");
         tceDesdeTec.Confirmacion.Should().Be(EstadoConfirmacionPar.Confirmado, "el rechazo de OTRO_TEC no es de TEC");
         tceDesdeTec.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        tceDesdeTec.UltimaLecturaUtc.Should().NotBeNull("la lectura de TCE dejó traza en TEC, y se agrupa por el Tenant que lee");
         tceDesdeTec.Contratos.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_contrato);
 
         QuienLeeDto? deOtro;

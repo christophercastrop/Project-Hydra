@@ -209,17 +209,15 @@ public class ObtenerQuienLeeQueryHandler(
         : EstadoLecturaTenantTce.Lee;
 
     /// <summary>
-    /// Un contrato vinculado cuenta hoy para la lectura si está Activo o Finalizado y hoy cae entre su inicio y su fin (o no
-    /// tiene fin), como <c>app_inbound_tenant_contratista_del_contrato</c>.
+    /// Un contrato vinculado cuenta hoy para la lectura si está Activo o Finalizado, ya ha empezado y hoy no pasa de su fin
+    /// ni de su cierre real (el día de fin y el de cierre cuentan): el mismo criterio que el gate D10 de la base
+    /// (<c>app_inbound_tenant_contratista_del_contrato</c>) y que <c>ContratoAcceso.VigenteEn</c>. Cerrar un contrato lo
+    /// deja Finalizado con cierre real, así que sin esa fecha un contrato cerrado saldría «en vigor» mientras la base ya
+    /// no deja leer por él.
     /// </summary>
-    /// <remarks>
-    /// Diferencia declarada con la base (gate D10): la función SQL corta además en <c>FechaCierreReal</c> (cierre anticipado),
-    /// y <c>app_inbound_tec_contratos_vinculados()</c> no devuelve esa columna. Un contrato cerrado antes de su fecha de fin
-    /// sale aquí «en vigor» hasta su <c>FechaFin</c>, aunque la base ya no deje leer por él. Cerrar la diferencia pide que la
-    /// función devuelva <c>FechaCierreReal</c>, una migración que este incremento no hace.
-    /// </remarks>
     internal static bool EstaEnVigor(ContratoVinculadoTecDto contrato, DateOnly hoy) =>
         contrato.Estado is EstadoActivo or EstadoFinalizado
         && contrato.FechaInicio <= hoy
-        && (contrato.FechaFin is null || hoy <= contrato.FechaFin);
+        && (contrato.FechaFin is null || hoy <= contrato.FechaFin)
+        && (contrato.FechaCierreReal is null || hoy <= contrato.FechaCierreReal);
 }

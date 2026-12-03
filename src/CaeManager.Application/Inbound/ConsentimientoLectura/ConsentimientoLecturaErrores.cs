@@ -9,7 +9,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// Errores de negocio del consentimiento único de lectura documental y de la revocación por Tenant TCE (B-09b). La
 /// autoridad no se repite aquí: es <see cref="AutorizacionLecturaAutoridad"/> (solo rol efectivo Administrador, B9-2,
 /// «como ya exige el Command actual»), después de la capacidad ParticipanteTec de <c>IAutorizacionInbound</c>.
-/// Los textos los ve el Administrador del Tenant TEC: sin jerga interna.
+/// Los textos los ve el Administrador del Tenant TEC: sin jerga interna. Deuda terminológica: «cliente» a secas es aquí
+/// el Tenant TCE lector (el Cliente empresarial de la Relación Empresarial); la Web traduce estos códigos con sus textos.
 /// </summary>
 public static class ConsentimientoLecturaErrores
 {
@@ -45,6 +46,11 @@ public static class ConsentimientoLecturaErrores
     /// que <c>GenerarRespuestaSugeridaCommandHandler.EsConflictoConOtraGeneracion</c>; quien lo atrapa descarta los
     /// cambios pendientes y responde el error de negocio que habría dado la comprobación previa.
     /// </summary>
+    /// <remarks>
+    /// Límite conocido: cualquier 23514 cuenta como carrera, también el de un CHECK con nombre. Hoy ninguno se alcanza,
+    /// porque las comprobaciones previas de los cuatro Commands los evitan; distinguirlos pide el nombre de la restricción,
+    /// que Application no ve (no depende de Npgsql). Quien reutilice esto con otra tabla debe comprobarlo antes.
+    /// </remarks>
     public static bool EsCarrera(DbUpdateException excepcion) =>
         excepcion is DbUpdateConcurrencyException
         || excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad or ViolacionDeCheck };

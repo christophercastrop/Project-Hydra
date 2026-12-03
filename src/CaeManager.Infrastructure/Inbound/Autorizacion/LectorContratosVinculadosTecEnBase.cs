@@ -19,7 +19,8 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
 
         return filas
             .Select(f => new ContratoVinculadoTecDto(
-                f.ContratoAccesoId, f.TenantTceId, f.NombreTce, f.CentroId, f.CentroNombre, f.Estado, f.FechaInicio, f.FechaFin))
+                f.ContratoAccesoId, f.TenantTceId, f.NombreTce, f.CentroId, f.CentroNombre, f.Estado, f.FechaInicio, f.FechaFin,
+                f.FechaCierreReal))
             .ToList();
     }
 
@@ -34,5 +35,6 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         public string Estado { get; init; } = string.Empty;
         public DateOnly FechaInicio { get; init; }
         public DateOnly? FechaFin { get; init; }
+        public DateOnly? FechaCierreReal { get; init; }
     }
 }

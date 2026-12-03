@@ -484,13 +484,13 @@
     <value>No tienes permiso para ver quién lee tus documentos</value>
   </data>
   <data name="QlSinPermisoDescripcion" xml:space="preserve">
-    <value>Solo puede verlo el Administrador de tu organización.</value>
+    <value>Tu usuario no puede ver esta página con el acceso con el que has entrado.</value>
   </data>
   <data name="QlErrorYaRevocada" xml:space="preserve">
     <value>Ya habías revocado la lectura a este Cliente.</value>
   </data>
   <data name="QlErrorSinRevocacion" xml:space="preserve">
-    <value>Este Cliente ya tiene la lectura autorizada.</value>
+    <value>La lectura de este Cliente ya no está revocada.</value>
   </data>
   <data name="QlErrorSinContrato" xml:space="preserve">
     <value>No tienes ningún contrato de acceso con este Cliente.</value>

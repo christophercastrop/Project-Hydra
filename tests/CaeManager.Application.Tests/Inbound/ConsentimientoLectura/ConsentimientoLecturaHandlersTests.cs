@@ -43,7 +43,7 @@ public class ConsentimientoLecturaHandlersTests
 
     public ConsentimientoLecturaHandlersTests() =>
         _lector.Contratos.Add(new ContratoVinculadoTecDto(Guid.NewGuid(), _tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta",
-            "Activo", new DateOnly(2026, 1, 1), null));
+            "Activo", new DateOnly(2026, 1, 1), null, null));
 
     private static UsuarioConPapel Admin() => new(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen);
 
@@ -287,18 +287,31 @@ public class ConsentimientoLecturaHandlersTests
         (tce.RevocadaEnUtc is not null).Should().Be(caso == Caso.Revocada, "la revocación se conserva aparte para poder restablecerla");
     }
 
-    [Fact]
-    public async Task Un_contrato_Finalizado_dentro_de_sus_fechas_cuenta_como_en_vigor()
+    // El gate D10 de la base corta la lectura al pasar el cierre real, con fin contratado futuro o sin fin: la pantalla
+    // no puede decir «Lee» después. El día del cierre todavía cuenta.
+    [Theory]
+    [InlineData("Finalizado", -1, true, EstadoLecturaTenantTce.SinContratoEnVigor)]
+    [InlineData("Finalizado", -1, false, EstadoLecturaTenantTce.SinContratoEnVigor)]
+    [InlineData("Finalizado", 0, true, EstadoLecturaTenantTce.Lee)]
+    [InlineData("Finalizado", 3, false, EstadoLecturaTenantTce.Lee)]
+    [InlineData("Activo", -1, false, EstadoLecturaTenantTce.SinContratoEnVigor)]
+    public async Task Un_contrato_cuenta_como_en_vigor_hasta_su_cierre_real_y_no_despues(
+        string estado, int diasHastaElCierre, bool conFinFuturo, EstadoLecturaTenantTce esperado)
     {
         var hoy = DiaDeNegocio.Hoy();
         _lector.Contratos.Clear();
-        _lector.Contratos.Add(Contrato(_tenantTce, "Finalizado", hoy.AddDays(-10), hoy.AddDays(10)));
+        var contrato = Contrato(_tenantTce, estado, hoy.AddDays(-10), conFinFuturo ? hoy.AddDays(10) : null, hoy.AddDays(diasHastaElCierre));
+        _lector.Contratos.Add(contrato);
         PrepararConsentimiento();
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, contrato, NuevoTrabajador());
 
         var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
 
-        panorama!.TenantsTce.Single().Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(esperado);
+        tce.Contratos.Single().EnVigor.Should().Be(esperado == EstadoLecturaTenantTce.Lee);
+        tce.TrabajadoresAsignados.Should().Be(esperado == EstadoLecturaTenantTce.Lee ? 1 : 0, "un contrato cerrado no cuenta Trabajadores");
     }
 
     [Fact]
@@ -450,8 +463,8 @@ public class ConsentimientoLecturaHandlersTests
         _ => throw new ArgumentOutOfRangeException(nameof(handler), handler, null),
     };
 
-    private static ContratoVinculadoTecDto Contrato(Guid tenantTce, string estado, DateOnly inicio, DateOnly? fin) =>
-        new(Guid.NewGuid(), tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta", estado, inicio, fin);
+    private static ContratoVinculadoTecDto Contrato(Guid tenantTce, string estado, DateOnly inicio, DateOnly? fin, DateOnly? cierre = null) =>
+        new(Guid.NewGuid(), tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta", estado, inicio, fin, cierre);
 
     private Trabajador NuevoTrabajador()
     {
