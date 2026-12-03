@@ -241,6 +241,8 @@ public class ObtenerRequerimientosTecQueryHandler(
         bool EsAptitud(string nombre) =>
             tiposPropios.Any(t => string.Equals(t.Nombre, nombre, StringComparison.Ordinal) && t.SoloConclusionAptitud);
 
+        // shortcut: el Tenant TEC no ve los requisitos incluidos en el contrato ni la fusión «cubre N niveles» ni las
+        // equivalencias, segundo corte de X-2 pendiente de decisión sobre la clave del requerimiento.
         var resultado = new List<RequerimientoTecDto>();
         foreach (var requisito in requisitos)
         {
@@ -261,6 +263,10 @@ public class ObtenerRequerimientosTecQueryHandler(
                     var trabajador = trabajadoresPorId[trabajadorId];
                     // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
                     // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
+                    // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
+                    // y le exige todo (EvaluadorAptitudInbound pasa nulo): un requisito que bloquea y cuya máscara no lo incluye
+                    // lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
+                    // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
                     if (!contrataciones.Incluye(trabajador.TipoContratacion))
                         continue;
                     // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige este nivel.

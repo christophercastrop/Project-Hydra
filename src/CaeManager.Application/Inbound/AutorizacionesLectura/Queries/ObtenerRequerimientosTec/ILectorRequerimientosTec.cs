@@ -7,11 +7,18 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 /// devuelve contratos Activos, vinculados, dentro de sus fechas y con la línea Inbound vigente del Tenant TCE (D10). Sin
 /// contexto firmado la base lanza 42501: «sin contexto» no es «sin requisitos».
 /// <para>
-/// <b>Qué niveles.</b> Una fila por nivel (contrato de acceso y requisito de plantilla) con las mismas capas y reglas que la
-/// aptitud del Tenant TCE (<c>ResolucionRequisitosPorCapas</c>, B-15b): Centro, exigencias del Cliente empresarial, Actividades
-/// del contrato y sus riesgos Validados; <c>SePideA</c> de la Empresa con el país del contrato (sin país, todo); sin los niveles
-/// con un «No aplica» vigente para todos (nunca en N1); y con los valores que fija un «Modificar» vigente (en N1, solo lo que
-/// endurece). Todavía no: la fusión «Cubre N niveles», el «Incluir» y las equivalencias (segundo corte de X-2).
+/// <b>Qué niveles.</b> Una fila por nivel (contrato de acceso y requisito de plantilla) con las capas y reglas que la aptitud
+/// del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, B-15b): Centro, exigencias del Cliente
+/// empresarial, Actividades del contrato y sus riesgos Validados; <c>SePideA</c> de la Empresa con el país del contrato (sin
+/// país, todo); sin los niveles con un «No aplica» vigente para todos (nunca en N1); y con los valores que fija un «Modificar»
+/// vigente (en N1, solo lo que endurece).
+/// </para>
+/// <para>
+/// <b>Dónde no hay paridad.</b> (1) El modelo de contratación del Trabajador: la aptitud del Tenant TCE no lo conoce y exige
+/// todo a todos, mientras que <see cref="ObtenerRequerimientosTecQueryHandler"/> no enseña al Trabajador un requisito cuya
+/// máscara no incluye su <c>TipoContratacion</c> (decisión pendiente de Chris del 2026-12-03 sobre cómo lo conoce el Tenant
+/// TCE). (2) Todavía no salen la fusión «Cubre N niveles», los requisitos incluidos con «Incluir» ni las equivalencias
+/// (segundo corte de X-2): un «Incluir» que la aptitud exige y que bloquea no lo ve el Tenant TEC.
 /// </para>
 ///
 /// <para>
@@ -28,8 +35,9 @@ public interface ILectorRequerimientosTec
 }
 
 /// <summary>
-/// Una fila de <c>app_inbound_tec_requerimientos()</c>. Ningún campo identifica a una persona (P-4): ni Gestor CAE, ni
-/// usuario, ni correo. Los textos de los enumerados viajan como en la base (<c>Entidad</c>: Empresa, Trabajador o
+/// Una fila de <c>app_inbound_tec_requerimientos()</c>. Ningún campo identifica a un Gestor CAE ni a una persona del Tenant
+/// TCE (P-4): ni usuario, ni nombre, ni correo; <c>NoAplicaSujetoIds</c> solo lleva ids de Trabajadores del propio Tenant TEC.
+/// Los textos de los enumerados viajan como en la base (<c>Entidad</c>: Empresa, Trabajador o
 /// VehiculoOMaquina; <c>AmbitoDocumento</c>: GeneralTec, EspecificoTce o EspecificoCentro; <c>CapaPlantilla</c>: DeCentro,
 /// ExigenciasClienteEmpresarial, PorActividad o PorRiesgo, sin decir qué Actividad o qué riesgo).
 /// </summary>

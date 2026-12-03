@@ -122,13 +122,16 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         }
 
         foreach (var clave in new[] { "centro", "actividad", "otra actividad", "riesgo validado", "riesgo propuesto", "no aplica todos",
-                     "no aplica sujeto", "no aplica futuro", "modificado", "n1 endurece", "n1 relaja", "n1 incomparable" })
+                     "no aplica sujeto", "no aplica futuro", "modificado", "modificado futuro", "n1 endurece", "n1 relaja", "n1 incomparable" })
             Tipo(clave);
         foreach (var clave in new[] { "nacional", "extranjero", "respaldo" })
             Tipo(clave, AmbitoAplicacion.Empresa);
         var bases = new[] { "endurece", "relaja", "incomparable" }
             .ToDictionary(c => c, c => new RequisitoBase($"x2-n1-{c}", $"Base N1 {c}", "Ley 31/1995", NivelExigencia.N1));
         contexto.CatalogoRequisitosBase.AddRange(bases.Values);
+        // Con grupo, para que admitan tolerancia (R-6) y la tolerancia del ajuste se pueda medir.
+        tipos["modificado"].EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        tipos["n1 endurece"].EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
         await contexto.SaveChangesAsync();
 
         var deCentro = PlantillaRequisitos.ParaCentro(centro.Id);
@@ -138,8 +141,9 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             Pedir(deCentro, clave, Basicos);
         Pedir(deCentro, "nacional", Basicos with { SePideA = DestinatarioRequisito.Nacionales });
         Pedir(deCentro, "extranjero", Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
-        Pedir(deCentro, "modificado", Basicos);
-        Pedir(deCentro, "n1 endurece", N1Fija, bases["endurece"]);
+        Pedir(deCentro, "modificado", Basicos with { ToleranciaDias = 10 });
+        Pedir(deCentro, "modificado futuro", Basicos);
+        Pedir(deCentro, "n1 endurece", N1Fija with { ToleranciaDias = 15 }, bases["endurece"]);
         Pedir(deCentro, "n1 relaja", N1Fija with { VigenciaMeses = 6 }, bases["relaja"]);
         Pedir(deCentro, "n1 incomparable", N1Fija, bases["incomparable"]);
         var deSoldadura = PlantillaRequisitos.ParaActividad(soldadura);
@@ -191,13 +195,16 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             NoAplica("no aplica sujeto", Guid.NewGuid(), _hoy.AddDays(-2)),
             // Dos días de margen, como en RequerimientosTecBajoRuntimeTests: el día de la función sale de now().
             NoAplica("no aplica futuro", null, _hoy.AddDays(2)));
-        AjusteRequisitoContrato Modificar(string clave, ValoresModificadosRequisito valores) => AjusteRequisitoContrato.Modificar(
-            espana.Id, Requisito(clave), tipos[clave], valores, "Exigencia del contrato", _usuarioTce, _hoy.AddDays(-2), null, _hoy);
+        AjusteRequisitoContrato Modificar(string clave, ValoresModificadosRequisito valores, int desdeDias = -2) =>
+            AjusteRequisitoContrato.Modificar(espana.Id, Requisito(clave), tipos[clave], valores, "Exigencia del contrato", _usuarioTce,
+                _hoy.AddDays(desdeDias), null, _hoy);
         var relaja = Modificar("n1 relaja", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, null, null));
         var incomparable = Modificar("n1 incomparable", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
         contexto.AjustesRequisitoContrato.AddRange(
-            Modificar("modificado", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false)),
-            Modificar("n1 endurece", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, true)),
+            Modificar("modificado", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, false)),
+            Modificar("n1 endurece", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true)),
+            // Empieza dentro de dos días (el margen de la medianoche entre now() y DiaDeNegocio.Hoy()): hoy no cuenta.
+            Modificar("modificado futuro", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), desdeDias: 2),
             relaja, incomparable);
         await contexto.SaveChangesAsync();
 
@@ -273,15 +280,24 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         {
             ModoVigencia = "Fija",
             VigenciaMeses = (int?)6,
+            ToleranciaDias = (int?)5,
             BloqueaAcceso = false,
             ModoVigenciaAdicional = (string?)null,
-        });
+        }, "fuera de un N1 el ajuste sustituye: la tolerancia es la suya, no la menor");
         Fila(filas, _francia, "modificado").Should().BeEquivalentTo(new
         {
             ModoVigencia = "LaPoneElDocumento",
             VigenciaMeses = (int?)null,
+            ToleranciaDias = (int?)10,
             BloqueaAcceso = true,
         });
+        Fila(filas, _espana, "modificado futuro").Should().BeEquivalentTo(new
+        {
+            ModoVigencia = "LaPoneElDocumento",
+            VigenciaMeses = (int?)null,
+            ToleranciaDias = (int?)null,
+            BloqueaAcceso = true,
+        }, "un ajuste que aún no ha empezado no cuenta hoy");
     }
 
     [Fact]
@@ -295,13 +311,16 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             VigenciaMeses = (int?)12,
             ModoVigenciaAdicional = "Fija",
             VigenciaMesesAdicional = (int?)6,
+            ToleranciaDias = (int?)5,
             BloqueaAcceso = true,
-        }, "la vigencia que endurece se suma a la del requisito y cada evidencia se valora con la peor");
+        }, "la vigencia que endurece se suma a la del requisito y la tolerancia es la menor de las dos (15 y 5)");
+        Fila(filas, _francia, "n1 endurece").ToleranciaDias.Should().Be(15);
         Fila(filas, _espana, "n1 relaja").Should().BeEquivalentTo(new
         {
             ModoVigencia = "Fija",
             VigenciaMeses = (int?)6,
             ModoVigenciaAdicional = (string?)null,
+            ToleranciaDias = (int?)null,
             BloqueaAcceso = true,
         }, "24 meses y dejar de bloquear relajarían un N1: se ignoran campo a campo");
         Fila(filas, _espana, "n1 incomparable").Should().BeEquivalentTo(new

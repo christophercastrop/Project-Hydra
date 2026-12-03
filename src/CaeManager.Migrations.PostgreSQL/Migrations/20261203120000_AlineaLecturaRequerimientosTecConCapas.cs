@@ -5,11 +5,14 @@
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
-    /// B-15b, lectura inversa X-2 (primer corte): <c>app_inbound_tec_requerimientos()</c> aplica a cada nivel las mismas capas y
-    /// reglas que la aptitud del Tenant TCE (<c>ResolucionRequisitosPorCapas</c>, que lee <c>EvaluadorAptitudInbound</c>), para
-    /// que el Tenant TEC vea pedido en cada contrato de acceso lo que el Tenant TCE le exige. Sigue saliendo una fila por nivel
-    /// (contrato de acceso y requisito de plantilla), con la misma clave que antes: la fusión «Cubre N niveles», el ajuste
-    /// «Incluir» y las equivalencias cambian esa clave y quedan para el segundo corte.
+    /// B-15b, lectura inversa X-2 (primer corte): <c>app_inbound_tec_requerimientos()</c> aplica a cada nivel las capas y reglas
+    /// que la aptitud del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, que lee
+    /// <c>EvaluadorAptitudInbound</c>), para que el Tenant TEC vea pedido en cada contrato de acceso lo que el Tenant TCE le exige.
+    /// Sin paridad en el modelo de contratación del Trabajador: la aptitud no lo conoce y exige todo, y la Query del Tenant TEC
+    /// sigue acotando por la máscara <c>"TiposContratacion"</c> (decisión pendiente del 2026-12-03). Sigue saliendo una fila por
+    /// nivel (contrato de acceso y requisito de plantilla), con la misma clave que antes: la fusión «Cubre N niveles», el ajuste
+    /// «Incluir» y las equivalencias cambian esa clave y quedan para el segundo corte; hasta entonces el Tenant TEC no ve un
+    /// requisito incluido que la aptitud exige.
     /// <para>
     /// Qué cambia respecto a <c>AnadeLecturaRequerimientosTec</c>.
     /// (1) Capas: además de la del Centro y las exigencias del Cliente empresarial, las plantillas por Actividad de las Actividades
@@ -34,7 +37,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// TEC tomado de <c>app_ctx_tenant_id()</c>, el filtro de contratos (Activo sin cierre real, no eliminado, vinculado, dentro de
     /// sus fechas el día de negocio y con la línea Inbound vigente del Tenant TCE), <c>SECURITY DEFINER</c> con el propietario de
     /// las migraciones, el <c>search_path</c> fijo y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>. Ninguna columna identifica a
-    /// una persona (P-4). No toca tablas ni políticas.
+    /// un Gestor CAE ni a una persona del Tenant TCE (P-4); <c>"NoAplicaSujetoIds"</c> solo lleva ids de Trabajadores del propio
+    /// Tenant TEC. No toca tablas ni políticas.
     /// </para>
     /// <para>
     /// La firma de salida crece (tres columnas al final), así que se borra y se vuelve a crear: <c>CREATE OR REPLACE</c> no
