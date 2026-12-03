@@ -518,6 +518,25 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         await RechazaAsync(otraEmpresa, deSuEmpresa, "la participación citada tiene que ser de esa Empresa contratista");
         await RechazaAsync(_lugarX.EmpresaContratistaId, activa, "y al revés");
 
+        // IN-44, parte 2c2, por EF: la participación que escribe el dominio llega a la base. Con null el disparador habría
+        // elegido la activa, así que citar la retirada distingue «EF envía el valor» de «lo rellenó la base».
+        var deOtraEmpresa = new RegistroAcceso.LugarRegistroAcceso(_lugarX.CentroId, contrato, otraEmpresa, retirada);
+        clave = Guid.NewGuid();
+        await RegistrarAsync(_tceX, _usuarioX, deOtraEmpresa, _credencialX, clave);
+        (await CitadaAsync(clave)).Should().Be(retirada, "la escrita por el dominio se guarda tal cual");
+
+        // Y la escrita por el dominio que la base no admite (anulada) sube también como error de dominio.
+        await using (var circuito = Contexto(_tceX.Id, _usuarioX))
+        {
+            var repositorio = new RegistroAccesoRepository(circuito);
+            var ahora = DateTime.UtcNow;
+            repositorio.Agregar(RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, deOtraEmpresa with { ParticipacionContratoAccesoId = anulada },
+                new RegistroAcceso.Sujeto(_credencialX, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _usuarioX, null, Guid.NewGuid()));
+            await FluentActions.Awaiting(() => repositorio.GuardarAsync()).Should().ThrowAsync<RegistroSinParticipacionException>();
+        }
+
         // El día de negocio del registro decide antes que el estado: una activa con alta futura todavía se puede anular,
         // y la fila no se corrige. Las 23:30 UTC de la víspera del alta son ya el día del alta en Europe/Madrid.
         var salio = await Participacion("Retirada", hoy.AddDays(-5), laQueVuelve);

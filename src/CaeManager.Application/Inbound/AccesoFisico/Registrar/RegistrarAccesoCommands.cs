@@ -233,8 +233,9 @@ internal sealed class RegistradorAcceso(
         {
             // Defensa en profundidad (IN-44, parte 2c2): la base no admite la participación citada. Hoy no tiene camino, porque
             // la participación vigente ya empezó y una empezada no se anula; si lo tuviera, la base no deja fila y la entrada
-            // no está autorizada, que es lo que diría la comprobación siguiente. En una salida tampoco lo tiene (cita la
-            // participación de una entrada que la base ya admitió) y no se disfraza de otro error: se propaga.
+            // no está autorizada, que es lo que diría la comprobación siguiente. En una salida solo lo tendría una entrada
+            // amparada por una participación sin empezar que se anulara después (residual 2 de la migración de la parte 2b2:
+            // solo una fila sin participación escrita, de la ranura anterior); no se disfraza de otro error: se propaga.
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
         }
 

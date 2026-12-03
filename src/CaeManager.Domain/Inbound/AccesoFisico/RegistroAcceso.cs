@@ -53,12 +53,15 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// parte 2b2). Desde la parte 2c2 la escribe el dominio: la entrada lleva la participación vigente del Tenant TEC de la
     /// credencial que dio el veredicto (<see cref="LugarRegistroAcceso"/>), y la salida copia la de su entrada abierta, aunque
     /// esa participación ya esté retirada (D-4: la salida se registra siempre, en el lugar de la entrada). Si llega null
-    /// (la ranura anterior del relevo azul/verde, o una entrada antigua que este contexto guardó sin ella), la pone la
+    /// (la ranura anterior del relevo azul/verde, o un llamante que no la pasa), la pone la
     /// base al insertar (disparador <c>TR_RegistrosAcceso_Participacion</c>), con la participación no anulada de esa Empresa
     /// contratista en el contrato que ya había empezado el día de negocio del registro: la activa o, si ya salió, la más
     /// reciente; si ninguna había empezado, la activa no eliminada y, si no, la más reciente; en ese caso aquí queda null
     /// hasta recargar la fila. La FK compuesta obliga a que sea una participación de ese contrato y de esa Empresa
-    /// contratista, el disparador rechaza una anulada y un CHECK exige que la fila guardada tenga una.
+    /// contratista, el disparador rechaza una anulada y un CHECK exige que la fila guardada tenga una. Residual declarado: con
+    /// una participación escrita, la base no comprueba que sea la del Tenant TEC del Trabajador (<see cref="TenantOrigenId"/>)
+    /// ni que esté vigente el día del registro; eso lo garantiza solo quien registra (<c>RegistradorAcceso</c>, el único que
+    /// construye el lugar de una entrada).
     /// </summary>
     public Guid? ParticipacionContratoAccesoId { get; private set; }
 

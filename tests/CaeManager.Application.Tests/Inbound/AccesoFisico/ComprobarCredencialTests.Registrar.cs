@@ -123,6 +123,21 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task La_salida_con_el_token_caducado_no_tiene_aptitud_y_copia_la_participacion_de_su_entrada()
+    {
+        // DI-4 con la parte 2c2: con el token caducado no se evalúa la aptitud ni hay participación vigente que citar.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var deLaEntrada = _registros.Filas.Single().ParticipacionContratoAccesoId;
+        deLaEntrada.Should().NotBeNull();
+
+        (await Salir(Token(fechaMaxima: DateOnly.FromDateTime(Ahora.UtcDateTime).AddDays(-1)))).EsExitoso.Should().BeTrue();
+
+        _registros.Filas[^1].ParticipacionContratoAccesoId.Should().Be(deLaEntrada);
+    }
+
+    [Fact]
     public async Task Si_la_base_rechaza_la_participacion_de_la_entrada_es_Entrada_no_autorizada_sin_fila()
     {
         // Defensa en profundidad: hoy la base no puede rechazar la participación vigente; si lo hiciera, el repositorio lo sube
