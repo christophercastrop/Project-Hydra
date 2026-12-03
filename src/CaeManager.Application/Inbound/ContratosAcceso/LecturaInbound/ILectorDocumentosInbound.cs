@@ -6,11 +6,14 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// Lectura entre Tenants de Inbound M1 (PR 3): lo que el Tenant activo, el del Cliente empresarial, puede leer de los
 /// Documentos originales del Tenant de la Empresa contratista por un contrato de acceso suyo. La implementación llama a
 /// las funciones <c>SECURITY DEFINER</c> <c>app_inbound_*</c> de la base, que son las que garantizan las dos mitades del
-/// apretón de manos: el contrato es del Tenant lector del contexto firmado, está vigente hoy y está vinculado con el
-/// Tenant de la Empresa contratista, y ese Tenant concedió una autorización no revocada y vigente hoy a este lector y para
-/// este contrato. Además, el gate comercial DN-7: el Tenant lector, como Tenant beneficiario, tiene un Producto Contratado
-/// de la línea Inbound vigente; sin él no hay lectura (vacío o null, como sin autorización). El Tenant lector y el usuario
-/// salen del contexto firmado de la conexión, nunca de un parámetro.
+/// apretón de manos: el contrato es del Tenant lector del contexto firmado, pasa el gate D10 (Activo o Finalizado y vigente
+/// hoy) y está vinculado con el Tenant de la Empresa contratista; y ese Tenant tiene un consentimiento de lectura vigente,
+/// ninguna revocación vigente para este Tenant lector y una confirmación vigente del par en Confirmado (B-09a2). Los
+/// Documentos de la Empresa propia salen con eso; los de un Trabajador, solo si el Tenant de la Empresa contratista lo
+/// asignó a este contrato y a su Centro y la asignación no está retirada. La autorización M1 ya no da lectura. Además, el
+/// gate comercial DN-7: el Tenant lector, como Tenant beneficiario, tiene un Producto Contratado de la línea Inbound
+/// vigente; sin él no hay lectura (vacío o null). El Tenant lector y el usuario salen del contexto firmado de la conexión,
+/// nunca de un parámetro.
 ///
 /// <para>
 /// <b>La función no sustituye a la cartera.</b> Quien llama decide antes la autoridad del usuario dentro de su Tenant
@@ -38,10 +41,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 public interface ILectorDocumentosInbound
 {
     /// <summary>
-    /// La autorización del Tenant de la Empresa contratista para este contrato (la vigente si la hay; si no, la última
-    /// concedida), para saber si se puede validar. Null si el contrato no es del Tenant lector, no está vigente hoy, no
-    /// está vinculado, el Tenant lector no tiene la línea Inbound vigente (DN-7) o no hay autorización para él. No deja
-    /// traza: no lee ningún Documento.
+    /// El amparo de la lectura de este contrato, para saber si se puede validar: desde B-09a2, el consentimiento vigente del
+    /// Tenant de la Empresa contratista, del que el Tenant lector no recibe ni el id ni la fecha. Null si no se cumple
+    /// alguna de las condiciones de la lectura descritas arriba o el Tenant lector no tiene la línea Inbound vigente
+    /// (DN-7). No deja traza: no lee ningún Documento.
     /// </summary>
     Task<AutorizacionInboundDto?> AutorizacionDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
 
@@ -56,11 +59,19 @@ public interface ILectorDocumentosInbound
     Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default);
 }
 
-/// <param name="VigenteHoy">
-/// La autorización da lectura hoy (no revocada y dentro de su vigencia, con el día de negocio de Europe/Madrid), calculado
-/// en la base con la misma condición que las lecturas.
+/// <param name="AutorizacionId">
+/// Desde B-09a2, el id del contrato de acceso del Tenant lector: el consentimiento que ampara la lectura es un dato del
+/// Tenant de la Empresa contratista y su id no sale de él (queda en la traza de ese Tenant).
 /// </param>
-/// <param name="Trabajadores">Trabajadores asignados que no están eliminados ni anonimizados: los que se pueden leer.</param>
+/// <param name="VigenciaDesde">Desde B-09a2, la fecha de inicio del contrato de acceso, no la del consentimiento.</param>
+/// <param name="VigenciaHasta">Siempre null desde B-09a2: el consentimiento no caduca, se revoca.</param>
+/// <param name="Revocada">Siempre false: un consentimiento revocado no devuelve fila.</param>
+/// <param name="VigenteHoy">Siempre true cuando hay fila: la base la devuelve solo si la lectura se da hoy.</param>
+/// <param name="IncluyeDocumentosEmpresa">Siempre true: los Documentos de la Empresa propia salen con el consentimiento.</param>
+/// <param name="Trabajadores">
+/// Trabajadores con asignación vigente a este contrato y a su Centro que no están eliminados ni anonimizados: los que se
+/// pueden leer.
+/// </param>
 public record AutorizacionInboundDto(
     Guid AutorizacionId,
     DateOnly VigenciaDesde,
