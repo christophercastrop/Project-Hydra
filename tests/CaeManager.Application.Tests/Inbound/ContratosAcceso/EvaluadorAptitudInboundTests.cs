@@ -487,7 +487,7 @@ public class EvaluadorAptitudInboundTests
     {
         var epi = Tipo("Entrega de EPI", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
         _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
-            _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos),
+            _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec),
             "Lo pide la dirección de la obra", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
         var pilar = PilarAcreditada();
 

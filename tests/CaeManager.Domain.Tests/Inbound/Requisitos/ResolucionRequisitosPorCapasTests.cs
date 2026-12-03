@@ -1,4 +1,4 @@
-using CaeManager.Domain.Documentos;
+﻿using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -357,10 +357,10 @@ public class ResolucionRequisitosPorCapasTests
         var tipo = Tipo();
         var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
         var soloAutonomos = Tipo();
-        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, null, true, TiposContratacion.Todos));
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec));
         var deAutonomos = Incluir(soloAutonomos, new AtributosInclusionRequisito(
-            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo));
-        var futuro = Incluir(Tipo(), new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos),
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo, true, null, AmbitoDocumentoRequisito.GeneralTec));
+        var futuro = Incluir(Tipo(), new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec),
             desde: Hoy.AddDays(1));
 
         var efectivos = Resolver([EnCapa(_centro, delCentro)], ajustes: [incluido, deAutonomos, futuro],
@@ -386,7 +386,7 @@ public class ResolucionRequisitosPorCapasTests
 
         Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [modificado]).Should().BeEmpty();
 
-        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos));
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec));
         var efectivo = Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [incluido]).Single();
         efectivo.Niveles.Should().ContainSingle().Which.Requisito.Should().BeNull();
         efectivo.NivelesNoAplica.Select(n => n.Requisito).Should().Equal(requisito);
