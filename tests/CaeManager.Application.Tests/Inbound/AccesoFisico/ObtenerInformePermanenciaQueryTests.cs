@@ -333,6 +333,125 @@ public class ObtenerInformePermanenciaQueryTests
         informe.PorCentro.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Cada_fila_dice_cuantos_Centros_visita_y_cuantos_Trabajadores_distintos_suma()
+    {
+        // Ana: dos Centros (A y B); Luis: solo A. La Empresa contratista de Ana y Luis en A son distintas; en B, Ana es de Montajes.
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 12));
+        Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 8), A(Lunes.AddDays(1), 12));
+        Ingreso(_contratoA, _luis, A(Lunes, 8), A(Lunes, 12), "Luis Gil");
+        Ingreso(_contratoAOtra, _luis, A(Lunes.AddDays(2), 8), A(Lunes.AddDays(2), 12), "Luis Gil");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        var ana = informe.PorTrabajador.Single(t => t.Nombre == "Ana Pérez");
+        (ana.CentrosVisitados, ana.Trabajadores).Should().Be((2, 1));
+        var luis = informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil");
+        (luis.CentrosVisitados, luis.Trabajadores).Should().Be((1, 1));
+        var montajes = informe.PorEmpresaContratista.Single(e => e.Id == _contratista.Id);
+        (montajes.CentrosVisitados, montajes.Trabajadores).Should().Be((2, 2), "Ana y Luis, en los Centros A y B");
+        var otra = informe.PorEmpresaContratista.Single(e => e.Id == _otraContratista.Id);
+        (otra.CentrosVisitados, otra.Trabajadores).Should().Be((1, 1));
+        var centroA = informe.PorCentro.Single(c => c.Id == _centroA.Id);
+        (centroA.CentrosVisitados, centroA.Trabajadores).Should().Be((1, 2), "un Centro es un solo Centro; Ana y Luis lo pisaron");
+        informe.PorCentro.Single(c => c.Id == _centroB.Id).Trabajadores.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Los_ingresos_sin_salida_cuentan_Centros_y_Trabajadores_pero_no_dias_ni_horas()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 12));
+        Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 8), null);
+        Ingreso(_contratoB, _luis, A(Lunes, 9), null, "Luis Gil");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        var ana = informe.PorTrabajador.Single(t => t.Nombre == "Ana Pérez");
+        (ana.Dias, ana.CentrosVisitados).Should().Be((1, 2), "el martes sin salida no suma día, pero Ana estuvo en el Centro B");
+        var luis = informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil");
+        (luis.Dias, luis.CentrosVisitados, luis.MediaPorJornada).Should().Be((0, 1, (TimeSpan?)null));
+        var centroB = informe.PorCentro.Single(c => c.Id == _centroB.Id);
+        (centroB.Dias, centroB.Trabajadores, centroB.Permanencia).Should().Be((0, 2, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task La_media_por_jornada_solo_existe_por_Trabajador_y_es_su_permanencia_entre_sus_dias()
+    {
+        // Ana: dos jornadas (4 h y 2 h + 2 h el mismo día en dos Centros) = 8 h en 2 días = 4 h por jornada.
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 12));
+        Ingreso(_contratoA, _ana, A(Lunes.AddDays(1), 8), A(Lunes.AddDays(1), 10));
+        Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 14), A(Lunes.AddDays(1), 16));
+        Ingreso(_contratoA, _luis, A(Lunes, 8), A(Lunes, 16), "Luis Gil");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        informe.PorTrabajador.Single(t => t.Nombre == "Ana Pérez").MediaPorJornada.Should().Be(TimeSpan.FromHours(4));
+        informe.PorTrabajador.Single(t => t.Nombre == "Luis Gil").MediaPorJornada.Should().Be(TimeSpan.FromHours(8));
+        informe.PorEmpresaContratista.Should().OnlyContain(e => e.MediaPorJornada == null,
+            "en una Empresa contratista el cociente sumaría las horas de varios Trabajadores el mismo día (decisión del módulo, 2026-11-23)");
+        informe.PorCentro.Should().OnlyContain(c => c.MediaPorJornada == null);
+        ObtenerInformePermanenciaQueryHandler.CalcularMediaPorJornada(TimeSpan.FromHours(5), 0).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_Trabajadores_con_el_mismo_nombre_tienen_cada_uno_su_media_y_no_se_mezclan()
+    {
+        Ingreso(_contratoA, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 10));
+        Ingreso(_contratoA, Guid.NewGuid(), A(Lunes, 8), A(Lunes, 14));
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        informe.PorTrabajador.Select(t => t.MediaPorJornada).Should().BeEquivalentTo(
+            new TimeSpan?[] { TimeSpan.FromHours(2), TimeSpan.FromHours(6) });
+        informe.PorEmpresaContratista.Single().Trabajadores.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Los_totales_cuentan_los_distintos_de_cada_eje_y_no_la_suma_de_las_filas()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 12));
+        Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 8), A(Lunes.AddDays(1), 9));
+        Ingreso(_contratoAOtra, _luis, A(Lunes, 8), null, "Luis Gil");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(
+            Trabajadores: 2, EmpresasContratistas: 2, Centros: 2, Ingresos: 2, IngresosSinSalida: 1, Permanencia: TimeSpan.FromHours(5)));
+        informe.PorCentro.Sum(c => c.Trabajadores).Should().Be(3, "Ana cuenta en cada Centro, y en los totales una sola vez");
+    }
+
+    [Fact]
+    public async Task El_mismo_Id_de_Trabajador_en_dos_Tenants_TEC_son_dos_Trabajadores_en_la_fila_y_en_los_totales()
+    {
+        var mismoIdDeOrigen = Guid.NewGuid();
+        Ingreso(_contratoA, mismoIdDeOrigen, A(Lunes, 8), A(Lunes, 10));
+        Ingreso(_contratoA, mismoIdDeOrigen, A(Lunes, 8), A(Lunes, 10), tenantTec: Guid.NewGuid());
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        informe.PorEmpresaContratista.Single().Trabajadores.Should().Be(2);
+        informe.Totales.Trabajadores.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Los_totales_respetan_la_Asignacion_de_Cartera_y_salen_a_cero_sin_LeerInbound()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 9));
+        Ingreso(_contratoB, _luis, A(Lunes, 8), A(Lunes, 10), "Luis Gil");
+
+        var conCarteraA = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]))
+            .Handle(new(Lunes, Domingo), CancellationToken.None);
+        var sinCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
+            .Handle(new(Lunes, Domingo), CancellationToken.None);
+        var sinCapacidad = await new ObtenerInformePermanenciaQueryHandler(
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new(Lunes, Domingo), CancellationToken.None);
+
+        conCarteraA.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 1, 0, TimeSpan.FromHours(1)), "solo el Cliente empresarial A");
+        sinCartera.Totales.Should().Be(TotalesPermanenciaDto.Cero);
+        sinCapacidad.Totales.Should().Be(TotalesPermanenciaDto.Cero);
+    }
+
     private ObtenerInformePermanenciaQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
         new(Bitacora(), _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
 

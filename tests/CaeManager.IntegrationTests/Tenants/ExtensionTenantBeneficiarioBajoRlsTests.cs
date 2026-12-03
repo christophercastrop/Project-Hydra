@@ -322,7 +322,8 @@ public class ExtensionTenantBeneficiarioBajoRlsTests : IAsyncLifetime
         });
 
         var sinRolDeNegocio = new SesionPrivilegiadaSinRolDeNegocioMiddleware(contexto => rolEfectivo.InvokeAsync(
-            contexto, seleccion, usuarioActual, usuarioActual, NullLogger<RolEfectivoDelWorkspaceMiddleware>.Instance));
+            contexto, seleccion, usuarioActual, usuarioActual, new RegistroDeCambiosDeRolEfectivo(TimeProvider.System),
+            NullLogger<RolEfectivoDelWorkspaceMiddleware>.Instance));
 
         await new ContextoExtensionMiddleware(contexto => sinRolDeNegocio.InvokeAsync(contexto, _protector))
             .InvokeAsync(http);

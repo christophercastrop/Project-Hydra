@@ -32,10 +32,11 @@
         <span class="ga-miga-actual">@Textos["AutoTituloPagina"]</span>
     </nav>
 
-    <header class="ga-cabecera">
-        <h1>@Textos["AutoTituloPagina"]</h1>
-        <p>@Textos["AutoSubtitulo"]</p>
-    </header>
+    @* Cabecera del design system (h1 + entradilla). Sin acciones: las Gestiones nacen solas (D-1, D-8), así que no hay
+       un primario de página; el de cada fila va en la tabla. *@
+    <CabeceraPagina Titulo="@Textos["AutoTituloPagina"].Value">
+        <Descripcion>@Textos["AutoSubtitulo"]</Descripcion>
+    </CabeceraPagina>
 
     @if (_error)
     {
