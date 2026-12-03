@@ -68,6 +68,11 @@ Bandeja.Queries.ObtenerBandejaGestor :: ObtenerBandejaGestorQueryHandler[Bandeja
 BusquedaGlobal.Queries.ObtenerRecientes :: ObtenerRecientesQueryHandler[BusquedaGlobal.Queries.ObtenerRecientes.ObtenerRecientesQuery] = 1
 Calendario.Queries :: ObtenerCapasCalendarioQueryHandler[Calendario.Queries.ObtenerCapasCalendarioQuery] = 1
 Inbound.CatalogoBase.Queries :: ObtenerCatalogoBaseQueryHandler[Inbound.CatalogoBase.Queries.ObtenerCatalogoBaseQuery] = 1
+# Cotejo de CIF del alta de una Empresa contratista (B-07b): no lee filas del Tenant activo; pregunta por un CIF escrito por
+# quien da el alta a app_inbound_empresa_por_cif (ICotejoCifInbound), que devuelve solo razon social y CIF de un Tenant TEC.
+# Decide la capacidad GestionarInbound de IAutorizacionInbound (la del alta de la Empresa contratista, que cualquier Gestor
+# CAE con esa capacidad puede dar) y la linea Inbound vigente; la funcion acota por los limites y deja la traza.
+Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista :: CotejarCifEmpresaContratistaQueryHandler[Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.CotejarCifEmpresaContratistaQuery] = 1
 # B-14: sugiere tipos de documento del catalogo del Tenant TCE (con sus alias) y requisitos activos del catalogo base de
 # Plataforma; ninguno tiene cartera. Solo el lado de gestion (OperaDesdeElLadoDeGestionAsync) recibe sugerencias.
 Inbound.Requisitos.Queries :: BuscarRequisitosParecidosQueryHandler[Inbound.Requisitos.Queries.BuscarRequisitosParecidosQuery] = 1

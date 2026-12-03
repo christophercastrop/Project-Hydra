@@ -23,7 +23,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 /// solo ve la suya; y pasado el límite de frecuencia (por Usuario, sumado entre Tenants TCE, y por Tenant TCE) el cotejo se
 /// rechaza. Reglas de la decisión de Chris del 2026-12-02.
 /// </summary>
-public class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
+public partial class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
 {
     private const string Funcion = "public.app_inbound_empresa_por_cif(text)";
     private const string CifTec = "B10380194";
