@@ -47,6 +47,7 @@ public class ConfigurarDosFactoresGen2Tests : BunitContext
         Services.AddSingleton(CrearSignIn(usuarios));
         Services.AddSingleton<AuthenticationStateProvider>(new AutenticacionFalsa(_usuario.Id));
         Services.AddSingleton<ISelloSeguridadCuenta>(new SellosConLaCookieVigente());
+        Services.AddSingleton<IRegistroSesionesUsuario>(new RevocacionesCapturadas());
         Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         Services.AddLocalization();
         Services.AddSingleton<MediatR.IMediator>(_mediador);
