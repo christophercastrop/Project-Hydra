@@ -637,6 +637,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "CrearDocumentoCommand o RenovarDocumentoCommand, cuyos handlers comprueban la cartera. Vale SOLO mientras la autoridad sea " +
             "únicamente Administrador: si DN-2 la amplía a un rol con cartera, la característica sale de esta lista. Lo " +
             "ata EscriturasSobreEntidadesConCarteraTests.La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
+        ["ConsentimientoLectura"] =
+            "consentimiento único de lectura documental del Tenant TEC y revocación de la lectura de un Tenant TCE (B-09b): " +
+            "plano de Propiedad, con la misma autoridad que AutorizacionesLectura (AutorizacionLecturaAutoridad, solo rol " +
+            "Administrador, alcance null); escriben ConsentimientosLecturaDocumental y RevocacionesLecturaTenantTce, que no " +
+            "tienen cartera. Vale SOLO mientras la autoridad sea únicamente Administrador, como AutorizacionesLectura",
         ["Comercial"] =
             "estado comercial y suscripción del Tenant: plano Comercial, autorizado por " +
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
