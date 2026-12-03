@@ -120,6 +120,9 @@ public class NacimientoConEncargoDeAdministracionTests
         public Task<ParametroSistema> ObtenerAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int minutosInactividadSesion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Agregar(ParametroSistema parametro)
         {
         }

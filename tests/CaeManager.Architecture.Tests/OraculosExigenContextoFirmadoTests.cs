@@ -75,6 +75,61 @@ public class OraculosExigenContextoFirmadoTests
             .And.NotContain("REVOKE ");
     }
 
+    /// <summary>
+    /// Los tres predicados del Actor de Plataforma TALVEG (<c>PredicadosAdminPlataformaExigenContextoFirmado</c>): sin
+    /// token de contexto devuelven <c>false</c> y no lanzan un error propio, porque las políticas los evalúan fila a
+    /// fila (un token inválido sí lanza <c>42501</c>, desde <c>app_contexto_validado</c>); la exención
+    /// es la de la guardia, por <c>session_user</c>. Con firma, el predicado es el de la línea base, sin cambios, y el
+    /// Down lo deja exactamente como estaba.
+    /// </summary>
+    [Theory]
+    [InlineData("app_es_admin_plataforma(usuario uuid)")]
+    [InlineData("app_es_admin_plataforma_global(usuario uuid)")]
+    [InlineData("app_es_admin_plataforma_sobre(usuario uuid, tenant uuid)")]
+    public void Los_predicados_de_Admin_de_Plataforma_responden_false_sin_contexto_firmado(string firma)
+    {
+        var migracion = new PredicadosAdminPlataformaExigenContextoFirmado();
+        var up = Normalizar(migracion.UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql);
+        var down = Normalizar(migracion.DownOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql);
+        var lineaBase = Normalizar(new LineaBaseCompactada().UpOperations.OfType<SqlOperation>().First().Sql);
+
+        var cuerpo = Cuerpo(up, $"CREATE OR REPLACE FUNCTION public.{firma} RETURNS boolean");
+        cuerpo.Should().Contain("LANGUAGE sql STABLE SECURITY DEFINER")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+            .And.Contain("WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_roles\n")
+            .And.Contain("WHERE rolname = session_user AND (rolsuper OR rolbypassrls))\n")
+            .And.Contain("OR COALESCE(public.app_ctx_valido(), false)\n")
+            .And.Contain("ELSE false")
+            .And.NotContain("RAISE", "sin token, un error propio rompería la consulta de las políticas que los evalúan fila a fila");
+        cuerpo.Should().NotContain("current_user", "dentro de una definidora current_user es el propietario: eximiría a todos");
+
+        var anterior = Cuerpo(lineaBase, $"CREATE FUNCTION public.{firma} RETURNS boolean");
+        var predicadoAnterior = anterior[
+                (anterior.IndexOf("SELECT EXISTS (", StringComparison.Ordinal) + "SELECT ".Length)..anterior.LastIndexOf("$$;", StringComparison.Ordinal)]
+            .TrimEnd().TrimEnd(';');
+        Compactar(cuerpo).Should().Contain(Compactar($"THEN {predicadoAnterior} ELSE false END;"),
+            "con firma o exención responde exactamente lo que respondía");
+
+        Cuerpo(down, $"CREATE OR REPLACE FUNCTION public.{firma} RETURNS boolean")
+            .Should().Be(anterior.Replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", StringComparison.Ordinal),
+                "el Down restaura el cuerpo de la línea base");
+        (up + down).Should().NotContain("GRANT ", "CREATE OR REPLACE conserva la ACL: EXECUTE solo para cae_app_runtime")
+            .And.NotContain("REVOKE ")
+            .And.NotContain("ALTER FUNCTION");
+    }
+
+    private static string Normalizar(string sql) => sql.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string Compactar(string sql) => string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Cuerpo(string sql, string cabecera)
+    {
+        var inicio = sql.IndexOf(cabecera, StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1, cabecera);
+        var fin = sql.IndexOf("$$;", sql.IndexOf("AS $$", inicio, StringComparison.Ordinal) + "AS $$".Length, StringComparison.Ordinal);
+        return sql[inicio..(fin + "$$;".Length)];
+    }
+
     [Fact]
     public void La_guardia_solo_exime_a_la_sesion_que_ya_evita_RLS()
     {
