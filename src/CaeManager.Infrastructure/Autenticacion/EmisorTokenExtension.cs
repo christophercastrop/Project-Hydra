@@ -14,7 +14,8 @@ namespace CaeManager.Infrastructure.Autenticacion;
 /// (<c>/cuenta/extension</c>, Incremento 4) sin repetirlas — ambas exigen
 /// exactamente lo mismo: sesión interactiva ya resuelta y vigente (también por su tope y su
 /// inactividad, <see cref="ISesionOrigenExtension"/>), ninguna Sesión Privilegiada
-/// seleccionada y una cuenta con security stamp. Se queda en Infrastructure, no en Application, porque ya
+/// seleccionada, una cuenta con security stamp y la generación de la política de su Tenant propietario legible
+/// (<see cref="IGeneracionPoliticaExtension"/>). Se queda en Infrastructure, no en Application, porque ya
 /// depende directamente de <see cref="UserManager{TUser}"/> y
 /// <see cref="IDataProtectionProvider"/> — el mismo criterio por el que el
 /// endpoint original tampoco pasaba por Application.
@@ -24,7 +25,7 @@ public static class EmisorTokenExtension
     public static async Task<Result<(string Token, DateTime ExpiraEnUtc)>> EmitirAsync(
         Guid usuarioId, Guid? sid, string? selloDeLaSesion, UserManager<ApplicationUser> userManager, IDataProtectionProvider dataProtectionProvider,
         IRegistroSesionesUsuario sesiones, ISelloSeguridadCuenta sellos, IClienteActivoSeleccionado seleccion, ILoggerFactory fabricaRegistro,
-        MarcasSesionOrigen? marcasSesion)
+        MarcasSesionOrigen? marcasSesion, IGeneracionPoliticaExtension generaciones)
     {
         // Ninguna guarda del pipeline alcanza esta vía: las dos entradas llaman aquí sin pasar por MediatR
         // (OWASP ASVS 4.0.3 V4.1.3, V3.5). La señal es la coordenada en bruto y no ISesionPrivilegiadaActual,
@@ -70,7 +71,21 @@ public static class EmisorTokenExtension
         if (!await sellos.EsVigenteAsync(usuarioId, usuario.TenantId, selloDeLaSesion))
             return Result.Fallo<(string, DateTime)>(Error.Crear("Extension.SesionNoVigente", "La sesión ya no está vigente. Vuelve a iniciar sesión."));
 
-        var token = TokenSesionExtension.Proteger(dataProtectionProvider, usuarioId, selloDeLaSesion!, sid.Value, marcasSesion);
+        // La generación de la política del Tenant propietario de la cuenta (#2294), de la base y no de la petición: el
+        // token solo vale mientras siga siendo la vigente. Sin poder leerla no se emite.
+        if (await generaciones.LeerAsync(usuario.TenantId) is not { } politica)
+            return Result.Fallo<(string, DateTime)>(Error.Crear("Extension.SesionNoVigente", "La sesión ya no está vigente. Vuelve a iniciar sesión."));
+
+        // El plazo de las marcas sale del principal, que en un circuito puede ser anterior a un acortamiento. Con él, un
+        // token de la generación nueva llevaría el plazo antiguo y volvería a valer al ampliarlo: lo que la generación
+        // existe para impedir. Rige el menor entre el del principal y el de la misma fila que la generación.
+        var plazoVigente = TimeSpan.FromMinutes(politica.MinutosInactividadSesion);
+        if (plazoVigente < marcasSesion.PlazoInactividad)
+            marcasSesion = marcasSesion with { PlazoInactividad = plazoVigente };
+        if (marcasSesion.UltimaInteraccion + marcasSesion.PlazoInactividad <= DateTimeOffset.UtcNow)
+            return Result.Fallo<(string, DateTime)>(Error.Crear("Extension.SesionNoVigente", "La sesión ya no está vigente. Vuelve a iniciar sesión."));
+
+        var token = TokenSesionExtension.Proteger(dataProtectionProvider, usuarioId, selloDeLaSesion!, sid.Value, marcasSesion, politica.Generacion);
         return Result.Exito((token, DateTime.UtcNow.Add(TokenSesionExtension.Vigencia)));
     }
 }
