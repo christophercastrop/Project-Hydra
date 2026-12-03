@@ -560,6 +560,9 @@ public class ContratosAccesoPantallasTests : BunitContext
     [Theory]
     [InlineData("CotejoCif.LimiteSuperado")]
     [InlineData("AutorizacionInbound.SinCapacidad")]
+    // El bloqueo de escritura del gate comercial (B-07b): el cotejo no dice que la cuenta está bloqueada; lo dice el alta, que
+    // pasa por el mismo gate y enseña su mensaje.
+    [InlineData("Tenant.Suspendido")]
     public async Task Un_cotejo_rechazado_avisa_sin_decir_por_que_y_no_impide_el_alta(string codigo)
     {
         var mediador = new MediadorDePrueba
