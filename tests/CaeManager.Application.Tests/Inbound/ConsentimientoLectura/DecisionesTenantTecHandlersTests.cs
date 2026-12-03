@@ -338,24 +338,24 @@ public class DecisionesTenantTecHandlersTests
 
     private DecidirContratoAccesoTecCommandHandler Decidir(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), _lector, _decisor, _auditoria, _transaccion);
 
     private DecidirTenantTceCommandHandler Par(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, _repositorio, _decisor, _auditoria, _transaccion,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private AsignarTrabajadorContratoAccesoCommandHandler Asignar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, new TrabajadoresFalsos(_trabajadores), _repositorio,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
-        new(puerta ?? new PuertaQuePermite(), _sesion,actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+        new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), _repositorio, _unitOfWork, _descarte, TimeProvider.System);
 
     private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
