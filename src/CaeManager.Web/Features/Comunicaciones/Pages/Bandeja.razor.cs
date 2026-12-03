@@ -181,7 +181,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// <see cref="GrupoEstadoConversacion"/> (DN-O, 2026-11-20): «Abiertas» son las conversaciones vivas (Abierta, Esperando respuesta
     /// del Interlocutor, En espera de tercero y el estado histórico Pendiente) y «Archivadas» las Resuelta y Cerrada; los dos grupos
     /// son una partición del enum, así que «Todas» (sin grupo) es la suma de ambas. «Abiertas» es la vista por defecto, como en el
-    /// lienzo. Faltan las que ese filtro no puede expresar hoy (Por aprobar, Cubro, Propuestas, Borradores, Pospuestas, Enviados y No
+    /// lienzo. «Propuestas» (L-16, decisión D3) lista las conversaciones con un recordatorio propuesto pendiente (<c>SoloConRecordatorioPropuesto</c>);
+    /// esas propuestas solo existen en una espera viva, así que también manda el grupo de las vivas. Faltan las que ese filtro no puede expresar
+    /// hoy (Por aprobar, Cubro, Borradores, Pospuestas, Enviados y No
     /// deseado) y «Resueltas» y «En espera de tercero», que son un estado concreto y ya salen del filtro «Estado» de «Más filtros»:
     /// no se dibujan. «Mías», «Esperando respuesta», «Sin asignar» y «Fuera de plazo» se cuentan y se listan dentro de «Abiertas»
     /// (mandan su mismo grupo), como en el lienzo, donde «Mías» y «Sin asignar» salen de la variable local <c>abiertas</c> (todo lo que no
@@ -189,11 +191,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// alguien o sin asignar. Consecuencia: con un estado archivado elegido, esas vistas dejan de existir (pasa a «Todas», ver
     /// <c>AjustarVistaAlEstado</c>) y no hay combinación que liste solo mis archivadas o solo las archivadas sin asignar.
     /// </summary>
-    private enum VistaLista { Abiertas, Mias, Esperando, Archivadas, SinAsignar, FueraDePlazo, Todas }
+    private enum VistaLista { Abiertas, Mias, Esperando, Archivadas, SinAsignar, FueraDePlazo, Propuestas, Todas }
 
     // Orden del lienzo: las cuatro principales y, en «Más vistas», las que esta pantalla sabe filtrar (Todas la última).
     private static readonly VistaLista[] VistasPrincipales = [VistaLista.Abiertas, VistaLista.Mias, VistaLista.Esperando, VistaLista.Archivadas];
-    private static readonly VistaLista[] VistasMasVistas = [VistaLista.SinAsignar, VistaLista.FueraDePlazo, VistaLista.Todas];
+    private static readonly VistaLista[] VistasMasVistas = [VistaLista.SinAsignar, VistaLista.FueraDePlazo, VistaLista.Propuestas, VistaLista.Todas];
 
     private VistaLista _vistaLista = VistaLista.Abiertas;
     private CanalConversacion? _canalFiltro;
@@ -283,6 +285,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         VistaLista.Esperando => "EsperandoCliente",
         VistaLista.SinAsignar => "SinAsignar",
         VistaLista.FueraDePlazo => "FueraDePlazo",
+        VistaLista.Propuestas => nameof(VistaLista.Propuestas),
         _ => "Todas"
     }].Value;
 
@@ -497,6 +500,35 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         var apertura = _aperturaVigente;
         return EventCallback.Factory.Create(this, () => RecargarSiMismaAperturaAsync(apertura));
     }
+
+    /// <summary>
+    /// Aprobar un recordatorio propuesto: recarga el hilo (si sigue la misma apertura) y la lista, porque la conversación deja de tener una
+    /// propuesta pendiente y la vista «Propuestas» y su cifra salen de esa misma definición (L-16). Mismo criterio que el resto de
+    /// acciones sobre el hilo: con otra apertura, solo la lista.
+    /// </summary>
+    private EventCallback RecargaHiloYListaDeEstaApertura()
+    {
+        var apertura = _aperturaVigente;
+        return EventCallback.Factory.Create(this, async () =>
+        {
+            await RecargarSiMismaAperturaAsync(apertura);
+            await RecargarListaSiSigueVivaAsync();
+        });
+    }
+
+    /// <summary>
+    /// Descartar o deshacer el descarte de un recordatorio propuesto: solo cambia la lista (y la cifra de «Propuestas»), no el hilo.
+    /// «Deshacer» vive en un aviso que sobrevive a la fila «Propuesto» y a la propia página: se recarga la lista mientras la página siga
+    /// viva, aunque ya enseñe otra conversación (la lista es de la página, no del hilo), y no se hace nada si ya se retiró.
+    /// </summary>
+    private EventCallback RecargaListaCallback => EventCallback.Factory.Create(this, RecargarListaSiSigueVivaAsync);
+
+    /// <summary>
+    /// La guarda de página retirada para las recargas que llegan desde un componente hijo o un aviso tras un comando: si DisposeAsync ya
+    /// corrió, _ciclo está cancelado y liberado, y cargar la lista pediría su Token sobre una página que ya no se ve (mismo criterio que
+    /// la reconexión de buzón).
+    /// </summary>
+    private Task RecargarListaSiSigueVivaAsync() => _ciclo.IsCancellationRequested ? Task.CompletedTask : CargarListaAsync();
 
     private bool VentanaAbierta =>
         _detalle?.Canal == CanalConversacion.WhatsApp &&
@@ -1186,6 +1218,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             SoloSinAsignar: vista == VistaLista.SinAsignar,
             SoloEsperandoCliente: vista == VistaLista.Esperando,
             SoloFueraDeSla: vista == VistaLista.FueraDePlazo,
+            SoloConRecordatorioPropuesto: vista == VistaLista.Propuestas,
             Busqueda: string.IsNullOrWhiteSpace(_busqueda) ? null : _busqueda,
             Canal: canal,
             Pagina: pagina,
@@ -1196,13 +1229,14 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>
     /// El grupo de estados que manda una vista a la query (DN-O): «Abiertas» y las vistas que el lienzo deriva de ella (Mías,
-    /// Esperando respuesta, Sin asignar y Fuera de plazo) mandan el grupo de las vivas, para que recuento y lista salgan del mismo
+    /// Esperando respuesta, Sin asignar, Fuera de plazo y Propuestas) mandan el grupo de las vivas, para que recuento y lista salgan del mismo
     /// universo; «Archivadas», Resuelta y Cerrada; «Todas», ninguno. El grupo se suma con AND a la visibilidad y a los demás filtros
     /// de la query: nunca amplía lo que se ve.
     /// </summary>
     private static GrupoEstadoConversacion? GrupoDeVista(VistaLista vista) => vista switch
     {
         VistaLista.Abiertas or VistaLista.Mias or VistaLista.Esperando or VistaLista.SinAsignar or VistaLista.FueraDePlazo
+            or VistaLista.Propuestas
             => GrupoEstadoConversacion.Abiertas,
         VistaLista.Archivadas => GrupoEstadoConversacion.Archivadas,
         _ => null
@@ -1228,8 +1262,8 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     // shortcut: cada recuento es una ObtenerConversacionesQuery completa con TamanoPagina: 1, que además del CountAsync con todo el
     // predicado ejecuta la proyección y las lecturas de fila de una página (no es solo un conteo). Van una tras otra para no solapar
-    // bucles de recuento: dos más por carga de lista, y cinco más cada vez que se abre el selector de vistas o se recarga la lista con él
-    // abierto (las siete vistas menos la vigente y menos «Fuera de plazo», que no se cuenta), seis si «Fuera de plazo» es la vigente;
+    // bucles de recuento: dos más por carga de lista, y seis más cada vez que se abre el selector de vistas o se recarga la lista con él
+    // abierto (las ocho vistas menos la vigente y menos «Fuera de plazo», que no se cuenta), siete si «Fuera de plazo» es la vigente;
     // incluido el refresco de plazos de cada minuto. Si el selector se abre durante la fase de canal de CargarRecuentosTrasListaAsync,
     // pueden ejecutarse dos bucles de vista seguidos. Un recuento por canal y por vista en la propia query (como ContarPorEstadoAsync
     // de Clientes) cuando haya que quitar esas idas y vueltas.
@@ -1421,6 +1455,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private bool EsVistaAbiertas => _vistaLista == VistaLista.Abiertas;
 
+    /// <summary>La vista «Propuestas» (L-16): lleva su cabecera sobre la lista y su propio vacío, «Sin propuestas».</summary>
+    private bool EsVistaPropuestas => _vistaLista == VistaLista.Propuestas;
+
     /// <summary>
     /// El vacío es el de un filtro de resultados: búsqueda, «Más filtros», un chip de canal o un buzón del desplegable, en cualquier
     /// vista. El lienzo dice «Al día» con un chip de canal, pero «Al día» junto a «Quitar los filtros» se contradice y en main era
@@ -1435,6 +1472,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         VacioPorFiltros ? TextosLista["SinResultados"].Value
         : _sinBuzonesConectados ? TextosLista["SinBuzonesConectados"].Value
         : EsVistaAbiertas ? TextosLista["SinConversaciones"].Value
+        : EsVistaPropuestas ? TextosLista["SinPropuestas"].Value
         : TextosLista["NadaEnVista", NombreVista(_vistaLista)].Value;
 
     private string AyudaVacio =>
@@ -1442,6 +1480,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         : VacioPorFiltros ? TextosLista["SinResultadosAyuda"].Value
         : _sinBuzonesConectados ? TextosLista["SinBuzonesConectadosAyuda"].Value
         : EsVistaAbiertas ? TextosLista["SinConversacionesAyuda"].Value
+        : EsVistaPropuestas ? TextosLista["SinPropuestasAyuda"].Value
         : TextosLista["NadaEnVistaAyuda"].Value;
     /// <summary>La conexión de correo que alimenta la bandeja y desde la que se redacta: Habilitada y no personal de un Gestor CAE.</summary>
     private static bool EsBuzonConectado(ConexionIntegracionListaDto c) =>
