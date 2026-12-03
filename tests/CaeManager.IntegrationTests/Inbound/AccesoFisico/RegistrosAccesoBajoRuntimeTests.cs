@@ -7,6 +7,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -26,7 +27,8 @@ namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
 /// y Soporte y aprovisionamiento no tocan la tabla; el trigger rechaza UPDATE y DELETE aunque alguien conceda el privilegio
 /// (y UPDATE también al propietario), y solo deja borrar a un superusuario (la retirada del Tenant de demo); la clave de
 /// idempotencia es única por Tenant; los CHECK impiden dos o ningún actor, sin conexión sin fecha de datos y una salida
-/// automática, que espera a AF-10.
+/// automática, que espera a AF-10. Desde IN-44 (parte 2b2), cada fila cita la participación de su Empresa contratista en el
+/// contrato: la base la rellena o rechaza la fila.
 /// </summary>
 public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
 {
@@ -320,8 +322,8 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         var (centroX, empresaX) = (_lugarX.CentroId, _lugarX.EmpresaContratistaId);
         (await Insertar(otroCentro, empresaX, _tecT.Id, _trabajador)).Should().Contain("ContratosAcceso",
             "el Centro tiene que ser el del contrato");
-        (await Insertar(centroX, otraEmpresa, _tecT.Id, _trabajador)).Should().Contain("ContratosAcceso",
-            "la Empresa contratista tiene que ser la del contrato");
+        (await Insertar(centroX, otraEmpresa, _tecT.Id, _trabajador)).Should().Be(RegistroAccesoConfiguration.FkParticipacion,
+            "la Empresa contratista tiene que participar en el contrato");
         (await Insertar(centroX, empresaX, _tceY.Id, _trabajador)).Should().Contain("CredencialesAcceso",
             "el Tenant TEC de origen tiene que ser el de la credencial");
         (await Insertar(centroX, empresaX, _tecT.Id, Guid.NewGuid())).Should().Contain("CredencialesAcceso",
@@ -362,6 +364,126 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
             "el Centro, el contrato y la Empresa contratista del Tenant Y no casan con TenantId del Tenant X");
         (await Insertar(_lugarX, _credencialY)).Should().Contain("CredencialesAcceso",
             "la credencial del Tenant Y no casa con TenantId del Tenant X, aunque el Trabajador sea el mismo");
+    }
+
+    [Fact]
+    public async Task Cada_registro_cita_la_participacion_de_su_Empresa_contratista_y_sin_participacion_no_se_escribe_bajo_runtime()
+    {
+        Guid otraEmpresa;
+        await using (var siembra = Contexto(_tceX.Id))
+        {
+            var empresa = new Empresa("Otra contratista S.L.", "B10380202");
+            siembra.Empresas.Add(empresa);
+            await siembra.SaveChangesAsync();
+            otraEmpresa = empresa.Id;
+        }
+
+        var contrato = _lugarX.ContratoAccesoId;
+        var hoy = DiaDeNegocio.Hoy();
+        await using var propietario = await AbrirPropietarioAsync();
+        await using var runtime = Contexto(_tceX.Id, _usuarioX);
+
+        async Task<Guid> Participacion(string estado, DateOnly alta)
+        {
+            var id = Guid.NewGuid();
+            await using var orden = new NpgsqlCommand(
+                """
+                INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
+                    "EmpresaContratistaId", "Estado", "FechaAlta", "FechaRetirada", "RetiradaPorUsuarioId", "RetiradaEnUtc",
+                    "Version", "CreadoEnUtc", "EstaEliminado")
+                SELECT @id, c."TenantId", c."Id", c."ClienteEmpresarialId", @empresa, @estado, @alta,
+                       CASE WHEN @estado = 'Retirada' THEN @alta END, CASE WHEN @estado <> 'Activa' THEN @usuario END,
+                       CASE WHEN @estado <> 'Activa' THEN now() END, @version, now(), false
+                  FROM "ContratosAcceso" c WHERE c."Id" = @contrato;
+                """, propietario);
+            orden.Parameters.AddWithValue("id", id);
+            orden.Parameters.AddWithValue("empresa", otraEmpresa);
+            orden.Parameters.AddWithValue("estado", estado);
+            orden.Parameters.AddWithValue("alta", alta);
+            orden.Parameters.AddWithValue("usuario", _usuarioX);
+            orden.Parameters.AddWithValue("version", Guid.NewGuid());
+            orden.Parameters.AddWithValue("contrato", contrato);
+            (await orden.ExecuteNonQueryAsync()).Should().Be(1);
+            return id;
+        }
+
+        // Bajo cae_app_runtime y sin pasar por el dominio: lo que decide es la base.
+        Task<int> Insertar(Guid empresa, Guid? participacion, Guid clave) => runtime.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "RegistrosAcceso"
+                ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "ParticipacionContratoAccesoId",
+                 "CredencialId", "TenantOrigenId", "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar",
+                 "OcurridoEnUtc", "RegistradoEnUtc", "RegistradoPorUsuarioId", "ClaveIdempotencia")
+            VALUES ({Guid.NewGuid()}, {_tceX.Id}, {_lugarX.CentroId}, {contrato}, {empresa}, {participacion}::uuid,
+                    {_credencialX}, {_tecT.Id}, {_trabajador}, 'Ana', 'Entrada', 'PorteriaWeb', 'Autorizado', now(), now(),
+                    {_usuarioX}, {clave});
+            """);
+
+        async Task RechazaAsync(Guid empresa, Guid? participacion, string porque)
+        {
+            var fallo = (await FluentActions.Awaiting(() => Insertar(empresa, participacion, Guid.NewGuid()))
+                .Should().ThrowAsync<PostgresException>(porque)).Which;
+            fallo.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation, porque);
+            fallo.ConstraintName.Should().Be(RegistroAccesoConfiguration.FkParticipacion, porque);
+        }
+
+        async Task<Guid?> CitadaAsync(Guid clave)
+        {
+            await using var orden = new NpgsqlCommand(
+                """SELECT "ParticipacionContratoAccesoId" FROM "RegistrosAcceso" WHERE "ClaveIdempotencia" = @clave;""", propietario);
+            orden.Parameters.AddWithValue("clave", clave);
+            return await orden.ExecuteScalarAsync() as Guid?;
+        }
+
+        Guid deSuEmpresa;
+        await using (var orden = new NpgsqlCommand(
+                         """
+                         SELECT "Id" FROM "ParticipacionesContratoAcceso"
+                          WHERE "ContratoAccesoId" = @contrato AND "EmpresaContratistaId" = @empresa;
+                         """, propietario))
+        {
+            orden.Parameters.AddWithValue("contrato", contrato);
+            orden.Parameters.AddWithValue("empresa", _lugarX.EmpresaContratistaId);
+            deSuEmpresa = (Guid)(await orden.ExecuteScalarAsync())!;
+        }
+
+        var clave = Guid.NewGuid();
+        await RegistrarAsync(_tceX, _usuarioX, _lugarX, _credencialX, clave);
+        (await CitadaAsync(clave)).Should().Be(deSuEmpresa, "el dominio aún no escribe la participación: la pone la base");
+
+        await RechazaAsync(otraEmpresa, null, "una Empresa contratista que no participa en el contrato no registra");
+
+        var anulada = await Participacion("Anulada", hoy.AddDays(-6));
+        await RechazaAsync(otraEmpresa, null, "una participación anulada no estuvo ningún día");
+        await RechazaAsync(otraEmpresa, anulada, "tampoco si la fila la cita a mano");
+
+        var retirada = await Participacion("Retirada", hoy.AddDays(-1));
+        clave = Guid.NewGuid();
+        (await Insertar(otraEmpresa, null, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(retirada, "la salida de quien ya no está autorizado se registra (D-4)");
+
+        var activa = await Participacion("Activa", hoy.AddDays(-3));
+        clave = Guid.NewGuid();
+        (await Insertar(otraEmpresa, null, clave)).Should().Be(1, "la FK ya no exige la Empresa contratista de la columna de compatibilidad");
+        (await CitadaAsync(clave)).Should().Be(activa, "la activa va antes que una retirada con alta más reciente");
+
+        clave = Guid.NewGuid();
+        (await Insertar(otraEmpresa, retirada, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(retirada, "una participación escrita y coherente se respeta");
+
+        await RechazaAsync(otraEmpresa, deSuEmpresa, "la participación citada tiene que ser de esa Empresa contratista");
+        await RechazaAsync(_lugarX.EmpresaContratistaId, activa, "y al revés");
+
+        // Sin SECURITY DEFINER: lee las participaciones con la RLS de quien inserta.
+        await using var funcion = new NpgsqlCommand(
+            """
+            SELECT p.prosecdef, array_to_string(p.proconfig, ',')
+              FROM pg_proc p WHERE p.oid = 'public.registro_acceso_participacion()'::regprocedure;
+            """, propietario);
+        await using var lector = await funcion.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue();
+        lector.GetBoolean(0).Should().BeFalse("SECURITY INVOKER");
+        lector.GetString(1).Should().Contain("search_path=pg_catalog, pg_temp");
     }
 
     private async Task<(RegistroAcceso.LugarRegistroAcceso Lugar, Guid Credencial)> SembrarAsync(Tenant tce, Guid usuario)

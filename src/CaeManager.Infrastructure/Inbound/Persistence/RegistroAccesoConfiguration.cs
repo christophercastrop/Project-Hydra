@@ -9,6 +9,9 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcceso>
 {
+    /// <summary>El disparador <c>TR_RegistrosAcceso_Participacion</c> rechaza con este mismo nombre de restricción.</summary>
+    public const string FkParticipacion = "FK_RegistrosAcceso_ParticipacionContratoAcceso";
+
     public void Configure(EntityTypeBuilder<RegistroAcceso> builder)
     {
         builder.ToTable("RegistrosAcceso", t =>
@@ -52,14 +55,24 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
             .HasForeignKey(r => new { r.TenantId, r.EmpresaContratistaId })
             .HasPrincipalKey(e => new { e.TenantId, e.Id })
             .OnDelete(DeleteBehavior.Restrict);
-        // El lugar y la procedencia no son copias libres: la FK del contrato incluye su Centro y su Empresa contratista, y
-        // la de la credencial su Tenant TEC y su Trabajador de origen. Una fila no puede decir que el Trabajador B del
-        // Tenant TEC Z entró con la credencial del Trabajador A, ni en un Centro que no es el del contrato; importa porque
-        // la fila no se corrige (solo inserción) y la lectura del Tenant TEC (AF-15) filtrará por TenantOrigenId. Las cuatro
-        // columnas de cada clave principal no cambian tras crear el contrato o la credencial.
+        // El lugar y la procedencia no son copias libres: la FK del contrato incluye su Centro, la de la participación su
+        // contrato y su Empresa contratista, y la de la credencial su Tenant TEC y su Trabajador de origen. Una fila no puede
+        // decir que el Trabajador B del Tenant TEC Z entró con la credencial del Trabajador A, ni en un Centro que no es el
+        // del contrato, ni por una Empresa contratista que no participa en él; importa porque la fila no se corrige (solo
+        // inserción) y la lectura del Tenant TEC (AF-15) filtra por TenantOrigenId. Las columnas de cada clave principal no
+        // cambian tras crear el contrato, la participación o la credencial.
         builder.HasOne<ContratoAcceso>().WithMany()
-            .HasForeignKey(r => new { r.TenantId, r.ContratoAccesoId, r.CentroId, r.EmpresaContratistaId })
-            .HasPrincipalKey(c => new { c.TenantId, c.Id, c.CentroId, c.EmpresaContratistaId })
+            .HasForeignKey(r => new { r.TenantId, r.ContratoAccesoId, r.CentroId })
+            .HasPrincipalKey(c => new { c.TenantId, c.Id, c.CentroId })
+            .OnDelete(DeleteBehavior.Restrict);
+        // IN-44, parte 2b2: la Empresa contratista del registro es la de una participación del contrato, no ya la de la
+        // columna de compatibilidad ContratosAcceso.EmpresaContratistaId. La columna admite nulo en el modelo porque el
+        // dominio aún no la escribe; en la base, TR_RegistrosAcceso_Participacion la rellena en todo INSERT o lo rechaza, así
+        // que ninguna fila nueva queda sin participación.
+        builder.HasOne<ParticipacionContratoAcceso>().WithMany()
+            .HasForeignKey(r => new { r.TenantId, r.ParticipacionContratoAccesoId, r.ContratoAccesoId, r.EmpresaContratistaId })
+            .HasPrincipalKey(p => new { p.TenantId, p.Id, p.ContratoAccesoId, p.EmpresaContratistaId })
+            .HasConstraintName(FkParticipacion)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<CredencialAcceso>().WithMany()
             .HasForeignKey(r => new { r.TenantId, r.CredencialId, r.TenantOrigenId, r.TrabajadorOrigenId })
