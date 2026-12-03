@@ -8,7 +8,7 @@ namespace CaeManager.Domain.Tests.Inbound.Senales;
 /// <summary>
 /// La señal solo nace en la base (app_inbound_senalar); aquí se fija lo único que el dominio le hace: marcarla procesada una
 /// vez y nunca antes de que naciera. El respaldo en la base (disparador y CHECK) lo prueba
-/// <c>SenalesEIndicePendientesBajoRuntimeTests</c> en CI.
+/// <c>SenalesInboundBajoRuntimeTests</c> en CI.
 /// </summary>
 public class SenalInboundTests
 {

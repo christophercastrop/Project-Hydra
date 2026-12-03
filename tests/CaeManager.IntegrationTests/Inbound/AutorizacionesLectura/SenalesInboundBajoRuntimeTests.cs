@@ -229,9 +229,13 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Ni_un_Tenant_TEC_avisa_con_un_Documento_ajeno_ni_un_Tenant_TCE_se_avisa_a_si_mismo()
     {
-        // Mata: tomar el Tenant TEC del Documento en vez del contexto firmado.
+        // Mata: quitar app_inbound_documentos_del_contrato (TEC avisaría con el Documento de Pau, que es de OTRO_TEC, por sus
+        // contratos legibles). Tomar el Tenant TEC del Documento no lo mata aquí: OTRO_TEC no
+        // consintió y la señal no nacería igual; esa propiedad la fija el texto (SenalesInboundEsquemaTests).
         await SenalarAsync(_tec.Id, _usuarioTec, _dePau);
-        // Mata: quitar «TenantContratistaId = v_tec» (TCE se fabricaría una señal con un Documento de TEC).
+        // Sin mutante único que lo mate: «TenantContratistaId = v_tec», «l.tenant_contratista = v_tec» y que
+        // app_inbound_documentos_del_contrato busque en el Tenant del contexto son redundantes entre sí. Fija el
+        // comportamiento: un Tenant TCE no se fabrica una señal con un Documento de TEC.
         await SenalarAsync(_tce.Id, _usuarioTce, _deEmpresa);
 
         (await SenalesAsync()).Should().BeEmpty();
@@ -322,6 +326,17 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
         (await FallaComoPropietarioAsync(
             $"""INSERT INTO public."SenalesInbound" ("Id", "TenantId", "TenantOrigenId", "ContratoAccesoId", "Tipo", "ObjetoId", "CreadaEnUtc", "ProcesadaEnUtc") VALUES ('{Guid.NewGuid()}', '{_tce.Id}', '{_tec.Id}', '{_contrato}', 'DocumentoSubido', '{_deAna}', now(), now())"""))
             .SqlState.Should().Be("23514");
+    }
+    [Fact]
+    public async Task Ni_el_propietario_reescribe_la_procedencia_de_una_senal_sin_procesar()
+    {
+        await SenalarAsync(_tec.Id, _usuarioTec, _deEmpresa);
+
+        // Mata: quitar del disparador la comparación de columnas (IS DISTINCT FROM). Al runtime ya lo para el privilegio por
+        // columna; esta es la defensa para el propietario y para un GRANT futuro más amplio.
+        (await FallaComoPropietarioAsync($"""UPDATE public."SenalesInbound" SET "ObjetoId" = '{_deLuis}'"""))
+            .SqlState.Should().Be("23514");
+        (await SenalesAsync()).Should().OnlyContain(s => s.ObjetoId == _deEmpresa);
     }
 
     [Fact]
