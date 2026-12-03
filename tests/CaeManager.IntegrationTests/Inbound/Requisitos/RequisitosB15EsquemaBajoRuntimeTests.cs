@@ -467,7 +467,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_nivel_del_requisito_se_propaga_al_ajuste_y_subir_a_N1_no_se_prohibe_todavia()
+    public async Task El_nivel_del_requisito_se_propaga_al_ajuste_y_subir_a_N1_no_se_prohibe_en_la_base()
     {
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
 

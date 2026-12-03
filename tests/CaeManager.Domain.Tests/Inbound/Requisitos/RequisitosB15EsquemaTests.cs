@@ -296,6 +296,8 @@ public class RequisitosB15EsquemaTests
         Modificacion(new ValoresModificadosRequisito(null, null, 0, null), conTolerancia).ToleranciaDias.Should().Be(0);
         FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, null, 16, null), conTolerancia))
             .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, null, 1, null), N1(ModoVigenciaRequisito.Fija, 12)))
+            .Should().Throw<InvalidOperationException>("sin tolerancia en el requisito, cualquier tolerancia la hace crecer");
 
         Modificacion(new ValoresModificadosRequisito(null, null, null, true), N1(ModoVigenciaRequisito.LaPoneElDocumento, bloquea: false))
             .BloqueaAcceso.Should().BeTrue("pasar a bloquear endurece");

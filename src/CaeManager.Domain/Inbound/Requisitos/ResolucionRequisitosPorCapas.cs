@@ -36,8 +36,9 @@ public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses)
 /// (DECISION_LOG 2026-11-14).
 /// <para>
 /// <see cref="Requisito"/> y <see cref="Capa"/> son nulos en el nivel que añade un ajuste «Incluir». <see cref="Vigencias"/> lleva
-/// una sola, salvo en un N1 con un ajuste «Modificar» que cambia la vigencia: entonces lleva la del requisito y la del ajuste, y
-/// cada evidencia se valora con la que peor la deja (decisión 1 del 2026-12-03: el ajuste solo endurece un N1).
+/// una sola, salvo en un N1 con un ajuste «Modificar» cuya vigencia endurece o no es comparable con la del requisito: entonces
+/// lleva la del requisito y la del ajuste, y cada evidencia se valora con la que peor la deja. Una vigencia del ajuste que relaja
+/// con cualquier evidencia se ignora y queda solo la del requisito (decisión 1 del 2026-12-03: el ajuste solo endurece un N1).
 /// <see cref="ToleranciaDias"/> es la fijada (0 sin tolerancia): R-6 la vuelve a aplicar quien conoce el tipo que acredita.
 /// </para>
 /// </summary>
