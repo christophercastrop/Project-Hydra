@@ -605,6 +605,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
             // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
             ["app_inbound_empresa_por_cif"] = "p_cif text",
+            // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
+            // TCE los calcula la función con la condición de X-1.
+            ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
         };
         var auxiliares = new[]
         {
@@ -701,6 +704,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
+    [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

@@ -328,6 +328,9 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce> ConfirmacionesTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce>();
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental>();
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
+    // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
+    // todavía: el procesador de señales es B-12b.
+    public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();
