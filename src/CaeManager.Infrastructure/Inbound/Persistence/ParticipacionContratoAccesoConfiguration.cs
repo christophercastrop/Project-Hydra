@@ -31,6 +31,11 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
                 "CK_ParticipacionesContratoAcceso_RetiradaNoAnteriorAlAlta",
                 $"\"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" IS NULL " +
                 $"OR \"{nameof(ParticipacionContratoAcceso.FechaRetirada)}\" >= \"{nameof(ParticipacionContratoAcceso.FechaAlta)}\"");
+            // El Tenant de la Empresa contratista nunca es el propietario del contrato, como en ContratosAcceso.
+            t.HasCheckConstraint(
+                "CK_ParticipacionesContratoAcceso_TenantContratistaAjeno",
+                $"\"{nameof(ParticipacionContratoAcceso.TenantContratistaId)}\" IS NULL " +
+                $"OR \"{nameof(ParticipacionContratoAcceso.TenantContratistaId)}\" <> \"{nameof(ParticipacionContratoAcceso.TenantId)}\"");
         });
         builder.HasKey(p => p.Id);
 
