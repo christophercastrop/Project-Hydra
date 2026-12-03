@@ -182,6 +182,137 @@ public class CarteraYFilaHeredadaSoloOutboundTests
     }
 
     /// <summary>
+    /// Medio previo de la PR #2215: la comprobación del servicio va antes de cualquier transición. Si la cartera de
+    /// apoyo de una propuesta bajo una operación Inbound ya estaba cerrada, o no está, la retirada falla cerrado y la
+    /// propuesta sigue aceptada. Antes la propuesta se daba por terminada sin comprobar nada, y el Command guardaba.
+    /// </summary>
+    [Theory]
+    [InlineData("cartera cerrada", false)]
+    [InlineData("cartera cerrada", true)]
+    [InlineData("sin cartera", false)]
+    [InlineData("sin cartera", true)]
+    public async Task Retirar_un_apoyo_Inbound_cuya_cartera_ya_no_esta_falla_cerrado_sin_terminar_la_propuesta(
+        string caso, bool exigirProponentePrincipal)
+    {
+        var inbound = Operacion(_propietario, ServicioCae.Inbound);
+        var outbound = Operacion(_propietario, ServicioCae.Outbound);
+        var apoyado = Guid.NewGuid();
+        var carteraInbound = Cartera(inbound, apoyado);
+        var propuestaInbound = PropuestaApoyoCartera.Crear(inbound, _gestor, apoyado, null, Desde);
+        propuestaInbound.Aceptar(apoyado, carteraInbound, null, Ahora);
+        var carteraOutbound = Cartera(outbound, apoyado);
+        var propuestaOutbound = PropuestaApoyoCartera.Crear(outbound, _gestor, apoyado, null, Desde);
+        propuestaOutbound.Aceptar(apoyado, carteraOutbound, null, Ahora);
+        carteraInbound.Cerrar(MotivoCierreAsignacion.Expirada, Ahora);
+        carteraOutbound.Cerrar(MotivoCierreAsignacion.Expirada, Ahora);
+        AsignacionCartera[] carteras = caso == "sin cartera" ? [] : [carteraInbound, carteraOutbound];
+
+        await using var db = new ContextoEnMemoria()
+            .Con(inbound, outbound)
+            .Con(carteras)
+            .Con(_operador, _propietario)
+            .Con(Amparar(inbound, outbound));
+        var catalogo = new CatalogoIncorporacionCartera(db, null!);
+
+        await catalogo.Invoking(c => c.RetirarCarteraDeApoyoAsync(propuestaInbound, _gestor, exigirProponentePrincipal))
+            .Should().ThrowAsync<InvalidOperationException>("la propuesta de una operación Inbound no se toca desde Outbound");
+        propuestaInbound.Estado.Should().Be(EstadoPropuestaApoyoCartera.Aceptada, "falla antes de dar la propuesta por terminada");
+
+        (await catalogo.RetirarCarteraDeApoyoAsync(propuestaOutbound, _gestor, exigirProponentePrincipal))
+            .Should().Be(ResultadoRetiradaApoyo.YaEstabaCerrada, "control: la de Outbound se pone al día");
+        propuestaOutbound.Estado.Should().Be(EstadoPropuestaApoyoCartera.Terminada);
+    }
+
+    /// <summary>
+    /// La misma guarda cuando la fila de la cartera de apoyo cuelga de una operación distinta de la de su propuesta
+    /// (estado que el dominio no deja crear, <see cref="PropuestaApoyoCartera.Aceptar"/>; se fabrica con la fila
+    /// divergida): si esa operación es Inbound, la retirada falla cerrado y la cartera sigue vigente.
+    /// </summary>
+    [Fact]
+    public async Task Retirar_un_apoyo_cuya_cartera_cuelga_de_una_operacion_Inbound_falla_cerrado()
+    {
+        var outbound = Operacion(_propietario, ServicioCae.Outbound);
+        var inbound = Operacion(_propietario, ServicioCae.Inbound);
+        var apoyado = Guid.NewGuid();
+        var carteraApoyo = Cartera(outbound, apoyado);
+        var propuesta = PropuestaApoyoCartera.Crear(outbound, _gestor, apoyado, null, Desde);
+        propuesta.Aceptar(apoyado, carteraApoyo, null, Ahora);
+        typeof(AsignacionCartera).GetProperty(nameof(AsignacionCartera.AsignacionOperacionId))!.SetValue(carteraApoyo, inbound.Id);
+
+        await using var db = new ContextoEnMemoria()
+            .Con(outbound, inbound)
+            .Con(carteraApoyo)
+            .Con(propuesta)
+            .Con(_operador, _propietario)
+            .Con(Amparar(outbound, inbound));
+        var catalogo = new CatalogoIncorporacionCartera(db, null!);
+
+        await catalogo.Invoking(c => c.RetirarCarteraDeApoyoAsync(propuesta, Guid.NewGuid(), exigirProponentePrincipal: false))
+            .Should().ThrowAsync<InvalidOperationException>("la cartera de una operación Inbound no se cierra desde Outbound");
+        carteraApoyo.Estado.Should().Be(EstadoAsignacion.Vigente);
+        propuesta.Estado.Should().Be(EstadoPropuestaApoyoCartera.Aceptada);
+    }
+
+    /// <summary>
+    /// Medio previo de la PR #2215: quien retira lo que concedió lo hace con su marca de principal, y esa marca solo
+    /// autoriza bajo una operación Outbound vigente en estado y en fechas y amparada por su origen, como al proponer
+    /// el apoyo. Bajo una operación caducada (aún sin cerrar por el job), suspendida, cerrada o sin origen, la
+    /// retirada devuelve <see cref="ResultadoRetiradaApoyo.ProponenteYaNoEsPrincipal"/> sin tocar la cartera ni la
+    /// propuesta. Desasignarse y revocar no dependen de la marca y siguen pudiendo retirarla.
+    /// </summary>
+    [Theory]
+    [InlineData("vigente", true)]
+    [InlineData("caducada", false)]
+    [InlineData("suspendida", false)]
+    [InlineData("cerrada", false)]
+    [InlineData("sin origen", false)]
+    public async Task Solo_el_principal_de_una_operacion_Outbound_que_autoriza_retira_lo_que_concedio(
+        string caso, bool retira)
+    {
+        var operacion = caso == "caducada"
+            ? AsignacionOperacion.Externa(
+                _propietario.Id, _operador.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal, Desde, Ahora.AddMinutes(-5), Desde)
+            : Operacion(_propietario, ServicioCae.Outbound);
+        var principal = Cartera(operacion, _gestor);
+        principal.DesignarPrincipal();
+        var apoyado = Guid.NewGuid();
+        var carteraApoyo = Cartera(operacion, apoyado);
+        var propuesta = PropuestaApoyoCartera.Crear(operacion, _gestor, apoyado, null, Desde);
+        propuesta.Aceptar(apoyado, carteraApoyo, null, Ahora);
+        if (caso == "suspendida") operacion.Suspender();
+        // Cerrada con fecha de fin futura: solo el estado la excluye, no la guarda de fecha.
+        if (caso == "cerrada") operacion.Cerrar(MotivoCierreAsignacion.Revocada, Ahora.AddDays(1));
+        DelegacionTenant[] origenes = caso == "sin origen" ? [] : Amparar(operacion);
+
+        await using var db = new ContextoEnMemoria()
+            .Con(operacion)
+            .Con(principal, carteraApoyo)
+            .Con(propuesta)
+            .Con(_operador, _propietario)
+            .Con(origenes);
+        var catalogo = new CatalogoIncorporacionCartera(db, null!);
+
+        var resultado = await catalogo.RetirarCarteraDeApoyoAsync(propuesta, _gestor, exigirProponentePrincipal: true);
+
+        if (retira)
+        {
+            resultado.Should().Be(ResultadoRetiradaApoyo.Retirada, "control: el principal de una operación que autoriza retira lo concedido");
+            carteraApoyo.Estado.Should().Be(EstadoAsignacion.Cerrada);
+            propuesta.Estado.Should().Be(EstadoPropuestaApoyoCartera.Terminada);
+            return;
+        }
+
+        resultado.Should().Be(ResultadoRetiradaApoyo.ProponenteYaNoEsPrincipal,
+            $"la marca bajo una operación {caso} no autoriza a retirar lo concedido");
+        carteraApoyo.Estado.Should().Be(EstadoAsignacion.Vigente, "falla cerrado sin cerrar la cartera de apoyo");
+        propuesta.Estado.Should().Be(EstadoPropuestaApoyoCartera.Aceptada, "ni da la propuesta por terminada");
+
+        (await catalogo.RetirarCarteraDeApoyoAsync(propuesta, Guid.NewGuid(), exigirProponentePrincipal: false))
+            .Should().Be(ResultadoRetiradaApoyo.Retirada, "desasignarse o revocar quitan lo que ya no autoriza: mirada base");
+        carteraApoyo.Estado.Should().Be(EstadoAsignacion.Cerrada);
+    }
+
+    /// <summary>
     /// Hallazgo 2: una cartera solo Inbound no es cartera viva del Operador CAE externo. Es la lista con la que
     /// <c>EquipoDelOperadorCaeExterno</c> decide si un Gestor CAE puede revocar el acceso de Outbound.
     /// </summary>
