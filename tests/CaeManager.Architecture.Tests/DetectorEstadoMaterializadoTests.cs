@@ -55,6 +55,7 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Contactos.ContactoAgenda",
         "CaeManager.Domain.Contactos.ContactoAgendaTipoDocumento",
         "CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso",
+        "CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso",
         // Centros de portería de una persona con el rol «Control de acceso» (AF-01): apunta al Centro solo para limitar qué
         // Centros abre la persona; el cálculo no la lee y asignar o retirar uno no cambia el estado de ningún Centro.
         "CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro",
