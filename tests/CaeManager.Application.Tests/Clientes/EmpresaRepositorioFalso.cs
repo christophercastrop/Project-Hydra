@@ -43,8 +43,8 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     }
 
     public Task<bool> ExisteConRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
-        // Como la consulta real: el filtro global deja fuera las bajas y compara sin distinguir mayúsculas.
-        Task.FromResult(Empresas.Any(e => !e.EstaEliminado
+        // Como la consulta real: el filtro global deja fuera las bajas y los otros Tenants, y compara sin distinguir mayúsculas.
+        Task.FromResult(Empresas.Any(e => !e.EstaEliminado && e.TenantId == TenantPropietarioId
             && string.Equals(e.RazonSocial, razonSocial, StringComparison.OrdinalIgnoreCase) && e.Id != excluirId));
 
     public Guid TenantPropietarioId { get; set; }
@@ -88,5 +88,9 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
     public Task<bool> TieneTrabajadoresComoSubcontrataAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(IdsConTrabajadoresComoSubcontrata.Contains(empresaId));
 
+    /// <summary>
+    /// No pone el Tenant propietario en la Empresa (en la base lo hace el guardado): con <see cref="TenantPropietarioId"/> fijado,
+    /// las consultas de duplicado de este doble no ven lo que el propio handler acaba de agregar.
+    /// </summary>
     public void Agregar(Empresa empresa) => Empresas.Add(empresa);
 }

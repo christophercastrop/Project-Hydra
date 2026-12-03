@@ -5,6 +5,8 @@ using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -160,10 +162,62 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
             var texto = (registro.DatosAntes ?? "") + (registro.DatosDespues ?? "");
             texto.Should().NotContain("Ana").And.NotContain("12345678Z").And.NotContain("87654321X");
         }
-        registros.Select(r => r.Accion).Should().BeEquivalentTo(new[] { "Creado", RegistroAuditoria.AccionCredencialRegenerada },
-            "la emisión queda como creación y la regeneración con su acción propia (AF-09)");
+        registros.Select(r => r.Accion).Should().BeEquivalentTo(
+            new[] { RegistroAuditoria.AccionCredencialEmitida, RegistroAuditoria.AccionCredencialRegenerada },
+            "la emisión (O0-1, IAccionAuditoriaAlta) y la regeneración (AF-09) llevan su acción propia");
+        registros.Should().OnlyContain(r => r.UsuarioId == usuario && r.ActorRealUsuarioId == usuario,
+            "las dos filas son del actor que emitió y regeneró");
         registros.Single(r => r.Accion == RegistroAuditoria.AccionCredencialRegenerada).DatosDespues.Should().Contain("\"Serie\":2",
             "la serie no es dato personal y queda en claro");
+    }
+
+    /// <summary>
+    /// O0-1: registrar una entrada y una salida deja una fila de auditoría con su acción propia (no «Creado»), con el actor de
+    /// la portería y el nombre del Trabajador enmascarado. El interceptor lee la acción de alta del propio registro.
+    /// </summary>
+    [Fact]
+    public async Task Registrar_entrada_y_salida_deja_su_accion_propia_con_el_actor_y_sin_el_nombre_del_Trabajador()
+    {
+        var portero = Guid.NewGuid();
+        RegistroAcceso.Sujeto sujeto;
+        RegistroAcceso.LugarRegistroAcceso lugar;
+        await using (var contexto = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.Normal(Guid.NewGuid()))))
+        {
+            var cliente = Empresa.CrearComoCliente("Titular del Centro", "B12345674", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+            var contratista = new Empresa("Contratista con acceso", "B10380202");
+            var centro = new Centro(cliente.Id, cliente.Id, "Nave de acceso");
+            contexto.Empresas.AddRange(cliente, contratista);
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
+            var credencial = CredencialAcceso.Emitir(
+                new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Guid.NewGuid(), DateTime.UtcNow);
+            contexto.ContratosAcceso.Add(contrato);
+            contexto.CredencialesAcceso.Add(credencial);
+            await contexto.SaveChangesAsync();
+            sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, "Ana Pérez");
+            lugar = new RegistroAcceso.LugarRegistroAcceso(centro.Id, contrato.Id, contratista.Id);
+        }
+
+        var ahora = DateTime.UtcNow;
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, lugar, sujeto,
+            VeredictoRegistroAcceso.Autorizado, ahora.AddHours(-8), ahora.AddHours(-8), portero, null, Guid.NewGuid());
+        var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+            VeredictoRegistroAcceso.Autorizado, ahora, ahora, portero, null, Guid.NewGuid());
+        foreach (var registro in new[] { entrada, salida })
+        {
+            await using var contexto = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.Normal(portero)));
+            contexto.RegistrosAcceso.Add(registro);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.SinResolver));
+        var filas = await lectura.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(RegistroAcceso)).ToListAsync();
+
+        filas.Select(r => (r.EntidadId, r.Accion)).Should().BeEquivalentTo(
+            [(entrada.Id, RegistroAuditoria.AccionEntradaRegistrada), (salida.Id, RegistroAuditoria.AccionSalidaRegistrada)]);
+        filas.Should().OnlyContain(r => r.UsuarioId == portero && r.ActorRealUsuarioId == portero);
+        filas.Should().OnlyContain(r => !r.DatosDespues!.Contains("Ana"), "el nombre del Trabajador va enmascarado");
     }
 
     /// <summary>
