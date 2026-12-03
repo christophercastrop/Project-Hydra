@@ -314,45 +314,30 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         (await ForceDelIndiceAsync()).Should().BeTrue("la transacción se deshizo y la tabla vuelve a tener FORCE");
     }
 
-    [Fact]
-    public async Task Un_rol_que_no_es_propietario_no_pasa_la_guarda_del_Down_ni_con_la_tabla_vacia()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_rol_que_no_es_propietario_no_pasa_la_guarda_del_Down_ni_con_BYPASSRLS(bool bypassRls)
     {
-        // Mata: saltarse el NO FORCE cuando el rol no es propietario y contar igualmente (con RLS, cero filas siempre).
-        var (error, _) = await NegarDownComoRolDePruebaAsync(propietario: false, tenantFijado: null);
+        // Mata: saltarse el NO FORCE cuando el rol no es propietario y contar igualmente (sin BYPASSRLS, cero filas siempre).
+        // El rol tiene DELETE de tabla para que el LOCK pase y lo pare el ALTER, no el privilegio del LOCK. Con BYPASSRLS
+        // vería todas las filas, pero tampoco podría borrar la tabla: falla cerrada igual, antes de contar.
+        var (error, _) = await NegarDownComoRolDePruebaAsync(propietario: false, tenantFijado: null, bypassRls);
 
         error.Should().NotBeNull("sin ser propietario no puede garantizar que ve todas las entradas: falla cerrada");
         error!.SqlState.Should().Be("42501");
-    }
-
-    [Fact]
-    public async Task El_Down_real_se_niega_con_entradas_y_deja_la_tabla_con_FORCE()
-    {
-        await IndexarAsync(_tce.Id, _usuarioTce, _contrato, _documento, _ana, _tipo);
-
-        // Mata: sacar el NO FORCE de la transacción de la migración (otra operación con suppressTransaction): quedaría
-        // aplicado aunque el Down se negara.
-        await using (var contexto = Contexto(_tce.Id))
-        {
-            var migraciones = contexto.Database.GetMigrations().ToList();
-            var indice = migraciones.FindIndex(m => m.EndsWith("_AnadeIndicePendientesValidacionInbound", StringComparison.Ordinal));
-            indice.Should().BeGreaterThan(0);
-            var migrador = global::Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
-                .GetService<global::Microsoft.EntityFrameworkCore.Migrations.IMigrator>(contexto);
-            (await FluentActions.Awaiting(() => migrador.MigrateAsync(migraciones[indice - 1]))
-                .Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("hay entradas en el índice de pendientes");
-        }
-
-        (await FilasAsync()).Should().ContainSingle();
-        (await ForceDelIndiceAsync()).Should().BeTrue();
+        error.MessageText.Should().Contain("must be owner", "lo para el ALTER, no el LOCK ni la negativa por RLS activa");
     }
 
     private sealed record Fila(Guid TenantId, Guid ContratoAccesoId, Guid DocumentoOrigenId, string Estado);
 
-    // La guarda del Down bajo un rol de prueba sin SUPERUSER ni BYPASSRLS, como el propietario de una base que no es
-    // superusuario. Miembro de cae_app_runtime para que la política (llama a app_ctx_tenant_id) se evalúe y no falle por
-    // privilegios, como para ese propietario. Todo en una transacción que se deshace: el rol es de clúster y no debe quedar.
-    // Devuelve el error de la guarda, o, si pasa, si la tabla sigue con FORCE dentro de la transacción.
-    private async Task<(PostgresException? Error, bool? ForceTrasLaGuarda)> NegarDownComoRolDePruebaAsync(bool propietario, Guid? tenantFijado)
+    // La guarda del Down bajo un rol de prueba sin SUPERUSER (y sin BYPASSRLS, salvo que se pida), como el propietario de
+    // una base que no es superusuario. Miembro de cae_app_runtime para que la política (llama a app_ctx_tenant_id) se evalúe
+    // y no falle por privilegios, como para ese propietario; si no es propietario, con DELETE de tabla para que el LOCK
+    // pase. Todo en una transacción que se deshace: el rol es de clúster y no debe quedar. Devuelve el error de la guarda,
+    // o, si pasa, si la tabla sigue con FORCE dentro de la transacción.
+    private async Task<(PostgresException? Error, bool? ForceTrasLaGuarda)> NegarDownComoRolDePruebaAsync(
+        bool propietario, Guid? tenantFijado, bool bypassRls = false)
     {
         var rol = "prueba_down_pendientes_" + Guid.NewGuid().ToString("N")[..12];
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -361,8 +346,10 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         if (tenantFijado is { } tenant)
             await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, local: true, transaccion: transaccion);
         await using (var preparar = new NpgsqlCommand(
-            $"CREATE ROLE {rol} NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT cae_app_runtime TO {rol}; " +
-            (propietario ? $"ALTER TABLE public.\"{Tabla}\" OWNER TO {rol}; " : "") +
+            $"CREATE ROLE {rol} NOLOGIN NOSUPERUSER {(bypassRls ? "BYPASSRLS" : "NOBYPASSRLS")}; GRANT cae_app_runtime TO {rol}; " +
+            (propietario
+                ? $"ALTER TABLE public.\"{Tabla}\" OWNER TO {rol}; "
+                : $"GRANT DELETE ON TABLE public.\"{Tabla}\" TO {rol}; ") +
             $"SET LOCAL ROLE {rol};", conexion, transaccion))
             await preparar.ExecuteNonQueryAsync();
 

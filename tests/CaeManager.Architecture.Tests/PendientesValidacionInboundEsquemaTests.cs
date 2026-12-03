@@ -148,8 +148,11 @@ public class PendientesValidacionInboundEsquemaTests
     {
         // Mata: un Down que borre entradas sin avisar (el reclamo volvería a pedir lo ya subido, IN-D7), o un id que no sea v7.
         var down = new AnadeIndicePendientesValidacionInbound().DownOperations;
-        down.First().Should().BeOfType<SqlOperation>()
-            .Which.Sql.Should().Be(AnadeIndicePendientesValidacionInbound.NegarDownConDatos);
+        var guarda = down.First().Should().BeOfType<SqlOperation>().Which;
+        guarda.Sql.Should().Be(AnadeIndicePendientesValidacionInbound.NegarDownConDatos);
+        // Mata: sacar la guarda de la transacción de la migración (suppressTransaction): si abortara, el NO FORCE quedaría
+        // aplicado.
+        guarda.SuppressTransaction.Should().BeFalse();
         AnadeIndicePendientesValidacionInbound.NegarDownConDatos.Should()
             .Contain($"LOCK TABLE {Pendientes} IN ACCESS EXCLUSIVE MODE;")
             .And.Contain($"IF EXISTS (SELECT 1 FROM {Pendientes}) THEN");
