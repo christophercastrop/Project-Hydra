@@ -246,11 +246,15 @@ public static class InboundVolumenSeeder
         // ── Tenant TCE: evidencias ───────────────────────────────────────────────────────────────────────────────
         // Después de los Tenants TEC, que son quienes poseen los documentos y las autorizaciones que citan: se leen de vuelta
         // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente.
-        var lecturas = new List<LecturaTec>();
+        var lecturas = new Dictionary<int, LecturaTec>();
         foreach (var tec in tecs)
             using (AmbitoTenantExplicito.Establecer(tec.Id))
             {
-                lecturas.Add(await LecturaTec.LeerAsync(dbContext, tec, tceId, cancellationToken));
+                var lectura = await LecturaTec.LeerAsync(dbContext, tec, tceId, cancellationToken);
+                if (lectura is null)
+                    logger.LogWarning("La siembra de volumen Inbound omite las evidencias de {Tec}: no quedó sembrado.", tec.RazonSocial);
+                else
+                    lecturas[tec.Indice] = lectura;
                 dbContext.ChangeTracker.Clear();
             }
 
@@ -501,19 +505,27 @@ public static class InboundVolumenSeeder
         public required IReadOnlyDictionary<(Guid? Trabajador, string Tipo), DocumentoLeido> Documentos { get; init; }
         public required IReadOnlyDictionary<Guid, Guid> AutorizacionPorContrato { get; init; }
 
-        public static async Task<LecturaTec> LeerAsync(
+        /// <summary>Nulo si el Tenant TEC no quedó sembrado entero (su transacción se revirtió por un índice único): sin lectura, sin evidencias.</summary>
+        public static async Task<LecturaTec?> LeerAsync(
             CaeManagerDbContext db, TenantTecDeVolumen tec, Guid tceId, CancellationToken cancellationToken)
         {
-            var empresaId = await db.Empresas.AsNoTracking().Where(e => e.Cif == tec.Cif).Select(e => e.Id).SingleAsync(cancellationToken);
+            var empresaId = await db.Empresas.AsNoTracking().Where(e => e.Cif == tec.Cif).Select(e => (Guid?)e.Id).SingleOrDefaultAsync(cancellationToken);
+            if (empresaId is null)
+                return null;
+
             // En el orden de su índice, que es el que cita el plan: el del DNI que la siembra les puso.
             var porDni = (await db.Trabajadores.AsNoTracking()
                     .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni })
                     .ToListAsync(cancellationToken))
                 .Where(t => t.Dni != null)
                 .ToDictionary(t => t.Dni!, t => (t.Id, $"{t.Nombre} {t.Apellidos}".Trim(), t.Dni!));
-            var trabajadores = Enumerable.Range(0, PerfilVolumenInbound.TrabajadoresPorTec)
-                .Select(i => porDni[DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, i))])
-                .ToList();
+            var trabajadores = new List<(Guid Id, string Nombre, string Dni)>();
+            for (var i = 0; i < PerfilVolumenInbound.TrabajadoresPorTec; i++)
+            {
+                if (!porDni.TryGetValue(DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, i)), out var trabajador))
+                    return null;
+                trabajadores.Add(trabajador);
+            }
             var tipos = await db.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = (await db.Documentos.AsNoTracking().Operativos()
                     .Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId, d.FechaEmision, d.FechaVencimiento })
@@ -529,7 +541,7 @@ public static class InboundVolumenSeeder
             return new LecturaTec
             {
                 Tec = tec,
-                EmpresaId = empresaId,
+                EmpresaId = empresaId.Value,
                 Trabajadores = trabajadores,
                 Documentos = documentos,
                 AutorizacionPorContrato = autorizaciones,
@@ -546,7 +558,7 @@ public static class InboundVolumenSeeder
     /// Aceptada). Los archivos son referencias deterministas sin fichero detrás: nada abre esta siembra.
     /// </summary>
     private sealed class ConstructorEvidencias(
-        CaeManagerDbContext db, Guid tceId, Guid gestoraId, IReadOnlyList<LecturaTec> lecturas,
+        CaeManagerDbContext db, Guid tceId, Guid gestoraId, IReadOnlyDictionary<int, LecturaTec> lecturas,
         IReadOnlyDictionary<string, Guid> contratoPorNotas)
     {
         public async Task ConstruirAsync(CancellationToken cancellationToken)
@@ -557,7 +569,9 @@ public static class InboundVolumenSeeder
 
             foreach (var documento in PerfilVolumenInbound.Documentos.Where(d => d.Veredicto != Veredicto.Pendiente))
             {
-                var lectura = lecturas[documento.Tec];
+                if (!lecturas.TryGetValue(documento.Tec, out var lectura))
+                    continue;
+
                 var contrato = PerfilVolumenInbound.Contratos[documento.Contrato];
                 var contratoId = contratoPorNotas[PerfilVolumenInbound.NotasDelContrato(contrato.Indice)];
                 var trabajadorId = documento.Trabajador is { } i ? lectura.Trabajadores[i].Id : (Guid?)null;

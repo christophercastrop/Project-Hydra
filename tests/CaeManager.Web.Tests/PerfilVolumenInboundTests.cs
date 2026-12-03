@@ -7,9 +7,9 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// El plan de la siembra de volumen de Inbound (V10) es puro y determinista: estos tests fijan su reparto (7 Tenants TEC, 300
 /// Centros con Empresas contratistas repetidas, unos mil documentos pendientes de validar y evidencias Aceptadas y Rechazadas),
-/// su coherencia interna (cada documento pertenece a un contrato con autorizaciÃ³n que incluye a su sujeto) y que sus generadores
+/// su coherencia interna (cada documento pertenece a un contrato con autorización que incluye a su sujeto) y que sus generadores
 /// no repiten identidades. La escritura de las filas y la medida de la cola y del evaluador sobre ellas son del test de
-/// integraciÃ³n <c>InboundVolumenRendimientoBajoRuntimeTests</c>.
+/// integración <c>InboundVolumenRendimientoBajoRuntimeTests</c>.
 /// </summary>
 public class PerfilVolumenInboundTests
 {
@@ -34,7 +34,7 @@ public class PerfilVolumenInboundTests
             .ToDictionary(g => g.Key, g => g.Select(c => c.Centro).Distinct().Count());
 
         centrosPorTec.Keys.Should().BeEquivalentTo(Enumerable.Range(0, PerfilVolumenInbound.TenantsTec));
-        centrosPorTec.Values.Should().OnlyContain(n => n >= 60, "cada Empresa contratista estÃ¡ en muchos Centros del grupo");
+        centrosPorTec.Values.Should().OnlyContain(n => n >= 60, "cada Empresa contratista está en muchos Centros del grupo");
     }
 
     [Fact]
