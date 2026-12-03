@@ -331,6 +331,9 @@ public class CaeManagerDbContext(
     // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
     // todavía: el procesador de señales es B-12b.
     public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
+    // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
+    // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.
+    public DbSet<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound> PendientesValidacionInbound => Set<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound>();
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();
