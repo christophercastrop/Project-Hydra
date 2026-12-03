@@ -6,8 +6,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// Lectura entre Tenants de Inbound M1 (PR 3): lo que el Tenant activo, el del Cliente empresarial, puede leer de los
 /// Documentos originales del Tenant de la Empresa contratista por un contrato de acceso suyo. La implementación llama a
 /// las funciones <c>SECURITY DEFINER</c> <c>app_inbound_*</c> de la base, que son las que garantizan las dos mitades del
-/// apretón de manos: el contrato es del Tenant lector del contexto firmado, está vigente hoy y está vinculado con el
-/// Tenant de la Empresa contratista, y ese Tenant concedió una autorización no revocada y vigente hoy a este lector y para
+/// apretón de manos: el contrato es del Tenant lector del contexto firmado, está vigente hoy y tiene una participación vigente
+/// vinculada con el Tenant de la Empresa contratista (IN-44, parte 2b3), y ese Tenant concedió una autorización no revocada y vigente hoy a este lector y para
 /// este contrato. Además, el gate comercial DN-7: el Tenant lector, como Tenant beneficiario, tiene un Producto Contratado
 /// de la línea Inbound vigente; sin él no hay lectura (vacío o null, como sin autorización). El Tenant lector y el usuario
 /// salen del contexto firmado de la conexión, nunca de un parámetro.

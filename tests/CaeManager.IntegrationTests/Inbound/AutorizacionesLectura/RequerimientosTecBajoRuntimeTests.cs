@@ -294,7 +294,9 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
                SET "Estado" = 'Anulada', "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
              WHERE "ContratoAccesoId" = @contrato
             """);
-        (await Contratos()).Should().BeEmpty("una participación Anulada nunca da lectura");
+        // Llegado su día de alta, sigue fuera: la deja fuera el estado, no la fecha (el disparador solo protege la salida).
+        await Participaciones($"""UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = {hoy} - 1 WHERE "ContratoAccesoId" = @contrato""");
+        (await Contratos()).Should().BeEmpty("una participación Anulada nunca da lectura, tampoco con el alta ya pasada");
 
         // La Empresa contratista vuelve con una participación nueva: nace con el Tenant TEC del contrato (disparador de la parte 2b1).
         await Participaciones(

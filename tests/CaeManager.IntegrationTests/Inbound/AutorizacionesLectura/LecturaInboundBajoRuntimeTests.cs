@@ -1507,8 +1507,12 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
             var valores = new Dictionary<string, object>
             {
-                ["contrato"] = _vigente.Id, ["hoy"] = _hoy, ["manana"] = manana, ["inicio"] = _vigente.FechaInicio,
-                ["otroTec"] = otroTec, ["usuario"] = _usuarioLector,
+                ["contrato"] = _vigente.Id,
+                ["hoy"] = _hoy,
+                ["manana"] = manana,
+                ["inicio"] = _vigente.FechaInicio,
+                ["otroTec"] = otroTec,
+                ["usuario"] = _usuarioLector,
             };
             foreach (var (nombre, valor) in valores.Where(v => sql.Contains("@" + v.Key, StringComparison.Ordinal)))
                 comando.Parameters.AddWithValue(nombre, valor);
@@ -1553,6 +1557,27 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Activa'""");
         (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("una participación eliminada no da lectura");
         (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "y deja de contar como segundo Tenant TEC");
+
+        // Una Anulada cuyo día de alta ya llegó: la deja fuera su estado, no su fecha. Se anula con el alta en mañana (la
+        // base solo deja anular antes del alta) y se lee el día de mañana.
+        await Participaciones(
+            """
+            INSERT INTO public."ParticipacionesContratoAcceso"
+                ("Id", "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", "Estado", "FechaAlta", "TenantId",
+                 "Version", "CreadoEnUtc", "EstaEliminado")
+            SELECT gen_random_uuid(), "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", 'Activa', @manana, "TenantId",
+                   gen_random_uuid(), now(), false
+              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Retirada'
+            """);
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().Be(_contratista.Id,
+            "control: la participación nueva, Activa desde mañana y con el Tenant TEC del contrato, da lectura mañana");
+        await Participaciones(
+            """
+            UPDATE public."ParticipacionesContratoAcceso"
+               SET "Estado" = 'Anulada', "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
+             WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Activa' AND NOT "EstaEliminado"
+            """);
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("una Anulada nunca da lectura, tampoco llegado su día de alta");
 
         await transaccion.RollbackAsync();
     }

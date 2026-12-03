@@ -30,6 +30,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// lectura del Tenant TCE se cierra para ese contrato, en vez de elegir uno. Hoy no puede ocurrir: la base solo admite el
     /// vínculo en las participaciones de la Empresa contratista del contrato, con el Tenant TEC del contrato (parte 2b1). El
     /// comando que vincule otras participaciones tendrá que dar a esa lectura la participación como parámetro.
+    /// El residual de la parte 2b1 (cambiar <c>ContratosAcceso.EmpresaContratistaId</c> por SQL directo y copiar a mano el
+    /// vínculo a las participaciones de la Empresa nueva) no abre nada aquí: las dos Empresas solo pueden nombrar el Tenant
+    /// TEC del contrato, que se escribe una sola vez, así que la auxiliar devuelve ese mismo Tenant y no hay redirección.
+    /// </para>
+    /// <para>
+    /// Residuales declarados: el día de <c>FechaRetirada</c> la participación ya no da lectura (D3), aunque el dominio lo
+    /// describa como su último día en el contrato y solo exija otra participación activa desde el día siguiente; cuando
+    /// exista el comando que retire, ese día ningún Tenant TEC del contrato lee por la participación que sale. Hoy ningún
+    /// comando retira. Las cuatro lecturas inversas se reescriben desde el texto de su migración de creación: una
+    /// migración anterior a esta que redefiniera una de ellas quedaría revertida, y lo impide
+    /// <c>LecturaInboundPorParticipacionTests</c>.
     /// </para>
     /// <para>
     /// Compatibilidad: con los datos de hoy el resultado es el mismo que antes. La participación de la Empresa contratista

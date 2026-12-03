@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace CaeManager.Architecture.Tests;
@@ -114,6 +115,23 @@ public class LecturaInboundPorParticipacionTests
         var gate = desdeElContrato[desdeElContrato.IndexOf(" AND EXISTS (SELECT 1 FROM public.\"ProductosContratados\"", StringComparison.Ordinal)..];
         filtrosDelContrato.Should().Contain("c.\"Estado\" IN ('Activo', 'Finalizado')").And.Contain("c.\"FechaCierreReal\"");
         auxiliar.Should().Contain(filtrosDelContrato).And.EndWith(gate);
+    }
+
+    [Fact]
+    public void Ninguna_otra_migracion_redefine_las_lecturas_inversas_que_esta_reescribe_desde_su_texto_de_creacion()
+    {
+        // El Up parte de la constante de la migración que creó cada lectura inversa, no de la definición vigente. Una
+        // migración intermedia que redefiniera una de ellas quedaría revertida en silencio; una posterior tiene que partir
+        // del texto por participación. Quien añada una, que la apunte aquí después de comprobarlo.
+        var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
+            .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
+                .Any(o => Regex.IsMatch(o.Sql, @"\bFUNCTION\s+public\.app_inbound_tec_\w+\s*\(")))
+            .Select(t => t.Name);
+
+        definidoras.Should().BeEquivalentTo(
+            nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
+            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion));
     }
 
     [Fact]
