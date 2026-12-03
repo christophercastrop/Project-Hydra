@@ -1,0 +1,429 @@
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Inbound.Requisitos;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// Informe de cumplimiento documental (IN-53a): por Centro y por Empresa contratista, requisitos al día y no al día de la
+/// Empresa y de sus Trabajadores, con totales. «Al día» es el criterio del gate (<c>ValoradorRequisitoInbound</c>, el de «Aptos
+/// hoy»); aquí se prueba el recuento y la autorización. Los datos son ficticios. La RLS entre Tenants TCE no se prueba en esta
+/// capa: los dobles no tienen Tenants.
+/// </summary>
+public class ObtenerInformeCumplimientoInboundTests
+{
+    // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
+    private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly Guid _cliente = Guid.NewGuid();
+    private readonly Guid _tenantContratista = Guid.NewGuid();
+    private readonly Guid _usuario = Guid.NewGuid();
+    private readonly ContratosAccesoQueryContextFalso _contratos = new();
+    private readonly TiposDocumentoQueryContextFalso _tipos = new();
+    private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly CentrosQueryContextFalso _centros = new();
+    private readonly EmpresasQueryContextFalso _empresas = new();
+    private readonly List<EvidenciaInbound> _evidencias = [];
+    private readonly Centro _centro;
+    private readonly Empresa _montajes = new("Montajes Moncayo S.L.");
+    private readonly ContratoAcceso _contrato;
+    private readonly PlantillaRequisitos _plantilla;
+    private readonly TipoDocumento _seguro;
+    private readonly TipoDocumento _formacion;
+
+    public ObtenerInformeCumplimientoInboundTests()
+    {
+        _centro = new Centro(_cliente, Guid.NewGuid(), "Planta Delta Norte");
+        _centros.ListaCentros.Add(_centro);
+        _empresas.ListaEmpresas.Add(_montajes);
+        _contrato = Contrato(_centro.Id, _montajes.Id);
+
+        _seguro = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        _plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);
+        Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        _plantillas.Plantillas.Add(_plantilla);
+    }
+
+    [Fact]
+    public async Task Un_requisito_obligatorio_validado_y_vigente_esta_al_dia()
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        recuento.Should().Be(new RecuentoCumplimientoInbound(1, 0, 1, 0));
+    }
+
+    [Fact]
+    public async Task Un_documento_subido_sin_veredicto_no_esta_al_dia()
+    {
+        // Sin validar no hay evidencia: el seguro está subido, pero el Gestor CAE aún no lo ha validado.
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 1, 0));
+    }
+
+    [Fact]
+    public async Task Una_evidencia_rechazada_no_esta_al_dia()
+    {
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+
+        var recuento = (await Consultar()).Total;
+
+        recuento.RequisitosTrabajadorAlDia.Should().Be(0);
+        recuento.RequisitosTrabajadorNoAlDia.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("2025-11-10", 1, 0, "venció hace 7 días: dentro de los 15 de tolerancia, como el gate")]
+    [InlineData("2025-10-01", 0, 1, "venció hace más de 15 días: fuera de tolerancia")]
+    public async Task La_tolerancia_del_requisito_se_respeta_como_en_el_gate(string emision, int alDia, int noAlDia, string porQue)
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, DateOnly.Parse(emision));
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosTrabajadorAlDia, recuento.RequisitosTrabajadorNoAlDia).Should().Be((alDia, noAlDia), porQue);
+    }
+
+    [Fact]
+    public async Task Un_requisito_opcional_sin_documento_no_cuenta_como_no_al_dia()
+    {
+        var curso = Tipo("Curso de orden y limpieza", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(_plantilla, curso, ModoVigenciaRequisito.Fija, 12, bloquea: false);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        recuento.Should().Be(new RecuentoCumplimientoInbound(1, 0, 1, 0), "el opcional vacío ni suma ni resta");
+    }
+
+    [Fact]
+    public async Task Los_totales_por_Centro_y_el_general_suman_las_filas_por_Empresa_contratista()
+    {
+        // Centro 1, Montajes: seguro validado; Pilar al día e Iván vencido fuera de tolerancia.
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(Guid.NewGuid(), "Iván Bescós Lacasa", _formacion, new DateOnly(2025, 1, 1));
+        // Centro 1, otra Empresa contratista sin nada validado: su seguro no está al día.
+        var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
+        _empresas.ListaEmpresas.Add(cimentaciones);
+        Contrato(_centro.Id, cimentaciones.Id);
+        // Centro 2, solo un requisito de Empresa, validado.
+        var centro2 = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(centro2);
+        var plantilla2 = PlantillaRequisitos.ParaCentro(centro2.Id);
+        Requisito(plantilla2, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla2);
+        var contrato2 = Contrato(centro2.Id, _montajes.Id);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1), contrato: contrato2);
+
+        var informe = await Consultar();
+
+        informe.Centros.Select(c => c.Centro).Should().Equal("Almacén Delta Sur", "Planta Delta Norte");
+        var norte = informe.Centros.Single(c => c.CentroId == _centro.Id);
+        norte.EmpresasContratistas.Select(e => e.EmpresaContratista).Should().Equal("Cimentaciones Cinca S.A.", "Montajes Moncayo S.L.");
+        norte.EmpresasContratistas.Single(e => e.EmpresaContratistaId == _montajes.Id).Recuento.Should().Be(new RecuentoCumplimientoInbound(1, 0, 1, 1));
+        norte.EmpresasContratistas.Single(e => e.EmpresaContratistaId == cimentaciones.Id).Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 0, 0));
+        norte.Total.Should().Be(new RecuentoCumplimientoInbound(1, 1, 1, 1));
+        informe.Centros.Single(c => c.CentroId == centro2.Id).Total.Should().Be(new RecuentoCumplimientoInbound(1, 0, 0, 0));
+        informe.Total.Should().Be(new RecuentoCumplimientoInbound(2, 1, 1, 1));
+        informe.Total.TotalAlDia.Should().Be(3);
+        informe.Total.TotalNoAlDia.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_no_cuenta_hoy_no_entra_en_el_informe()
+    {
+        _contrato.Suspender();
+
+        (await Consultar()).Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task La_peticion_no_lleva_ninguna_coordenada_de_Tenant_ni_de_Centro()
+    {
+        // La RLS aísla a otro Tenant TCE en la base (no se modela aquí); lo que sí se fija es que la petición no puede
+        // transportar un Tenant, un Centro ni una cartera a los que apuntar.
+        typeof(ObtenerInformeCumplimientoInboundQuery).GetProperties()
+            .Where(p => p.Name != "EqualityContract").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CapacidadInbound.LeerInbound)]
+    [InlineData(CapacidadInbound.GestionarInbound)]
+    [InlineData(CapacidadInbound.ControlarAcceso)]
+    public async Task Sin_ValidarInbound_se_deniega_el_informe_aunque_haya_datos(CapacidadInbound concedida)
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var informe = await Consultar(new AutorizacionInboundSoloCon(concedida));
+
+        informe.Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Un_usuario_de_portal_no_obtiene_el_informe_aunque_tenga_la_capacidad()
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(ladoDeGestion: false));
+
+        informe.Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Una_cartera_acotada_solo_ve_los_Centros_de_su_alcance()
+    {
+        var centro2 = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(centro2);
+        Contrato(centro2.Id, _montajes.Id);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+
+        informe.Centros.Should().ContainSingle().Which.Centro.Should().Be("Planta Delta Norte", "el otro Centro no sale ni por nombre");
+    }
+
+    [Fact]
+    public async Task Una_cartera_sin_Centros_visibles_no_obtiene_nada()
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: []));
+
+        informe.Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Una_cartera_que_no_ve_al_Cliente_empresarial_del_contrato_no_ve_el_Centro()
+    {
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()], centroIdsVisibles: [_centro.Id]));
+
+        informe.Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio, "el Centro es visible, pero ningún contrato lo es");
+    }
+
+    [Fact]
+    public async Task Un_No_apto_de_un_contrato_suspendido_del_Centro_deja_al_Trabajador_no_al_dia()
+    {
+        var aptitud = Aptitud();
+        var t = Guid.NewGuid();
+        var ajeno = Contrato(_centro.Id, Guid.NewGuid());
+        ajeno.Suspender();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 3, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 9, 1), contrato: ajeno, conclusion: ConclusionAptitud.NoApto);
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosTrabajadorAlDia, recuento.RequisitosTrabajadorNoAlDia).Should().Be((1, 1), "como el gate, el No apto ajeno gana al Apto propio");
+    }
+
+    [Fact]
+    public async Task Un_No_apto_de_un_contrato_de_un_Cliente_empresarial_que_la_cartera_no_ve_no_cuenta()
+    {
+        var aptitud = Aptitud();
+        var t = Guid.NewGuid();
+        var ajeno = Contrato(_centro.Id, Guid.NewGuid(), Guid.NewGuid());
+        ajeno.Suspender();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 3, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 9, 1), contrato: ajeno, conclusion: ConclusionAptitud.NoApto);
+
+        var recuento = (await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]))).Total;
+
+        (recuento.RequisitosTrabajadorAlDia, recuento.RequisitosTrabajadorNoAlDia).Should().Be((2, 0), "ese No apto es de un contrato que el actor no ve");
+    }
+
+    [Fact]
+    public async Task Dos_contratos_de_la_misma_Empresa_contratista_en_un_Centro_suman_en_su_fila()
+    {
+        Contrato(_centro.Id, _montajes.Id);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var informe = await Consultar();
+
+        informe.Centros.Single().EmpresasContratistas.Should().ContainSingle()
+            .Which.Recuento.Should().Be(new RecuentoCumplimientoInbound(1, 1, 0, 0), "un seguro validado en un contrato y ninguno en el otro");
+    }
+
+    [Fact]
+    public async Task El_mismo_tipo_pedido_por_la_plantilla_del_Centro_y_por_el_Cliente_empresarial_cuenta_una_vez()
+    {
+        var delCliente = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(delCliente, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(delCliente);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((1, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_mismo_tipo_con_resultados_distintos_en_dos_plantillas_cuenta_el_peor(bool laEstrictaEsLaDelCentro)
+    {
+        // El gate evalúa cada plantilla por separado y basta que una bloquee: aquí el seguro está al día para la que deja
+        // al documento fijar el vencimiento (2027) y vencido para la que lo fija en 6 meses desde la emisión (julio de 2026).
+        // Se prueba con la estricta en cada plantilla porque el orden entre dos requisitos del mismo tipo no está fijado.
+        _plantillas.Plantillas.Clear();
+        var delCentro = PlantillaRequisitos.ParaCentro(_centro.Id);
+        var delCliente = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(delCentro, _seguro, laEstrictaEsLaDelCentro ? ModoVigenciaRequisito.Fija : ModoVigenciaRequisito.LaPoneElDocumento,
+            laEstrictaEsLaDelCentro ? 6 : null);
+        Requisito(delCliente, _seguro, laEstrictaEsLaDelCentro ? ModoVigenciaRequisito.LaPoneElDocumento : ModoVigenciaRequisito.Fija,
+            laEstrictaEsLaDelCentro ? null : 6);
+        _plantillas.Plantillas.Add(delCentro);
+        _plantillas.Plantillas.Add(delCliente);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((0, 1), "cuenta el peor de los dos, no el mejor ni el primero");
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_cuenta_pero_la_cartera_no_ve_no_aporta_filas_ni_requisitos_ni_No_aptos_si_hay_otro_visible()
+    {
+        var aptitud = Aptitud();
+        var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
+        _empresas.ListaEmpresas.Add(cimentaciones);
+        var clienteNoVisible = Guid.NewGuid();
+        var delClienteNoVisible = PlantillaRequisitos.ParaExigenciasDe(clienteNoVisible);
+        var curso = Tipo("Curso de orden y limpieza", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(delClienteNoVisible, curso, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(delClienteNoVisible);
+        var noVisible = Contrato(_centro.Id, cimentaciones.Id, clienteNoVisible);
+        var t = Guid.NewGuid();
+        Dar(t, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 3, 1), conclusion: ConclusionAptitud.Apto);
+        Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 9, 1), contrato: noVisible, conclusion: ConclusionAptitud.NoApto);
+
+        var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+
+        var fila = informe.Centros.Single().EmpresasContratistas.Should().ContainSingle("la Empresa del contrato no visible no sale").Subject;
+        fila.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
+        fila.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 2, 0),
+            "ni sus exigencias ni su No apto afectan al contrato visible");
+    }
+
+    [Fact]
+    public async Task El_mismo_tipo_en_dos_plantillas_sin_documento_cuenta_una_vez_como_no_al_dia()
+    {
+        var delCliente = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(delCliente, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(delCliente);
+
+        var recuento = (await Consultar()).Total;
+
+        (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((0, 1));
+    }
+
+    private async Task<InformeCumplimientoInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerInformeCumplimientoInboundQueryHandler(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
+        return await handler.Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
+    }
+
+    // El certificado de aptitud es de solo conclusión (Apto / No apto) y entra como requisito del Trabajador en el Centro.
+    private TipoDocumento Aptitud()
+    {
+        var tipo = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        tipo.EstablecerSoloConclusionAptitud(true);
+        Requisito(_plantilla, tipo, ModoVigenciaRequisito.Fija, 12);
+        return tipo;
+    }
+
+    private ContratoAcceso Contrato(Guid centroId, Guid empresaId, Guid? clienteId = null)
+    {
+        var contrato = ContratoAcceso.Crear(clienteId ?? _cliente, centroId, empresaId, new DateOnly(2026, 1, 1), null, null);
+        contrato.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    private TipoDocumento Tipo(
+        string nombre, AmbitoAplicacion ambito, GrupoTipoDocumento grupo,
+        SensibilidadDocumental sensibilidad = SensibilidadDocumental.SinDatosPersonales)
+    {
+        var tipo = new TipoDocumento(nombre, 12, aplicaVencimientoAutomatico: true, orden: 1, ambito, sensibilidad: sensibilidad);
+        tipo.EstablecerGrupo(grupo);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        return tipo;
+    }
+
+    private static RequisitoPlantilla Requisito(
+        PlantillaRequisitos plantilla, TipoDocumento tipo, ModoVigenciaRequisito modo, int? meses, int? tolerancia = null,
+        bool bloquea = true) =>
+        plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
+            plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.PropioTenant,
+            modo, meses, tolerancia, bloquea, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            AmbitoDocumentoRequisito.GeneralTec));
+
+    private EvidenciaInbound Dar(
+        Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ContratoAcceso? contrato = null, DateOnly? venc = null,
+        ConclusionAptitud? conclusion = null)
+    {
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            tipo.Id, new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
+            emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
+            conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
+            _usuario, Ahora.UtcDateTime);
+        _evidencias.Add(evidencia);
+        return evidencia;
+    }
+
+    private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    {
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+    }
+
+    private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == concedida);
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+}

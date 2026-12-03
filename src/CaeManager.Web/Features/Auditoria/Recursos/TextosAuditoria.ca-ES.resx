@@ -156,4 +156,19 @@
   <data name="Accion_CredencialRevocada" xml:space="preserve">
     <value>Credencial revocada</value>
   </data>
+  <data name="Accion_CredencialEmitida" xml:space="preserve">
+    <value>Credencial emesa</value>
+  </data>
+  <data name="Accion_EntradaRegistrada" xml:space="preserve">
+    <value>Entrada registrada</value>
+  </data>
+  <data name="Accion_SalidaRegistrada" xml:space="preserve">
+    <value>Sortida registrada</value>
+  </data>
+  <data name="Accion_CredencialComprobada" xml:space="preserve">
+    <value>Credencial comprovada</value>
+  </data>
+  <data name="Entidad_ComprobacionCredencialAcceso" xml:space="preserve">
+    <value>Comprovació d&apos;una credencial d&apos;accés</value>
+  </data>
 </root>
