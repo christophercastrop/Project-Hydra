@@ -151,10 +151,10 @@
     <value>Vista previa del acuse</value>
   </data>
   <data name="CajonAcuseTextoFijo" xml:space="preserve">
-    <value>Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta, y todavía no se puede editar.</value>
+    <value>Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta.</value>
   </data>
-  <data name="CajonAcuseGuardar" xml:space="preserve">
-    <value>Guardar acuse</value>
+  <data name="CajonAcuseActivar" xml:space="preserve">
+    <value>Activar acuse</value>
   </data>
   <data name="CajonAcuseCancelar" xml:space="preserve">
     <value>Cancelar</value>
