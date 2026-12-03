@@ -245,7 +245,9 @@ public static class InboundVolumenSeeder
 
         // ── Tenant TCE: evidencias ───────────────────────────────────────────────────────────────────────────────
         // Después de los Tenants TEC, que son quienes poseen los documentos y las autorizaciones que citan: se leen de vuelta
-        // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente.
+        // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente. Límite conocido: si un
+        // Tenant TEC no quedó sembrado se avisa y se omiten sus evidencias, y como la guarda es «ninguna evidencia en el Tenant TCE»
+        // no se completan en una pasada posterior: para rehacerlas hay que retirar los Tenants de demo y sembrar de nuevo.
         var lecturas = new Dictionary<int, LecturaTec>();
         foreach (var tec in tecs)
             using (AmbitoTenantExplicito.Establecer(tec.Id))
