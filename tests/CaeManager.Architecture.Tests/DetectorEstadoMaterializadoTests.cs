@@ -46,6 +46,9 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
+        // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
+        // entre Tenants (app_inbound_documentos_del_contrato), no el cálculo del estado documental.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso",
         "CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss",
         "CaeManager.Domain.Comunicaciones.AdjuntoMensaje",
         "CaeManager.Domain.Comunicaciones.Conversacion",
