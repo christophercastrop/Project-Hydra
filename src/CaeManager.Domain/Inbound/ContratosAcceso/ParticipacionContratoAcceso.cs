@@ -32,8 +32,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 ///
 /// <para>
 /// Desde la parte 2a de IN-44 llegan por ella el alcance de Empresas contratistas del papel Inbound y el listado de
-/// contratos de acceso. La aptitud, el registro de accesos y la lectura entre Tenants siguen leyendo
-/// <see cref="ContratoAcceso.EmpresaContratistaId"/> y <see cref="ContratoAcceso.TenantContratistaId"/>. El vínculo con
+/// contratos de acceso, y desde la parte 2b3 la lectura entre Tenants de la base (las funciones <c>app_inbound_*</c>), que
+/// solo cuenta una participación vigente: empezada y Activa, o Retirada con hoy anterior a su retirada. La aptitud y el
+/// registro de accesos siguen leyendo <see cref="ContratoAcceso.EmpresaContratistaId"/> hasta la parte 2c. El vínculo con
 /// el Tenant TEC de cada participación, y lo que la base impone sobre él, están en <see cref="TenantContratistaId"/>.
 /// </para>
 /// </summary>
@@ -75,7 +76,8 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// <see cref="ContratoAcceso.TenantContratistaId"/> (disparador <c>TR_ParticipacionesContratoAcceso_TenantContratista</c>).
     ///
     /// <para>
-    /// Todavía no lo escribe el dominio ni lo lee ningún lector: mientras exista la columna de compatibilidad del contrato,
+    /// Lo lee la lectura entre Tenants de la base desde la parte 2b3 (migración <c>LecturaInboundPorParticipacion</c>).
+    /// Todavía no lo escribe el dominio: mientras exista la columna de compatibilidad del contrato,
     /// la base lo copia de <see cref="ContratoAcceso.TenantContratistaId"/> a las participaciones de la Empresa contratista
     /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato
     /// (<c>TR_ContratosAcceso_CopiaTenantContratista</c>) y al dar de alta una participación de esa Empresa, y rechaza

@@ -1408,6 +1408,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
 
+        // La auxiliar vigente ya no es la de esta migración: LecturaInboundPorParticipacion (IN-44, parte 2b3) le cambió de
+        // dónde sale el Tenant TEC, y su propia prueba comprueba que solo cambia eso. Aquí se parte del cuerpo que deja este Up.
+        await EjecutarAsync(conexion, transaccion, migracion.UpOperations.OfType<SqlOperation>().Single().Sql);
         var vigente = await TenantContratistaDelContratoAsync(conexion, transaccion);
         (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id,
             "control: con la migración aplicada, el contrato vigente del fixture, con la línea Inbound de X, responde");
@@ -1423,6 +1426,133 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         vigente.Definicion.Should().Contain(" STABLE", "la función del gate sigue siendo STABLE: usa la instantánea de quien la llama");
         vigente.Definicion.Replace("pg_catalog.clock_timestamp()", "pg_catalog.now()").Should().Be(anterior.Definicion,
             "fuera del reloj del gate, el cuerpo, la firma, el lenguaje, la volatilidad y el search_path son los mismos");
+
+        await transaccion.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task La_migracion_por_participacion_solo_cambia_de_donde_sale_el_Tenant_TEC_y_su_Down_lo_restaura()
+    {
+        // IN-44, parte 2b3: el SQL de la migración sobre el catálogo ya migrado, en una transacción. Las cinco funciones.
+        var migracion = new LecturaInboundPorParticipacion();
+        string[] firmas =
+        [
+            "public.app_inbound_tenant_contratista_del_contrato(uuid,uuid,date)", "public.app_inbound_tec_requerimientos()",
+            "public.app_inbound_tec_veredictos()", "public.app_inbound_tec_credenciales()", "public.app_inbound_tec_ingresos(date,date)",
+        ];
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task<List<FuncionInbound>> Catalogo()
+        {
+            var funciones = new List<FuncionInbound>();
+            foreach (var firma in firmas)
+            {
+                await using var comando = new NpgsqlCommand(
+                    """
+                    SELECT pg_get_functiondef(oid), pg_get_userbyid(proowner) || ' ' || COALESCE(proacl::text, '')
+                    FROM pg_proc WHERE oid = @firma::regprocedure
+                    """, conexion, transaccion);
+                comando.Parameters.AddWithValue("firma", firma);
+                await using var fila = await comando.ExecuteReaderAsync();
+                (await fila.ReadAsync()).Should().BeTrue(firma);
+                funciones.Add(new FuncionInbound(fila.GetString(0), fila.GetString(1)));
+            }
+
+            return funciones;
+        }
+
+        var vigentes = await Catalogo();
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var anteriores = await Catalogo();
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id,
+            "control: la auxiliar anterior responde por la columna del contrato");
+        foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+
+        (await Catalogo()).Should().Equal(vigentes, "el Up deja las cinco funciones como las deja la migración");
+        for (var i = 0; i < firmas.Length; i++)
+        {
+            anteriores[i].PropietarioYPermisos.Should().Be(vigentes[i].PropietarioYPermisos,
+                $"CREATE OR REPLACE conserva propietario y privilegios de {firmas[i]}");
+            vigentes[i].Definicion.Should().Contain("\"ParticipacionesContratoAcceso\" pa", firmas[i]);
+            anteriores[i].Definicion.Should().NotContain("ParticipacionesContratoAcceso", firmas[i]);
+        }
+
+        foreach (var (vigente, anterior) in vigentes.Zip(anteriores).Skip(1))
+        {
+            vigente.Definicion.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato);
+            vigente.Definicion.Replace(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, LecturaInboundPorParticipacion.FiltroPorContrato)
+                .Should().Be(anterior.Definicion, "fuera del filtro del Tenant TEC, la lectura inversa es la misma");
+        }
+
+        await transaccion.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task La_auxiliar_resuelve_el_Tenant_TEC_por_la_participacion_vigente_y_con_dos_Tenants_TEC_no_elige()
+    {
+        // IN-44, parte 2b3 (D3). Con la identidad propietaria y en una transacción que se deshace. El contrato no cambia en
+        // toda la prueba: Activo, en fechas, con la línea Inbound y con su columna "TenantContratistaId" en el Tenant TEC.
+        var manana = _hoy.AddDays(1);
+        var otroTec = Guid.NewGuid();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task Participaciones(string sql, int filas = 1)
+        {
+            await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
+            var valores = new Dictionary<string, object>
+            {
+                ["contrato"] = _vigente.Id, ["hoy"] = _hoy, ["manana"] = manana, ["inicio"] = _vigente.FechaInicio,
+                ["otroTec"] = otroTec, ["usuario"] = _usuarioLector,
+            };
+            foreach (var (nombre, valor) in valores.Where(v => sql.Contains("@" + v.Key, StringComparison.Ordinal)))
+                comando.Parameters.AddWithValue(nombre, valor);
+            (await comando.ExecuteNonQueryAsync()).Should().Be(filas, sql);
+        }
+
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "control: la participación del alta, Activa y empezada");
+
+        await Participaciones("""UPDATE public."ParticipacionesContratoAcceso" SET "FechaAlta" = @manana WHERE "ContratoAccesoId" = @contrato""");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().BeNull("una participación que aún no ha empezado no da lectura");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().Be(_contratista.Id, "el día de su alta ya cuenta");
+
+        await Participaciones(
+            """
+            UPDATE public."ParticipacionesContratoAcceso"
+               SET "FechaAlta" = @inicio, "Estado" = 'Retirada', "FechaRetirada" = @manana,
+                   "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
+             WHERE "ContratoAccesoId" = @contrato
+            """);
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "una Retirada cuenta hasta la víspera de su retirada");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("el día de su retirada ya no da lectura (D3)");
+
+        // Otra participación vigente con otro Tenant TEC. La base no lo admite hoy (el disparador de la parte 2b1 solo deja
+        // el Tenant TEC del contrato), así que el disparador se apaga dentro de la transacción para llegar al estado.
+        await Participaciones("""ALTER TABLE public."ParticipacionesContratoAcceso" DISABLE TRIGGER "TR_ParticipacionesContratoAcceso_TenantContratista";""", -1);
+        await Participaciones(
+            """
+            INSERT INTO public."ParticipacionesContratoAcceso"
+                ("Id", "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", "Estado", "FechaAlta", "TenantId",
+                 "Version", "CreadoEnUtc", "EstaEliminado", "TenantContratistaId")
+            SELECT gen_random_uuid(), "ContratoAccesoId", "ClienteEmpresarialId", "EmpresaContratistaId", 'Activa', @hoy, "TenantId",
+                   gen_random_uuid(), now(), false, @otroTec
+              FROM public."ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato
+            """);
+        await Participaciones("""ALTER TABLE public."ParticipacionesContratoAcceso" ENABLE TRIGGER "TR_ParticipacionesContratoAcceso_TenantContratista";""", -1);
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().BeNull(
+            "con participaciones vigentes de dos Tenants TEC la auxiliar no elige: la lectura del Tenant TCE se cierra");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().Be(otroTec,
+            "cuando solo queda una vigente, el Tenant TEC es el de esa participación y no el de la columna del contrato");
+
+        await Participaciones(
+            """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @contrato AND "Estado" = 'Activa'""");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion, manana)).Should().BeNull("una participación eliminada no da lectura");
+        (await EvaluarTenantContratistaAsync(conexion, transaccion)).Should().Be(_contratista.Id, "y deja de contar como segundo Tenant TEC");
 
         await transaccion.RollbackAsync();
     }

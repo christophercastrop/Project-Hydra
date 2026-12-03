@@ -95,7 +95,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // Primero repite el relleno idempotente de participaciones de la parte 1 (un contrato dado de alta por una ranura
             // anterior a ella no tendría ninguna). A cada registro le toca la participación de su contrato y su Empresa
             // contratista que ya había empezado el día del registro (día de negocio de Europe/Madrid), la más reciente; si
-            // ninguna había empezado, la más reciente sin más. Las anuladas no cuentan: no estuvieron ningún día. Hoy cada
+            // ninguna había empezado, la activa no eliminada y, si no, la más reciente. Las anuladas no cuentan: no estuvieron ningún día. Hoy cada
             // contrato tiene una sola participación por Empresa contratista, porque ningún comando añade ni retira. Es el
             // mismo orden que usa el disparador con cada fila nueva: empezada, después activa, después la más reciente.
             // SECURITY: son filas de todos los Tenants bajo FORCE ROW LEVEL SECURITY; sin la guarda, un migrador que no
@@ -174,7 +174,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // Sin participación, pone la de esa Empresa contratista en ese contrato que ya había empezado el día del
             // registro (día de negocio de Europe/Madrid): la activa y, si ya salió, la más reciente (D-4 admite la salida
             // de quien ya no está autorizado). Una activa con alta futura no va antes que la que ya había empezado: todavía
-            // se puede anular, y la fila no se corrige. Si ninguna había empezado, pone igualmente la más reciente (residual
+            // se puede anular, y la fila no se corrige. Si ninguna había empezado, pone igualmente la activa no eliminada y, si no, la más reciente (residual
             // 2 del resumen). Si no hay ninguna participación no anulada, o si la que llega escrita está
             // anulada, rechaza con el código y el nombre de la FK: es la misma regla, que la FK sola no puede imponer con
             // la columna en NULL. Una participación escrita que no sea de ese contrato y esa Empresa la rechaza la FK.

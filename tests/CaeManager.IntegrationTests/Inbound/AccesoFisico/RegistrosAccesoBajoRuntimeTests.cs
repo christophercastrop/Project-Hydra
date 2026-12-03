@@ -387,14 +387,15 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Cada_registro_cita_la_participacion_de_su_Empresa_contratista_y_sin_participacion_no_se_escribe_bajo_runtime()
     {
-        Guid otraEmpresa, laQueVuelve;
+        Guid otraEmpresa, laQueVuelve, laQueNoHaEmpezado;
         await using (var siembra = Contexto(_tceX.Id))
         {
             var empresa = new Empresa("Otra contratista S.L.", "B10380202");
             var vuelve = new Empresa("Contratista que vuelve S.L.", "B10380210");
-            siembra.Empresas.AddRange(empresa, vuelve);
+            var sinEmpezar = new Empresa("Contratista que no ha empezado S.L.", "B10380228");
+            siembra.Empresas.AddRange(empresa, vuelve, sinEmpezar);
             await siembra.SaveChangesAsync();
-            (otraEmpresa, laQueVuelve) = (empresa.Id, vuelve.Id);
+            (otraEmpresa, laQueVuelve, laQueNoHaEmpezado) = (empresa.Id, vuelve.Id, sinEmpezar.Id);
         }
 
         var contrato = _lugarX.ContratoAccesoId;
@@ -523,6 +524,31 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         clave = Guid.NewGuid();
         (await Insertar(laQueVuelve, null, clave, hoy.AddDays(4).ToDateTime(new TimeOnly(23, 30), DateTimeKind.Utc))).Should().Be(1);
         (await CitadaAsync(clave)).Should().Be(volvera, "el día se cuenta en Europe/Madrid, no en UTC");
+
+        // Si ninguna había empezado el día del registro, la activa no eliminada va antes que una retirada de alta más reciente.
+        var retiradaFutura = await Participacion("Retirada", hoy.AddDays(3), laQueNoHaEmpezado);
+        var activaFutura = await Participacion("Activa", hoy.AddDays(2), laQueNoHaEmpezado);
+        clave = Guid.NewGuid();
+        (await Insertar(laQueNoHaEmpezado, null, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(activaFutura, "sin ninguna empezada, primero la activa no eliminada");
+
+        // Una activa eliminada no va delante: entonces decide el alta más reciente.
+        await using (var eliminar = new NpgsqlCommand(
+                         """UPDATE "ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "Id" = @id;""", propietario))
+        {
+            eliminar.Parameters.AddWithValue("id", activaFutura);
+            (await eliminar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+        clave = Guid.NewGuid();
+        (await Insertar(laQueNoHaEmpezado, null, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(retiradaFutura, "la activa eliminada no cuenta como activa: gana el alta más reciente");
+
+        // Y entre las que ya habían empezado y ya salieron, también el alta más reciente, por delante de las que no han empezado.
+        await Participacion("Retirada", hoy.AddDays(-9), laQueNoHaEmpezado);
+        var ultimaQueSalio = await Participacion("Retirada", hoy.AddDays(-8), laQueNoHaEmpezado);
+        clave = Guid.NewGuid();
+        (await Insertar(laQueNoHaEmpezado, null, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(ultimaQueSalio, "de dos retiradas ya empezadas, la de alta más reciente");
 
         // Sin SECURITY DEFINER: lee las participaciones con la RLS de quien inserta.
         await using var funcion = new NpgsqlCommand(
