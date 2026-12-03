@@ -649,6 +649,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         ["Configuracion"] =
             "parámetros, automatizaciones y presupuesto de IA del Tenant (por rol) y preferencias del propio usuario " +
             "(filtros, vistas recordadas, orden de cajas); ninguna fila con cartera",
+        ["ConfiguracionTenant"] =
+            "configuración de Inbound del Tenant TCE (Inbound.ConfiguracionTenant, IN-40b): interruptores de las " +
+            "cadenas de reacción y su historial, una fila por Tenant; capacidad GobernarInbound (solo el Administrador " +
+            "en su propio Tenant); ninguna fila con cartera",
         ["Cumplimiento"] =
             "aceptación de términos de la propia persona (autoservicio) e instrucción de tratamiento de IA del " +
             "Tenant propietario: plano de Propiedad, autorizado por IAutorizacionAdminPlataforma o rol Administrador",

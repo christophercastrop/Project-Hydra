@@ -66,6 +66,7 @@ CambiarAddOnSubidaAutomaticaCommand	no-aplica
 CambiarConectorApiProveedorPlataformaCommand	no-aplica	acto global del Actor de Plataforma TALVEG sin Tenant beneficiario (RegistroLimiteTenantTec.ActosGlobalesDePlataforma)
 CambiarEstadoAcreditacionEnCentroCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CambiarEstadoConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+CambiarInterruptorCadenaInboundCommand	no-aplica
 CambiarNivelServicioSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 CambiarPrioridadConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 CambiarSegundoFactorDelTenantPorPlataformaCommand	no-aplica

@@ -47,6 +47,11 @@ Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: Tiene
 # alcance de datos es el Tenant entero; como el resto de AutorizacionesLectura, no recorta por cartera. Si la autoridad se abre a
 # otro rol, la Query tiene que recortar por IAlcanceDatosService y esta línea sale.
 Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequerimientosTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQuery] = 1
+# Configuracion de Inbound del Tenant TCE (IN-40b): una fila por Tenant con los interruptores de las cadenas y el alta por CIF, y su
+# historial; configuracion del Tenant entero, no filas de una cartera. Decide la capacidad GobernarInbound de IAutorizacionInbound
+# (solo el Administrador en su propio Tenant, que no tiene Asignacion de Cartera) mas la linea Inbound vigente. Si la lectura se
+# abre a un rol con cartera, sigue sin haber fila que recortar: la linea solo sale si la Query empieza a leer datos de una cartera.
+Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.ConfiguracionTenant.ObtenerConfiguracionInboundQuery] = 1
 # Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,
 # solo origen el Tenant TEC) y el nombre, el puesto y la Empresa de los Trabajadores propios. Como ObtenerRequerimientosTec, solo
 # para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant

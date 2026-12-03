@@ -945,6 +945,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
+        // Configuración de Inbound del Tenant TCE (IN-40b): la entidad vive en Domain.Inbound.Configuracion y las
+        // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
+        // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.
+        ("ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler", "IConfiguracionInboundTenantRepository"),
         // Plantillas de requisitos del Tenant TCE (B-14): un requisito se acredita con un Tipo de documento del catálogo
         // propio y puede adoptar un requisito del catálogo base; el alta comprueba que la Actividad, el riesgo, el Centro o
         // la Empresa Cliente empresarial existen, solo por su Id. El requisito propio crea su Tipo de documento.
