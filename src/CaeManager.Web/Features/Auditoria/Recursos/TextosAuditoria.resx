@@ -156,4 +156,10 @@
   <data name="Accion_CredencialRevocada" xml:space="preserve">
     <value>Credencial revocada</value>
   </data>
+  <data name="Accion_ContratoAceptado" xml:space="preserve">
+    <value>Contrato de acceso aceptado</value>
+  </data>
+  <data name="Accion_ContratoRechazado" xml:space="preserve">
+    <value>Contrato de acceso rechazado</value>
+  </data>
 </root>
