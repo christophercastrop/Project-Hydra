@@ -189,19 +189,19 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     public async Task Decidir_un_contrato_acepta_un_Pendiente_y_su_rechazo_es_final()
     {
         var aceptado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
-            new DecidirContratoAccesoTecCommand(_pendiente, true), default));
+            new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default));
         aceptado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
         (await EstadoAsync(_pendiente)).Should().Be("Activo");
         (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
 
         var rechazado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
-            new DecidirContratoAccesoTecCommand(_otroPendiente, false), default));
+            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default));
         rechazado.Valor.Should().Be(ResultadoDecisionContratoTec.Rechazado);
         (await EstadoAsync(_otroPendiente)).Should().Be("Rechazado");
         (await AuditoriasAsync(_otroPendiente, RegistroAuditoria.AccionContratoRechazado)).Should().Be(1);
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
-            new DecidirContratoAccesoTecCommand(_otroPendiente, true), default)))
+            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Aceptar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoPendiente.Codigo, "el rechazo de un contrato es final");
         (await EstadoAsync(_otroPendiente)).Should().Be("Rechazado");
         (await AuditoriasAsync(_otroPendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
@@ -239,12 +239,12 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Otro_Tenant_TEC_no_decide_ni_asigna_ni_retira_por_el_Tenant_TEC()
     {
-        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, true), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)))
             .EsExitoso.Should().BeTrue();
         var deAna = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default))).Valor;
 
-        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_otroPendiente, false), default)))
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "el contrato no está vinculado con OTRO_TEC");
         (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
 
@@ -279,10 +279,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_Administrador_del_Tenant_TCE_no_decide_su_propio_contrato_por_el_Command()
     {
-        (await EjecutarAsync(_tce.Id, _adminTce, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, true), default)))
+        (await EjecutarAsync(_tce.Id, _adminTce, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo,
                 "un contrato del propio Tenant no está entre los vinculados como Tenant TEC");
-        (await EjecutarAsync(_tce.Id, _adminTce, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, false), default)))
+        (await EjecutarAsync(_tce.Id, _adminTce, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Rechazar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "ni lo rechaza");
         (await EjecutarAsync(_tce.Id, _adminTce, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo, "el Tenant TCE no se confirma a sí mismo");
@@ -301,8 +301,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         var errores = new List<Error>
         {
-            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, true), default), Roles.GestorCae)).Error,
-            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_otroPendiente, false), default), Roles.GestorCae)).Error,
+            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default), Roles.GestorCae)).Error,
+            (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default), Roles.GestorCae)).Error,
             (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default), Roles.GestorCae)).Error,
             (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Asignar().Handle(
                 new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default), Roles.GestorCae)).Error,
@@ -318,6 +318,30 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "solo la del Administrador");
         (await AsignacionVigenteAsync(deAna)).Should().BeTrue();
         await NoLeeAsync("nada de lo que intentó el Gestor CAE abre C3");
+    }
+
+    /// <summary>
+    /// «Todo o nada» contra la base real: Application deja pasar a quien dice ser Administrador, pero la cuenta es la de un
+    /// Gestor CAE y la función de decidir responde 42501 a mitad de la transacción. No queda la confirmación del par, ni
+    /// un contrato aceptado, ni una fila de auditoría.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_base_deniega_a_mitad_de_confirmar_el_par_no_queda_ni_la_confirmacion_ni_un_contrato_aceptado()
+    {
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default), Roles.Administrador))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        (await ConfirmacionesAsync(_tec.Id, _usuarioTec)).Should().Be((0, 0), "la confirmación del par se deshace con la transacción");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default), Roles.Administrador))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar", "un rechazo irreversible exige cuenta de Administrador en la base");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
+        await NoLeeAsync("nada de lo denegado abre C3");
     }
 
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
@@ -389,6 +413,12 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tec.Id);
         return await contexto.RegistrosAuditoria.CountAsync(r =>
             r.EntidadId == contrato && r.Accion == accion && r.TenantId == _tec.Id && r.ActorRealUsuarioId == _usuarioTec);
+    }
+
+    private async Task<int> AuditoriasDeCualquieraAsync(string accion)
+    {
+        await using var contexto = Contexto(_tec.Id);
+        return await contexto.RegistrosAuditoria.CountAsync(r => r.Accion == accion);
     }
 
     private async Task<(int Total, int Vigentes)> ConfirmacionesAsync(Guid tenant, Guid usuario)

@@ -37,6 +37,17 @@ public enum ResultadoDecisionContratoTec
 /// del Tenant TEC. La función toma el Tenant TEC y el usuario del contexto firmado y repite la autoridad (Administrador del
 /// Tenant TEC). No escribe auditoría: la escribe quien llama, en la misma transacción.
 /// </summary>
+/// <summary>
+/// Lo que el Administrador del Tenant TEC decide sobre un contrato de acceso. <see cref="SinDecidir"/> es el valor por
+/// defecto a propósito: rechazar es final, así que ninguna petición incompleta puede acabar en un rechazo.
+/// </summary>
+public enum DecisionContratoTec
+{
+    SinDecidir = 0,
+    Aceptar = 1,
+    Rechazar = 2,
+}
+
 public interface IDecisorContratoAccesoTec
 {
     Task<ResultadoDecisionContratoTec> DecidirAsync(Guid contratoAccesoId, bool aceptar, CancellationToken cancellationToken = default);
@@ -70,6 +81,13 @@ public static class DecisionesTenantTecErrores
 
     public static readonly Error YaDecidido = Error.Crear(
         "DecisionesTenantTec.YaDecidido", "Ya tomaste esta misma decisión sobre este cliente.");
+
+    /// <summary>La carrera de dos decisiones sobre el mismo par: la que pierde no sabe cuál quedó, así que no afirma ninguna.</summary>
+    public static readonly Error DecididoALaVez = Error.Crear(
+        "DecisionesTenantTec.DecididoALaVez", "Alguien de tu organización decidió sobre este cliente a la vez: vuelve a cargar la página.");
+
+    public static readonly Error DecisionSinIndicar = Error.Crear(
+        "DecisionesTenantTec.DecisionSinIndicar", "Indica si aceptas o rechazas el contrato de acceso.");
 
     public static readonly Error CentroNoEsDelContrato = Error.Crear(
         "DecisionesTenantTec.CentroNoEsDelContrato",

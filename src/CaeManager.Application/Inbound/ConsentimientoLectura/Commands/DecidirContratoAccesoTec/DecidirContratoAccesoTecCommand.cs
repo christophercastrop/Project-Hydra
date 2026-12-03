@@ -10,20 +10,23 @@ using MediatR;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 
 /// <summary>
-/// El Administrador del Tenant TEC acepta (<paramref name="Aceptar"/> = true) o rechaza un contrato de acceso que un Tenant
+/// El Administrador del Tenant TEC acepta o rechaza (<paramref name="Decision"/>) un contrato de acceso que un Tenant
 /// TCE le dejó Pendiente de confirmar (B-09b; es la transición <c>ContratoAcceso.ConfirmarPorTenantContratista</c> o
 /// <c>RechazarPorTenantContratista</c>, hecha por la función de la base porque el contrato es del Tenant TCE).
 /// <b>Rechazar es irreversible</b>: el contrato queda Rechazado para siempre (<c>TR_ContratosAcceso_RechazoFinal</c>) y el
 /// resultado lo dice (<see cref="ResultadoDecisionContratoTec.Rechazado"/>); quien llame tiene que haberlo advertido antes.
+/// Por eso la decisión no es un booleano: el valor por defecto de <see cref="DecisionContratoTec"/> no decide nada, y una
+/// petición que pierda el campo se rechaza en vez de rechazar el contrato para siempre.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record DecidirContratoAccesoTecCommand(Guid ContratoAccesoId, bool Aceptar) : ICommand<ResultadoDecisionContratoTec>;
+public record DecidirContratoAccesoTecCommand(Guid ContratoAccesoId, DecisionContratoTec Decision) : ICommand<ResultadoDecisionContratoTec>;
 
 public class DecidirContratoAccesoTecCommandValidator : AbstractValidator<DecidirContratoAccesoTecCommand>
 {
     public DecidirContratoAccesoTecCommandValidator()
     {
         RuleFor(c => c.ContratoAccesoId).NotEmpty();
+        RuleFor(c => c.Decision).Must(d => d is DecisionContratoTec.Aceptar or DecisionContratoTec.Rechazar);
     }
 }
 
@@ -55,6 +58,10 @@ public class DecidirContratoAccesoTecCommandHandler(
         if (autoridad.EsFallido)
             return Result.Fallo<ResultadoDecisionContratoTec>(autoridad.Error);
 
+        // También aquí, y no solo en el validador: sin esto un valor por defecto caería en el rechazo, que es final.
+        if (request.Decision is not (DecisionContratoTec.Aceptar or DecisionContratoTec.Rechazar))
+            return Result.Fallo<ResultadoDecisionContratoTec>(DecisionesTenantTecErrores.DecisionSinIndicar);
+
         var contrato = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
             .FirstOrDefault(c => c.ContratoAccesoId == request.ContratoAccesoId);
         if (contrato is null)
@@ -65,7 +72,7 @@ public class DecidirContratoAccesoTecCommandHandler(
         var decidido = ResultadoDecisionContratoTec.NadaQueDecidir;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, request.Aceptar, ct);
+            decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, request.Decision == DecisionContratoTec.Aceptar, ct);
             switch (decidido)
             {
                 case ResultadoDecisionContratoTec.DenegadoPorLaBase:

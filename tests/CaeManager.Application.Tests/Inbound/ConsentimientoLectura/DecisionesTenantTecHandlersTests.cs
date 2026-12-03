@@ -166,10 +166,25 @@ public class DecisionesTenantTecHandlersTests
     [Fact]
     public async Task Decidir_un_contrato_no_vinculado_o_que_ya_no_espera_no_llama_a_la_base()
     {
-        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(Guid.NewGuid(), true), default))
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(Guid.NewGuid(), DecisionContratoTec.Aceptar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo);
-        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_activo.ContratoAccesoId, false), default))
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_activo.ContratoAccesoId, DecisionContratoTec.Rechazar), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoPendiente.Codigo);
+
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    // Rechazar es final: una petición sin decisión (el valor por defecto) o con un valor fuera del enum no decide nada.
+    [Theory]
+    [InlineData(default(DecisionContratoTec))]
+    [InlineData((DecisionContratoTec)7)]
+    public async Task Una_decision_sin_indicar_no_rechaza_el_contrato(DecisionContratoTec decision)
+    {
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, decision), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecisionSinIndicar.Codigo);
+        new DecidirContratoAccesoTecCommandValidator().Validate(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, decision))
+            .IsValid.Should().BeFalse();
 
         _decisor.Llamadas.Should().BeEmpty();
         _auditoria.Registros.Should().BeEmpty();
@@ -183,7 +198,8 @@ public class DecisionesTenantTecHandlersTests
     {
         _decisor.Respuestas[_pendiente.ContratoAccesoId] = esperado;
 
-        var resultado = await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, aceptar), default);
+        var resultado = await Decidir().Handle(new DecidirContratoAccesoTecCommand(
+            _pendiente.ContratoAccesoId, aceptar ? DecisionContratoTec.Aceptar : DecisionContratoTec.Rechazar), default);
 
         resultado.Valor.Should().Be(esperado);
         _decisor.Llamadas.Should().Equal((_pendiente.ContratoAccesoId, aceptar));
@@ -200,7 +216,7 @@ public class DecisionesTenantTecHandlersTests
     {
         _decisor.Respuestas[_pendiente.ContratoAccesoId] = respuesta;
 
-        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, false), default))
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, DecisionContratoTec.Rechazar), default))
             .Error.Codigo.Should().Be(codigo);
 
         _auditoria.Registros.Should().BeEmpty();
@@ -273,7 +289,7 @@ public class DecisionesTenantTecHandlersTests
         _unitOfWork.LanzarAlGuardar = new DbUpdateException("carrera", new ExcepcionPostgresFalsa("23505"));
 
         (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default))
-            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaDecidido.Codigo);
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.DecididoALaVez.Codigo, "quien pierde la carrera no sabe qué decisión quedó");
 
         _descarte.VecesDescartado.Should().Be(1);
     }
@@ -287,12 +303,14 @@ public class DecisionesTenantTecHandlersTests
         var ajeno = NuevoTrabajador(Guid.NewGuid());
         var eliminado = NuevoTrabajador(_tenantPropio);
         eliminado.MarcarComoEliminado(Guid.NewGuid());
+        var anonimizado = NuevoTrabajador(_tenantPropio);
+        anonimizado.Anonimizar(DateTime.UtcNow);
 
         (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(Guid.NewGuid(), _activo.CentroId, ana.Id), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo);
         (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, Guid.NewGuid(), ana.Id), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.CentroNoEsDelContrato.Codigo);
-        foreach (var trabajador in new[] { ajeno.Id, eliminado.Id, Guid.NewGuid() })
+        foreach (var trabajador in new[] { ajeno.Id, eliminado.Id, anonimizado.Id, Guid.NewGuid() })
             (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, trabajador), default))
                 .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
 
@@ -334,6 +352,20 @@ public class DecisionesTenantTecHandlersTests
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo);
     }
 
+    [Fact]
+    public async Task Dos_retiradas_a_la_vez_dejan_pasar_una()
+    {
+        var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+        _repositorio.Asignaciones.Add(asignacion);
+        _unitOfWork.LanzarAlGuardar = new DbUpdateException("carrera", new ExcepcionPostgresFalsa("23514"));
+
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo, "el disparador no deja retirar dos veces");
+
+        _descarte.VecesDescartado.Should().Be(1);
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
     private DecidirContratoAccesoTecCommandHandler Decidir(
@@ -360,7 +392,7 @@ public class DecisionesTenantTecHandlersTests
 
     private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
     [
-        (await Decidir(usuario, puerta, actor).Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, false), default)).Error,
+        (await Decidir(usuario, puerta, actor).Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, DecisionContratoTec.Rechazar), default)).Error,
         (await Par(usuario, puerta, actor).Handle(new DecidirTenantTceCommand(_tenantTce, true), default)).Error,
         (await Asignar(usuario, puerta, actor).Handle(
             new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid()), default)).Error,

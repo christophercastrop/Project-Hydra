@@ -125,7 +125,7 @@ public class DecidirTenantTceCommandHandler(
                 // Dos decisiones a la vez: el índice único filtrado (una vigente por par) o el disparador que no deja
                 // sustituir dos veces dejan pasar una.
                 descarteCambios.DescartarCambiosPendientes();
-                return Result.Fallo(DecisionesTenantTecErrores.YaDecidido);
+                return Result.Fallo(DecisionesTenantTecErrores.DecididoALaVez);
             }
 
             if (!request.Confirmar)
