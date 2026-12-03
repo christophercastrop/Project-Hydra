@@ -119,6 +119,18 @@ public class ConectarExtensionInstalacionTests : BunitContext
     }
 
     [Fact]
+    public void La_pagina_usa_la_cabecera_del_design_system_con_un_unico_h1_y_la_accion_de_generar_en_ella()
+    {
+        var cut = Renderizar(null);
+
+        cut.FindAll("h1").Should().ContainSingle();
+        cut.Find("header.cabecera-pagina h1.titulo-pagina").TextContent.Should().Be("Conectar extensión de navegador");
+        cut.Find("header.cabecera-pagina p.cabecera-pagina-descripcion").TextContent.Should().Contain("Genera un token");
+        cut.FindAll("header.cabecera-pagina .acciones-cabecera button").Select(b => b.TextContent.Trim())
+            .Should().Equal("Generar token");
+    }
+
+    [Fact]
     public void La_instalacion_esta_a_la_vista_antes_de_generar_el_token()
     {
         var cut = Renderizar(null);
