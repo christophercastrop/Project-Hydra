@@ -215,6 +215,43 @@ public class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifetime
         tceDesdeOtro.UltimaLecturaUtc.Should().BeNull("la traza de las lecturas de TEC no es de OTRO_TEC");
     }
 
+    /// <summary>
+    /// El cierre real corta la lectura aunque el fin contratado sea indefinido, y el Tenant TEC lo ve: la función y el lector
+    /// reales llevan <c>FechaCierreReal</c> no nulo hasta <see cref="ObtenerQuienLeeQuery"/>, que da el contrato sin vigor y
+    /// al Tenant TCE como <see cref="EstadoLecturaTenantTce.SinContratoEnVigor"/> (revisión de B-09b, PR 1).
+    /// </summary>
+    [Fact]
+    public async Task El_cierre_real_de_ayer_sin_fin_contratado_corta_la_lectura_y_el_Tenant_TEC_lo_ve_sin_vigor()
+    {
+        await LeeAsync("antes del cierre, con las cuatro condiciones");
+        var ayer = _hoy.AddDays(-1);
+
+        // Lo cierra su Tenant propietario, el Tenant TCE, bajo el runtime.
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+            contrato.FechaFin.Should().BeNull("el contrato del caso no tiene fin contratado");
+            contrato.Finalizar(ayer);
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync("el cierre real de ayer corta la lectura aunque no haya fin contratado");
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var vinculado = (await new LectorContratosVinculadosTecEnBase(contexto).ContratosVinculadosAsync())
+                .Should().ContainSingle().Subject;
+            vinculado.ContratoAccesoId.Should().Be(_contrato);
+            vinculado.FechaFin.Should().BeNull();
+            vinculado.FechaCierreReal.Should().Be(ayer, "la función real devuelve el cierre real, que es donde corta el gate D10");
+
+            var quien = await Quien(contexto, Usuario(_tec.Id, _usuarioTec)).Handle(new ObtenerQuienLeeQuery(), default);
+            var tce = quien!.TenantsTce.Should().ContainSingle().Subject;
+            tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
+            tce.Contratos.Should().ContainSingle().Which.EnVigor.Should().BeFalse("el cierre real ya pasó");
+        }
+    }
+
     private static DarConsentimientoLecturaCommandHandler Dar(CaeManagerDbContext c, ICurrentUserService u) =>
         new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c);
 

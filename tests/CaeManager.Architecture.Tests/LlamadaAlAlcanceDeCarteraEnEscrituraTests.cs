@@ -641,7 +641,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "consentimiento único de lectura documental del Tenant TEC y revocación de la lectura de un Tenant TCE (B-09b): " +
             "plano de Propiedad, con la misma autoridad que AutorizacionesLectura (AutorizacionLecturaAutoridad, solo rol " +
             "Administrador, alcance null); escriben ConsentimientosLecturaDocumental y RevocacionesLecturaTenantTce, que no " +
-            "tienen cartera. Vale SOLO mientras la autoridad sea únicamente Administrador, como AutorizacionesLectura",
+            "tienen cartera. La PR 2 añade, con la misma autoridad (AutoridadDecisionTenantTec), ConfirmacionesTenantTce, la " +
+            "decisión de un contrato de acceso del Tenant TCE por app_inbound_tec_decidir_contrato y " +
+            "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
+            "Administrador es el Tenant entero, así que no hay cartera que recortar. Vale SOLO mientras la autoridad sea " +
+            "únicamente Administrador, como AutorizacionesLectura",
         ["Comercial"] =
             "estado comercial y suscripción del Tenant: plano Comercial, autorizado por " +
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
@@ -833,12 +837,13 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
 
     /// <summary>
     /// La exención de <c>ConsentimientoLectura</c> es por carpeta, y su motivo (solo el Administrador, filas sin cartera)
-    /// vale para las cuatro escrituras de B-09b PR 1. Una escritura nueva en la carpeta (por ejemplo, las de asignación de
-    /// la PR 2, que tocan Trabajadores) heredaría la exención sin que nadie la mire: este test se pone en rojo para que
-    /// quien la añada decida si comprueba la cartera o amplía el motivo, y actualice la lista.
+    /// vale para las cuatro escrituras de B-09b PR 1 y las cuatro de la PR 2 (decidir contrato, decidir el par, asignar y
+    /// retirar un Trabajador; el motivo se amplió en el mismo diff). Una escritura nueva en la carpeta heredaría la exención
+    /// sin que nadie la mire: este test se pone en rojo para que quien la añada decida si comprueba la cartera o amplía el
+    /// motivo, y actualice la lista.
     /// </summary>
     [Fact]
-    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_cuatro_escrituras_de_hoy()
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_ocho_escrituras_de_hoy()
     {
         const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
         var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
@@ -855,12 +860,16 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
 
         escrituras.Should().Equal(
             [
+                "AsignarTrabajadorContratoAccesoCommandHandler",
                 "DarConsentimientoLecturaCommandHandler",
+                "DecidirContratoAccesoTecCommandHandler",
+                "DecidirTenantTceCommandHandler",
                 "RestablecerLecturaTenantTceCommandHandler",
+                "RetirarTrabajadorContratoAccesoCommandHandler",
                 "RevocarConsentimientoLecturaCommandHandler",
                 "RevocarLecturaTenantTceCommandHandler",
             ],
-            "la exención por carpeta de ConsentimientoLectura se justificó para estas cuatro escrituras; una nueva tiene " +
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas ocho escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
     }
 

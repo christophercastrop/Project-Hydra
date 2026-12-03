@@ -254,6 +254,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);""")] = 1,
 
+        // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
+        // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
+        // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y
+        // la línea Inbound vigente del Tenant TCE, y solo cambia Pendiente de confirmar a Activo o Rechazado. Los dos
+        // parámetros (el contrato y la decisión) van interpolados como parámetros de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorContratoAccesoTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<string?>($"SELECT app_inbound_tec_decidir_contrato({contratoAccesoId}, {aceptar}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista

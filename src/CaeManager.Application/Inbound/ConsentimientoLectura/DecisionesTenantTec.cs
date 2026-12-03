@@ -1,0 +1,162 @@
+using System.Text.Json;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+
+namespace CaeManager.Application.Inbound.ConsentimientoLectura;
+
+/// <summary>Lo que respondió la base al decidir un contrato de acceso Pendiente de confirmar.</summary>
+public enum ResultadoDecisionContratoTec
+{
+    /// <summary>Pendiente de confirmar → Activo.</summary>
+    Aceptado,
+
+    /// <summary>Pendiente de confirmar → Rechazado. Es final: ni la base ni la aplicación lo deshacen.</summary>
+    Rechazado,
+
+    /// <summary>
+    /// La función devolvió NULL: el contrato no existe, no está vinculado con el Tenant TEC del contexto, ya no está
+    /// Pendiente de confirmar o el Tenant TCE no tiene la línea Inbound vigente (DN-7). No cambió nada.
+    /// </summary>
+    NadaQueDecidir,
+
+    /// <summary>
+    /// La base respondió 42501: el usuario del contexto firmado no es Administrador con cuenta del propio Tenant TEC (por
+    /// ejemplo, quien lo administra por encargo o un Operador CAE externo). Falla cerrado; no se «arregla» aquí.
+    /// </summary>
+    DenegadoPorLaBase,
+}
+
+/// <summary>
+/// Acepta o rechaza un contrato de acceso del Tenant TCE que está Pendiente de confirmar, por la función
+/// <c>SECURITY DEFINER</c> <c>app_inbound_tec_decidir_contrato(uuid, boolean)</c> (migración
+/// <c>AnadeAsignacionYCorteLecturaInbound</c>): el contrato vive en el Tenant TCE y RLS lo oculta, como debe, a la conexión
+/// del Tenant TEC. La función toma el Tenant TEC y el usuario del contexto firmado y repite la autoridad (Administrador del
+/// Tenant TEC). No escribe auditoría: la escribe quien llama, en la misma transacción.
+/// </summary>
+public interface IDecisorContratoAccesoTec
+{
+    Task<ResultadoDecisionContratoTec> DecidirAsync(Guid contratoAccesoId, bool aceptar, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Errores de negocio de lo que decide el Tenant TEC sobre los contratos de acceso, la confirmación del par y las
+/// asignaciones de sus Trabajadores (B-09b, PR 2). Los ve el Administrador del Tenant TEC: sin jerga interna. Deuda
+/// terminológica: «cliente» a secas es aquí el Tenant TCE (el Cliente empresarial de la Relación Empresarial), como en
+/// <see cref="ConsentimientoLecturaErrores"/>.
+/// </summary>
+public static class DecisionesTenantTecErrores
+{
+    /// <summary>Bajo impersonación o con una Sesión Privilegiada de plataforma no se decide nada en nombre del Tenant TEC.</summary>
+    public static readonly Error SinActuarEnNombreDeOtro = Error.Crear(
+        "DecisionesTenantTec.SinActuarEnNombreDeOtro",
+        "Esta decisión solo la puede tomar el Administrador de la organización con su propia cuenta, no en nombre de otra persona ni desde un acceso de soporte.");
+
+    /// <summary>La base exige una cuenta Administrador del propio Tenant TEC; el encargo de administración no basta.</summary>
+    public static readonly Error SoloAdministradorConCuentaPropia = Error.Crear(
+        "DecisionesTenantTec.SoloAdministradorConCuentaPropia",
+        "Solo un Administrador con cuenta en tu organización puede responder a un contrato de acceso.");
+
+    /// <summary>Un único error para «no existe», «no está vinculado contigo» y «es de otro»: la respuesta no sirve de oráculo.</summary>
+    public static readonly Error ContratoNoEncontrado = Error.Crear(
+        "DecisionesTenantTec.ContratoNoEncontrado", "No encontramos este contrato de acceso entre los tuyos.");
+
+    public static readonly Error ContratoNoPendiente = Error.Crear(
+        "DecisionesTenantTec.ContratoNoPendiente",
+        "Este contrato de acceso ya no espera tu respuesta: ya se aceptó, se rechazó (un rechazo no se puede deshacer) o se dio de baja.");
+
+    public static readonly Error YaDecidido = Error.Crear(
+        "DecisionesTenantTec.YaDecidido", "Ya tomaste esta misma decisión sobre este cliente.");
+
+    public static readonly Error CentroNoEsDelContrato = Error.Crear(
+        "DecisionesTenantTec.CentroNoEsDelContrato",
+        "El centro de trabajo ya no es el de este contrato de acceso: vuelve a cargar la página.");
+
+    public static readonly Error YaAsignado = Error.Crear(
+        "DecisionesTenantTec.YaAsignado", "Este trabajador ya está asignado a este contrato de acceso.");
+
+    /// <summary>Un único error para «no existe» y «es de otro Tenant».</summary>
+    public static readonly Error AsignacionNoEncontrada = Error.Crear(
+        "DecisionesTenantTec.AsignacionNoEncontrada", "No encontramos esta asignación.");
+
+    public static readonly Error YaRetirada = Error.Crear(
+        "DecisionesTenantTec.YaRetirada", "Esta asignación ya estaba retirada.");
+
+    public static Error Invalido(string mensaje) => Error.Crear("DecisionesTenantTec.Invalido", mensaje);
+}
+
+/// <summary>
+/// La autoridad de los Commands del Tenant TEC de B-09b, PR 2, en este orden y antes de leer nada:
+/// <list type="number">
+/// <item>la capacidad ParticipanteTec de <see cref="IAutorizacionInbound"/> (DN-2);</item>
+/// <item>ninguna Sesión Privilegiada de plataforma, revalidada (<see cref="ISesionPrivilegiadaActual.RevalidarAsync"/>, que
+/// es la que vale en un punto de mutación), y ninguna impersonación (Usuario simulado distinto del Actor real). Ya las niega
+/// <c>AutorizacionEscrituraBehavior</c> y el rol efectivo nulo del plano 3; aquí se repite porque decidir por el Tenant TEC
+/// no se hace nunca en nombre de otro;</item>
+/// <item>el rol efectivo Administrador (<see cref="AutorizacionLecturaAutoridad"/>, B9-2) con usuario resuelto.</item>
+/// </list>
+/// No se amplía al encargo ni a otro rol: B9-2 no lo decide. La base repite la parte que puede (la función de decidir exige
+/// Administrador con cuenta del propio Tenant TEC; las tablas, RLS por Tenant).
+/// </summary>
+internal static class AutoridadDecisionTenantTec
+{
+    public static async Task<Result<Guid>> ComprobarAsync(
+        IAutorizacionInbound autorizacionInbound,
+        ISesionPrivilegiadaActual sesionPrivilegiada,
+        IActorAuditoria actorAuditoria,
+        ICurrentUserService currentUserService,
+        CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (await sesionPrivilegiada.RevalidarAsync(cancellationToken) is not null)
+            return Result.Fallo<Guid>(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro);
+
+        var actor = await actorAuditoria.ObtenerAsync();
+        if (actor.UsuarioSimuladoId is { } simulado && simulado != actor.ActorRealUsuarioId)
+            return Result.Fallo<Guid>(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
+            || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        return Result.Exito(usuarioId);
+    }
+}
+
+/// <summary>
+/// La fila de auditoría de una decisión sobre un contrato de acceso (<see cref="RegistroAuditoria.AccionContratoAceptado"/>
+/// y <see cref="RegistroAuditoria.AccionContratoRechazado"/>), en el Tenant TEC que decide. Mismo criterio dual que
+/// <c>RegistroExportacionService</c>: autor (el simulado si lo hubiera) y Actor real por separado. El repositorio lanza si
+/// el guardado falla, y quien llama lo hace dentro de <see cref="ITransaccionDeComando"/>: sin fila no hay transición.
+/// </summary>
+internal static class AuditoriaDecisionContratoTec
+{
+    private const string EntidadContratoAcceso = "ContratoAcceso";
+
+    public static async Task RegistrarAsync(
+        IRegistroAccesoDatoSensibleRepository repositorio, IActorAuditoria actorAuditoria, Guid contratoAccesoId,
+        Guid tenantTceId, ResultadoDecisionContratoTec resultado, CancellationToken cancellationToken)
+    {
+        var actor = await actorAuditoria.ObtenerAsync();
+        var (accion, estado) = resultado == ResultadoDecisionContratoTec.Aceptado
+            ? (RegistroAuditoria.AccionContratoAceptado, "Activo")
+            : (RegistroAuditoria.AccionContratoRechazado, "Rechazado");
+
+        await repositorio.GuardarAsync(new RegistroAuditoria(
+            EntidadContratoAcceso,
+            contratoAccesoId,
+            accion,
+            datosAntes: JsonSerializer.Serialize(new { Estado = "PendienteDeConfirmar", TenantTceId = tenantTceId }),
+            datosDespues: JsonSerializer.Serialize(new { Estado = estado, TenantTceId = tenantTceId }),
+            usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
+            tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),
+            actorRealUsuarioId: actor.ActorRealUsuarioId,
+            viaAcceso: (TipoViaAccesoAuditoria)actor.Via,
+            viaAccesoId: actor.ViaAccesoId), cancellationToken);
+    }
+}

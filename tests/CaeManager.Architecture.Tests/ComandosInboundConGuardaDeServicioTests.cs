@@ -53,6 +53,15 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce.RestablecerLecturaTenantTceCommand"] =
             "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
+        // B-09b, PR 2: decidir un contrato de acceso o el par y asignar o retirar Trabajadores también son del lado del Tenant TEC.
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommand"] =
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador); la función de la base exige además Administrador con cuenta propia",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommand"] =
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommand"] =
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso.RetirarTrabajadorContratoAccesoCommand"] =
+            "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador)",
     };
 
     private static IReadOnlyList<Type> Comandos() =>

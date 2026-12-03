@@ -1,0 +1,446 @@
+using System.Data.Common;
+using System.Reflection;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Trabajadores;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ConsentimientoLectura;
+
+/// <summary>
+/// Lo que decide el Tenant TEC sobre los contratos de acceso, el par y las asignaciones (B-09b, PR 2), por código de error:
+/// sin ParticipanteTec, sin rol Administrador, Gestor CAE, impersonación, contrato no vinculado, ya decidido, la base que
+/// deniega y las carreras. Ninguna denegación escribe ni llega a leer los contratos vinculados.
+/// </summary>
+public class DecisionesTenantTecHandlersTests
+{
+    private const string Administrador = "Administrador";
+
+    private readonly Guid _tenantPropio = Guid.NewGuid();
+    private readonly Guid _tenantTce = Guid.NewGuid();
+    private readonly Guid _otroTce = Guid.NewGuid();
+    private readonly RepositorioFalso _repositorio = new();
+    private readonly LectorFalso _lector = new();
+    private readonly DecisorFalso _decisor = new();
+    private readonly AuditoriaFalsa _auditoria = new();
+    private readonly UnitOfWorkQueAnota _unitOfWork = new();
+    private readonly DescarteCambiosPendientesFalso _descarte = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
+    private readonly List<Trabajador> _trabajadores = [];
+    private readonly ContratoVinculadoTecDto _activo;
+    private readonly ContratoVinculadoTecDto _pendiente;
+    private readonly ContratoVinculadoTecDto _otroPendiente;
+
+    public DecisionesTenantTecHandlersTests()
+    {
+        _activo = Contrato(_tenantTce, "Activo");
+        _pendiente = Contrato(_tenantTce, "PendienteDeConfirmar");
+        _otroPendiente = Contrato(_tenantTce, "PendienteDeConfirmar");
+        _lector.Contratos.AddRange([_activo, _pendiente, _otroPendiente]);
+    }
+
+    private static UsuarioConPapel Admin() => new(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen);
+
+    // ── Autoridad ─────────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    public async Task Sin_ParticipanteTec_nadie_decide_ni_asigna_y_no_se_lee_nada(string rol)
+    {
+        var usuario = new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen);
+
+        foreach (var resultado in await EjecutarTodosAsync(usuario, new AutorizacionInbound(usuario)))
+            resultado.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    [InlineData(null)]
+    public async Task Con_la_puerta_abierta_un_rol_que_no_es_Administrador_se_queda_en_SoloAdministrador(string? rol)
+    {
+        var usuario = new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen);
+
+        foreach (var resultado in await EjecutarTodosAsync(usuario, new PuertaQuePermite()))
+            resultado.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    [Fact]
+    public async Task Bajo_impersonacion_ni_el_Administrador_decide_ni_asigna()
+    {
+        var actorReal = Guid.NewGuid();
+        var actor = new ActorFijo(new ActorAuditoria(actorReal, Guid.NewGuid(), TipoViaAcceso.Normal, null));
+
+        foreach (var resultado in await EjecutarTodosAsync(Admin(), new PuertaQuePermite(), actor))
+            resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
+
+        AssertNadaEscritoNiLeido();
+    }
+
+    // ── Decidir un contrato ───────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Decidir_un_contrato_no_vinculado_o_que_ya_no_espera_no_llama_a_la_base()
+    {
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(Guid.NewGuid(), true), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo);
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_activo.ContratoAccesoId, false), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoPendiente.Codigo);
+
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, ResultadoDecisionContratoTec.Aceptado, RegistroAuditoria.AccionContratoAceptado)]
+    [InlineData(false, ResultadoDecisionContratoTec.Rechazado, RegistroAuditoria.AccionContratoRechazado)]
+    public async Task Decidir_un_contrato_pendiente_lo_cambia_y_lo_audita_en_la_misma_transaccion(
+        bool aceptar, ResultadoDecisionContratoTec esperado, string accion)
+    {
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = esperado;
+
+        var resultado = await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, aceptar), default);
+
+        resultado.Valor.Should().Be(esperado);
+        _decisor.Llamadas.Should().Equal((_pendiente.ContratoAccesoId, aceptar));
+        var registro = _auditoria.Registros.Should().ContainSingle().Subject;
+        registro.Accion.Should().Be(accion);
+        registro.EntidadId.Should().Be(_pendiente.ContratoAccesoId);
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(ResultadoDecisionContratoTec.NadaQueDecidir, "DecisionesTenantTec.ContratoNoPendiente")]
+    [InlineData(ResultadoDecisionContratoTec.DenegadoPorLaBase, "DecisionesTenantTec.SoloAdministradorConCuentaPropia")]
+    public async Task Si_la_base_no_decide_no_hay_auditoria_y_la_transaccion_se_deshace(ResultadoDecisionContratoTec respuesta, string codigo)
+    {
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = respuesta;
+
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, false), default))
+            .Error.Codigo.Should().Be(codigo);
+
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    // ── Decidir el par ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Confirmar_el_par_acepta_los_contratos_que_esperan_y_salta_el_que_ya_no_espera()
+    {
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.NadaQueDecidir;
+
+        var resultado = await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default);
+
+        resultado.Valor.Should().Be(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 1));
+        _repositorio.Confirmaciones.Should().ContainSingle().Which.DaLectura.Should().BeTrue();
+        _decisor.Llamadas.Select(l => l.Contrato).Should().BeEquivalentTo([_pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId],
+            "solo los Pendientes de confirmar; el Activo no se toca");
+        _decisor.Llamadas.Should().OnlyContain(l => l.Aceptar);
+        _auditoria.Registros.Should().ContainSingle().Which.EntidadId.Should().Be(_pendiente.ContratoAccesoId);
+    }
+
+    [Fact]
+    public async Task Si_la_base_deniega_un_contrato_al_confirmar_el_par_no_queda_nada()
+    {
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.DenegadoPorLaBase;
+
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        _transaccion.Deshechas.Should().Be(1, "la confirmación del par y los contratos aceptados van juntos o no van");
+    }
+
+    [Fact]
+    public async Task Rechazar_el_par_no_rechaza_contratos_y_revertirlo_los_acepta()
+    {
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default)).Valor.Estado
+            .Should().Be(EstadoConfirmacionTenantTce.Rechazado);
+        _decisor.Llamadas.Should().BeEmpty("el rechazo de un contrato es final y el del par no: no se rechaza ninguno");
+
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaDecidido.Codigo);
+
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default)).Valor
+            .Should().Be(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 2), "el Administrador revierte el rechazo del par");
+
+        _repositorio.Confirmaciones.Should().HaveCount(2);
+        _repositorio.Confirmaciones.Count(c => c.EstaVigente).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_par_con_un_Tenant_sin_contratos_o_con_el_propio_no_se_decide()
+    {
+        (await Par().Handle(new DecidirTenantTceCommand(_otroTce, true), default))
+            .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo);
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantPropio, true), default))
+            .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinContratoVinculado.Codigo);
+
+        _repositorio.Confirmaciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Dos_decisiones_del_par_a_la_vez_dejan_pasar_una()
+    {
+        _unitOfWork.LanzarAlGuardar = new DbUpdateException("carrera", new ExcepcionPostgresFalsa("23505"));
+
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaDecidido.Codigo);
+
+        _descarte.VecesDescartado.Should().Be(1);
+    }
+
+    // ── Asignar y retirar ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Asignar_exige_contrato_vinculado_su_Centro_y_un_Trabajador_propio_vivo()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var ajeno = NuevoTrabajador(Guid.NewGuid());
+        var eliminado = NuevoTrabajador(_tenantPropio);
+        eliminado.MarcarComoEliminado(Guid.NewGuid());
+
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(Guid.NewGuid(), _activo.CentroId, ana.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo);
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, Guid.NewGuid(), ana.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.CentroNoEsDelContrato.Codigo);
+        foreach (var trabajador in new[] { ajeno.Id, eliminado.Id, Guid.NewGuid() })
+            (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, trabajador), default))
+                .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
+
+        _repositorio.Asignaciones.Should().BeEmpty();
+
+        var asignada = await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default);
+        var fila = _repositorio.Asignaciones.Should().ContainSingle().Subject;
+        fila.Id.Should().Be(asignada.Valor);
+        (fila.TenantTceId, fila.CentroId, fila.TrabajadorId).Should().Be((_tenantTce, _activo.CentroId, ana.Id));
+
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo);
+    }
+
+    [Fact]
+    public async Task Dos_asignaciones_a_la_vez_dejan_pasar_una()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        _unitOfWork.LanzarAlGuardar = new DbUpdateException("carrera", new ExcepcionPostgresFalsa("23505"));
+
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo);
+
+        _descarte.VecesDescartado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Retirar_una_asignacion_una_vez_y_la_inexistente_responde_lo_mismo_que_la_ajena()
+    {
+        var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+        _repositorio.Asignaciones.Add(asignacion);
+
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo);
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default)).EsExitoso.Should().BeTrue();
+        asignacion.EstaVigente.Should().BeFalse();
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo);
+    }
+
+    // ── Andamiaje ─────────────────────────────────────────────────────────────────────
+
+    private DecidirContratoAccesoTecCommandHandler Decidir(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario ?? Admin(), _lector, _decisor, _auditoria, _transaccion);
+
+    private DecidirTenantTceCommandHandler Par(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, _repositorio, _decisor, _auditoria, _transaccion,
+            _unitOfWork, _descarte, TimeProvider.System);
+
+    private AsignarTrabajadorContratoAccesoCommandHandler Asignar(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, new TrabajadoresFalsos(_trabajadores), _repositorio,
+            _unitOfWork, _descarte, TimeProvider.System);
+
+    private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        new(puerta ?? new PuertaQuePermite(), new SinSesion(), actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario ?? Admin(), _repositorio, _unitOfWork, _descarte, TimeProvider.System);
+
+    private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
+    [
+        (await Decidir(usuario, puerta, actor).Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, false), default)).Error,
+        (await Par(usuario, puerta, actor).Handle(new DecidirTenantTceCommand(_tenantTce, true), default)).Error,
+        (await Asignar(usuario, puerta, actor).Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, Guid.NewGuid()), default)).Error,
+        (await Retirar(usuario, puerta, actor).Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default)).Error,
+    ];
+
+    private void AssertNadaEscritoNiLeido()
+    {
+        _lector.Llamadas.Should().Be(0, "quien no puede decidir tampoco sondea con qué Tenants hay contratos");
+        _decisor.Llamadas.Should().BeEmpty();
+        _repositorio.Confirmaciones.Should().BeEmpty();
+        _repositorio.Asignaciones.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _transaccion.Ejecutadas.Should().Be(0);
+    }
+
+    private static ContratoVinculadoTecDto Contrato(Guid tenantTce, string estado) =>
+        new(Guid.NewGuid(), tenantTce, "Cliente S.A.", Guid.NewGuid(), "Planta", estado, new DateOnly(2026, 1, 1), null, null);
+
+    private Trabajador NuevoTrabajador(Guid tenantId)
+    {
+        var trabajador = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Alba", "60005301A");
+        // El interceptor sella el Tenant al guardar; aquí no hay base.
+        var propiedad = typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!;
+        if (propiedad.GetSetMethod(nonPublic: true) is { } setter)
+            setter.Invoke(trabajador, [tenantId]);
+        else
+            typeof(EntidadConTenant).GetField($"<{nameof(EntidadConTenant.TenantId)}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(trabajador, tenantId);
+        _trabajadores.Add(trabajador);
+        return trabajador;
+    }
+
+    private sealed class RepositorioFalso : IDecisionesTenantTecRepository
+    {
+        public List<ConfirmacionTenantTce> Confirmaciones { get; } = [];
+        public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
+
+        public Task<ConfirmacionTenantTce?> ObtenerConfirmacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId && c.EstaVigente));
+
+        public void AgregarConfirmacion(ConfirmacionTenantTce confirmacion) => Confirmaciones.Add(confirmacion);
+
+        public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
+            Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Asignaciones.FirstOrDefault(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.EstaVigente));
+
+        public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Asignaciones.FirstOrDefault(a => a.Id == asignacionId));
+
+        public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => Asignaciones.Add(asignacion);
+    }
+
+    private sealed class LectorFalso : ILectorContratosVinculadosTec
+    {
+        public List<ContratoVinculadoTecDto> Contratos { get; } = [];
+        public int Llamadas { get; private set; }
+
+        public Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default)
+        {
+            Llamadas++;
+            return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos);
+        }
+    }
+
+    private sealed class DecisorFalso : IDecisorContratoAccesoTec
+    {
+        public Dictionary<Guid, ResultadoDecisionContratoTec> Respuestas { get; } = [];
+        public List<(Guid Contrato, bool Aceptar)> Llamadas { get; } = [];
+
+        public Task<ResultadoDecisionContratoTec> DecidirAsync(Guid contratoAccesoId, bool aceptar, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add((contratoAccesoId, aceptar));
+            return Task.FromResult(Respuestas.GetValueOrDefault(contratoAccesoId, ResultadoDecisionContratoTec.NadaQueDecidir));
+        }
+    }
+
+    private sealed class AuditoriaFalsa : IRegistroAccesoDatoSensibleRepository
+    {
+        public List<RegistroAuditoria> Registros { get; } = [];
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            Registros.Add(registro);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class UnitOfWorkQueAnota : IUnitOfWork
+    {
+        public int VecesGuardado { get; private set; }
+        public DbUpdateException? LanzarAlGuardar { get; set; }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (LanzarAlGuardar is { } excepcion)
+                throw excepcion;
+            VecesGuardado++;
+            return Task.FromResult(1);
+        }
+    }
+
+    private sealed class PuertaQuePermite : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class SinSesion : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
+    private sealed class TrabajadoresFalsos(List<Trabajador> trabajadores) : ITrabajadoresQueryContext
+    {
+        public IQueryable<Trabajador> Trabajadores => new TestAsyncQueryable<Trabajador>(trabajadores.AsQueryable());
+
+        public IQueryable<DeteccionTrabajador> DeteccionesTrabajador =>
+            new TestAsyncQueryable<DeteccionTrabajador>(new List<DeteccionTrabajador>().AsQueryable());
+    }
+
+    private sealed class TenantActualFalso(Guid? tenantId) : ITenantActual
+    {
+        public Guid? TenantId => tenantId;
+    }
+
+    private sealed class ExcepcionPostgresFalsa(string sqlState) : DbException("violación simulada")
+    {
+        public override string SqlState => sqlState;
+    }
+
+    private sealed class UsuarioConPapel(Guid? usuarioId, string? rol, PapelActivo papel)
+        : CurrentUserServiceFalso(usuarioId, rol), ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+}

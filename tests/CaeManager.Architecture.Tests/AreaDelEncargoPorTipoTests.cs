@@ -108,6 +108,7 @@ namespace CaeManager.Architecture.Tests
             "AnalizarPlantillaCombinadaQuery",
             "AnalizarPlantillaDocumentosQuery",
             "AnalizarPlantillaMaestraQuery",
+            "AsignarTrabajadorContratoAccesoCommand",
             "AsignarTrabajadoresAutorizacionCommand",
             "BuscarDatosPurgablesCommand",
             "CancelarPurgaCommand",
@@ -121,7 +122,9 @@ namespace CaeManager.Architecture.Tests
             // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como
             // las autorizaciones M1 que sustituyen: fuera del encargo no pleno.
             "DarConsentimientoLecturaCommand",
+            "DecidirContratoAccesoTecCommand",
             "DecidirIncidenteSeguridadCommand",
+            "DecidirTenantTceCommand",
             "DenegarSolicitudDerechoCommand",
             "DescargarExportacionCompletaCommand",
             "DesconectarBuzonCommand",
@@ -183,6 +186,7 @@ namespace CaeManager.Architecture.Tests
             "RestablecerLecturaTenantTceCommand",
             "RetirarConexionPlataformaCaeCommand",
             "RetirarTrabajadorAutorizacionCommand",
+            "RetirarTrabajadorContratoAccesoCommand",
             "RevocarAutorizacionLecturaCommand",
             "RevocarCapacidadTenantCommand",
             "RevocarClaveApiCommand",
