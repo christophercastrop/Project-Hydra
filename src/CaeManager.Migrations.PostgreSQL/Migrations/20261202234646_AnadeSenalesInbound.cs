@@ -118,11 +118,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         // El Down no borra señales: si hay alguna, se niega (precedente: AnadeAsignacionYCorteLecturaInbound). Revertir con
         // señales sin procesar perdería avisos que el procesador B-12b aún no ha leído.
+        // La comprobación tiene que ver las señales de todos los Tenants. Con FORCE, ni el propietario evita la RLS: sin Tenant
+        // en el contexto no vería ninguna y el Down las borraría. Por eso quita FORCE antes de contar (solo puede el
+        // propietario de la tabla; cualquier otro rol falla aquí, cerrado) y, si aun así la RLS sigue activa para el rol, se
+        // niega. El ALTER va en la transacción de la migración: si la guarda aborta, se deshace y la tabla queda con FORCE; si
+        // no aborta, la tabla se borra a continuación.
         public static readonly string NegarDownConDatos =
             """
-            LOCK TABLE public."SenalesInbound" IN SHARE ROW EXCLUSIVE MODE;
+            LOCK TABLE public."SenalesInbound" IN ACCESS EXCLUSIVE MODE;
+            ALTER TABLE ONLY public."SenalesInbound" NO FORCE ROW LEVEL SECURITY;
             DO $migracion$
             BEGIN
+                IF pg_catalog.row_security_active('public."SenalesInbound"'::regclass) THEN
+                    RAISE EXCEPTION 'AnadeSenalesInbound no se revierte: el rol % sigue sujeto a la RLS de SenalesInbound y no vería las señales de todos los Tenants.', current_user
+                        USING ERRCODE = '42501';
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."SenalesInbound") THEN
                     RAISE EXCEPTION 'AnadeSenalesInbound no se revierte: hay señales del Tenant TEC, y revertir las borraría.';
                 END IF;
