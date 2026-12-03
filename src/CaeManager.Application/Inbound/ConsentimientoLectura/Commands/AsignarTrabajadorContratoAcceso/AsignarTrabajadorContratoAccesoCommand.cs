@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
@@ -50,6 +51,7 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
     IActorAuditoria actorAuditoria,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
     ITrabajadoresQueryContext trabajadoresContext,
     IDecisionesTenantTecRepository repositorio,
@@ -61,7 +63,7 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
     public async Task<Result<Guid>> Handle(AsignarTrabajadorContratoAccesoCommand request, CancellationToken cancellationToken)
     {
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, cancellationToken);
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<Guid>(autoridad.Error);
 

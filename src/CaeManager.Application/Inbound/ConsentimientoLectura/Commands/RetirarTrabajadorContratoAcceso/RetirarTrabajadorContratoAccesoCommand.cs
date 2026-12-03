@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -37,6 +38,8 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
     ISesionPrivilegiadaActual sesionPrivilegiada,
     IActorAuditoria actorAuditoria,
     ICurrentUserService currentUserService,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant,
     IDecisionesTenantTecRepository repositorio,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
@@ -46,7 +49,7 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
     public async Task<Result> Handle(RetirarTrabajadorContratoAccesoCommand request, CancellationToken cancellationToken)
     {
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, cancellationToken);
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo(autoridad.Error);
 

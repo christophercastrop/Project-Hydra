@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -59,6 +60,7 @@ public class DecidirTenantTceCommandHandler(
     IActorAuditoria actorAuditoria,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
     IDecisionesTenantTecRepository repositorio,
     IDecisorContratoAccesoTec decisor,
@@ -74,7 +76,7 @@ public class DecidirTenantTceCommandHandler(
     public async Task<Result<DecisionTenantTceDto>> Handle(DecidirTenantTceCommand request, CancellationToken cancellationToken)
     {
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, cancellationToken);
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
         if (autoridad.EsFallido)
             return Result.Fallo<DecisionTenantTceDto>(autoridad.Error);
         var usuarioId = autoridad.Valor;

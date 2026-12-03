@@ -9,7 +9,9 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContr
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Auditoria;
@@ -34,6 +36,7 @@ public class DecisionesTenantTecHandlersTests
     private readonly Guid _tenantPropio = Guid.NewGuid();
     private readonly Guid _tenantTce = Guid.NewGuid();
     private readonly Guid _otroTce = Guid.NewGuid();
+    private readonly AdministradoresDelTenantFalsos _cuentas = new();
     private readonly RepositorioFalso _repositorio = new();
     private readonly LectorFalso _lector = new();
     private readonly DecisorFalso _decisor = new();
@@ -55,7 +58,13 @@ public class DecisionesTenantTecHandlersTests
         _lector.Contratos.AddRange([_activo, _pendiente, _otroPendiente]);
     }
 
-    private static UsuarioConPapel Admin() => new(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen);
+    /// <summary>Un Administrador con cuenta del propio Tenant TEC: sesión de ese Tenant y cuenta Administrador en la base (B9-2).</summary>
+    private UsuarioConPapel Admin()
+    {
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, _tenantPropio);
+        return new(id, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+    }
 
     // ── Autoridad ─────────────────────────────────────────────────────────────────────
 
@@ -151,14 +160,55 @@ public class DecisionesTenantTecHandlersTests
         var quePasan = new List<string?>();
         foreach (var rol in roles)
         {
+            // Todos con cuenta del propio Tenant y Administrador en la base: lo único que cambia es el rol efectivo.
+            var id = Guid.NewGuid();
+            _cuentas.Con(id, _tenantPropio);
             var resultado = await AutoridadDecisionTenantTec.ComprobarAsync(
-                new PuertaQuePermite(), new SesionFija(null, null), new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-                new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen), default);
+                new PuertaQuePermite(), new SesionFija(null, null), new ActorFijo(ActorAuditoria.Normal(id)),
+                new UsuarioConPapel(id, rol, PapelActivo.TenantDeOrigen, _tenantPropio), new TenantActualFalso(_tenantPropio), _cuentas, default);
             if (resultado.EsExitoso)
                 quePasan.Add(rol);
         }
 
         quePasan.Should().Equal(["Administrador"]);
+    }
+
+    /// <summary>
+    /// B9-2 (Chris, 2026-12-03): el Administrador de un Operador CAE externo que opera el Tenant TEC, o quien lo administra
+    /// por encargo, tiene rol efectivo Administrador, pero su sesión es de otro Tenant. No decide, no asigna y no retira, y
+    /// ni siquiera se pregunta a la base por su cuenta.
+    /// </summary>
+    [Fact]
+    public async Task El_Administrador_con_cuenta_de_otro_Tenant_que_opera_el_Tenant_TEC_ni_decide_ni_asigna()
+    {
+        var tenantDelOperador = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, tenantDelOperador);
+        var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, tenantDelOperador);
+
+        foreach (var resultado in await EjecutarTodosAsync(operador, new PuertaQuePermite()))
+            resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        _cuentas.Consultas.Should().Be(0, "la sesión de otro Tenant se niega antes de consultar la cuenta");
+        AssertNadaEscritoNiLeido();
+    }
+
+    /// <summary>
+    /// La claim dice Administrador y la sesión es del propio Tenant, pero la base ya no: cuenta degradada o desactivada con
+    /// la sesión abierta. También cubre a quien no tiene Tenant de origen en la sesión.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_cuenta_que_la_base_no_da_por_Administrador_del_Tenant_TEC_ni_decide_ni_asigna(bool conTenantDeOrigen)
+    {
+        var usuario = new UsuarioConPapel(
+            Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, conTenantDeOrigen ? _tenantPropio : null);
+
+        foreach (var resultado in await EjecutarTodosAsync(usuario, new PuertaQuePermite()))
+            resultado.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+
+        AssertNadaEscritoNiLeido();
     }
 
     // ── Decidir un contrato ───────────────────────────────────────────────────────────
@@ -371,24 +421,25 @@ public class DecisionesTenantTecHandlersTests
     private DecidirContratoAccesoTecCommandHandler Decidir(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), _lector, _decisor, _auditoria, _transaccion);
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, _decisor, _auditoria, _transaccion);
 
     private DecidirTenantTceCommandHandler Par(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, _repositorio, _decisor, _auditoria, _transaccion,
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, _repositorio, _decisor, _auditoria, _transaccion,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private AsignarTrabajadorContratoAccesoCommandHandler Asignar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector, new TrabajadoresFalsos(_trabajadores), _repositorio,
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new TrabajadoresFalsos(_trabajadores),
+            _repositorio,
             _unitOfWork, _descarte, TimeProvider.System);
 
     private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), _repositorio, _unitOfWork, _descarte, TimeProvider.System);
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _repositorio, _unitOfWork, _descarte, TimeProvider.System);
 
     private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
     [
@@ -543,8 +594,8 @@ public class DecisionesTenantTecHandlersTests
         public override string SqlState => sqlState;
     }
 
-    private sealed class UsuarioConPapel(Guid? usuarioId, string? rol, PapelActivo papel)
-        : CurrentUserServiceFalso(usuarioId, rol), ICurrentUserService
+    private sealed class UsuarioConPapel(Guid? usuarioId, string? rol, PapelActivo papel, Guid? tenantOrigenId = null)
+        : CurrentUserServiceFalso(usuarioId, rol, tenantOrigenId), ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }

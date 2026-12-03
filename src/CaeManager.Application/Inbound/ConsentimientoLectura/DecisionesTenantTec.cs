@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 
@@ -66,10 +67,13 @@ public static class DecisionesTenantTecErrores
         "DecisionesTenantTec.SinActuarEnNombreDeOtro",
         "Esta decisión solo la puede tomar el Administrador de la organización con su propia cuenta, no en nombre de otra persona ni desde un acceso de soporte.");
 
-    /// <summary>La base exige una cuenta Administrador del propio Tenant TEC; el encargo de administración no basta.</summary>
+    /// <summary>
+    /// Application y la base exigen una cuenta Administrador del propio Tenant TEC (B9-2): ni la Asignación de Operación
+    /// de un Operador CAE externo ni el encargo de administración bastan, tampoco el pleno.
+    /// </summary>
     public static readonly Error SoloAdministradorConCuentaPropia = Error.Crear(
         "DecisionesTenantTec.SoloAdministradorConCuentaPropia",
-        "Solo un Administrador con cuenta en tu organización puede responder a un contrato de acceso.");
+        "Solo un Administrador con cuenta en tu organización puede decidir sobre los contratos de acceso y sus trabajadores.");
 
     /// <summary>Un único error para «no existe», «no está vinculado contigo» y «es de otro»: la respuesta no sirve de oráculo.</summary>
     public static readonly Error ContratoNoEncontrado = Error.Crear(
@@ -114,10 +118,15 @@ public static class DecisionesTenantTecErrores
 /// es la que vale en un punto de mutación), y ninguna impersonación (Usuario simulado distinto del Actor real). Ya las niega
 /// <c>AutorizacionEscrituraBehavior</c> y el rol efectivo nulo del plano 3; aquí se repite porque decidir por el Tenant TEC
 /// no se hace nunca en nombre de otro;</item>
-/// <item>el rol efectivo Administrador (<see cref="AutorizacionLecturaAutoridad"/>, B9-2) con usuario resuelto.</item>
+/// <item>el rol efectivo Administrador (<see cref="AutorizacionLecturaAutoridad"/>) con usuario resuelto;</item>
+/// <item>una cuenta Administrador del propio Tenant TEC
+/// (<see cref="AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync"/>; decisión de Chris del 2026-12-03,
+/// B9-2): ni el Administrador de un Operador CAE externo que opera el Tenant por Asignación de Operación, ni quien lo
+/// administra por encargo, ni con encargo pleno. Vale para los cuatro Commands, también para rechazar el par y para
+/// asignar y retirar Trabajadores, que la base no puede negar por sí sola.</item>
 /// </list>
-/// No se amplía al encargo ni a otro rol: B9-2 no lo decide. La base repite la parte que puede (la función de decidir exige
-/// Administrador con cuenta del propio Tenant TEC; las tablas, RLS por Tenant).
+/// La base repite la parte que puede (la función de decidir exige Administrador con cuenta del propio Tenant TEC; las
+/// tablas, RLS por Tenant).
 /// </summary>
 internal static class AutoridadDecisionTenantTec
 {
@@ -126,6 +135,8 @@ internal static class AutoridadDecisionTenantTec
         ISesionPrivilegiadaActual sesionPrivilegiada,
         IActorAuditoria actorAuditoria,
         ICurrentUserService currentUserService,
+        ITenantActual tenantActual,
+        IAdministradorDelTenantPropietario administradorDelTenant,
         CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
@@ -141,6 +152,10 @@ internal static class AutoridadDecisionTenantTec
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo<Guid>(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia);
 
         return Result.Exito(usuarioId);
     }

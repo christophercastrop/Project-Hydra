@@ -8,6 +8,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContr
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -32,6 +33,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -321,14 +323,53 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// «Todo o nada» contra la base real: Application deja pasar a quien dice ser Administrador, pero la cuenta es la de un
-    /// Gestor CAE y la función de decidir responde 42501 a mitad de la transacción. No queda la confirmación del par, ni
-    /// un contrato aceptado, ni una fila de auditoría.
+    /// B9-2 con el predicado real de la cuenta (Chris, 2026-12-03): la sesión declara Administrador, pero la cuenta es la de
+    /// un Gestor CAE del Tenant TEC, o es el Administrador de otro Tenant que opera el Tenant TEC. Application niega los
+    /// cuatro Commands antes de escribir: tampoco rechazar el par, asignar o retirar, que la base no negaría por sí sola.
+    /// </summary>
+    [Fact]
+    public async Task Sin_cuenta_Administrador_del_propio_Tenant_TEC_nadie_decide_asigna_ni_retira_aunque_la_sesion_lo_declare()
+    {
+        var deAna = (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default))).Valor;
+
+        foreach (var (usuario, tenantDeLaSesion) in new (Guid, Guid?)[] { (_gestorTec, null), (_usuarioOtroTec, _otroTec.Id) })
+        {
+            var errores = new List<Error>
+            {
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, false), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Asignar().Handle(
+                    new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+                (await EjecutarAsync(_tec.Id, usuario, p => p.Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(deAna), default), tenantDeLaSesion: tenantDeLaSesion)).Error,
+            };
+
+            errores.Should().AllSatisfy(e => e.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo));
+        }
+
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
+        (await ConfirmacionesAsync(_tec.Id, _usuarioTec)).Should().Be((0, 0), "ni confirmar ni rechazar el par");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "solo la del Administrador con cuenta propia");
+        (await AsignacionVigenteAsync(deAna)).Should().BeTrue();
+        await NoLeeAsync("nada de lo negado abre C3");
+    }
+
+    /// <summary>
+    /// «Todo o nada» contra la base real, y la base como segunda barrera de B9-2: si Application diera por buena una cuenta
+    /// que no lo es (aquí, con un doble que siempre dice que sí), la cuenta sigue siendo la de un Gestor CAE y la función de
+    /// decidir responde 42501 a mitad de la transacción. No queda la confirmación del par, ni un contrato aceptado, ni una
+    /// fila de auditoría.
     /// </summary>
     [Fact]
     public async Task Si_la_base_deniega_a_mitad_de_confirmar_el_par_no_queda_ni_la_confirmacion_ni_un_contrato_aceptado()
     {
-        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default), Roles.Administrador))
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => (p with { CuentasDeApplication = new CuentasQueDicenQueSi() }).Par().Handle(
+                new DecidirTenantTceCommand(_tce.Id, true), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
 
         (await ConfirmacionesAsync(_tec.Id, _usuarioTec)).Should().Be((0, 0), "la confirmación del par se deshace con la transacción");
@@ -336,8 +377,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar");
         (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
 
-        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Decidir().Handle(
-            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default), Roles.Administrador))
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => (p with { CuentasDeApplication = new CuentasQueDicenQueSi() }).Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
         (await EstadoAsync(_otroPendiente)).Should().Be("PendienteDeConfirmar", "un rechazo irreversible exige cuenta de Administrador en la base");
         (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoRechazado)).Should().Be(0);
@@ -379,25 +420,37 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     {
         /// <summary>Si tiene valor, la auditoría lanza en esa escritura (la primera es 1) y deja pasar las demás.</summary>
         public int? FallaLaAuditoriaEnLaLlamada { get; init; }
+
+        /// <summary>Si tiene valor, sustituye al predicado real de la cuenta (B9-2) para probar la base como segunda barrera.</summary>
+        public IAdministradorDelTenantPropietario? CuentasDeApplication { get; init; }
+
         public DecidirContratoAccesoTecCommandHandler Decidir() =>
-            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, new LectorContratosVinculadosTecEnBase(C),
-                new DecisorContratoAccesoTecEnBase(C), Auditoria(), new TransaccionDeComando(C));
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new LectorContratosVinculadosTecEnBase(C), new DecisorContratoAccesoTecEnBase(C), Auditoria(), new TransaccionDeComando(C));
 
         public DecidirTenantTceCommandHandler Par() =>
-            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, new TenantActualAmbiental { TenantId = Tenant },
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), new DecisionesTenantTecRepository(C), new DecisorContratoAccesoTecEnBase(C),
                 Auditoria(), new TransaccionDeComando(C), C, C, TimeProvider.System);
 
         public AsignarTrabajadorContratoAccesoCommandHandler Asignar() =>
-            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, new TenantActualAmbiental { TenantId = Tenant },
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), C, new DecisionesTenantTecRepository(C), C, C, TimeProvider.System);
 
         public RetirarTrabajadorContratoAccesoCommandHandler Retirar() =>
-            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, new DecisionesTenantTecRepository(C), C, C,
-                TimeProvider.System);
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new DecisionesTenantTecRepository(C), C, C, TimeProvider.System);
 
         public DarConsentimientoLecturaCommandHandler Dar() =>
-            new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C);
+            new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C, TenantActual(), Cuentas());
+
+        private TenantActualAmbiental TenantActual() => new() { TenantId = Tenant };
+
+        /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
+        private IAdministradorDelTenantPropietario Cuentas() => CuentasDeApplication ?? new AdministradorDelTenantPropietarioEnBase(
+            new UserManager<ApplicationUser>(
+                new AlmacenUsuarios(C, TenantActual()), Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
+                new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance));
 
         private IRegistroAccesoDatoSensibleRepository Auditoria()
         {
@@ -416,11 +469,20 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 : real.GuardarAsync(registro, cancellationToken);
     }
 
-    private async Task<TResultado> EjecutarAsync<TResultado>(
-        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador)
+    /// <summary>Application siempre dice que la cuenta es Administrador del Tenant: deja a la base como única barrera.</summary>
+    private sealed class CuentasQueDicenQueSi : IAdministradorDelTenantPropietario
     {
-        await using var contexto = Contexto(tenant, usuario, rol);
-        return await accion(new Piezas(contexto, Usuario(tenant, usuario, rol), new ActorFijo(ActorAuditoria.Normal(usuario)), tenant));
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    /// <param name="tenantDeLaSesion">El Tenant de origen que declara la sesión; por defecto, el Tenant activo.</param>
+    private async Task<TResultado> EjecutarAsync<TResultado>(
+        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
+    {
+        await using var contexto = Contexto(tenant, usuario, rol, tenantDeLaSesion);
+        return await accion(new Piezas(
+            contexto, Usuario(tenantDeLaSesion ?? tenant, usuario, rol), new ActorFijo(ActorAuditoria.Normal(usuario)), tenant));
     }
 
     private async Task LeeAsync(Guid[] esperados, string motivo)
@@ -508,9 +570,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y comprobaciones). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantId, id, rol) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id, rol) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
