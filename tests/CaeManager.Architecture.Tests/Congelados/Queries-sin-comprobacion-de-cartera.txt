@@ -49,8 +49,8 @@ Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: Tiene
 # otro rol, la Query tiene que recortar por IAlcanceDatosService y esta línea sale.
 Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequerimientosTecQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQuery] = 1
 # Quien lee mis documentos del Tenant TEC (B-09b): lee el consentimiento unico, las revocaciones, las confirmaciones y las
-# asignaciones del propio Tenant TEC, la traza de lecturas y los contratos vinculados por ILectorContratosVinculadosTec (DEFINER).
-# Ninguna de esas filas tiene cartera. Solo para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad),
+# asignaciones del propio Tenant TEC, la traza de lecturas y los contratos vinculados por ILectorContratosVinculadosTec (DEFINER),
+# y de los Trabajadores asignados solo su Id, para no contar eliminados ni anonimizados (C4). Solo para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad),
 # cuyo alcance de datos es el Tenant entero. Si la autoridad se abre a otro rol, esta linea sale.
 Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee :: ObtenerQuienLeeQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQuery] = 1
 # Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,

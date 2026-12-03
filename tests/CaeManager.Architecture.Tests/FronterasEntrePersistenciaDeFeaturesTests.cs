@@ -841,6 +841,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // solo por su Id, igual que AsignarTecnicoProyecto.
         ("AutorizacionesLectura.ConcederAutorizacionLecturaCommandHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.AsignarTrabajadoresAutorizacionCommandHandler", "ITrabajadoresQueryContext"),
+        // «Quién lee mis documentos» (B-09b): cuenta solo los Trabajadores asignados que no están eliminados ni
+        // anonimizados (C4), por su Id. Solo lectura, del propio Tenant TEC.
+        ("ConsentimientoLectura.ObtenerQuienLeeQueryHandler", "ITrabajadoresQueryContext"),
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.

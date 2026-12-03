@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 
@@ -29,8 +30,11 @@ public class RevocarLecturaTenantTceCommandValidator : AbstractValidator<Revocar
 /// <summary>
 /// Solo el Administrador del Tenant TEC. El rol se mira antes de leer nada, para que quien no puede revocar tampoco
 /// pueda sondear con qué Tenants hay contratos. El Tenant TCE tiene que aparecer en
-/// <see cref="ILectorContratosVinculadosTec"/>: no se revoca a un Tenant arbitrario, y el propio Tenant nunca aparece
-/// (lo repite el CHECK <c>CK_RevocacionesLecturaTce_TceAjeno</c>).
+/// <see cref="ILectorContratosVinculadosTec"/> o, si la función ya no lo lista (por ejemplo, porque su línea Inbound
+/// caducó), tener una confirmación del par o una asignación de Trabajador en las tablas propias del Tenant TEC
+/// (<see cref="IConsentimientoLecturaRepository.TieneRelacionPropiaConTenantTceAsync"/>): así se puede revocar a quien
+/// leyó y volvería a leer al renovar su línea, sin abrir la revocación a un Tenant arbitrario. El propio Tenant se
+/// rechaza antes de leer nada (lo repite el CHECK <c>CK_RevocacionesLecturaTce_TceAjeno</c>).
 /// </summary>
 public class RevocarLecturaTenantTceCommandHandler(
     IConsentimientoLecturaRepository repositorio,
@@ -38,7 +42,9 @@ public class RevocarLecturaTenantTceCommandHandler(
     ICurrentUserService currentUserService,
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<RevocarLecturaTenantTceCommand, Result>
 {
     public async Task<Result> Handle(RevocarLecturaTenantTceCommand request, CancellationToken cancellationToken)
@@ -50,8 +56,14 @@ public class RevocarLecturaTenantTceCommandHandler(
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
 
+        // El propio Tenant nunca es un Tenant TCE ajeno (también lo para el CHECK CK_RevocacionesLecturaTce_TceAjeno), y sin
+        // Tenant resuelto no se revoca nada: el mismo error, para no decir más de lo que ya dice la lista.
+        if (tenantActual.TenantId is not { } tenantPropio || request.TenantTceId == tenantPropio)
+            return Result.Fallo(ConsentimientoLecturaErrores.SinContratoVinculado);
+
         var vinculados = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
-        if (!vinculados.Any(c => c.TenantTceId == request.TenantTceId))
+        if (!vinculados.Any(c => c.TenantTceId == request.TenantTceId)
+            && !await repositorio.TieneRelacionPropiaConTenantTceAsync(request.TenantTceId, cancellationToken))
             return Result.Fallo(ConsentimientoLecturaErrores.SinContratoVinculado);
 
         // El índice único filtrado (una revocación vigente por par) cierra la carrera entre dos revocaciones.
@@ -69,7 +81,16 @@ public class RevocarLecturaTenantTceCommandHandler(
         }
 
         repositorio.AgregarRevocacion(revocacion);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
+        {
+            // Dos revocaciones a la vez: el índice único filtrado IX_RevocacionesLecturaTce_UnaVigentePorPar deja pasar una.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(ConsentimientoLecturaErrores.LecturaYaRevocada);
+        }
 
         return Result.Exito();
     }

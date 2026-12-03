@@ -831,6 +831,39 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         CaracteristicasSinCartera.Values.Should().NotContain(v => string.IsNullOrWhiteSpace(v), "cada exclusión dice por qué");
     }
 
+    /// <summary>
+    /// La exención de <c>ConsentimientoLectura</c> es por carpeta, y su motivo (solo el Administrador, filas sin cartera)
+    /// vale para las cuatro escrituras de B-09b PR 1. Una escritura nueva en la carpeta (por ejemplo, las de asignación de
+    /// la PR 2, que tocan Trabajadores) heredaría la exención sin que nadie la mire: este test se pone en rojo para que
+    /// quien la añada decida si comprueba la cartera o amplía el motivo, y actualice la lista.
+    /// </summary>
+    [Fact]
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_cuatro_escrituras_de_hoy()
+    {
+        const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
+        var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
+            .Where(t => t is { IsClass: true, IsAbstract: false }
+                        && t.Namespace is { } ns
+                        && (ns == carpeta || ns.StartsWith(carpeta + ".", StringComparison.Ordinal)))
+            .Where(t => t.GetInterfaces().Any(i =>
+                i.IsGenericType
+                && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+                && typeof(ICommandBase).IsAssignableFrom(i.GetGenericArguments()[0])))
+            .Select(t => t.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        escrituras.Should().Equal(
+            [
+                "DarConsentimientoLecturaCommandHandler",
+                "RestablecerLecturaTenantTceCommandHandler",
+                "RevocarConsentimientoLecturaCommandHandler",
+                "RevocarLecturaTenantTceCommandHandler",
+            ],
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas cuatro escrituras; una nueva tiene " +
+            "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
+    }
+
     [Fact]
     public void El_grafo_no_pierde_aristas_en_Application_ni_Infrastructure()
     {

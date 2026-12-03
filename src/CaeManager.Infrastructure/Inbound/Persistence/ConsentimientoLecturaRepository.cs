@@ -23,4 +23,8 @@ public class ConsentimientoLecturaRepository(CaeManagerDbContext dbContext) : IC
             r => r.TenantTceId == tenantTceId && r.RestablecidaEnUtc == null, cancellationToken);
 
     public void AgregarRevocacion(RevocacionLecturaTenantTce revocacion) => dbContext.RevocacionesLecturaTenantTce.Add(revocacion);
+
+    public async Task<bool> TieneRelacionPropiaConTenantTceAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+        await dbContext.ConfirmacionesTenantTce.AnyAsync(c => c.TenantTceId == tenantTceId, cancellationToken)
+        || await dbContext.AsignacionesTrabajadorContratoAcceso.AnyAsync(a => a.TenantTceId == tenantTceId, cancellationToken);
 }

@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 
@@ -42,7 +43,8 @@ public class DarConsentimientoLecturaCommandHandler(
     ICurrentUserService currentUserService,
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<DarConsentimientoLecturaCommand, Result>
 {
     public async Task<Result> Handle(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
@@ -69,7 +71,16 @@ public class DarConsentimientoLecturaCommandHandler(
         }
 
         repositorio.AgregarConsentimiento(consentimiento);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
+        {
+            // Dos altas a la vez: el índice único filtrado IX_ConsentimientosLectura_UnoSinRevocarPorTenant deja pasar una.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(ConsentimientoLecturaErrores.YaDado);
+        }
 
         return Result.Exito();
     }

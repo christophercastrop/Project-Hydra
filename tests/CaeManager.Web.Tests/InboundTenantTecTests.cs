@@ -352,24 +352,36 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public bool Concedida { get; private set; }
 
-        public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default) => Task.FromResult(panorama);
+        public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default)
+        {
+            VecesObtenido++;
+            return Task.FromResult(panorama);
+        }
 
         public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<RegistroLecturaTec>>(
                 [new RegistroLecturaTec(new DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero), "Alta en la Seguridad Social", "Luis Gómez Ara", "Logística Delta Sur S.A.")]);
 
-        public Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default)
+        public bool RegistroDisponible { get; init; } = true;
+
+        /// <summary>Lo que responde revocar; por defecto, hecho.</summary>
+        public RespuestaAccionTec RespuestaRevocar { get; init; } = ResultadoAccionTec.Hecho;
+
+        public int VecesObtenido { get; private set; }
+
+        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default)
         {
             Concedida = true;
-            return Task.FromResult(ResultadoAccionTec.Hecho);
+            return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
         }
 
-        public Task<ResultadoAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => Task.FromResult(ResultadoAccionTec.Hecho);
+        public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
 
-        public Task<ResultadoAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
+        public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
             Revocados.Add(clienteEmpresarialId);
-            return Task.FromResult(ResultadoAccionTec.Hecho);
+            return Task.FromResult(RespuestaRevocar);
         }
     }
 
@@ -377,9 +389,109 @@ public sealed class InboundTenantTecTests : BunitContext
         new AutorizacionUnicaTec(concedida, concedida ? new DateOnly(2026, 11, 10) : null, concedida ? "Javier Lacasa" : null),
         [
             new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 2, ["Planta Zaragoza Norte", "Almacén Plaza"], 24, 6,
-                new DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero), null),
-            new LecturaClienteTec(Guid.NewGuid(), "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1)),
+                new DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero), null,
+                concedida ? EstadoLecturaClienteTec.Lee : EstadoLecturaClienteTec.SinAutorizacion),
+            new LecturaClienteTec(Guid.NewGuid(), "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1),
+                EstadoLecturaClienteTec.RevocadaPorTi),
         ]);
+
+    public static TheoryData<EstadoLecturaClienteTec, string> EstadosQueNoLeen => new()
+    {
+        { EstadoLecturaClienteTec.SinConfirmar, "Sin confirmar" },
+        { EstadoLecturaClienteTec.Rechazado, "Rechazado" },
+        { EstadoLecturaClienteTec.SinContratoEnVigor, "Sin contrato en vigor" },
+        { EstadoLecturaClienteTec.SinAutorizacion, "Pendiente de tu autorización" },
+    };
+
+    [Theory]
+    [MemberData(nameof(EstadosQueNoLeen))]
+    public void QuienLee_la_etiqueta_verde_Lee_solo_sale_si_la_lectura_es_efectiva(EstadoLecturaClienteTec estado, string etiqueta)
+    {
+        // B-09b, ronda 1: un Cliente sin revocación no lee por eso solo; sin confirmar, rechazado, sin contrato en vigor o sin
+        // la autorización única, la base no le deja leer y la pantalla no puede decir «Lee».
+        Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(new PanoramaLecturaTec(
+            new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa"),
+            [new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 1, ["Planta Norte"], 4, 0, null, null, estado)])));
+
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        var fila = cut.Find("tbody tr");
+        fila.TextContent.Should().Contain(etiqueta);
+        fila.TextContent.Should().Contain("Nada por ahora");
+        fila.TextContent.Should().NotContain("Documentos de la Empresa, de 4 Trabajadores");
+        fila.QuerySelectorAll(".badge-exito").Should().BeEmpty("la etiqueta verde es solo para quien lee");
+        fila.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Revocar",
+            "se puede revocar por adelantado a quien todavía no lee");
+    }
+
+    [Fact]
+    public void QuienLee_el_dialogo_de_autorizar_solo_nombra_a_quien_leera_al_confirmar()
+    {
+        var sinConfirmar = Guid.NewGuid();
+        var doble = new QuienLeeDoble(new PanoramaLecturaTec(
+            new AutorizacionUnicaTec(false, null, null),
+            [
+                new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 1, ["Planta Norte"], 4, 0, null, null,
+                    EstadoLecturaClienteTec.SinAutorizacion),
+                new LecturaClienteTec(sinConfirmar, "Transportes Moncayo S.L.", 1, ["Planta Sur"], 2, 0, null, null,
+                    EstadoLecturaClienteTec.SinConfirmar),
+            ]));
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.Find(".ql-autorizacion button").Click();
+
+        var dialogo = cut.Find("[role=dialog]").TextContent;
+        dialogo.Should().Contain("Logística Delta Sur S.A.");
+        dialogo.Should().NotContain("Transportes Moncayo S.L.", "sin confirmar el par no leerá aunque se autorice");
+    }
+
+    [Fact]
+    public void QuienLee_sin_permiso_para_verlo_lo_dice_y_no_promete_que_se_activara()
+    {
+        Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(null));
+
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.Markup.Should().Contain("No tienes permiso para ver quién lee tus documentos");
+        cut.Markup.Should().NotContain("se activará");
+        cut.FindAll("table").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void QuienLee_un_fallo_de_negocio_al_revocar_muestra_su_motivo_y_recarga_el_panorama()
+    {
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            RespuestaRevocar = new RespuestaAccionTec(ResultadoAccionTec.Error, "Ya habías revocado la lectura a este Cliente."),
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        var cargasAntes = doble.VecesObtenido;
+
+        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Logística Delta Sur S.A.")).QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Revocar").Click();
+        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+
+        cut.Markup.Should().Contain("Ya habías revocado la lectura a este Cliente.");
+        cut.Markup.Should().NotContain("Inténtalo de nuevo");
+        doble.VecesObtenido.Should().BeGreaterThan(cargasAntes, "el panorama puede haber cambiado por debajo");
+    }
+
+    [Fact]
+    public void QuienLee_sin_registro_disponible_avisa_y_no_afirma_que_no_hubo_lecturas()
+    {
+        Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama()) { RegistroDisponible = false });
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.FindAll("button.req-nombre").First(b => b.TextContent == "Logística Delta Sur S.A.").Click();
+
+        var registro = cut.Find("[role=dialog]").TextContent;
+        registro.Should().Contain("El registro de lecturas todavía no está disponible");
+        registro.Should().NotContain("Ninguna lectura coincide");
+        registro.Should().NotContain("0 lecturas");
+        registro.Should().NotContain("Alta en la Seguridad Social", "sin registro disponible no se pide");
+    }
 
     [Fact]
     public void AddInboundTenantTec_registra_requerimientos_subida_y_quien_lee_con_backend_y_el_aviso_sin_backend()
@@ -442,6 +554,7 @@ public sealed class InboundTenantTecTests : BunitContext
         lee.TextContent.Should().Contain("2 contratos activos");
         lee.TextContent.Should().Contain("Documentos de la Empresa, de 24 Trabajadores y de 6 vehículos");
         lee.TextContent.Should().Contain("Lee");
+        lee.QuerySelectorAll(".badge-exito").Should().ContainSingle();
         lee.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Revocar");
         var revocado = filas.Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L."));
         revocado.TextContent.Should().Contain("Revocado el 01/10/2026");

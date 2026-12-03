@@ -27,9 +27,14 @@
     {
         <EstadoVacio Titulo="@Textos["ErrorCarga"]" />
     }
+    else if (_panorama is null && QuienLee.Disponible)
+    {
+        @* Con backend, un panorama null es que quien mira no es el Administrador del Tenant TEC: no es «todavía no». *@
+        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["QlSinPermisoTitulo"]" Descripcion="@Textos["QlSinPermisoDescripcion"]" />
+    }
     else if (_panorama is null)
     {
-        @* shortcut: sin backend, cablear cuando entre B-09. Se avisa en vez de presentar una autorización o una lista inventadas. *@
+        @* Sin backend se avisa en vez de presentar una autorización o una lista inventadas. *@
         <EstadoVacio NombreIcono="documentos" Titulo="@Textos["QlNoDisponibleTitulo"]" Descripcion="@Textos["QlNoDisponibleDescripcion"]" />
     }
     else
@@ -72,8 +77,10 @@
                 <tbody>
                     @foreach (var c in _panorama.Clientes)
                     {
-                        var lee = c.RevocadoEl is null;
-                        <tr @key="c.ClienteEmpresarialId" data-cliente="@c.ClienteEmpresarialId">
+                        @* «Lee» (verde) solo cuando la lectura es efectiva; la revocación del par se conserva aparte para restablecerla. *@
+                        var lee = c.Estado == EstadoLecturaClienteTec.Lee;
+                        var revocadoEl = c.RevocadoEl;
+                        <tr @key="c.ClienteEmpresarialId" data-cliente="@c.ClienteEmpresarialId" data-estado="@c.Estado">
                             <td><button type="button" class="req-nombre" @onclick="() => AbrirRegistroAsync(c)">@c.Cliente</button></td>
                             <td>
                                 @Textos["QlContratos", c.ContratosActivos]
@@ -84,9 +91,13 @@
                                 {
                                     @Textos["QlQueLee", c.Trabajadores, c.Vehiculos]
                                 }
-                                else
+                                else if (revocadoEl is not null)
                                 {
                                     <span class="det-sub">@TextoLeia(c)</span>
+                                }
+                                else
+                                {
+                                    <span class="det-sub">@Textos["QlNadaPorAhora"]</span>
                                 }
                             </td>
                             <td>@(c.UltimaLectura is { } ultima ? PresentacionTenantTec.FechaHora(ultima) : Textos["QlSinLecturas"])</td>
@@ -95,13 +106,17 @@
                                 {
                                     <Badge Tono="TonoBadge.Exito">@Textos["QlLee"]</Badge>
                                 }
+                                else if (revocadoEl is { } el)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro">@Textos["QlRevocadoEl", PresentacionTenantTec.Fecha(el)]</Badge>
+                                }
                                 else
                                 {
-                                    <Badge Tono="TonoBadge.Neutro">@Textos["QlRevocadoEl", PresentacionTenantTec.Fecha(c.RevocadoEl!.Value)]</Badge>
+                                    <Badge Tono="TonoBadge.Advertencia">@TextoEstado(c.Estado)</Badge>
                                 }
                             </td>
                             <td class="req-accion">
-                                @if (lee)
+                                @if (revocadoEl is null)
                                 {
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => _aRevocar = c">@Textos["Revocar"]</Boton>
                                 }
@@ -125,7 +140,7 @@
 </div>
 
 <AutorizacionUnicaDialogo Visible="_dialogoAutorizacion" VisibleChanged="v => _dialogoAutorizacion = v"
-                          Clientes="@(_panorama?.Clientes.Where(c => c.RevocadoEl is null).ToList() ?? [])" Enviando="_enviando" Error="@(_dialogoAutorizacion ? _errorAccion : null)"
+                          Clientes="@(_panorama?.Clientes.Where(LeeraAlAutorizar).ToList() ?? [])" Enviando="_enviando" Error="@(_dialogoAutorizacion ? _errorAccion : null)"
                           OnAutorizar="ConcederAsync" />
 
 <DialogoConfirmacion Visible="@(_aRevocar is not null)" VisibleChanged="v => { if (!v) _aRevocar = null; }"
@@ -147,6 +162,13 @@
 <DrawerLectura Visible="@(_registroDe is not null)" VisibleChanged="v => { if (!v) _registroDe = null; }" Ancho="AnchoDrawer.Ancho"
         Titulo="@Textos["QlRegistroTitulo"]" Subtitulo="@_registroDe?.Cliente">
     <ChildContent>
+        @if (!QuienLee.RegistroDisponible)
+        {
+            @* Sin datos reales del registro no se enseña una lista vacía: afirmaría que no hubo ninguna lectura. *@
+            <p class="det-sub" data-registro-no-disponible>@Textos["QlRegistroNoDisponible"]</p>
+        }
+        else
+        {
         <div class="ql-filtros">
             <label>
                 <span>@Textos["QlFiltroDocumento"]</span>
@@ -198,6 +220,7 @@
             </table>
         }
         <p class="det-sub">@Textos["QlNotaRegistro"]</p>
+        }
     </ChildContent>
 </DrawerLectura>
 </LimiteDeErrores>
@@ -246,11 +269,30 @@
     private string TextoLeia(LecturaClienteTec c) =>
         Textos["QlLeia", Textos["QlQueLee", c.Trabajadores, c.Vehiculos].Value];
 
+    private string TextoEstado(EstadoLecturaClienteTec estado) => estado switch
+    {
+        EstadoLecturaClienteTec.SinConfirmar => Textos["QlEstadoSinConfirmar"],
+        EstadoLecturaClienteTec.Rechazado => Textos["QlEstadoRechazado"],
+        EstadoLecturaClienteTec.SinContratoEnVigor => Textos["QlEstadoSinContrato"],
+        EstadoLecturaClienteTec.SinAutorizacion => Textos["QlEstadoSinAutorizacion"],
+        // Lee y RevocadaPorTi tienen su propia etiqueta en la fila; aquí no llegan.
+        _ => Textos["QlNadaPorAhora"],
+    };
+
+    /// <summary>«Quién leerá al confirmar»: solo a quien no le falta nada más que la autorización única.</summary>
+    private static bool LeeraAlAutorizar(LecturaClienteTec c) =>
+        c.Estado is EstadoLecturaClienteTec.Lee or EstadoLecturaClienteTec.SinAutorizacion;
+
     private async Task AbrirRegistroAsync(LecturaClienteTec cliente)
     {
         _registroDe = cliente;
         _registro = [];
         LimpiarRegistro();
+        if (!QuienLee.RegistroDisponible)
+        {
+            return;
+        }
+
         try
         {
             _registro = await QuienLee.RegistroAsync(cliente.ClienteEmpresarialId);
@@ -282,7 +324,7 @@
             : EjecutarAsync(() => QuienLee.RevocarAsync(cliente.ClienteEmpresarialId), "QlRevocarError", () => _aRevocar = null);
     }
 
-    private async Task EjecutarAsync(Func<Task<ResultadoAccionTec>> accion, string claveError, Action? alTerminar)
+    private async Task EjecutarAsync(Func<Task<RespuestaAccionTec>> accion, string claveError, Action? alTerminar)
     {
         if (_enviando)
         {
@@ -293,18 +335,24 @@
         _errorAccion = null;
         try
         {
-            var resultado = await accion();
-            if (resultado == ResultadoAccionTec.Hecho)
+            var respuesta = await accion();
+            if (respuesta.Resultado == ResultadoAccionTec.Hecho)
             {
                 alTerminar?.Invoke();
                 await CargarAsync();
             }
             else
             {
-                // NoDisponible no es un fallo que se arregle reintentando (hoy, conceder hasta B-09c): se dice tal cual.
-                _errorAccion = resultado == ResultadoAccionTec.NoDisponible
+                // NoDisponible no es un fallo que se arregle reintentando (hoy, conceder hasta B-09c): se dice tal cual. Un
+                // fallo de negocio trae su motivo (otra pestaña ya revocó, ya no hay revocación...): se dice ese motivo y
+                // se recarga el panorama, que puede haber cambiado por debajo.
+                _errorAccion = respuesta.Resultado == ResultadoAccionTec.NoDisponible
                     ? Textos["QlAutorizarNoDisponible"]
-                    : Textos[claveError];
+                    : respuesta.Mensaje ?? Textos[claveError];
+                if (respuesta.Resultado == ResultadoAccionTec.Error)
+                {
+                    await CargarAsync();
+                }
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

@@ -462,6 +462,42 @@
   <data name="QlLee" xml:space="preserve">
     <value>Llegeix</value>
   </data>
+  <data name="QlEstadoSinConfirmar" xml:space="preserve">
+    <value>Sense confirmar</value>
+  </data>
+  <data name="QlEstadoRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="QlEstadoSinContrato" xml:space="preserve">
+    <value>Sense contracte en vigor</value>
+  </data>
+  <data name="QlEstadoSinAutorizacion" xml:space="preserve">
+    <value>Pendent de la teva autorització</value>
+  </data>
+  <data name="QlNadaPorAhora" xml:space="preserve">
+    <value>Res de moment</value>
+  </data>
+  <data name="QlRegistroNoDisponible" xml:space="preserve">
+    <value>El registre de lectures encara no està disponible. Quan ho estigui, hi veuràs cada document llegit i quan.</value>
+  </data>
+  <data name="QlSinPermisoTitulo" xml:space="preserve">
+    <value>No tens permís per veure qui llegeix els teus documents</value>
+  </data>
+  <data name="QlSinPermisoDescripcion" xml:space="preserve">
+    <value>Només ho pot veure l&apos;Administrador de la teva organització.</value>
+  </data>
+  <data name="QlErrorYaRevocada" xml:space="preserve">
+    <value>Ja havies revocat la lectura a aquest Client.</value>
+  </data>
+  <data name="QlErrorSinRevocacion" xml:space="preserve">
+    <value>Aquest Client ja té la lectura autoritzada.</value>
+  </data>
+  <data name="QlErrorSinContrato" xml:space="preserve">
+    <value>No tens cap contracte d&apos;accés amb aquest Client.</value>
+  </data>
+  <data name="QlErrorSinPermiso" xml:space="preserve">
+    <value>Només l&apos;Administrador de la teva organització pot canviar qui llegeix els teus documents.</value>
+  </data>
   <data name="QlLeia" xml:space="preserve">
     <value>Llegia: {0}</value>
   </data>

@@ -17,4 +17,11 @@ public interface IConsentimientoLecturaRepository
     Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default);
 
     void AgregarRevocacion(RevocacionLecturaTenantTce revocacion);
+
+    /// <summary>
+    /// Si el Tenant activo tiene, en sus propias tablas, alguna confirmación del par (en cualquier estado, vigente o
+    /// sustituida) o alguna asignación de Trabajador (vigente o retirada) con ese Tenant TCE. Es la relación que sobrevive
+    /// cuando la lista de contratos vinculados ya no lo nombra (línea Inbound caducada); no dice nada de otro Tenant.
+    /// </summary>
+    Task<bool> TieneRelacionPropiaConTenantTceAsync(Guid tenantTceId, CancellationToken cancellationToken = default);
 }

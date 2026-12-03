@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 
@@ -35,7 +36,8 @@ public class RestablecerLecturaTenantTceCommandHandler(
     ICurrentUserService currentUserService,
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<RestablecerLecturaTenantTceCommand, Result>
 {
     public async Task<Result> Handle(RestablecerLecturaTenantTceCommand request, CancellationToken cancellationToken)
@@ -60,7 +62,18 @@ public class RestablecerLecturaTenantTceCommandHandler(
             return Result.Fallo(ConsentimientoLecturaErrores.Invalido(ex.Message));
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
+        {
+            // Dos restablecimientos a la vez: el token de concurrencia o el disparador que no deja cerrar dos veces paran el
+            // segundo.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
+        }
+
         return Result.Exito();
     }
 }

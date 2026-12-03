@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 
@@ -23,7 +24,8 @@ public class RevocarConsentimientoLecturaCommandHandler(
     ICurrentUserService currentUserService,
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<RevocarConsentimientoLecturaCommand, Result>
 {
     public async Task<Result> Handle(RevocarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
@@ -48,7 +50,17 @@ public class RevocarConsentimientoLecturaCommandHandler(
             return Result.Fallo(ConsentimientoLecturaErrores.Invalido(ex.Message));
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
+        {
+            // Dos revocaciones a la vez: el token de concurrencia o el disparador que no deja cerrar dos veces paran la segunda.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(ConsentimientoLecturaErrores.SinConsentimiento);
+        }
+
         return Result.Exito();
     }
 }

@@ -1,3 +1,5 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -21,9 +23,22 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// </remarks>
 public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos) : IQuienLeeTenantTec
 {
-    private const string EstadoActivo = "Activo";
+    /// <summary>
+    /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla. Un código que no está
+    /// aquí cae al mensaje genérico de la página.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
+    {
+        [ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo] = "QlErrorYaRevocada",
+        [ConsentimientoLecturaErrores.SinRevocacion.Codigo] = "QlErrorSinRevocacion",
+        [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "QlErrorSinContrato",
+        [AutorizacionLecturaAutoridad.SoloAdministrador.Codigo] = "QlErrorSinPermiso",
+    };
 
     public bool Disponible => true;
+
+    /// <summary>El registro de lecturas por Tenant TCE todavía no tiene Query: la pantalla lo dice en vez de enseñar una lista vacía.</summary>
+    public bool RegistroDisponible => false;
 
     public async Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default)
     {
@@ -41,41 +56,60 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             .Select(t => new LecturaClienteTec(
                 t.TenantTceId,
                 t.Nombre ?? textos["QlClienteSinNombre"].Value,
-                t.Contratos.Count(c => c.Estado == EstadoActivo),
-                t.Contratos.Where(c => c.Estado == EstadoActivo && c.CentroNombre is not null)
+                t.Contratos.Count(c => c.EnVigor),
+                t.Contratos.Where(c => c.EnVigor && c.CentroNombre is not null)
                     .Select(c => c.CentroNombre!).Distinct().ToList(),
                 t.TrabajadoresAsignados,
                 // Sin vehículos en la lectura Inbound: no se lee ningún documento de vehículo.
                 0,
                 t.UltimaLecturaUtc is { } ultima ? new DateTimeOffset(APeninsular(ultima), TimeSpan.Zero) : null,
-                t.RevocadaEnUtc is { } revocada ? DateOnly.FromDateTime(APeninsular(revocada)) : null))
+                t.RevocadaEnUtc is { } revocada ? DateOnly.FromDateTime(APeninsular(revocada)) : null,
+                Traducir(t.Estado)))
             .ToList();
 
         return new PanoramaLecturaTec(autorizacion, clientes);
     }
 
-    // shortcut: el registro de lecturas por Tenant TCE sigue sin backend (la traza existe en el Tenant TEC, pero nombrar el
-    // Documento y de quién es pide su propia Query); cablearlo cuando entre la Query del registro.
+    /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<RegistroLecturaTec>>([]);
+        throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
     /// <summary>
     /// Dar el consentimiento desde esta pantalla no está publicado: el plan (B9-1) exige el texto legal versionado y
     /// aprobado, y lo conecta B-09c. Hasta entonces responde «no disponible», como el sustituto sin backend, y no envía
     /// ningún Command: un consentimiento creado aquí sería real y no caduca.
     /// </summary>
-    public Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
-        Task.FromResult(ResultadoAccionTec.NoDisponible);
+    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
-    public async Task<ResultadoAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Traducir((await mediator.Send(new RestablecerLecturaTenantTceCommand(clienteEmpresarialId), ct)).EsExitoso);
+    public async Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Traducir(await mediator.Send(new RestablecerLecturaTenantTceCommand(clienteEmpresarialId), ct));
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
-    public async Task<ResultadoAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Traducir((await mediator.Send(new RevocarLecturaTenantTceCommand(clienteEmpresarialId), ct)).EsExitoso);
+    public async Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Traducir(await mediator.Send(new RevocarLecturaTenantTceCommand(clienteEmpresarialId), ct));
 
-    private static ResultadoAccionTec Traducir(bool exito) => exito ? ResultadoAccionTec.Hecho : ResultadoAccionTec.Error;
+    private RespuestaAccionTec Traducir(Result resultado)
+    {
+        if (resultado.EsExitoso)
+            return ResultadoAccionTec.Hecho;
+
+        return new RespuestaAccionTec(
+            ResultadoAccionTec.Error,
+            ClavePorCodigo.TryGetValue(resultado.Error.Codigo, out var clave) ? textos[clave].Value : null);
+    }
+
+    private static EstadoLecturaClienteTec Traducir(EstadoLecturaTenantTce estado) => estado switch
+    {
+        EstadoLecturaTenantTce.Lee => EstadoLecturaClienteTec.Lee,
+        EstadoLecturaTenantTce.RevocadaPorTi => EstadoLecturaClienteTec.RevocadaPorTi,
+        EstadoLecturaTenantTce.SinConfirmar => EstadoLecturaClienteTec.SinConfirmar,
+        EstadoLecturaTenantTce.Rechazado => EstadoLecturaClienteTec.Rechazado,
+        EstadoLecturaTenantTce.SinContratoEnVigor => EstadoLecturaClienteTec.SinContratoEnVigor,
+        EstadoLecturaTenantTce.SinConsentimiento => EstadoLecturaClienteTec.SinAutorizacion,
+        _ => throw new ArgumentOutOfRangeException(nameof(estado), estado, "Estado de lectura sin traducir."),
+    };
 
     private static DateTime APeninsular(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).EnHoraPeninsular();
 }
