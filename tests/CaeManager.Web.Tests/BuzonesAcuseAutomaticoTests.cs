@@ -84,7 +84,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         /// <summary>Si es true, solo falla la petición de actividad: la tabla sigue y esas dos celdas enseñan «—».</summary>
         public bool FallaLaActividad { get; set; }
 
-        /// <summary>Si se pone, «Guardar acuse» registra el comando y espera a que el test libere la puerta: un guardado en curso.</summary>
+        /// <summary>Si se pone, «Activar acuse» registra el comando y espera a que el test libere la puerta: un guardado en curso.</summary>
         public TaskCompletionSource? PuertaDelComandoAcuse { get; set; }
 
         private async Task<TResponse> RetenerYAplicar<TResponse>(FijarAcuseAutomaticoBuzonCommand comando, Task puerta)
@@ -304,7 +304,9 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         previa.QuerySelector(".previa-acuse-texto")!.TextContent.Should().Contain("Hemos recibido tu mensaje")
             .And.Contain("no hace falta que contestes");
         previa.QuerySelector(".previa-acuse-texto")!.InnerHtml.Should().Be(PlantillaAcuseBuzon.CuerpoHtml, "es el cuerpo exacto que envía el servicio");
-        cut.Find("[data-testid=previa-acuse-fijo]").TextContent.Should().Contain("Texto fijo").And.Contain("no lleva datos del correo recibido");
+        cut.Find("[data-testid=previa-acuse-fijo]").TextContent.Trim().Should().Be(
+            "Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta.",
+            "no promete una edición que el producto no tiene prevista");
         var cajon = Cajon(cut);
         cajon.QuerySelectorAll("input, select, textarea").Should().BeEmpty("el texto no se edita: no hay plantilla, variables ni plazo en el modelo");
         cajon.TextContent.Should().NotContain("{{").And.NotContain("Plazo");
@@ -321,28 +323,39 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.Find("[data-testid=aviso-acuse-borrador]").TextContent.Should().Contain("provisional");
     }
 
+    /// <summary>El cajón usa el ancho de 640 px del kit (<c>AnchoDrawer.Ancho</c>), no el estándar de 480 px.</summary>
     [Fact]
-    public void El_pie_del_cajon_solo_ofrece_Cancelar_y_un_unico_primario_Guardar_acuse()
+    public void El_cajon_del_acuse_es_el_ancho_de_640_px_del_kit()
     {
         var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
 
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        var guardar = BotonDelCajon(cut, "Guardar acuse");
+        Cajon(cut).ClassList.Contains("drawer-panel-ancho").Should().BeTrue("640 px es el ancho decidido para este cajón");
+    }
+
+    [Fact]
+    public void El_pie_del_cajon_solo_ofrece_Cancelar_y_un_unico_primario_Activar_acuse()
+    {
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        var guardar = BotonDelCajon(cut, "Activar acuse");
         BotonDelCajon(cut, "Cancelar").Should().NotBeNull();
         cut.FindAll("[role=dialog] button.boton-primario").Should().ContainSingle().Which.Should().BeSameAs(guardar);
         guardar.GetAttribute("disabled").Should().BeNull("control: habilitado, el cajón no tiene campos que validar");
     }
 
     [Fact]
-    public void Guardar_acuse_en_el_cajon_activa_el_acuse_recarga_el_estado_y_lo_avisa()
+    public void Activar_acuse_en_el_cajon_activa_el_acuse_recarga_el_estado_y_lo_avisa()
     {
         var buzon = Buzon("cae");
         var mediador = new MediadorBuzones { Conexiones = [buzon] };
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         mediador.ComandosAcuse.Should().ContainSingle().Which.Should().Be(new FijarAcuseAutomaticoBuzonCommand(buzon.Id, true));
         cut.WaitForAssertion(() =>
@@ -381,10 +394,10 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
 
     /// <summary>
     /// Si el servidor rechaza el cambio, el cajón sigue abierto con el error arriba del cuerpo (no en un toast que lo deje
-    /// cerrado), «Guardar acuse» vuelve a estar disponible sin el check de «Hecho» y la fila sigue «Desactivado».
+    /// cerrado), «Activar acuse» vuelve a estar disponible sin el check de «Hecho» y la fila sigue «Desactivado».
     /// </summary>
     [Fact]
-    public void Si_el_servidor_rechaza_Guardar_acuse_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_sigue_desactivada()
+    public void Si_el_servidor_rechaza_Activar_acuse_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_sigue_desactivada()
     {
         var mediador = new MediadorBuzones
         {
@@ -395,7 +408,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.Find("[data-testid=interruptor-acuse]").Click();
         AvisoDelCajon(cut).Should().BeNull("control: sin guardar no hay aviso");
 
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -406,7 +419,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         });
         Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("el error está en el aviso del cajón, no repetido en un toast");
         cut.FindAll("[role=dialog] .boton-espera-check").Should().BeEmpty("un guardado fallido no enseña el check de «Hecho»");
-        BotonDelCajon(cut, "Guardar acuse").GetAttribute("disabled").Should().BeNull("se puede reintentar");
+        BotonDelCajon(cut, "Activar acuse").GetAttribute("disabled").Should().BeNull("se puede reintentar");
 
         Cajon(cut).KeyDown(new KeyboardEventArgs { Key = "Escape" });
         cut.FindAll("[role=dialog]").Should().ContainSingle("con el error a la vista Escape no cierra por fuera");
@@ -429,7 +442,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -451,7 +464,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         };
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
         cut.WaitForAssertion(() => AvisoDelCajon(cut).Should().NotBeNull());
 
         // Cerrar con la X y reabrir: el aviso del intento anterior no vuelve.
@@ -461,10 +474,10 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         AvisoDelCajon(cut).Should().BeNull("el error es del intento anterior");
 
         // Reintento con éxito.
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
         cut.WaitForAssertion(() => AvisoDelCajon(cut).Should().NotBeNull());
         mediador.FalloDelComando = null;
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -479,7 +492,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
     /// servidor tiene (aquí el comando guardó y luego cayó), no el «Desactivado» de antes.
     /// </summary>
     [Fact]
-    public void Si_Guardar_acuse_lanza_una_excepcion_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_enseña_lo_guardado()
+    public void Si_Activar_acuse_lanza_una_excepcion_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_enseña_lo_guardado()
     {
         var mediador = new MediadorBuzones
         {
@@ -489,7 +502,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -504,7 +517,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
     }
 
     /// <summary>
-    /// Mientras el comando está en vuelo el cajón no se puede cerrar por ninguna vía y «Guardar acuse» no envía dos veces; al
+    /// Mientras el comando está en vuelo el cajón no se puede cerrar por ninguna vía y «Activar acuse» no envía dos veces; al
     /// terminar, se cierra con el estado guardado.
     /// </summary>
     [Fact]
@@ -515,7 +528,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        BotonDelCajon(cut, "Guardar acuse").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
         cut.WaitForAssertion(() => cut.Find("[role=dialog] button.boton-primario").GetAttribute("disabled").Should().NotBeNull("control: se está guardando"));
         cut.Find("[role=dialog] button.boton-primario").Click();
         cut.Find("[role=dialog] button.boton-primario").Click();
@@ -525,7 +538,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.Find("[role=dialog] .drawer-cerrar").Click();
         Cajon(cut).KeyDown(new KeyboardEventArgs { Key = "Escape" });
         cut.FindAll("[role=dialog]").Should().ContainSingle("ni Cancelar, ni la X, ni Escape cierran con el guardado en curso");
-        mediador.ComandosAcuse.Should().ContainSingle("dos clics en «Guardar acuse» envían un solo comando");
+        mediador.ComandosAcuse.Should().ContainSingle("dos clics en «Activar acuse» envían un solo comando");
 
         puerta.SetResult();
 
@@ -561,9 +574,11 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
     }
 
     [Theory]
-    [InlineData("es-ES", "Acuse automático al recibir un correo", "Vista previa del acuse", "Guardar acuse", "Cuándo se envía")]
-    [InlineData("ca-ES", "Confirmació automàtica en rebre un correu", "Vista prèvia de la confirmació", "Desa la confirmació", "Quan s'envia")]
-    public void El_cajon_del_acuse_esta_en_es_y_en_ca(string cultura, string titulo, string previa, string guardar, string reglas)
+    [InlineData("es-ES", "Acuse automático al recibir un correo", "Vista previa del acuse", "Activar acuse", "Cuándo se envía",
+        "Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta.")]
+    [InlineData("ca-ES", "Confirmació automàtica en rebre un correu", "Vista prèvia de la confirmació", "Activa la confirmació", "Quan s'envia",
+        "Text fix, igual per a totes les bústies: no porta dades del correu rebut ni un termini de resposta.")]
+    public void El_cajon_del_acuse_esta_en_es_y_en_ca(string cultura, string titulo, string previa, string activar, string reglas, string textoFijo)
     {
         var anterior = System.Globalization.CultureInfo.CurrentUICulture;
         System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
@@ -574,7 +589,8 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
             cut.Find("[data-testid=interruptor-acuse]").Click();
 
             Cajon(cut).TextContent.Should().Contain(titulo).And.Contain(previa).And.Contain(reglas);
-            BotonDelCajon(cut, guardar).Should().NotBeNull();
+            BotonDelCajon(cut, activar).Should().NotBeNull();
+            cut.Find("[data-testid=previa-acuse-fijo]").TextContent.Trim().Should().Be(textoFijo);
         }
         finally
         {
