@@ -143,8 +143,11 @@ public class SenalesInboundEsquemaTests
     {
         // Mata: un Down que borre señales sin avisar, o un id que no sea v7.
         var down = new AnadeSenalesInbound().DownOperations;
-        down.First().Should().BeOfType<SqlOperation>()
-            .Which.Sql.Should().Be(AnadeSenalesInbound.NegarDownConDatos);
+        var guarda = down.First().Should().BeOfType<SqlOperation>().Which;
+        guarda.Sql.Should().Be(AnadeSenalesInbound.NegarDownConDatos);
+        // Mata: sacar la guarda de la transacción de la migración (suppressTransaction): si abortara, el NO FORCE quedaría
+        // aplicado.
+        guarda.SuppressTransaction.Should().BeFalse();
         AnadeSenalesInbound.NegarDownConDatos.Should().Contain($"LOCK TABLE {Senales} IN ACCESS EXCLUSIVE MODE;");
 
         // Mata: contar las señales con FORCE puesto (sin Tenant en el contexto, el propietario no vería ninguna y el Down
