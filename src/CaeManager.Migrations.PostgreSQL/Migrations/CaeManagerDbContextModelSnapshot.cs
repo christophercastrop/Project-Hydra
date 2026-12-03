@@ -9017,10 +9017,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AmbitoDocumento")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<Guid>("AutorUsuarioId")
                         .HasColumnType("uuid");
 
                     b.Property<bool?>("BloqueaAcceso")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("BloqueaPago")
                         .HasColumnType("boolean");
 
                     b.Property<string>("Clase")
@@ -9033,6 +9040,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Criterio")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
 
                     b.Property<DateTime?>("EliminadoEnUtc")
                         .HasColumnType("timestamp with time zone");
@@ -9101,6 +9112,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("AjustesRequisitoContrato", null, t =>
                         {
+                            t.HasCheckConstraint("CK_AjustesRequisitoContrato_AmbitoDocumento", "\"AmbitoDocumento\" IN ('GeneralTec', 'EspecificoTce', 'EspecificoCentro')");
+
+                            t.HasCheckConstraint("CK_AjustesRequisitoContrato_AtributosDeInclusion", "(\"Clase\" = 'Incluir') = (\"BloqueaPago\" IS NOT NULL) AND (\"Clase\" = 'Incluir') = (\"AmbitoDocumento\" IS NOT NULL) AND (\"Clase\" = 'Incluir' OR \"Criterio\" IS NULL)");
+
                             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Clase", "\"Clase\" IN ('Modificar', 'Incluir')");
 
                             t.HasCheckConstraint("CK_AjustesRequisitoContrato_ColumnasSegunClase", "(\"Clase\" = 'Modificar') = (\"RequisitoId\" IS NOT NULL) AND (\"Clase\" = 'Incluir') = (\"TipoDocumentoId\" IS NOT NULL) AND (\"Clase\" = 'Incluir') = (\"Entidad\" IS NOT NULL) AND (\"Clase\" = 'Incluir') = (\"TiposContratacion\" IS NOT NULL)");
