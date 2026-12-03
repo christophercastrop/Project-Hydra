@@ -509,7 +509,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task Un_CIF_que_ya_usa_TALVEG_lo_dice_rellena_la_razon_social_y_el_alta_sigue_siendo_el_mismo_Command()
     {
         var mediador = ConCoincidencia();
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, " b-10380186 ");
 
@@ -530,7 +530,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task El_cotejo_solo_sale_con_un_CIF_completo_y_valido_y_una_vez_por_CIF()
     {
         var mediador = ConCoincidencia();
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, "B1038018");
         await EscribirEnAltaEmpresaAsync(cut, 0, "B10380187");
@@ -552,7 +552,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task Sin_coincidencia_el_formulario_no_dice_nada_del_CIF()
     {
         var mediador = ConCoincidencia();
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, "B12345674");
 
@@ -576,7 +576,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         {
             RespuestaCotejo = _ => Result.Fallo<CotejoCifEmpresaContratistaDto>(Error.Crear(codigo, "Texto interno del rechazo.")),
         };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
 
@@ -594,7 +594,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     public async Task Si_el_cotejo_lanza_el_formulario_avisa_y_sigue()
     {
         var mediador = new MediadorDePrueba { RespuestaCotejo = _ => throw new InvalidOperationException("fallo de base de datos") };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
 
@@ -605,7 +605,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task El_cotejo_no_pisa_una_razon_social_ya_escrita()
     {
-        var cut = AbrirAlta(ConCoincidencia());
+        var cut = await AbrirAltaAsync(ConCoincidencia());
 
         await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios del Ebro");
         await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
@@ -625,7 +625,7 @@ public class ContratosAccesoPantallasTests : BunitContext
             RespuestaCotejo = ConCoincidencia().RespuestaCotejo,
             EsperaCotejo = (CifQueYaUsaTalveg, espera),
         };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
 
         var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
@@ -647,7 +647,7 @@ public class ContratosAccesoPantallasTests : BunitContext
             RespuestaCotejo = ConCoincidencia().RespuestaCotejo,
             EsperaCotejo = (CifQueYaUsaTalveg, espera),
         };
-        var cut = AbrirAlta(mediador);
+        var cut = await AbrirAltaAsync(mediador);
         cut.Find("select").Change(EmpresaId.ToString());
 
         var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
