@@ -251,6 +251,7 @@ GuardarPlataformaCaeClienteCommand	cerrado-behavior
 GuardarPreferenciaDashboardCommand	no-aplica	autoservicio (IComandoDeAutoservicio): preferencia del propio usuario, D3 § 3 la deja pasar aunque su área sea de Outbound
 GuardarSelloEmpresaCommand	no-aplica
 GuardarVistaRecordadaCommand	no-aplica
+ImportarEmpresasContratistasCommand	no-aplica	importación de Inbound (IN-34): cada fila es un DarDeAltaEmpresaContratistaCommand por el pipeline completo, con su propia clasificación
 IniciarLoteGeneracionDocumentosCommand	no-aplica
 IniciarTramitacionSolicitudDerechoCommand	no-aplica
 MarcarAcreditacionAceptadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
@@ -266,7 +267,7 @@ MarcarNotificacionLeidaCommand	no-aplica
 MarcarNotificadoClienteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarResueltaIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarTenantAvisadoCommand	no-aplica
-MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor del marcador, servicio de plataforma
+MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor de producción del marcador, servicio de plataforma (en la demostración, ParticipanteTecDemoSeeder)
 MigrarConversacionACorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ObjetarSubencargadoCommand	no-aplica
 OlvidarVistaRecordadaCommand	no-aplica

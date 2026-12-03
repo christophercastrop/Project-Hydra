@@ -30,11 +30,15 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// </para>
 /// </summary>
 public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
-    CaeManager.Domain.Auditoria.IAccionAuditoriaPropia
+    CaeManager.Domain.Auditoria.IAccionAuditoriaPropia, CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
     // Solo campo: sin propiedad, EF no lo mapea y nunca llega a la base de datos (patrón de ContratoAcceso). Regenerar y
-    // Revocar dejan su acción de negocio en la fila de auditoría; emitir es el «Creado» del interceptor.
+    // Revocar dejan su acción de negocio en la fila de auditoría; emitir, la suya en el alta (IAccionAuditoriaAlta).
     private string? _accionAuditoria;
+
+    // Toda alta de una credencial es una emisión: no hay otra fábrica.
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta =>
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida;
 
     string? CaeManager.Domain.Auditoria.IAccionAuditoriaPropia.ConsumirAccionAuditoria()
     {
