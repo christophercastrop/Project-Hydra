@@ -187,7 +187,7 @@ public class ComprobarCredencialQueryHandler(
 
     private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        // El mismo cálculo con el que registran entrada y salida (AF-06b).
+        // El mismo cálculo con el que registran entrada y salida (AF-06b); la salida admite además el token caducado (DI-4).
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
             alcanceDatos, currentUser, autorizacionInbound);

@@ -111,6 +111,9 @@
   <data name="PrincipalSin" xml:space="preserve">
     <value>Sin Gestor CAE principal</value>
   </data>
+  <data name="PrincipalMotivoSinDesignarOutboundCerrado" xml:space="preserve">
+    <value>No se puede designar: una de las organizaciones implicadas no tiene contratado Acredita.</value>
+  </data>
   <data name="PrincipalDesignar" xml:space="preserve">
     <value>Designar principal</value>
   </data>

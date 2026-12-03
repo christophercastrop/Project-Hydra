@@ -46,8 +46,11 @@ public class SkiaConversorImagenSelloService : IConversorImagenSelloService
         // abajo necesita poder escribir transparencia píxel a píxel.
         var info = new SKImageInfo(original.Width, original.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         using var bitmap = new SKBitmap(info);
+        // Copia 1:1 en (0, 0), sin escalado: el muestreo Nearest reproduce el
+        // comportamiento previo (SkiaSharp 4 marca como obsoleta la
+        // sobrecarga sin SKSamplingOptions, y el build corre con -warnaserror).
         using (var canvas = new SKCanvas(bitmap))
-            canvas.DrawBitmap(original, 0, 0);
+            canvas.DrawBitmap(original, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
 
         if (recortarFondoClaro)
             RecortarFondoClaro(bitmap);

@@ -21,4 +21,154 @@
   <data name="SinFechaInicio" xml:space="preserve">
     <value>Sense data d'inici: es consulta tot l'historial i pot trigar.</value>
   </data>
+  <data name="EntidadOtra" xml:space="preserve">
+    <value>Un altre tipus de registre</value>
+  </data>
+  <data name="Entidad_Cliente" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="Entidad_Empresa" xml:space="preserve">
+    <value>Empresa</value>
+  </data>
+  <data name="Entidad_Centro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Entidad_Trabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="Entidad_TipoDocumento" xml:space="preserve">
+    <value>Tipus de document</value>
+  </data>
+  <data name="Entidad_Documento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="Entidad_Asignacion" xml:space="preserve">
+    <value>Assignació de treballador a centre</value>
+  </data>
+  <data name="Entidad_ParametroSistema" xml:space="preserve">
+    <value>Paràmetre del sistema</value>
+  </data>
+  <data name="Entidad_CanalGestionDocumental" xml:space="preserve">
+    <value>Canal de gestió documental</value>
+  </data>
+  <data name="Entidad_CredencialAccesoEmpresa" xml:space="preserve">
+    <value>Credencial d&apos;accés d&apos;una empresa</value>
+  </data>
+  <data name="Entidad_CredencialAccesoSubcontrata" xml:space="preserve">
+    <value>Credencial d&apos;accés d&apos;una subcontracta</value>
+  </data>
+  <data name="Entidad_AccesoPlataformaCaeEmpresa" xml:space="preserve">
+    <value>Accés d&apos;una empresa a una plataforma CAE</value>
+  </data>
+  <data name="Entidad_AdjuntoMensaje" xml:space="preserve">
+    <value>Adjunt d&apos;un missatge</value>
+  </data>
+  <data name="Entidad_Usuario" xml:space="preserve">
+    <value>Compte d&apos;usuari</value>
+  </data>
+  <data name="Entidad_RolDeUsuario" xml:space="preserve">
+    <value>Rol d&apos;usuari</value>
+  </data>
+  <data name="Entidad_LoginExterno" xml:space="preserve">
+    <value>Accés amb proveïdor extern</value>
+  </data>
+  <data name="Entidad_TokenDeUsuario" xml:space="preserve">
+    <value>Segon factor d&apos;usuari</value>
+  </data>
+  <data name="Entidad_Vehiculo" xml:space="preserve">
+    <value>Vehicle</value>
+  </data>
+  <data name="Entidad_Proyecto" xml:space="preserve">
+    <value>Projecte</value>
+  </data>
+  <data name="Entidad_Gestion" xml:space="preserve">
+    <value>Gestió</value>
+  </data>
+  <data name="AccionOtra" xml:space="preserve">
+    <value>Una altra acció</value>
+  </data>
+  <data name="Accion_Creado" xml:space="preserve">
+    <value>Creat</value>
+  </data>
+  <data name="Accion_Modificado" xml:space="preserve">
+    <value>Modificat</value>
+  </data>
+  <data name="Accion_Eliminado" xml:space="preserve">
+    <value>Eliminat</value>
+  </data>
+  <data name="Accion_Restaurado" xml:space="preserve">
+    <value>Restaurat</value>
+  </data>
+  <data name="Accion_AccesoDatoSensible" xml:space="preserve">
+    <value>Accés a una dada sensible</value>
+  </data>
+  <data name="Accion_Exportacion" xml:space="preserve">
+    <value>Exportació</value>
+  </data>
+  <data name="Accion_CambioDeContexto" xml:space="preserve">
+    <value>Canvi de context de treball</value>
+  </data>
+  <data name="Accion_ComandoObsoleto" xml:space="preserve">
+    <value>Ordre rebutjada per context obsolet</value>
+  </data>
+  <data name="Accion_ActivacionEmitida" xml:space="preserve">
+    <value>Activació emesa</value>
+  </data>
+  <data name="Accion_CorreoCorregido" xml:space="preserve">
+    <value>Correu corregit</value>
+  </data>
+  <data name="Accion_Renovado" xml:space="preserve">
+    <value>Renovat</value>
+  </data>
+  <data name="Accion_Cancelado" xml:space="preserve">
+    <value>Cancel·lat</value>
+  </data>
+  <data name="Accion_Finalizado" xml:space="preserve">
+    <value>Finalitzat</value>
+  </data>
+  <data name="Accion_CondicionesFijadas" xml:space="preserve">
+    <value>Condicions fixades</value>
+  </data>
+  <data name="Accion_CapacidadRevocada" xml:space="preserve">
+    <value>Capacitat revocada</value>
+  </data>
+  <data name="Accion_IdentidadVerificada" xml:space="preserve">
+    <value>Identitat verificada</value>
+  </data>
+  <data name="Accion_TramitacionIniciada" xml:space="preserve">
+    <value>Tramitació iniciada</value>
+  </data>
+  <data name="Accion_PlazoProrrogado" xml:space="preserve">
+    <value>Termini prorrogat</value>
+  </data>
+  <data name="Accion_SolicitudResuelta" xml:space="preserve">
+    <value>Sol·licitud resolta</value>
+  </data>
+  <data name="Accion_SolicitudDenegada" xml:space="preserve">
+    <value>Sol·licitud denegada</value>
+  </data>
+  <data name="Accion_HuecoReconocido" xml:space="preserve">
+    <value>Buit reconegut</value>
+  </data>
+  <data name="Accion_CredencialRegenerada" xml:space="preserve">
+    <value>Credencial regenerada</value>
+  </data>
+  <data name="Accion_CredencialRevocada" xml:space="preserve">
+    <value>Credencial revocada</value>
+  </data>
+  <data name="Accion_CredencialEmitida" xml:space="preserve">
+    <value>Credencial emesa</value>
+  </data>
+  <data name="Accion_EntradaRegistrada" xml:space="preserve">
+    <value>Entrada registrada</value>
+  </data>
+  <data name="Accion_SalidaRegistrada" xml:space="preserve">
+    <value>Sortida registrada</value>
+  </data>
+  <data name="Accion_CredencialComprobada" xml:space="preserve">
+    <value>Credencial comprovada</value>
+  </data>
+  <data name="Entidad_ComprobacionCredencialAcceso" xml:space="preserve">
+    <value>Comprovació d&apos;una credencial d&apos;accés</value>
+  </data>
 </root>

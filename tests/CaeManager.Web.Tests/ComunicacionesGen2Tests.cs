@@ -352,6 +352,7 @@ public partial class ComunicacionesGen2Tests : BunitContext
                 .Where(c => !q.SoloSinAsignar || c.EjecutivoAsignadoId is null)
                 .Where(c => !q.SoloEsperandoCliente || c.EsperandoCliente)
                 .Where(c => !q.SoloFueraDeSla || c.SlaRestante is { } restante && restante < TimeSpan.Zero)
+                .Where(c => !q.SoloConRecordatorioPropuesto || c.RecordatorioPropuesto)
                 .Where(c => q.ClienteId is null || c.ClienteId == q.ClienteId)
                 .Where(c => q.Estado is null || c.Estado == q.Estado)
                 .Where(c => q.GrupoEstado is not { } grupo || GruposEstadoConversacion.Estados(grupo).Contains(c.Estado))
@@ -385,7 +386,8 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var mediador = new MediadorControlado(escenario.Responder);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
-        Services.AddSingleton<ILogger<Bandeja>>(_ => NullLogger<Bandeja>.Instance);
+        // TryAdd: un caso que mira lo que la página registra (LoggerQueGuarda) lo pone antes de renderizar.
+        Services.TryAddSingleton<ILogger<Bandeja>>(_ => NullLogger<Bandeja>.Instance);
         Services.AddSingleton<ILogger<RecordatorioPropuesto>>(_ => NullLogger<RecordatorioPropuesto>.Instance);
         // Con Tenant activo (selector «Empresa gestionada», PR-S2b) la página se suscribe al notificador: uno inerte.
         if (tenantActivo is { } activo)

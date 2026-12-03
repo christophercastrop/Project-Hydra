@@ -120,23 +120,7 @@ public partial class ComprobarCredencialTests
 
     private static string? AccionAlta(RegistroAcceso fila) => ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)fila).AccionAuditoriaAlta;
 
-    // Hueco declarado en la PR de AF-06b, no regla de producto: la salida pasa por la misma credencial válida que la entrada,
-    // así que con el token caducado (fecha máxima pasada: el contrato o la ventana del carné vencen durante la estancia), con
-    // otra serie o con la credencial revocada no queda fila de salida, aunque D-4 pide registrar la salida siempre. Este test
-    // fija el comportamiento de hoy para que cambiarlo sea visible.
-    [Fact]
-    public async Task Hoy_la_salida_con_el_token_caducado_no_se_registra()
-    {
-        Dar(_formacion, new DateOnly(2026, 6, 1));
-        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
-        (await Entrar(Token())).EsExitoso.Should().BeTrue();
-
-        // El día de negocio de los tests es el de Ahora; la fecha máxima del token, la víspera.
-        var resultado = await Salir(Token(fechaMaxima: DateOnly.FromDateTime(Ahora.UtcDateTime).AddDays(-1)));
-
-        resultado.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
-        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
-    }
+    // La salida con el token caducado (DI-4, opción A) está en ComprobarCredencialTests.SalidaTokenCaducado.cs.
 
     [Fact]
     public async Task No_hay_salida_sin_entrada_abierta()

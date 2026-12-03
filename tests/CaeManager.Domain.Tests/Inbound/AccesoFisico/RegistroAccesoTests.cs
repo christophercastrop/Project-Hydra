@@ -130,6 +130,20 @@ public class RegistroAccesoTests
     }
 
     [Fact]
+    public void La_salida_con_token_caducado_exige_la_entrada_abierta_de_esa_misma_credencial_DI_4()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var salida = Salir(entrada, sujeto);
+
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, sujeto.CredencialId).Should().BeTrue();
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, Guid.NewGuid()).Should()
+            .BeFalse("la entrada abierta de otra credencial del mismo Trabajador no basta con el token caducado");
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(salida, sujeto.CredencialId).Should().BeFalse("la entrada ya se cerró");
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(null, sujeto.CredencialId).Should().BeFalse("no hay entrada");
+    }
+
+    [Fact]
     public void Un_lector_de_tercero_exige_su_punto_de_acceso()
     {
         FluentActions.Invoking(() => Registrar(medio: MedioRegistroAcceso.LectorTercero)).Should().Throw<ArgumentException>()
