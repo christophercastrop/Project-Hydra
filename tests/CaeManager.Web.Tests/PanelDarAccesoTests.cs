@@ -111,7 +111,20 @@ public class PanelDarAccesoTests : BunitContext
 
         Render<PanelDarAcceso>(p => p.Add(c => c.TenantId, tenantId));
 
-        _mediador.Enviadas.OfType<ObtenerPersonasConCarteraQuery>().Should().ContainSingle().Which.TenantId.Should().Be(tenantId);
+        var pedida = _mediador.Enviadas.OfType<ObtenerPersonasConCarteraQuery>().Should().ContainSingle().Which;
+        pedida.TenantId.Should().Be(tenantId);
+        pedida.TodosLosTenantsOperados.Should().BeFalse("con un Tenant no se pide la unión");
+    }
+
+    [Fact]
+    public void Sin_TenantId_pide_la_union_de_forma_explicita()
+    {
+        Render<PanelDarAcceso>();
+
+        var pedida = _mediador.Enviadas.OfType<ObtenerPersonasConCarteraQuery>().Should().ContainSingle().Which;
+        pedida.TenantId.Should().BeNull();
+        pedida.TodosLosTenantsOperados.Should().BeTrue(
+            "/solicitudes-cartera monta el panel sin Tenant, y la Query sin Tenant y sin la marca sale vacía");
     }
 
     [Fact]

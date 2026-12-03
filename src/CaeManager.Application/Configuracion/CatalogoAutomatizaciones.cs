@@ -76,7 +76,7 @@ public static class CatalogoAutomatizaciones
 
     public static readonly IReadOnlyList<DefinicionAutomatizacion> Trabajos =
     [
-        // Sin Cadencia (null): sondean cada 10 s — un "próximo ciclo" con
+        // Sin Cadencia (null): sondean cada 10 s, hasta 60 s en reposo — un "próximo ciclo" con
         // marca de tiempo sería ruido que envejece antes de que la pantalla
         // termine de renderizar. El panel lo muestra como "Continuo".
         new(IngestaCorreoM365, "Ingesta de correo M365", "Lee los buzones conectados y extrae los adjuntos.", Conmutable: true),

@@ -35,6 +35,7 @@
 @inject IDataProtectionProvider ProteccionDatos
 @inject IClienteActivoSeleccionado Seleccion
 @inject ISelloSeguridadCuenta Sellos
+@inject IRegistroSesionesUsuario Sesiones
 
 <PageTitle>Autenticación en dos pasos — @Marca.Nombre</PageTitle>
 
@@ -141,8 +142,10 @@
 
                 @if (_reautenticacionConMicrosoft)
                 {
-                    <p class="texto-2fa-secundario">@Textos["ReautenticacionMicrosoftAyuda"]</p>
-                    <Boton Variante="VarianteBoton.Primario" Href="@EnlaceReautenticacionMicrosoft" class="boton-2fa" data-enhance-nav="false">@Textos["ReautenticacionMicrosoftBoton"]</Boton>
+                    @* Decisión A de 2026-12-01 (fallo cerrado): volver a iniciar sesión con Microsoft no concede la
+                       autenticación reciente, porque Entra no acredita que esa autenticación responda al desafío. Sin
+                       la contraseña de TALVEG (que aquí no sustituye a Microsoft) el alta queda denegada. *@
+                    <p class="texto-2fa-secundario" role="status">@Textos["ReautenticacionMicrosoftNoDisponible"]</p>
                 }
                 else
                 {
@@ -310,9 +313,10 @@
     // antiforgery (la contraseña, «continuar» o el código con su prueba).
     private bool _reautenticado;
 
-    // La sesión entró por Microsoft o la cuenta no tiene contraseña local: la reautenticación es
-    // volver a iniciar sesión con Microsoft. La contraseña no sustituye al inicio con Microsoft de
-    // una cuenta que lo usa (RestriccionLoginLocalClaimsTransformation).
+    // La sesión entró por Microsoft o la cuenta no tiene contraseña local. La contraseña no sustituye al
+    // inicio con Microsoft de una cuenta que lo usa (RestriccionLoginLocalClaimsTransformation), y volver a
+    // iniciar sesión con Microsoft tampoco concede la autenticación reciente (decisión A de 2026-12-01): sin
+    // inicio reciente, el alta queda denegada con un aviso y sin formulario.
     private bool _reautenticacionConMicrosoft;
 
     private ClaimsPrincipal? _principal;
@@ -369,6 +373,17 @@
                 return;
             }
 
+            // Primero la denegación de Microsoft (decisión A de 2026-12-01): una sesión que entró por Microsoft
+            // no da de alta el TOTP, aunque traiga la marca de inicio reciente de una cookie emitida cuando
+            // Microsoft aún la concedía, o una prueba de reautenticación emitida a esa misma sesión.
+            if (SignInManagerCuentaDesactivada.EsSesionDeMicrosoft(_principal))
+            {
+                _reautenticacionConMicrosoft = true;
+                Entrada.Reautenticacion = string.Empty;
+                _cargando = false;
+                return;
+            }
+
             // La prueba que llega con el código (o la de un inicio de sesión reciente) es lo único que
             // abre el alta; una prueba ajena, caducada o de otra sesión no vale.
             var pruebaRecibida = PruebaReautenticacionEsValida(Entrada.Reautenticacion);
@@ -405,21 +420,12 @@
 
     private ILogger RegistroAuditoria => LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog);
 
+    // La sesión de Microsoft ya se denegó en la carga: aquí solo queda la cuenta sin contraseña local.
     private async Task PrepararReautenticacionAsync(ApplicationUser usuario)
     {
-        var entroConMicrosoft = _principal?.HasClaim(
-            RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
-            RestriccionLoginLocalClaimsTransformation.MetodoLoginSso) == true;
         var tieneContrasena = UserManager.SupportsUserPassword && await UserManager.HasPasswordAsync(usuario);
-        _reautenticacionConMicrosoft = entroConMicrosoft || !tieneContrasena;
+        _reautenticacionConMicrosoft = !tieneContrasena;
     }
-
-    // Vuelve aquí, con la misma consulta (motivo, returnUrl), tras el inicio con Microsoft: una
-    // sesión nueva lleva su marca de inicio reciente. reautenticar=true pide a Microsoft que vuelva
-    // a pedir las credenciales (prompt=login) en vez de reutilizar su sesión en silencio.
-    private string EnlaceReautenticacionMicrosoft =>
-        "/cuenta/iniciar-sesion-microsoft?reautenticar=true&returnUrl="
-        + Uri.EscapeDataString("/" + NavigationManager.ToBaseRelativePath(NavigationManager.Uri));
 
     // Ligada a la cuenta y a la sesión de cookie (talveg:sid): una prueba copiada de otra sesión
     // no sirve aquí.
@@ -610,6 +616,14 @@
             return;
         }
 
+        // Activar el segundo factor revoca las demás sesiones de la cuenta (decisión de 2026-11-11), con el
+        // mismo mecanismo y el mismo orden que el cambio de contraseña: antes de activar, para que un fallo no
+        // deje el factor activo con las demás sesiones vivas, y otra vez después, para la que se abriera entre
+        // medias. Esta sesión sigue: RefreshSignInAsync la reemite con el sello nuevo y su mismo identificador.
+        // La extensión de navegador cae con su sesión de origen y con el sello. Un fallo se propaga.
+        var sidConservada = SignInManagerCuentaDesactivada.LeerSid(_principal);
+        await Sesiones.CerrarLasDemasAsync(_usuario.Id, sidConservada);
+
         var resultadoActivar = await UserManager.SetTwoFactorEnabledAsync(_usuario, true);
         if (!resultadoActivar.Succeeded)
         {
@@ -621,6 +635,10 @@
         }
 
         mensajeError = null;
+        // Se audita antes de la segunda pasada: si esa falla, el factor ya está activo y tiene que constar.
+        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
+            .LogInformation("2FA activado: {UsuarioId}", _usuario.Id);
+        await Sesiones.CerrarLasDemasAsync(_usuario.Id, sidConservada);
 
         // Reemite el ticket de autenticación, y hacen falta las dos cosas que
         // eso arregla:
@@ -637,9 +655,6 @@
         //    validador periódico de AddIdentityCookies habría cerrado la sesión
         //    dentro de su ventana. Eso pasaba ya antes de este cambio.
         await SignInManager.RefreshSignInAsync(_usuario);
-
-        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
-            .LogInformation("2FA activado: {UsuarioId}", _usuario.Id);
 
         // Los códigos de recuperación nacen con la 2FA (P0-8, FS-01): sin ellos,
         // perder el móvil deja la cuenta fuera. Se muestran aquí una sola vez, y

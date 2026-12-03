@@ -192,7 +192,7 @@ public class FlujoCicloDocumentalTests(WebAppFixture fixture)
         // /documentos/revision-ia carga sus datos una sola vez al entrar
         // (OnInitializedAsync, sin push del servidor) — el análisis lo
         // termina ProcesadorAnalisisDocumentoHostedService en un proceso
-        // aparte, sondeando cada 5s (ver ese archivo), así que hay que
+        // aparte, sondeando cada 5 s, hasta 20 s en reposo (ver ese archivo), así que hay que
         // recargar la página en bucle hasta que aparezca, no basta con
         // esperar sobre el DOM ya cargado.
         var opcionRevision = await EsperarOpcionRevisionIaAsync(page, fixture.BaseUrl, apellidosTrabajador);
