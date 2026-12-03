@@ -6,6 +6,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
 /// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo.</param>
 /// <param name="CupoTrabajadores">Null = sin límite; igual en <paramref name="CupoSubcontratas"/>.</param>
+/// <param name="EmpresaContratistaId">La de la primera participación (columna de compatibilidad de IN-44): no cambia aunque se
+/// retire. Las Empresas contratistas del contrato están en <paramref name="Participaciones"/>.</param>
 public record ContratoAccesoDto(
     Guid Id,
     Guid ClienteEmpresarialId,
@@ -24,10 +26,31 @@ public record ContratoAccesoDto(
     int? NivelMaxSubcontrata,
     int? CupoTrabajadores,
     int? CupoSubcontratas,
-    string? MotivoCupo)
+    string? MotivoCupo,
+    IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones)
 {
+    /// <summary>
+    /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
+    /// ellas la lista saldría vacía, como si el contrato no tuviera ninguna Empresa contratista.
+    /// </summary>
     public static ContratoAccesoDto Desde(ContratoAcceso c, DateOnly hoy, bool conNotaInterna) =>
         new(c.Id, c.ClienteEmpresarialId, c.CentroId, c.EmpresaContratistaId, c.FechaInicio, c.FechaFin, c.FechaCierreReal,
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
-            c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo);
+            c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
+            [.. c.Participaciones
+                .OrderBy(p => p.FechaAlta).ThenBy(p => p.Id)
+                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))]);
 }
+
+/// <summary>
+/// La participación de una Empresa contratista en un contrato de acceso (IN-44), en el orden de alta. Incluye las retiradas y
+/// las anuladas, que son su historial; la presencia la da <paramref name="Estado"/>, no la ausencia de
+/// <paramref name="FechaRetirada"/>.
+/// </summary>
+/// <param name="FechaRetirada">El último día en que la Empresa contratista está en el contrato; solo en una Retirada.</param>
+public record ParticipacionContratoAccesoDto(
+    Guid Id,
+    Guid EmpresaContratistaId,
+    EstadoParticipacionContrato Estado,
+    DateOnly FechaAlta,
+    DateOnly? FechaRetirada);
