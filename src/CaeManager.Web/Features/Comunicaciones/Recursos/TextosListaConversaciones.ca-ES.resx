@@ -127,4 +127,8 @@
   <data name="BandaBuzonReconectarAria" xml:space="preserve"><value>Reconnecta la bústia {0}</value></data>
   <data name="BandaBuzonReconectado" xml:space="preserve"><value>Bústia {0} reconnectada.</value></data>
   <data name="BandaBuzonErrorReconectar" xml:space="preserve"><value>No hem pogut reconnectar la bústia. Torna-ho a provar.</value></data>
+  <data name="Propuestas" xml:space="preserve"><value>Propostes</value></data>
+  <data name="PropuestasCabecera" xml:space="preserve"><value>Correus que Vega proposa enviar. Cap no surt sense la teva aprovació.</value></data>
+  <data name="SinPropuestas" xml:space="preserve"><value>Sense propostes</value></data>
+  <data name="SinPropuestasAyuda" xml:space="preserve"><value>Vega proposa un recordatori quan una conversa de correu porta dos dies laborables esperant resposta.</value></data>
 </root>
