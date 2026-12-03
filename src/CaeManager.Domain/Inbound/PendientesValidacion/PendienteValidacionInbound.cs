@@ -27,29 +27,28 @@ public enum EstadoPendienteValidacionInbound
 /// <para>
 /// <b>Solo metadatos (D-4).</b> Ids, el instante de entrada y salida y el estado: ni archivo, ni referencia de archivo, ni
 /// fechas del Documento, ni nombre, ni documento de identidad del sujeto, ni texto libre. Lo que la pantalla necesite enseñar
-/// se lee por X-1, con su traza en el Tenant TEC. <see cref="TenantOrigenId"/>, <see cref="DocumentoOrigenId"/> y
-/// <see cref="TrabajadorOrigenId"/> son ids del Tenant TEC sin FK, como en <c>EvidenciaInbound</c>.
-/// <see cref="ContratoAccesoId"/> y <see cref="TipoDocumentoId"/> son de este Tenant (FK compuestas); la Empresa contratista
-/// sale del contrato y no se copia.
+/// se lee por X-1, con su traza en el Tenant TEC. <see cref="DocumentoOrigenId"/> y <see cref="TrabajadorOrigenId"/> son ids
+/// del Tenant TEC sin FK, como en <c>EvidenciaInbound</c>. <see cref="ContratoAccesoId"/> y <see cref="TipoDocumentoId"/> son
+/// de este Tenant (FK compuestas). El Tenant TEC y la Empresa contratista salen del contrato y no se copian: así ningún lector
+/// puede tomar de esta fila una coordenada de otro Tenant que el contrato no respalde.
 /// </para>
 ///
 /// <para>
 /// <b>Solo avanza.</b> Nace <see cref="EstadoPendienteValidacionInbound.PendienteDeVeredicto"/> y pasa una sola vez a
 /// <see cref="EstadoPendienteValidacionInbound.ConVeredicto"/> o a <see cref="EstadoPendienteValidacionInbound.Retirado"/>;
-/// no se borra. Si el mismo Documento vuelve a estar pendiente por el mismo contrato, es otra fila: el índice único filtrado
-/// <c>IX_PendientesValidacionInbound_UnaPendiente</c> deja una sola pendiente y hace idempotente la escritura del procesador
-/// (B-12b). Lo repiten en la base el disparador, los CHECK y los privilegios por columna.
+/// no se borra. Mientras está pendiente solo puede cambiar su tipo de documento (<see cref="CorresponderTipo"/>), porque la
+/// correspondencia de tipos puede llegar o corregirse después de indexar. Si el mismo Documento vuelve a estar pendiente por
+/// el mismo contrato, es otra fila: el índice único filtrado <c>IX_PendientesValidacionInbound_UnaPendiente</c> deja una sola
+/// pendiente y hace idempotente la escritura del procesador (B-12b). Lo repiten en la base el disparador, los CHECK y los
+/// privilegios por columna.
 /// </para>
 /// </summary>
 public class PendienteValidacionInbound : EntidadConTenant
 {
-    /// <summary>El contrato de acceso de este Tenant TCE por el que se lee el Documento.</summary>
+    /// <summary>El contrato de acceso de este Tenant TCE por el que se lee el Documento. De él salen el Tenant TEC y la Empresa contratista.</summary>
     public Guid ContratoAccesoId { get; private set; }
 
-    /// <summary>El Tenant TEC, propietario del Documento. Sin FK.</summary>
-    public Guid TenantOrigenId { get; private set; }
-
-    /// <summary>El Documento en el Tenant TEC. Sin FK.</summary>
+    /// <summary>El Documento en el Tenant TEC del contrato. Sin FK.</summary>
     public Guid DocumentoOrigenId { get; private set; }
 
     /// <summary>El sujeto: el Trabajador en el Tenant TEC (sin FK), o null si el Documento es de la Empresa contratista.</summary>
@@ -57,7 +56,8 @@ public class PendienteValidacionInbound : EntidadConTenant
 
     /// <summary>
     /// El tipo de documento del catálogo de este Tenant TCE que el Documento acredita, o null si todavía no hay
-    /// correspondencia de tipos (B-21). Con él se cruza el requisito en el selector de reclamación.
+    /// correspondencia de tipos (B-21). Con él se cruza el requisito en el selector de reclamación. Puede llegar o corregirse
+    /// mientras la entrada está pendiente.
     /// </summary>
     public Guid? TipoDocumentoId { get; private set; }
 
@@ -76,14 +76,10 @@ public class PendienteValidacionInbound : EntidadConTenant
         // Requerido por EF Core.
     }
 
-    /// <summary>Procedencia de la lectura: por qué contrato propio, de qué Tenant TEC y de qué Documento.</summary>
-    public sealed record Procedencia(Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId);
+    /// <summary>Procedencia de la lectura: por qué contrato propio y qué Documento del Tenant TEC de ese contrato.</summary>
+    public sealed record Procedencia(Guid ContratoAccesoId, Guid DocumentoOrigenId);
 
-    /// <summary>
-    /// Mete en el índice un Documento subido y sin veredicto. Que el Tenant TEC no sea el propio Tenant no se puede comprobar
-    /// aquí (el interceptor sella <see cref="EntidadConTenant.TenantId"/> al guardar): lo repite el CHECK
-    /// <c>CK_PendientesValidacionInbound_OrigenEnOtroTenant</c>.
-    /// </summary>
+    /// <summary>Mete en el índice un Documento subido y sin veredicto.</summary>
     public static PendienteValidacionInbound Indexar(
         Procedencia procedencia,
         Guid? trabajadorOrigenId,
@@ -92,23 +88,32 @@ public class PendienteValidacionInbound : EntidadConTenant
     {
         ArgumentNullException.ThrowIfNull(procedencia);
         ExigirId(procedencia.ContratoAccesoId, "el contrato de acceso");
-        ExigirId(procedencia.TenantOrigenId, "el Tenant de la Empresa contratista");
         ExigirId(procedencia.DocumentoOrigenId, "el Documento de origen");
         if (trabajadorOrigenId == Guid.Empty)
             throw new ArgumentException("El Trabajador, si lo hay, debe tener id.", nameof(trabajadorOrigenId));
-        if (tipoDocumentoId == Guid.Empty)
-            throw new ArgumentException("El tipo de documento, si lo hay, debe tener id.", nameof(tipoDocumentoId));
+        ExigirTipo(tipoDocumentoId);
+        ExigirUtc(ahoraUtc);
 
         return new PendienteValidacionInbound
         {
             ContratoAccesoId = procedencia.ContratoAccesoId,
-            TenantOrigenId = procedencia.TenantOrigenId,
             DocumentoOrigenId = procedencia.DocumentoOrigenId,
             TrabajadorOrigenId = trabajadorOrigenId,
             TipoDocumentoId = tipoDocumentoId,
             IndexadoEnUtc = ahoraUtc,
             Estado = EstadoPendienteValidacionInbound.PendienteDeVeredicto,
         };
+    }
+
+    /// <summary>
+    /// Fija o corrige el tipo de documento del Tenant TCE mientras la entrada está pendiente: la correspondencia de tipos puede
+    /// llegar después de indexar, y sin ella el selector no encuentra la entrada y se reclamaría lo ya subido (IN-D7).
+    /// </summary>
+    public void CorresponderTipo(Guid? tipoDocumentoId)
+    {
+        ExigirPendiente();
+        ExigirTipo(tipoDocumentoId);
+        TipoDocumentoId = tipoDocumentoId;
     }
 
     /// <summary>El Tenant TCE dio su veredicto: la entrada sale del índice.</summary>
@@ -119,8 +124,8 @@ public class PendienteValidacionInbound : EntidadConTenant
 
     private void Resolver(EstadoPendienteValidacionInbound estado, DateTime ahoraUtc)
     {
-        if (!EstaPendiente)
-            throw new InvalidOperationException("La entrada ya salió del índice.");
+        ExigirPendiente();
+        ExigirUtc(ahoraUtc);
         if (ahoraUtc < IndexadoEnUtc)
             throw new ArgumentException("La entrada no sale del índice antes de entrar.", nameof(ahoraUtc));
 
@@ -128,9 +133,27 @@ public class PendienteValidacionInbound : EntidadConTenant
         ResueltoEnUtc = ahoraUtc;
     }
 
+    private void ExigirPendiente()
+    {
+        if (!EstaPendiente)
+            throw new InvalidOperationException("La entrada ya salió del índice.");
+    }
+
     private static void ExigirId(Guid id, string que)
     {
         if (id == Guid.Empty)
             throw new ArgumentException($"La entrada del índice necesita {que}.");
+    }
+
+    private static void ExigirTipo(Guid? tipoDocumentoId)
+    {
+        if (tipoDocumentoId == Guid.Empty)
+            throw new ArgumentException("El tipo de documento, si lo hay, debe tener id.", nameof(tipoDocumentoId));
+    }
+
+    private static void ExigirUtc(DateTime ahoraUtc)
+    {
+        if (ahoraUtc.Kind != DateTimeKind.Utc || ahoraUtc == default)
+            throw new ArgumentException("El instante debe ser UTC y no el valor por defecto.", nameof(ahoraUtc));
     }
 }

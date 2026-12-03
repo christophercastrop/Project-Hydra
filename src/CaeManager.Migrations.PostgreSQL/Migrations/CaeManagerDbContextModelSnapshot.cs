@@ -9100,9 +9100,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("TenantOrigenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("TipoDocumentoId")
                         .HasColumnType("uuid");
 
@@ -9110,6 +9107,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId")
+                        .HasDatabaseName("IX_PendientesValidacionInbound_TenantId_ContratoAccesoId");
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
@@ -9129,8 +9129,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("PendientesValidacionInbound", null, t =>
                         {
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_Estado", "\"Estado\" IN ('PendienteDeVeredicto', 'ConVeredicto', 'Retirado')");
-
-                            t.HasCheckConstraint("CK_PendientesValidacionInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 
                             t.HasCheckConstraint("CK_PendientesValidacionInbound_ResueltoNoAnterior", "\"ResueltoEnUtc\" IS NULL OR \"ResueltoEnUtc\" >= \"IndexadoEnUtc\"");
 

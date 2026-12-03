@@ -28,9 +28,6 @@ public class PendienteValidacionInboundConfiguration : IEntityTypeConfiguration<
                 "CK_PendientesValidacionInbound_ResueltoNoAnterior",
                 $"\"{nameof(PendienteValidacionInbound.ResueltoEnUtc)}\" IS NULL " +
                 $"OR \"{nameof(PendienteValidacionInbound.ResueltoEnUtc)}\" >= \"{nameof(PendienteValidacionInbound.IndexadoEnUtc)}\"");
-            t.HasCheckConstraint(
-                "CK_PendientesValidacionInbound_OrigenEnOtroTenant",
-                $"\"{nameof(PendienteValidacionInbound.TenantOrigenId)}\" <> \"{nameof(PendienteValidacionInbound.TenantId)}\"");
         });
         builder.HasKey(p => p.Id);
 
@@ -53,8 +50,13 @@ public class PendienteValidacionInboundConfiguration : IEntityTypeConfiguration<
             .HasFilter($"\"{nameof(PendienteValidacionInbound.Estado)}\" = '{pendiente}'")
             .HasDatabaseName("IX_PendientesValidacionInbound_Cola");
 
-        // Compuestas con TenantId: el contrato y el tipo son siempre de este Tenant TCE. TenantOrigenId, DocumentoOrigenId y
-        // TrabajadorOrigenId son del Tenant TEC y no admiten FK.
+        // Sin filtro, para la FK del contrato (Restrict) y para las lecturas por contrato que incluyan la historia resuelta: los
+        // tres índices de arriba solo cubren las pendientes.
+        builder.HasIndex(p => new { p.TenantId, p.ContratoAccesoId })
+            .HasDatabaseName("IX_PendientesValidacionInbound_TenantId_ContratoAccesoId");
+
+        // Compuestas con TenantId: el contrato y el tipo son siempre de este Tenant TCE. DocumentoOrigenId y
+        // TrabajadorOrigenId son del Tenant TEC del contrato y no admiten FK.
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(p => new { p.TenantId, p.ContratoAccesoId })
             .HasPrincipalKey(c => new { c.TenantId, c.Id })

@@ -10,21 +10,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Tenant TCE, <c>PendientesValidacionInbound</c>. Solo esquema: lo escribirá el procesador de señales (B-12b) y lo leerán
     /// el selector de reclamación (IN-D7) y la cola de Documentación pendiente; nada de eso existe todavía.
     /// <para>
-    /// <b>Solo metadatos (D-4).</b> Ids (contrato de acceso y tipo de documento de este Tenant; Tenant TEC, Documento y
-    /// Trabajador de origen, sin FK), el instante de entrada y salida y el estado. Ni archivo, ni fechas del Documento, ni nombre,
-    /// ni texto libre: lo que la pantalla enseñe se lee por X-1, con su traza. Antes de escribir datos reales hace falta la
-    /// consulta al DPD de D-4 (DN-12 a).
+    /// <b>Solo metadatos (D-4).</b> Ids (contrato de acceso y tipo de documento de este Tenant; Documento y Trabajador de
+    /// origen en el Tenant TEC del contrato, sin FK), el instante de entrada y salida y el estado. El Tenant TEC y la Empresa
+    /// contratista salen del contrato y no se copian. Ni archivo, ni fechas del Documento, ni nombre, ni texto libre: lo que la
+    /// pantalla enseñe se lee por X-1, con su traza. Antes de escribir datos reales hace falta la consulta al DPD de D-4
+    /// (DN-12 a), que también debe fijar la retención de las entradas resueltas.
     /// </para>
     /// </summary>
     public partial class AnadeIndicePendientesValidacionInbound : Migration
     {
         // RLS, privilegios y disparador de PendientesValidacionInbound. Una sola política: el Tenant TEC no ve el índice.
         // Runtime: SELECT, INSERT (el procesador del Tenant TCE indexa bajo el runtime; INSERT ... ON CONFLICT DO NOTHING solo
-        // necesita INSERT) y UPDATE solo de Estado y ResueltoEnUtc; sin DELETE. Soporte TALVEG: SELECT, dentro del Tenant de su
+        // necesita INSERT) y UPDATE solo de Estado, ResueltoEnUtc y TipoDocumentoId (la correspondencia de tipos puede llegar
+        // o corregirse mientras la entrada está pendiente); sin DELETE. Soporte TALVEG: SELECT, dentro del Tenant de su
         // contexto. Aprovisionamiento: nada. El disparador, sin SECURITY DEFINER y para cualquier rol: la entrada nace
         // pendiente, sale una sola vez (con veredicto o retirada), su procedencia no cambia y, una vez fuera, la fila ya no
-        // cambia. Toda columna nueva de la tabla que no sea la salida debe entrar en su comparación
-        // (PendientesValidacionInboundEsquemaTests lo comprueba).
+        // cambia (tampoco el tipo). Toda columna nueva de la entidad que no sea la salida ni el tipo debe entrar en su
+        // comparación (PendientesValidacionInboundEsquemaTests lo comprueba contra el modelo de EF).
         public static readonly string TablaPendientes =
             """
             ALTER TABLE public."PendientesValidacionInbound" ENABLE ROW LEVEL SECURITY;
@@ -34,7 +36,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
             REVOKE ALL ON TABLE public."PendientesValidacionInbound" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
             GRANT SELECT, INSERT ON TABLE public."PendientesValidacionInbound" TO cae_app_runtime;
-            GRANT UPDATE ("Estado", "ResueltoEnUtc") ON TABLE public."PendientesValidacionInbound" TO cae_app_runtime;
+            GRANT UPDATE ("Estado", "ResueltoEnUtc", "TipoDocumentoId") ON TABLE public."PendientesValidacionInbound" TO cae_app_runtime;
             GRANT SELECT ON TABLE public."PendientesValidacionInbound" TO cae_app_soporte;
 
             CREATE FUNCTION public.pendiente_validacion_inbound_solo_avanza() RETURNS trigger
@@ -56,10 +58,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF NEW."Id" IS DISTINCT FROM OLD."Id"
                    OR NEW."TenantId" IS DISTINCT FROM OLD."TenantId"
                    OR NEW."ContratoAccesoId" IS DISTINCT FROM OLD."ContratoAccesoId"
-                   OR NEW."TenantOrigenId" IS DISTINCT FROM OLD."TenantOrigenId"
                    OR NEW."DocumentoOrigenId" IS DISTINCT FROM OLD."DocumentoOrigenId"
                    OR NEW."TrabajadorOrigenId" IS DISTINCT FROM OLD."TrabajadorOrigenId"
-                   OR NEW."TipoDocumentoId" IS DISTINCT FROM OLD."TipoDocumentoId"
                    OR NEW."IndexadoEnUtc" IS DISTINCT FROM OLD."IndexadoEnUtc"
                 THEN
                     RAISE EXCEPTION 'La entrada % no cambia de procedencia: sale del índice y se indexa otra.', OLD."Id"
@@ -100,7 +100,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     ContratoAccesoId = table.Column<Guid>(type: "uuid", nullable: false),
-                    TenantOrigenId = table.Column<Guid>(type: "uuid", nullable: false),
                     DocumentoOrigenId = table.Column<Guid>(type: "uuid", nullable: false),
                     TrabajadorOrigenId = table.Column<Guid>(type: "uuid", nullable: true),
                     TipoDocumentoId = table.Column<Guid>(type: "uuid", nullable: true),
@@ -113,7 +112,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     table.PrimaryKey("PK_PendientesValidacionInbound", x => x.Id);
                     table.CheckConstraint("CK_PendientesValidacionInbound_Estado", "\"Estado\" IN ('PendienteDeVeredicto', 'ConVeredicto', 'Retirado')");
-                    table.CheckConstraint("CK_PendientesValidacionInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
                     table.CheckConstraint("CK_PendientesValidacionInbound_ResueltoNoAnterior", "\"ResueltoEnUtc\" IS NULL OR \"ResueltoEnUtc\" >= \"IndexadoEnUtc\"");
                     table.CheckConstraint("CK_PendientesValidacionInbound_ResueltoSegunEstado", "(\"Estado\" = 'PendienteDeVeredicto') = (\"ResueltoEnUtc\" IS NULL)");
                     table.ForeignKey(
@@ -143,6 +141,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 filter: "\"Estado\" = 'PendienteDeVeredicto'");
 
             migrationBuilder.CreateIndex(
+                name: "IX_PendientesValidacionInbound_TenantId_ContratoAccesoId",
+                table: "PendientesValidacionInbound",
+                columns: new[] { "TenantId", "ContratoAccesoId" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_PendientesValidacionInbound_TenantId_TipoDocumentoId",
                 table: "PendientesValidacionInbound",
                 columns: new[] { "TenantId", "TipoDocumentoId" });
@@ -162,7 +165,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         {
             migrationBuilder.Sql(NegarDownConDatos);
             migrationBuilder.Sql(QuitaDisparador);
-
             migrationBuilder.DropTable(
                 name: "PendientesValidacionInbound");
         }

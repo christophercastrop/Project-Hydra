@@ -1,6 +1,13 @@
 using System.Text.RegularExpressions;
+using CaeManager.Domain.Inbound.PendientesValidacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace CaeManager.Architecture.Tests;
@@ -20,6 +27,22 @@ public class PendientesValidacionInboundEsquemaTests
     private static CreateTableOperation Tabla =>
         new AnadeIndicePendientesValidacionInbound().UpOperations.OfType<CreateTableOperation>()
             .Single(t => t.Name == "PendientesValidacionInbound");
+
+    /// <summary>
+    /// Columnas de la entidad en el modelo vivo de EF (no en el CreateTableOperation): una columna que se añada más tarde con
+    /// otra migración también tiene que pasar por estas pruebas. Mismo patrón que <c>ColumnasSensiblesDeSoporteClasificadasTests</c>.
+    /// </summary>
+    private static IReadOnlyList<string> ColumnasDelModelo()
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql("Host=localhost;Database=solo-para-construir-el-modelo;Username=x;Password=x")
+            .Options;
+        using var contexto = new CaeManagerDbContext(
+            opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = Guid.NewGuid() });
+        var entidad = contexto.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(PendienteValidacionInbound))!;
+        var tabla = StoreObjectIdentifier.Table(entidad.GetTableName()!, entidad.GetSchema());
+        return entidad.GetProperties().Select(p => p.GetColumnName(tabla)!).ToList();
+    }
 
     private static string CuerpoDisparador
     {
@@ -51,11 +74,11 @@ public class PendientesValidacionInboundEsquemaTests
     [Fact]
     public void El_runtime_lee_indexa_y_resuelve_pero_no_borra_ni_reescribe_la_procedencia()
     {
-        // Mata: dar DELETE, ampliar el UPDATE más allá de Estado y ResueltoEnUtc o dar algo a aprovisionamiento.
+        // Mata: dar DELETE, ampliar el UPDATE más allá de Estado, ResueltoEnUtc y TipoDocumentoId o dar algo a aprovisionamiento.
         var normalizado = Normalizar(AnadeIndicePendientesValidacionInbound.TablaPendientes);
 
         normalizado.Should().Contain($"GRANT SELECT, INSERT ON TABLE {Pendientes} TO cae_app_runtime;")
-            .And.Contain($"GRANT UPDATE (\"Estado\", \"ResueltoEnUtc\") ON TABLE {Pendientes} TO cae_app_runtime;")
+            .And.Contain($"GRANT UPDATE (\"Estado\", \"ResueltoEnUtc\", \"TipoDocumentoId\") ON TABLE {Pendientes} TO cae_app_runtime;")
             .And.Contain($"CREATE TRIGGER \"TR_PendientesValidacionInbound_SoloAvanza\" BEFORE INSERT OR UPDATE ON {Pendientes}");
         Regex.Matches(normalizado, @"GRANT [^;]*(DELETE|TRUNCATE|ALL)").Should().BeEmpty("el índice no se borra: se resuelve");
         Regex.Matches(normalizado, @"GRANT [^;]* TO cae_app_aprovisionamiento").Should().BeEmpty();
@@ -66,30 +89,35 @@ public class PendientesValidacionInboundEsquemaTests
     [Fact]
     public void El_disparador_no_es_SECURITY_DEFINER_fija_el_search_path_y_protege_toda_columna_que_no_sea_la_salida()
     {
-        // Mata: quitar del disparador la comparación de una columna, o añadir una columna a la tabla sin protegerla.
+        // Mata: quitar del disparador la comparación de una columna, añadir una columna a la entidad (en esta u otra migración)
+        // sin protegerla, o dejar que el tipo cambie en una entrada ya resuelta.
         var cuerpo = Normalizar(CuerpoDisparador);
 
         cuerpo.Should().NotContain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
             .And.Contain("IF NEW.\"Estado\" IS DISTINCT FROM 'PendienteDeVeredicto' OR NEW.\"ResueltoEnUtc\" IS NOT NULL THEN")
             .And.Contain("IF OLD.\"Estado\" IS DISTINCT FROM 'PendienteDeVeredicto' THEN");
-        foreach (var columna in Tabla.Columns.Select(c => c.Name).Except(["Estado", "ResueltoEnUtc"]))
+        cuerpo.Should().NotContain("NEW.\"TipoDocumentoId\" IS DISTINCT FROM OLD.\"TipoDocumentoId\"",
+            "el tipo se corresponde mientras la entrada está pendiente; una resuelta ya no admite ningún UPDATE");
+        foreach (var columna in ColumnasDelModelo().Except(["Estado", "ResueltoEnUtc", "TipoDocumentoId"]))
             cuerpo.Should().Contain($"NEW.\"{columna}\" IS DISTINCT FROM OLD.\"{columna}\"", columna);
     }
 
     [Fact]
     public void El_indice_solo_guarda_ids_instantes_y_estado()
     {
-        // Mata: añadir una columna de archivo, de texto libre, de nombre o de fecha del Documento (D-4: solo metadatos).
+        // Mata: añadir una columna de archivo, de texto libre, de nombre, de fecha del Documento o un Tenant de origen copiado
+        // (D-4: solo metadatos; el Tenant TEC sale del contrato), aquí o en una migración posterior.
         var tabla = Tabla;
+        string[] esperadas =
+            ["Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId",
+             "TipoDocumentoId", "IndexadoEnUtc", "Estado", "ResueltoEnUtc"];
 
-        tabla.Columns.Select(c => c.Name).Should().BeEquivalentTo(
-            ["Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TrabajadorOrigenId",
-             "TipoDocumentoId", "IndexadoEnUtc", "Estado", "ResueltoEnUtc"]);
+        tabla.Columns.Select(c => c.Name).Should().BeEquivalentTo(esperadas);
+        ColumnasDelModelo().Should().BeEquivalentTo(esperadas);
         tabla.Columns.Where(c => c.ClrType == typeof(string)).Should().ContainSingle()
             .Which.Name.Should().Be("Estado");
         tabla.CheckConstraints.Should().Contain(c => c.Name == "CK_PendientesValidacionInbound_Estado"
             && c.Sql == "\"Estado\" IN ('PendienteDeVeredicto', 'ConVeredicto', 'Retirado')");
-        tabla.CheckConstraints.Should().Contain(c => c.Name == "CK_PendientesValidacionInbound_OrigenEnOtroTenant");
         tabla.ForeignKeys.Should().HaveCount(2).And.OnlyContain(f => f.Columns[0] == "TenantId" && f.PrincipalColumns![0] == "TenantId",
             "el contrato y el tipo son siempre del propio Tenant TCE");
     }
@@ -97,7 +125,8 @@ public class PendientesValidacionInboundEsquemaTests
     [Fact]
     public void La_unicidad_y_las_dos_lecturas_tienen_su_indice_filtrado_a_las_pendientes()
     {
-        // Mata: quitar la unicidad que hace idempotente al escritor, o cambiar columnas o filtro de los índices de lectura.
+        // Mata: quitar la unicidad que hace idempotente al escritor, cambiar columnas o filtro de los índices de lectura, o
+        // quitar el índice sin filtro que sirve a la FK del contrato.
         var indices = new AnadeIndicePendientesValidacionInbound().UpOperations.OfType<CreateIndexOperation>().ToList();
 
         indices.Should().ContainSingle(i => i.Name == "IX_PendientesValidacionInbound_UnaPendiente" && i.IsUnique
@@ -109,6 +138,9 @@ public class PendientesValidacionInboundEsquemaTests
         indices.Should().ContainSingle(i => i.Name == "IX_PendientesValidacionInbound_Cola" && !i.IsUnique
             && i.Filter == FiltroPendiente
             && i.Columns.SequenceEqual(new[] { "TenantId", "IndexadoEnUtc", "Id" }));
+        indices.Should().ContainSingle(i => i.Name == "IX_PendientesValidacionInbound_TenantId_ContratoAccesoId" && !i.IsUnique
+            && i.Filter == null
+            && i.Columns.SequenceEqual(new[] { "TenantId", "ContratoAccesoId" }));
     }
 
     [Fact]

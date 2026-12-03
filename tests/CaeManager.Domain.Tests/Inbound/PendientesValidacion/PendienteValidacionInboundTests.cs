@@ -7,7 +7,7 @@ namespace CaeManager.Domain.Tests.Inbound.PendientesValidacion;
 public class PendienteValidacionInboundTests
 {
     private static readonly DateTime Ahora = new(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
-    private static readonly PendienteValidacionInbound.Procedencia Origen = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+    private static readonly PendienteValidacionInbound.Procedencia Origen = new(Guid.NewGuid(), Guid.NewGuid());
 
     private static PendienteValidacionInbound Nueva(Guid? trabajador = null, Guid? tipo = null) =>
         PendienteValidacionInbound.Indexar(Origen, trabajador, tipo, Ahora);
@@ -21,9 +21,10 @@ public class PendienteValidacionInboundTests
         var entrada = Nueva(trabajador, tipo);
 
         // Mata: cruzar o no copiar cualquiera de las coordenadas, o nacer en otro estado.
-        (entrada.ContratoAccesoId, entrada.TenantOrigenId, entrada.DocumentoOrigenId)
-            .Should().Be((Origen.ContratoAccesoId, Origen.TenantOrigenId, Origen.DocumentoOrigenId));
-        (entrada.TrabajadorOrigenId, entrada.TipoDocumentoId).Should().Be((trabajador, tipo));
+        entrada.ContratoAccesoId.Should().Be(Origen.ContratoAccesoId);
+        entrada.DocumentoOrigenId.Should().Be(Origen.DocumentoOrigenId);
+        entrada.TrabajadorOrigenId.Should().Be(trabajador);
+        entrada.TipoDocumentoId.Should().Be(tipo);
         entrada.IndexadoEnUtc.Should().Be(Ahora);
         entrada.Estado.Should().Be(EstadoPendienteValidacionInbound.PendienteDeVeredicto);
         entrada.EstaPendiente.Should().BeTrue();
@@ -41,19 +42,15 @@ public class PendienteValidacionInboundTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void Indexar_exige_contrato_Tenant_de_origen_y_Documento(int vacio)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Indexar_exige_contrato_y_Documento(bool sinContrato)
     {
-        var procedencia = vacio switch
-        {
-            0 => Origen with { ContratoAccesoId = Guid.Empty },
-            1 => Origen with { TenantOrigenId = Guid.Empty },
-            _ => Origen with { DocumentoOrigenId = Guid.Empty },
-        };
+        var procedencia = sinContrato
+            ? Origen with { ContratoAccesoId = Guid.Empty }
+            : Origen with { DocumentoOrigenId = Guid.Empty };
 
-        // Mata: quitar cualquiera de las tres guardas de ExigirId.
+        // Mata: quitar cualquiera de las dos guardas de ExigirId.
         var indexar = () => PendienteValidacionInbound.Indexar(procedencia, null, null, Ahora);
 
         indexar.Should().Throw<ArgumentException>();
@@ -74,6 +71,37 @@ public class PendienteValidacionInboundTests
         // Mata: quitar la guarda de Guid.Empty en el Trabajador o en el tipo (Guid.Empty no es «sin sujeto»).
         ((Action)(() => Nueva(trabajador: Guid.Empty))).Should().Throw<ArgumentException>();
         ((Action)(() => Nueva(tipo: Guid.Empty))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Los_instantes_son_UTC_y_no_el_valor_por_defecto()
+    {
+        // Mata: quitar ExigirUtc de Indexar o de Resolver (Npgsql fallaría tarde, al guardar en timestamptz).
+        var local = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Local);
+        ((Action)(() => PendienteValidacionInbound.Indexar(Origen, null, null, local))).Should().Throw<ArgumentException>();
+        ((Action)(() => PendienteValidacionInbound.Indexar(Origen, null, null, default))).Should().Throw<ArgumentException>();
+        ((Action)(() => PendienteValidacionInbound.Indexar(Origen, null, null, DateTime.SpecifyKind(default, DateTimeKind.Utc))))
+            .Should().Throw<ArgumentException>();
+        ((Action)(() => Nueva().Retirar(DateTime.SpecifyKind(Ahora.AddHours(1), DateTimeKind.Unspecified))))
+            .Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Mientras_esta_pendiente_el_tipo_puede_llegar_o_corregirse()
+    {
+        var entrada = Nueva();
+        var tipo = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+
+        entrada.CorresponderTipo(tipo);
+        entrada.TipoDocumentoId.Should().Be(tipo);
+        entrada.CorresponderTipo(otro);
+
+        // Mata: que CorresponderTipo no escriba el tipo, o que acepte Guid.Empty como tipo.
+        entrada.TipoDocumentoId.Should().Be(otro);
+        ((Action)(() => entrada.CorresponderTipo(Guid.Empty))).Should().Throw<ArgumentException>();
+        entrada.TipoDocumentoId.Should().Be(otro);
+        entrada.EstaPendiente.Should().BeTrue();
     }
 
     [Fact]
@@ -107,18 +135,22 @@ public class PendienteValidacionInboundTests
     [InlineData(false)]
     public void Una_entrada_resuelta_ya_no_cambia(bool primeroVeredicto)
     {
-        var entrada = Nueva();
+        var tipo = Guid.NewGuid();
+        var entrada = Nueva(tipo: tipo);
         if (primeroVeredicto)
             entrada.ResolverConVeredicto(Ahora.AddHours(1));
         else
             entrada.Retirar(Ahora.AddHours(1));
         var estado = entrada.Estado;
 
-        // Mata: quitar la guarda de EstaPendiente (un veredicto podría «desretirar» o pisar el momento).
+        // Mata: quitar la guarda de EstaPendiente en Resolver o en CorresponderTipo (un veredicto podría «desretirar», pisar
+        // el momento o cambiar el tipo de una entrada ya fuera del índice).
         ((Action)(() => entrada.ResolverConVeredicto(Ahora.AddHours(2)))).Should().Throw<InvalidOperationException>();
         ((Action)(() => entrada.Retirar(Ahora.AddHours(2)))).Should().Throw<InvalidOperationException>();
+        ((Action)(() => entrada.CorresponderTipo(Guid.NewGuid()))).Should().Throw<InvalidOperationException>();
         entrada.Estado.Should().Be(estado);
         entrada.ResueltoEnUtc.Should().Be(Ahora.AddHours(1));
+        entrada.TipoDocumentoId.Should().Be(tipo);
     }
 
     [Fact]
@@ -144,12 +176,13 @@ public class PendienteValidacionInboundTests
     [Fact]
     public void La_entrada_solo_lleva_ids_instantes_y_estado()
     {
-        // Mata: añadir a la entidad una propiedad de texto, de fecha del Documento o de archivo (D-4: solo metadatos).
+        // Mata: añadir a la entidad una propiedad de texto, de fecha del Documento, de archivo o un Tenant de origen copiado
+        // (D-4: solo metadatos; el Tenant TEC sale del contrato).
         typeof(PendienteValidacionInbound).GetProperties()
             .Where(p => p.DeclaringType == typeof(PendienteValidacionInbound))
             .Select(p => p.Name)
             .Should().BeEquivalentTo(
-                "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TrabajadorOrigenId", "TipoDocumentoId",
+                "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "TipoDocumentoId",
                 "IndexadoEnUtc", "Estado", "ResueltoEnUtc", "EstaPendiente");
     }
 }

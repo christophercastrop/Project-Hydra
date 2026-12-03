@@ -145,7 +145,7 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
     {
         await IndexarAsync(_tce.Id, _usuarioTce, _contrato, _documento, _ana, _tipo);
 
-        // Mata: GRANT DELETE, o un UPDATE más amplio que Estado y ResueltoEnUtc.
+        // Mata: GRANT DELETE, o un UPDATE más amplio que Estado, ResueltoEnUtc y TipoDocumentoId.
         (await FallaComoAsync(_tce.Id, _usuarioTce, $"""DELETE FROM public."{Tabla}" """)).SqlState.Should().Be("42501");
         (await FallaComoAsync(_tce.Id, _usuarioTce, $"""UPDATE public."{Tabla}" SET "DocumentoOrigenId" = '{_otroDocumento}'"""))
             .SqlState.Should().Be("42501");
@@ -166,14 +166,42 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         (await FilasAsync()).Should().ContainSingle().Which.Estado.Should().Be(nameof(EstadoPendienteValidacionInbound.ConVeredicto));
     }
 
+    [Fact]
+    public async Task El_tipo_se_corresponde_mientras_la_entrada_esta_pendiente_y_solo_con_un_tipo_propio()
+    {
+        await IndexarAsync(_tce.Id, _usuarioTce, _contrato, _documento, _ana, null);
+
+        // Mata: quitar "TipoDocumentoId" del GRANT UPDATE por columna (la correspondencia que llega tarde no podría escribirse
+        // y el selector reclamaría lo ya subido, IN-D7), o protegerlo en el disparador mientras la entrada está pendiente.
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            (await contexto.PendientesValidacionInbound.SingleAsync()).CorresponderTipo(_tipo);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+            (await contexto.PendientesValidacionInbound.SingleAsync()).TipoDocumentoId.Should().Be(_tipo);
+
+        // Mata: una FK simple sobre el Id del tipo (el UPDATE apuntaría a un tipo de OTRO_TCE).
+        (await FallaComoAsync(_tce.Id, _usuarioTce, $"""UPDATE public."{Tabla}" SET "TipoDocumentoId" = '{_tipoOtroTce}'"""))
+            .SqlState.Should().Be("23503");
+
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            (await contexto.PendientesValidacionInbound.SingleAsync()).ResolverConVeredicto(DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        // Mata: quitar del disparador la rama de la fila ya resuelta (el tipo de una entrada fuera del índice cambiaría).
+        (await FallaComoAsync(_tce.Id, _usuarioTce, $"""UPDATE public."{Tabla}" SET "TipoDocumentoId" = NULL"""))
+            .SqlState.Should().Be("23514");
+    }
+
     [Theory]
     [InlineData("Id")]
     [InlineData("TenantId")]
     [InlineData("ContratoAccesoId")]
-    [InlineData("TenantOrigenId")]
     [InlineData("DocumentoOrigenId")]
     [InlineData("TrabajadorOrigenId")]
-    [InlineData("TipoDocumentoId")]
     [InlineData("IndexadoEnUtc")]
     public async Task Ni_el_propietario_reescribe_la_procedencia_de_una_entrada_pendiente(string columna)
     {
@@ -182,7 +210,6 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         {
             "TenantId" => $"'{_otroTce.Id}'",
             "ContratoAccesoId" => $"'{_segundoContrato}'",
-            "TipoDocumentoId" => "NULL",
             "IndexadoEnUtc" => "\"IndexadoEnUtc\" - interval '1 minute'",
             _ => $"'{Guid.CreateVersion7()}'",
         };
@@ -214,15 +241,11 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Una_entrada_nace_pendiente_y_de_otro_Tenant_aunque_la_escriba_el_propietario()
+    public async Task Una_entrada_nace_pendiente_aunque_la_escriba_el_propietario()
     {
-        // Mata: quitar la rama INSERT del disparador (historia fabricada: una fila que nace ya retirada) o
-        // CK_PendientesValidacionInbound_OrigenEnOtroTenant (un Tenant que se indexa a sí mismo).
+        // Mata: quitar la rama INSERT del disparador (historia fabricada: una fila que nace ya retirada).
         (await FallaComoPropietarioAsync(
-                $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "IndexadoEnUtc", "Estado", "ResueltoEnUtc") VALUES ('{Guid.CreateVersion7()}', '{_tce.Id}', '{_contrato}', '{_tec.Id}', '{_documento}', now(), 'Retirado', now())"""))
-            .SqlState.Should().Be("23514");
-        (await FallaComoPropietarioAsync(
-                $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "IndexadoEnUtc", "Estado") VALUES ('{Guid.CreateVersion7()}', '{_tce.Id}', '{_contrato}', '{_tce.Id}', '{_documento}', now(), 'PendienteDeVeredicto')"""))
+                $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "IndexadoEnUtc", "Estado", "ResueltoEnUtc") VALUES ('{Guid.CreateVersion7()}', '{_tce.Id}', '{_contrato}', '{_documento}', now(), 'Retirado', now())"""))
             .SqlState.Should().Be("23514");
         (await FilasAsync()).Should().BeEmpty();
     }
@@ -252,8 +275,8 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
         (await TieneAsync("cae_app_runtime", "UPDATE")).Should().BeFalse("solo UPDATE por columna");
         (await TieneColumnaAsync("cae_app_runtime", "Estado")).Should().BeTrue();
         (await TieneColumnaAsync("cae_app_runtime", "ResueltoEnUtc")).Should().BeTrue();
-        foreach (var columna in new[] { "Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId",
-                     "TrabajadorOrigenId", "TipoDocumentoId", "IndexadoEnUtc" })
+        (await TieneColumnaAsync("cae_app_runtime", "TipoDocumentoId")).Should().BeTrue("la correspondencia puede llegar tarde");
+        foreach (var columna in new[] { "Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "IndexadoEnUtc" })
             (await TieneColumnaAsync("cae_app_runtime", columna)).Should().BeFalse(columna);
         (await TieneAsync("cae_app_soporte", "SELECT")).Should().BeTrue();
         foreach (var p in new[] { "INSERT", "UPDATE", "DELETE" })
@@ -294,12 +317,12 @@ public class PendientesValidacionInboundBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tenant, usuario);
         contexto.PendientesValidacionInbound.Add(PendienteValidacionInbound.Indexar(
-            new PendienteValidacionInbound.Procedencia(contrato, _tec.Id, documento), trabajador, tipo, DateTime.UtcNow));
+            new PendienteValidacionInbound.Procedencia(contrato, documento), trabajador, tipo, DateTime.UtcNow));
         await contexto.SaveChangesAsync();
     }
 
     private string Insertar(Guid tenant, Guid contrato, Guid documento, Guid? tipo) =>
-        $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TrabajadorOrigenId", "TipoDocumentoId", "IndexadoEnUtc", "Estado") VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{contrato}', '{_tec.Id}', '{documento}', '{_ana}', {(tipo is { } t ? $"'{t}'" : "NULL")}, now(), 'PendienteDeVeredicto')""";
+        $"""INSERT INTO public."{Tabla}" ("Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TrabajadorOrigenId", "TipoDocumentoId", "IndexadoEnUtc", "Estado") VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{contrato}', '{documento}', '{_ana}', {(tipo is { } t ? $"'{t}'" : "NULL")}, now(), 'PendienteDeVeredicto')""";
 
     // Como propietario, que evita la RLS: lo que hay de verdad en la tabla, de todos los Tenants.
     private async Task<List<Fila>> FilasAsync()
