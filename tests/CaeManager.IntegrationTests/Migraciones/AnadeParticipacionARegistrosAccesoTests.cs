@@ -83,6 +83,9 @@ public class AnadeParticipacionARegistrosAccesoTests : IAsyncLifetime
         await ParticipacionAsync(conexion, conVuelta, cliente, contratista, "Anulada", _inicio.AddDays(1));
         var antesDeVolver = await RegistroAsync(conexion, centro, conVuelta, contratista, credencial, _inicio.AddDays(2));
         var trasVolver = await RegistroAsync(conexion, centro, conVuelta, contratista, credencial, _inicio.AddDays(12));
+        // Las 23:30 UTC del día anterior a la vuelta son ya el día de la vuelta en Europe/Madrid.
+        var laNocheDeLaVuelta = await RegistroAsync(
+            conexion, centro, conVuelta, contratista, credencial, _inicio.AddDays(9), new TimeOnly(23, 30));
 
         await BaseDatosPostgresDePruebas.MigrarAsync(_cadena);
 
@@ -93,9 +96,10 @@ public class AnadeParticipacionARegistrosAccesoTests : IAsyncLifetime
             [deSinParticipacion] = creada,
             [antesDeVolver] = primera,
             [trasVolver] = segunda,
+            [laNocheDeLaVuelta] = segunda,
         };
         (await CitadasAsync(conexion)).Should().BeEquivalentTo(esperado,
-            "cada registro cita la participación que había empezado ese día, la más reciente, y nunca la anulada");
+            "cada registro cita la participación que había empezado ese día de negocio, la activa antes que la retirada, y nunca la anulada");
 
         await using (var corregir = new NpgsqlCommand("""UPDATE "RegistrosAcceso" SET "SujetoNombre" = 'Otro nombre';""", conexion))
         {
@@ -161,7 +165,7 @@ public class AnadeParticipacionARegistrosAccesoTests : IAsyncLifetime
 
     // Sin la columna de la participación: es el esquema de la versión anterior.
     private async Task<Guid> RegistroAsync(
-        NpgsqlConnection conexion, Guid centro, Guid contrato, Guid empresa, Guid credencial, DateOnly dia)
+        NpgsqlConnection conexion, Guid centro, Guid contrato, Guid empresa, Guid credencial, DateOnly dia, TimeOnly? hora = null)
     {
         var id = Guid.NewGuid();
         await using var comando = conexion.CreateCommand();
@@ -181,7 +185,7 @@ public class AnadeParticipacionARegistrosAccesoTests : IAsyncLifetime
         comando.Parameters.AddWithValue("credencial", credencial);
         comando.Parameters.AddWithValue("origen", _tec.Id);
         comando.Parameters.AddWithValue("trabajador", _trabajador);
-        comando.Parameters.AddWithValue("ocurrido", dia.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc));
+        comando.Parameters.AddWithValue("ocurrido", dia.ToDateTime(hora ?? new TimeOnly(10, 0), DateTimeKind.Utc));
         comando.Parameters.AddWithValue("usuario", _usuario);
         await comando.ExecuteNonQueryAsync();
         return id;

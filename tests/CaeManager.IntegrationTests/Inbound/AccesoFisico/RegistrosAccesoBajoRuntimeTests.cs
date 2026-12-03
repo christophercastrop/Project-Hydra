@@ -204,19 +204,34 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_runtime_no_inserta_en_otro_Tenant_aunque_lo_ponga_a_mano()
     {
+        // La fila cita la participación del Tenant Y, leída con el propietario. Sin ella, TR_RegistrosAcceso_Participacion
+        // (BEFORE INSERT, antes del WITH CHECK) no la encontraría bajo la RLS del Tenant X y rechazaría él con 23503: el
+        // cruce seguiría cerrado, pero este test dejaría de probar la política.
+        await using var propietario = await AbrirPropietarioAsync();
+        Guid participacionY;
+        await using (var orden = new NpgsqlCommand(
+                         """SELECT "Id" FROM "ParticipacionesContratoAcceso" WHERE "ContratoAccesoId" = @contrato;""", propietario))
+        {
+            orden.Parameters.AddWithValue("contrato", _lugarY.ContratoAccesoId);
+            participacionY = (Guid)(await orden.ExecuteScalarAsync())!;
+        }
+
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
         var sentencia = $"""
             INSERT INTO "RegistrosAcceso"
-                ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "CredencialId", "TenantOrigenId",
-                 "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar", "OcurridoEnUtc", "RegistradoEnUtc",
-                 "RegistradoPorUsuarioId", "ClaveIdempotencia")
+                ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "ParticipacionContratoAccesoId",
+                 "CredencialId", "TenantOrigenId", "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar",
+                 "OcurridoEnUtc", "RegistradoEnUtc", "RegistradoPorUsuarioId", "ClaveIdempotencia")
             VALUES (gen_random_uuid(), '{_tceY.Id}', '{_lugarY.CentroId}', '{_lugarY.ContratoAccesoId}', '{_lugarY.EmpresaContratistaId}',
-                    '{_credencialY}', '{_tecT.Id}', '{_trabajador}', 'Ana', 'Entrada', 'PorteriaWeb', 'Autorizado', now(), now(),
-                    '{_usuarioX}', gen_random_uuid())
+                    '{participacionY}', '{_credencialY}', '{_tecT.Id}', '{_trabajador}', 'Ana', 'Entrada', 'PorteriaWeb', 'Autorizado',
+                    now(), now(), '{_usuarioX}', gen_random_uuid())
             """;
 
         (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sentencia)).Should().ThrowAsync<PostgresException>())
             .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "WITH CHECK de aislamiento_tenant");
+
+        await using var cuenta = new NpgsqlCommand("""SELECT count(*) FROM "RegistrosAcceso";""", propietario);
+        ((long)(await cuenta.ExecuteScalarAsync())!).Should().Be(0, "no queda ninguna fila, tampoco en el Tenant Y");
     }
 
     [Fact]
@@ -360,8 +375,11 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
             return fallo.Which.ConstraintName!;
         }
 
-        (await Insertar(_lugarY, _credencialX)).Should().StartWith("FK_RegistrosAcceso_",
-            "el Centro, el contrato y la Empresa contratista del Tenant Y no casan con TenantId del Tenant X");
+        // El Centro, el contrato y la Empresa contratista del Tenant Y no casan con TenantId del Tenant X. El primero en
+        // rechazar es el disparador, que busca la participación con el TenantId de la fila: el contrato del Tenant Y no
+        // tiene ninguna en el Tenant X, y no puede tenerla, porque la participación lleva TenantId en su FK al contrato.
+        (await Insertar(_lugarY, _credencialX)).Should().Be(RegistroAccesoConfiguration.FkParticipacion,
+            "un contrato del Tenant Y no tiene participaciones en el Tenant X, tampoco sin RLS");
         (await Insertar(_lugarX, _credencialY)).Should().Contain("CredencialesAcceso",
             "la credencial del Tenant Y no casa con TenantId del Tenant X, aunque el Trabajador sea el mismo");
     }
@@ -484,6 +502,16 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         (await lector.ReadAsync()).Should().BeTrue();
         lector.GetBoolean(0).Should().BeFalse("SECURITY INVOKER");
         lector.GetString(1).Should().Contain("search_path=pg_catalog, pg_temp");
+        await lector.CloseAsync();
+
+        // Con el disparador apagado, la FK no comprueba una fila sin participación (MATCH SIMPLE): la para el CHECK.
+        await using (var apagar = new NpgsqlCommand(
+                         """ALTER TABLE "RegistrosAcceso" DISABLE TRIGGER "TR_RegistrosAcceso_Participacion";""", propietario))
+            await apagar.ExecuteNonQueryAsync();
+        var sinDisparador = (await FluentActions.Awaiting(() => Insertar(otraEmpresa, null, Guid.NewGuid()))
+            .Should().ThrowAsync<PostgresException>()).Which;
+        sinDisparador.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        sinDisparador.ConstraintName.Should().Be("CK_RegistrosAcceso_ConParticipacion");
     }
 
     private async Task<(RegistroAcceso.LugarRegistroAcceso Lugar, Guid Credencial)> SembrarAsync(Tenant tce, Guid usuario)

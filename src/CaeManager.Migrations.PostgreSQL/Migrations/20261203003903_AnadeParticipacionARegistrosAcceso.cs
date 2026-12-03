@@ -29,6 +29,20 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// compatibilidad: falla si ya hay registros de otra participación, y entonces no se deshace sin decidir qué pasa con
     /// ellos.
     /// </para>
+    /// <para>
+    /// Precondición de despliegue, la misma de <c>RepiteRellenoParticipacionesContratoAcceso</c>: la parte 1 ya está
+    /// desplegada y su ranura anterior retirada. Una ranura anterior a la parte 1 que siguiera viva daría de alta contratos
+    /// sin participación después del relleno, y en ellos el disparador rechazaría todo registro de entrada o de salida. Por
+    /// lo mismo, el relleno aborta la migración entera si queda un registro cuya Empresa contratista no tiene participación
+    /// no anulada en su contrato (ningún comando produce ese dato): se corrige el dato y se vuelve a aplicar.
+    /// </para>
+    /// <para>
+    /// Residuales: (1) <c>ContratosAcceso.EmpresaContratistaId</c> ya no queda congelada por la FK en un contrato con
+    /// registros; ningún comando la cambia y ningún lector de registros deduce nada de ella, pero el runtime tiene UPDATE de
+    /// la tabla desde antes (el mismo residual de la parte 2b1). (2) El disparador no bloquea la participación que elige:
+    /// una anulación simultánea podría dejar una fila que cita una participación recién anulada. Hoy ningún comando anula;
+    /// el comando que lo haga y la parte 2c (que escribirá la participación desde el dominio) tienen que cerrarlo.
+    /// </para>
     /// </summary>
     public partial class AnadeParticipacionARegistrosAcceso : Migration
     {
@@ -78,7 +92,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // anterior a ella no tendría ninguna). A cada registro le toca la participación de su contrato y su Empresa
             // contratista que ya había empezado el día del registro (día de negocio de Europe/Madrid), la más reciente; si
             // ninguna había empezado, la más reciente sin más. Las anuladas no cuentan: no estuvieron ningún día. Hoy cada
-            // contrato tiene una sola participación por Empresa contratista, porque ningún comando añade ni retira.
+            // contrato tiene una sola participación por Empresa contratista, porque ningún comando añade ni retira. Es el
+            // mismo orden que usa el disparador con cada fila nueva: empezada, después activa, después la más reciente.
             // SECURITY: son filas de todos los Tenants bajo FORCE ROW LEVEL SECURITY; sin la guarda, un migrador que no
             // salte la RLS no vería ninguna. Al final se comprueba que no queda ninguna fila sin participación.
             migrationBuilder.Sql("""
@@ -109,7 +124,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         WHERE p."TenantId" = r."TenantId" AND p."ContratoAccesoId" = r."ContratoAccesoId"
                           AND p."EmpresaContratistaId" = r."EmpresaContratistaId" AND p."Estado" <> 'Anulada'
                         ORDER BY (p."FechaAlta" <= (r."OcurridoEnUtc" AT TIME ZONE 'Europe/Madrid')::date) DESC,
-                                 p."FechaAlta" DESC, p."Id"
+                                 (p."Estado" = 'Activa' AND NOT p."EstaEliminado") DESC, p."FechaAlta" DESC, p."Id"
                         LIMIT 1)
                  WHERE r."ParticipacionContratoAccesoId" IS NULL;
 
@@ -129,6 +144,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 $$;
                 """);
 
+            migrationBuilder.AddCheckConstraint(
+                name: "CK_RegistrosAcceso_ConParticipacion",
+                table: "RegistrosAcceso",
+                sql: "\"ParticipacionContratoAccesoId\" IS NOT NULL");
+
             migrationBuilder.AddForeignKey(
                 name: "FK_RegistrosAcceso_ContratosAcceso_TenantId_ContratoAccesoId_C~",
                 table: "RegistrosAcceso",
@@ -147,8 +167,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             // TR_RegistrosAcceso_Participacion (BEFORE INSERT, para cualquier rol; plpgsql sin SECURITY DEFINER y con el
             // search_path fijado: lee las participaciones con los permisos y la RLS de quien inserta, dentro de su Tenant).
-            // Sin participación, pone la activa de esa Empresa contratista en ese contrato; si ya salió, la más reciente
-            // (D-4 admite la salida de quien ya no está autorizado). Si no hay ninguna, o si la que llega escrita está
+            // Sin participación, pone la de esa Empresa contratista en ese contrato que ya había empezado el día del
+            // registro (día de negocio de Europe/Madrid): la activa y, si ya salió, la más reciente (D-4 admite la salida
+            // de quien ya no está autorizado). Una activa con alta futura no va antes que la que ya había empezado: todavía
+            // se puede anular, y la fila no se corrige. Si no hay ninguna, o si la que llega escrita está
             // anulada, rechaza con el código y el nombre de la FK: es la misma regla, que la FK sola no puede imponer con
             // la columna en NULL. Una participación escrita que no sea de ese contrato y esa Empresa la rechaza la FK.
             migrationBuilder.Sql("""
@@ -162,7 +184,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                           FROM public."ParticipacionesContratoAcceso" p
                          WHERE p."TenantId" = NEW."TenantId" AND p."ContratoAccesoId" = NEW."ContratoAccesoId"
                            AND p."EmpresaContratistaId" = NEW."EmpresaContratistaId" AND p."Estado" <> 'Anulada'
-                         ORDER BY (p."Estado" = 'Activa' AND NOT p."EstaEliminado") DESC, p."FechaAlta" DESC, p."Id"
+                         ORDER BY (p."FechaAlta" <= (NEW."OcurridoEnUtc" AT TIME ZONE 'Europe/Madrid')::date) DESC,
+                                  (p."Estado" = 'Activa' AND NOT p."EstaEliminado") DESC, p."FechaAlta" DESC, p."Id"
                          LIMIT 1;
                         IF NEW."ParticipacionContratoAccesoId" IS NULL THEN
                             RAISE EXCEPTION 'La Empresa contratista % no participa en el contrato de acceso %.', NEW."EmpresaContratistaId", NEW."ContratoAccesoId"
@@ -193,6 +216,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 DROP TRIGGER "TR_RegistrosAcceso_Participacion" ON public."RegistrosAcceso";
                 DROP FUNCTION public.registro_acceso_participacion();
                 """);
+
+            migrationBuilder.DropCheckConstraint(
+                name: "CK_RegistrosAcceso_ConParticipacion",
+                table: "RegistrosAcceso");
 
             migrationBuilder.DropForeignKey(
                 name: "FK_RegistrosAcceso_ContratosAcceso_TenantId_ContratoAccesoId_C~",

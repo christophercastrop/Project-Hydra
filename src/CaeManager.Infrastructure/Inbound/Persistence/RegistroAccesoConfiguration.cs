@@ -30,6 +30,11 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
                 "CK_RegistrosAcceso_QuienRegistraUnoSolo", "num_nonnulls(\"RegistradoPorUsuarioId\", \"PuntoDeAccesoId\") = 1");
             t.HasCheckConstraint(
                 "CK_RegistrosAcceso_SinConexionConFechaDeDatos", "\"Medio\" <> 'SinConexion' OR \"FechaDatosInstantaneaUtc\" IS NOT NULL");
+            // IN-44, parte 2b2: toda fila cita una participación. La columna admite nulo en el modelo porque la rellena
+            // TR_RegistrosAcceso_Participacion (el CHECK se evalúa después del disparador), y la FK hacia la participación no
+            // comprueba nada con la columna en NULL: sin este CHECK, la coherencia de la Empresa contratista dependería solo
+            // de que el disparador esté activo.
+            t.HasCheckConstraint("CK_RegistrosAcceso_ConParticipacion", "\"ParticipacionContratoAccesoId\" IS NOT NULL");
         });
         builder.HasKey(r => r.Id);
 
