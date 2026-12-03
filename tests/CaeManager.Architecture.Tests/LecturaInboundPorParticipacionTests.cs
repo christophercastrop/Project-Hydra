@@ -122,11 +122,13 @@ public class LecturaInboundPorParticipacionTests
     {
         // El Up parte de la constante de la migración que creó cada lectura inversa, no de la definición vigente. Una
         // migración intermedia que redefiniera una de ellas quedaría revertida en silencio; una posterior tiene que partir
-        // del texto por participación. Quien añada una, que la apunte aquí después de comprobarlo.
+        // del texto por participación. Quien añada una, que la apunte aquí después de comprobarlo. Solo cuentan las cuatro
+        // que reescribe: otras funciones app_inbound_tec_* (las de B-09a2) no las toca esta migración.
         var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
             .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
-                .Any(o => Regex.IsMatch(o.Sql, @"\bFUNCTION\s+public\.app_inbound_tec_\w+\s*\(")))
+                .Any(o => Regex.IsMatch(
+                    o.Sql, @"\bFUNCTION\s+public\.app_inbound_tec_(requerimientos|veredictos|credenciales|ingresos)\s*\(")))
             .Select(t => t.Name);
 
         definidoras.Should().BeEquivalentTo(
