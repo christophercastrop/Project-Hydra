@@ -170,18 +170,20 @@ internal sealed class EvaluadorAptitudInbound(
             .ToLookup(e => e.TrabajadorOrigenId!.Value);
 
         var requisitos = await RequisitosQueBloqueanAsync(centroId, contratos, cancellationToken);
-        var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
+        var tipoIds = requisitos.Select(r => r.Requisito.TipoDocumentoId).Distinct().ToList();
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
             : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
 
         var exigidos = requisitos
-            .Select(r =>
+            .Select(x =>
             {
+                var r = x.Requisito;
                 tipos.TryGetValue(r.TipoDocumentoId, out var tipo);
                 // Un tipo que no se encuentra se trata como si revelara salud: falla cerrado.
                 return new Exigido(
-                    r, tipo?.Nombre ?? "Requisito sin nombre", tipo is null ? 0 : r.ToleranciaEfectiva(tipo), tipo?.RevelaSalud ?? true);
+                    r, tipo?.Nombre ?? "Requisito sin nombre", tipo is null ? 0 : r.ToleranciaEfectiva(tipo), tipo?.RevelaSalud ?? true,
+                    x.ClienteEmpresarialId);
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Requisito.Id)
             .ToList();
@@ -196,10 +198,15 @@ internal sealed class EvaluadorAptitudInbound(
         foreach (var contrato in contratos)
         {
             var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
+            // Cada contrato recibe la plantilla del Centro y solo las exigencias de su Cliente empresarial (CA-1): las de otro
+            // Cliente empresarial con contrato en el mismo Centro no alcanzan a este contrato.
+            var exigidosDelContrato = exigidos
+                .Where(x => x.ClienteEmpresarialId is null || x.ClienteEmpresarialId == contrato.ClienteEmpresarialId)
+                .ToList();
             var evaluadasEmpresa = Evaluar(
-                exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList(),
+                exigidosDelContrato.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList(),
                 delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista);
-            var exigidosTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
+            var exigidosTrabajador = exigidosDelContrato.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
 
             foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
             {
@@ -240,24 +247,34 @@ internal sealed class EvaluadorAptitudInbound(
         return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades);
     }
 
-    private async Task<IReadOnlyList<RequisitoPlantilla>> RequisitosQueBloqueanAsync(
+    /// <summary>
+    /// Los requisitos que bloquean de la plantilla del Centro y de las exigencias de todos los Clientes empresariales con contrato
+    /// en el Centro, en una sola consulta. Cada uno lleva el Cliente empresarial de la plantilla de exigencias de la que viene
+    /// (nulo si viene de la plantilla del Centro): el bucle por contrato filtra con él, para que las exigencias de un Cliente
+    /// empresarial no alcancen a los contratos de otro.
+    /// </summary>
+    private async Task<IReadOnlyList<(RequisitoPlantilla Requisito, Guid? ClienteEmpresarialId)>> RequisitosQueBloqueanAsync(
         Guid centroId, IReadOnlyList<ContratoAcceso> contratos, CancellationToken cancellationToken)
     {
         var clientesEmpresariales = contratos.Select(c => c.ClienteEmpresarialId).Distinct().ToList();
-        var plantillaIds = await plantillasContext.PlantillasRequisitos
+        var plantillas = await plantillasContext.PlantillasRequisitos
             .Where(p => p.Activa
                 && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
                     || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
                     && p.ClienteEmpresarialId != null && clientesEmpresariales.Contains(p.ClienteEmpresarialId.Value)))
-            .Select(p => p.Id)
+            .Select(p => new { p.Id, p.Tipo, p.ClienteEmpresarialId })
             .ToListAsync(cancellationToken);
-        if (plantillaIds.Count == 0)
+        if (plantillas.Count == 0)
             return [];
 
-        return await plantillasContext.RequisitosPlantilla
+        var clientePorPlantilla = plantillas.ToDictionary(
+            p => p.Id, p => p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? p.ClienteEmpresarialId : null);
+        var plantillaIds = clientePorPlantilla.Keys.ToList();
+        var requisitos = await plantillasContext.RequisitosPlantilla
             .Where(r => plantillaIds.Contains(r.PlantillaId) && r.Activo && r.BloqueaAcceso
                 && r.Entidad != EntidadRequisito.VehiculoOMaquina)
             .ToListAsync(cancellationToken);
+        return requisitos.Select(r => (r, clientePorPlantilla[r.PlantillaId])).ToList();
     }
 
     private static List<Evaluado> Evaluar(
@@ -442,7 +459,11 @@ internal sealed class EvaluadorAptitudInbound(
     private static DateOnly? MasTemprana(DateOnly? a, DateOnly? b) =>
         a is null ? b : b is null ? a : a < b ? a : b;
 
-    private sealed record Exigido(RequisitoPlantilla Requisito, string Nombre, int ToleranciaDias, bool RevelaSalud);
+    /// <param name="ClienteEmpresarialId">
+    /// El Cliente empresarial de la plantilla de exigencias de la que viene el requisito; nulo si viene de la plantilla del Centro.
+    /// </param>
+    private sealed record Exigido(
+        RequisitoPlantilla Requisito, string Nombre, int ToleranciaDias, bool RevelaSalud, Guid? ClienteEmpresarialId);
 
     private sealed record Resultado(
         EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null);

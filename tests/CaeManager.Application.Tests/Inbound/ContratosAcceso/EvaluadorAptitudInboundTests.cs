@@ -164,6 +164,71 @@ public class EvaluadorAptitudInboundTests
         filtrada.Trabajadores.Single().Dto.Should().BeEquivalentTo(completa.Trabajadores.Single().Dto);
         filtrada.Trabajadores.Single().ContratoOrigenAjenoId.Should().Be(completa.Trabajadores.Single().ContratoOrigenAjenoId);
     }
+
+    [Fact]
+    public async Task Un_requisito_de_Trabajador_que_exige_un_Cliente_empresarial_no_alcanza_al_contrato_de_otro_Cliente_empresarial()
+    {
+        // CA-1: las exigencias del Cliente empresarial A alcanzan a los contratos de A, no a los de B en el mismo Centro.
+        var confinados = Tipo("Formación en espacios confinados", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, confinados, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var contratoDeB = ContratoDeOtroClienteEmpresarial();
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+
+        var evaluacion = await Evaluar(null);
+
+        var deA = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar);
+        deA.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        deA.Dto.Requisito.Should().Be(confinados.Nombre);
+        deA.Dto.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.Trabajador);
+        var deB = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan);
+        deB.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "las exigencias del Cliente empresarial A no alcanzan al contrato de B");
+        deB.Pendientes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_Empresa_que_exige_un_Cliente_empresarial_no_alcanza_al_contrato_de_otro_Cliente_empresarial()
+    {
+        var seguro = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua,
+            SensibilidadDocumental.SinDatosPersonales);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var contratoDeB = ContratoDeOtroClienteEmpresarial();
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+
+        var evaluacion = await Evaluar(null);
+
+        var deA = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar);
+        deA.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        deA.Dto.Requisito.Should().Be(seguro.Nombre);
+        deA.Dto.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+        var deB = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan);
+        deB.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "las exigencias del Cliente empresarial A no alcanzan al contrato de B");
+        deB.Pendientes.Should().BeEmpty();
+    }
+
+    /// <summary>Un contrato vigente en el mismo Centro, de otro Cliente empresarial y con otra Empresa contratista.</summary>
+    private ContratoAcceso ContratoDeOtroClienteEmpresarial()
+    {
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        _contratos.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
