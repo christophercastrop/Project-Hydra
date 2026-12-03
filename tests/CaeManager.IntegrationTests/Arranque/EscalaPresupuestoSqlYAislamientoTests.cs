@@ -576,7 +576,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Trabajadores", 14, true }, // medido: 12
         // Sin relleno: 22 medidos en CI. Con el Tenant completo (20) se mide en Con_los_Tenants_completos_las_colas_de_trabajo_caben_en_su_presupuesto_de_SQL.
         { "Empresas", 22, true },
-        { "Centros", 33, true }, // medido: 30
+        { "Centros", 33, true }, // medido: 30 antes de R-11; R-11 añade la ida de la fila entera de la página: 31, inferido sin medir
         { "Centros bloqueados", 33, false }, // medido: 30; ningún Centro bloqueado en el Tenant medido
         // Subcontratas (PR 8, D-1): medido 19 sin rellenar (antes 11). Pinta a cada Subcontrata por su documentación de Empresa
         // (peor documento + requisitos obligatorios de Centro) y cuenta aparte sus Trabajadores bloqueados, más el sondeo del
