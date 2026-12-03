@@ -57,12 +57,23 @@ public class GuardasDeEvidenciaDelDownQuitanForceTests
         rlsActiva.Should().BeGreaterThan(quitaForce, "la negativa por RLS activa va después de quitar FORCE");
         recuento.Should().BeGreaterThan(rlsActiva, "solo se cuenta cuando la RLS ya no se aplica al rol");
 
-        var reponeForce = sql.IndexOf(
-            $"ALTER TABLE ONLY public.\"{tabla}\" FORCE ROW LEVEL SECURITY;", StringComparison.Ordinal);
+        // Mata: convertir la negativa por evidencia en un aviso o quitarla (la de RLS activa también lleva RAISE EXCEPTION,
+        // así que se exige la que sigue al recuento).
+        sql[(recuento + cuenta.Length)..].TrimStart().Should()
+            .StartWith("RAISE EXCEPTION 'No se puede eliminar la evidencia", "con evidencia, el Down se niega");
+
+        var noForce = $"ALTER TABLE ONLY public.\"{tabla}\" NO FORCE ROW LEVEL SECURITY;";
+        var force = $"ALTER TABLE ONLY public.\"{tabla}\" FORCE ROW LEVEL SECURITY;";
+
+        // Mata: un segundo NO FORCE más adelante en el Down, que dejaría la tabla sin FORCE después de reponerlo.
+        Apariciones(down, noForce).Should().Be(1, "FORCE se quita una sola vez, para contar");
+
+        var reponeForce = sql.IndexOf(force, StringComparison.Ordinal);
         if (laTablaSobrevive)
         {
             // Mata: dejar la tabla sin FORCE tras un Down que no aborta.
             reponeForce.Should().BeGreaterThan(recuento, "la tabla sigue existiendo y vuelve a tener FORCE");
+            Apariciones(down, force).Should().Be(1);
         }
         else
         {
@@ -73,4 +84,8 @@ public class GuardasDeEvidenciaDelDownQuitanForceTests
             (borraEnLaGuarda || borraDespues).Should().BeTrue("la tabla sin FORCE se borra en el mismo Down");
         }
     }
+
+    private static int Apariciones(IReadOnlyList<MigrationOperation> down, string sentencia) =>
+        down.OfType<SqlOperation>()
+            .Sum(o => o.Sql.Split(sentencia, StringSplitOptions.None).Length - 1);
 }
