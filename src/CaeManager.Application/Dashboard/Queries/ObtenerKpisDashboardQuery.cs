@@ -13,6 +13,8 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Visitas;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Visitas;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -173,6 +175,36 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
     : IRequestHandler<ObtenerKpisDashboardQuery, KpisDashboardDto>
 {
     /// <summary>
+    /// Etiquetas SQL (<c>TagWith</c>) de los recuentos propios de los KPI: identifican sus sentencias en los tests que
+    /// cuentan cuántas se lanzan por tabla, porque la evaluación de acceso y el estado de los Centros también leen
+    /// Trabajadores y Centros. Cada una debe salir en una sola sentencia por carga de Inicio.
+    /// </summary>
+    public const string EtiquetaRecuentoTrabajadores = "kpis-inicio-trabajadores";
+
+    /// <inheritdoc cref="EtiquetaRecuentoTrabajadores"/>
+    public const string EtiquetaRecuentoCentros = "kpis-inicio-centros";
+
+    /// <inheritdoc cref="EtiquetaRecuentoTrabajadores"/>
+    public const string EtiquetaRecuentoVisitas = "kpis-inicio-visitas";
+
+    /// <summary>Trabajadores activos y nuevos este mes, en una sola fila agregada; sin ningún Trabajador no hay fila.</summary>
+    public record RecuentoTrabajadores(int Activos, int NuevosEsteMes);
+
+    /// <summary>Visitas programadas y urgentes, en una sola fila agregada; sin ninguna Visita no hay fila.</summary>
+    public record RecuentoVisitas(int Programadas, int Urgentes);
+
+    /// <summary>
+    /// Los dos recuentos sobre las filas ya filtradas por alcance (y, en Visitas, por actividad), en una sola sentencia
+    /// agrupando por una constante. Públicos para comprobar sin conexión que cada par se traduce a una sola SQL.
+    /// </summary>
+    public static IQueryable<RecuentoTrabajadores> RecuentoDeTrabajadores(IQueryable<Trabajador> trabajadores, DateTime inicioDeMes) =>
+        trabajadores.GroupBy(_ => 1).Select(g => new RecuentoTrabajadores(g.Count(), g.Count(t => t.CreadoEnUtc >= inicioDeMes)));
+
+    /// <inheritdoc cref="RecuentoDeTrabajadores"/>
+    public static IQueryable<RecuentoVisitas> RecuentoDeVisitas(IQueryable<Visita> visitasActivas, DateOnly limiteAvisoVisita) =>
+        visitasActivas.GroupBy(_ => 1).Select(g => new RecuentoVisitas(g.Count(), g.Count(v => v.FechaInicio <= limiteAvisoVisita)));
+
+    /// <summary>
     /// El estado de cada Centro del alcance: el guardado en <c>EstadosEntidad</c> cuando el Tenant está completo y la fila es
     /// fiable (<see cref="ILectorEstadoCentros"/>, la misma lectura y las mismas guardas que el listado de Centros), y el cálculo
     /// de siempre para los demás. Los KPI solo cuentan estados, así que el detalle de las causas no hace falta.
@@ -205,24 +237,28 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
 
-        var trabajadoresQuery = trabajadoresContext.Trabajadores.AsQueryable();
+        var trabajadoresQuery = trabajadoresContext.Trabajadores.TagWith(EtiquetaRecuentoTrabajadores);
         if (trabajadorIdsVisibles is not null) trabajadoresQuery = trabajadoresQuery.Where(t => trabajadorIdsVisibles.Contains(t.Id));
-        var trabajadoresActivos = await trabajadoresQuery.CountAsync(cancellationToken);
 
+        // Los dos recuentos de Trabajadores en una sola sentencia (agrupación por una constante): el mismo filtro de
+        // alcance para los dos. Sin ningún Trabajador no hay grupo y los dos valen 0.
         var (anyoActual, mesActual) = CorteDeMesDeNegocio.MesDe(DateTime.UtcNow);
         var inicioDeMes = CorteDeMesDeNegocio.InicioEnUtc(anyoActual, mesActual);
-        var trabajadoresNuevosEsteMes = await trabajadoresQuery.CountAsync(t => t.CreadoEnUtc >= inicioDeMes, cancellationToken);
+        var recuentoTrabajadores = await RecuentoDeTrabajadores(trabajadoresQuery, inicioDeMes).FirstOrDefaultAsync(cancellationToken);
+        var trabajadoresActivos = recuentoTrabajadores?.Activos ?? 0;
+        var trabajadoresNuevosEsteMes = recuentoTrabajadores?.NuevosEsteMes ?? 0;
 
-        var centrosQuery = centrosContext.Centros.AsQueryable();
+        var centrosQuery = centrosContext.Centros.TagWith(EtiquetaRecuentoCentros);
         if (centroIdsVisibles is not null) centrosQuery = centrosQuery.Where(c => centroIdsVisibles.Contains(c.Id));
-        var centroIds = await centrosQuery.Select(c => c.Id).ToListAsync(cancellationToken);
+        var centrosDelAlcance = await centrosQuery.Select(c => new { c.Id, ClienteEmpresarial = c.ClienteId }).ToListAsync(cancellationToken);
+        var centroIds = centrosDelAlcance.Select(c => c.Id).ToList();
         var centros = centroIds.Count;
 
         // Cuántos Clientes empresariales hay en el alcance: «Desglosar por Cliente» solo tiene sentido con más de uno (un
         // usuario de Cliente empresarial ve siempre el suyo). Con alcance acotado es su lista; sin acotar, los Clientes
-        // empresariales con algún Centro de Trabajo.
+        // empresariales con algún Centro de Trabajo, contados sobre los Centros ya leídos y no con otra sentencia.
         var clientesEmpresariales = clienteIdsVisibles?.Count
-            ?? await centrosQuery.Select(c => c.ClienteId).Distinct().CountAsync(cancellationToken);
+            ?? centrosDelAlcance.Select(c => c.ClienteEmpresarial).Distinct().Count();
 
         // D-7: una acreditación Rechazada aplicable (y cualquier otra causa
         // bloqueante) pone el Centro en Bloqueado. Mismo servicio, sin copiar
@@ -241,16 +277,19 @@ public class ObtenerKpisDashboardQueryHandler(ICentrosQueryContext centrosContex
             .Distinct()
             .Count();
 
-        var hoyParaVisitas = DiaDeNegocio.Hoy();
-        var visitasQuery = visitasContext.Visitas.Where(v => !v.EstaCancelada && v.FechaFin >= hoyParaVisitas); // FS-11: una cancelada no se cuenta
-        if (centroIdsVisibles is not null) visitasQuery = visitasQuery.Where(v => centroIdsVisibles.Contains(v.CentroId));
-        var visitasProgramadas = await visitasQuery.CountAsync(cancellationToken);
-
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
-        // Fase F: mismo criterio SQL que ObtenerVisitasQuery(SoloUrgentes=true) — ver el comentario de CalculadoraUrgenciaVisita.
+        var hoyParaVisitas = DiaDeNegocio.Hoy();
+        var visitasQuery = visitasContext.Visitas.TagWith(EtiquetaRecuentoVisitas)
+            .Where(v => !v.EstaCancelada && v.FechaFin >= hoyParaVisitas); // FS-11: una cancelada no se cuenta
+        if (centroIdsVisibles is not null) visitasQuery = visitasQuery.Where(v => centroIdsVisibles.Contains(v.CentroId));
+
+        // Programadas y urgentes en una sola sentencia, sobre las mismas Visitas activas del alcance. Urgentes, con el mismo
+        // criterio SQL que ObtenerVisitasQuery(SoloUrgentes=true) (Fase F) — ver el comentario de CalculadoraUrgenciaVisita.
         var limiteAvisoVisita = hoyParaVisitas.AddDays(parametros.HorasAvisoVisita / 24);
-        var visitasUrgentes = await visitasQuery.CountAsync(v => v.FechaInicio <= limiteAvisoVisita, cancellationToken);
+        var recuentoVisitas = await RecuentoDeVisitas(visitasQuery, limiteAvisoVisita).FirstOrDefaultAsync(cancellationToken);
+        var visitasProgramadas = recuentoVisitas?.Programadas ?? 0;
+        var visitasUrgentes = recuentoVisitas?.Urgentes ?? 0;
 
         var hoy = DiaDeNegocio.Hoy();
 

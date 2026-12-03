@@ -114,6 +114,8 @@ public class CaeManagerDbContext(
     // Plantillas de requisitos del Tenant TCE (B-14), con RLS por Tenant.
     public DbSet<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> PlantillasRequisitos => Set<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> RequisitosPlantilla => Set<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> ExcepcionesRequisito => Set<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
 
