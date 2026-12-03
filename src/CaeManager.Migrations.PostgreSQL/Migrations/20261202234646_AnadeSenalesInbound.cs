@@ -119,10 +119,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         // El Down no borra señales: si hay alguna, se niega (precedente: AnadeAsignacionYCorteLecturaInbound). Revertir con
         // señales sin procesar perdería avisos que el procesador B-12b aún no ha leído.
         // La comprobación tiene que ver las señales de todos los Tenants. Con FORCE, ni el propietario evita la RLS: sin Tenant
-        // en el contexto no vería ninguna y el Down las borraría. Por eso quita FORCE antes de contar (solo puede el
-        // propietario de la tabla; cualquier otro rol falla aquí, cerrado) y, si aun así la RLS sigue activa para el rol, se
-        // niega. El ALTER va en la transacción de la migración: si la guarda aborta, se deshace y la tabla queda con FORCE; si
-        // no aborta, la tabla se borra a continuación.
+        // en el contexto no vería ninguna y el Down las borraría. Por eso quita FORCE antes de contar: solo puede el
+        // propietario de la tabla (o un miembro con INHERIT del rol propietario), y cualquier otro rol falla aquí, cerrado,
+        // como fallaría después en el DROP TABLE. La negativa por row_security_active es redundante con el código de hoy
+        // (quien pasa el ALTER ya no está sujeto a la RLS de la tabla) y queda como defensa: si un cambio futuro la dejara
+        // activa, se niega en vez de contar cero. La guarda exige correr dentro de la transacción de la migración (no con
+        // un guion generado con --no-transactions): si aborta, el ALTER se deshace y la tabla queda con FORCE; si no
+        // aborta, la tabla se borra a continuación.
         public static readonly string NegarDownConDatos =
             """
             LOCK TABLE public."SenalesInbound" IN ACCESS EXCLUSIVE MODE;
@@ -134,7 +137,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         USING ERRCODE = '42501';
                 END IF;
                 IF EXISTS (SELECT 1 FROM public."SenalesInbound") THEN
-                    RAISE EXCEPTION 'AnadeSenalesInbound no se revierte: hay señales del Tenant TEC, y revertir las borraría.';
+                    RAISE EXCEPTION 'AnadeSenalesInbound no se revierte: hay señales de Tenants TCE con origen en un Tenant TEC, y revertir las borraría.';
                 END IF;
             END
             $migracion$;
