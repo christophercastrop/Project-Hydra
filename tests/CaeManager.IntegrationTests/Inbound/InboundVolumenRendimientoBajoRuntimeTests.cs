@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using Xunit.Abstractions;
@@ -32,6 +33,31 @@ namespace CaeManager.IntegrationTests.Inbound;
 public sealed class MedidaDeRendimientoInboundCollection
 {
     public const string Nombre = "Medida de rendimiento de Inbound";
+}
+
+/// <summary>Un <see cref="ILogger"/> que guarda lo que recibe, para probar qué avisos emite una pasada de la siembra.</summary>
+internal sealed class LoggerQueCaptura : ILogger
+{
+    private readonly List<(LogLevel Nivel, string Mensaje)> _entradas = [];
+
+    public IReadOnlyList<(LogLevel Nivel, string Mensaje)> Entradas => _entradas;
+
+    /// <summary>
+    /// Los avisos (o peores) de la propia siembra de volumen: avisa cuando algo queda a medias («no repone», lo omitido, los
+    /// Tenants TEC sin sembrar), y una siembra completa y repetida no avisa de nada. Los de lo que reutiliza (el aprovisionamiento
+    /// de la demo) no son suyos.
+    /// </summary>
+    public IReadOnlyList<string> Avisos() =>
+        [.. _entradas
+            .Where(e => e.Nivel >= LogLevel.Warning && e.Mensaje.StartsWith("La siembra de volumen Inbound", StringComparison.Ordinal))
+            .Select(e => e.Mensaje)];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        _entradas.Add((logLevel, formatter(state, exception)));
 }
 
 /// <summary>
@@ -55,7 +81,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
             .Build();
 
         var reloj = Stopwatch.StartNew();
-        Siembra = await SembrarAsync();
+        Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
 
         // La línea Inbound del Producto Contratado, con el rol propietario como la escriben los tests de integración: sin ella el
@@ -72,13 +98,17 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         }
     }
 
-    internal async Task<ResultadoSiembraVolumenInbound> SembrarAsync()
+    /// <summary>Lo que la siembra registró en la primera pasada: sin avisos de «no repone» ni de lo omitido, que serían una siembra a medias.</summary>
+    internal LoggerQueCaptura RegistroDeLaPrimeraPasada { get; } = new();
+
+    internal async Task<ResultadoSiembraVolumenInbound> SembrarAsync(ILogger? logger = null)
     {
         using var ambito = Arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
         return (await InboundVolumenSeeder.SeedAsync(
             sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(), Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance))!;
+            sp.GetRequiredService<IUserStore<ApplicationUser>>(), Configuracion, EntornoDePrueba.Desarrollo,
+            logger ?? NullLogger.Instance))!;
     }
 
     public Task DisposeAsync() => Arnes.DisposeAsync().AsTask();
@@ -121,7 +151,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         var primera = await InstantaneaAsync();
 
         var reloj = Stopwatch.StartNew();
-        await fixture.SembrarAsync();
+        var registroDeLaSegunda = new LoggerQueCaptura();
+        await fixture.SembrarAsync(registroDeLaSegunda);
         var segundaPasada = reloj.Elapsed;
         var segunda = await InstantaneaAsync();
 
@@ -139,7 +170,16 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Documentos de los Tenants TEC"].Should().Be(
             PerfilVolumenInbound.TenantsTec * (PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count
                                               + PerfilVolumenInbound.TiposDeEmpresa.Count));
+        primera["Historial de vigencia"].Should().Be(1, "el primer contrato lleva el cambio de fin que da la siembra del Tenant TCE por hecha");
+        primera["Autorizaciones de Trabajadores"].Should().Be(
+            PerfilVolumenInbound.Contratos.Where(c => c.ConAutorizacion).Sum(c => c.Trabajadores.Count));
         segunda.Should().BeEquivalentTo(primera, "la segunda pasada no escribe nada");
+
+        // Un reintento que choca con un índice único no rompe nada, pero lo dice con un aviso («no repone»): ni la primera pasada
+        // ni la segunda pueden haberlo emitido, o la igualdad de arriba sería la de una siembra a medias.
+        fixture.RegistroDeLaPrimeraPasada.Avisos().Should().BeEmpty("la primera pasada siembra todo y no omite nada");
+        registroDeLaSegunda.Avisos().Should().BeEmpty("la segunda pasada no repone nada ni lo intenta");
+        registroDeLaSegunda.Entradas.Should().NotContain(e => e.Mensaje.Contains("no repone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -283,17 +323,37 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Plantillas"] = await db.PlantillasRequisitos.CountAsync(),
             ["Evidencias"] = await db.EvidenciasInbound.CountAsync(),
             ["Evidencias Rechazadas"] = await db.EvidenciasInbound.CountAsync(e => e.RechazadaEnUtc != null),
+            ["Empresas del Tenant TCE"] = await db.Empresas.CountAsync(),
+            ["Requisitos de las plantillas"] = await db.RequisitosPlantilla.CountAsync(),
+            ["Historial de vigencia"] = await db.HistorialVigenciaContratos.CountAsync(),
+            ["Asignaciones de cartera"] = await db.AsignacionesCartera.CountAsync(),
         });
 
         recuentos["Autorizaciones"] = 0;
+        recuentos["Autorizaciones de Trabajadores"] = 0;
+        recuentos["Empresas de los Tenants TEC"] = 0;
         recuentos["Trabajadores de los Tenants TEC"] = 0;
         recuentos["Documentos de los Tenants TEC"] = 0;
         foreach (var tec in fixture.Siembra.TenantsTecIds)
         {
             recuentos["Autorizaciones"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaDocumental.CountAsync());
+            recuentos["Autorizaciones de Trabajadores"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaTrabajadores.CountAsync());
+            recuentos["Empresas de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Empresas.CountAsync());
             recuentos["Trabajadores de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Trabajadores.CountAsync());
             recuentos["Documentos de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Documentos.CountAsync());
         }
+
+        // Las cuentas y sus roles no cuelgan de un Tenant que las lea con RLS: se cuentan con el contexto de bootstrap por el
+        // Tenant al que pertenecen (el Tenant TCE y los siete Tenants TEC de la siembra).
+        var tenants = fixture.Siembra.TenantsTecIds.Append(fixture.Siembra.TenantTceId).ToList();
+        using var ambito = fixture.Arnes.Servicios.CreateScope();
+        await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        recuentos["Cuentas"] = await bootstrap.Users.IgnoreQueryFilters().CountAsync(u => tenants.Contains(u.TenantId));
+        recuentos["Roles de las cuentas"] = await (
+            from usuario in bootstrap.Users.IgnoreQueryFilters()
+            where tenants.Contains(usuario.TenantId)
+            join rol in bootstrap.UserRoles on usuario.Id equals rol.UserId
+            select rol.RoleId).CountAsync();
 
         return recuentos;
     }

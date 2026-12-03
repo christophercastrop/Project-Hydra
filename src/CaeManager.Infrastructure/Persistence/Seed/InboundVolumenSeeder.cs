@@ -60,8 +60,8 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// <b>Inerte por defecto.</b> Corre solo con <c>DatosPrueba:Activo</c> y <see cref="ClaveConfiguracion"/>, y únicamente en
 /// Development: comparte la contraseña pública de <see cref="CredencialesDemo"/>, así que cualquier otro entorno lanza antes de
 /// escribir nada, y también si uno de sus nombres de Tenant ya existe sin el marcador de datos de demo. Nunca contra staging ni
-/// producción. Idempotente por artefacto: el Tenant TCE entero va en una transacción y se da por sembrado si existe su primer
-/// contrato; cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
+/// producción. Idempotente por artefacto: el Tenant TCE entero va en una transacción y se da por sembrado si tiene historial de
+/// vigencia de contratos (el primero lleva un cambio de fin, y nada lo edita ni lo borra); cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
 /// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada.
 /// </para>
 ///
@@ -96,13 +96,29 @@ public static class InboundVolumenSeeder
     /// <summary>La razón social de la Empresa contratista del Tenant TEC de ese índice.</summary>
     public static string RazonSocialDeTec(int tec) => EmpresasContratistas[tec];
 
-    public static string NombreTenantTec(int tec) => $"{EmpresasContratistas[tec]} (Inbound volumen)";
+    // Los siete nombres de los Tenants TEC, como constantes literales y no calculados: la allowlist de retirada del Núcleo
+    // (RetiradaTenantDemoService) las enumera una a una y se incrustan al compilar, así que ese tipo no lee en ejecución esta
+    // siembra (Composición). PerfilVolumenInboundTests fija que cada una coincide con la razón social de su Empresa contratista.
+    public const string NombreTenantTec1 = "Montajes Cierzo S.L. (Inbound volumen)";
+    public const string NombreTenantTec2 = "Electricidad Valdelinares S.L. (Inbound volumen)";
+    public const string NombreTenantTec3 = "Limpiezas Matarraña S.L. (Inbound volumen)";
+    public const string NombreTenantTec4 = "Mantenimientos Ebro Medio S.L. (Inbound volumen)";
+    public const string NombreTenantTec5 = "Instalaciones Bardenas S.L. (Inbound volumen)";
+    public const string NombreTenantTec6 = "Transportes Monegros S.L. (Inbound volumen)";
+    public const string NombreTenantTec7 = "Pintura Industrial Gállego S.L. (Inbound volumen)";
+
+    private static readonly string[] NombresTenantsTec =
+        [NombreTenantTec1, NombreTenantTec2, NombreTenantTec3, NombreTenantTec4, NombreTenantTec5, NombreTenantTec6, NombreTenantTec7];
+
+    public static string NombreTenantTec(int tec) => NombresTenantsTec[tec];
 
     public static string EmailUsuarioTec(int tec) => $"usuario.tec{tec + 1}.volumen.inbound@caemanager.local";
 
-    /// <summary>Para la allowlist de <see cref="RetiradaTenantDemoService.NombresTenantsDeDemo"/>: el Tenant TCE y sus siete Tenants TEC.</summary>
-    public static readonly IReadOnlyList<string> NombresTenants =
-        [NombreTenantTce, .. Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Select(NombreTenantTec)];
+    /// <summary>
+    /// Los ocho nombres de los Tenants de la siembra: el Tenant TCE y sus siete Tenants TEC. La retirada de Tenants de demo no la
+    /// lee: enumera las constantes, y un test fija que las dos listas coinciden.
+    /// </summary>
+    public static readonly IReadOnlyList<string> NombresTenants = [NombreTenantTce, .. NombresTenantsTec];
 
     /// <summary>Los días que antes de la fecha de la siembra empiezan los contratos y las autorizaciones.</summary>
     private const int DiasDeAntiguedad = 90;
@@ -209,7 +225,10 @@ public static class InboundVolumenSeeder
         bool tceSembrado;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
-            if (!await dbContext.ContratosAcceso.AnyAsync(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(0), cancellationToken))
+            // Sembrado ya si tiene historial de vigencia (el primer contrato lleva un cambio de fin, ver ConstructorTce): ninguna
+            // pantalla lo edita ni lo borra (cae_app_runtime solo lo lee y lo añade), así que la guarda no depende de lo que el
+            // revisor cambie en la interfaz, como las Notas, que son un campo libre. Todo el Tenant va en una transacción.
+            if (!await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken))
                 await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce, async c =>
                 {
                     var writer = new AsignacionesOperativasWriter(
@@ -219,9 +238,9 @@ public static class InboundVolumenSeeder
                     await writer.AsegurarCarteraTenantEnteroAsync(tceId, gestora.Id, c);
                     await dbContext.SaveChangesAsync(c);
 
-                    await new ConstructorTce(dbContext, hoy, tecs).ConstruirAsync(c);
+                    await new ConstructorTce(dbContext, hoy, tecs, gestora.Id).ConstruirAsync(c);
                 }, cancellationToken);
-            tceSembrado = await dbContext.ContratosAcceso.AnyAsync(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(0), cancellationToken);
+            tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
         }
 
@@ -248,25 +267,36 @@ public static class InboundVolumenSeeder
         // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente. Límite conocido: si un
         // Tenant TEC no quedó sembrado se avisa y se omiten sus evidencias, y como la guarda es «ninguna evidencia en el Tenant TCE»
         // no se completan en una pasada posterior: para rehacerlas hay que retirar los Tenants de demo y sembrar de nuevo.
-        var lecturas = new Dictionary<int, LecturaTec>();
-        foreach (var tec in tecs)
-            using (AmbitoTenantExplicito.Establecer(tec.Id))
-            {
-                var lectura = await LecturaTec.LeerAsync(dbContext, tec, tceId, cancellationToken);
-                if (lectura is null)
-                    logger.LogWarning("La siembra de volumen Inbound omite las evidencias de {Tec}: no quedó sembrado.", tec.RazonSocial);
-                else
-                    lecturas[tec.Indice] = lectura;
-                dbContext.ChangeTracker.Clear();
-            }
-
+        bool evidenciasSembradas;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
-            if (!await dbContext.EvidenciasInbound.AnyAsync(cancellationToken))
-                await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce,
-                    c => new ConstructorEvidencias(dbContext, tceId, gestora.Id, lecturas, contratoPorNotas).ConstruirAsync(c),
-                    cancellationToken);
+            evidenciasSembradas = await dbContext.EvidenciasInbound.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();
+        }
+
+        // Las lecturas de los Tenants TEC solo hacen falta para sembrar las evidencias: con ellas ya sembradas, un arranque no
+        // lee nada más.
+        if (!evidenciasSembradas)
+        {
+            var lecturas = new Dictionary<int, LecturaTec>();
+            foreach (var tec in tecs)
+                using (AmbitoTenantExplicito.Establecer(tec.Id))
+                {
+                    var lectura = await LecturaTec.LeerAsync(dbContext, tec, tceId, cancellationToken);
+                    if (lectura is null)
+                        logger.LogWarning("La siembra de volumen Inbound omite las evidencias de {Tec}: no quedó sembrado.", tec.RazonSocial);
+                    else
+                        lecturas[tec.Indice] = lectura;
+                    dbContext.ChangeTracker.Clear();
+                }
+
+            using (AmbitoTenantExplicito.Establecer(tceId))
+            {
+                await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce,
+                    c => new ConstructorEvidencias(dbContext, tceId, gestora.Id, lecturas, contratoPorNotas, logger).ConstruirAsync(c),
+                    cancellationToken);
+                dbContext.ChangeTracker.Clear();
+            }
         }
 
         logger.LogInformation(
@@ -277,18 +307,22 @@ public static class InboundVolumenSeeder
 
     private sealed record TenantTecDeVolumen(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
 
-    /// <summary>Los Ids de los contratos de la siembra por sus Notas, únicas en el Tenant TCE.</summary>
+    /// <summary>
+    /// Los Ids de los contratos de la siembra por sus Notas. Las Notas son un campo libre y editable: si el revisor repite unas en
+    /// otro contrato, vale el más antiguo, y solo cuentan los vinculados con un Tenant TEC, como los de la siembra.
+    /// </summary>
     private static async Task<Dictionary<string, Guid>> ContratosPorNotasAsync(
         CaeManagerDbContext db, Guid tceId, CancellationToken cancellationToken)
     {
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             var contratos = await db.ContratosAcceso.AsNoTracking()
-                .Where(c => c.Notas != null && c.Notas.StartsWith(PerfilVolumenInbound.PrefijoDeNotas))
-                .Select(c => new { c.Id, Notas = c.Notas! })
+                .Where(c => c.Notas != null && c.Notas.StartsWith(PerfilVolumenInbound.PrefijoDeNotas) && c.TenantContratistaId != null)
+                .Select(c => new { c.Id, Notas = c.Notas!, c.FechaInicio })
                 .ToListAsync(cancellationToken);
             db.ChangeTracker.Clear();
-            return contratos.ToDictionary(c => c.Notas, c => c.Id);
+            return contratos.GroupBy(c => c.Notas)
+                .ToDictionary(g => g.Key, g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).First().Id);
         }
     }
 
@@ -331,7 +365,7 @@ public static class InboundVolumenSeeder
     /// El Tenant TCE: Cliente empresarial, Centros, contrapartes locales, contratos de acceso y plantillas. Cada pieza va con su
     /// guardado, todas dentro de la transacción de quien llama.
     /// </summary>
-    private sealed class ConstructorTce(CaeManagerDbContext db, DateOnly hoy, IReadOnlyList<TenantTecDeVolumen> tecs)
+    private sealed class ConstructorTce(CaeManagerDbContext db, DateOnly hoy, IReadOnlyList<TenantTecDeVolumen> tecs, Guid gestoraId)
     {
         public async Task ConstruirAsync(CancellationToken cancellationToken)
         {
@@ -365,13 +399,16 @@ public static class InboundVolumenSeeder
 
             await db.SaveChangesAsync(cancellationToken);
 
-            // Activos, vinculados con su Tenant TEC y vigentes hoy, sin fin: es lo que el evaluador de aptitud cuenta.
+            // Activos, vinculados con su Tenant TEC y vigentes hoy, sin fin: es lo que el evaluador de aptitud cuenta. El primero
+            // se acota a un año con una edición, que deja el historial de vigencia que da el contrato por sembrado.
             foreach (var plan in PerfilVolumenInbound.Contratos)
             {
                 var contrato = ContratoAcceso.Crear(
                     cliente.Id, centros[plan.Centro].Id, contrapartes[plan.Tec].Id, hoy.AddDays(-DiasDeAntiguedad), null,
                     PerfilVolumenInbound.NotasDelContrato(plan.Indice));
                 contrato.VincularTenantContratista(tecs[plan.Tec].Id);
+                if (plan.Indice == 0)
+                    contrato.Actualizar(hoy.AddYears(1), contrato.Notas, gestoraId, DateTime.UtcNow);
                 db.ContratosAcceso.Add(contrato);
             }
 
@@ -532,13 +569,19 @@ public static class InboundVolumenSeeder
             var documentos = (await db.Documentos.AsNoTracking().Operativos()
                     .Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId, d.FechaEmision, d.FechaVencimiento })
                     .ToListAsync(cancellationToken))
+                .GroupBy(d => (d.TrabajadorId, tipos[d.TipoDocumentoId]))
                 .ToDictionary(
-                    d => (d.TrabajadorId, tipos[d.TipoDocumentoId]),
-                    d => new DocumentoLeido(d.Id, d.FechaEmision, d.FechaVencimiento));
-            var autorizaciones = await db.AutorizacionesLecturaDocumental.AsNoTracking()
-                .Where(a => a.TenantDestinatarioId == tceId)
-                .Select(a => new { a.ContratoAccesoId, a.Id })
-                .ToDictionaryAsync(a => a.ContratoAccesoId, a => a.Id, cancellationToken);
+                    g => g.Key,
+                    g => g.OrderBy(d => d.FechaEmision).ThenBy(d => d.Id).Select(d => new DocumentoLeido(d.Id, d.FechaEmision, d.FechaVencimiento)).First());
+
+            // Las no revocadas: si el Tenant TEC revoca una autorización y vuelve a conceder otra del mismo contrato, valen las
+            // dos (la más antigua gana), y una revocada sin otra nueva no deja nada que citar.
+            var autorizaciones = (await db.AutorizacionesLecturaDocumental.AsNoTracking()
+                    .Where(a => a.TenantDestinatarioId == tceId && a.RevocadaEnUtc == null)
+                    .Select(a => new { a.ContratoAccesoId, a.Id, a.VigenciaDesde })
+                    .ToListAsync(cancellationToken))
+                .GroupBy(a => a.ContratoAccesoId)
+                .ToDictionary(g => g.Key, g => g.OrderBy(a => a.VigenciaDesde).ThenBy(a => a.Id).First().Id);
 
             return new LecturaTec
             {
@@ -561,30 +604,44 @@ public static class InboundVolumenSeeder
     /// </summary>
     private sealed class ConstructorEvidencias(
         CaeManagerDbContext db, Guid tceId, Guid gestoraId, IReadOnlyDictionary<int, LecturaTec> lecturas,
-        IReadOnlyDictionary<string, Guid> contratoPorNotas)
+        IReadOnlyDictionary<string, Guid> contratoPorNotas, ILogger logger)
     {
         public async Task ConstruirAsync(CancellationToken cancellationToken)
         {
             var tipos = await TiposAsync(db, cancellationToken);
             var ahora = DateTime.UtcNow;
             var aRechazar = new List<EvidenciaInbound>();
+            var omitidas = 0;
 
             foreach (var documento in PerfilVolumenInbound.Documentos.Where(d => d.Veredicto != Veredicto.Pendiente))
             {
+                // Sin lectura del Tenant TEC (no quedó sembrado), sin la autorización o sin el documento original que cambió el
+                // revisor a mano: no hay procedencia que citar y esa evidencia no se siembra.
                 if (!lecturas.TryGetValue(documento.Tec, out var lectura))
                     continue;
 
                 var contrato = PerfilVolumenInbound.Contratos[documento.Contrato];
-                var contratoId = contratoPorNotas[PerfilVolumenInbound.NotasDelContrato(contrato.Indice)];
+                if (!contratoPorNotas.TryGetValue(PerfilVolumenInbound.NotasDelContrato(contrato.Indice), out var contratoId) ||
+                    !lectura.AutorizacionPorContrato.TryGetValue(contratoId, out var autorizacionId))
+                {
+                    omitidas++;
+                    continue;
+                }
+
                 var trabajadorId = documento.Trabajador is { } i ? lectura.Trabajadores[i].Id : (Guid?)null;
-                var original = lectura.Documentos[(trabajadorId, documento.Tipo)];
+                if (!lectura.Documentos.TryGetValue((trabajadorId, documento.Tipo), out var original))
+                {
+                    omitidas++;
+                    continue;
+                }
+
                 var sujeto = documento.Trabajador is { } w
                     ? new EvidenciaInbound.Sujeto(lectura.Trabajadores[w].Id, lectura.Trabajadores[w].Nombre, lectura.Trabajadores[w].Dni)
                     : new EvidenciaInbound.Sujeto(null, lectura.Tec.RazonSocial, lectura.Tec.Cif);
 
                 var evidencia = EvidenciaInbound.Registrar(
                     new EvidenciaInbound.Procedencia(
-                        contratoId, lectura.Tec.Id, original.Id, lectura.AutorizacionPorContrato[contratoId]),
+                        contratoId, lectura.Tec.Id, original.Id, autorizacionId),
                     Tipo(tipos, documento.Tipo).Id, sujeto, original.FechaEmision, original.FechaVencimiento,
                     soloConclusionAptitud: false, conclusion: null,
                     new EvidenciaInbound.ArchivoCopiado($"{tceId:N}/volumen/{original.Id:N}-{contratoId:N}.pdf", Huella(original.Id, contratoId)),
@@ -593,6 +650,10 @@ public static class InboundVolumenSeeder
                 if (documento.Veredicto == Veredicto.Rechazada)
                     aRechazar.Add(evidencia);
             }
+
+            if (omitidas > 0)
+                logger.LogWarning(
+                    "La siembra de volumen Inbound omite {Omitidas} evidencias sin autorización o documento original que citar.", omitidas);
 
             await db.SaveChangesAsync(cancellationToken);
 

@@ -500,7 +500,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Infrastructure/Persistence/Seed/AccesoFisicoDemoSeeder.cs"] =
             new(Categoria.BootstrapOSiembra, "3 llamadas — el Tenant TCE de la siembra Inbound (primero su credencial, la búsqueda de la Gestora CAE, su contrato de Montajes Moncayo, y después la portería, las evidencias y la credencial) y el Tenant TEC de Montajes Moncayo (la autorización de lectura y los Documentos originales que la evidencia cita, y la corrección de vigencia del original de la Seguridad Social, su única escritura), los dos localizados por su nombre exigido su marcador de demo; inerte salvo DatosPrueba:Inbound:AccesoFisico (con la siembra Inbound) y rechazada fuera de Development"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs"] =
-            new(Categoria.BootstrapOSiembra, "6 llamadas — el Tenant de cada cuenta sembrada al completarla con el segundo factor de siembra, el Tenant TCE (su Cliente empresarial, sus Centros, sus contratos de acceso, sus exigencias y plantillas, y las evidencias) y cada Tenant TEC (su Empresa propia, sus Trabajadores, sus documentos y sus autorizaciones de lectura), todos aprovisionados o localizados por nombre por la propia siembra (DelegacionDemoSeeder.AprovisionarTenantAsync); inerte salvo DatosPrueba:InboundVolumen:Activo y rechazada fuera de Development"),
+            new(Categoria.BootstrapOSiembra, "7 llamadas — el Tenant de cada cuenta sembrada al completarla con el segundo factor de siembra, el Tenant TCE (sus contratos por Notas, su Cliente empresarial, sus Centros, sus contratos de acceso, sus exigencias y plantillas, la comprobación de sus evidencias y las evidencias) y cada Tenant TEC (su Empresa propia, sus Trabajadores, sus documentos y sus autorizaciones de lectura, y la lectura de lo que las evidencias citan), todos aprovisionados o localizados por nombre por la propia siembra (DelegacionDemoSeeder.AprovisionarTenantAsync); inerte salvo DatosPrueba:InboundVolumen:Activo y rechazada fuera de Development"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] =
             new(Categoria.BootstrapOSiembra, "4 llamadas — cada Tenant del lote Inbound, localizado por su nombre, para la negativa de datos de otra versión (tipos de salud o una Empresa propia con otro CIF), para saber si le queda algo por sembrar y para la autoverificación (sus recuentos y sus cuentas, bajo la RLS de AspNetUsers); solo lectura, y solo se alcanza desde el modo de CLI (ver InboundDemoSoloDesdeElModoCliTests)"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/CredencialesDemoInboundAdministrativa.cs"] =
@@ -679,7 +679,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs"] = 4,
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/LineaInboundDemoSeeder.cs"] = 1,
-            ["src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs"] = 6,
+            ["src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs"] = 7,
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] = 4,
             ["src/CaeManager.Infrastructure/Persistence/Seed/AccesoFisicoDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/CredencialesDemoInboundAdministrativa.cs"] = 9,
