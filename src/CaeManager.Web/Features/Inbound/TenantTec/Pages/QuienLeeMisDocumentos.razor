@@ -41,7 +41,7 @@
                 <Badge Tono="@(autorizacion.Concedida ? TonoBadge.Exito : TonoBadge.Advertencia)">@(autorizacion.Concedida ? Textos["QlConcedida"] : Textos["QlSinConceder"])</Badge>
                 @if (autorizacion.Concedida && autorizacion.Fecha is { } fecha)
                 {
-                    <span class="det-sub">@Textos["QlConcedidaPor", PresentacionTenantTec.Fecha(fecha), autorizacion.Por ?? string.Empty]</span>
+                    <span class="det-sub">@(autorizacion.Por is { } por ? Textos["QlConcedidaPor", PresentacionTenantTec.Fecha(fecha), por] : Textos["QlConcedidaEl", PresentacionTenantTec.Fecha(fecha)])</span>
                 }
             </div>
             <p>@Textos["QlCobertura"]</p>

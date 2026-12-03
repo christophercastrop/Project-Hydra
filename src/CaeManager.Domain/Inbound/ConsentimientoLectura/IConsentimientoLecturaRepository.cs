@@ -1,0 +1,20 @@
+namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
+
+/// <summary>
+/// Escritura del consentimiento único de lectura documental y de las revocaciones por Tenant TCE (B-09b). Como todo
+/// repositorio con Tenant, solo ve las filas del Tenant activo, el Tenant TEC que es su Tenant propietario: las de otro
+/// Tenant no existen para él (filtro de Tenant y RLS). Sin <c>Eliminar</c>: las dos tablas solo añaden filas y cierran
+/// la vigente una vez, y el rol de runtime no tiene DELETE sobre ellas.
+/// </summary>
+public interface IConsentimientoLecturaRepository
+{
+    /// <summary>El consentimiento sin revocar del Tenant activo, o null. Hay como mucho uno (índice único filtrado).</summary>
+    Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoSinRevocarAsync(CancellationToken cancellationToken = default);
+
+    void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento);
+
+    /// <summary>La revocación vigente (sin restablecer) para ese Tenant TCE, o null. Hay como mucho una por par.</summary>
+    Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default);
+
+    void AgregarRevocacion(RevocacionLecturaTenantTce revocacion);
+}

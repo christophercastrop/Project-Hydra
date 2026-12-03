@@ -503,6 +503,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IProyectoRequisitoRepository, ProyectoRequisitoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ContratosAcceso.IContratoAccesoRepository, ContratoAccesoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.AutorizacionesLectura.IAutorizacionLecturaRepository, AutorizacionLecturaRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.ConsentimientoLectura.IConsentimientoLecturaRepository, ConsentimientoLecturaRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.ControlAcceso.IUsuarioControlAccesoCentroRepository, UsuarioControlAccesoCentroRepository>();
         services.AddScoped<IPlantillaRequisitosEventoRepository, PlantillaRequisitosEventoRepository>();
         services.AddScoped<CaeManager.Domain.Tenants.ITenantRepository, TenantRepository>();
@@ -661,6 +662,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IPlantillaCredencialRepository, CaeManager.Infrastructure.Inbound.Persistence.PlantillaCredencialRepository>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Retencion.IRetencionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Incidencias.IIncidenciasQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -798,6 +800,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Carné del Trabajador (AF-04): las credenciales que los Tenants TCE emitieron a los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerCarnesTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.CredencialesAcceso.ILectorCredencialesTec, LectorCredencialesTecEnBase>();
+        // B-09b: los contratos de acceso vinculados con el Tenant TEC, por app_inbound_tec_contratos_vinculados() (DEFINER).
+        services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.ILectorContratosVinculadosTec, LectorContratosVinculadosTecEnBase>();
         // Mis ingresos (AF-15): las entradas y salidas que los Tenants TCE registraron de los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerIngresosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();

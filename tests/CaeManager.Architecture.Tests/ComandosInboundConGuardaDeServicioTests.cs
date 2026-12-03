@@ -44,6 +44,15 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
+        // B-09b: el consentimiento único y la revocación por Tenant TCE son del lado del Tenant TEC, como las autorizaciones M1.
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommand"] =
+            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura.RevocarConsentimientoLecturaCommand"] =
+            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce.RevocarLecturaTenantTceCommand"] =
+            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce.RestablecerLecturaTenantTceCommand"] =
+            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec y solo el rol efectivo Administrador (B9-2)",
     };
 
     private static IReadOnlyList<Type> Comandos() =>

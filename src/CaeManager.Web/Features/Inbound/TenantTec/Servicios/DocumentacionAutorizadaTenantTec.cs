@@ -33,10 +33,8 @@ public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, 
 /// revocación y registro de lecturas.
 /// </summary>
 /// <remarks>
-/// shortcut: sin backend, cablear cuando entre B-09. <c>ObtenerAutorizacionesLecturaQuery</c> y
-/// <c>RevocarAutorizacionLecturaCommand</c> existen, pero modelan la autorización de lectura entre Tenants
-/// con autoridad de Administrador y no el consentimiento único ni la revocación por Tenant TCE que
-/// reescribe B-09.
+/// Con datos reales en <see cref="QuienLeeTenantTecConBackend"/> (B-09b). Deuda terminológica: <c>clienteEmpresarialId</c>
+/// es el Tenant TCE que lee (<c>TenantTceId</c>), no un Cliente empresarial; renombrarlo es un incremento propio.
 /// </remarks>
 public interface IQuienLeeTenantTec
 {
@@ -55,7 +53,10 @@ public interface IQuienLeeTenantTec
     Task<ResultadoAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 }
 
-// shortcut: sin backend, cablear cuando entre B-09
+/// <summary>
+/// Sustituto sin datos de antes de B-09b. Ya no se registra (<see cref="QuienLeeTenantTecConBackend"/>); queda para
+/// probar el estado «todavía no se puede consultar» de la pantalla.
+/// </summary>
 public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
 {
     public bool Disponible => false;
@@ -127,8 +128,8 @@ public static class InboundTenantTecServiceCollectionExtensions
     /// <summary>
     /// Registra los servicios de las pantallas del Tenant TEC. Los requerimientos ya leen datos reales (demo Inbound, P1,
     /// lectura inversa X-2) y la subida a un requerimiento ya guarda el documento (P2, sin el filtro de contenido de salud de
-    /// B-20) y los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04; el resto sigue sin backend: quien
-    /// cablee B-09 sustituye aquí la implementación.
+    /// B-20), los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04 y «Quién lee mis documentos», del
+    /// consentimiento único (B-09b, PR 1). El aviso de contrato nuevo sigue sin backend: lo cablea la PR 2 de B-09b.
     /// </summary>
     public static IServiceCollection AddInboundTenantTec(this IServiceCollection servicios)
     {
@@ -136,7 +137,7 @@ public static class InboundTenantTecServiceCollectionExtensions
         servicios.AddScoped<ICarnesTenantTec, CarnesTenantTecConBackend>();
         servicios.AddScoped<IIngresosTenantTec, IngresosTenantTecConBackend>();
         servicios.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
-        servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecSinBackend>();
+        servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
         servicios.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
         return servicios;
     }

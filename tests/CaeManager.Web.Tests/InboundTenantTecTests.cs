@@ -382,19 +382,33 @@ public sealed class InboundTenantTecTests : BunitContext
         ]);
 
     [Fact]
-    public void AddInboundTenantTec_registra_los_requerimientos_y_la_subida_con_backend_y_los_otros_dos_servicios_sin_backend()
+    public void AddInboundTenantTec_registra_requerimientos_subida_y_quien_lee_con_backend_y_el_aviso_sin_backend()
     {
         var servicios = InboundTenantTecServiceCollectionExtensions.AddInboundTenantTec(new ServiceCollection());
-        // Requerimientos (demo P1) y la subida (P2) ya usan datos reales; sus adaptadores necesitan el mediador y el
-        // almacenamiento, que aquí no se registran.
+        // Requerimientos (demo P1), la subida (P2) y quién lee (B-09b) ya usan datos reales; sus adaptadores necesitan el
+        // mediador y el almacenamiento, que aquí no se registran.
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(IRequerimientosTenantTec))
             .Which.ImplementationType.Should().Be(typeof(RequerimientosTenantTecConBackend));
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(ISubidaDocumentoTenantTec))
             .Which.ImplementationType.Should().Be(typeof(SubidaDocumentoTenantTecConBackend));
+        servicios.Should().ContainSingle(d => d.ServiceType == typeof(IQuienLeeTenantTec))
+            .Which.ImplementationType.Should().Be(typeof(QuienLeeTenantTecConBackend));
         var proveedor = servicios.BuildServiceProvider();
 
-        proveedor.GetRequiredService<IQuienLeeTenantTec>().Should().NotBeNull();
         proveedor.GetRequiredService<IAvisoContratoTenantTec>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void QuienLee_sin_nombre_de_quien_concedio_muestra_solo_la_fecha_y_no_deja_la_frase_a_medias()
+    {
+        // B-09b: el nombre sale del directorio de usuarios alcanzables desde el Tenant activo; si no se resuelve, no se inventa.
+        Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(
+            new PanoramaLecturaTec(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null), [])));
+
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.Markup.Should().Contain("El 10/11/2026");
+        cut.Markup.Should().NotContain("El 10/11/2026, por");
     }
 
     [Fact]

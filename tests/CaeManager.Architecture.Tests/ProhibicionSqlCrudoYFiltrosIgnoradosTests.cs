@@ -247,6 +247,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorIngresosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaIngreso>($"SELECT * FROM app_inbound_tec_ingresos({desde}, {hasta})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Quién lee mis documentos (B-09b): app_inbound_tec_contratos_vinculados() de la migración
+        // AnadeAsignacionYCorteLecturaInbound. Los contratos de acceso son de los Tenants TCE y RLS los oculta a la conexión
+        // del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de contexto y no
+        // devuelve ningún dato de Trabajadores ni de documentos del Tenant TCE. Sin parámetros.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista

@@ -432,6 +432,12 @@
   <data name="QlConcedidaPor" xml:space="preserve">
     <value>El {0}, per {1}</value>
   </data>
+  <data name="QlConcedidaEl" xml:space="preserve">
+    <value>El {0}</value>
+  </data>
+  <data name="QlClienteSinNombre" xml:space="preserve">
+    <value>Client sense nom disponible</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>
   </data>

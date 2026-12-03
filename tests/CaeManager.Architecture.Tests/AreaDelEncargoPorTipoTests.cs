@@ -118,6 +118,9 @@ namespace CaeManager.Architecture.Tests
             "ConfirmarYEnviarPrimerAvisoCommand",
             "CrearLineaWhatsAppCommand",
             "CrearTarifaClienteCommand",
+            // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como
+            // las autorizaciones M1 que sustituyen: fuera del encargo no pleno.
+            "DarConsentimientoLecturaCommand",
             "DecidirIncidenteSeguridadCommand",
             "DenegarSolicitudDerechoCommand",
             "DescargarExportacionCompletaCommand",
@@ -159,6 +162,7 @@ namespace CaeManager.Architecture.Tests
             // carné y quedan excluidos del encargo no pleno como el resto del área AutorizacionesLectura.
             "ObtenerIngresosTecQuery",
             "ObtenerLineasWhatsAppQuery",
+            "ObtenerQuienLeeQuery",
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.
             "ObtenerRequerimientosTecQuery",
@@ -176,12 +180,15 @@ namespace CaeManager.Architecture.Tests
             "RepararMarcaHuecoCommand",
             "ResolverDestinatariosAvisoSeguridadQuery",
             "ResolverSolicitudDerechoCommand",
+            "RestablecerLecturaTenantTceCommand",
             "RetirarConexionPlataformaCaeCommand",
             "RetirarTrabajadorAutorizacionCommand",
             "RevocarAutorizacionLecturaCommand",
             "RevocarCapacidadTenantCommand",
             "RevocarClaveApiCommand",
             "RevocarClaveApiDeMiOrganizacionCommand",
+            "RevocarConsentimientoLecturaCommand",
+            "RevocarLecturaTenantTceCommand",
             "SolicitarExportacionCompletaCommand",
             // Demo Inbound P2: la subida del Tenant TEC a un requerimiento es AutorizacionesLectura, como su Query.
             "SubirDocumentoRequerimientoTecCommand",

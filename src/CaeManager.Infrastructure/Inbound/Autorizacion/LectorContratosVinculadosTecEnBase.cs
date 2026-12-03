@@ -1,0 +1,38 @@
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Infrastructure.Inbound.Autorizacion;
+
+/// <inheritdoc cref="ILectorContratosVinculadosTec" />
+/// <remarks>
+/// Por la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_contratos_vinculados()</c> (migración
+/// <c>AnadeAsignacionYCorteLecturaInbound</c>) y no por EF: los contratos de acceso viven en los Tenants TCE y la RLS
+/// <c>aislamiento_tenant</c> los oculta, como debe, a la conexión del Tenant TEC. No pasa ningún parámetro: el Tenant TEC
+/// lo toma la función del contexto firmado. Mismo patrón que <see cref="LectorCredencialesTecEnBase"/>.
+/// </remarks>
+public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) : ILectorContratosVinculadosTec
+{
+    public async Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);
+
+        return filas
+            .Select(f => new ContratoVinculadoTecDto(
+                f.ContratoAccesoId, f.TenantTceId, f.NombreTce, f.CentroId, f.CentroNombre, f.Estado, f.FechaInicio, f.FechaFin))
+            .ToList();
+    }
+
+    // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
+    private sealed class FilaContratoVinculado
+    {
+        public Guid ContratoAccesoId { get; init; }
+        public Guid TenantTceId { get; init; }
+        public string? NombreTce { get; init; }
+        public Guid CentroId { get; init; }
+        public string? CentroNombre { get; init; }
+        public string Estado { get; init; } = string.Empty;
+        public DateOnly FechaInicio { get; init; }
+        public DateOnly? FechaFin { get; init; }
+    }
+}

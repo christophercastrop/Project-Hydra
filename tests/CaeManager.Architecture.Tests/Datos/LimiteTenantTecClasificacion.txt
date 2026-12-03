@@ -125,6 +125,7 @@ CrearTrabajadorCommand	no-aplica
 CrearUsuarioCommand	cerrado-handler	cada Asignación de Cartera del alta, por su Tenant beneficiario y por el Tenant de origen del Operador CAE (EP-4); la asignación automática de principal la deniega AsignacionAutomaticaDePrincipal por los mismos dos (R1, DECISION_LOG 2026-11-20 punto 5)
 CrearVehiculoCommand	no-aplica
 CrearVisitaCommand	no-aplica
+DarConsentimientoLecturaCommand	no-aplica
 DarDeAltaEmpresaContratistaCommand	no-aplica	alta de Inbound (B-06): Empresa contraparte sin rol ni Relación Empresarial con Clientes empresariales; no es un alta de Outbound de D3
 DarDeBajaAsignacionCommand	no-aplica
 DarDeBajaAsignacionesCommand	no-aplica
@@ -321,6 +322,7 @@ ResolverRevisionIaDocumentoCommand	no-aplica
 ResolverSolicitudDerechoCommand	no-aplica
 ResponderConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ResponderConversacionWhatsAppCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+RestablecerLecturaTenantTceCommand	no-aplica
 RestablecerOrdenCajasFichaCommand	no-aplica
 RestablecerSegundoFactorCommand	no-aplica
 RestaurarAnotacionAcreditacionCommand	no-aplica
@@ -351,9 +353,11 @@ RevocarCapacidadTenantCommand	no-aplica
 RevocarClaveApiCommand	no-aplica
 RevocarClaveApiDeMiOrganizacionCommand	no-aplica
 RevocarConcesionPrivilegioCommand	no-aplica
+RevocarConsentimientoLecturaCommand	no-aplica
 RevocarCredencialCommand	no-aplica
 RevocarIncorporacionCarteraCommand	abierto	baja (DN-7); su relevo de principal (RelevoDePrincipalDeCartera) puede emitir una cartera nueva; relevo de principal permitido como consecuencia de la baja con el Tenant beneficiario cerrado, opción (A), DECISION_LOG 2026-11-19 punto 2, y con el Tenant de origen del Operador CAE externo cerrado (R2, DECISION_LOG 2026-11-20 punto 6)
 RevocarInstruccionTratamientoIaTenantPropietarioCommand	no-aplica
+RevocarLecturaTenantTceCommand	no-aplica
 RevocarOperadorCaeExternoPorSoporteCommand	no-aplica
 SolicitarCertificacionTgssCommand	no-aplica
 SolicitarExportacionCompletaCommand	no-aplica
