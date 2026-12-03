@@ -76,6 +76,9 @@ Inbound.Comercial.Queries.LineaInboundVigente :: LineaInboundVigenteQueryHandler
 # Cartera: el alcance de cartera no acota por Centro a un rol que no es de gestión.
 Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso :: ObtenerMisCentrosDeControlAccesoQueryHandler[Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQuery] = 1
 Comunicaciones.Queries.ObtenerCompanerosGestorCae :: ObtenerCompanerosGestorCaeQueryHandler[Comunicaciones.Queries.ObtenerCompanerosGestorCae.ObtenerCompanerosGestorCaeQuery] = 1
+# Datos del propio usuario: lee solo los mensajes entrantes de las conexiones cuyo GestorPropietarioId es el usuario de
+# la sesion. Falla cerrado sin usuario (el filtro ya no se vuelve IS NULL sobre los buzones compartidos) y sin un rol de
+# AccesoATriage.Roles (incluido el rol nulo de una Sesion Privilegiada).
 Comunicaciones.Queries.ObtenerMensajesBuzonPersonal :: ObtenerMensajesBuzonPersonalQueryHandler[Comunicaciones.Queries.ObtenerMensajesBuzonPersonal.ObtenerMensajesBuzonPersonalQuery] = 1
 Configuracion.Queries :: ObtenerFiltrosGuardadosQueryHandler[Configuracion.Queries.ObtenerFiltrosGuardadosQuery] = 1
 Configuracion.Queries :: ObtenerOrdenCajasFichaQueryHandler[Configuracion.Queries.ObtenerOrdenCajasFichaQuery] = 1
@@ -159,6 +162,14 @@ Tenants.Queries.EsAdministradorPlataforma :: EsAdministradorPlataformaQueryHandl
 Tenants.Queries.EsTenantOrigenPlataforma :: EsTenantOrigenPlataformaQueryHandler[Tenants.Queries.EsTenantOrigenPlataforma.EsTenantOrigenPlataformaQuery] = 1
 Tenants.Queries.ObtenerActividadSoporte :: ObtenerActividadSoporteQueryHandler[Tenants.Queries.ObtenerActividadSoporte.ObtenerActividadSoporteQuery] = 1
 Tenants.Queries.ObtenerClientesAutorizados :: ObtenerClientesAutorizadosQueryHandler[Tenants.Queries.ObtenerClientesAutorizados.ObtenerClientesAutorizadosQuery] = 1
+# Plano de Operador CAE y de Tenant propietario: lee las DelegacionTenant del Tenant de origen en sus dos extremos, cada
+# uno solo las suyas. Falla cerrado sin usuario o sin Tenant de origen, y sin un perfil de
+# TenantsBeneficiariosAutorizados.RolesConAccesoPorOperacion o RolAcotadoPorCartera como rol efectivo confirmado en
+# Identity, salvo la concesion AdminPlataforma global. Coordinador CAE y Consulta leen los Tenants que su organizacion
+# opera enteros (OperacionesDelTenantEnteroDeLaOrganizacion; decision del 2026-10-20); el Coordinador CAE suma su cartera
+# viva y la de su equipo; el Gestor CAE, solo su cartera viva (EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync;
+# DECISION_LOG 2026-11-30, Q25 solo vale para Inbound), no con IAlcanceDatosService, que acota Clientes empresariales del
+# Tenant activo.
 Tenants.Queries.ObtenerDelegaciones :: ObtenerDelegacionesQueryHandler[Tenants.Queries.ObtenerDelegaciones.ObtenerDelegacionesQuery] = 1
 Tenants.Queries.ObtenerEncargosAdministracion :: ObtenerEncargosAdministracionQueryHandler[Tenants.Queries.ObtenerEncargosAdministracion.ObtenerEncargosAdministracionQuery] = 1
 Tenants.Queries.ObtenerEncargosAdministracion :: ObtenerOperacionesEncargablesQueryHandler[Tenants.Queries.ObtenerEncargosAdministracion.ObtenerOperacionesEncargablesQuery] = 1
@@ -179,6 +190,12 @@ Usuarios.Queries.ObtenerEmpresasAsignablesEnAlta :: ObtenerEmpresasAsignablesEnA
 Usuarios.Queries.ObtenerNombreCuenta :: ObtenerNombreCuentaQueryHandler[Usuarios.Queries.ObtenerNombreCuenta.ObtenerNombreCuentaQuery] = 1
 Usuarios.Queries.ObtenerOperacionesSinPrincipal :: ObtenerOperacionesSinPrincipalQueryHandler[Usuarios.Queries.ObtenerOperacionesSinPrincipal.ObtenerOperacionesSinPrincipalQuery] = 1
 Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant :: ObtenerOperadoresCaeDeMiTenantQueryHandler[Usuarios.Queries.ObtenerOperadoresCaeDeMiTenant.ObtenerOperadoresCaeDeMiTenantQuery] = 1
+# Plano de Operador CAE: quien tiene cartera viva en los Tenants que opera el Operador CAE del Tenant de origen. Falla
+# cerrado sin Tenant y sin pedir la union de forma explicita (TodosLosTenantsOperados), sin usuario o sin Tenant de origen,
+# y sin un perfil de RolesConAccesoPorOperacion o RolAcotadoPorCartera confirmado en Identity. Tambien con la union pedida,
+# Coordinador CAE y Consulta leen los Tenants que su organizacion opera enteros, el Coordinador CAE suma su cartera viva y
+# la de su equipo y el Gestor CAE solo su cartera viva, con EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync (decision
+# del 2026-10-20; DECISION_LOG 2026-11-30), no con IAlcanceDatosService.
 Usuarios.Queries.ObtenerPersonasConCartera :: ObtenerPersonasConCarteraQueryHandler[Usuarios.Queries.ObtenerPersonasConCartera.ObtenerPersonasConCarteraQuery] = 1
 Usuarios.Queries.ObtenerRestablecimientoPorSoporte :: ObtenerRestablecimientoPorSoporteQueryHandler[Usuarios.Queries.ObtenerRestablecimientoPorSoporte.ObtenerRestablecimientoPorSoporteQuery] = 1
 Usuarios.Queries.ObtenerRolesNoAsignables :: ObtenerRolesNoAsignablesQueryHandler[Usuarios.Queries.ObtenerRolesNoAsignables.ObtenerRolesNoAsignablesQuery] = 1

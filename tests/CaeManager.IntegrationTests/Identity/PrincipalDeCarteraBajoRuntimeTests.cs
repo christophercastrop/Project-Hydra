@@ -1171,8 +1171,10 @@ public class PrincipalDeCarteraBajoRuntimeTests : IAsyncLifetime
         EnArnes(usuarioId, rolDeSesion, origen, (usuario, contexto, directorio, _) =>
             new ObtenerPersonasConCarteraQueryHandler(
                     usuario, directorio, new CatalogoIncorporacionCartera(contexto, usuario),
-                    CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia)
-                .Handle(new ObtenerPersonasConCarteraQuery(tenantId), CancellationToken.None));
+                    CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia, directorio, contexto, contexto)
+                // Sin Tenant se pide la unión de forma explícita: sin la marca, la Query sale vacía antes de
+                // leer el catálogo bajo RLS y el BeEmpty del Operador CAE externo ajeno dejaría de medir nada.
+                .Handle(new ObtenerPersonasConCarteraQuery(tenantId, TodosLosTenantsOperados: tenantId is null), CancellationToken.None));
 
     private Task<IReadOnlyList<CarterasDeOperacion>> OperadoresDeMiTenant(Guid usuarioId, string rolDeSesion, Guid origen) =>
         EnArnes(usuarioId, rolDeSesion, origen, (usuario, contexto, directorio, servicios) =>
