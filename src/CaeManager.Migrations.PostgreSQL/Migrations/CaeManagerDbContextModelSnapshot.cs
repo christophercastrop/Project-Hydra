@@ -8337,6 +8337,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime>("OcurridoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ParticipacionContratoAccesoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PuntoDeAccesoId")
                         .HasColumnType("uuid");
 
@@ -8381,12 +8384,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "CentroId", "OcurridoEnUtc")
                         .HasDatabaseName("IX_RegistrosAcceso_TenantId_CentroId_OcurridoEnUtc");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "CentroId", "EmpresaContratistaId");
+                    b.HasIndex("TenantId", "ContratoAccesoId", "CentroId");
 
                     b.HasIndex("TenantId", "CredencialId", "TenantOrigenId", "TrabajadorOrigenId");
 
+                    b.HasIndex("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId");
+
                     b.ToTable("RegistrosAcceso", null, t =>
                         {
+                            t.HasCheckConstraint("CK_RegistrosAcceso_ConParticipacion", "\"ParticipacionContratoAccesoId\" IS NOT NULL");
+
                             t.HasCheckConstraint("CK_RegistrosAcceso_MedioValido", "\"Medio\" IN ('PorteriaWeb', 'SinConexion', 'LectorTercero', 'Manual')");
 
                             t.HasCheckConstraint("CK_RegistrosAcceso_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
@@ -9304,7 +9311,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ClienteEmpresarialId")
@@ -15170,8 +15176,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
                         .WithMany()
-                        .HasForeignKey("TenantId", "ContratoAccesoId", "CentroId", "EmpresaContratistaId")
-                        .HasPrincipalKey("TenantId", "Id", "CentroId", "EmpresaContratistaId")
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id", "CentroId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -15181,6 +15187,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id", "TenantOrigenId", "TrabajadorOrigenId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ParticipacionContratoAccesoId", "ContratoAccesoId", "EmpresaContratistaId")
+                        .HasPrincipalKey("TenantId", "Id", "ContratoAccesoId", "EmpresaContratistaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_RegistrosAcceso_ParticipacionContratoAcceso");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound", b =>

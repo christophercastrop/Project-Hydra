@@ -47,5 +47,16 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             ConcurrenciaContexto.DescartarLoteFallido(dbContext);
             return false;
         }
+        // IN-44, parte 2b2: la base rechaza el registro de una Empresa contratista que no participa en el contrato. Sigue
+        // siendo un error (la aptitud por participación y su mensaje llegan con la parte 2c), pero el lote se descarta para
+        // que el siguiente guardado del circuito no lo reintente.
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ForeignKeyViolation, ConstraintName: RegistroAccesoConfiguration.FkParticipacion
+        })
+        {
+            ConcurrenciaContexto.DescartarLoteFallido(dbContext);
+            throw;
+        }
     }
 }
