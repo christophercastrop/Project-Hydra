@@ -144,6 +144,14 @@ public class PlataformaGen2Tests : BunitContext
         cut.Markup.Should().Contain("Incidencia",
             "control: el detalle de la sesión se pinta en los dos casos; solo cambia el formulario");
         cut.FindAll("form[action='/cuenta/soporte/cerrar']").Count.Should().Be(esSuya ? 1 : 0);
+
+        // Sin prerender (R-01) el token sale del proveedor del circuito: el formulario de cierre debe llevarlo.
+        if (esSuya)
+        {
+            cut.Find("form[action='/cuenta/soporte/cerrar'] input[name=__RequestVerificationToken]")
+                .GetAttribute("value").Should().Be("prueba-antiforgery",
+                    "el POST de cierre exige el token antifalsificación del proveedor");
+        }
     }
 
     [Fact]
