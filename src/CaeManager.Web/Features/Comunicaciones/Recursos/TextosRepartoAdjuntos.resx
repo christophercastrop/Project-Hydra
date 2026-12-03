@@ -372,4 +372,10 @@
   <data name="Vega_DuenoEmpresa" xml:space="preserve">
     <value>Empresa {0}</value>
   </data>
+  <data name="DividirPdf" xml:space="preserve">
+    <value>Dividir PDF</value>
+  </data>
+  <data name="DividirPdfDe" xml:space="preserve">
+    <value>Dividir PDF de {0}</value>
+  </data>
 </root>

@@ -73,6 +73,8 @@ No disponible
 #
 # 2026-11-23 (bitácora de ingresos del control de acceso físico, AF-08a): «Empresa no disponible» se escribe igual en catalán (respaldo de una Empresa contratista sin nombre en la exportación).
 Empresa no disponible
+# 2026-11-24 (Comunicaciones, dividir un adjunto PDF): subtítulo «{archivo} · Empresa gestionada: {razón social}»; «Empresa gestionada» se escribe igual en catalán.
+· Empresa gestionada:
 #
 # 2026-12-01 (Auditoria, textos de acciones): Credencial regenerada y Credencial revocada se escriben igual en catalan
 # (credencial, regenerada, revocada son formas catalanas identicas a las castellanas); no hay nada que traducir.
