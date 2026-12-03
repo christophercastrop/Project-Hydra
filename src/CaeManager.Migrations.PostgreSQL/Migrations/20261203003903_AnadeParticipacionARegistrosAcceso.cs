@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -42,6 +42,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// la tabla desde antes (el mismo residual de la parte 2b1). (2) El disparador no bloquea la participación que elige:
     /// una anulación simultánea podría dejar una fila que cita una participación recién anulada. Hoy ningún comando anula;
     /// el comando que lo haga y la parte 2c (que escribirá la participación desde el dominio) tienen que cerrarlo.
+    /// (3) Hasta la parte 2c, la auditoría del alta de un registro guarda la participación a null: el interceptor serializa
+    /// la entidad antes de que el disparador rellene la columna. La fila de <c>RegistrosAcceso</c> sí la cita.
     /// </para>
     /// </summary>
     public partial class AnadeParticipacionARegistrosAcceso : Migration

@@ -387,13 +387,14 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Cada_registro_cita_la_participacion_de_su_Empresa_contratista_y_sin_participacion_no_se_escribe_bajo_runtime()
     {
-        Guid otraEmpresa;
+        Guid otraEmpresa, laQueVuelve;
         await using (var siembra = Contexto(_tceX.Id))
         {
             var empresa = new Empresa("Otra contratista S.L.", "B10380202");
-            siembra.Empresas.Add(empresa);
+            var vuelve = new Empresa("Contratista que vuelve S.L.", "B10380210");
+            siembra.Empresas.AddRange(empresa, vuelve);
             await siembra.SaveChangesAsync();
-            otraEmpresa = empresa.Id;
+            (otraEmpresa, laQueVuelve) = (empresa.Id, vuelve.Id);
         }
 
         var contrato = _lugarX.ContratoAccesoId;
@@ -401,7 +402,7 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         await using var propietario = await AbrirPropietarioAsync();
         await using var runtime = Contexto(_tceX.Id, _usuarioX);
 
-        async Task<Guid> Participacion(string estado, DateOnly alta)
+        async Task<Guid> Participacion(string estado, DateOnly alta, Guid? empresa = null)
         {
             var id = Guid.NewGuid();
             await using var orden = new NpgsqlCommand(
@@ -415,7 +416,7 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
                   FROM "ContratosAcceso" c WHERE c."Id" = @contrato;
                 """, propietario);
             orden.Parameters.AddWithValue("id", id);
-            orden.Parameters.AddWithValue("empresa", otraEmpresa);
+            orden.Parameters.AddWithValue("empresa", empresa ?? otraEmpresa);
             orden.Parameters.AddWithValue("estado", estado);
             orden.Parameters.AddWithValue("alta", alta);
             orden.Parameters.AddWithValue("usuario", _usuarioX);
@@ -426,15 +427,15 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         }
 
         // Bajo cae_app_runtime y sin pasar por el dominio: lo que decide es la base.
-        Task<int> Insertar(Guid empresa, Guid? participacion, Guid clave) => runtime.Database.ExecuteSqlAsync(
+        Task<int> Insertar(Guid empresa, Guid? participacion, Guid clave, DateTime? ocurrido = null) => runtime.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO "RegistrosAcceso"
                 ("Id", "TenantId", "CentroId", "ContratoAccesoId", "EmpresaContratistaId", "ParticipacionContratoAccesoId",
                  "CredencialId", "TenantOrigenId", "TrabajadorOrigenId", "SujetoNombre", "Tipo", "Medio", "VeredictoAlRegistrar",
                  "OcurridoEnUtc", "RegistradoEnUtc", "RegistradoPorUsuarioId", "ClaveIdempotencia")
             VALUES ({Guid.NewGuid()}, {_tceX.Id}, {_lugarX.CentroId}, {contrato}, {empresa}, {participacion}::uuid,
-                    {_credencialX}, {_tecT.Id}, {_trabajador}, 'Ana', 'Entrada', 'PorteriaWeb', 'Autorizado', now(), now(),
-                    {_usuarioX}, {clave});
+                    {_credencialX}, {_tecT.Id}, {_trabajador}, 'Ana', 'Entrada', 'PorteriaWeb', 'Autorizado',
+                    COALESCE({ocurrido}::timestamptz, now()), now(), {_usuarioX}, {clave});
             """);
 
         async Task RechazaAsync(Guid empresa, Guid? participacion, string porque)
@@ -471,6 +472,23 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
 
         await RechazaAsync(otraEmpresa, null, "una Empresa contratista que no participa en el contrato no registra");
 
+        // Por el repositorio: el rechazo sube como error, pero el lote no queda en el contexto para el siguiente guardado.
+        await using (var circuito = Contexto(_tceX.Id, _usuarioX))
+        {
+            var repositorio = new RegistroAccesoRepository(circuito);
+            var ahora = DateTime.UtcNow;
+            repositorio.Agregar(RegistroAcceso.Registrar(
+                TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+                new RegistroAcceso.LugarRegistroAcceso(_lugarX.CentroId, contrato, otraEmpresa),
+                new RegistroAcceso.Sujeto(_credencialX, _tecT.Id, _trabajador, "Ana Pérez"),
+                VeredictoRegistroAcceso.Autorizado, ahora, ahora, _usuarioX, null, Guid.NewGuid()));
+            (await FluentActions.Awaiting(() => repositorio.GuardarAsync()).Should().ThrowAsync<DbUpdateException>())
+                .Which.InnerException.Should().BeOfType<PostgresException>()
+                .Which.ConstraintName.Should().Be(RegistroAccesoConfiguration.FkParticipacion);
+            circuito.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added,
+                "el registro rechazado no se reintenta en el siguiente guardado del circuito");
+        }
+
         var anulada = await Participacion("Anulada", hoy.AddDays(-6));
         await RechazaAsync(otraEmpresa, null, "una participación anulada no estuvo ningún día");
         await RechazaAsync(otraEmpresa, anulada, "tampoco si la fila la cita a mano");
@@ -491,6 +509,20 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
 
         await RechazaAsync(otraEmpresa, deSuEmpresa, "la participación citada tiene que ser de esa Empresa contratista");
         await RechazaAsync(_lugarX.EmpresaContratistaId, activa, "y al revés");
+
+        // El día de negocio del registro decide antes que el estado: una activa con alta futura todavía se puede anular,
+        // y la fila no se corrige. Las 23:30 UTC de la víspera del alta son ya el día del alta en Europe/Madrid.
+        var salio = await Participacion("Retirada", hoy.AddDays(-5), laQueVuelve);
+        var volvera = await Participacion("Activa", hoy.AddDays(5), laQueVuelve);
+        clave = Guid.NewGuid();
+        (await Insertar(laQueVuelve, null, clave)).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(salio, "la activa que aún no ha empezado no ampara un registro de hoy");
+        clave = Guid.NewGuid();
+        (await Insertar(laQueVuelve, null, clave, hoy.AddDays(4).ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc))).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(salio, "el mediodía de la víspera sigue siendo la víspera");
+        clave = Guid.NewGuid();
+        (await Insertar(laQueVuelve, null, clave, hoy.AddDays(4).ToDateTime(new TimeOnly(23, 30), DateTimeKind.Utc))).Should().Be(1);
+        (await CitadaAsync(clave)).Should().Be(volvera, "el día se cuenta en Europe/Madrid, no en UTC");
 
         // Sin SECURITY DEFINER: lee las participaciones con la RLS de quien inserta.
         await using var funcion = new NpgsqlCommand(
