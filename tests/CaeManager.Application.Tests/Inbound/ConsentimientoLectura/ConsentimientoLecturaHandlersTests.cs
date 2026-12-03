@@ -322,7 +322,7 @@ public class ConsentimientoLecturaHandlersTests
         var eliminado = NuevoTrabajador();
         eliminado.MarcarComoEliminado(Guid.NewGuid());
         Asignar(_tenantTce, enVigor, eliminado);
-        Asignar(_tenantTce, enVigor, Trabajador.DeEmpresa(Guid.NewGuid(), "Sin", "Fila", "60005399X")); // no está en el Tenant
+        Asignar(_tenantTce, enVigor, Trabajador.DeEmpresa(Guid.NewGuid(), "Sin", "Fila", "60005399D")); // no está en el Tenant
         var retirada = AsignacionTrabajadorContratoAcceso.Asignar(
             _tenantTce, enVigor.ContratoAccesoId, enVigor.CentroId, NuevoTrabajador().Id, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
         retirada.Retirar(Guid.NewGuid(), DateTime.UtcNow);
