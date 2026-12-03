@@ -359,6 +359,9 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado,
                 "propietarioTenantId de cada Tenant beneficiario de ObtenerCarteraUniversalAsync del Gestor CAE desactivado, y de ObtenerOperacionesDondeEsPrincipalAsync, ambos del Operador CAE de origen de quien desactiva, solo cuando ese origen es el Tenant activo y tras AutoridadSobreCuentas y AutoridadSobreCarteraDeGestorCae bajo el candado exclusivo de la cuenta; el mismo propietarioTenantId sirve para leer la línea Outbound de ese Tenant beneficiario (D3) antes de traspasarle la cartera. Nunca un Guid de la página"),
+        ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/ResponsabilidadInboundGestorCaeCommands.cs"] =
+            new(Categoria.DelegacionOClienteYaValidado,
+                "tenantTceId de la petición, solo tras validarlo desde el Tenant de origen: al asignar, IResponsabilidadInbound.TieneOperacionVigenteAsync del Operador CAE de origen; al retirar, ObtenerDelGestorAsync del propio Gestor CAE; ambos tras AutoridadSobreCarteraDeGestorCae, que se repite dentro del candado (Q25, PR-6)"),
         ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/AvisoDeCarteraSinGestorCae.cs"] =
             new(Categoria.TenantDeOrigenDelUsuario,
                 "operadorTenantId que le pasa CambiarActivacionUsuarioCommand: el Tenant de origen de quien desactiva, igual al Tenant activo y propietario de la cuenta desactivada; sella la notificación de sus Administradores como los avisos de apoyo de cartera"),
@@ -705,7 +708,10 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/AutoridadSobreCarteraDeGestorCae.cs"] = 2,
             // 2 → 3 (2026-11-19, D3): la lectura de la línea Outbound del Tenant beneficiario de cada cartera a traspasar, con el
             // mismo propietarioTenantId ya validado que la escritura de su cartera.
-            ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] = 3,
+            // 3 → 4 (2026-12-03, Q25 PR-6): el cierre de cada Asignación de Cartera Inbound de la cuenta desactivada, con
+            // el Tenant TCE de IResponsabilidadInbound.ObtenerDelGestorAsync del Operador CAE de origen.
+            ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] = 4,
+            ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/ResponsabilidadInboundGestorCaeCommands.cs"] = 1,
             // 2 → 4 (2026-11-20, D3, R1): la lectura de la línea Outbound del Tenant de origen del Operador CAE y la de
             // cada Tenant beneficiario de las operaciones que se asumirían sin baja previa, con esos mismos Guid. Desde la
             // ronda 2 viven en BeneficiariosDondeSePuedeAsumirAsync, la regla única de «Asumir», del primer usuario elegible

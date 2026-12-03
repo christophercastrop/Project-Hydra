@@ -51,6 +51,7 @@ AsignarCarteraGestorCaeCommand	cerrado-handler	cada Tenant de TenantsAAsignar, p
 AsignarCentrosControlAccesoCommand	no-aplica	Inbound (IComandoInbound, AF-01): fija los Centros de la portería de una cuenta con el rol Control de acceso del Tenant TCE (UsuarioControlAccesoCentro); no crea operación Outbound ni Asignación de Cartera u Operación
 AsignarClienteConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarEjecutivoConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+AsignarResponsabilidadInboundCommand	no-aplica	Inbound (Q25): abre la Asignación de Cartera Inbound de un Gestor CAE bajo la Asignación de Operación Inbound vigente del Tenant TCE, amparada por su línea Inbound; no da de alta nada de Outbound y D3 no aplica
 AsignarRolACuentaCommand	abierto	cambio de rol, no un alta de Outbound; su asignación automática de principal al primer usuario elegible (RelevarPrincipalAsync puede emitir una Asignación de Cartera nueva) es asumir sin baja previa y AsignacionAutomaticaDePrincipal la deniega con el Tenant beneficiario o el Tenant de origen del Operador CAE externo cerrados (R1, DECISION_LOG 2026-11-20 punto 5)
 AsignarTecnicoProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AsignarTrabajadoresAutorizacionCommand	no-aplica
@@ -346,6 +347,7 @@ RetirarLogoTenantCommand	no-aplica
 RetirarPlantillaRequisitosCommand	no-aplica
 RetirarPropuestaApoyoCarteraCommand	abierto	no da de alta nada de Outbound (rechaza, retira o revoca), DN-7
 RetirarRequisitoPlantillaCommand	no-aplica
+RetirarResponsabilidadInboundCommand	no-aplica	Inbound (Q25): cierra la Asignación de Cartera Inbound de un Gestor CAE; no da de alta nada de Outbound
 RetirarSubencargadoCommand	no-aplica
 RetirarTrabajadorAutorizacionCommand	no-aplica
 RevocarApoyoCarteraCommand	abierto	baja (DN-7: las bajas se permiten)

@@ -735,6 +735,10 @@ public static class InfrastructureServiceCollectionExtensions
         // la solicitud aceptada entran en un único SaveChanges.
         services.AddScoped<CaeManager.Application.Operaciones.ICatalogoIncorporacionCartera,
             CaeManager.Infrastructure.Operaciones.CatalogoIncorporacionCartera>();
+        // Responsabilidad Inbound (Q25): la Asignación de Cartera Inbound, que no autoriza. Mismo DbContext scoped:
+        // la desactivación de un Gestor CAE la cierra en la misma transacción que su cartera Outbound.
+        services.AddScoped<CaeManager.Application.Operaciones.IResponsabilidadInbound,
+            CaeManager.Infrastructure.Operaciones.ResponsabilidadInbound>();
         services.AddSingleton<ISanitizadorHtmlService, GanssSanitizadorHtmlService>();
         // Sin estado propio (abre una conexión Npgsql nueva por llamada) — una sola instancia sirve.
         services.AddSingleton<IEleccionLiderService, EleccionLiderPostgresService>();
