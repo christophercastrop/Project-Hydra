@@ -468,6 +468,11 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado> IncidentesSeguridadSospechados => Set<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado>();
     public DbSet<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad> TransicionesIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad>();
     public DbSet<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad> EnviosAvisoIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad>();
+
+    // Auditoría de plataforma (O0-2): plano de Plataforma, sin TenantId ni filtro de EF. La leen y la
+    // escriben solo quien tenga AdminPlataforma global vigente, el alta a su propio nombre, y
+    // cae_app_runtime no tiene UPDATE ni DELETE (AnadeRegistrosAuditoriaPlataforma).
+    public DbSet<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma> RegistrosAuditoriaPlataforma => Set<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma>();
     public DbSet<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> TenantsAlcanzadosPorConcesion => Set<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion>();
     IQueryable<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> CaeManager.Application.Plataforma.IPlataformaQueryContext.TenantsAlcanzadosPorConcesion => TenantsAlcanzadosPorConcesion;
     public DbSet<Incidencia> Incidencias => Set<Incidencia>();
