@@ -2,10 +2,17 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound: los requisitos que los Tenants TCE piden al Tenant TEC activo por sus contratos de
-/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migración <c>AnadeLecturaRequerimientosTec</c>),
-/// que toma el Tenant TEC del contexto firmado, nunca de un parámetro, y solo devuelve contratos Activos, vinculados, dentro
-/// de sus fechas y con la línea Inbound vigente del Tenant TCE (D10), con las capas del Centro y de las exigencias del
-/// Cliente empresarial (D9). Sin contexto firmado la base lanza 42501: «sin contexto» no es «sin requisitos».
+/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migraciones <c>AnadeLecturaRequerimientosTec</c>
+/// y <c>AlineaLecturaRequerimientosTecConCapas</c>), que toma el Tenant TEC del contexto firmado, nunca de un parámetro, y solo
+/// devuelve contratos Activos, vinculados, dentro de sus fechas y con la línea Inbound vigente del Tenant TCE (D10). Sin
+/// contexto firmado la base lanza 42501: «sin contexto» no es «sin requisitos».
+/// <para>
+/// <b>Qué niveles.</b> Una fila por nivel (contrato de acceso y requisito de plantilla) con las mismas capas y reglas que la
+/// aptitud del Tenant TCE (<c>ResolucionRequisitosPorCapas</c>, B-15b): Centro, exigencias del Cliente empresarial, Actividades
+/// del contrato y sus riesgos Validados; <c>SePideA</c> de la Empresa con el país del contrato (sin país, todo); sin los niveles
+/// con un «No aplica» vigente para todos (nunca en N1); y con los valores que fija un «Modificar» vigente (en N1, solo lo que
+/// endurece). Todavía no: la fusión «Cubre N niveles», el «Incluir» y las equivalencias (segundo corte de X-2).
+/// </para>
 ///
 /// <para>
 /// <b>No dice a quién se aplica cada requisito.</b> Eso lo decide quien llama con los datos propios del Tenant TEC (los
@@ -23,17 +30,29 @@ public interface ILectorRequerimientosTec
 /// <summary>
 /// Una fila de <c>app_inbound_tec_requerimientos()</c>. Ningún campo identifica a una persona (P-4): ni Gestor CAE, ni
 /// usuario, ni correo. Los textos de los enumerados viajan como en la base (<c>Entidad</c>: Empresa, Trabajador o
-/// VehiculoOMaquina; <c>AmbitoDocumento</c>: GeneralTec, EspecificoTce o EspecificoCentro; <c>CapaPlantilla</c>: DeCentro o
-/// ExigenciasClienteEmpresarial).
+/// VehiculoOMaquina; <c>AmbitoDocumento</c>: GeneralTec, EspecificoTce o EspecificoCentro; <c>CapaPlantilla</c>: DeCentro,
+/// ExigenciasClienteEmpresarial, PorActividad o PorRiesgo, sin decir qué Actividad o qué riesgo).
 /// </summary>
 /// <param name="TipoDocumentoNombre">El nombre exacto del tipo en el catálogo del Tenant TCE (D1).</param>
+/// <param name="ModoVigencia">La vigencia del nivel en el contrato: la del requisito o la que fija un «Modificar» vigente.</param>
+/// <param name="ToleranciaDias">La tolerancia fijada en el contrato, nula si no tiene; R-6 la aplica quien conoce el tipo.</param>
+/// <param name="BloqueaAcceso">Si el nivel bloquea el acceso en el contrato, con el «Modificar» vigente si lo hay.</param>
 /// <param name="SePideA">
 /// Todos, Nacionales o Extranjeros. No se lee en el Trabajador (#2338, decisión 2026-11-17: lo sustituye la máscara
-/// <paramref name="TiposContratacion"/>); en la Empresa contratista seguiría decidiendo, pero esta lectura todavía no lo evalúa.
+/// <paramref name="TiposContratacion"/>). En la Empresa contratista ya lo aplica la base con el país del contrato: la fila de
+/// un requisito que no se pide a ese país no sale.
 /// </param>
 /// <param name="TiposContratacion">
 /// Máscara de bits de <c>TiposContratacion</c>: el único criterio para pedir el requisito a un Trabajador asignado, que
 /// <see cref="ObtenerRequerimientosTecQueryHandler"/> compara con su <c>TipoContratacion</c>.
+/// </param>
+/// <param name="ModoVigenciaAdicional">
+/// Solo en un N1 con un «Modificar» cuya vigencia endurece o no es comparable con la del requisito: la del ajuste, que se suma a
+/// <paramref name="ModoVigencia"/> (la del requisito); cada evidencia se valora con la que peor la deja. Nulo en los demás.
+/// </param>
+/// <param name="NoAplicaSujetoIds">
+/// Trabajadores del Tenant TEC a los que un «No aplica» vigente quita este nivel en el contrato; a ellos no se les pide. Vacío
+/// en los requisitos que no son de Trabajador y en los N1. Nunca trae el motivo ni quién lo autorizó.
 /// </param>
 public sealed record RequisitoTecDto(
     Guid ContratoAccesoId,
@@ -53,4 +72,11 @@ public sealed record RequisitoTecDto(
     string AmbitoDocumento,
     string CapaPlantilla,
     string SePideA,
-    int TiposContratacion);
+    int TiposContratacion,
+    string? ModoVigenciaAdicional = null,
+    int? VigenciaMesesAdicional = null,
+    IReadOnlyList<Guid>? NoAplicaSujetoIds = null)
+{
+    /// <summary>Si un «No aplica» vigente quita este nivel a ese Trabajador en el contrato.</summary>
+    public bool NoAplicaA(Guid trabajadorId) => NoAplicaSujetoIds?.Contains(trabajadorId) == true;
+}

@@ -1,0 +1,192 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace CaeManager.Migrations.PostgreSQL.Migrations
+{
+    /// <summary>
+    /// B-15b, lectura inversa X-2 (primer corte): <c>app_inbound_tec_requerimientos()</c> aplica a cada nivel las mismas capas y
+    /// reglas que la aptitud del Tenant TCE (<c>ResolucionRequisitosPorCapas</c>, que lee <c>EvaluadorAptitudInbound</c>), para
+    /// que el Tenant TEC vea pedido en cada contrato de acceso lo que el Tenant TCE le exige. Sigue saliendo una fila por nivel
+    /// (contrato de acceso y requisito de plantilla), con la misma clave que antes: la fusión «Cubre N niveles», el ajuste
+    /// «Incluir» y las equivalencias cambian esa clave y quedan para el segundo corte.
+    /// <para>
+    /// Qué cambia respecto a <c>AnadeLecturaRequerimientosTec</c>.
+    /// (1) Capas: además de la del Centro y las exigencias del Cliente empresarial, las plantillas por Actividad de las Actividades
+    /// del contrato y las por riesgo de sus riesgos Validados (CA-4: uno propuesto no suma). Una Actividad o un riesgo de otro
+    /// contrato del mismo Centro no alcanza. <c>"CapaPlantilla"</c> puede valer también <c>PorActividad</c> o <c>PorRiesgo</c>; qué
+    /// Actividad o qué riesgo no sale.
+    /// (2) País de la Empresa contratista (decisión del 2026-11-14 y decisión 3 del 2026-12-03): en un requisito de Empresa,
+    /// <c>"SePideA"</c> Nacionales solo se pide con el país del contrato España o desconocido, y Extranjeros con cualquier otro o
+    /// desconocido. En el Trabajador no se lee (#2338).
+    /// (3) «No aplica» (<c>ExcepcionesRequisito</c>) vigente hoy del contrato, nunca sobre un N1 (Q-9): uno para todos los sujetos
+    /// quita la fila; uno para un Trabajador concreto lo añade a <c>"NoAplicaSujetoIds"</c>, y quien llama no le pide ese nivel. La
+    /// lista solo lleva Trabajadores del propio Tenant TEC, y nunca el motivo, quién lo autorizó ni el documento de respaldo.
+    /// (4) Ajuste «Modificar» vigente hoy del contrato (decisiones 1 y 2 del 2026-12-03): sustituye la vigencia, la tolerancia y
+    /// el bloqueo de su nivel. Sobre un N1 (el requisito, o la copia del nivel que guarda el ajuste) solo endurece: lo que
+    /// relajaría se ignora campo a campo; una vigencia que endurece, o que no es comparable, se suma a la del requisito en
+    /// <c>"ModoVigenciaAdicional"</c> y <c>"VigenciaMesesAdicional"</c>, y cada evidencia se valora con la que peor la deja. Una
+    /// restricción de exclusión impide dos «Modificar» del mismo contrato y requisito el mismo día, borrados incluidos.
+    /// <c>"ToleranciaDias"</c> es la fijada en el contrato, nula si no hay; R-6 la vuelve a aplicar quien conoce el tipo.
+    /// </para>
+    /// <para>
+    /// Qué no cambia: las dos guardias (propietario que evita la RLS y contexto firmado con Tenant y usuario, 42501), el Tenant
+    /// TEC tomado de <c>app_ctx_tenant_id()</c>, el filtro de contratos (Activo sin cierre real, no eliminado, vinculado, dentro de
+    /// sus fechas el día de negocio y con la línea Inbound vigente del Tenant TCE), <c>SECURITY DEFINER</c> con el propietario de
+    /// las migraciones, el <c>search_path</c> fijo y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>. Ninguna columna identifica a
+    /// una persona (P-4). No toca tablas ni políticas.
+    /// </para>
+    /// <para>
+    /// La firma de salida crece (tres columnas al final), así que se borra y se vuelve a crear: <c>CREATE OR REPLACE</c> no
+    /// cambia el tipo de retorno. Compatible con la ranura anterior mientras drena: lee las columnas por nombre y las nuevas le
+    /// sobran; no aplica el «No aplica» por Trabajador, que solo deja de quitar filas en la pantalla de esa ranura. Down vuelve
+    /// a la definición literal de <c>AnadeLecturaRequerimientosTec</c>.
+    /// </para>
+    /// </summary>
+    public partial class AlineaLecturaRequerimientosTecConCapas : Migration
+    {
+        public const string RedefineFuncionRequerimientosTec =
+            """
+            DROP FUNCTION public.app_inbound_tec_requerimientos();
+            CREATE FUNCTION public.app_inbound_tec_requerimientos()
+                RETURNS TABLE("ContratoAccesoId" uuid, "TenantTceNombre" text, "CentroId" uuid, "CentroNombre" text,
+                              "ClienteEmpresarialNombre" text, "RequisitoId" uuid, "TipoDocumentoId" uuid, "TipoDocumentoNombre" text,
+                              "Entidad" text, "Criterio" text, "ModoVigencia" text, "VigenciaMeses" integer, "ToleranciaDias" integer,
+                              "BloqueaAcceso" boolean, "AmbitoDocumento" text, "CapaPlantilla" text, "SePideA" text,
+                              "TiposContratacion" integer, "ModoVigenciaAdicional" text, "VigenciaMesesAdicional" integer,
+                              "NoAplicaSujetoIds" uuid[])
+                LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            #variable_conflict use_column
+            DECLARE
+                v_tec uuid;
+                v_hoy date;
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'El rol % no evita la RLS: la lectura Inbound no puede comprobar los datos del Tenant propietario', current_user;
+                END IF;
+                IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
+                    RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
+                END IF;
+                v_tec := public.app_ctx_tenant_id();
+                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+                RETURN QUERY
+                    SELECT c."Id", tn."Nombre"::text, ce."Id", ce."Nombre"::text, ec."RazonSocial"::text,
+                           r."Id", r."TipoDocumentoId", td."Nombre"::text, r."Entidad"::text, r."Criterio"::text,
+                           v.modo, v.meses, NULLIF(v.tolerancia, 0), v.bloquea,
+                           r."AmbitoDocumento"::text, p."Tipo"::text, r."SePideA"::text, r."TiposContratacion",
+                           v.modo_adicional, v.meses_adicional,
+                           CASE WHEN r."Entidad" = 'Trabajador' AND r."NivelOrigen" <> 'N1' THEN
+                               COALESCE((SELECT pg_catalog.array_agg(DISTINCT e."SujetoId" ORDER BY e."SujetoId")
+                                           FROM public."ExcepcionesRequisito" e
+                                           JOIN public."Trabajadores" t ON t."TenantId" = v_tec AND t."Id" = e."SujetoId"
+                                          WHERE e."TenantId" = c."TenantId" AND e."ContratoAccesoId" = c."Id"
+                                            AND e."RequisitoId" = r."Id" AND NOT e."EstaEliminado"
+                                            AND e."VigenteDesde" <= v_hoy AND (e."VigenteHasta" IS NULL OR v_hoy <= e."VigenteHasta")),
+                                        '{}'::uuid[])
+                           ELSE '{}'::uuid[] END
+                      FROM public."ContratosAcceso" c
+                      JOIN public."Tenants" tn ON tn."Id" = c."TenantId"
+                      JOIN public."Centros" ce ON ce."TenantId" = c."TenantId" AND ce."Id" = c."CentroId"
+                      JOIN public."Empresas" ec ON ec."TenantId" = c."TenantId" AND ec."Id" = c."ClienteEmpresarialId"
+                      JOIN public."PlantillasRequisitos" p
+                        ON p."TenantId" = c."TenantId"
+                       AND p."Activa" AND NOT p."EstaEliminado"
+                       AND ((p."Tipo" = 'DeCentro' AND p."CentroId" = c."CentroId")
+                            OR (p."Tipo" = 'ExigenciasClienteEmpresarial' AND p."ClienteEmpresarialId" = c."ClienteEmpresarialId")
+                            OR (p."Tipo" = 'PorActividad' AND EXISTS (
+                                    SELECT 1 FROM public."ActividadesContrato" ac
+                                     WHERE ac."TenantId" = c."TenantId" AND ac."ContratoAccesoId" = c."Id"
+                                       AND ac."ActividadId" = p."ActividadId" AND NOT ac."EstaEliminado"))
+                            OR (p."Tipo" = 'PorRiesgo' AND EXISTS (
+                                    SELECT 1 FROM public."RiesgosContrato" rc
+                                     WHERE rc."TenantId" = c."TenantId" AND rc."ContratoAccesoId" = c."Id"
+                                       AND rc."RiesgoId" = p."RiesgoId" AND rc."Validado" AND NOT rc."EstaEliminado")))
+                      JOIN public."RequisitosPlantilla" r
+                        ON r."TenantId" = p."TenantId" AND r."PlantillaId" = p."Id" AND r."Activo"
+                      JOIN public."TiposDocumento" td ON td."TenantId" = r."TenantId" AND td."Id" = r."TipoDocumentoId"
+                      LEFT JOIN LATERAL (
+                          SELECT a."Id", a."ModoVigencia"::text AS "ModoVigencia", a."VigenciaMeses", a."ToleranciaDias",
+                                 a."BloqueaAcceso", a."NivelOrigenRequisito"::text AS "NivelOrigenRequisito"
+                            FROM public."AjustesRequisitoContrato" a
+                           WHERE a."TenantId" = c."TenantId" AND a."ContratoAccesoId" = c."Id"
+                             AND a."Clase" = 'Modificar' AND a."RequisitoId" = r."Id" AND NOT a."EstaEliminado"
+                             AND a."VigenteDesde" <= v_hoy AND (a."VigenteHasta" IS NULL OR v_hoy <= a."VigenteHasta")
+                           ORDER BY a."Id"
+                           LIMIT 1) a ON true
+                      CROSS JOIN LATERAL (
+                          SELECT COALESCE(a."ModoVigencia", r."ModoVigencia"::text) AS modo,
+                                 CASE WHEN a."ModoVigencia" IS NOT NULL THEN a."VigenciaMeses" ELSE r."VigenciaMeses" END AS meses
+                      ) aj
+                      CROSS JOIN LATERAL (
+                          SELECT a."Id" IS NOT NULL
+                                     AND (r."NivelOrigen" = 'N1' OR COALESCE(a."NivelOrigenRequisito" = 'N1', false)) AS es_n1,
+                                 -- Relaja si la vigencia del requisito es al menos tan exigente como la del ajuste y no al revés
+                                 -- (VigenciaNivel.AlMenosTanExigenteQue).
+                                 (aj.modo = 'SinVencimiento'
+                                     OR (r."ModoVigencia" = aj.modo
+                                         AND (aj.modo <> 'Fija' OR COALESCE(r."VigenciaMeses", 2147483647) <= COALESCE(aj.meses, 2147483647))))
+                                 AND NOT (r."ModoVigencia" = 'SinVencimiento'
+                                     OR (aj.modo = r."ModoVigencia"
+                                         AND (aj.modo <> 'Fija' OR COALESCE(aj.meses, 2147483647) <= COALESCE(r."VigenciaMeses", 2147483647)))) AS relaja,
+                                 (aj.modo, aj.meses) IS DISTINCT FROM (r."ModoVigencia"::text, r."VigenciaMeses") AS otra_vigencia
+                      ) n
+                      CROSS JOIN LATERAL (
+                          SELECT CASE WHEN a."Id" IS NULL OR n.es_n1 THEN r."ModoVigencia"::text ELSE aj.modo END AS modo,
+                                 CASE WHEN a."Id" IS NULL OR n.es_n1 THEN r."VigenciaMeses" ELSE aj.meses END AS meses,
+                                 CASE WHEN n.es_n1 AND NOT n.relaja AND n.otra_vigencia THEN aj.modo END AS modo_adicional,
+                                 CASE WHEN n.es_n1 AND NOT n.relaja AND n.otra_vigencia THEN aj.meses END AS meses_adicional,
+                                 CASE WHEN a."Id" IS NULL THEN COALESCE(r."ToleranciaDias", 0)
+                                      WHEN n.es_n1 THEN
+                                          CASE WHEN r."ModoVigencia" = 'SinVencimiento' AND (n.relaja OR aj.modo = 'SinVencimiento') THEN 0
+                                               ELSE LEAST(COALESCE(r."ToleranciaDias", 0), COALESCE(a."ToleranciaDias", r."ToleranciaDias", 0)) END
+                                      WHEN aj.modo = 'SinVencimiento' THEN 0
+                                      ELSE COALESCE(a."ToleranciaDias", r."ToleranciaDias", 0) END AS tolerancia,
+                                 CASE WHEN a."Id" IS NULL THEN r."BloqueaAcceso"
+                                      WHEN n.es_n1 THEN r."BloqueaAcceso" OR COALESCE(a."BloqueaAcceso", false)
+                                      ELSE COALESCE(a."BloqueaAcceso", r."BloqueaAcceso") END AS bloquea
+                      ) v
+                     WHERE c."TenantContratistaId" = v_tec
+                       AND NOT c."EstaEliminado"
+                       AND c."Estado" = 'Activo'
+                       AND c."FechaCierreReal" IS NULL
+                       AND c."FechaInicio" <= v_hoy
+                       AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
+                       AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                    WHERE pc."TenantId" = c."TenantId" AND pc."Linea" = 'Inbound'
+                                      AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                      AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp())
+                       AND (r."Entidad" <> 'Empresa' OR c."PaisEmpresaContratista" IS NULL
+                            OR (r."SePideA" = 'Nacionales' AND c."PaisEmpresaContratista" = 'ES')
+                            OR (r."SePideA" = 'Extranjeros' AND c."PaisEmpresaContratista" <> 'ES')
+                            OR r."SePideA" NOT IN ('Nacionales', 'Extranjeros'))
+                       AND (r."NivelOrigen" = 'N1' OR NOT EXISTS (
+                               SELECT 1 FROM public."ExcepcionesRequisito" e
+                                WHERE e."TenantId" = c."TenantId" AND e."ContratoAccesoId" = c."Id"
+                                  AND e."RequisitoId" = r."Id" AND e."SujetoId" IS NULL AND NOT e."EstaEliminado"
+                                  AND e."VigenteDesde" <= v_hoy AND (e."VigenteHasta" IS NULL OR v_hoy <= e."VigenteHasta")))
+                     ORDER BY c."Id", p."Tipo", td."Nombre", r."Id";
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_tec_requerimientos() FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+            GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;
+            """;
+
+        public const string RestauraFuncionAnterior =
+            "DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec;
+
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(RedefineFuncionRequerimientosTec);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(RestauraFuncionAnterior);
+        }
+    }
+}

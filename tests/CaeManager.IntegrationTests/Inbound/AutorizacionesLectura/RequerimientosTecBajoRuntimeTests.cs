@@ -22,9 +22,10 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound (P0a): <c>app_inbound_tec_requerimientos()</c> bajo <c>cae_app_runtime</c> con el
 /// contexto firmado. El Tenant TEC lee los requisitos que el Tenant TCE le pide en sus contratos de acceso Activos y
-/// vinculados (D10) y dentro de sus fechas el día de negocio (opción C), solo de las capas del Centro y de las exigencias
-/// del Cliente empresarial (D9), con la aplicabilidad de cada requisito (<c>SePideA</c>, <c>TiposContratacion</c>) y sin
-/// ninguna columna que identifique a un Gestor CAE (P-4, Q-18). Contratos y plantillas comparten Centro y Cliente
+/// vinculados (D10) y dentro de sus fechas el día de negocio (opción C), de las capas del Centro y de las exigencias del
+/// Cliente empresarial de su contrato, con la aplicabilidad de cada requisito (<c>SePideA</c>, <c>TiposContratacion</c>) y sin
+/// ninguna columna que identifique a un Gestor CAE (P-4, Q-18). Las capas por Actividad y por riesgo, el país, el «No aplica»
+/// y el «Modificar» (B-15b) los mide <see cref="RequerimientosTecPorCapasBajoRuntimeTests"/>. Contratos y plantillas comparten Centro y Cliente
 /// empresarial, así que lo único que separa un contrato que se lee de uno que no es su estado, sus fechas, su vínculo o la
 /// línea Inbound de su Tenant TCE.
 /// </summary>
@@ -337,7 +338,8 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         columnas.Should().Equal(
             "ContratoAccesoId", "TenantTceNombre", "CentroId", "CentroNombre", "ClienteEmpresarialNombre", "RequisitoId",
             "TipoDocumentoId", "TipoDocumentoNombre", "Entidad", "Criterio", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
-            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion");
+            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion", "ModoVigenciaAdicional",
+            "VigenciaMesesAdicional", "NoAplicaSujetoIds");
         columnas.Should().NotContain(c => c.Contains("Usuario", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Gestor", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Email", StringComparison.OrdinalIgnoreCase)
