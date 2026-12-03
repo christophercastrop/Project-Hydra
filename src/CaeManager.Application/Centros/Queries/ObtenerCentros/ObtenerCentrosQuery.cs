@@ -167,8 +167,9 @@ public record CentroListaDto(
 /// - <b>Camino normal</b>: se ordena y pagina en SQL y el estado de los Centros de la página se lee (o se calcula).
 /// - <b>Camino con estado</b> (filtrar por Estado, ordenar por Estado o por cumplimiento, o pedir los recuentos por
 ///   estado o el resumen por grupo): hace falta conocer el estado de todos los centros que pasan los filtros antes de
-///   poder paginar o resumir, así que se materializa esa proyección — corta, siete columnas — y se filtra, ordena,
-///   resume y pagina en memoria. En un Tenant completo, el estado y el cumplimiento de todos son una lectura de filas
+///   poder paginar o resumir, así que se materializa de todos ellos solo el Id, el Cliente empresarial y las columnas
+///   que compara el orden pedido, y se filtra, ordena, resume y pagina en memoria; la fila entera se lee después solo
+///   para los Centros de la página. En un Tenant completo, el estado y el cumplimiento de todos son una lectura de filas
 ///   cortas; en uno sin completar, el cumplimiento se calcula para todos solo si se ordena por él, y si no solo para la
 ///   página. El listado de Centros va siempre por aquí. Está acotado por el alcance del usuario y por la búsqueda.
 /// </summary>
@@ -225,11 +226,34 @@ public class ObtenerCentrosQueryHandler(
 
         if (necesitaEstadoCompleto)
         {
-            var todas = await consulta
-                .Select(x => new FilaCentro(
-                    x.centro.Id, x.centro.Nombre, x.centro.CodigoCentro, x.centro.ClienteId,
-                    x.cliente.RazonSocial, x.centro.EmpresaId, x.empresa.RazonSocial))
-                .ToListAsync(cancellationToken);
+            // De todos los Centros que pasan los filtros solo se lee lo que filtrar, contar, resumir y ordenar necesitan:
+            // el Id, el Cliente empresarial (la clave del resumen por grupo) y las columnas de texto del orden pedido, que
+            // son las mismas que mira OrdenarEnMemoria. Las demás valen null y no se leen. La fila entera (razones
+            // sociales, código, Empresa) se lee después, solo para los Centros de la página, de la misma consulta y por
+            // tanto con los mismos filtros. Se ordena en memoria y no en SQL porque el orden por estado y por
+            // cumplimiento no es traducible (el estado sale de EstadosEntidad solo si la fila es fiable, y si no se
+            // calcula), y porque el resto de columnas debe seguir comparándose igual que antes en las dos rutas.
+            // Tipo anónimo intermedio: EF solo lee las columnas que use la proyección final de cada rama.
+            var candidatos = consulta.Select(x => new
+            {
+                x.centro.Id,
+                ClienteEmpresarialId = x.centro.ClienteId,
+                x.centro.Nombre,
+                x.centro.CodigoCentro,
+                ClienteRazonSocial = x.cliente.RazonSocial,
+                EmpresaRazonSocial = x.empresa.RazonSocial
+            });
+            var todas = await (request.OrdenarPor switch
+            {
+                nameof(CentroListaDto.CodigoCentro) => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, null, c.CodigoCentro, null, null)),
+                nameof(CentroListaDto.Nombre) or nameof(CentroListaDto.Estado) or nameof(CentroListaDto.CumplimientoPorcentaje) =>
+                    candidatos.Select(c => new ClaveDeCentro(c.Id, c.ClienteEmpresarialId, c.Nombre, null, null, null)),
+                nameof(CentroListaDto.EmpresaRazonSocial) => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, c.Nombre, null, null, c.EmpresaRazonSocial)),
+                _ => candidatos.Select(c => new ClaveDeCentro(
+                    c.Id, c.ClienteEmpresarialId, c.Nombre, null, c.ClienteRazonSocial, null))
+            }).ToListAsync(cancellationToken);
 
             var idsTodas = todas.Select(c => c.Id).ToList();
             // El cumplimiento de todos solo hace falta para ordenar por él: la franja y los grupos leen el estado.
@@ -238,7 +262,9 @@ public class ObtenerCentrosQueryHandler(
             var ordenaPorCumplimiento =
                 string.Equals(request.OrdenarPor, nameof(CentroListaDto.CumplimientoPorcentaje), StringComparison.Ordinal);
             var lecturas = await LeerEstadosAsync(idsTodas, ordenaPorCumplimiento, cancellationToken);
-            IEnumerable<CentroListaDto> conEstado = todas.Select(c => AplicarEstado(c, lecturas[c.Id])).ToList();
+            IEnumerable<ClaveConEstado> conEstado = todas
+                .Select(c => new ClaveConEstado(c, lecturas[c.Id].Estado, lecturas[c.Id].CumplimientoPorcentaje))
+                .ToList();
 
             // Antes de filtrar por estado: cada cifra de la franja dice cuántos Centros quedarían al marcar ese
             // estado. Lleva todos los estados, también los que no tienen ninguno (0).
@@ -260,7 +286,7 @@ public class ObtenerCentrosQueryHandler(
             if (request.ConResumenPorGrupo)
             {
                 resumenPorGrupo = conEstado
-                    .GroupBy(c => c.ClienteId)
+                    .GroupBy(c => c.Clave.ClienteEmpresarialId)
                     .ToDictionary(
                         grupo => grupo.Key.ToString(),
                         grupo => new ResumenDeGrupo(
@@ -269,11 +295,25 @@ public class ObtenerCentrosQueryHandler(
             }
 
             var ordenados = OrdenarEnMemoria(conEstado, request.OrdenarPor, request.Descendente)
-                .ThenBy(c => c.Id)
+                .ThenBy(c => c.Clave.Id)
                 .ToList();
 
+            var idsPagina = ordenados
+                .Skip((request.Pagina - 1) * request.TamanoPagina).Take(request.TamanoPagina)
+                .Select(c => c.Clave.Id)
+                .ToList();
+            var filasPagina = idsPagina.Count == 0
+                ? new Dictionary<Guid, FilaCentro>()
+                : await consulta
+                    .Where(x => idsPagina.Contains(x.centro.Id))
+                    .Select(x => new FilaCentro(
+                        x.centro.Id, x.centro.Nombre, x.centro.CodigoCentro, x.centro.ClienteId,
+                        x.cliente.RazonSocial, x.centro.EmpresaId, x.empresa.RazonSocial))
+                    .ToDictionaryAsync(f => f.Id, cancellationToken);
+
+            // En el orden de la página; un Centro que desaparezca entre las dos lecturas (borrado en medio) no se pinta.
             var paginaConEstado = await CompletarPaginaAsync(
-                ordenados.Skip((request.Pagina - 1) * request.TamanoPagina).Take(request.TamanoPagina).ToList(),
+                idsPagina.Where(filasPagina.ContainsKey).Select(id => AplicarEstado(filasPagina[id], lecturas[id])).ToList(),
                 lecturas, request.ConIncidencias, cancellationToken);
 
             return new ResultadoPaginado<CentroListaDto>(
@@ -474,24 +514,24 @@ public class ObtenerCentrosQueryHandler(
         return new RecuentosCentroDto(vencidas, proximas, pendientesEnPlataforma);
     }
 
-    private static IOrderedEnumerable<CentroListaDto> OrdenarEnMemoria(
-        IEnumerable<CentroListaDto> elementos, string? ordenarPor, bool descendente) =>
+    private static IOrderedEnumerable<ClaveConEstado> OrdenarEnMemoria(
+        IEnumerable<ClaveConEstado> elementos, string? ordenarPor, bool descendente) =>
         (ordenarPor, descendente) switch
         {
-            (nameof(CentroListaDto.Nombre), false) => elementos.OrderBy(x => x.Nombre),
-            (nameof(CentroListaDto.Nombre), true) => elementos.OrderByDescending(x => x.Nombre),
-            (nameof(CentroListaDto.CodigoCentro), false) => elementos.OrderBy(x => x.CodigoCentro),
-            (nameof(CentroListaDto.CodigoCentro), true) => elementos.OrderByDescending(x => x.CodigoCentro),
-            (nameof(CentroListaDto.ClienteRazonSocial), false) => elementos.OrderBy(x => x.ClienteRazonSocial).ThenBy(x => x.Nombre),
-            (nameof(CentroListaDto.ClienteRazonSocial), true) => elementos.OrderByDescending(x => x.ClienteRazonSocial).ThenBy(x => x.Nombre),
-            (nameof(CentroListaDto.EmpresaRazonSocial), false) => elementos.OrderBy(x => x.EmpresaRazonSocial).ThenBy(x => x.Nombre),
-            (nameof(CentroListaDto.EmpresaRazonSocial), true) => elementos.OrderByDescending(x => x.EmpresaRazonSocial).ThenBy(x => x.Nombre),
+            (nameof(CentroListaDto.Nombre), false) => elementos.OrderBy(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.Nombre), true) => elementos.OrderByDescending(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.CodigoCentro), false) => elementos.OrderBy(x => x.Clave.CodigoCentro),
+            (nameof(CentroListaDto.CodigoCentro), true) => elementos.OrderByDescending(x => x.Clave.CodigoCentro),
+            (nameof(CentroListaDto.ClienteRazonSocial), false) => elementos.OrderBy(x => x.Clave.ClienteRazonSocial).ThenBy(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.ClienteRazonSocial), true) => elementos.OrderByDescending(x => x.Clave.ClienteRazonSocial).ThenBy(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.EmpresaRazonSocial), false) => elementos.OrderBy(x => x.Clave.EmpresaRazonSocial).ThenBy(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.EmpresaRazonSocial), true) => elementos.OrderByDescending(x => x.Clave.EmpresaRazonSocial).ThenBy(x => x.Clave.Nombre),
             // La gravedad va de mejor a peor (Vigente … Pendiente, Faltante, Vencido,
             // Bloqueado; no es el valor numérico del enum), así que descendente
             // deja arriba lo que más urge — que es lo que el Gestor CAE espera
             // al ordenar por cumplimiento.
-            (nameof(CentroListaDto.Estado), false) => elementos.OrderBy(x => CalculadoraEstadoCentro.Gravedad(x.Estado)).ThenBy(x => x.Nombre),
-            (nameof(CentroListaDto.Estado), true) => elementos.OrderByDescending(x => CalculadoraEstadoCentro.Gravedad(x.Estado)).ThenBy(x => x.Nombre),
+            (nameof(CentroListaDto.Estado), false) => elementos.OrderBy(x => CalculadoraEstadoCentro.Gravedad(x.Estado)).ThenBy(x => x.Clave.Nombre),
+            (nameof(CentroListaDto.Estado), true) => elementos.OrderByDescending(x => CalculadoraEstadoCentro.Gravedad(x.Estado)).ThenBy(x => x.Clave.Nombre),
             // Orden por cumplimiento (blueprint § 3.1, DDL-036): existe para
             // atacar los peores centros SIN depender de que haya una visita
             // próxima. Ascendente deja arriba el porcentaje más bajo, que es lo
@@ -504,12 +544,12 @@ public class ObtenerCentrosQueryHandler(
             (nameof(CentroListaDto.CumplimientoPorcentaje), false) =>
                 elementos.OrderBy(x => x.CumplimientoPorcentaje is null)
                     .ThenBy(x => x.CumplimientoPorcentaje)
-                    .ThenBy(x => x.Nombre),
+                    .ThenBy(x => x.Clave.Nombre),
             (nameof(CentroListaDto.CumplimientoPorcentaje), true) =>
                 elementos.OrderBy(x => x.CumplimientoPorcentaje is null)
                     .ThenByDescending(x => x.CumplimientoPorcentaje)
-                    .ThenBy(x => x.Nombre),
-            _ => elementos.OrderBy(x => x.ClienteRazonSocial).ThenBy(x => x.Nombre)
+                    .ThenBy(x => x.Clave.Nombre),
+            _ => elementos.OrderBy(x => x.Clave.ClienteRazonSocial).ThenBy(x => x.Clave.Nombre)
         };
 
     /// <summary>
@@ -524,4 +564,14 @@ public class ObtenerCentrosQueryHandler(
     private record FilaCentro(
         Guid Id, string Nombre, string? CodigoCentro, Guid ClienteId, string ClienteRazonSocial,
         Guid EmpresaId, string EmpresaRazonSocial);
+
+    /// <summary>
+    /// Lo que el camino con estado lee de cada Centro que pasa los filtros: el Id, el Cliente empresarial (la clave del
+    /// resumen por grupo) y solo las columnas de texto que el orden pedido compara; las demás llegan a <c>null</c> sin
+    /// leerse. Ver la proyección en <c>Handle</c>, que tiene que ir a la par con <see cref="OrdenarEnMemoria"/>.
+    /// </summary>
+    private sealed record ClaveDeCentro(
+        Guid Id, Guid ClienteEmpresarialId, string? Nombre, string? CodigoCentro, string? ClienteRazonSocial, string? EmpresaRazonSocial);
+
+    private sealed record ClaveConEstado(ClaveDeCentro Clave, EstadoCentro Estado, int? CumplimientoPorcentaje);
 }

@@ -114,6 +114,8 @@ public class CaeManagerDbContext(
     // Plantillas de requisitos del Tenant TCE (B-14), con RLS por Tenant.
     public DbSet<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> PlantillasRequisitos => Set<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos>();
     public DbSet<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> RequisitosPlantilla => Set<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> ExcepcionesRequisito => Set<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
 
@@ -311,6 +313,12 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
+    // B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE. Sin lector
+    // todavía: B-09b.
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce> ConfirmacionesTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce>();
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental>();
+    public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();
@@ -321,6 +329,8 @@ public class CaeManagerDbContext(
     // Inbound M1, PR 4: copia de evidencia validada, en el Tenant del Cliente empresarial.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> EvidenciasInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound>();
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
+    // Cotejo de CIF del alta de una Empresa contratista (B-07): traza y contador. Solo la escribe app_inbound_empresa_por_cif.
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso> CredencialesAcceso => Set<CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso>();
     // Control de acceso físico (AF-06): bitácora de solo inserción. Escriben en ella los comandos de entrada y salida de AF-06b.
@@ -330,6 +340,9 @@ public class CaeManagerDbContext(
     // Control de acceso físico (AF-16a): qué campos lleva el carné del Tenant TCE, una plantilla por Tenant.
     public DbSet<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> PlantillasCredencial => Set<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial>();
     IQueryable<CaeManager.Domain.Inbound.AccesoFisico.PlantillaCredencial> CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial.IPlantillaCredencialQueryContext.PlantillasCredencial => PlantillasCredencial.AsNoTracking();
+    // Configuración de Inbound del Tenant TCE (IN-40a): una por Tenant, versionada, y su historial de cambios, solo inserción.
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> ConfiguracionesInboundTenant => Set<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CambiosConfiguracionInbound => Set<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound>();
     // Estado materializado: las tablas (PR 2), que escribe el recálculo (PR 3 y 4) y leen los lectores de Centro (PR 6) por
     // IEstadoMaterializadoQueryContext.
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> EstadosRequisito => Set<CaeManager.Domain.EstadoMaterializado.EstadoRequisito>();
@@ -337,6 +350,8 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> EstadosEntidad => Set<CaeManager.Domain.EstadoMaterializado.EstadoEntidad>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant> VersionesEstadoTenant => Set<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente> RecalculosPendientes => Set<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente>();
+    public DbSet<CaeManager.Domain.BandejaSalida.EventoBandejaSalida> EventosBandejaSalida => Set<CaeManager.Domain.BandejaSalida.EventoBandejaSalida>();
+    public DbSet<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida> ProcesamientosEventoBandejaSalida => Set<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida>();
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosEntidad => EstadosEntidad;
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosRequisito => EstadosRequisito;
     IQueryable<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.VersionesEstadoTenant => VersionesEstadoTenant;
@@ -461,6 +476,11 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado> IncidentesSeguridadSospechados => Set<CaeManager.Domain.Plataforma.IncidenteSeguridadSospechado>();
     public DbSet<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad> TransicionesIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.TransicionIncidenteSeguridad>();
     public DbSet<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad> EnviosAvisoIncidenteSeguridad => Set<CaeManager.Domain.Plataforma.EnvioAvisoIncidenteSeguridad>();
+
+    // Auditoría de plataforma (O0-2): plano de Plataforma, sin TenantId ni filtro de EF. La leen y la
+    // escriben solo quien tenga AdminPlataforma global vigente, el alta a su propio nombre, y
+    // cae_app_runtime no tiene UPDATE ni DELETE (AnadeRegistrosAuditoriaPlataforma).
+    public DbSet<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma> RegistrosAuditoriaPlataforma => Set<CaeManager.Domain.Plataforma.RegistroAuditoriaPlataforma>();
     public DbSet<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> TenantsAlcanzadosPorConcesion => Set<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion>();
     IQueryable<CaeManager.Domain.Plataforma.TenantAlcanzadoPorConcesion> CaeManager.Application.Plataforma.IPlataformaQueryContext.TenantsAlcanzadosPorConcesion => TenantsAlcanzadosPorConcesion;
     public DbSet<Incidencia> Incidencias => Set<Incidencia>();

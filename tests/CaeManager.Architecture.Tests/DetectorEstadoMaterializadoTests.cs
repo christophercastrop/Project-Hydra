@@ -41,8 +41,14 @@ public class DetectorEstadoMaterializadoTests
         // reclamaciones, verificaciones, detecciones, vehículos y visitas. Si alguna pasa a leerse, sale de aquí y entra
         // en InventarioDisparadoresEstado.
         "CaeManager.Domain.Auditoria.RegistroAccesoDocumentoSensible",
+        // Equivalencias documentales (IN-07, ola 1): solo esquema; ningún servicio del cálculo las lee todavía. La ola que
+        // las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
+        "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
+        // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
+        // entre Tenants (app_inbound_documentos_del_contrato), no el cálculo del estado documental.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso",
         "CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss",
         "CaeManager.Domain.Comunicaciones.AdjuntoMensaje",
         "CaeManager.Domain.Comunicaciones.Conversacion",
@@ -206,6 +212,7 @@ public class DetectorEstadoMaterializadoTests
             "RetiradaTenantDemoService.cs",  // tarifas, filtros y órdenes de cajas de otro Tenant; el Tenant se retira entero
             "AvatarDeCuentasIdentity.cs",    // avatar de la cuenta de Identity
             "RegistroSesionesUsuario.cs",    // revocación de sesiones de cookie (SesionesUsuario): idempotente con «RevocadaEnUtc IS NULL»; no es entrada del cálculo
+            "ParametroSistemaRepository.cs", // solo GeneracionPoliticaExtension (#2294), que no es entrada del cálculo; los umbrales ámbar y rojo, que sí lo son, siguen por SaveChanges
             "ProductoContratadoRepository.cs", // baja de la línea Inbound (ProductosContratados, plano comercial): el rol elevado no lee la fila entera; no es entrada del cálculo
         };
 

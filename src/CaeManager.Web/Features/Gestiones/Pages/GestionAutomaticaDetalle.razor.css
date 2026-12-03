@@ -8,12 +8,8 @@
 
 /* Resumen */
 .gp-resumen { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 20px 24px; display: flex; flex-direction: column; gap: var(--space-4); }
-.gp-resumen-fila { display: flex; align-items: flex-start; gap: var(--space-6); flex-wrap: wrap; }
-.gp-resumen-texto { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .gp-kicker { font: var(--font-caption); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: .08em; }
-.gp-resumen h1 { margin: 0; font: 700 26px/32px var(--font-family); letter-spacing: -.01em; text-wrap: pretty; }
 .gp-origen { font: var(--font-body-md); color: var(--color-text-muted); }
-.gp-resumen-acciones { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
 .gp-pastilla { font: var(--font-caption); font-weight: 600; border-radius: var(--radius-full); padding: 3px 11px; border: 1px solid transparent; }
 .gp-pastilla[data-tono="aviso"] { background: var(--color-warning-50); color: var(--color-warning-700); border-color: color-mix(in srgb, var(--color-warning-700) 35%, transparent); }

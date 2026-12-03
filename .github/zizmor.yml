@@ -28,11 +28,8 @@ rules:
       # workflow_run sobre CI en merge_group: solo pone una etiqueta a la PR
       # del grupo fallido. No hace checkout ni ejecuta código del grupo.
       - etiquetar-fallo-cola.yml
-      # pull_request_target: necesita leer etiquetas y milestone de PR de forks
-      # y de Dependabot. Hace checkout SOLO de la base
-      # (pull_request.base.sha), nunca del código de la PR, y sin credenciales
-      # persistidas.
-      - gobernanza-pr.yml
+      # gobernanza-pr.yml ya no está aquí: desde 2026-12-03 usa `pull_request`,
+      # que no es un disparador peligroso.
   github-env:
     ignore:
       # Añade a GITHUB_PATH el directorio de Trivy que el propio paso descarga y
