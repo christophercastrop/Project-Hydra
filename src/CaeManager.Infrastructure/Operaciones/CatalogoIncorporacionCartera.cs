@@ -300,7 +300,8 @@ public class CatalogoIncorporacionCartera(
     /// CAE: vigentes hoy, del Tenant entero, sobre una operación externa no raíz suya de
     /// <see cref="Servicio"/>, <b>esté como esté esa operación</b>. Es la mirada de gestión y de
     /// retirada: encender la marca, retirar la cartera de un Gestor CAE (una cartera cuya operación
-    /// caducó o está suspendida se puede retirar aunque ya no autorice), listar y retirar los apoyos.
+    /// caducó o está suspendida se puede retirar aunque ya no autorice), listar y retirar los apoyos
+    /// (la marca de quien retira lo que concedió, no: esa autoriza).
     /// Nada que <b>autorice</b> sale de aquí: eso es <see cref="CarterasQueAutorizanDelOperador"/>.
     /// Una cartera bajo una operación de otro servicio no es de este Operador CAE externo en Outbound.
     /// </summary>
@@ -312,7 +313,7 @@ public class CatalogoIncorporacionCartera(
     /// vigente en estado y en fechas (<see cref="OperacionDelServicioVigente"/>): las únicas que
     /// autorizan algo (B-02a, sexta revisión de Codex). Es la lectura de
     /// <see cref="ObtenerCarterasVivasAsync"/>, con la que se decide quién es principal para proponer
-    /// un apoyo, a quién se designa principal y si un Gestor CAE o un Coordinador CAE supera la
+    /// un apoyo o para retirar lo que concedió (<see cref="RetirarCarteraDeApoyoAsync"/>), a quién se designa principal y si un Gestor CAE o un Coordinador CAE supera la
     /// guarda de revocación de <c>EquipoDelOperadorCaeExterno</c>. Una cartera que sigue figurando
     /// vigente bajo una operación caducada o suspendida no da acceso por la vía de Operación, y no
     /// puede autorizar en su nombre; ante la duda, falla cerrada. A la cartera se le exige además
@@ -695,6 +696,11 @@ public class CatalogoIncorporacionCartera(
         if (propuesta.Estado != EstadoPropuestaApoyoCartera.Aceptada || propuesta.AsignacionCarteraId is not { } carteraId)
             throw new InvalidOperationException("Solo se retira el apoyo de una propuesta aceptada.");
 
+        // Antes de cualquier transición de la propuesta o de la cartera (medio previo de la PR #2215): dar por
+        // terminada la propuesta de una cartera que ya estaba cerrada también es una escritura, y con la comprobación
+        // detrás la de una operación de otro servicio se terminaba sin fallar.
+        await ExigirOperacionDelServicioAsync(propuesta.AsignacionOperacionId, cancellationToken);
+
         // Seguida por el contexto: su versión es la que detecta que alguien le puso la marca
         // de principal, o la cerró, entre esta lectura y el guardado.
         var cartera = await dbContext.AsignacionesCartera.FirstOrDefaultAsync(
@@ -702,6 +708,11 @@ public class CatalogoIncorporacionCartera(
                  && c.OperadorTenantId == propuesta.OperadorTenantId
                  && c.PropietarioTenantId == propuesta.PropietarioTenantId
                  && c.UsuarioId == propuesta.DestinatarioUsuarioId, cancellationToken);
+
+        // IncorporarApoyoAsync la emite bajo la operación de la propuesta; si colgase de otra, se exige también esa
+        // antes de tocar nada.
+        if (cartera is not null && cartera.AsignacionOperacionId != propuesta.AsignacionOperacionId)
+            await ExigirOperacionDelServicioAsync(cartera.AsignacionOperacionId, cancellationToken);
 
         // Cerrada (caducó, cayó con la operación, otro la retiró): ya no hay apoyo que retirar.
         // Solo queda poner la propuesta al día.
@@ -714,11 +725,15 @@ public class CatalogoIncorporacionCartera(
         if (cartera.EsPrincipal)
             return ResultadoRetiradaApoyo.YaNoEsDeApoyo;
 
-        await ExigirOperacionDelServicioAsync(cartera.AsignacionOperacionId, cancellationToken);
-
         if (exigirProponentePrincipal)
         {
-            var principal = await CarterasVivasDelOperador(propuesta.OperadorTenantId)
+            // La autoridad de quien concedió el apoyo es su marca en una cartera que autoriza: operación Outbound vigente
+            // en estado y en fechas y amparada por su origen, como al proponerlo (IncorporarApoyoAsync) y como en la
+            // lista que le ofrece retirarlo (ObtenerCarterasVivasAsync). Con la mirada base, el principal de una
+            // operación caducada, suspendida, programada o cerrada retiraba lo concedido (medio previo de la PR #2215);
+            // ahora falla cerrado. Desasignarse y revocar siguen en la mirada base: quitar lo que ya no autoriza no se
+            // bloquea.
+            var principal = await CarterasQueAutorizanDelOperador(propuesta.OperadorTenantId)
                 .FirstOrDefaultAsync(c => c.AsignacionOperacionId == propuesta.AsignacionOperacionId && c.EsPrincipal, cancellationToken);
             if (principal is null || principal.UsuarioId != propuesta.ProponenteUsuarioId)
                 return ResultadoRetiradaApoyo.ProponenteYaNoEsPrincipal;

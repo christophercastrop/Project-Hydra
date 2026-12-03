@@ -5,8 +5,10 @@ using CaeManager.Application.DocumentosIa.Queries;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.AuditoriaIa.Recursos;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.AuditoriaIa.Pages;
 
@@ -29,6 +31,7 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
 
     private static readonly CultureInfo Espanol = CultureInfo.GetCultureInfo("es-ES");
 
+    [Inject] private IStringLocalizer<TextosAuditoriaIa> Textos { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
 
@@ -151,6 +154,13 @@ public partial class AuditoriaIa : CaeManager.Web.Components.PaginaIntegrableCon
 
     private void AlternarDetalle(Guid registroId) =>
         _registroAbierto = _registroAbierto == registroId ? null : registroId;
+
+    /// <summary>
+    /// El tipo de documento que se esperaba leer. Cuando el sistema no tenía tipo, el registro guarda la instrucción
+    /// interna que se mandó al proveedor: se enseña «Sin tipo indicado» y no esa instrucción.
+    /// </summary>
+    private string TipoEsperadoVisible(string tipoEsperado) =>
+        TipoEsperadoAuditoriaIa.EsInstruccionInterna(tipoEsperado) ? Textos["TipoEsperadoSinIndicar"].Value : tipoEsperado;
 
     private static string NombreProveedor(string proveedorCodigo) =>
         ProveedoresDelDesplegable.FirstOrDefault(p => p.Codigo == proveedorCodigo).Nombre ?? proveedorCodigo;

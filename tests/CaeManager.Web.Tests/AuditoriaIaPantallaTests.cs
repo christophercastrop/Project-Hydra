@@ -127,6 +127,31 @@ public class AuditoriaIaPantallaTests : BunitContext
         cut.Find(".cabecera-pagina-descripcion").TextContent.Should().Contain("Solo lectura");
     }
 
+    /// <summary>
+    /// Cuando el sistema no tenía tipo de documento, el registro guarda la instrucción interna que mandó al proveedor
+    /// de IA («…infiérelo libremente del contenido»). La columna enseña «Sin tipo indicado», no esa instrucción; un
+    /// nombre de tipo de documento sale tal cual. Las cuatro instrucciones vigentes se leen de sus constantes: si una
+    /// cambia y deja de reconocerse, este test falla.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(CaeManager.Application.Documentos.Queries.DetectarCamposDocumento.DetectarCamposDocumentoQueryHandler), "TipoEsperadoDesconocido")]
+    [InlineData(typeof(CaeManager.Application.Comunicaciones.Queries.DetectarActualizacionDocumentoDesdeAdjunto.DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler), "TipoEsperadoDesconocido")]
+    [InlineData(typeof(CaeManager.Application.Comunicaciones.LecturaVega.LecturaVegaAdjuntosEntrantesService), "TipoEsperadoSinPresuponer")]
+    [InlineData(typeof(CaeManager.Application.Plantillas.Queries.DetectarCamposPlantilla.DetectarCamposPlantillaQueryHandler), "TipoEsperadoPlantilla")]
+    public void El_tipo_esperado_con_la_instruccion_interna_se_muestra_como_sin_tipo_indicado(Type propietario, string constante)
+    {
+        var instruccion = (string)propietario
+            .GetField(constante, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+            .GetRawConstantValue()!;
+        _mediador.Filas.AddRange([Fila(instruccion), Fila("Póliza de seguro")]);
+        var cut = Renderizar();
+
+        var filas = cut.FindAll("table.tabla-datos tbody tr:not(.fila-detalle-auditoria-ia)");
+        filas[0].QuerySelectorAll("td")[1].TextContent.Should().Be("Sin tipo indicado");
+        filas[0].TextContent.Should().NotContain(instruccion);
+        filas[1].QuerySelectorAll("td")[1].TextContent.Should().Be("Póliza de seguro");
+    }
+
     [Fact]
     public void Embebida_en_Configuracion_el_titulo_es_h2_y_no_hay_ningun_h1()
     {
