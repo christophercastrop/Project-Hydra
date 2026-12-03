@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -27,9 +28,10 @@ public class RestablecerLecturaTenantTceCommandValidator : AbstractValidator<Res
 }
 
 /// <summary>
-/// Solo el Administrador del Tenant TEC. Restablecer solo cierra una revocación que el propio Tenant ya escribió (el
-/// filtro de Tenant y RLS no dejan ver las de otro), así que no repite la comprobación de contrato vinculado de la
-/// revocación: un Tenant TCE que ya no tiene contratos tampoco lee, y su revocación se puede cerrar igual.
+/// Solo una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03). Restablecer solo cierra una
+/// revocación que el propio Tenant ya escribió (el filtro de Tenant y RLS no dejan ver las de otro), así que no repite
+/// la comprobación de contrato vinculado de la revocación: un Tenant TCE que ya no tiene contratos tampoco lee, y su
+/// revocación se puede cerrar igual.
 /// </summary>
 public class RestablecerLecturaTenantTceCommandHandler(
     IConsentimientoLecturaRepository repositorio,
@@ -37,7 +39,9 @@ public class RestablecerLecturaTenantTceCommandHandler(
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
     IAutorizacionInbound autorizacionInbound,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<RestablecerLecturaTenantTceCommand, Result>
 {
     public async Task<Result> Handle(RestablecerLecturaTenantTceCommand request, CancellationToken cancellationToken)
@@ -48,6 +52,10 @@ public class RestablecerLecturaTenantTceCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         var revocacion = await repositorio.ObtenerRevocacionVigenteAsync(request.TenantTceId, cancellationToken);
         if (revocacion is null)

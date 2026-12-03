@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -34,9 +35,10 @@ public class DarConsentimientoLecturaCommandValidator : AbstractValidator<DarCon
 }
 
 /// <summary>
-/// Solo el Administrador del Tenant TEC (<see cref="AutorizacionLecturaAutoridad"/>, B9-2), después de la capacidad
-/// ParticipanteTec. Las revocaciones por Tenant TCE vigentes no se tocan: sobreviven a una revocación global seguida de
-/// un consentimiento nuevo (regla confirmada por Chris, 2026-12-02).
+/// Solo una cuenta Administrador del propio Tenant TEC (<see cref="AutorizacionLecturaAutoridad"/>; Chris, 2026-12-03,
+/// B9-2), después de la capacidad ParticipanteTec: ni el Administrador de un Operador CAE externo que opera el Tenant,
+/// ni con encargo pleno. Las revocaciones por Tenant TCE vigentes no se tocan: sobreviven a una revocación global
+/// seguida de un consentimiento nuevo (regla confirmada por Chris, 2026-12-02).
 /// </summary>
 public class DarConsentimientoLecturaCommandHandler(
     IConsentimientoLecturaRepository repositorio,
@@ -44,7 +46,9 @@ public class DarConsentimientoLecturaCommandHandler(
     TimeProvider reloj,
     IUnitOfWork unitOfWork,
     IAutorizacionInbound autorizacionInbound,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<DarConsentimientoLecturaCommand, Result>
 {
     public async Task<Result> Handle(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
@@ -55,6 +59,10 @@ public class DarConsentimientoLecturaCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         // El índice único filtrado IX_ConsentimientosLectura_UnoSinRevocarPorTenant cierra la carrera entre dos altas.
         if (await repositorio.ObtenerConsentimientoSinRevocarAsync(cancellationToken) is not null)

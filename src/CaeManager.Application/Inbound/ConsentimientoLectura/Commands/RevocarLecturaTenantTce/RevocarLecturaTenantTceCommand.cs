@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -28,8 +29,9 @@ public class RevocarLecturaTenantTceCommandValidator : AbstractValidator<Revocar
 }
 
 /// <summary>
-/// Solo el Administrador del Tenant TEC. El rol se mira antes de leer nada, para que quien no puede revocar tampoco
-/// pueda sondear con qué Tenants hay contratos. El Tenant TCE tiene que aparecer en
+/// Solo una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03). La autoridad se mira antes de leer
+/// nada, para que quien no puede revocar tampoco pueda sondear con qué Tenants hay contratos; sin Tenant resuelto ya
+/// falla ahí. El Tenant TCE tiene que aparecer en
 /// <see cref="ILectorContratosVinculadosTec"/> o, si la función ya no lo lista (por ejemplo, porque su línea Inbound
 /// caducó), tener una confirmación del par o una asignación de Trabajador en las tablas propias del Tenant TEC
 /// (<see cref="IConsentimientoLecturaRepository.TieneRelacionPropiaConTenantTceAsync"/>): así se puede revocar a quien
@@ -44,7 +46,8 @@ public class RevocarLecturaTenantTceCommandHandler(
     IUnitOfWork unitOfWork,
     IAutorizacionInbound autorizacionInbound,
     ITenantActual tenantActual,
-    IDescarteCambiosPendientes descarteCambios)
+    IDescarteCambiosPendientes descarteCambios,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<RevocarLecturaTenantTceCommand, Result>
 {
     public async Task<Result> Handle(RevocarLecturaTenantTceCommand request, CancellationToken cancellationToken)
@@ -55,6 +58,10 @@ public class RevocarLecturaTenantTceCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService)
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         // El propio Tenant nunca es un Tenant TCE ajeno (también lo para el CHECK CK_RevocacionesLecturaTce_TceAjeno), y sin
         // Tenant resuelto no se revoca nada: el mismo error, para no decir más de lo que ya dice la lista.
