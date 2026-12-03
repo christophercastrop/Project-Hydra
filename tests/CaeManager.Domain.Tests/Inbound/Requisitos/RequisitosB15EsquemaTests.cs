@@ -534,7 +534,9 @@ public class RequisitosB15EsquemaTests
             tipo,
             Inclusion with
             {
-                BloqueaAcceso = false, BloqueaPago = false, AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
+                BloqueaAcceso = false,
+                BloqueaPago = false,
+                AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
                 Criterio = "Con sello del Centro",
             },
             "Motivo", Hoy, null, Hoy);
