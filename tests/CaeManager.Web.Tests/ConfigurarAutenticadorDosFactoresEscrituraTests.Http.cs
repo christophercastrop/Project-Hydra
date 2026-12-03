@@ -38,6 +38,48 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
 {
     private const string RutaConfigurar = "/cuenta/configurar-2fa";
 
+    /// <summary>El talveg:sid de la cookie que emite /entrar en este test, al que va ligada la prueba de reautenticación.</summary>
+    private readonly Guid _sidPaginaReal = Guid.NewGuid();
+
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA): una prueba de reautenticación válida para esta misma sesión (mismo talveg:sid) no
+    /// abre el alta si la cookie es de Microsoft, aunque lleve además la marca de inicio reciente heredada. Ni se enseña la
+    /// clave ni se activa el factor con el código correcto. Control: la misma prueba en la cookie de contraseña la enseña.
+    /// </summary>
+    [Fact]
+    public async Task Por_HTTP_una_cookie_de_Microsoft_con_prueba_valida_y_marca_heredada_no_ensena_la_clave_ni_activa()
+    {
+        await using var app = await ArrancarPaginaRealAsync();
+        using var cliente = ClienteConCookies(app);
+        (await cliente.GetAsync("/entrar")).EnsureSuccessStatusCode();
+        var trasContinuar = await EnviarAsync(cliente, await LeerAsync(await cliente.GetAsync(RutaConfigurar)), "mostrar-clave-2fa");
+        var clave = _almacen.ClaveGuardada!;
+        trasContinuar.QuerySelector("#prueba-reautenticacion")!.GetAttribute("value").Should().NotBeNullOrEmpty(
+            "control: la cookie de contraseña obtiene la prueba");
+
+        (await cliente.GetAsync("/entrar?microsoft=1")).EnsureSuccessStatusCode();
+        var get = await LeerAsync(await cliente.GetAsync(RutaConfigurar));
+        get.QuerySelectorAll(".tarjeta-mostrar-clave, #contrasena-actual").Should().BeEmpty(
+            "la sesión de Microsoft queda denegada antes de mirar la marca de inicio reciente");
+
+        using var conPrueba = await PostarAsync(cliente, trasContinuar, "configurar-2fa", codigo: GestorUsuariosFallaAVoluntad.CodigoValido);
+
+        // Con la sesión de Microsoft la página no pinta el formulario del código, así que Blazor rechaza el POST con 400
+        // antes de llegar a ningún manejador.
+        conPrueba.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var cuerpo = await conPrueba.Content.ReadAsStringAsync();
+        cuerpo.Should().NotContain(clave).And.NotContain(ClaveAutenticadorTotp.FormatearClave(clave)).And.NotContain("otpauth");
+        _almacen.DosFactoresActivo.Should().BeFalse("la prueba de esta sesión no abre el alta a una cookie de Microsoft");
+
+        // Control positivo (revisor-puente, ronda 5): el mismo POST, con el mismo antiforgery y la misma prueba, vuelve a
+        // la cookie de contraseña de esta sesión y sí activa. El 400 de arriba lo causa la sesión de Microsoft, no el
+        // formulario ni el antiforgery.
+        (await cliente.GetAsync("/entrar")).EnsureSuccessStatusCode();
+        using var control = await PostarAsync(cliente, trasContinuar, "configurar-2fa", codigo: GestorUsuariosFallaAVoluntad.CodigoValido);
+        control.StatusCode.Should().Be(HttpStatusCode.OK, "control: con la cookie de contraseña el mismo POST se atiende");
+        _almacen.DosFactoresActivo.Should().BeTrue("control: con la cookie de contraseña el mismo POST activa el factor");
+    }
+
     /// <summary>
     /// GET sin clave, POST de «continuar» que la enseña, código erróneo con la prueba válida que vuelve a
     /// enseñar la misma clave para reintentar, y reintento correcto que activa el factor.
@@ -167,6 +209,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
         builder.Services.AddSingleton<SignInManager<ApplicationUser>>(_signIn);
         builder.Services.AddSingleton<MediatR.IMediator>(_mediador);
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        builder.Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         builder.Services.AddSingleton<CaeManager.Infrastructure.Coordinacion.IEleccionLiderService>(_cerrojo);
         builder.Services.AddSingleton<CaeManager.Application.Common.IClienteActivoSeleccionado>(new SeleccionEmpresaGestionadaDePrueba());
         var app = builder.Build();
@@ -177,7 +220,9 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
 
         // La cookie de una sesión recién iniciada con contraseña: cuenta, sello vigente, marca de inicio reciente
         // y talveg:sid, al que va ligada la prueba de reautenticación.
-        app.MapGet("/entrar", async (HttpContext contexto) =>
+        // Con ?microsoft=1, la misma sesión (mismo talveg:sid) como la deja una cookie de Microsoft emitida cuando el
+        // inicio con Microsoft aún concedía la marca: con la marca de inicio con SSO y la de inicio reciente.
+        app.MapGet("/entrar", async (HttpContext contexto, string? microsoft) =>
         {
             var identidad = new ClaimsIdentity(
             [
@@ -185,8 +230,11 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests
                 new Claim(new IdentityOptions().ClaimsIdentity.SecurityStampClaimType, SelloVigente),
                 new Claim(SignInManagerCuentaDesactivada.ClaimAutenticacionSesion,
                     DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
-                new Claim(SignInManagerCuentaDesactivada.ClaimSid, Guid.NewGuid().ToString("N")),
+                new Claim(SignInManagerCuentaDesactivada.ClaimSid, _sidPaginaReal.ToString("N")),
             ], CookieAuthenticationDefaults.AuthenticationScheme);
+            if (microsoft == "1")
+                identidad.AddClaim(new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
+                    RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
             await contexto.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identidad));
             return Results.Ok();
         });

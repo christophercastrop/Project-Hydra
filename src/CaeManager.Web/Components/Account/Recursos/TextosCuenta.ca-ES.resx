@@ -183,6 +183,9 @@
   <data name="LoginErrorSsoSinSegundoFactor" xml:space="preserve">
     <value>El teu inici de sessió amb Microsoft no ha inclòs la verificació en dos passos, i el teu compte de {0} no la té configurada. Demana al teu Administrador que activi la verificació en dos passos a Microsoft.</value>
   </data>
+  <data name="LoginErrorSsoSinTotp" xml:space="preserve">
+    <value>El teu compte de {0} encara no té configurada la verificació en dos passos, i per seguretat no es pot configurar en entrar amb Microsoft. Demana ajuda al teu Administrador.</value>
+  </data>
   <data name="CodigosVerificarAutenticador" xml:space="preserve"><value>Codi actual de la teva aplicació autenticadora</value></data>
   <data name="CodigosVerificacionFallida" xml:space="preserve"><value>No s’ha pogut verificar el codi o el compte està bloquejat.</value></data>
   <data name="CodigosVerificacionEnCurso" xml:space="preserve"><value>Ja s’està verificant un codi per a aquest compte. Espera un moment i torna-ho a provar.</value></data>
@@ -191,22 +194,13 @@
   <data name="ReautenticacionContrasenaAyuda" xml:space="preserve"><value>Per seguretat, abans de configurar un segon factor has de tornar a introduir la teva contrasenya.</value></data>
   <data name="ReautenticacionContrasena" xml:space="preserve"><value>Contrasenya actual</value></data>
   <data name="ReautenticacionContinuar" xml:space="preserve"><value>Continua</value></data>
-  <data name="ReautenticacionMicrosoftAyuda" xml:space="preserve"><value>Per seguretat, abans de configurar un segon factor has de tornar a iniciar la sessió amb Microsoft.</value></data>
-  <data name="ReautenticacionMicrosoftBoton" xml:space="preserve"><value>Torna a iniciar la sessió amb Microsoft</value></data>
+  <data name="ReautenticacionMicrosoftNoDisponible" xml:space="preserve"><value>Per seguretat, des d’una sessió iniciada amb Microsoft encara no es pot configurar el segon factor.</value></data>
   <data name="ReautenticacionEnCurso" xml:space="preserve"><value>Ja s’està verificant aquest compte. Espera un moment i torna-ho a provar.</value></data>
   <data name="AltaDosFactoresSesionObsoleta" xml:space="preserve"><value>Les dades de seguretat del compte han canviat des que vas iniciar aquesta sessió. Tanca la sessió i torna a iniciar-la per activar l’autenticació en dos passos.</value></data>
   <data name="VerificacionInicioRechazado" xml:space="preserve"><value>No s’ha pogut completar l’inici de sessió. Torna a iniciar sessió.</value></data>
   <data name="ReautenticacionCaducada" xml:space="preserve"><value>Ha passat massa temps des que vas confirmar la teva identitat. Torna a confirmar-la per activar l’autenticació en dos passos.</value></data>
   <data name="MostrarClaveTitulo" xml:space="preserve"><value>Tingues a mà la teva aplicació autenticadora</value></data>
   <data name="MostrarClaveAyuda" xml:space="preserve"><value>En continuar veuràs el codi QR i la clau que has d’afegir a la teva aplicació autenticadora.</value></data>
-  <data name="AltaVinculoExplicacion" xml:space="preserve"><value>Per vincular el teu compte de Microsoft, configura abans la verificació en dos passos de {0}.</value></data>
-  <data name="AltaVinculoQrAlternativo" xml:space="preserve"><value>Codi QR per configurar l’aplicació autenticadora</value></data>
-  <data name="AltaVinculoClaveManual" xml:space="preserve"><value>Escaneja el codi amb Google Authenticator, Microsoft Authenticator o 1Password. No el pots escanejar? Introdueix aquesta clau:</value></data>
-  <data name="AltaVinculoCodigoEtiqueta" xml:space="preserve"><value>Codi de 6 dígits de l’aplicació</value></data>
-  <data name="AltaVinculoActivar" xml:space="preserve"><value>Activa i continua</value></data>
-  <data name="AltaVinculoCodigoSiguiente" xml:space="preserve"><value>Després et demanarem un altre codi: espera que l’aplicació en mostri un de nou, perquè cada codi serveix una sola vegada.</value></data>
-  <data name="AltaVinculoCodigoNoValido" xml:space="preserve"><value>El codi no és vàlid. Comprova l’hora del dispositiu i torna-ho a provar.</value></data>
-  <data name="AltaVinculoErrorCarga" xml:space="preserve"><value>No s’ha pogut preparar la verificació en dos passos. Torna a iniciar la sessió.</value></data>
   <data name="LoginMicrosoftSeparador" xml:space="preserve"><value>o</value></data>
   <data name="LoginMicrosoftIniciarSesion" xml:space="preserve"><value>Inicia la sessió amb Microsoft</value></data>
 </root>

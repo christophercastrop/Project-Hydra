@@ -576,7 +576,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Trabajadores", 14, true }, // medido: 12
         // Sin relleno: 22 medidos en CI. Con el Tenant completo (20) se mide en Con_los_Tenants_completos_las_colas_de_trabajo_caben_en_su_presupuesto_de_SQL.
         { "Empresas", 22, true },
-        { "Centros", 33, true }, // medido: 30
+        { "Centros", 33, true }, // medido: 30 antes de R-11; R-11 añade la ida de la fila entera de la página: 31, inferido sin medir
         { "Centros bloqueados", 33, false }, // medido: 30; ningún Centro bloqueado en el Tenant medido
         // Subcontratas (PR 8, D-1): medido 19 sin rellenar (antes 11). Pinta a cada Subcontrata por su documentación de Empresa
         // (peor documento + requisitos obligatorios de Centro) y cuenta aparte sus Trabajadores bloqueados, más el sondeo del
@@ -594,7 +594,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         { "Conversación", 22, true }, // medido: 20
         { "Gestiones", 5, false }, // medido: 3; el Tenant medido no tiene Gestiones
         { "Alertas", 11, false }, // medido: 10 (9 + la sentencia de sondeo del lector); sin alertas en el Tenant medido
-        { "Inicio: KPIs", 26, true }, // medido: 24 (23 + sondeo)
+        { "Inicio: KPIs", 24, true }, // antes medido 24 (23 + sondeo), techo 26; R-04 junta los recuentos gemelos: esperado 22
         { "Inicio: próximas visitas", 10, true }, // medido: 8
         { "Inicio: bandeja agrupada", 33, true }, // medido: 31 (30 + sondeo)
         { "Buscador global", 8, true }, // medido: 6 en CI, donde «ser» sí encuentra resultados en el Tenant medido
@@ -707,7 +707,7 @@ public class EscalaPresupuestoSqlYAislamientoTests(EscalaYAislamientoFixture fix
         foreach (var (pantalla, maximo) in new (string, int)[]
         {
             ("Alertas", 7),
-            ("Inicio: KPIs", 12),
+            ("Inicio: KPIs", 10), // R-04: 11 -> 9 esperado (dos recuentos gemelos menos)
             ("Inicio: bandeja agrupada", 28),
             ("Mi trabajo", 244),
             ("Empresas", 21),
