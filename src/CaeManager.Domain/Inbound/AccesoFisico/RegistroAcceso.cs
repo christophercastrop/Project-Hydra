@@ -128,6 +128,13 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         ultimoDelTrabajadorEnElCentro is { Tipo: TipoRegistroAcceso.Entrada };
 
     /// <summary>
+    /// DI-4 (opción A): la salida con el token caducado exige, además, que la entrada abierta se registrara con esa misma
+    /// credencial; la de otra credencial del mismo Trabajador no basta.
+    /// </summary>
+    public static bool EsEntradaAbiertaDeLaCredencial(RegistroAcceso? ultimoDelTrabajadorEnElCentro, Guid credencialId) =>
+        EsEntradaAbierta(ultimoDelTrabajadorEnElCentro) && ultimoDelTrabajadorEnElCentro!.CredencialId == credencialId;
+
+    /// <summary>
     /// La salida de un Trabajador con la entrada abierta en el Centro: <paramref name="ultimoDelTrabajadorEnElCentro"/> tiene que
     /// ser su última fila allí y una entrada, del mismo Trabajador del mismo Tenant TEC. El lugar (Centro, contrato de acceso y
     /// Empresa contratista) es el de esa entrada; el veredicto, el del momento de salir, que puede ser No autorizado (D-4).

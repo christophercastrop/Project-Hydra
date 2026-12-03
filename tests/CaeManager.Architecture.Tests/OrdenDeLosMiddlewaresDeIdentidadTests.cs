@@ -70,6 +70,30 @@ public class OrdenDeLosMiddlewaresDeIdentidadTests
     }
 
     /// <summary>
+    /// R-05: <c>UseRolEfectivoDelWorkspace</c>, <c>UseCuentaAMedioActivarSinAcceso</c> y
+    /// <c>UseRevalidacionClienteActivo</c> reconocen un asset de <c>MapStaticAssets</c> por
+    /// el <c>StaticAssetDescriptor</c> del endpoint ya resuelto. Lo está porque
+    /// <c>Program.cs</c> no llama a <c>UseRouting</c>: <c>WebApplication</c> enruta al
+    /// principio del pipeline. Un <c>UseRouting()</c> explícito detrás de ellos les
+    /// dejaría sin endpoint: fallaría hacia el lado seguro en la revalidación y el rol
+    /// (vuelven a consultar en cada asset), pero la pantalla de cambio de contraseña de
+    /// una cuenta a medio activar se quedaría sin sus estilos y scripts.
+    /// </summary>
+    [Fact]
+    public void El_enrutado_precede_a_los_middlewares_que_reconocen_los_assets_por_su_endpoint()
+    {
+        var lineas = LineasDeCodigo();
+        var enrutado = PosicionDe(lineas, "UseRouting");
+
+        if (enrutado == 0) return;
+
+        foreach (var middleware in new[]
+                 { "UseRolEfectivoDelWorkspace", "UseCuentaAMedioActivarSinAcceso", "UseRevalidacionClienteActivo" })
+            enrutado.Should().BeLessThan(PosicionDe(lineas, middleware),
+                $"{middleware} decide por el endpoint resuelto, que no existe antes del enrutado");
+    }
+
+    /// <summary>
     /// Guarda del propio ratchet: si el buscador dejara de encontrar los
     /// anclajes del pipeline, todas las comparaciones de orden se harían sobre
     /// ceros y el test pasaría por no mirar.

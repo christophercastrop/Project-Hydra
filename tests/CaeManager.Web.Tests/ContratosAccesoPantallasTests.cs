@@ -272,7 +272,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").Click();
-        cut.Markup.Should().Contain("Finalizar contrato");
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Finalizar contrato"), TimeSpan.FromSeconds(5));
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle());
@@ -326,6 +326,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.Find("button[aria-haspopup=menu]").Click();
         cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == "Eliminar").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().NotBeEmpty(), TimeSpan.FromSeconds(5));
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").Click();
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<EliminarContratoAccesoCommand>().Should().ContainSingle());

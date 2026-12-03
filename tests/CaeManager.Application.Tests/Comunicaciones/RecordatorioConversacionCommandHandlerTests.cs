@@ -308,6 +308,45 @@ public class RecordatorioConversacionCommandHandlerTests
             "el envío responde al último entrante con id externo: ni a uno sin id ni a un saliente");
     }
 
+    /// <summary>
+    /// Dos entrantes con id externo empatados en FechaUtc: el «Para» anunciado es el del Id mayor en orden de uuid de
+    /// PostgreSQL, el mismo que elige el envío (UltimoMensajeEntrante.Elegir). El par invierte el orden por bytes
+    /// little-endian, y con el menor insertado primero un orden solo por FechaUtc (estable) anunciaría al menor.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_dos_entrantes_empatados_en_FechaUtc_el_destinatario_es_el_de_Id_mayor_como_en_el_envio(bool menorPrimero)
+    {
+        var conversacion = new Conversacion("Documentación pendiente", clienteId: _clienteId);
+        var contexto = new ComunicacionesQueryContextFalso();
+        var ahora = DateTime.UtcNow;
+        var fecha = ahora.AddDays(-11);
+        var mayor = Guid.Parse("80000000-0000-0000-0000-000000000000");
+        var menor = Guid.Parse("7fffffff-ffff-ffff-ffff-ffffffffffff");
+        foreach (var (id, remitente) in menorPrimero
+                     ? new[] { (menor, "menor@empresa.example"), (mayor, "mayor@empresa.example") }
+                     : new[] { (mayor, "mayor@empresa.example"), (menor, "menor@empresa.example") })
+        {
+            var mensaje = conversacion.AgregarMensaje(
+                DireccionMensaje.Entrante, CanalConversacion.Correo, remitente, "a", fecha, "ext-" + remitente);
+            typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(mensaje, id);
+            contexto.ListaMensajes.Add(mensaje);
+        }
+
+        conversacion.CambiarEstado(EstadoConversacion.EsperandoRespuestaExterna, ahora.AddDays(-10)).EsExitoso.Should().BeTrue();
+        var propuesta = PropuestaRecordatorioConversacion.ProponerSiCorresponde(conversacion, ahora, new CalendarioLaboralOperadorCae([]))!;
+        contexto.ListaConversaciones.Add(conversacion);
+        contexto.ListaPropuestasRecordatorioConversacion.Add(propuesta);
+
+        var dto = await new ObtenerRecordatorioPropuestoConversacionQueryHandler(contexto, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerRecordatorioPropuestoConversacionQuery(conversacion.Id), CancellationToken.None);
+
+        dto!.Destinatario.Should().Be("mayor@empresa.example");
+        CaeManager.Application.Comunicaciones.UltimoMensajeEntrante.Elegir(conversacion.Mensajes)!.Remitente
+            .Should().Be(dto.Destinatario, "la vista anuncia el mismo destinatario al que va el envío");
+    }
+
     private sealed class PropuestasFalsas : IPropuestaRecordatorioConversacionRepository
     {
         public List<PropuestaRecordatorioConversacion> Lista { get; } = [];
