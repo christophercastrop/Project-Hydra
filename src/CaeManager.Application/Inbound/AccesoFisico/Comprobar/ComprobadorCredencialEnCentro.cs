@@ -76,7 +76,8 @@ internal sealed class ComprobadorCredencialEnCentro(
             completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
         // El Trabajador es el de la credencial solo si el estado lo da la participación vigente de su mismo Tenant TEC en ese
         // contrato (IN-44, parte 2c1): con la participación retirada, anulada o sin empezar no hay aptitud, aunque el contrato
-        // siga vinculado con ese Tenant y otra de sus participaciones esté activa.
+        // siga vinculado con ese Tenant y otra de sus participaciones esté activa. El evaluador ya no da fila en ese caso; esta
+        // comprobación, y la de que la Empresa contratista de la fila es la de esa participación, son defensa en profundidad.
         var aptitud = evaluacion.Trabajadores.SingleOrDefault(a => a.Dto.TrabajadorId == credencial.TrabajadorOrigenId
             && evaluacion.ContratosPorId.TryGetValue(a.Dto.ContratoAccesoId, out var contrato)
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
@@ -97,7 +98,10 @@ internal sealed class ComprobadorCredencialEnCentro(
     }
 }
 
-/// <summary>Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí).</summary>
+/// <summary>
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
+/// participación vigente de su Tenant TEC).
+/// </summary>
 internal sealed record CredencialComprobada(CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch

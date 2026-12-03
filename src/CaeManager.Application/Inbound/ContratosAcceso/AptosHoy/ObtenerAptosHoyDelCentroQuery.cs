@@ -63,7 +63,7 @@ public enum SujetoDelRequisitoInbound
 /// Nulo en un requisito que revela salud y no se acredita (<see cref="CausaNoAptitudInbound.NoAcreditado"/>).
 /// </param>
 /// <param name="EmpresasContratistaIds">
-/// Todas las Empresas contratistas de los contratos de acceso del Trabajador en el Centro, la de <paramref name="EmpresaContratistaId"/>
+/// Todas las Empresas contratistas de las participaciones vigentes por las que el Trabajador cuenta en el Centro, la de <paramref name="EmpresaContratistaId"/>
 /// incluida: el Trabajador sale en una sola fila, con el estado menos favorable, y el filtro por Empresa contratista lo encuentra
 /// por cualquiera de ellas. Solo ids de Empresa, que la proyección restringida ya muestra.
 /// </param>
@@ -149,7 +149,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si el Centro o el Cliente
 /// empresarial tienen ese tipo como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
-/// cuentan y los Suspendido, Finalizado, Cancelado o no vigentes hoy), con el mismo contexto y la misma RLS del Tenant del
+/// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del
 /// Cliente empresarial, y se suma como ajeno a cada contrato para el bloqueo y para el corte de la regla anterior: un «No apto»
 /// de un contrato que cuenta también evalúa a los demás contratos del Trabajador (si no, un apto anterior a ese «No apto»
 /// revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
@@ -157,7 +157,7 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// Asignación de Cartera del actor no deja ver no se lee (no se cambia la autorización). (8) Cada evidencia es de un
 /// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el estado menos favorable de todos
 /// ellos (decisión del 2026-11-17, P3 punto 4); la fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
-/// Empresas (solo las de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
+/// Empresas (solo las de las participaciones vigentes de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
 /// estado, con dos propiedades a la vez: (a) con el mismo estado en varios contratos gana la fila cuyo estado procede de las
 /// evidencias propias de su contrato (y no de un «No apto» ajeno) y, si no hay ninguna así o hay varias, la del contrato más
 /// reciente; (b) si el estado de la fila procede de un «No apto» de otro contrato, la proyección completa cita el contrato que

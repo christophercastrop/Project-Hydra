@@ -167,6 +167,9 @@ public class EvaluadorAptitudInboundTests
 
     // ---------------------------------------------------------------- IN-44, parte 2c1: la aptitud decide por participación
 
+    // La otra participación activa es de una Empresa contratista sin Tenant TEC (la base todavía no admite otro vínculo), así que
+    // el contrato entero deja de contar. El filtro por Tenant TEC dentro de un contrato que sí cuenta lo miden los dos tests de
+    // «otro Tenant TEC» de más abajo. En «anulada» el alta además es futura: la Anulada con el alta pasada la mide el dominio.
     [Theory]
     [InlineData("retirada")]
     [InlineData("retirada hoy")]
@@ -199,6 +202,48 @@ public class EvaluadorAptitudInboundTests
         _contrato.Participaciones.Should().Contain(p => p.EmpresaContratistaId == otraEmpresa && p.VigenteEn(hoy), "la otra participación sigue activa");
         (await Evaluar(pilar)).Trabajadores.Should().BeEmpty("la participación de su Empresa contratista no cuenta hoy");
         (await Evaluar(null)).Trabajadores.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_evidencias_de_un_Tenant_TEC_sin_participacion_en_el_contrato_no_dan_fila_aunque_el_contrato_cuente_por_otro_Tenant_TEC()
+    {
+        // El contrato cuenta por la participación vigente de su Tenant TEC; las evidencias que cuelgan de él con otro Tenant de
+        // origen no toman prestada esa participación.
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otroTenantTec = Guid.NewGuid();
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), tenantOrigen: otroTenantTec);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, tenantOrigen: otroTenantTec);
+
+        var fila = (await Evaluar(null)).Trabajadores.Should().ContainSingle("solo sale el Trabajador del Tenant TEC con participación").Subject;
+
+        fila.Dto.TrabajadorId.Should().Be(pilar);
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        (await Evaluar(ivan)).Trabajadores.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_NoApto_de_un_Tenant_TEC_sin_participacion_en_un_contrato_que_cuenta_sigue_bloqueando_donde_si_la_tiene()
+    {
+        var otroTenantTec = Guid.NewGuid();
+        var suyo = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        suyo.VincularTenantContratista(otroTenantTec);
+        _contratos.ListaContratos.Add(suyo);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: suyo, tenantOrigen: otroTenantTec);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, suyo, tenantOrigen: otroTenantTec);
+        (await Evaluar(ivan)).Trabajadores.Should().ContainSingle("control: en su contrato sale Apto")
+            .Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        // En el otro contrato del Centro, que cuenta por otro Tenant TEC, su Tenant TEC no tiene participación.
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, tenantOrigen: otroTenantTec);
+
+        var fila = (await Evaluar(ivan)).Trabajadores.Should().ContainSingle().Subject;
+
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto, "no dar fila en un contrato no borra su «No apto»: falla cerrado");
+        fila.Dto.ContratoAccesoId.Should().Be(suyo.Id);
+        fila.Dto.EmpresasContratistaIds.Should().Equal(suyo.EmpresaContratistaId);
     }
 
     [Fact]
@@ -265,9 +310,9 @@ public class EvaluadorAptitudInboundTests
 
     private void Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null,
-        ContratoAcceso? contrato = null, DateOnly? venc = null) =>
+        ContratoAcceso? contrato = null, DateOnly? venc = null, Guid? tenantOrigen = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigen ?? _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,

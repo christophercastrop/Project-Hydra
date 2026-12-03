@@ -972,6 +972,21 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
         (await VinculosAsync(yaVinculado.Id)).Should().Equal($"{_contratista}|{tec}");
 
+        // IN-44, parte 2c1: un contrato cargado con sus participaciones, como queda en el contexto del circuito, y vinculado
+        // después. El dominio refleja el Tenant TEC en la participación rastreada, EF no envía esa columna en la
+        // actualización (PropertySaveBehavior.Ignore) y la fila la escribe el disparador del contrato. Si EF la enviara y su
+        // orden llegara antes que la del contrato, el disparador de la participación la rechazaría.
+        var sinVincular = ContratoAcceso.Crear(_cliente, _centro, _contratista, hoy, null, null);
+        contexto.ContratosAcceso.Add(sinVincular);
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(sinVincular.Id)).Should().Equal($"{_contratista}|sin vincular");
+        contexto.ChangeTracker.Clear();
+        var cargado = await contexto.ContratosAcceso.AsTracking().Include(c => c.Participaciones).SingleAsync(c => c.Id == sinVincular.Id);
+        cargado.VincularTenantContratista(tec);
+        cargado.Participaciones.Should().ContainSingle().Which.TenantContratistaId.Should().Be(tec, "el agregado en memoria dice lo mismo que dirá la fila");
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(sinVincular.Id)).Should().Equal($"{_contratista}|{tec}");
+
         (await contexto.Database.SqlQueryRaw<string>("""
                 SELECT p.proname || '|' || p.prosecdef::text || '|' || array_to_string(p.proconfig, ';') AS "Value"
                   FROM pg_proc p
