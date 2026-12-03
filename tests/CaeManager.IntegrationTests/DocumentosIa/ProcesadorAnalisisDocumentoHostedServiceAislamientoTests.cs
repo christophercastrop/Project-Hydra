@@ -82,6 +82,7 @@ public class ProcesadorAnalisisDocumentoHostedServiceAislamientoTests : IAsyncLi
             proveedor.GetRequiredService<IServiceScopeFactory>(),
             new SiempreLiderFalso(),
             new AlertaOperativaFalsa(),
+            TimeProvider.System,
             NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
 
         using var cts = new CancellationTokenSource();

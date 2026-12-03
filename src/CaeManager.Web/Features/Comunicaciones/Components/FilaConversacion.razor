@@ -35,6 +35,25 @@
                 </span>
             }
         </div>
+        @* Vista «Propuestas» (lienzo L-16): la propuesta de recordatorio de Vega sobre el hilo, «Propuesto por Vega», a quién saldría y «Revisar propuesta».
+           Solo con la consulta de esa vista (el servidor rellena RecordatorioPropuesto). «Revisar propuesta» es una acción de escritura (aprobar o descartar):
+           solo con un rol que escribe; Consulta ve la fila sin ella. El botón no maneja el clic: sube a la fila, que abre la conversación con la fila «Propuesto»
+           del hilo (RecordatorioPropuesto), y con el teclado se llega a él con Tab. *@
+        @if (Conversacion.RecordatorioPropuesto)
+        {
+            <div class="fila-propuesta">
+                <DistintivoVega />
+                @if (!string.IsNullOrWhiteSpace(Conversacion.RecordatorioPropuestoDestinatario))
+                {
+                    var para = TextosPlazo["PropuestaPara", Conversacion.RecordatorioPropuestoDestinatario.Trim()].Value;
+                    <span class="fila-propuesta-para" title="@para">@para</span>
+                }
+                <SoloConEscritura>
+                    <button type="button" class="fila-propuesta-revisar" data-testid="revisar-propuesta"
+                            aria-label="@TextosPlazo["RevisarPropuestaDe", Conversacion.Asunto].Value">@TextosPlazo["RevisarPropuesta"]</button>
+                </SoloConEscritura>
+            </div>
+        }
         @* Tercera línea (maqueta 2026-11-01, `.f3`, 12/16): plazo, prioridad, estado y, a la derecha, el Nº de ticket. Envuelve en vez de
            desbordar: la lista mide 240-304 px y no caben todas las piezas en una sola fila. La vista previa pasa a su propia fila. *@
         <div class="bandeja-fila-linea3 fila-linea-meta">

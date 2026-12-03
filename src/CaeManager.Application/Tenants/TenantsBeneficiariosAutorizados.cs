@@ -74,9 +74,9 @@ public sealed class AsignacionHeredadaVigente
 /// primitivas (<see cref="OperacionesInboundQueAutorizan"/>), para que el papel lo elija la persona y no la fecha. Una
 /// Asignación de Operación Inbound externa se ampara sola, sin DelegacionTenant: vigente, no raíz, del Operador CAE de
 /// origen sobre otro Tenant, y con la línea Inbound del Producto Contratado de ese Tenant vigente
-/// (<see cref="IOperacionesQueryContext.OperacionesInboundAmparadas"/>). Se revoca cerrando la operación. Los mismos
-/// perfiles que en Outbound: sin cartera los de <see cref="RolesConAccesoPorOperacion"/> si la operación es del Tenant
-/// entero, y el Gestor CAE con su Asignación de Cartera vigente bajo ella. La selección por defecto, la lista por Tenant
+/// (<see cref="IOperacionesQueryContext.OperacionesInboundAmparadas"/>). Se revoca cerrando la operación. Solo autoriza
+/// una operación del Tenant entero, a todos los perfiles (Q25): sin cartera los de <see cref="RolesConAccesoPorOperacion"/>,
+/// y el Gestor CAE con su Asignación de Cartera vigente bajo ella. La selección por defecto, la lista por Tenant
 /// (menú y migas) y las etiquetas siguen siendo de Outbound; los lectores del Tenant activo añaden el Tenant activo que
 /// la persona alcanza solo por Inbound (<c>ObtenerClientesAutorizadosQuery.ParaTenantActivo</c>); el selector de la cabecera,
 /// además, ofrece una entrada por Asignación de Operación con su papel a cualquiera de esos perfiles (D-4 y O-2 (b),
@@ -272,7 +272,8 @@ public static class TenantsBeneficiariosAutorizados
 
     /// <summary>
     /// Operación del Tenant entero: sin ninguna dimensión de ámbito. Una sola definición para la vía sin cartera de
-    /// Outbound (<see cref="OperacionesDelTenantEntero"/>) y de Inbound (<see cref="OperacionesInboundQueAutorizan"/>).
+    /// Outbound (<see cref="OperacionesDelTenantEntero"/>) y para toda la vía de Inbound, con cartera o sin ella
+    /// (<see cref="OperacionesInboundQueAutorizan"/>, Q25).
     /// </summary>
     private static readonly System.Linq.Expressions.Expression<Func<AsignacionOperacion, bool>> SinDimensionDeAmbito =
         operacion => operacion.AmbitoRelacionClienteId == null
@@ -343,6 +344,8 @@ public static class TenantsBeneficiariosAutorizados
     /// <item><see cref="RolAcotadoPorCartera"/>: solo aquellas bajo las que tiene Asignación de Cartera vigente.</item>
     /// <item>Cualquier otro perfil, o ninguno: ninguna (fallo cerrado).</item>
     /// </list>
+    /// En los dos casos, solo operaciones del Tenant entero (<see cref="SinDimensionDeAmbito"/>, Q25): una Asignación de
+    /// Operación Inbound con dimensión de ámbito no autoriza a nadie, con cartera o sin ella.
     /// Sin DelegacionTenant: la ampara la línea Inbound vigente del Tenant propietario
     /// (<see cref="IOperacionesQueryContext.OperacionesInboundAmparadas"/>), y se revoca cerrando la operación. Tampoco
     /// abre un Tenant en suspensión operativa ni se abre desde un Operador CAE suspendido (decisión D-3).
@@ -356,11 +359,13 @@ public static class TenantsBeneficiariosAutorizados
     private static IQueryable<AsignacionOperacion> OperacionesInboundPorPerfil(
         IOperacionesQueryContext operaciones, Guid usuarioId, Guid tenantOrigenId, string? rolDeOrigen, DateTime ahora)
     {
-        var vigentes = OperacionesInboundVigentesDeLaOrganizacion(operaciones, tenantOrigenId, ahora);
+        // Q25: una Asignación de Operación Inbound externa es siempre del Tenant entero (AsignacionOperacion.Externa no la
+        // construye acotada). Una fila Inbound con dimensión de ámbito que llegue a la base por otra vía no abre el Tenant TCE a
+        // ningún perfil, tampoco al Gestor CAE con cartera bajo ella: fallo cerrado.
+        var vigentes = OperacionesInboundVigentesDeLaOrganizacion(operaciones, tenantOrigenId, ahora).Where(SinDimensionDeAmbito);
 
         if (rolDeOrigen is not null && RolesConAccesoPorOperacion.Contains(rolDeOrigen))
-            // Del Tenant entero: una operación acotada no se abre sin cartera, como en Outbound.
-            return vigentes.Where(SinDimensionDeAmbito);
+            return vigentes;
 
         if (rolDeOrigen == RolAcotadoPorCartera)
             // La cartera, por el Servicio de su propia Asignación de Operación (ADR-013 § 4.6), y esa operación tiene que
