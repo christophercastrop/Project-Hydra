@@ -88,23 +88,28 @@ function Add-Omitido([string]$Nombre, [string]$Motivo) {
 # Sin base fiable (sin remoto, fetch fallido o diff fallido) no se adivina: -Rapido corre todos los proyectos.
 . (Join-Path $PSScriptRoot 'preflight-pr.ps1')
 $baseDiff = $null
+# Solo -Rapido decide algo con la base (el completo corre todo): solo entonces se sale a la red. La referencia
+# se fija con refspec explicito y nombre completo (refs/remotes/...), para que una rama local llamada
+# <remoto>/main o un remoto sin la refspec por defecto no den un diff vacio.
 $remotoRepo = Resolve-RemotoDelRepositorio @(Get-RemotosGit)
-if (-not $remotoRepo) {
+if (-not $Rapido) { $remotoRepo = $null }   # sin -Rapido no hace falta base: sin fetch
+elseif (-not $remotoRepo) {
     Write-Host 'AVISO: ningun remoto apunta a christophercastrop/Project-Hydra ni se llama personal.' -ForegroundColor Yellow
 }
 else {
-    git fetch $remotoRepo main --quiet 2>$null
+    git fetch --quiet --no-tags $remotoRepo "+refs/heads/main:refs/remotes/$remotoRepo/main" 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: git fetch $remotoRepo main ha fallado." -ForegroundColor Yellow }
-    else { $baseDiff = "$remotoRepo/main" }
+    else { $baseDiff = "refs/remotes/$remotoRepo/main" }
 }
 $tocadosRama = @()
 if ($baseDiff) {
-    $tocadosRama = @(git diff --name-only "$baseDiff...HEAD" 2>$null)
+    # --no-renames: un fichero movido entre proyectos cuenta como tocado en el origen y en el destino.
+    $tocadosRama = @(git diff --name-only --no-renames "$baseDiff...HEAD" 2>$null)
     if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: git diff $baseDiff...HEAD ha fallado." -ForegroundColor Yellow; $baseDiff = $null }
 }
 $sinBase = -not $baseDiff
 if ($sinBase -and $Rapido) { Write-Host 'AVISO: sin base para el diff, -Rapido corre todos los proyectos de test.' -ForegroundColor Yellow }
-$tocados = $tocadosRama + @(git diff --name-only HEAD) + @(git ls-files --others --exclude-standard) |
+$tocados = $tocadosRama + @(git diff --name-only --no-renames HEAD) + @(git ls-files --others --exclude-standard) |
     Where-Object { $_ } | Sort-Object -Unique
 
 # 1-2. Servidores de compilacion y build de toda la solucion
