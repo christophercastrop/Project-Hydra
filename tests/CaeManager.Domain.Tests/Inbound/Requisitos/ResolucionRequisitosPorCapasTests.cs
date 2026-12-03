@@ -280,24 +280,65 @@ public class ResolucionRequisitosPorCapasTests
             .Select(r => r.TipoDocumentoId).Should().Equal([tipo.Id], "un ajuste sobre un requisito que no alcanza no lo añade");
     }
 
-    [Fact]
-    public void Un_Modificar_sobre_un_N1_solo_endurece_y_lo_que_relaja_se_ignora()
+    /// <summary>
+    /// Un requisito y un «Modificar» guardados cuando el requisito aún no era N1, y luego el nivel sube (la FK compuesta lo copia
+    /// al ajuste) o solo una de las dos marcas dice N1. El dominio ya no deja crear un ajuste que relaje un N1: esto prueba la
+    /// lectura que falla cerrado, con el estado forzado por reflexión.
+    /// </summary>
+    private NivelExigido NivelDeUnN1ConAjusteAnterior(
+        AtributosRequisito atributos, ValoresModificadosRequisito valores, bool requisitoN1 = true, bool copiaN1 = true)
     {
         var tipo = TipoConTolerancia();
-        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1),
-            Basicos with { Origen = OrigenRequisito.LegalN1, ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12, ToleranciaDias = 10, BloqueaAcceso = true });
+        var requisito = _centro.AnadirRequisito(tipo, null, atributos);
+        var ajuste = Modificar(requisito, tipo, valores);
+        if (requisitoN1)
+            typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(requisito, NivelExigencia.N1);
+        if (copiaN1)
+            typeof(AjusteRequisitoContrato).GetProperty(nameof(AjusteRequisitoContrato.NivelOrigenRequisito))!.SetValue(ajuste, NivelExigencia.N1);
+        return Resolver([EnCapa(_centro, requisito)], ajustes: [ajuste]).Single().Niveles.Single();
+    }
 
-        var relaja = Modificar(n1, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, 30, false));
-        var relajado = Resolver([EnCapa(_centro, n1)], ajustes: [relaja]).Single().Niveles.Single();
-        relajado.BloqueaAcceso.Should().BeTrue("un N1 no deja de bloquear por un ajuste (decisión 1 del 2026-12-03)");
-        relajado.ToleranciaDias.Should().Be(10);
-        relajado.Vigencias.Should().Contain(new VigenciaNivel(ModoVigenciaRequisito.Fija, 12),
-            "la vigencia del requisito sigue valiendo: cada evidencia se valora con la que peor la deja");
+    private static readonly AtributosRequisito Fija12 =
+        Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12, ToleranciaDias = 15, BloqueaAcceso = true };
 
-        var endurece = Modificar(n1, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
-        var endurecido = Resolver([EnCapa(_centro, n1)], ajustes: [endurece]).Single().Niveles.Single();
-        endurecido.ToleranciaDias.Should().Be(0);
-        endurecido.Vigencias.Should().Contain(new VigenciaNivel(ModoVigenciaRequisito.Fija, 6));
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Sobre_un_N1_lo_que_relajaria_se_ignora_aunque_solo_lo_diga_el_requisito_o_la_copia_del_ajuste(bool requisitoN1, bool copiaN1)
+    {
+        var nivel = NivelDeUnN1ConAjusteAnterior(
+            Fija12, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, 30, false), requisitoN1, copiaN1);
+
+        nivel.BloqueaAcceso.Should().BeTrue("un N1 no deja de bloquear por un ajuste (decisión 1 del 2026-12-03)");
+        nivel.ToleranciaDias.Should().Be(15);
+        nivel.Vigencias.Should().Equal([new VigenciaNivel(ModoVigenciaRequisito.Fija, 12)],
+            "una vigencia más larga relaja con cualquier evidencia: se ignora y vale la del requisito");
+    }
+
+    [Fact]
+    public void Sobre_un_N1_pasar_a_sin_vencimiento_se_ignora_y_conserva_vigencia_y_tolerancia()
+    {
+        var nivel = NivelDeUnN1ConAjusteAnterior(
+            Fija12, new ValoresModificadosRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, null));
+
+        nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.Fija, 12));
+        nivel.ToleranciaDias.Should().Be(15, "el campo que relaja se ignora: no se endurece de más");
+    }
+
+    [Fact]
+    public void Sobre_un_N1_una_vigencia_que_endurece_o_que_no_es_comparable_se_suma_a_la_del_requisito()
+    {
+        var acortada = NivelDeUnN1ConAjusteAnterior(Fija12, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
+        acortada.ToleranciaDias.Should().Be(0);
+        acortada.Vigencias.Should().Equal(
+            [new VigenciaNivel(ModoVigenciaRequisito.Fija, 12), new VigenciaNivel(ModoVigenciaRequisito.Fija, 6)],
+            "un «No apto» transcrito sigue vigente con la vigencia del requisito");
+
+        var otroModo = NivelDeUnN1ConAjusteAnterior(
+            Fija12, new ValoresModificadosRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, null));
+        otroModo.Vigencias.Should().Equal(
+            new VigenciaNivel(ModoVigenciaRequisito.Fija, 12), new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null));
     }
 
     [Fact]

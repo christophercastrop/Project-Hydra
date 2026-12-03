@@ -11,7 +11,24 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa);
 
 /// <summary>Cómo vence un nivel: el modo y, con vigencia fija, los meses.</summary>
-public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses);
+public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses)
+{
+    /// <summary>
+    /// Si pasar de <paramref name="anterior"/> a esta vigencia es al menos igual de exigente con cualquier evidencia que lleve
+    /// fecha de emisión o de documento (opción A del 2026-12-03 para un N1): desde «Sin vencimiento», cualquier modo; con el
+    /// mismo modo, los mismos meses o menos. Entre «Lo pone el documento» y «Fija N meses» ninguno lo es: sin fecha del documento,
+    /// el primero no acredita y el segundo sí.
+    /// </summary>
+    public bool AlMenosTanExigenteQue(VigenciaNivel anterior)
+    {
+        ArgumentNullException.ThrowIfNull(anterior);
+        if (anterior.Modo == ModoVigenciaRequisito.SinVencimiento)
+            return true;
+        if (Modo != anterior.Modo)
+            return false;
+        return Modo != ModoVigenciaRequisito.Fija || (Meses ?? int.MaxValue) <= (anterior.Meses ?? int.MaxValue);
+    }
+}
 
 /// <summary>
 /// Un nivel que se exige a un sujeto, con los valores que cuentan en ese contrato de acceso y los tipos de documento que lo cubren:
@@ -71,7 +88,9 @@ public sealed record RequisitoEfectivo(
 /// «Modificar», y nunca quita un nivel incluido, que no es de plantilla.</item>
 /// <item>Ajuste «Modificar» (<see cref="AjusteRequisitoContrato"/>) vigente del contrato: sustituye los valores de su nivel y de
 /// ninguno más; los demás niveles del mismo tipo siguen contando y manda el más exigente (decisión 2 del 2026-12-03). En un N1
-/// solo endurece (decisión 1): lo que relajaría se ignora, campo a campo, y en la vigencia evidencia a evidencia. Un ajuste sobre
+/// solo endurece (decisión 1): el dominio rechaza al crear lo que relaja y, al leer, lo que relajaría se ignora campo a campo y
+/// el campo conserva el valor del requisito; una vigencia que endurece se suma a la del requisito y cada evidencia se valora con
+/// la que peor la deja. Un ajuste sobre
 /// un requisito que no alcanza al contrato no añade nada.</item>
 /// <item>Ajuste «Incluir» vigente del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
 /// contratación. Lo que su esquema aún no guarda y decide un bloqueo se da por bloqueante (decisión 6).</item>
@@ -175,12 +194,12 @@ public static class ResolucionRequisitosPorCapas
         var propios = new Valores(
             [new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses)], requisito.ToleranciaDias ?? 0, requisito.BloqueaAcceso);
         // Decisión 2: un «Modificar» sustituye los valores de su nivel. Decisión 1: en un N1 solo endurece, y se mira también la
-        // copia del nivel que guarda el ajuste. Con más de uno vigente (la base lo impide con una restricción de exclusión),
-        // tampoco relajan: falla cerrado.
-        var soloEndurece = requisito.NivelOrigen == NivelExigencia.N1 || modificaciones.Count > 1
-                           || modificaciones.Any(a => a.NivelOrigenRequisito == NivelExigencia.N1);
+        // copia del nivel que guarda el ajuste (el dominio ya rechaza al crear lo que relaja; esto cubre un requisito que sube a N1
+        // después). Con más de uno vigente (la base lo impide con una restricción de exclusión), tampoco relajan: falla cerrado.
+        var esN1 = requisito.NivelOrigen == NivelExigencia.N1 || modificaciones.Any(a => a.NivelOrigenRequisito == NivelExigencia.N1);
         var valores = modificaciones.Count == 0 ? propios
-            : soloEndurece ? modificaciones.Aggregate(propios, (acumulado, a) => MasExigente(acumulado, Sustituidos(requisito, a)))
+            : esN1 ? modificaciones.Select(a => SoloLoQueEndurece(propios, a)).Aggregate(MasExigente)
+            : modificaciones.Count > 1 ? modificaciones.Aggregate(propios, (acumulado, a) => MasExigente(acumulado, Sustituidos(requisito, a)))
             : Sustituidos(requisito, modificaciones[0]);
         return new NivelExigido(
             requisito, enCapa.Capa, requisito.NivelOrigen, valores.Vigencias, valores.ToleranciaDias, valores.BloqueaAcceso,
@@ -198,6 +217,25 @@ public static class ResolucionRequisitosPorCapas
             : new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses);
         var tolerancia = vigencia.Modo == ModoVigenciaRequisito.SinVencimiento ? 0 : ajuste.ToleranciaDias ?? requisito.ToleranciaDias ?? 0;
         return new Valores([vigencia], tolerancia, ajuste.BloqueaAcceso ?? requisito.BloqueaAcceso);
+    }
+
+    /// <summary>
+    /// Un «Modificar» sobre un N1 (decisión 1): lo que relajaría se ignora y el campo conserva el valor del requisito. La
+    /// tolerancia es la menor y el nivel bloquea si bloquea el requisito o el ajuste. Una vigencia que relaja con cualquier
+    /// evidencia se ignora; una que endurece, o que no es comparable (entre «Lo pone el documento» y «Fija N meses»), se suma a
+    /// la del requisito y cada evidencia se valora con la que peor la deja. Así un «No apto» transcrito sigue vigente con la
+    /// vigencia del requisito aunque el ajuste la acorte.
+    /// </summary>
+    private static Valores SoloLoQueEndurece(Valores propios, AjusteRequisitoContrato ajuste)
+    {
+        var delRequisito = propios.Vigencias[0];
+        var delAjuste = ajuste.ModoVigencia is { } modo ? new VigenciaNivel(modo, ajuste.VigenciaMeses) : delRequisito;
+        var relaja = delRequisito.AlMenosTanExigenteQue(delAjuste) && !delAjuste.AlMenosTanExigenteQue(delRequisito);
+        IReadOnlyList<VigenciaNivel> vigencias = relaja ? [delRequisito] : new[] { delRequisito, delAjuste }.Distinct().ToList();
+        var tolerancia = vigencias.All(v => v.Modo == ModoVigenciaRequisito.SinVencimiento)
+            ? 0
+            : Math.Min(propios.ToleranciaDias, ajuste.ToleranciaDias ?? propios.ToleranciaDias);
+        return new Valores(vigencias, tolerancia, propios.BloqueaAcceso || ajuste.BloqueaAcceso == true);
     }
 
     /// <summary>
