@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcce
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
@@ -19,6 +20,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
 using MediatR;
@@ -72,6 +74,13 @@ public class ContratosAccesoPantallasTests : BunitContext
         /// <summary>Si se fija, el alta de una Empresa contratista no responde hasta que se complete: para ver el cajón con el alta en curso.</summary>
         public TaskCompletionSource? EsperaAltaEmpresa { get; init; }
 
+        /// <summary>Lo que responde el cotejo de CIF por cada CIF: por defecto, sin coincidencia.</summary>
+        public Func<string, Result<CotejoCifEmpresaContratistaDto>> RespuestaCotejo { get; init; } =
+            _ => Result.Exito(CotejoCifEmpresaContratistaDto.SinCoincidencia);
+
+        /// <summary>Si se fija, el cotejo de ese CIF no responde hasta que se complete: para cambiar el CIF con el cotejo en vuelo.</summary>
+        public (string Cif, TaskCompletionSource Espera)? EsperaCotejo { get; init; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -80,8 +89,11 @@ public class ContratosAccesoPantallasTests : BunitContext
             Enviadas.Add(request);
             if (request is DarDeAltaEmpresaContratistaCommand && EsperaAltaEmpresa is { } espera)
                 await espera.Task;
+            if (request is CotejarCifEmpresaContratistaQuery cotejo && EsperaCotejo is { } enVuelo && enVuelo.Cif == cotejo.Cif)
+                await enVuelo.Espera.Task;
             return (TResponse)(request switch
             {
+                CotejarCifEmpresaContratistaQuery q => RespuestaCotejo(q.Cif),
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
                 ObtenerContratosAccesoQuery => (object)Contratos,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
@@ -477,6 +489,203 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ya existe una empresa dada de baja con este CIF."), TimeSpan.FromSeconds(5));
         cut.Markup.Should().NotContain("Tipo de contrato", "sin Empresa contratista no se pasa al paso 2");
         cut.Find("select").GetAttribute("value").Should().BeNullOrEmpty();
+    }
+
+    // --- Cotejo de CIF en el alta de la Empresa contratista (B-07c) ---
+
+    private const string CifQueYaUsaTalveg = "B10380186";
+
+    private static MediadorDePrueba ConCoincidencia() => new()
+    {
+        RespuestaCotejo = cif => Result.Exito(cif == CifQueYaUsaTalveg
+            ? new CotejoCifEmpresaContratistaDto(new CoincidenciaCifDto("Andamios Aragón S.L.", CifQueYaUsaTalveg))
+            : CotejoCifEmpresaContratistaDto.SinCoincidencia),
+    };
+
+    private static string? ValorDeAltaEmpresa(IRenderedComponent<ContratosAccesoLista> cut, int indice) =>
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input")[indice].GetAttribute("value");
+
+    [Fact]
+    public async Task Un_CIF_que_ya_usa_TALVEG_lo_dice_rellena_la_razon_social_y_el_alta_sigue_siendo_el_mismo_Command()
+    {
+        var mediador = ConCoincidencia();
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, " b-10380186 ");
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-ya-usa-talveg]").TextContent
+            .Should().Contain("Andamios Aragón S.L. ya usa TALVEG").And.Contain("Hemos rellenado su razón social."), TimeSpan.FromSeconds(5));
+        ValorDeAltaEmpresa(cut, 1).Should().Be("Andamios Aragón S.L.");
+        cut.Find("[data-pieza=alta-empresa-rellenado]").TextContent.Trim().Should().Be("Rellenado automáticamente");
+        mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle()
+            .Which.Cif.Should().Be(CifQueYaUsaTalveg, "se coteja el CIF normalizado");
+
+        BotonAltaEmpresa(cut).Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
+            .Which.RazonSocial.Should().Be("Andamios Aragón S.L.", "el cotejo no vincula nada: el alta es la de siempre");
+    }
+
+    [Fact]
+    public async Task El_cotejo_solo_sale_con_un_CIF_completo_y_valido_y_una_vez_por_CIF()
+    {
+        var mediador = ConCoincidencia();
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B1038018");
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B10380187");
+        mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().BeEmpty("incompleto o con el dígito de control mal no se coteja");
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B1038018");
+        cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().BeEmpty("el aviso era del CIF anterior");
+        ValorDeAltaEmpresa(cut, 1).Should().BeNullOrEmpty("la razón social rellenada era del CIF anterior");
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+
+        mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(
+            "cada cotejo cuenta para los límites: el mismo CIF no se pregunta dos veces");
+    }
+
+    [Fact]
+    public async Task Sin_coincidencia_el_formulario_no_dice_nada_del_CIF()
+    {
+        var mediador = ConCoincidencia();
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B12345674");
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=alta-empresa-cotejo-no-disponible]").Should().BeEmpty(
+            "«sin coincidencia» no distingue «no existe» de «no se revela»: no se afirma ninguna de las dos");
+        cut.FindAll("[data-pieza=alta-empresa-rellenado]").Should().BeEmpty();
+        ValorDeAltaEmpresa(cut, 1).Should().BeNullOrEmpty();
+    }
+
+    [Theory]
+    [InlineData("CotejoCif.LimiteSuperado")]
+    [InlineData("AutorizacionInbound.SinCapacidad")]
+    // El bloqueo de escritura del gate comercial (B-07b): el cotejo no dice que la cuenta está bloqueada; lo dice el alta, que
+    // pasa por el mismo gate y enseña su mensaje.
+    [InlineData("Tenant.Suspendido")]
+    public async Task Un_cotejo_rechazado_avisa_sin_decir_por_que_y_no_impide_el_alta(string codigo)
+    {
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaCotejo = _ => Result.Fallo<CotejoCifEmpresaContratistaDto>(Error.Crear(codigo, "Texto interno del rechazo.")),
+        };
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-cotejo-no-disponible]").TextContent
+            .Should().Be("No hemos podido comprobar si esta Empresa ya usa TALVEG. Escribe su razón social para seguir."), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("Texto interno del rechazo.");
+
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
+        cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
+        BotonAltaEmpresa(cut).Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Si_el_cotejo_lanza_el_formulario_avisa_y_sigue()
+    {
+        var mediador = new MediadorDePrueba { RespuestaCotejo = _ => throw new InvalidOperationException("fallo de base de datos") };
+        var cut = AbrirAlta(mediador);
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=alta-empresa-cotejo-no-disponible]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("fallo de base de datos");
+    }
+
+    [Fact]
+    public async Task El_cotejo_no_pisa_una_razon_social_ya_escrita()
+    {
+        var cut = AbrirAlta(ConCoincidencia());
+
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios del Ebro");
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-ya-usa-talveg]").TextContent
+            .Should().Contain("Andamios Aragón S.L. ya usa TALVEG").And.NotContain("Hemos rellenado"), TimeSpan.FromSeconds(5));
+        ValorDeAltaEmpresa(cut, 1).Should().Be("Andamios del Ebro");
+        cut.FindAll("[data-pieza=alta-empresa-rellenado]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_respuesta_de_un_cotejo_en_vuelo_no_se_aplica_si_el_CIF_ya_es_otro()
+    {
+        var espera = new TaskCompletionSource();
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaCotejo = ConCoincidencia().RespuestaCotejo,
+            EsperaCotejo = (CifQueYaUsaTalveg, espera),
+        };
+        var cut = AbrirAlta(mediador);
+
+        var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B12345674");
+        espera.SetResult();
+        await enVuelo;
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().HaveCount(2), TimeSpan.FromSeconds(5));
+        cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().BeEmpty("la coincidencia era del CIF anterior");
+        ValorDeAltaEmpresa(cut, 1).Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Descartar_lo_escrito_con_un_cotejo_en_vuelo_no_rellena_el_formulario_vacio_y_olvida_lo_cotejado()
+    {
+        var espera = new TaskCompletionSource();
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaCotejo = ConCoincidencia().RespuestaCotejo,
+            EsperaCotejo = (CifQueYaUsaTalveg, espera),
+        };
+        var cut = AbrirAlta(mediador);
+        cut.Find("select").Change(EmpresaId.ToString());
+
+        var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        BotonPie(cut, "Continuar").Click();
+        cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").Click();
+        espera.SetResult();
+        await enVuelo;
+
+        cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().BeEmpty("la respuesta era de un formulario ya descartado");
+        cut.FindAll("[data-pieza=alta-empresa-contratista] input").Should().OnlyContain(i => string.IsNullOrEmpty(i.GetAttribute("value")));
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=alta-empresa-ya-usa-talveg]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().HaveCount(2, "descartar olvida lo cotejado: se vuelve a preguntar");
+    }
+
+    [Fact]
+    public void Los_textos_del_cotejo_no_llevan_jerga_interna_en_es_ni_en_ca()
+    {
+        string[] claves =
+        [
+            "AltaEmpresaCifAyuda", "AltaEmpresaYaUsaTalveg", "AltaEmpresaRazonSocialRellenada",
+            "AltaEmpresaRellenadoAutomaticamente", "AltaEmpresaCotejoNoDisponible",
+        ];
+        var recursos = new System.Resources.ResourceManager(typeof(TextosContratosAcceso));
+        foreach (var cultura in new[] { "es-ES", "ca-ES" })
+        {
+            foreach (var clave in claves)
+            {
+                var texto = recursos.GetString(clave, System.Globalization.CultureInfo.GetCultureInfo(cultura));
+                texto.Should().NotBeNullOrWhiteSpace($"{clave} existe en {cultura}");
+                texto.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound");
+            }
+        }
+
+        recursos.GetString("AltaEmpresaYaUsaTalveg", System.Globalization.CultureInfo.GetCultureInfo("ca-ES"))
+            .Should().Be("{0} ja fa servir TALVEG", "el catalán no cae al texto en español");
     }
 
     private static AngleSharp.Dom.IElement BotonPie(IRenderedComponent<ContratosAccesoLista> cut, string texto) =>
