@@ -116,9 +116,13 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 ///
 /// <para>
 /// <b>Regla.</b> Por cada contrato de acceso Activo, vinculado y vigente hoy en el Centro, y cada requisito activo que bloquea
-/// (plantilla del Centro y exigencias del Cliente empresarial): hay una evidencia Aceptada del mismo tipo de documento y
-/// vigente hoy, Apto; vencida dentro de <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10); si no,
-/// NoApto. Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
+/// (plantilla del Centro y exigencias del Cliente empresarial, resueltas por <see cref="ResolucionRequisitosPorCapas"/>, B-15a:
+/// un requisito por tipo de documento y sujeto, sin los niveles con «No aplica» vigente): hay una evidencia Aceptada del mismo
+/// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de
+/// <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10; sin tolerancia si la evidencia es de un equivalente
+/// que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
+/// ningún nivel tiene tolerancia, tampoco con una evidencia del tipo propio que la admitiría (falla cerrado: entre bloquear de
+/// más y sacar la fecha de un requisito de salud en tolerancia, se bloquea). Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
 /// «Sin vencimiento» vale la fecha del documento si la trae y, si no, la evidencia no vence. En un requisito que revela salud
 /// la causa de un NoApto es siempre <see cref="CausaNoAptitudInbound.NoAcreditado"/>, sin fecha (art. 9 RGPD).
 /// Un requisito de la Empresa contratista que bloquea y falla deja NoApto a todos sus Trabajadores (D3). Un Trabajador es Apto
@@ -127,13 +131,15 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia (D2 i): quien no tiene ninguna no sale.
-/// (2) No hay resolución por capas (B-15): solo cuentan las plantillas del Centro y las exigencias de su Cliente empresarial,
-/// no las de Actividad ni de riesgo. (3) Ni la máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: cada
+/// (2) La resolución por capas (B-15a) solo cuenta las plantillas del Centro y las exigencias de su Cliente empresarial, no
+/// las de Actividad ni de riesgo, que esperan al esquema que las une al contrato (B-15b). (3) Ni la máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: cada
 /// requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
 /// TEC (<c>ObtenerRequerimientosTecQuery</c>, #2342) sí aplica la máscara al Trabajador, donde es el único criterio y
 /// <c>SePideA</c> no se lee; este cálculo todavía no la adopta, y adoptarla cambia quién sale NoApto, así que es otra línea de
-/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo requisito en las dos plantillas,
-/// cada una se evalúa por separado y basta que una bloquee y falle. (6) Un requisito que toma el vencimiento del documento y
+/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en las dos plantillas,
+/// sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
+/// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito
+/// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
 /// mientras esté Aceptada y vigente (su vencimiento, sin tolerancia; sin fecha que la caduque, se da por vigente), bloquea
 /// siempre, aunque haya otra evidencia mejor del mismo tipo (decisión del 2026-11-17, P3 punto 2); caducada, deja de bloquear,

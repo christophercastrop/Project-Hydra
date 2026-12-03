@@ -118,6 +118,8 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> EquivalenciasDocumentales => Set<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.ExcepcionRequisito> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.ExcepcionesRequisito => ExcepcionesRequisito.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.EquivalenciasDocumentales => EquivalenciasDocumentales.AsNoTracking();
 
     // Capas del contrato de acceso (B-15-esquema), del Tenant TCE con RLS por Tenant: Actividades y riesgos del contrato y
     // ajustes por contrato y requisito. Solo esquema: los lee la resolución por capas de B-15b.
