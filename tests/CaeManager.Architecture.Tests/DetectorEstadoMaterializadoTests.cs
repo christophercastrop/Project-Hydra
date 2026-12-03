@@ -45,9 +45,9 @@ public class DetectorEstadoMaterializadoTests
         // leer y no materializa nada (como las evidencias Inbound de arriba); ningún servicio del cálculo materializado las lee
         // todavía. La ola que las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
-        // Ajustes por contrato y requisito (capa 5, B-15-esquema): solo esquema; apuntan al tipo de documento de lo que
-        // incluyen, pero ningún servicio del cálculo los lee. B-15b, que los resuelve por capas, los saca de aquí si el cálculo
-        // pasa a leerlos.
+        // Ajustes por contrato y requisito (capa 5, B-15-esquema): desde B-15b los lee EvaluadorAptitudInbound, que calcula la
+        // aptitud al leer y no materializa nada (como las equivalencias de arriba); ningún servicio del cálculo materializado los
+        // lee. La ola que los consuma en la evaluación de cobertura los saca de aquí y los añade a InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",

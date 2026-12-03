@@ -3,14 +3,36 @@ using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Domain.Inbound.Requisitos;
 
-/// <summary>Un requisito de plantilla con la capa de la que sale (CA-1): la plantilla que lo pide.</summary>
+/// <summary>
+/// Un requisito de plantilla con la capa de la que sale (CA-1): la plantilla que lo pide. Quien llama pasa solo las capas que
+/// alcanzan a ese contrato de acceso: la del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y las de sus
+/// riesgos Validados.
+/// </summary>
 public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa);
 
+/// <summary>Cómo vence un nivel: el modo y, con vigencia fija, los meses.</summary>
+public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses);
+
 /// <summary>
-/// Un nivel que se exige a un sujeto: el requisito de una capa y los tipos de documento que lo cubren, el suyo y los de sus
-/// equivalencias activas (IN-07). Cada nivel se cumple con su propia vigencia, tolerancia y bloqueo (DECISION_LOG 2026-11-14).
+/// Un nivel que se exige a un sujeto, con los valores que cuentan en ese contrato de acceso y los tipos de documento que lo cubren:
+/// el suyo y los de sus equivalencias activas (IN-07). Cada nivel se cumple con su propia vigencia, tolerancia y bloqueo
+/// (DECISION_LOG 2026-11-14).
+/// <para>
+/// <see cref="Requisito"/> y <see cref="Capa"/> son nulos en el nivel que añade un ajuste «Incluir». <see cref="Vigencias"/> lleva
+/// una sola, salvo en un N1 con un ajuste «Modificar» que cambia la vigencia: entonces lleva la del requisito y la del ajuste, y
+/// cada evidencia se valora con la que peor la deja (decisión 1 del 2026-12-03: el ajuste solo endurece un N1).
+/// <see cref="ToleranciaDias"/> es la fijada (0 sin tolerancia): R-6 la vuelve a aplicar quien conoce el tipo que acredita.
+/// </para>
 /// </summary>
-public sealed record NivelExigido(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa, IReadOnlySet<Guid> TiposQueLoCubren);
+public sealed record NivelExigido(
+    RequisitoPlantilla? Requisito,
+    TipoPlantillaRequisitos? Capa,
+    NivelExigencia NivelOrigen,
+    IReadOnlyList<VigenciaNivel> Vigencias,
+    int ToleranciaDias,
+    bool BloqueaAcceso,
+    bool BloqueaPago,
+    IReadOnlySet<Guid> TiposQueLoCubren);
 
 /// <summary>
 /// Lo que se pide a un sujeto por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N niveles»,
@@ -23,12 +45,12 @@ public sealed record RequisitoEfectivo(
     public int CubreNiveles => Niveles.Count;
 
     /// <summary>Bloquea el acceso si lo pide así cualquiera de sus niveles: manda el más exigente (Q13, 2026-11-25).</summary>
-    public bool BloqueaAcceso => Niveles.Any(n => n.Requisito.BloqueaAcceso);
+    public bool BloqueaAcceso => Niveles.Any(n => n.BloqueaAcceso);
 
-    public bool BloqueaPago => Niveles.Any(n => n.Requisito.BloqueaPago);
+    public bool BloqueaPago => Niveles.Any(n => n.BloqueaPago);
 
     /// <summary>El nivel de origen más exigente de los que se exigen (N1 antes que N2 y N3).</summary>
-    public NivelExigencia NivelOrigen => Niveles.Min(n => n.Requisito.NivelOrigen);
+    public NivelExigencia NivelOrigen => Niveles.Min(n => n.NivelOrigen);
 }
 
 /// <summary>
@@ -38,31 +60,42 @@ public sealed record RequisitoEfectivo(
 /// <para>
 /// <b>Reglas.</b>
 /// <list type="number">
-/// <item>Inclusión: las capas solo suman. Solo cuentan los requisitos activos de la <see cref="EntidadRequisito"/> pedida.</item>
+/// <item>Inclusión: las capas solo suman (Centro, exigencias del Cliente empresarial, Actividades del contrato y sus riesgos
+/// Validados, CA-4). Solo cuentan los requisitos activos de la <see cref="EntidadRequisito"/> pedida.</item>
 /// <item>Trabajador: el modelo de contratación es el único criterio (#2338, decisión del 2026-11-17); <c>SePideA</c> no se lee.
 /// Si no se conoce el modelo, se pide todo (falla cerrado).</item>
+/// <item>Empresa contratista: <c>SePideA</c> se lee con el país del contrato (decisión del 2026-11-14): España
+/// (<see cref="PaisNacional"/>) es nacional y cualquier otro, extranjero. Sin país se pide todo (decisión 3 del 2026-12-03).</item>
 /// <item>«No aplica» (<see cref="ExcepcionRequisito"/>): quita el nivel al que apunta si es del contrato, está vigente ese día y es
-/// para todos los sujetos o para ese. Nunca quita un N1 (Q-9), aunque la fila exista.</item>
+/// para todos los sujetos o para ese. Nunca quita un N1 (Q-9), aunque la fila exista. Quita el nivel aunque tenga un ajuste
+/// «Modificar», y nunca quita un nivel incluido, que no es de plantilla.</item>
+/// <item>Ajuste «Modificar» (<see cref="AjusteRequisitoContrato"/>) vigente del contrato: sustituye los valores de su nivel y de
+/// ninguno más; los demás niveles del mismo tipo siguen contando y manda el más exigente (decisión 2 del 2026-12-03). En un N1
+/// solo endurece (decisión 1): lo que relajaría se ignora, campo a campo, y en la vigencia evidencia a evidencia. Un ajuste sobre
+/// un requisito que no alcanza al contrato no añade nada.</item>
+/// <item>Ajuste «Incluir» vigente del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
+/// contratación. Lo que su esquema aún no guarda y decide un bloqueo se da por bloqueante (decisión 6).</item>
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
 /// <item>Equivalencias: una <see cref="EquivalenciaDocumental"/> activa añade su tipo a los que cubren el nivel al que apunta, y
 /// solo a ese.</item>
 /// </list>
 /// </para>
-///
-/// <para>
-/// <b>Capas que todavía no se resuelven</b> (B-15b, tras el esquema): Actividad y riesgos del contrato, país de la Empresa
-/// contratista (<c>SePideA</c> en la Empresa) y el ajuste por contrato distinto de «No aplica». El llamador hoy solo pasa las
-/// capas del Centro y de las exigencias del Cliente empresarial.
-/// </para>
 /// </summary>
 public static class ResolucionRequisitosPorCapas
 {
+    /// <summary>El país de una Empresa contratista nacional (ISO 3166-1 alfa-2; decisión del 2026-11-14).</summary>
+    public const string PaisNacional = "ES";
+
+    /// <param name="paisEmpresaContratista">El país del contrato (<c>ContratoAcceso.PaisEmpresaContratista</c>); nulo si no se conoce.</param>
+    /// <param name="ajustes">Los ajustes «Modificar» e «Incluir»; solo cuentan los del contrato vigentes ese día.</param>
     public static IReadOnlyList<RequisitoEfectivo> Resolver(
         IEnumerable<RequisitoEnCapa> capas,
         Guid contratoAccesoId,
+        string? paisEmpresaContratista,
         IEnumerable<ExcepcionRequisito> excepciones,
         IEnumerable<EquivalenciaDocumental> equivalencias,
+        IEnumerable<AjusteRequisitoContrato> ajustes,
         EntidadRequisito entidad,
         Guid? sujetoId,
         TipoContratacion? tipoContratacion,
@@ -71,13 +104,20 @@ public static class ResolucionRequisitosPorCapas
         ArgumentNullException.ThrowIfNull(capas);
         ArgumentNullException.ThrowIfNull(excepciones);
         ArgumentNullException.ThrowIfNull(equivalencias);
+        ArgumentNullException.ThrowIfNull(ajustes);
 
+        var ajustesVigentes = ajustes.Where(a => a.ContratoAccesoId == contratoAccesoId && a.EstaVigente(dia)).ToList();
         var candidatos = capas
             .Where(c => c.Requisito.Activo && c.Requisito.Entidad == entidad)
-            .Where(c => entidad != EntidadRequisito.Trabajador || tipoContratacion is not { } tipo
-                        || c.Requisito.TiposContratacion.Incluye(tipo))
+            .Where(c => SeLePide(entidad, c.Requisito.TiposContratacion, tipoContratacion))
+            .Where(c => entidad != EntidadRequisito.Empresa || SePideALaEmpresa(c.Requisito.SePideA, paisEmpresaContratista))
             .ToList();
-        if (candidatos.Count == 0)
+        var inclusiones = ajustesVigentes
+            .Where(a => a.Clase == ClaseAjusteRequisito.Incluir && a.Entidad == entidad && a.TipoDocumentoId is not null)
+            .Where(a => SeLePide(entidad, a.TiposContratacion ?? TiposContratacion.Todos, tipoContratacion))
+            .OrderBy(a => a.Id)
+            .ToList();
+        if (candidatos.Count == 0 && inclusiones.Count == 0)
             return [];
 
         var noAplican = excepciones
@@ -88,25 +128,100 @@ public static class ResolucionRequisitosPorCapas
         var equivalentesPorRequisito = equivalencias
             .Where(e => e.Activa)
             .ToLookup(e => e.RequisitoId, e => e.TipoDocumentoId);
+        var modificaciones = ajustesVigentes
+            .Where(a => a.Clase == ClaseAjusteRequisito.Modificar && a.RequisitoId is not null)
+            .ToLookup(a => a.RequisitoId!.Value);
 
-        return candidatos
-            .GroupBy(c => c.Requisito.TipoDocumentoId)
-            .Select(grupo =>
-            {
-                var ordenados = grupo.OrderBy(c => c.Capa).ThenBy(c => c.Requisito.Id).ToList();
-                var quitados = ordenados
-                    .Where(c => c.Requisito.NivelOrigen != NivelExigencia.N1 && noAplican.Contains(c.Requisito.Id))
-                    .ToList();
-                var exigidos = ordenados
-                    .Except(quitados)
-                    .Select(c => new NivelExigido(
-                        c.Requisito, c.Capa,
-                        equivalentesPorRequisito[c.Requisito.Id].Append(c.Requisito.TipoDocumentoId).ToHashSet()))
-                    .ToList();
-                return new RequisitoEfectivo(entidad, grupo.Key, exigidos, quitados);
-            })
+        var ordenados = candidatos.OrderBy(c => c.Capa).ThenBy(c => c.Requisito.Id).ToList();
+        var quitados = ordenados
+            .Where(c => c.Requisito.NivelOrigen != NivelExigencia.N1 && noAplican.Contains(c.Requisito.Id))
+            .ToList();
+        var niveles = ordenados
+            .Except(quitados)
+            .Select(c => (Tipo: c.Requisito.TipoDocumentoId,
+                Nivel: NivelDeCapa(c, modificaciones[c.Requisito.Id].ToList(), equivalentesPorRequisito[c.Requisito.Id])))
+            .Concat(inclusiones.Select(a => (Tipo: a.TipoDocumentoId!.Value, Nivel: NivelIncluido(a))))
+            .ToList();
+
+        return ordenados.Select(c => c.Requisito.TipoDocumentoId)
+            .Concat(inclusiones.Select(a => a.TipoDocumentoId!.Value))
+            .Distinct()
+            .Select(tipo => new RequisitoEfectivo(
+                entidad, tipo,
+                niveles.Where(n => n.Tipo == tipo).Select(n => n.Nivel).ToList(),
+                quitados.Where(c => c.Requisito.TipoDocumentoId == tipo).ToList()))
             .Where(r => r.Niveles.Count > 0)
             .OrderBy(r => r.TipoDocumentoId)
             .ToList();
     }
+
+    private static bool SeLePide(EntidadRequisito entidad, TiposContratacion mascara, TipoContratacion? tipoContratacion) =>
+        entidad != EntidadRequisito.Trabajador || tipoContratacion is not { } tipo || mascara.Incluye(tipo);
+
+    /// <summary>
+    /// <c>SePideA</c> en la Empresa contratista. Sin país se pide todo (falla cerrado); un valor que no se conoce, también.
+    /// </summary>
+    private static bool SePideALaEmpresa(DestinatarioRequisito sePideA, string? pais) => sePideA switch
+    {
+        DestinatarioRequisito.Nacionales => pais is null || string.Equals(pais, PaisNacional, StringComparison.Ordinal),
+        DestinatarioRequisito.Extranjeros => pais is null || !string.Equals(pais, PaisNacional, StringComparison.Ordinal),
+        _ => true,
+    };
+
+    private static NivelExigido NivelDeCapa(
+        RequisitoEnCapa enCapa, IReadOnlyList<AjusteRequisitoContrato> modificaciones, IEnumerable<Guid> equivalentes)
+    {
+        var requisito = enCapa.Requisito;
+        var propios = new Valores(
+            [new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses)], requisito.ToleranciaDias ?? 0, requisito.BloqueaAcceso);
+        // Decisión 2: un «Modificar» sustituye los valores de su nivel. Decisión 1: en un N1 solo endurece, y se mira también la
+        // copia del nivel que guarda el ajuste. Con más de uno vigente (la base lo impide con una restricción de exclusión),
+        // tampoco relajan: falla cerrado.
+        var soloEndurece = requisito.NivelOrigen == NivelExigencia.N1 || modificaciones.Count > 1
+                           || modificaciones.Any(a => a.NivelOrigenRequisito == NivelExigencia.N1);
+        var valores = modificaciones.Count == 0 ? propios
+            : soloEndurece ? modificaciones.Aggregate(propios, (acumulado, a) => MasExigente(acumulado, Sustituidos(requisito, a)))
+            : Sustituidos(requisito, modificaciones[0]);
+        return new NivelExigido(
+            requisito, enCapa.Capa, requisito.NivelOrigen, valores.Vigencias, valores.ToleranciaDias, valores.BloqueaAcceso,
+            requisito.BloqueaPago, equivalentes.Append(requisito.TipoDocumentoId).ToHashSet());
+    }
+
+    /// <summary>
+    /// Los valores de un nivel con un «Modificar»: lo informado sustituye al del requisito. Modo y meses van juntos, y un modo
+    /// efectivo sin vencimiento no tiene tolerancia, tampoco la heredada (contrato de <see cref="ValoresModificadosRequisito"/>).
+    /// </summary>
+    private static Valores Sustituidos(RequisitoPlantilla requisito, AjusteRequisitoContrato ajuste)
+    {
+        var vigencia = ajuste.ModoVigencia is { } modo
+            ? new VigenciaNivel(modo, ajuste.VigenciaMeses)
+            : new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses);
+        var tolerancia = vigencia.Modo == ModoVigenciaRequisito.SinVencimiento ? 0 : ajuste.ToleranciaDias ?? requisito.ToleranciaDias ?? 0;
+        return new Valores([vigencia], tolerancia, ajuste.BloqueaAcceso ?? requisito.BloqueaAcceso);
+    }
+
+    /// <summary>
+    /// Lo más exigente de dos juegos de valores, campo a campo: la menor tolerancia, bloquea si alguno bloquea y las dos vigencias,
+    /// para que quien evalúa valore cada evidencia con la que peor la deja. Así nada de lo que relaja cuenta.
+    /// </summary>
+    private static Valores MasExigente(Valores a, Valores b) =>
+        new(a.Vigencias.Concat(b.Vigencias).Distinct().ToList(), Math.Min(a.ToleranciaDias, b.ToleranciaDias), a.BloqueaAcceso || b.BloqueaAcceso);
+
+    /// <summary>
+    /// El nivel que añade un «Incluir»: N3, sin equivalencias (apuntan a requisitos de plantilla). El esquema de la #78 garantiza
+    /// modo y bloqueo con CHECK; si faltaran, sin modo se toma «Lo pone el documento» (sin fecha no acredita) y sin bloqueo, bloquea.
+    /// </summary>
+    private static NivelExigido NivelIncluido(AjusteRequisitoContrato inclusion)
+    {
+        var modo = inclusion.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento;
+        var meses = modo == ModoVigenciaRequisito.Fija ? inclusion.VigenciaMeses : null;
+        var tolerancia = modo == ModoVigenciaRequisito.SinVencimiento ? 0 : inclusion.ToleranciaDias ?? 0;
+        // shortcut: el «Incluir» aún no guarda BloqueaPago, ámbito ni criterio (decisión 6 del 2026-12-03, PR de esquema aparte):
+        // el bloqueo de pago se da por cierto (falla cerrado) y ámbito y criterio no los lee esta resolución.
+        return new NivelExigido(
+            null, null, inclusion.NivelOrigenRequisito, [new VigenciaNivel(modo, meses)], tolerancia,
+            inclusion.BloqueaAcceso ?? true, BloqueaPago: true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value });
+    }
+
+    private sealed record Valores(IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso);
 }

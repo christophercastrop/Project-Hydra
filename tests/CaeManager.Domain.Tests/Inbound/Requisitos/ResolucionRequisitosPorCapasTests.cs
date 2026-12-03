@@ -39,9 +39,10 @@ public class ResolucionRequisitosPorCapasTests
     private static IReadOnlyList<RequisitoEfectivo> Resolver(
         IEnumerable<RequisitoEnCapa> capas, IEnumerable<ExcepcionRequisito>? excepciones = null,
         IEnumerable<EquivalenciaDocumental>? equivalencias = null, EntidadRequisito entidad = EntidadRequisito.Trabajador,
-        Guid? sujeto = null, TipoContratacion? tipoContratacion = null) =>
+        Guid? sujeto = null, TipoContratacion? tipoContratacion = null, IEnumerable<AjusteRequisitoContrato>? ajustes = null,
+        string? pais = null) =>
         ResolucionRequisitosPorCapas.Resolver(
-            capas, Contrato, excepciones ?? [], equivalencias ?? [], entidad, sujeto, tipoContratacion, Hoy);
+            capas, Contrato, pais, excepciones ?? [], equivalencias ?? [], ajustes ?? [], entidad, sujeto, tipoContratacion, Hoy);
 
     [Fact]
     public void Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_con_sus_dos_niveles_y_bloquea_si_alguno_bloquea()
@@ -55,7 +56,7 @@ public class ResolucionRequisitosPorCapasTests
 
         efectivo.CubreNiveles.Should().Be(2);
         efectivo.Niveles.Select(n => n.Requisito).Should().Equal(delCentro, delCliente);
-        efectivo.Niveles.Select(n => n.Requisito.VigenciaMeses).Should().Equal(24, 12);
+        efectivo.Niveles.Select(n => n.Vigencias.Single().Meses).Should().Equal(24, 12);
         efectivo.BloqueaAcceso.Should().BeTrue("basta con que un nivel bloquee (Q13)");
         efectivo.BloqueaPago.Should().BeFalse();
     }
@@ -166,5 +167,187 @@ public class ResolucionRequisitosPorCapasTests
 
         efectivo.Niveles[0].TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id, equivalente.Id]);
         efectivo.Niveles[1].TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
+    }
+
+    // B-15b: país de la Empresa contratista, ajustes «Modificar» e «Incluir».
+
+    private static TipoDocumento TipoConTolerancia(AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
+    {
+        var tipo = Tipo(ambito);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        return tipo;
+    }
+
+    private static AjusteRequisitoContrato Modificar(
+        RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores, DateOnly? desde = null, Guid? contrato = null) =>
+        AjusteRequisitoContrato.Modificar(
+            contrato ?? Contrato, requisito, tipo, valores, "Andamio a más de 6 m", Guid.NewGuid(), desde ?? Hoy, null, Hoy);
+
+    private static AjusteRequisitoContrato Incluir(TipoDocumento tipo, AtributosInclusionRequisito atributos, DateOnly? desde = null) =>
+        AjusteRequisitoContrato.Incluir(Contrato, tipo, atributos, "Lo pide la dirección de la obra", Guid.NewGuid(), desde ?? Hoy, null, Hoy);
+
+    [Fact]
+    public void Las_capas_de_Actividad_y_de_riesgo_suman_niveles_del_mismo_tipo()
+    {
+        var tipo = Tipo();
+        var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
+        var porActividad = _cliente.AnadirRequisito(tipo, null, Basicos with { Origen = OrigenRequisito.ExigenciaN3 });
+        var porRiesgo = _cliente.AnadirRequisito(Tipo(), null, Basicos with { Origen = OrigenRequisito.ExigenciaN3 });
+
+        var efectivos = Resolver([
+            EnCapa(_centro, delCentro),
+            new RequisitoEnCapa(porActividad, TipoPlantillaRequisitos.PorActividad),
+            new RequisitoEnCapa(porRiesgo, TipoPlantillaRequisitos.PorRiesgo),
+        ]);
+
+        efectivos.Should().HaveCount(2);
+        efectivos.Single(r => r.TipoDocumentoId == tipo.Id).Niveles.Select(n => n.Capa)
+            .Should().Equal(TipoPlantillaRequisitos.PorActividad, TipoPlantillaRequisitos.DeCentro);
+    }
+
+    [Fact]
+    public void En_la_Empresa_contratista_SePideA_se_lee_con_el_pais_del_contrato_y_sin_pais_se_pide_todo()
+    {
+        var nacionales = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), null, Basicos with { SePideA = DestinatarioRequisito.Nacionales });
+        var extranjeros = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), null, Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
+        var todos = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), null, Basicos);
+        var capas = new[] { nacionales, extranjeros, todos }.Select(r => EnCapa(_centro, r)).ToList();
+
+        Resolver(capas, entidad: EntidadRequisito.Empresa, pais: "ES").Select(r => r.TipoDocumentoId)
+            .Should().BeEquivalentTo([nacionales.TipoDocumentoId, todos.TipoDocumentoId]);
+        Resolver(capas, entidad: EntidadRequisito.Empresa, pais: "PT").Select(r => r.TipoDocumentoId)
+            .Should().BeEquivalentTo([extranjeros.TipoDocumentoId, todos.TipoDocumentoId]);
+        Resolver(capas, entidad: EntidadRequisito.Empresa, pais: null)
+            .Should().HaveCount(3, "sin país también se exigen los requisitos por país (decisión 3 del 2026-12-03)");
+    }
+
+    [Fact]
+    public void En_el_Trabajador_el_pais_de_la_Empresa_contratista_no_se_lee()
+    {
+        var soloNacionales = _centro.AnadirRequisito(Tipo(), null, Basicos with { SePideA = DestinatarioRequisito.Nacionales });
+
+        Resolver([EnCapa(_centro, soloNacionales)], pais: "PT").Should().ContainSingle("en el Trabajador decide TiposContratacion");
+    }
+
+    [Fact]
+    public void Un_Modificar_sustituye_los_valores_de_su_nivel_y_el_otro_nivel_sigue_contando()
+    {
+        var tipo = TipoConTolerancia();
+        var delCentro = _centro.AnadirRequisito(tipo, null,
+            Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12, ToleranciaDias = 15, BloqueaAcceso = true });
+        var delCliente = _cliente.AnadirRequisito(tipo, null,
+            Basicos with { Origen = OrigenRequisito.ExigenciaN3, ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 24 });
+        var ajuste = Modificar(delCentro, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 36, 30, false));
+
+        var efectivo = Resolver([EnCapa(_centro, delCentro), EnCapa(_cliente, delCliente)], ajustes: [ajuste]).Single();
+
+        var centro = efectivo.Niveles.Single(n => n.Requisito == delCentro);
+        centro.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.Fija, 36));
+        centro.ToleranciaDias.Should().Be(30, "en un nivel que no es N1 el ajuste sustituye, también si relaja (decisión 2)");
+        centro.BloqueaAcceso.Should().BeFalse();
+        efectivo.Niveles.Single(n => n.Requisito == delCliente).Vigencias
+            .Should().Equal([new VigenciaNivel(ModoVigenciaRequisito.Fija, 24)], "el ajuste solo toca su nivel");
+    }
+
+    [Fact]
+    public void Un_Modificar_que_pasa_a_sin_vencimiento_quita_tambien_la_tolerancia_heredada()
+    {
+        var tipo = TipoConTolerancia();
+        var requisito = _centro.AnadirRequisito(tipo, null,
+            Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12, ToleranciaDias = 15 });
+        var ajuste = Modificar(requisito, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, null));
+
+        var nivel = Resolver([EnCapa(_centro, requisito)], ajustes: [ajuste]).Single().Niveles.Single();
+
+        nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.SinVencimiento, null));
+        nivel.ToleranciaDias.Should().Be(0);
+    }
+
+    [Fact]
+    public void Un_Modificar_de_otro_contrato_que_no_ha_empezado_o_de_un_requisito_que_no_alcanza_no_cambia_nada()
+    {
+        var tipo = Tipo();
+        var requisito = _centro.AnadirRequisito(tipo, null, Basicos with { BloqueaAcceso = true });
+        var tipoOtro = Tipo();
+        var otro = _centro.AnadirRequisito(tipoOtro, null, Basicos);
+        var valores = new ValoresModificadosRequisito(null, null, null, false);
+
+        Resolver([EnCapa(_centro, requisito)], ajustes: [Modificar(requisito, tipo, valores, contrato: Guid.NewGuid())])
+            .Single().BloqueaAcceso.Should().BeTrue();
+        Resolver([EnCapa(_centro, requisito)], ajustes: [Modificar(requisito, tipo, valores, desde: Hoy.AddDays(1))])
+            .Single().BloqueaAcceso.Should().BeTrue();
+        Resolver([EnCapa(_centro, requisito)], ajustes: [Modificar(otro, tipoOtro, new ValoresModificadosRequisito(null, null, null, true))])
+            .Select(r => r.TipoDocumentoId).Should().Equal([tipo.Id], "un ajuste sobre un requisito que no alcanza no lo añade");
+    }
+
+    [Fact]
+    public void Un_Modificar_sobre_un_N1_solo_endurece_y_lo_que_relaja_se_ignora()
+    {
+        var tipo = TipoConTolerancia();
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.LegalN1, ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12, ToleranciaDias = 10, BloqueaAcceso = true });
+
+        var relaja = Modificar(n1, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, 30, false));
+        var relajado = Resolver([EnCapa(_centro, n1)], ajustes: [relaja]).Single().Niveles.Single();
+        relajado.BloqueaAcceso.Should().BeTrue("un N1 no deja de bloquear por un ajuste (decisión 1 del 2026-12-03)");
+        relajado.ToleranciaDias.Should().Be(10);
+        relajado.Vigencias.Should().Contain(new VigenciaNivel(ModoVigenciaRequisito.Fija, 12),
+            "la vigencia del requisito sigue valiendo: cada evidencia se valora con la que peor la deja");
+
+        var endurece = Modificar(n1, tipo, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
+        var endurecido = Resolver([EnCapa(_centro, n1)], ajustes: [endurece]).Single().Niveles.Single();
+        endurecido.ToleranciaDias.Should().Be(0);
+        endurecido.Vigencias.Should().Contain(new VigenciaNivel(ModoVigenciaRequisito.Fija, 6));
+    }
+
+    [Fact]
+    public void Un_Modificar_puede_hacer_bloquear_un_N1_que_no_bloqueaba()
+    {
+        var tipo = Tipo();
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1), Basicos with { Origen = OrigenRequisito.LegalN1 });
+
+        Resolver([EnCapa(_centro, n1)], ajustes: [Modificar(n1, tipo, new ValoresModificadosRequisito(null, null, null, true))])
+            .Single().BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Un_Incluir_vigente_anade_un_nivel_N3_que_bloquea_el_pago_y_se_suma_al_de_la_capa()
+    {
+        var tipo = Tipo();
+        var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
+        var soloAutonomos = Tipo();
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, null, true, TiposContratacion.Todos));
+        var deAutonomos = Incluir(soloAutonomos, new AtributosInclusionRequisito(
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo));
+        var futuro = Incluir(Tipo(), new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos),
+            desde: Hoy.AddDays(1));
+
+        var efectivos = Resolver([EnCapa(_centro, delCentro)], ajustes: [incluido, deAutonomos, futuro],
+            tipoContratacion: TipoContratacion.CuentaAjena);
+
+        var efectivo = efectivos.Should().ContainSingle("la máscara de contratación y la vigencia del ajuste cuentan").Subject;
+        efectivo.CubreNiveles.Should().Be(2);
+        var nivel = efectivo.Niveles.Single(n => n.Requisito is null);
+        nivel.NivelOrigen.Should().Be(NivelExigencia.N3);
+        nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.Fija, 6));
+        nivel.BloqueaAcceso.Should().BeTrue();
+        nivel.BloqueaPago.Should().BeTrue("sin la columna de la decisión 6, lo que decide un bloqueo falla cerrado");
+        nivel.TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
+        Resolver([], ajustes: [incluido], entidad: EntidadRequisito.Empresa).Should().BeEmpty("se pide al sujeto de su tipo");
+    }
+
+    [Fact]
+    public void Un_No_aplica_quita_el_nivel_aunque_tenga_un_Modificar_y_nunca_quita_un_nivel_incluido()
+    {
+        var tipo = Tipo();
+        var requisito = _centro.AnadirRequisito(tipo, null, Basicos);
+        var modificado = Modificar(requisito, tipo, new ValoresModificadosRequisito(null, null, null, true));
+
+        Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [modificado]).Should().BeEmpty();
+
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos));
+        var efectivo = Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [incluido]).Single();
+        efectivo.Niveles.Should().ContainSingle().Which.Requisito.Should().BeNull();
+        efectivo.NivelesNoAplica.Select(n => n.Requisito).Should().Equal(requisito);
     }
 }

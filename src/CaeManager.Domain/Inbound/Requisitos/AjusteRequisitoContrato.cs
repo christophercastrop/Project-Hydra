@@ -23,7 +23,7 @@ public enum ClaseAjusteRequisito
 /// Nulo es «el del requisito»; al menos uno va informado. Una <see cref="ToleranciaDias"/> de 0 quita la tolerancia en ese
 /// contrato.
 /// <para>
-/// <b>Cómo se combinan con los del requisito</b> (lo que leerá B-15b). <see cref="ModoVigencia"/> y
+/// <b>Cómo se combinan con los del requisito</b> (lo que lee <see cref="ResolucionRequisitosPorCapas"/>). <see cref="ModoVigencia"/> y
 /// <see cref="VigenciaMeses"/> se sustituyen juntos: con un modo informado, los meses son los del ajuste (nulo si el modo no
 /// es fijo), nunca los del requisito; sin modo, no hay meses. Un modo efectivo sin vencimiento no tiene tolerancia, tampoco
 /// la heredada del requisito. La tolerancia efectiva vuelve a aplicar R-6 sobre el tipo de ese momento, como
@@ -61,8 +61,9 @@ public sealed record AtributosInclusionRequisito(
 /// N3 (PB-6): es exigencia del Tenant TCE en ese contrato, nunca obligación legal; su sujeto sale del tipo de documento,
 /// como en <see cref="RequisitoPlantilla.EntidadDe"/>. Un ajuste de modificación copia el nivel del requisito en
 /// <see cref="NivelOrigenRequisito"/>, que una FK compuesta con <c>ON UPDATE CASCADE</c> mantiene al día como en
-/// <see cref="ExcepcionRequisito"/>; ninguna regla lo usa todavía: si un N1 admite que se relaje en un contrato no está
-/// fijado (B-15b).
+/// <see cref="ExcepcionRequisito"/>. Sobre un N1 el ajuste solo puede endurecer (decisión del 2026-12-03): este dominio aún no
+/// lo impide al crear, y la resolución por capas falla cerrado al leer, ignorando lo que relajaría (también si esta copia dice
+/// N1).
 /// </para>
 ///
 /// <para>
@@ -74,9 +75,9 @@ public sealed record AtributosInclusionRequisito(
 /// </para>
 ///
 /// <para>
-/// <b>Retirar es editar con fin hoy (D-23)</b>, sin estado Retirado ni borrado (<see cref="Retirar"/>). Qué ajustes cuentan
-/// en la resolución por capas, y si el requisito modificado alcanza de verdad al contrato, lo decide B-15b: este incremento
-/// solo fija el esquema y las invariantes de una fila.
+/// <b>Retirar es editar con fin hoy (D-23)</b>, sin estado Retirado ni borrado (<see cref="Retirar"/>). En la resolución por
+/// capas (<see cref="ResolucionRequisitosPorCapas"/>) cuentan los del contrato vigentes ese día; una modificación sobre un
+/// requisito que no alcanza al contrato no lo añade.
 /// </para>
 /// </summary>
 public sealed class AjusteRequisitoContrato : EntidadBase
@@ -185,7 +186,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     /// <para>
     /// Uno que aún no ha empezado no se retira: acabarlo hoy lo dejaría acabando antes de empezar. Tampoco se puede anular
     /// sin que valga al menos un día, porque no hay estado de anulado ni borrado. Cómo se anula un ajuste futuro no está
-    /// fijado (lo decide B-15b o el Command que lo escriba); hasta entonces, se acorta a un solo día.
+    /// fijado (pendiente de Chris desde el 2026-12-03); hasta entonces, se acorta a un solo día.
     /// </para>
     /// </summary>
     public void Retirar(DateOnly hoy)
