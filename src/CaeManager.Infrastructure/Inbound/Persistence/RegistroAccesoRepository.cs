@@ -48,7 +48,8 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             return false;
         }
         // IN-44, parte 2b2: la base rechaza el registro de una Empresa contratista que no participa en el contrato. Sigue
-        // siendo un error (la aptitud por participación y su mensaje llegan con la parte 2c), pero el lote se descarta para
+        // siendo un error (su mensaje de dominio llega con la parte 2c2; desde la 2c1 la Empresa contratista del registro es la
+        // de una participación vigente del contrato, así que no debería ocurrir), pero el lote se descarta para
         // que el siguiente guardado del circuito no lo reintente.
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {

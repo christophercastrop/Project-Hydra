@@ -45,10 +45,12 @@ internal sealed record RequisitoPendienteEvaluado(
 internal sealed record EvaluacionAptitudCentro(
     IReadOnlyList<AptitudTrabajadorEvaluada> Trabajadores,
     IReadOnlyDictionary<Guid, ContratoAcceso> ContratosPorId,
-    IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> Identidades)
+    IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> Identidades,
+    IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), Guid> EmpresasContratistas)
 {
     public static EvaluacionAptitudCentro Vacia { get; } = new(
-        [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>());
+        [], new Dictionary<Guid, ContratoAcceso>(), new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>(),
+        new Dictionary<(Guid Trabajador, Guid Contrato), Guid>());
 }
 
 /// <summary>Qué alcance acota los contratos que entran en la evaluación.</summary>
@@ -117,11 +119,18 @@ internal sealed class EvaluadorAptitudInbound(
         // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
         // veredicto se recalcula en cada lectura, también en la portería).
         var hoy = DiaDeNegocio.Hoy();
-        var candidatos = await contratosContext.ContratosAcceso.AsNoTracking()
-            .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
+        // IN-44, parte 2c1 (DECISION_LOG 2026-12-02, D1 y D3): cuenta el contrato Activo y vigente que tiene hoy alguna
+        // participación vigente y vinculada con su Tenant TEC. El que no tiene ninguna (retiradas, anuladas, sin empezar o sin
+        // vincular) pasa a los que no cuentan: de él no sale ninguna fila ni ninguna acreditación positiva.
+        var activosYVigentes = await contratosContext.ContratosAcceso.AsNoTracking()
+            .Include(c => c.Participaciones)
+            .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo)
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
+        var candidatos = activosYVigentes
+            .Where(c => c.Participaciones.Any(p => p.TenantContratistaId is not null && p.VigenteEn(hoy)))
+            .ToList();
 
         var contratos = new List<ContratoAcceso>();
         foreach (var contrato in candidatos)
@@ -189,43 +198,55 @@ internal sealed class EvaluadorAptitudInbound(
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
         var identidades = new Dictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound>();
+        var empresasCitadas = new Dictionary<(Guid Trabajador, Guid Contrato), Guid>();
         var empresasPorTrabajador = new Dictionary<Guid, List<Guid>>();
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
         // Junto con la identidad (nombre y documento) que trae su evidencia más reciente: la proyección restringida cita ese contrato.
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
+        var exigidosEmpresa = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
+        var exigidosTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
         foreach (var contrato in contratos)
         {
-            var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var evaluadasEmpresa = Evaluar(
-                exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList(),
-                delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista);
-            var exigidosTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
-
-            foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
+            // Cada Tenant TEC cuenta en el contrato por su participación vigente (IN-44, D1 y D3). Las evidencias de un Tenant TEC
+            // que no la tiene hoy (retirada, anulada, sin empezar, o más de una: no se elige) no dan fila ni acreditan nada aquí,
+            // aunque otra participación del contrato siga activa. Los requisitos de Empresa se evalúan con las de su Tenant TEC, y
+            // la Empresa contratista que se cita es la de esa participación.
+            foreach (var delTenantTec in evidencias.Where(e => e.ContratoAccesoId == contrato.Id).GroupBy(e => e.TenantOrigenId))
             {
-                var propias = porTrabajador.ToList();
-                // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
-                // acreditación positiva. Los del propio contrato ya están en `propias`.
-                var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                var evaluadas = evaluadasEmpresa.Concat(
-                    Evaluar(exigidosTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
-                        ajenas.Select(e => e.Id).ToHashSet())).ToList();
-                var identidad = propias.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).First();
-                identidades[(porTrabajador.Key, contrato.Id)] = identidad;
-                var fila = Resumir(porTrabajador.Key, identidad, contrato, evaluadas, hoy);
+                if (contrato.ParticipacionVigenteDe(delTenantTec.Key, hoy) is not { } participacion)
+                    continue;
 
-                // Decisión del 2026-11-17 (P3, punto 4 y ronda 7): con varios contratos en el Centro, el Trabajador toma el estado
-                // menos favorable de todos. Con el mismo estado gana la fila cuyo estado procede de las evidencias propias de su
-                // contrato (no de un «No apto» ajeno); si no hay ninguna así, o hay varias, se queda la primera (la más reciente).
-                if (!filas.TryGetValue(porTrabajador.Key, out var previa)
-                    || fila.Dto.Estado > previa.Dto.Estado
-                    || (fila.Dto.Estado == previa.Dto.Estado && previa.ContratoOrigenAjenoId is not null && fila.ContratoOrigenAjenoId is null))
-                    filas[porTrabajador.Key] = fila;
-                if (!empresasPorTrabajador.TryGetValue(porTrabajador.Key, out var empresas))
-                    empresasPorTrabajador[porTrabajador.Key] = empresas = [];
-                if (!empresas.Contains(contrato.EmpresaContratistaId))
-                    empresas.Add(contrato.EmpresaContratistaId);
-                masRecientePorTrabajador.TryAdd(porTrabajador.Key, (contrato, identidad));
+                var evaluadasEmpresa = Evaluar(
+                    exigidosEmpresa, delTenantTec.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
+                    SujetoDelRequisitoInbound.EmpresaContratista);
+
+                foreach (var porTrabajador in delTenantTec.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
+                {
+                    var propias = porTrabajador.ToList();
+                    // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
+                    // acreditación positiva. Los del propio contrato ya están en `propias`.
+                    var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
+                    var evaluadas = evaluadasEmpresa.Concat(
+                        Evaluar(exigidosTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
+                            ajenas.Select(e => e.Id).ToHashSet())).ToList();
+                    var identidad = propias.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).First();
+                    identidades[(porTrabajador.Key, contrato.Id)] = identidad;
+                    empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
+                    var fila = Resumir(porTrabajador.Key, identidad, contrato, participacion.EmpresaContratistaId, evaluadas, hoy);
+
+                    // Decisión del 2026-11-17 (P3, punto 4 y ronda 7): con varios contratos en el Centro, el Trabajador toma el estado
+                    // menos favorable de todos. Con el mismo estado gana la fila cuyo estado procede de las evidencias propias de su
+                    // contrato (no de un «No apto» ajeno); si no hay ninguna así, o hay varias, se queda la primera (la más reciente).
+                    if (!filas.TryGetValue(porTrabajador.Key, out var previa)
+                        || fila.Dto.Estado > previa.Dto.Estado
+                        || (fila.Dto.Estado == previa.Dto.Estado && previa.ContratoOrigenAjenoId is not null && fila.ContratoOrigenAjenoId is null))
+                        filas[porTrabajador.Key] = fila;
+                    if (!empresasPorTrabajador.TryGetValue(porTrabajador.Key, out var empresas))
+                        empresasPorTrabajador[porTrabajador.Key] = empresas = [];
+                    if (!empresas.Contains(participacion.EmpresaContratistaId))
+                        empresas.Add(participacion.EmpresaContratistaId);
+                    masRecientePorTrabajador.TryAdd(porTrabajador.Key, (contrato, identidad));
+                }
             }
         }
 
@@ -237,7 +258,7 @@ internal sealed class EvaluadorAptitudInbound(
                 masRecientePorTrabajador[par.Key].Identidad,
                 par.Value.Pendientes))
             .ToList();
-        return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades);
+        return new EvaluacionAptitudCentro(trabajadores, contratosPorId, identidades, empresasCitadas);
     }
 
     private async Task<IReadOnlyList<RequisitoPlantilla>> RequisitosQueBloqueanAsync(
@@ -282,7 +303,8 @@ internal sealed class EvaluadorAptitudInbound(
             .ToList();
 
     private static FilaInterna Resumir(
-        Guid trabajadorId, EvidenciaInbound identidad, ContratoAcceso contrato, IReadOnlyList<Evaluado> evaluadas, DateOnly hoy)
+        Guid trabajadorId, EvidenciaInbound identidad, ContratoAcceso contrato, Guid empresaContratistaId, IReadOnlyList<Evaluado> evaluadas,
+        DateOnly hoy)
     {
         // Las evaluaciones de la Empresa contratista van primero en la lista: lo que deja fuera a todos (D3) se cita antes que
         // lo propio del Trabajador.
@@ -321,7 +343,7 @@ internal sealed class EvaluadorAptitudInbound(
 
         return new FilaInterna(
             new AptoHoyDto(
-                trabajadorId, identidad.SujetoNombre, identidad.SujetoDocumentoIdentidad, contrato.Id, contrato.EmpresaContratistaId,
+                trabajadorId, identidad.SujetoNombre, identidad.SujetoDocumentoIdentidad, contrato.Id, empresaContratistaId,
                 contrato.Tipo, estado,
                 peor?.Nombre, peor?.Sujeto, causa, fecha),
             origenAjeno, pendientes);

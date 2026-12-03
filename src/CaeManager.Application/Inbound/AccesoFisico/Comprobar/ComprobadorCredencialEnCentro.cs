@@ -74,10 +74,13 @@ internal sealed class ComprobadorCredencialEnCentro(
         var evaluacion = await evaluador.EvaluarAsync(
             centroId, credencial.TrabajadorOrigenId, cancellationToken,
             completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
-        // El Trabajador es el de la credencial solo si el contrato que da su estado es con el mismo Tenant TEC.
+        // El Trabajador es el de la credencial solo si el estado lo da la participación vigente de su mismo Tenant TEC en ese
+        // contrato (IN-44, parte 2c1): con la participación retirada, anulada o sin empezar no hay aptitud, aunque el contrato
+        // siga vinculado con ese Tenant y otra de sus participaciones esté activa.
         var aptitud = evaluacion.Trabajadores.SingleOrDefault(a => a.Dto.TrabajadorId == credencial.TrabajadorOrigenId
             && evaluacion.ContratosPorId.TryGetValue(a.Dto.ContratoAccesoId, out var contrato)
-            && contrato.TenantContratistaId == credencial.TenantOrigenId);
+            && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
+            && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
         return new CredencialComprobada(credencial, fechaMaxima, aptitud);
     }

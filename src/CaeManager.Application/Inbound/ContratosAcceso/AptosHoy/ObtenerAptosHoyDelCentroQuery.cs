@@ -115,7 +115,12 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// alcance o un usuario de portal dan una lista vacía, sin decir cuál de las condiciones falla.
 ///
 /// <para>
-/// <b>Regla.</b> Por cada contrato de acceso Activo, vinculado y vigente hoy en el Centro, y cada requisito activo que bloquea
+/// <b>Regla.</b> Cuenta el contrato de acceso Activo y vigente hoy en el Centro, y dentro de él cada Tenant TEC por su
+/// participación vigente hoy (IN-44, parte 2c1; DECISION_LOG 2026-12-02, D1 y D3:
+/// <see cref="ContratoAcceso.ParticipacionVigenteDe"/>): empezada y Activa, o Retirada con hoy anterior a su retirada; la
+/// Anulada, nunca. Las evidencias de un Tenant TEC sin participación vigente en el contrato no dan fila ni acreditan nada, aunque
+/// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
+/// La Empresa contratista de la fila es la de esa participación. Por cada uno, y cada requisito activo que bloquea
 /// (plantilla del Centro y exigencias del Cliente empresarial): hay una evidencia Aceptada del mismo tipo de documento y
 /// vigente hoy, Apto; vencida dentro de <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10); si no,
 /// NoApto. Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
@@ -190,8 +195,10 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
         // La restricción va antes de ordenar: el orden no puede delatar un «en tolerancia» que la proyección restringida oculta.
         return evaluacion.Trabajadores
             .Select(x => completa
-                ? CitarElContratoDelNoApto(x.Dto, x.ContratoOrigenAjenoId, evaluacion.ContratosPorId, evaluacion.Identidades)
-                : Restringida(x.Dto, x.ContratoMasReciente, x.IdentidadMasReciente))
+                ? CitarElContratoDelNoApto(x.Dto, x.ContratoOrigenAjenoId, evaluacion)
+                : Restringida(
+                    x.Dto, x.ContratoMasReciente, evaluacion.EmpresasContratistas[(x.Dto.TrabajadorId, x.ContratoMasReciente.Id)],
+                    x.IdentidadMasReciente))
             .OrderByDescending(f => f.Estado).ThenBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.TrabajadorId)
             .ToList();
     }
@@ -203,18 +210,18 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// Empresa en el listado, y la fila se queda con el contrato que la produjo.
     /// </summary>
     private static AptoHoyDto CitarElContratoDelNoApto(
-        AptoHoyDto fila, Guid? contratoOrigenId, IReadOnlyDictionary<Guid, ContratoAcceso> contratos,
-        IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> identidades)
+        AptoHoyDto fila, Guid? contratoOrigenId, EvaluacionAptitudCentro evaluacion)
     {
         if (contratoOrigenId is not { } origen
-            || !contratos.TryGetValue(origen, out var citado)
-            || !identidades.TryGetValue((fila.TrabajadorId, origen), out var identidad))
+            || !evaluacion.ContratosPorId.TryGetValue(origen, out var citado)
+            || !evaluacion.Identidades.TryGetValue((fila.TrabajadorId, origen), out var identidad)
+            || !evaluacion.EmpresasContratistas.TryGetValue((fila.TrabajadorId, origen), out var empresaCitada))
             return fila;
 
         return fila with
         {
             ContratoAccesoId = citado.Id,
-            EmpresaContratistaId = citado.EmpresaContratistaId,
+            EmpresaContratistaId = empresaCitada,
             TipoContrato = citado.Tipo,
             Nombre = identidad.SujetoNombre,
             DocumentoIdentidad = identidad.SujetoDocumentoIdentidad,
@@ -228,10 +235,10 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// estado menos favorable: citar estos delataría en qué contrato está el «en tolerancia» o el motivo (decisión del 2026-11-17,
     /// P3, puntos 5 y revisión de la ronda 6).
     /// </summary>
-    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, EvidenciaInbound identidad) => fila with
+    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, Guid empresaId, EvidenciaInbound identidad) => fila with
     {
         ContratoAccesoId = masReciente.Id,
-        EmpresaContratistaId = masReciente.EmpresaContratistaId,
+        EmpresaContratistaId = empresaId,
         Nombre = identidad.SujetoNombre,
         DocumentoIdentidad = DniParcialAptosHoy.Enmascarar(identidad.SujetoDocumentoIdentidad),
         TipoContrato = null,
