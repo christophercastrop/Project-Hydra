@@ -161,7 +161,8 @@ public partial class PanelDarAcceso
                 return;
             }
 
-            _operaciones = (await Mediator.Send(new ObtenerPersonasConCarteraQuery(TenantId)))
+            // Sin Tenant (/solicitudes-cartera), la unión se pide de forma explícita: la Query falla cerrado sin ella.
+            _operaciones = (await Mediator.Send(new ObtenerPersonasConCarteraQuery(TenantId, TodosLosTenantsOperados: TenantId is null)))
                 .Where(o => o.Principal?.UsuarioId == usuarioId.Value)
                 .ToList();
             // Las propuestas sin responder solo se pintan en la forma completa: en la cabecera no se leen.

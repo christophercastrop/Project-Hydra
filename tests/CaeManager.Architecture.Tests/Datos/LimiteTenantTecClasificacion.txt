@@ -1,11 +1,14 @@
 # D3: clasificación de cada Command de Application frente al límite del Tenant TEC participante sin línea Outbound
 # vigente (DN-4, DN-7). Nombre corto, tabulador, clase y, en abierto, pendiente y donde haga falta, tabulador y motivo.
-# La compara LimiteTenantTecClasificacionTests: cerrado-behavior (RegistroLimiteTenantTec.CerradasSinLinea),
+# La compara LimiteTenantTecClasificacionTests: cerrado-behavior (RegistroLimiteTenantTec.CierraSinLinea: la lista
+# explícita CerradasSinLinea y, por DN-4 (a), todo Command de Outbound salvo lo abierto por una decisión),
 # cerrado-datos (ILimiteTenantTecSegunDatos), cerrado-handler (su handler recibe IOutboundCerradoTenantTec) y pendiente
 # (RegistroLimiteTenantTec.PendientesDeDecision) tienen que ser lo que el código aplica, y también abierto cuando lo abre una decisión
 # (RegistroLimiteTenantTec.AbiertasAlTenantTec: Subcontratas por D5, salvo crear, editar y restaurar una Subcontrata con
-# Clientes empresariales, cerrados por datos o en su handler como en Empresas); abierto lleva motivo; no-aplica
-# es lo que no es un alta de Outbound de D3 (el resto de Outbound queda al punto de integración de PeticionDeOutbound).
+# Clientes empresariales, cerrados por datos o en su handler como en Empresas; RegistroLimiteTenantTec.BajasAbiertasDeOutbound:
+# las bajas de Outbound que DN-7 permite); abierto lleva motivo; no-aplica es lo que no es de Outbound, o lo es pero
+# D3 lo deja pasar siempre (autoservicio, Inbound, RegistroLimiteTenantTec.ActosGlobalesDePlataforma) o PeticionDeOutbound
+# lo deja en Facturación.
 # Un Command nuevo da rojo hasta que se clasifique aquí. Orden ordinal.
 AbrirAccesoSoporteCommand	no-aplica	acto del Actor de Plataforma TALVEG (Sesión Privilegiada), no un alta de Outbound
 AbrirSesionPrivilegiadaCommand	no-aplica
@@ -26,19 +29,19 @@ ActualizarLecturaIaClienteCommand	no-aplica
 ActualizarLecturaIaGlobalCommand	no-aplica
 ActualizarLineaWhatsAppCommand	no-aplica
 ActualizarParametroSistemaCommand	no-aplica
-ActualizarPasoTareaAsistenteCommand	no-aplica
+ActualizarPasoTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ActualizarPerfilDocumentoOficialGlobalCommand	no-aplica
 ActualizarPresupuestoIaCommand	no-aplica
-ActualizarProyectoCommand	no-aplica
+ActualizarProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ActualizarSeguridadAccesoCommand	no-aplica
 ActualizarTarifaClienteCommand	no-aplica	Facturación: configuración comercial propia sobre Empresas del Tenant; fuera del cierre por decisión T-2 (a), DECISION_LOG 2026-11-19 punto 4
 ActualizarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 ActualizarVerificacionIaGlobalCommand	no-aplica
-AgregarTurnoTareaAsistenteCommand	no-aplica
+AgregarTurnoTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AgregarVersionPlantillaCommand	no-aplica
 AnadirRequisitoAPlantillaCommand	no-aplica
-AnadirRequisitoEventoCommand	no-aplica
-AnadirTrabajadorAVisitaCommand	no-aplica
+AnadirRequisitoEventoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+AnadirTrabajadorAVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AplicarDeteccionIaDocumentoCommand	no-aplica
 AplicarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AprobarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
@@ -49,7 +52,7 @@ AsignarCentrosControlAccesoCommand	no-aplica	Inbound (IComandoInbound, AF-01): f
 AsignarClienteConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarEjecutivoConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AsignarRolACuentaCommand	abierto	cambio de rol, no un alta de Outbound; su asignación automática de principal al primer usuario elegible (RelevarPrincipalAsync puede emitir una Asignación de Cartera nueva) es asumir sin baja previa y AsignacionAutomaticaDePrincipal la deniega con el Tenant beneficiario o el Tenant de origen del Operador CAE externo cerrados (R1, DECISION_LOG 2026-11-20 punto 5)
-AsignarTecnicoProyectoCommand	no-aplica
+AsignarTecnicoProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AsignarTrabajadorContratoAccesoCommand	no-aplica
 AsignarTrabajadoresAutorizacionCommand	no-aplica
 AsumirPrincipalDeOperacionCommand	cerrado-handler	asumir sin baja previa (una operación que nunca tuvo principal, o con la cartera del principal Expirada sin relevo), por el Tenant beneficiario y por el Tenant de origen del Operador CAE externo (R1, DECISION_LOG 2026-11-20 punto 5), con la misma regla con que ObtenerOperacionesSinPrincipalQuery ofrece «Asumir»; el relevo como consecuencia de una baja no pasa por aquí y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
@@ -58,24 +61,24 @@ AvisarCambioSubencargadoCommand	no-aplica
 BorrarCredencialAccesoEmpresaContrasenaCommand	no-aplica
 BuscarDatosPurgablesCommand	no-aplica
 CambiarActivacionUsuarioCommand	cerrado-handler	el traspaso al desactivar retira sin traspasar la cartera de un Tenant beneficiario cerrado o de un Operador CAE cerrado (EP-4); su relevo de principal al desactivar sigue permitido con cualquiera de los dos cerrado (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6); la asignación automática de principal al reactivar la deniegan los dos (R1, 2026-11-20 punto 5)
-CambiarActivoProveedorPlataformaCommand	no-aplica
+CambiarActivoProveedorPlataformaCommand	no-aplica	acto global del Actor de Plataforma TALVEG sin Tenant beneficiario (RegistroLimiteTenantTec.ActosGlobalesDePlataforma)
 CambiarAddOnSubidaAutomaticaCommand	no-aplica
-CambiarConectorApiProveedorPlataformaCommand	no-aplica
-CambiarEstadoAcreditacionEnCentroCommand	no-aplica
+CambiarConectorApiProveedorPlataformaCommand	no-aplica	acto global del Actor de Plataforma TALVEG sin Tenant beneficiario (RegistroLimiteTenantTec.ActosGlobalesDePlataforma)
+CambiarEstadoAcreditacionEnCentroCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CambiarEstadoConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 CambiarNivelServicioSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 CambiarPrioridadConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 CambiarSegundoFactorDelTenantPorPlataformaCommand	no-aplica
 CancelarContratoAccesoCommand	no-aplica
 CancelarPurgaCommand	no-aplica
-CancelarVisitaCommand	no-aplica
-CancelarVisitasCommand	no-aplica
+CancelarVisitaCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+CancelarVisitasCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 CerrarAccesoSoporteCommand	no-aplica
 CerrarContratoAccesoCommand	no-aplica
-CerrarProyectoCommand	no-aplica
+CerrarProyectoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 CerrarSesionPrivilegiadaCommand	no-aplica
-CompletarGestionCommand	no-aplica
-CompletarPlanTareaAsistenteCommand	no-aplica
+CompletarGestionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+CompletarPlanTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ConcederAdministradorPorPlataformaCommand	no-aplica
 ConcederAutorizacionLecturaCommand	no-aplica
 ConcederCapacidadTenantCommand	no-aplica
@@ -84,10 +87,10 @@ ConectarBuzonMicrosoft365Command	no-aplica
 ConfirmarClasificacionRuidoMensajeCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ConfirmarDocumentoPropuestoPorIaCommand	no-aplica
 ConfirmarIntencionConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-ConfirmarPlanTareaAsistenteCommand	no-aplica
+ConfirmarPlanTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ConfirmarPlantillaDocumentoVersionCommand	no-aplica
-ConfirmarSubidaDesdeExtensionCommand	no-aplica
-ConfirmarVigenciaAcreditacionCommand	no-aplica
+ConfirmarSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
+ConfirmarVigenciaAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ConfirmarYEnviarPrimerAvisoCommand	no-aplica
 ContratarLineaInboundCommand	no-aplica
 CorregirCorreoCuentaPendienteCommand	no-aplica
@@ -106,8 +109,8 @@ CrearDelegacionTenantCommand	cerrado-behavior	por el Tenant beneficiario en el b
 CrearDocumentoCommand	no-aplica
 CrearDocumentosDesdeDivisionCommand	no-aplica
 CrearEmpresaCommand	cerrado-datos	solo si la relaciona con Clientes empresariales (ILimiteTenantTecSegunDatos)
-CrearGestionesParaTrabajadorCommand	no-aplica
-CrearIncidenciaCommand	no-aplica
+CrearGestionesParaTrabajadorCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+CrearIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearLineaWhatsAppCommand	no-aplica
 CrearMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 CrearNotaInternaConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
@@ -115,17 +118,17 @@ CrearOActualizarPlantillaCredencialCommand	no-aplica
 CrearOperadorCaeExternoCommand	no-aplica	alta por el Actor de Plataforma TALVEG de un Tenant nuevo, que nace sin el marcador
 CrearPlantillaDocumentoCommand	no-aplica
 CrearPlantillaRequisitosCommand	no-aplica
-CrearProyectoCommand	no-aplica
+CrearProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearRequisitoPropioCommand	no-aplica
 CrearSubcontrataCommand	cerrado-datos	solo si la relaciona con Clientes empresariales (ILimiteTenantTecSegunDatos; D3/DN-4 y EP-4 dentro de lo que abre D5)
-CrearTareaAsistenteCommand	no-aplica
+CrearTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearTarifaClienteCommand	no-aplica	Facturación: configuración comercial propia sobre Empresas del Tenant; fuera del cierre por decisión T-2 (a), DECISION_LOG 2026-11-19 punto 4
 CrearTenantPropietarioDeOperadorCaeExternoCommand	cerrado-handler	por el Tenant de origen del Operador CAE (TenantOperadorId, EP-4); el Tenant propietario nuevo nace sin el marcador
 CrearTipoDocumentoCommand	no-aplica
 CrearTrabajadorCommand	no-aplica
 CrearUsuarioCommand	cerrado-handler	cada Asignación de Cartera del alta, por su Tenant beneficiario y por el Tenant de origen del Operador CAE (EP-4); la asignación automática de principal la deniega AsignacionAutomaticaDePrincipal por los mismos dos (R1, DECISION_LOG 2026-11-20 punto 5)
 CrearVehiculoCommand	no-aplica
-CrearVisitaCommand	no-aplica
+CrearVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 DarConsentimientoLecturaCommand	no-aplica
 DarDeAltaEmpresaContratistaCommand	no-aplica	alta de Inbound (B-06): Empresa contraparte sin rol ni Relación Empresarial con Clientes empresariales; no es un alta de Outbound de D3
 DarDeBajaAsignacionCommand	no-aplica
@@ -136,30 +139,30 @@ DecidirIncidenteSeguridadCommand	no-aplica
 DecidirTenantTceCommand	no-aplica
 DenegarSolicitudDerechoCommand	no-aplica
 DesactivarDelegacionTenantCommand	abierto	baja (DN-7: las bajas se permiten)
-DesasignarTecnicoProyectoCommand	no-aplica
+DesasignarTecnicoProyectoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 DesasignarmeDeApoyoCommand	abierto	baja (DN-7: las bajas se permiten)
 DescargarExportacionCompletaCommand	no-aplica
 DescartarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 DescartarSugerenciaGestionCorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 DescartarSugerenciaVisitaCorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-DescartarTareaAsistenteCommand	no-aplica
+DescartarTareaAsistenteCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 DesconectarBuzonCommand	no-aplica
-DeshacerCambioEstadoAcreditacionCommand	no-aplica
+DeshacerCambioEstadoAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 DeshacerDerivacionAlertaCriticaCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-DeshacerSubidaDesdeExtensionCommand	no-aplica
+DeshacerSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
 DesignarGestorCaePrincipalCommand	cerrado-handler	sin principal actual, designar es asumir la operación sin una baja previa y se deniega con el Tenant beneficiario, el Tenant de origen del Operador CAE externo o los dos cerrados (R1, DECISION_LOG 2026-11-20 punto 5); con principal actual sustituye, tiene el trato del relevo (DN-7) y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
 DiagnosticarDatosPurgablesCommand	no-aplica
 DividirAdjuntoPdfCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 EditarCanalGestionCommand	cerrado-behavior
 EditarCentroCommand	abierto	hueco declarado; editar un Centro no lo da de alta y DN-4 no decide la edición
 EditarClienteCommand	cerrado-behavior
-EditarContactoVisitaCommand	no-aplica
+EditarContactoVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EditarEmpresaCommand	cerrado-handler	solo si añade Clientes empresariales
 EditarFichaCentroCommand	abierto	hueco declarado; editar la ficha de un Centro no lo da de alta
 EditarFichaEmpresaCommand	no-aplica
 EditarFichaTrabajadorCommand	no-aplica
 EditarFichaVehiculoCommand	no-aplica
-EditarIncidenciaCommand	no-aplica
+EditarIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EditarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 EditarRequisitoPlantillaCommand	no-aplica
 EditarSubcontrataCommand	cerrado-handler	solo si añade Clientes empresariales (D3/DN-4 y EP-4 dentro de lo que abre D5)
@@ -167,19 +170,19 @@ EditarTipoDocumentoCommand	no-aplica
 EditarTrabajadorCommand	no-aplica
 EditarUsuarioCommand	abierto	cambio de datos o de rol, no un alta de Outbound; su asignación automática de principal al primer usuario elegible (RelevarPrincipalAsync puede emitir una Asignación de Cartera nueva) es asumir sin baja previa y AsignacionAutomaticaDePrincipal la deniega con el Tenant beneficiario o el Tenant de origen del Operador CAE externo cerrados (R1, DECISION_LOG 2026-11-20 punto 5)
 EditarVehiculoCommand	no-aplica
-EditarVisitaCommand	no-aplica
+EditarVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EjecutarImportacionCombinadaCommand	cerrado-behavior
 EjecutarImportacionCommand	cerrado-behavior
 EjecutarImportacionMaestraCommand	cerrado-behavior
-EjecutarPlanTareaAsistenteCommand	no-aplica
+EjecutarPlanTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EjecutarPurgaCommand	no-aplica
 ElegirAvatarPropioCommand	no-aplica
 EliminarCanalGestionCommand	abierto	baja (DN-7: las bajas se permiten)
 EliminarCentroCommand	abierto	baja (DN-7: las bajas se permiten)
 EliminarCentrosCommand	abierto	baja (DN-7: las bajas se permiten)
-EliminarClienteCommand	abierto	baja (DN-7: las bajas se permiten)
-EliminarClientesCommand	abierto	baja (DN-7: las bajas se permiten)
-EliminarContactoAgendaCommand	no-aplica
+EliminarClienteCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+EliminarClientesCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+EliminarContactoAgendaCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 EliminarContratoAccesoCommand	no-aplica
 EliminarDelegacionEmpresaUOficioCommand	no-aplica
 EliminarDocumentacionRequeridaCentroCommand	no-aplica
@@ -188,11 +191,11 @@ EliminarDocumentosCommand	no-aplica
 EliminarEmpresaCommand	no-aplica
 EliminarEmpresasCommand	no-aplica
 EliminarFiltroGuardadoCommand	no-aplica
-EliminarGestionCommand	no-aplica
-EliminarIncidenciaCommand	no-aplica
-EliminarIncidenciasCommand	no-aplica
+EliminarGestionCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+EliminarIncidenciaCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+EliminarIncidenciasCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 EliminarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-EliminarProyectoCommand	no-aplica
+EliminarProyectoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 EliminarSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 EliminarSubcontratasCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 EliminarTarifaClienteCommand	no-aplica	Facturación: configuración comercial propia sobre Empresas del Tenant; fuera del cierre por decisión T-2 (a), DECISION_LOG 2026-11-19 punto 4
@@ -205,10 +208,10 @@ EliminarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas 
 EmitirCredencialCommand	no-aplica
 EnviarMensajeNuevoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 EnviarNotificacionCompletaCommand	no-aplica
-EnviarPaqueteAcreditacionVisitaCommand	no-aplica
-EnviarReclamacionCommand	no-aplica
-EnviarReclamacionEmpresaCommand	no-aplica
-EnviarReclamacionEmpresaEmpleadoraCommand	no-aplica
+EnviarPaqueteAcreditacionVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+EnviarReclamacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+EnviarReclamacionEmpresaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+EnviarReclamacionEmpresaEmpleadoraCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EstablecerDocumentacionRequeridaCentroCommand	no-aplica
 EstablecerGestionCaeCentroCommand	no-aplica
 EstablecerRelacionDeEntradaCentroCommand	no-aplica
@@ -217,7 +220,7 @@ FijarAcuseAutomaticoBuzonCommand	no-aplica
 FijarCondicionesContratoAccesoCommand	no-aplica
 FijarDelegacionEmpresaYOficioTrabajadorCommand	no-aplica
 FijarDestinoAdjuntoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-FijarNotaContactoAgendaCommand	no-aplica
+FijarNotaContactoAgendaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 FijarPlazoRetencionDocumentosCommand	no-aplica
 FijarPlazoRetencionTipoDocumentoCommand	no-aplica
 FijarResponsableBuzonCommand	no-aplica
@@ -229,8 +232,8 @@ GenerarCodigosRecuperacionCommand	no-aplica
 GenerarDocumentoIndividualCommand	no-aplica
 GenerarRespuestaSugeridaCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 GuardarAccesoPlataformaCaeCommand	cerrado-behavior
-GuardarConexionPlataformaCaeCommand	no-aplica
-GuardarContactoAgendaCommand	no-aplica
+GuardarConexionPlataformaCaeCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+GuardarContactoAgendaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 GuardarCredencialAccesoEmpresaCommand	no-aplica
 GuardarCredencialAccesoSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 GuardarDelegacionEmpresaCommand	no-aplica
@@ -246,52 +249,52 @@ GuardarNotaInternaVehiculoCommand	no-aplica
 GuardarOficioEmpresaCommand	no-aplica
 GuardarOrdenCajasFichaCommand	no-aplica
 GuardarOrdenMenuLateralCommand	no-aplica
-GuardarPlanTareaAsistenteCommand	no-aplica
-GuardarPlantillaRequisitosEventoCommand	no-aplica
+GuardarPlanTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+GuardarPlantillaRequisitosEventoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 GuardarPlataformaCaeClienteCommand	cerrado-behavior
-GuardarPreferenciaDashboardCommand	no-aplica
+GuardarPreferenciaDashboardCommand	no-aplica	autoservicio (IComandoDeAutoservicio): preferencia del propio usuario, D3 § 3 la deja pasar aunque su área sea de Outbound
 GuardarSelloEmpresaCommand	no-aplica
 GuardarVistaRecordadaCommand	no-aplica
 IniciarLoteGeneracionDocumentosCommand	no-aplica
 IniciarTramitacionSolicitudDerechoCommand	no-aplica
-MarcarAcreditacionAceptadaCommand	no-aplica
-MarcarAcreditacionNoRequeridaCommand	no-aplica
-MarcarAcreditacionPendienteDeSubirCommand	no-aplica
-MarcarAcreditacionRechazadaCommand	no-aplica
-MarcarAcreditacionSubidaCommand	no-aplica
-MarcarAvisoRevisionNormativaRevisadoCommand	no-aplica
+MarcarAcreditacionAceptadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarAcreditacionNoRequeridaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarAcreditacionPendienteDeSubirCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarAcreditacionRechazadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarAcreditacionSubidaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarAvisoRevisionNormativaRevisadoCommand	no-aplica	acto global del Actor de Plataforma TALVEG sin Tenant beneficiario (RegistroLimiteTenantTec.ActosGlobalesDePlataforma)
 MarcarCanalGestionPrincipalCommand	cerrado-behavior
 MarcarCobroLiquidacionOperadorCaeCommand	no-aplica
-MarcarDocumentacionGestionadaCommand	no-aplica
+MarcarDocumentacionGestionadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarNotificacionLeidaCommand	no-aplica
-MarcarNotificadoClienteCommand	no-aplica
-MarcarResueltaIncidenciaCommand	no-aplica
+MarcarNotificadoClienteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarResueltaIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarTenantAvisadoCommand	no-aplica
 MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor del marcador, servicio de plataforma
 MigrarConversacionACorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ObjetarSubencargadoCommand	no-aplica
 OlvidarVistaRecordadaCommand	no-aplica
 PedirPrioridadValidacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
-PrepararVistaPreviaReclamacionCommand	no-aplica
+PrepararVistaPreviaReclamacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 PrevisualizarImportacionMaestraCommand	cerrado-behavior
 ProcesarItemLoteGeneracionCommand	no-aplica
 ProgramarPurgaCommand	no-aplica
 ProponerApoyoCarteraCommand	cerrado-handler	por el Tenant propietario de la Asignación de Operación y por el Tenant de origen de su Operador CAE (EP-4)
 ProponerContactoSeguridadCommand	no-aplica
-ProponerPlanDeTareaAsistenteCommand	no-aplica
+ProponerPlanDeTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ProponerSubencargadoCommand	no-aplica
 ProrrogarSolicitudDerechoCommand	no-aplica
-QuitarMarcaDocumentacionGestionadaCommand	no-aplica
-QuitarRequisitoEventoCommand	no-aplica
-QuitarTrabajadorDeVisitaCommand	no-aplica
-ReabrirExpedienteVisitaCommand	no-aplica
+QuitarMarcaDocumentacionGestionadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+QuitarRequisitoEventoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+QuitarTrabajadorDeVisitaCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
+ReabrirExpedienteVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ReabrirMesCuadroDireccionCommand	no-aplica
-ReabrirProyectoCommand	no-aplica
+ReabrirProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ReactivarAsignacionCommand	no-aplica
 ReactivarConexionCommand	no-aplica
 ReactivarDelegacionTenantCommand	cerrado-behavior	por el Tenant beneficiario y por el Tenant de origen del Operador CAE de la delegación (EP-4)
 ReactivarTenantCommand	no-aplica
-ReactivarVisitaCommand	no-aplica
+ReactivarVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ReasignarEjecutivoClienteCommand	cerrado-behavior
 RechazarContactoSeguridadCommand	no-aplica
 RechazarEvidenciaInboundCommand	no-aplica
@@ -304,9 +307,9 @@ RegistrarEncargoAdministracionCommand	cerrado-behavior	por el Tenant beneficiari
 RegistrarEntradaCommand	no-aplica	Inbound (IComandoInbound, AF-06b): bitácora de acceso físico del Tenant TCE en su Centro; no crea operación Outbound ni Asignación de Cartera u Operación
 RegistrarEvidenciaInboundCommand	no-aplica
 RegistrarHistorialImportacionCommand	cerrado-behavior
-RegistrarHistorialInformeCommand	no-aplica
+RegistrarHistorialInformeCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 RegistrarInstruccionTratamientoIaTenantPropietarioCommand	no-aplica
-RegistrarRespuestaCertificacionTgssCommand	no-aplica
+RegistrarRespuestaCertificacionTgssCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 RegistrarSalidaCommand	no-aplica	Inbound (IComandoInbound, AF-06b): bitácora de acceso físico del Tenant TCE en su Centro; no crea operación Outbound ni Asignación de Cartera u Operación
 RegistrarSolicitudDerechoInteresadoCommand	no-aplica
 RegistrarSuscripcionTenantCommand	no-aplica
@@ -328,20 +331,20 @@ ResponderConversacionWhatsAppCommand	pendiente	DN-5 (Comunicaciones del Tenant T
 RestablecerLecturaTenantTceCommand	no-aplica
 RestablecerOrdenCajasFichaCommand	no-aplica
 RestablecerSegundoFactorCommand	no-aplica
-RestaurarAnotacionAcreditacionCommand	no-aplica
+RestaurarAnotacionAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 RestaurarCentroCommand	cerrado-behavior
 RestaurarClienteCommand	cerrado-behavior
 RestaurarDocumentoCommand	no-aplica
 RestaurarEmpresaCommand	cerrado-handler	solo si tiene Relaciones Empresariales vigentes con Clientes empresariales (DN-7)
-RestaurarGestionCommand	no-aplica
-RestaurarProyectoCommand	no-aplica
+RestaurarGestionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+RestaurarProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 RestaurarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 RestaurarSubcontrataCommand	cerrado-handler	solo si tiene Relaciones Empresariales vigentes con Clientes empresariales (DN-7 y EP-4 dentro de lo que abre D5)
 RestaurarTrabajadorCommand	no-aplica
 RestaurarVehiculoCommand	no-aplica
 RestaurarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 RetirarApoyoConcedidoCommand	abierto	baja (DN-7: las bajas se permiten)
-RetirarConexionPlataformaCaeCommand	no-aplica
+RetirarConexionPlataformaCaeCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 RetirarEncargoAdministracionCommand	abierto	baja (DN-7: las bajas se permiten)
 RetirarLogoTenantCommand	no-aplica
 RetirarPlantillaRequisitosCommand	no-aplica
@@ -363,7 +366,7 @@ RevocarIncorporacionCarteraCommand	abierto	baja (DN-7); su relevo de principal (
 RevocarInstruccionTratamientoIaTenantPropietarioCommand	no-aplica
 RevocarLecturaTenantTceCommand	no-aplica
 RevocarOperadorCaeExternoPorSoporteCommand	no-aplica
-SolicitarCertificacionTgssCommand	no-aplica
+SolicitarCertificacionTgssCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 SolicitarExportacionCompletaCommand	no-aplica
 SolicitarIncorporacionCarteraCommand	cerrado-handler	por el Tenant propietario de la operación y por el Tenant de origen de su Operador CAE (EP-4)
 SubirDocumentoRequerimientoTecCommand	no-aplica

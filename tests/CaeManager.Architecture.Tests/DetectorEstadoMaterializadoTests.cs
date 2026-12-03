@@ -41,6 +41,9 @@ public class DetectorEstadoMaterializadoTests
         // reclamaciones, verificaciones, detecciones, vehículos y visitas. Si alguna pasa a leerse, sale de aquí y entra
         // en InventarioDisparadoresEstado.
         "CaeManager.Domain.Auditoria.RegistroAccesoDocumentoSensible",
+        // Equivalencias documentales (IN-07, ola 1): solo esquema; ningún servicio del cálculo las lee todavía. La ola que
+        // las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
+        "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
         // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
