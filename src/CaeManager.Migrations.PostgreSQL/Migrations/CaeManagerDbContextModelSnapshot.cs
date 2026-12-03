@@ -8708,6 +8708,162 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ajuste")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CambiadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CambiadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConfiguracionInboundTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ValorAnterior")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ValorNuevo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("VersionAnterior")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("VersionNueva")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ConfiguracionInboundTenantId", "VersionNueva")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CambiosConfiguracionInbound_Configuracion_VersionNueva");
+
+                    b.ToTable("CambiosConfiguracionInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_Ajuste", "\"Ajuste\" IN ('C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6', 'C-7', 'C-8', 'C-9', 'C-10', 'AltaPorCif')");
+
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_CambiaElValor", "\"ValorAnterior\" <> \"ValorNuevo\"");
+
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_ValoresDelAjuste", "CASE WHEN \"Ajuste\" = 'AltaPorCif' THEN \"ValorAnterior\" IN ('ConAceptacion', 'Automatica') AND \"ValorNuevo\" IN ('ConAceptacion', 'Automatica') ELSE \"ValorAnterior\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ValorNuevo\" IN ('Apagada', 'SoloProponer', 'Activa') END");
+
+                            t.HasCheckConstraint("CK_CambiosConfiguracionInbound_VersionConsecutiva", "\"VersionAnterior\" >= 0 AND \"VersionNueva\" = \"VersionAnterior\" + 1");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AltaPorCif")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EliminadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EliminadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EstaEliminado")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ModoAccidenteOParalizacion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoAltaDeSujeto")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoCambioDeActividadOCentro")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoCierreDelDia")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoContratoFinalizado")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoDocumentoCaducado")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoNuevaVersionInformacionCentro")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoPermisoDeTrabajoAbierto")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoRequisitoQueBloqueaPagoIncumplido")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ModoSlaDeValidacionRoto")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("NumeroVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ConfiguracionesInboundTenant_TenantId");
+
+                    b.ToTable("ConfiguracionesInboundTenant", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_AltaPorCif", "\"AltaPorCif\" IN ('ConAceptacion', 'Automatica')");
+
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_ModosCadena", "\"ModoDocumentoCaducado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoContratoFinalizado\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoNuevaVersionInformacionCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAltaDeSujeto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoAccidenteOParalizacion\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoPermisoDeTrabajoAbierto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCambioDeActividadOCentro\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoRequisitoQueBloqueaPagoIncumplido\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoSlaDeValidacionRoto\" IN ('Apagada', 'SoloProponer', 'Activa') AND \"ModoCierreDelDia\" IN ('Apagada', 'SoloProponer', 'Activa')");
+
+                            t.HasCheckConstraint("CK_ConfiguracionesInboundTenant_VersionPositiva", "\"NumeroVersion\" >= 1");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14782,6 +14938,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant", null)
+                        .WithMany("Historial")
+                        .HasForeignKey("TenantId", "ConfiguracionInboundTenantId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso", b =>
                 {
                     b.HasOne("CaeManager.Domain.Trabajadores.Trabajador", null)
@@ -15621,6 +15787,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo", b =>
                 {
                     b.Navigation("CodigosOficiales");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant", b =>
+                {
+                    b.Navigation("Historial");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", b =>
