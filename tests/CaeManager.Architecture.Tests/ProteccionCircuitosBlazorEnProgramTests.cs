@@ -48,6 +48,14 @@ public class ProteccionCircuitosBlazorEnProgramTests
             .Should().BeTrue("los valores que fija OpcionesCircuitosBlazorTests solo valen si Program.cs los aplica");
     }
 
+    [Fact]
+    public void Program_deja_blazor_solo_con_WebSocket()
+    {
+        Regex.IsMatch(ProgramSinComentarios(),
+                @"app\.MapRazorComponents<App>\(\)\s*\.AddInteractiveServerRenderMode\(\)\s*\.Finally\(CaeManager\.Web\.Services\.TransporteBlazor\.SoloWebSocket\);")
+            .Should().BeTrue("con sondeo largo o SSE el limitador de /_blazor cuenta peticiones sueltas y no conexiones vivas");
+    }
+
     private static string ProgramSinComentarios()
     {
         var program = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs"));
