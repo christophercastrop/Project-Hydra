@@ -211,6 +211,8 @@ public class AsignacionYCorteLecturaEsquemaTests
 
         vinculados.Should().Contain("v_tec := public.app_ctx_tenant_id();")
             .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec AND NOT c.\"EstaEliminado\"")
+            .And.Contain("c.\"FechaFin\", c.\"FechaCierreReal\"",
+                "el gate D10 corta la lectura en el cierre real: sin él el Tenant TEC vería en vigor un contrato ya cerrado")
             .And.NotContainAny(["\"Trabajadores\"", "\"Documentos\""]);
         decidir.Should().Contain("v_tec := public.app_ctx_tenant_id();")
             .And.Contain("IF NOT COALESCE(public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), v_tec), false) THEN",
