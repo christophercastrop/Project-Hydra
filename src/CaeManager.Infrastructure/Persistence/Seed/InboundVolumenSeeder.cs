@@ -1,0 +1,593 @@
+using System.Security.Cryptography;
+using System.Text;
+using CaeManager.Application.Common;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Subcontratas;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Operaciones;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Aprovisionamiento = CaeManager.Infrastructure.Persistence.Seed.DelegacionDemoSeeder;
+using Veredicto = CaeManager.Infrastructure.Persistence.Seed.PerfilVolumenInbound.Veredicto;
+
+namespace CaeManager.Infrastructure.Persistence.Seed;
+
+/// <summary>
+/// Qué dejó la siembra de volumen: el Tenant TCE, sus Tenants TEC aportantes y la Gestora CAE que valida.
+/// </summary>
+public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyList<Guid> TenantsTecIds, Guid GestoraCaeId);
+
+/// <summary>
+/// Siembra de <b>Development</b> de volumen de Inbound (V10 del diseño de volumen; línea base de B-15): un Tenant TCE con
+/// <see cref="PerfilVolumenInbound.Centros"/> Centros de un mismo Cliente empresarial, <see cref="PerfilVolumenInbound.TenantsTec"/>
+/// Tenants TEC aportantes con Empresas contratistas repetidas entre Centros, unos mil documentos pendientes de validar y
+/// evidencias Aceptadas y Rechazadas. Lo que lee el evaluador de aptitud (<c>EvaluadorAptitudInbound</c>) y la cola de
+/// validación (<c>ObtenerColaValidacionInboundQuery</c>), a una escala donde se vean sus costes. El plan (cuánto, dónde y en qué
+/// estado) es <see cref="PerfilVolumenInbound"/>: puro y determinista, sin aleatoriedad.
+///
+/// <para>
+/// <b>Qué deja.</b> En el Tenant TCE: su Gestora CAE con la Asignación de Cartera del Tenant entero, el Cliente empresarial
+/// titular de los Centros, las Empresas contraparte locales de cada Empresa contratista, un contrato de acceso Activo y vinculado
+/// por cada Empresa contratista y Centro, la plantilla de exigencias del Cliente empresarial y una plantilla por Centro con
+/// tipos repetidos entre las dos capas (los que ejercitan «Cubre N niveles»). En cada Tenant TEC: su Usuario único, la Empresa
+/// propia, 40 Trabajadores con su documentación y la autorización de lectura al Tenant TCE de cada contrato que la tiene. Y, en
+/// el Tenant TCE otra vez, las evidencias de los documentos que el plan da por validados o rechazados.
+/// </para>
+///
+/// <para>
+/// <b>Lo que no hace, y por qué.</b> No contrata la línea Inbound del Producto Contratado: en esa tabla la identidad de la
+/// aplicación solo lee y escribirla con el rol propietario es una frontera cerrada a la siembra de demo (decisión del 2026-11-16);
+/// sin la línea, el Gestor CAE de Development no abre la cola (el gate DN-7 de la lectura entre Tenants) hasta que un Actor de
+/// Plataforma TALVEG la contrate, como en cualquier Tenant TCE. No siembra tipos de documento que revelen salud (la aptitud médica
+/// y su evidencia de solo conclusión) ni adjunta archivos a los documentos originales: la cola se lista y la aptitud se evalúa,
+/// pero Validar un documento de esta siembra no encuentra su archivo.
+/// </para>
+///
+/// <para>
+/// <b>Inerte por defecto.</b> Corre solo con <c>DatosPrueba:Activo</c> y <see cref="ClaveConfiguracion"/>, y únicamente en
+/// Development: comparte la contraseña pública de <see cref="CredencialesDemo"/>, así que cualquier otro entorno lanza antes de
+/// escribir nada, y también si uno de sus nombres de Tenant ya existe sin el marcador de datos de demo. Nunca contra staging ni
+/// producción. Idempotente por artefacto: el Tenant TCE entero va en una transacción y se da por sembrado si existe su primer
+/// contrato; cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
+/// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada.
+/// </para>
+///
+/// <para>
+/// <b>Frontera.</b> No toca RLS ni autorización. Cada fila se escribe dentro del <see cref="AmbitoTenantExplicito"/> del Tenant que
+/// la posee; ninguna escritura cruza de Tenant: el Tenant TEC del contrato, el documento original y la autorización son Ids en las
+/// filas del Tenant TCE, como en el producto, y se leen de vuelta dentro del ámbito del Tenant TEC que los posee. La cartera de la
+/// Gestora CAE pasa por el mismo <see cref="AsignacionesOperativasWriter"/> que la aplicación. Es Composición, como
+/// <see cref="InboundDemoSeeder"/>: compone el aprovisionamiento de la demo con las tablas Inbound.
+/// </para>
+/// </summary>
+public static class InboundVolumenSeeder
+{
+    public const string ClaveConfiguracion = "DatosPrueba:InboundVolumen:Activo";
+
+    public const string NombreTenantTce = "Logística Volumen Norte S.A. (Inbound volumen)";
+    public const string ClienteEmpresarial = "Logística Volumen Norte S.A.";
+
+    public const string EmailGestoraTce = "gestora.volumen.inbound@caemanager.local";
+
+    private static readonly string[] EmpresasContratistas =
+    [
+        "Montajes Cierzo S.L.",
+        "Electricidad Valdelinares S.L.",
+        "Limpiezas Matarraña S.L.",
+        "Mantenimientos Ebro Medio S.L.",
+        "Instalaciones Bardenas S.L.",
+        "Transportes Monegros S.L.",
+        "Pintura Industrial Gállego S.L.",
+    ];
+
+    /// <summary>La razón social de la Empresa contratista del Tenant TEC de ese índice.</summary>
+    public static string RazonSocialDeTec(int tec) => EmpresasContratistas[tec];
+
+    public static string NombreTenantTec(int tec) => $"{EmpresasContratistas[tec]} (Inbound volumen)";
+
+    public static string EmailUsuarioTec(int tec) => $"usuario.tec{tec + 1}.volumen.inbound@caemanager.local";
+
+    /// <summary>Para la allowlist de <see cref="RetiradaTenantDemoService.NombresTenantsDeDemo"/>: el Tenant TCE y sus siete Tenants TEC.</summary>
+    public static readonly IReadOnlyList<string> NombresTenants =
+        [NombreTenantTce, .. Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Select(NombreTenantTec)];
+
+    /// <summary>Los días que antes de la fecha de la siembra empiezan los contratos y las autorizaciones.</summary>
+    private const int DiasDeAntiguedad = 90;
+
+    public static bool EstaActiva(IConfiguration configuration) =>
+        configuration.GetValue<bool>("DatosPrueba:Activo") && configuration.GetValue<bool>(ClaveConfiguracion);
+
+    /// <summary>
+    /// La guarda, aparte de <see cref="SeedAsync"/> para que el arranque la invoque antes de cualquier escritura. Lanza en
+    /// cualquier entorno que no sea Development, Staging incluido. Inerte si la clave no está activa.
+    /// </summary>
+    public static void RechazarFueraDeDevelopment(IConfiguration configuration, IHostEnvironment entorno)
+    {
+        if (!EstaActiva(configuration))
+            return;
+
+        if (!entorno.IsDevelopment())
+            throw new InvalidOperationException(
+                $"{ClaveConfiguracion} solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
+                "siembra miles de filas Inbound con la contraseña pública de la demo local (CredencialesDemo).");
+    }
+
+    /// <summary>Devuelve lo sembrado, o nulo si la siembra está inerte.</summary>
+    public static async Task<ResultadoSiembraVolumenInbound?> SeedAsync(
+        CaeManagerDbContext dbContext,
+        UserManager<ApplicationUser> userManager,
+        IUserStore<ApplicationUser> userStore,
+        IConfiguration configuration,
+        IHostEnvironment entorno,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (!EstaActiva(configuration))
+            return null;
+
+        RechazarFueraDeDevelopment(configuration, entorno);
+
+        var credenciales = CredencialesDemo.Resolver(configuration, entorno);
+        var hoy = DiaDeNegocio.Hoy();
+
+        // Antes de escribir nada: un Tenant que ya se llame como uno de esta siembra y no tenga el marcador de datos de demo no
+        // es de esta siembra (podría ser real), y el aprovisionamiento lo adoptaría por su nombre.
+        var ajenos = await dbContext.Tenants
+            .Where(t => NombresTenants.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc == null)
+            .Select(t => t.Nombre)
+            .ToListAsync(cancellationToken);
+        if (ajenos.Count > 0)
+            throw new InvalidOperationException(
+                $"La siembra de volumen Inbound no escribe en {string.Join(", ", ajenos)}: ya existen sin el marcador de datos de demo.");
+
+        async Task<Guid> TenantAsync(string nombre) =>
+            await Aprovisionamiento.AprovisionarTenantAsync(
+                dbContext, nombre, PerfilVocabularioTenant.ClienteDirecto, logger, cancellationToken,
+                esOperadorCaeExterno: false, marcarComoDemo: true, sinTiposDeSalud: false);
+
+        async Task<ApplicationUser> UsuarioAsync(Guid tenantId, string email, string nombre, string rol, bool segundoFactor)
+        {
+            var usuario = await Aprovisionamiento.CrearUsuarioConsultoraAsync(
+                              dbContext, userManager, credenciales, logger, tenantId, email, nombre, rol, cancellationToken)
+                          ?? throw new InvalidOperationException($"No se pudo sembrar el usuario Inbound de volumen {email}.");
+
+            using (AmbitoTenantExplicito.Establecer(tenantId))
+            {
+                // El alta de la cuenta, la de su rol y la aceptación de términos son guardados distintos: una pasada cortada
+                // entre ellos deja una cuenta sin rol que la siguiente reutilizaría tal cual. Solo una cuenta sin ningún rol se
+                // completa: lo que se haya cambiado después no se toca.
+                if ((await userManager.GetRolesAsync(usuario)).Count == 0)
+                {
+                    var conRol = await userManager.AddToRoleAsync(usuario, rol);
+                    if (!conRol.Succeeded)
+                        throw new InvalidOperationException(
+                            $"No se pudo asignar el rol {rol} al usuario Inbound de volumen {email}: " +
+                            string.Join(", ", conRol.Errors.Select(e => e.Description)));
+                    if (!await dbContext.AceptacionesTerminos.AnyAsync(a => a.UsuarioId == usuario.Id, cancellationToken))
+                        await AceptacionTerminosSeedHelper.AceptarParaUsuarioDeSemillaAsync(dbContext, usuario.Id, cancellationToken);
+                }
+
+                // P1-13: todo Administrador lleva 2FA. Solo si aún no la tiene.
+                if (segundoFactor && !usuario.TwoFactorEnabled)
+                    await IdentitySeeder.AsignarSegundoFactorDeSiembraAsync(usuario, userManager, userStore, entorno, cancellationToken);
+            }
+
+            return usuario;
+        }
+
+        // ── Tenants y cuentas ─────────────────────────────────────────────────────────────────────────────────────
+        var tceId = await TenantAsync(NombreTenantTce);
+        var gestora = await UsuarioAsync(
+            tceId, EmailGestoraTce, "Gestora CAE Logística Volumen Norte (Inbound volumen)", Roles.GestorCae, segundoFactor: false);
+
+        var tecs = new List<TenantTecDeVolumen>();
+        for (var indice = 0; indice < PerfilVolumenInbound.TenantsTec; indice++)
+        {
+            var tenantId = await TenantAsync(NombreTenantTec(indice));
+            var usuario = await UsuarioAsync(
+                tenantId, EmailUsuarioTec(indice), $"Usuario único {RazonSocialDeTec(indice)} (Inbound volumen)",
+                Roles.Administrador, segundoFactor: true);
+            tecs.Add(new TenantTecDeVolumen(
+                tenantId, indice, RazonSocialDeTec(indice), DatosPruebaSeeder.GenerarCifValido(PerfilVolumenInbound.SemillaCifEmpresa(indice)),
+                usuario.Id));
+        }
+
+        // ── Tenant TCE: estructura ────────────────────────────────────────────────────────────────────────────────
+        bool tceSembrado;
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            if (!await dbContext.ContratosAcceso.AnyAsync(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(0), cancellationToken))
+                await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce, async c =>
+                {
+                    var writer = new AsignacionesOperativasWriter(
+                        dbContext, new TenantActualAmbiental { TenantId = tceId }, new EscenariosDireccionDemoSeeder.ActorDeSiembra());
+                    await writer.AsegurarOperacionRaizAsync(tceId, DateTime.UtcNow.AddDays(-180), c);
+                    await dbContext.SaveChangesAsync(c);
+                    await writer.AsegurarCarteraTenantEnteroAsync(tceId, gestora.Id, c);
+                    await dbContext.SaveChangesAsync(c);
+
+                    await new ConstructorTce(dbContext, hoy, tecs).ConstruirAsync(c);
+                }, cancellationToken);
+            tceSembrado = await dbContext.ContratosAcceso.AnyAsync(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(0), cancellationToken);
+            dbContext.ChangeTracker.Clear();
+        }
+
+        if (!tceSembrado)
+        {
+            logger.LogWarning("La siembra de volumen Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
+            return new ResultadoSiembraVolumenInbound(tceId, [.. tecs.Select(t => t.Id)], gestora.Id);
+        }
+
+        // ── Tenants TEC ──────────────────────────────────────────────────────────────────────────────────────────
+        var contratoPorNotas = await ContratosPorNotasAsync(dbContext, tceId, cancellationToken);
+        foreach (var tec in tecs)
+            using (AmbitoTenantExplicito.Establecer(tec.Id))
+            {
+                var dniPrimero = DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, 0));
+                if (!await dbContext.Trabajadores.AnyAsync(t => t.Dni == dniPrimero, cancellationToken))
+                    await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
+                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratoPorNotas).ConstruirAsync(c), cancellationToken);
+                dbContext.ChangeTracker.Clear();
+            }
+
+        // ── Tenant TCE: evidencias ───────────────────────────────────────────────────────────────────────────────
+        // Después de los Tenants TEC, que son quienes poseen los documentos y las autorizaciones que citan: se leen de vuelta
+        // dentro de su ámbito, así que una pasada cortada entre los dos pasos se completa en la siguiente.
+        var lecturas = new List<LecturaTec>();
+        foreach (var tec in tecs)
+            using (AmbitoTenantExplicito.Establecer(tec.Id))
+            {
+                lecturas.Add(await LecturaTec.LeerAsync(dbContext, tec, tceId, cancellationToken));
+                dbContext.ChangeTracker.Clear();
+            }
+
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            if (!await dbContext.EvidenciasInbound.AnyAsync(cancellationToken))
+                await EnUnaTransaccionAsync(dbContext, logger, NombreTenantTce,
+                    c => new ConstructorEvidencias(dbContext, tceId, gestora.Id, lecturas, contratoPorNotas).ConstruirAsync(c),
+                    cancellationToken);
+            dbContext.ChangeTracker.Clear();
+        }
+
+        logger.LogInformation(
+            "Siembra de volumen Inbound lista en {Entorno}: {Tce} con {Centros} Centros y {Tecs} Tenants TEC.",
+            entorno.EnvironmentName, NombreTenantTce, PerfilVolumenInbound.Centros, tecs.Count);
+        return new ResultadoSiembraVolumenInbound(tceId, [.. tecs.Select(t => t.Id)], gestora.Id);
+    }
+
+    private sealed record TenantTecDeVolumen(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
+
+    /// <summary>Los Ids de los contratos de la siembra por sus Notas, únicas en el Tenant TCE.</summary>
+    private static async Task<Dictionary<string, Guid>> ContratosPorNotasAsync(
+        CaeManagerDbContext db, Guid tceId, CancellationToken cancellationToken)
+    {
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            var contratos = await db.ContratosAcceso.AsNoTracking()
+                .Where(c => c.Notas != null && c.Notas.StartsWith(PerfilVolumenInbound.PrefijoDeNotas))
+                .Select(c => new { c.Id, Notas = c.Notas! })
+                .ToListAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            return contratos.ToDictionary(c => c.Notas, c => c.Id);
+        }
+    }
+
+    /// <summary>
+    /// Siembra una pieza entera en una transacción (la de <see cref="TransaccionDeComando"/>, dentro de la estrategia de
+    /// reintento). Si choca con un índice único —lo dado de baja a mano desde la interfaz sigue ocupando su CIF o su DNI—, avisa y
+    /// la deja como está en vez de tumbar el arranque de Development.
+    /// </summary>
+    private static async Task EnUnaTransaccionAsync(
+        CaeManagerDbContext dbContext, ILogger logger, string nombre, Func<CancellationToken, Task> construir, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await new TransaccionDeComando(dbContext).EjecutarAsync(async c =>
+            {
+                // La estrategia de reintento puede repetir el delegado: que no arrastre lo añadido en el intento fallido.
+                dbContext.ChangeTracker.Clear();
+                await construir(c);
+                return Result.Exito();
+            }, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            dbContext.ChangeTracker.Clear();
+            logger.LogWarning(ex,
+                "La siembra de volumen Inbound no repone {Nombre}: choca con datos dados de baja a mano. Retira los Tenants de la demo para sembrarlos de nuevo.",
+                nombre);
+        }
+    }
+
+    private static async Task<Dictionary<string, TipoDocumento>> TiposAsync(CaeManagerDbContext db, CancellationToken cancellationToken) =>
+        await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, cancellationToken);
+
+    private static TipoDocumento Tipo(Dictionary<string, TipoDocumento> tipos, string nombre) =>
+        tipos.TryGetValue(nombre, out var tipo)
+            ? tipo
+            : throw new InvalidOperationException($"El catálogo del Tenant no tiene el Tipo de documento «{nombre}».");
+
+    /// <summary>
+    /// El Tenant TCE: Cliente empresarial, Centros, contrapartes locales, contratos de acceso y plantillas. Cada pieza va con su
+    /// guardado, todas dentro de la transacción de quien llama.
+    /// </summary>
+    private sealed class ConstructorTce(CaeManagerDbContext db, DateOnly hoy, IReadOnlyList<TenantTecDeVolumen> tecs)
+    {
+        public async Task ConstruirAsync(CancellationToken cancellationToken)
+        {
+            var cliente = Empresa.CrearComoCliente(
+                ClienteEmpresarial, DatosPruebaSeeder.GenerarCifValido(PerfilVolumenInbound.SemillaCifClienteEmpresarial),
+                esCritico: true, notas: null, ejecutivoUsuarioId: null);
+            db.Empresas.Add(cliente);
+
+            // Cada Empresa contratista tiene en el Tenant TCE su Empresa contraparte local, con el mismo CIF que su Empresa propia
+            // en el Tenant TEC: es la que nombra el contrato, no el Tenant TEC.
+            var contrapartes = new List<Empresa>();
+            foreach (var tec in tecs)
+            {
+                var contraparte = Empresa.CrearComoSubcontrata(tec.RazonSocial, tec.Cif, NivelServicioSubcontrata.Gestionada.ToString());
+                contrapartes.Add(contraparte);
+                db.Empresas.Add(contraparte);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            var centros = new List<Centro>();
+            for (var i = 0; i < PerfilVolumenInbound.Centros; i++)
+            {
+                var centro = new Centro(
+                    cliente.Id, cliente.Id, nombre: PerfilVolumenInbound.NombreDelCentro(i),
+                    codigoCentro: PerfilVolumenInbound.CodigoDelCentro(i), direccion: PerfilVolumenInbound.DireccionDelCentro(i),
+                    contacto: null, contratoVigenteHasta: null);
+                centros.Add(centro);
+                db.Centros.Add(centro);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            // Activos, vinculados con su Tenant TEC y vigentes hoy, sin fin: es lo que el evaluador de aptitud cuenta.
+            foreach (var plan in PerfilVolumenInbound.Contratos)
+            {
+                var contrato = ContratoAcceso.Crear(
+                    cliente.Id, centros[plan.Centro].Id, contrapartes[plan.Tec].Id, hoy.AddDays(-DiasDeAntiguedad), null,
+                    PerfilVolumenInbound.NotasDelContrato(plan.Indice));
+                contrato.VincularTenantContratista(tecs[plan.Tec].Id);
+                db.ContratosAcceso.Add(contrato);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            await PlantillasAsync(cliente, centros, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        private async Task PlantillasAsync(Empresa cliente, IReadOnlyList<Centro> centros, CancellationToken cancellationToken)
+        {
+            var tipos = await TiposAsync(db, cancellationToken);
+
+            AtributosRequisito Atributos(
+                TipoDocumento tipo, OrigenRequisito origen, ModoVigenciaRequisito modo, int? meses, bool bloquea, string? criterio,
+                AmbitoDocumentoRequisito ambito) =>
+                new(origen, modo, meses,
+                    ToleranciaDias: modo != ModoVigenciaRequisito.SinVencimiento && ReglaToleranciaRequisito.AdmiteTolerancia(tipo) ? 15 : null,
+                    BloqueaAcceso: bloquea, Criterio: criterio, SePideA: DestinatarioRequisito.Todos,
+                    TiposContratacion: TiposContratacion.Todos, Equivalencias: [], AmbitoDocumento: ambito);
+
+            void Requisito(PlantillaRequisitos plantilla, string nombreTipo, OrigenRequisito origen, ModoVigenciaRequisito modo,
+                int? meses, bool bloquea, string? criterio, AmbitoDocumentoRequisito ambito)
+            {
+                var tipo = Tipo(tipos, nombreTipo);
+                plantilla.AnadirRequisito(tipo, requisitoBase: null, Atributos(tipo, origen, modo, meses, bloquea, criterio, ambito));
+            }
+
+            // Las exigencias del Cliente empresarial y la plantilla de cada Centro comparten dos tipos (la formación y el seguro de
+            // responsabilidad civil): «Cubre 2 niveles» en cada contrato. La plantilla del Centro suma la EPI, que bloquea ahí y no
+            // en las exigencias del Cliente empresarial.
+            var exigencias = PlantillaRequisitos.ParaExigenciasDe(cliente.Id);
+            Requisito(exigencias, PerfilVolumenInbound.TipoFormacion, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 24, true,
+                null, AmbitoDocumentoRequisito.GeneralTec);
+            Requisito(exigencias, PerfilVolumenInbound.TipoEpi, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.SinVencimiento, null, false,
+                null, AmbitoDocumentoRequisito.GeneralTec);
+            Requisito(exigencias, PerfilVolumenInbound.TipoSeguroRc, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.LaPoneElDocumento, null, true,
+                "Cobertura mínima de 600.000 € por siniestro.", AmbitoDocumentoRequisito.EspecificoTce);
+            Requisito(exigencias, PerfilVolumenInbound.TipoSeguridadSocial, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, true,
+                null, AmbitoDocumentoRequisito.GeneralTec);
+            Requisito(exigencias, PerfilVolumenInbound.TipoHacienda, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 12, false,
+                null, AmbitoDocumentoRequisito.GeneralTec);
+            Requisito(exigencias, PerfilVolumenInbound.TipoRnt, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 1, false,
+                null, AmbitoDocumentoRequisito.GeneralTec);
+            db.PlantillasRequisitos.Add(exigencias);
+
+            foreach (var centro in centros)
+            {
+                var delCentro = PlantillaRequisitos.ParaCentro(centro.Id);
+                Requisito(delCentro, PerfilVolumenInbound.TipoFormacion, OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, true,
+                    "Formación vigente del puesto.", AmbitoDocumentoRequisito.GeneralTec);
+                Requisito(delCentro, PerfilVolumenInbound.TipoEpi, OrigenRequisito.PropioTenant, ModoVigenciaRequisito.SinVencimiento, null, true,
+                    "Calzado de seguridad y chaleco de alta visibilidad.", AmbitoDocumentoRequisito.EspecificoCentro);
+                Requisito(delCentro, PerfilVolumenInbound.TipoSeguroRc, OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, true,
+                    null, AmbitoDocumentoRequisito.EspecificoTce);
+                db.PlantillasRequisitos.Add(delCentro);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Un Tenant TEC: Empresa propia, Trabajadores con su documentación y la autorización de lectura al Tenant TCE de cada
+    /// contrato que la tiene.
+    /// </summary>
+    private sealed class ConstructorTec(
+        CaeManagerDbContext db, DateOnly hoy, TenantTecDeVolumen tec, Guid tceId, IReadOnlyDictionary<string, Guid> contratoPorNotas)
+    {
+        public async Task ConstruirAsync(CancellationToken cancellationToken)
+        {
+            var propia = await SiembraEmpresaPropia.AsegurarAsync(db, tec.Id, tec.RazonSocial, tec.Cif, cancellationToken);
+            var tipos = await TiposAsync(db, cancellationToken);
+
+            var trabajadores = new List<Trabajador>();
+            for (var i = 0; i < PerfilVolumenInbound.TrabajadoresPorTec; i++)
+            {
+                var (nombre, apellidos) = PerfilVolumenInbound.PersonaDelTrabajador(tec.Indice, i);
+                var trabajador = Trabajador.DeEmpresa(
+                    propia.Id, nombre, apellidos, DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, i)),
+                    fechaNacimiento: hoy.AddYears(-25 - i % 30));
+                trabajadores.Add(trabajador);
+                db.Trabajadores.Add(trabajador);
+            }
+
+            VigenciaDocumento Vigencia(string tipo, int semilla) =>
+                PerfilVolumenInbound.DiasDeVencimiento(tipo, semilla) is { } dias
+                    ? VigenciaDocumento.VenceEl(hoy.AddDays(dias))
+                    : VigenciaDocumento.NoCaduca;
+
+            for (var i = 0; i < trabajadores.Count; i++)
+                for (var t = 0; t < PerfilVolumenInbound.TiposDeTrabajador.Count; t++)
+                {
+                    var nombreTipo = PerfilVolumenInbound.TiposDeTrabajador[t];
+                    var semilla = tec.Indice * 1001 + i * 7 + t;
+                    db.Documentos.Add(Documento.DeTrabajador(
+                        trabajadores[i].Id, Tipo(tipos, nombreTipo).Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
+                        Vigencia(nombreTipo, semilla)));
+                }
+
+            for (var t = 0; t < PerfilVolumenInbound.TiposDeEmpresa.Count; t++)
+            {
+                var nombreTipo = PerfilVolumenInbound.TiposDeEmpresa[t];
+                var semilla = tec.Indice * 1001 + 900 + t;
+                db.Documentos.Add(Documento.DeEmpresa(
+                    propia.Id, Tipo(tipos, nombreTipo).Id, hoy.AddMonths(-PerfilVolumenInbound.MesesDeEmision(semilla)),
+                    Vigencia(nombreTipo, semilla)));
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            // Una autorización por contrato con ella, con sus Trabajadores. Se concede en un único guardado.
+            var desde = hoy.AddDays(-DiasDeAntiguedad);
+            foreach (var contrato in PerfilVolumenInbound.Contratos.Where(c => c.Tec == tec.Indice && c.ConAutorizacion))
+            {
+                var contratoId = contratoPorNotas[PerfilVolumenInbound.NotasDelContrato(contrato.Indice)];
+                var autorizacion = AutorizacionLecturaDocumental.Conceder(
+                    tceId, contratoId, contrato.IncluyeDocumentosEmpresa, desde, null, tec.UsuarioUnicoId,
+                    desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                db.AutorizacionesLecturaDocumental.Add(autorizacion);
+                foreach (var trabajador in contrato.Trabajadores)
+                    db.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(trabajadores[trabajador].Id));
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Lo que el Tenant TCE necesita citar de un Tenant TEC: sus documentos, Trabajadores y autorizaciones, leídos en su ámbito.</summary>
+    private sealed class LecturaTec
+    {
+        public required TenantTecDeVolumen Tec { get; init; }
+        public required Guid EmpresaId { get; init; }
+        public required IReadOnlyList<(Guid Id, string Nombre, string Dni)> Trabajadores { get; init; }
+        public required IReadOnlyDictionary<(Guid? Trabajador, string Tipo), DocumentoLeido> Documentos { get; init; }
+        public required IReadOnlyDictionary<Guid, Guid> AutorizacionPorContrato { get; init; }
+
+        public static async Task<LecturaTec> LeerAsync(
+            CaeManagerDbContext db, TenantTecDeVolumen tec, Guid tceId, CancellationToken cancellationToken)
+        {
+            var empresaId = await db.Empresas.AsNoTracking().Where(e => e.Cif == tec.Cif).Select(e => e.Id).SingleAsync(cancellationToken);
+            // En el orden de su índice, que es el que cita el plan: el del DNI que la siembra les puso.
+            var porDni = (await db.Trabajadores.AsNoTracking()
+                    .Select(t => new { t.Id, t.Nombre, t.Apellidos, t.Dni })
+                    .ToListAsync(cancellationToken))
+                .Where(t => t.Dni != null)
+                .ToDictionary(t => t.Dni!, t => (t.Id, $"{t.Nombre} {t.Apellidos}".Trim(), t.Dni!));
+            var trabajadores = Enumerable.Range(0, PerfilVolumenInbound.TrabajadoresPorTec)
+                .Select(i => porDni[DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, i))])
+                .ToList();
+            var tipos = await db.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
+            var documentos = (await db.Documentos.AsNoTracking().Operativos()
+                    .Select(d => new { d.Id, d.TrabajadorId, d.TipoDocumentoId, d.FechaEmision, d.FechaVencimiento })
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(
+                    d => (d.TrabajadorId, tipos[d.TipoDocumentoId]),
+                    d => new DocumentoLeido(d.Id, d.FechaEmision, d.FechaVencimiento));
+            var autorizaciones = await db.AutorizacionesLecturaDocumental.AsNoTracking()
+                .Where(a => a.TenantDestinatarioId == tceId)
+                .Select(a => new { a.ContratoAccesoId, a.Id })
+                .ToDictionaryAsync(a => a.ContratoAccesoId, a => a.Id, cancellationToken);
+
+            return new LecturaTec
+            {
+                Tec = tec,
+                EmpresaId = empresaId,
+                Trabajadores = trabajadores,
+                Documentos = documentos,
+                AutorizacionPorContrato = autorizaciones,
+            };
+        }
+    }
+
+    private sealed record DocumentoLeido(Guid Id, DateOnly FechaEmision, DateOnly? FechaVencimiento);
+
+    /// <summary>
+    /// Las evidencias del Tenant TCE: una por documento que el plan da por validado o rechazado, con la procedencia (contrato,
+    /// Tenant TEC, documento original y autorización) leída del Tenant TEC. Se registran todas Aceptadas y, en un segundo
+    /// guardado, se rechazan las que toca: el mismo recorrido que el del producto (<c>EvidenciaInbound.Rechazar</c> solo parte de
+    /// Aceptada). Los archivos son referencias deterministas sin fichero detrás: nada abre esta siembra.
+    /// </summary>
+    private sealed class ConstructorEvidencias(
+        CaeManagerDbContext db, Guid tceId, Guid gestoraId, IReadOnlyList<LecturaTec> lecturas,
+        IReadOnlyDictionary<string, Guid> contratoPorNotas)
+    {
+        public async Task ConstruirAsync(CancellationToken cancellationToken)
+        {
+            var tipos = await TiposAsync(db, cancellationToken);
+            var ahora = DateTime.UtcNow;
+            var aRechazar = new List<EvidenciaInbound>();
+
+            foreach (var documento in PerfilVolumenInbound.Documentos.Where(d => d.Veredicto != Veredicto.Pendiente))
+            {
+                var lectura = lecturas[documento.Tec];
+                var contrato = PerfilVolumenInbound.Contratos[documento.Contrato];
+                var contratoId = contratoPorNotas[PerfilVolumenInbound.NotasDelContrato(contrato.Indice)];
+                var trabajadorId = documento.Trabajador is { } i ? lectura.Trabajadores[i].Id : (Guid?)null;
+                var original = lectura.Documentos[(trabajadorId, documento.Tipo)];
+                var sujeto = documento.Trabajador is { } w
+                    ? new EvidenciaInbound.Sujeto(lectura.Trabajadores[w].Id, lectura.Trabajadores[w].Nombre, lectura.Trabajadores[w].Dni)
+                    : new EvidenciaInbound.Sujeto(null, lectura.Tec.RazonSocial, lectura.Tec.Cif);
+
+                var evidencia = EvidenciaInbound.Registrar(
+                    new EvidenciaInbound.Procedencia(
+                        contratoId, lectura.Tec.Id, original.Id, lectura.AutorizacionPorContrato[contratoId]),
+                    Tipo(tipos, documento.Tipo).Id, sujeto, original.FechaEmision, original.FechaVencimiento,
+                    soloConclusionAptitud: false, conclusion: null,
+                    new EvidenciaInbound.ArchivoCopiado($"{tceId:N}/volumen/{original.Id:N}-{contratoId:N}.pdf", Huella(original.Id, contratoId)),
+                    gestoraId, ahora);
+                db.EvidenciasInbound.Add(evidencia);
+                if (documento.Veredicto == Veredicto.Rechazada)
+                    aRechazar.Add(evidencia);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+
+            foreach (var evidencia in aRechazar)
+                evidencia.Rechazar(
+                    CausaRechazoEvidenciaInbound.DatosErroneos, "Rechazo de la siembra de volumen.", gestoraId, ahora);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>Un SHA-256 en hexadecimal minúsculo derivado de los Ids: distinto por evidencia y sin fichero detrás.</summary>
+        private static string Huella(Guid documentoId, Guid contratoId) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{documentoId:N}/{contratoId:N}"))).ToLowerInvariant();
+    }
+}

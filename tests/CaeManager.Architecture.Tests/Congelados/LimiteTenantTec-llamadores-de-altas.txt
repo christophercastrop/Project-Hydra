@@ -80,6 +80,9 @@ src/CaeManager.Infrastructure/Persistence/Seed/GestorCaeCarteraMultiTenantSeeder
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: Empresa.CrearComoCliente = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: new Centro = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: Empresa.CrearComoCliente = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: new Centro = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: .AbrirOperacionDelegadaAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: AsignacionCartera.Externa = 1

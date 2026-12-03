@@ -132,6 +132,9 @@ public static class RetiradaTenantDemoService
         InboundDemoSeeder.NombreTenantMoncayo,
         InboundDemoSeeder.NombreTenantRibera,
         InboundDemoSeeder.NombreTenantSomontano,
+        // La siembra de volumen Inbound (Development): el Tenant TCE y sus siete Tenants TEC. Con el marcador de datos de demo
+        // igual que la anterior (ver ExigenMarcador).
+        ..InboundVolumenSeeder.NombresTenants,
         // La siembra del piloto Outbound: seis Tenants propietarios y su Operador CAE externo,
         // con nombres limpios. Ver ExigenMarcador.
         ..CatalogoPilotoOutbound.NombresTenants,
@@ -151,7 +154,9 @@ public static class RetiradaTenantDemoService
             // La siembra Inbound pone siempre el marcador al aprovisionar y se niega ante un nombre suyo sin él: la retirada
             // aplica la misma regla, aunque sus nombres lleven sufijo «(Inbound demo)».
             or InboundDemoSeeder.NombreTenantTce or InboundDemoSeeder.NombreTenantMoncayo
-            or InboundDemoSeeder.NombreTenantRibera or InboundDemoSeeder.NombreTenantSomontano;
+            or InboundDemoSeeder.NombreTenantRibera or InboundDemoSeeder.NombreTenantSomontano
+            // La de volumen, igual: pone el marcador al aprovisionar y se niega ante un nombre suyo sin él.
+            || InboundVolumenSeeder.NombresTenants.Contains(nombre);
 
     private static readonly MethodInfo MetodoCargarFilasDeTenant =
         typeof(RetiradaTenantDemoService).GetMethod(nameof(CargarFilasDeTenantAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
