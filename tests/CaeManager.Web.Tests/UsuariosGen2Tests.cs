@@ -772,6 +772,14 @@ public partial class UsuariosGen2Tests : BunitContext
         _fuente.Visibles = _ => Task.FromResult<IReadOnlyList<ApplicationUser>>(cuentas);
     }
 
+    /// <summary>
+    /// Catálogos de asignación vacíos para la lectura de personas con cartera: en estos escenarios la organización no
+    /// opera ningún Tenant entero, así que el Coordinador CAE solo alcanza por cartera, como antes. Uno por test, que el
+    /// contenedor de bUnit libera al acabar.
+    /// </summary>
+    private ClienteActivoEndpointsAutorizacionTests.ContextoPrueba OperacionesSinTenantsEnteros() =>
+        Services.GetRequiredService<ClienteActivoEndpointsAutorizacionTests.ContextoPrueba>();
+
     private IRenderedComponent<UsuariosControlados> Renderizar(
         Guid? actorId = null, string rolActor = RolesIdentidad.Administrador, bool integrada = false, string? url = null,
         TimeSpan? tiempoMaximoBusquedaCif = null, ILogger<PaginaUsuarios>? registro = null)
@@ -789,6 +797,7 @@ public partial class UsuariosGen2Tests : BunitContext
             _ => new AutenticacionFalsa(actorId ?? MartaId, rolActor));
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddScoped(_ => CrearDirectorio());
+        Services.AddSingleton(_ => ClienteActivoEndpointsAutorizacionTests.CrearContexto().GetAwaiter().GetResult());
 
         var tenantActual = new TenantActualFalso();
         var usuarioActual = new UsuarioActualFalso(actorId ?? MartaId, rolActor, () => _mediador.RolesNoAsignables.Count > 0);
@@ -814,7 +823,8 @@ public partial class UsuariosGen2Tests : BunitContext
                 cuentas, usuarioActual, tenantActual, new TransaccionQueDeshaceSiFalla(_identidad), new SinBloqueoCartera(), _catalogo, directorioCartera, directorioCartera,
                 new OtroAdministradorSiempre(), _aviso, new OutboundTenantTecAbiertoWeb()).Handle(c, ct),
             ObtenerPersonasConCarteraQuery q => await new ObtenerPersonasConCarteraQueryHandler(
-                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(q, ct),
+                usuarioActual, directorioCartera, _catalogo, new OutboundTenantTecCerradoPara(_outboundCerrados), directorioCartera,
+                OperacionesSinTenantsEnteros(), OperacionesSinTenantsEnteros()).Handle(q, ct),
             DesignarGestorCaePrincipalCommand c => await new DesignarGestorCaePrincipalCommandHandler(
                 usuarioActual, directorioCartera, directorioCartera, _catalogo, new TransaccionDirecta(), new SinBloqueoCartera(),
                 new OutboundTenantTecCerradoPara(_outboundCerrados)).Handle(c, ct),
@@ -1741,6 +1751,7 @@ public partial class UsuariosGen2Tests : BunitContext
         sur.QuerySelector("strong")!.TextContent.Trim().Should().Be("Apoyo");
         Compacto(sur.QuerySelector("span")!).Should().Be("· Sin Gestor CAE principal");
         sur.QuerySelectorAll("button").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Designar principal");
+        sur.QuerySelector("[data-motivo]").Should().BeNull("con Outbound abierto no hay motivo que dar");
     }
 
     /// <summary>
@@ -1764,7 +1775,11 @@ public partial class UsuariosGen2Tests : BunitContext
         var sur = ResponsableDe(cut, BeneficiarioSur);
         Compacto(sur.QuerySelector("span")!).Should().Be("· Sin Gestor CAE principal", "la empresa se pinta igual");
         sur.QuerySelectorAll("button").Should().BeEmpty("el comando lo denegaría");
+        sur.QuerySelector("[data-motivo=outbound-cerrado]")!.TextContent.Trim()
+            .Should().Be("No se puede designar: una de las organizaciones implicadas no tiene contratado Acredita.",
+                "la acción no desaparece sin explicación");
         ResponsableDe(cut, BeneficiarioNorte).QuerySelectorAll("button").Should().BeEmpty("control: Ander ya es el principal");
+        ResponsableDe(cut, BeneficiarioNorte).QuerySelector("[data-motivo]").Should().BeNull("quien ya es principal no tiene nada que explicar");
     }
 
     [Fact]
@@ -1780,6 +1795,7 @@ public partial class UsuariosGen2Tests : BunitContext
 
         ResponsableDe(cut, BeneficiarioSur).QuerySelectorAll("button").Should().ContainSingle()
             .Which.TextContent.Trim().Should().Be("Designar principal", "con principal designar sustituye y sigue permitido");
+        ResponsableDe(cut, BeneficiarioSur).QuerySelector("[data-motivo]").Should().BeNull();
     }
 
     [Fact]

@@ -239,20 +239,23 @@ public class ObtenerAcreditacionesPorProveedorQueryHandler(
                 .ToDictionaryAsync(p => p.Id, p => p.Nombre, cancellationToken);
         // Centro.ClienteId ya apunta a Empresas (F3): el "Cliente" dueño del Centro
         // se resuelve contra Empresas, no contra la tabla Clientes congelada.
+        // Los Clientes y las Empresas propietarias son filas de la misma tabla: una sola ida para las dos (R-09). Cada
+        // diccionario solo se consulta por su clave, así que compartirlo da el mismo nombre que dos lecturas separadas.
         var clienteIds = filas.Select(f => f.ClienteId).Distinct().ToList();
-        var clientes = await empresasContext.Empresas
-            .Where(e => clienteIds.Contains(e.Id))
+        var empresaIds = filas.Where(f => f.EmpresaId is not null).Select(f => f.EmpresaId!.Value).Distinct().ToList();
+        var empresaIdsALeer = clienteIds.Concat(empresaIds).Distinct().ToList();
+        var razonesSociales = await empresasContext.Empresas
+            .Where(e => empresaIdsALeer.Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        var clientes = razonesSociales;
+        var empresas = razonesSociales;
 
         var trabajadorIds = filas.Where(f => f.TrabajadorId is not null).Select(f => f.TrabajadorId!.Value).Distinct().ToList();
-        var trabajadores = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIds.Contains(t.Id))
-            .ToDictionaryAsync(t => t.Id, t => t.Nombre + " " + t.Apellidos, cancellationToken);
-
-        var empresaIds = filas.Where(f => f.EmpresaId is not null).Select(f => f.EmpresaId!.Value).Distinct().ToList();
-        var empresas = await empresasContext.Empresas
-            .Where(e => empresaIds.Contains(e.Id))
-            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        var trabajadores = trabajadorIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await trabajadoresContext.Trabajadores
+                .Where(t => trabajadorIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Nombre + " " + t.Apellidos, cancellationToken);
 
         // El motivo sale del historial de rechazos, donde también queda el de un rechazo anotado a mano: lo leen solo los roles
         // de la trazabilidad interna (decisión de Chris del 2026-11-15). Consulta recibe el resto de la fila, también la
