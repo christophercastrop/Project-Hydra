@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes;
 using CaeManager.Application.Operaciones.ApoyoCartera;
 using CaeManager.Application.Operaciones.ApoyoCartera.Queries;
@@ -36,7 +37,8 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class CampanaAvisosVisibilidadTests : BunitContext
 {
-    private const int FuentesPorCarga = 5;
+    // R-06b: el Núcleo de la campana va en una sola Query (ObtenerAvisosCampanaQuery); la normativa, de Outbound, aparte.
+    private const int FuentesPorCarga = 2;
 
     private readonly MediadorQueCuenta _mediador = new();
     private readonly RelojConTemporizadorManual _reloj = new();
@@ -190,6 +192,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
             lock (_cerrojo) _consultas.Add(request.GetType());
             object respuesta = request switch
             {
+                ObtenerAvisosCampanaQuery => new AvisosCampanaDto([], [], new PropuestasApoyoPendientesDto([], []), AlertaDePrincipal.Ninguna),
                 ObtenerNotificacionesPendientesQuery => (IReadOnlyList<NotificacionDto>)[],
                 ObtenerAvisosRevisionNormativaQuery => (IReadOnlyList<AvisoRevisionNormativaDto>)[],
                 ObtenerSolicitudesIncorporacionCarteraQuery => Result.Exito(new BandejaIncorporacionCarteraDto(false, [], [], [])),
