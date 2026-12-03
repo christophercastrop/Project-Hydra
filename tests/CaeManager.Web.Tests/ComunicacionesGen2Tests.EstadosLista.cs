@@ -17,7 +17,7 @@ namespace CaeManager.Web.Tests;
 /// Estados de la lista de la bandeja por vista (lienzo «Pulida: bandeja de la cartera», L-14 y L-15): cargando con cuatro esqueletos y
 /// «Cargando…», error con «No pudimos cargar la lista» y «Recargar la lista», y los vacíos «Al día», «Sin resultados», «Sin buzones
 /// conectados» y «Nada en «vista»». «Al día» es el vacío de «Abiertas», la vista por defecto (DN-O): con solo conversaciones
-/// archivadas sigue diciendo «Al día». Queda fuera «Sin propuestas» (la vista Propuestas no existe, L-16).
+/// archivadas sigue diciendo «Al día». «Sin propuestas» (vista Propuestas, L-16) lo fija <c>ComunicacionesGen2Tests.VistaPropuestas.cs</c>.
 /// </summary>
 public partial class ComunicacionesGen2Tests
 {
