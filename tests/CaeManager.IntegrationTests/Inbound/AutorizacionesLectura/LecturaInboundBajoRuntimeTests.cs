@@ -6,6 +6,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -541,6 +542,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
+            // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE del contexto firmado, sin parámetros.
+            ["app_inbound_tce_tenants_tec_con_lectura"] = "",
         };
         var auxiliares = new[]
         {
@@ -633,6 +636,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
+    [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -665,6 +669,69 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             funciones.Add(filas.GetString(0), new FuncionInbound(filas.GetString(1), filas.GetString(2)));
         funciones.Should().HaveCount(3);
         return funciones;
+    }
+
+    [Fact]
+    public async Task Sin_confirmacion_o_con_un_rechazo_del_Tenant_TEC_el_Tenant_TCE_no_lee_y_con_la_confirmacion_vigente_si()
+    {
+        // B-09a: X (Tenant TCE) escribió contratos Activos vinculados con Y (Tenant TEC); Y consiente bajo el runtime.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
+            "sin confirmación del Tenant TEC, un contrato Activo escrito por el Tenant TCE no da lectura");
+
+        var rechazo = ConfirmacionTenantTce.Rechazar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            contexto.ConfirmacionesTenantTce.Add(rechazo);
+            await contexto.SaveChangesAsync();
+        }
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty("el Tenant TEC rechazó al Tenant TCE");
+
+        // Cambiar de decisión: primero se cierra la vigente (una vigente por par en todo instante), luego la contraria.
+        async Task<Guid> CambiarDecisionAsync(Guid vigenteId)
+        {
+            await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.Id == vigenteId);
+            var contraria = vigente.CambiarDecision(_usuarioContratista, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConfirmacionesTenantTce.Add(contraria);
+            await contexto.SaveChangesAsync();
+            return contraria.Id;
+        }
+
+        var confirmacion = await CambiarDecisionAsync(rechazo.Id);
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().Equal([_contratista.Id],
+            "control: con consentimiento y confirmación vigente, el mismo contrato sí da lectura");
+        (await TenantsTecConLecturaAsync(_otroLector.Id, _usuarioOtroLector)).Should().BeEmpty(
+            "Y confirmó a X, no a Z, aunque Z también tenga un contrato Activo vinculado con Y");
+
+        await CambiarDecisionAsync(confirmacion);
+        (await TenantsTecConLecturaAsync(_lector.Id, _usuarioLector)).Should().BeEmpty(
+            "una confirmación sustituida no da lectura aunque siga diciendo Confirmado");
+
+        // El runtime no reescribe la decisión ni toca una fila sustituida.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "Estado" = 'Confirmado' WHERE "Id" = {rechazo.Id}"""))
+                .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+            var segunda = (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlAsync(
+                    $"""UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "Id" = {rechazo.Id}"""))
+                .Should().ThrowAsync<PostgresException>()).Which;
+            segunda.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            segunda.MessageText.Should().Contain("ya no cambia", "lo rechaza el disparador, no un CHECK");
+        }
+    }
+
+    private async Task<List<Guid>> TenantsTecConLecturaAsync(Guid tenantTce, Guid usuario)
+    {
+        await using var contexto = Contexto(tenantTce, usuario);
+        return await contexto.Database.SqlQueryRaw<Guid>(
+            """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();
     }
 
     private static async Task EjecutarAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string sql)
