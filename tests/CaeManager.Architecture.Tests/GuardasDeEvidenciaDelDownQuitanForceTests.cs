@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -62,17 +63,29 @@ public class GuardasDeEvidenciaDelDownQuitanForceTests
         sql[(recuento + cuenta.Length)..].TrimStart().Should()
             .StartWith("RAISE EXCEPTION 'No se puede eliminar la evidencia", "con evidencia, el Down se niega");
 
-        var noForce = $"ALTER TABLE ONLY public.\"{tabla}\" NO FORCE ROW LEVEL SECURITY;";
-        var force = $"ALTER TABLE ONLY public.\"{tabla}\" FORCE ROW LEVEL SECURITY;";
+        // El bloque DO de la guarda acaba en el primer END $…$ tras el recuento ($$ o $evidencia$).
+        var finDo = sql.IndexOf("END $", recuento, StringComparison.Ordinal);
+        finDo.Should().BeGreaterThan(recuento, "el bloque DO de la guarda se cierra después del recuento");
 
-        // Mata: un segundo NO FORCE más adelante en el Down, que dejaría la tabla sin FORCE después de reponerlo.
+        // Mata: un manejador EXCEPTION WHEN dentro del bloque de la guarda, que se tragaría las dos negativas.
+        sql[quitaForce..finDo].Should().NotMatchRegex(@"(?i)\bEXCEPTION\s+WHEN\b", "las negativas tienen que abortar el Down");
+
+        var tablaSql = $@"(?:public\.)?""{Regex.Escape(tabla)}""";
+        var noForce = new Regex($@"ALTER\s+TABLE\s+(?:ONLY\s+)?{tablaSql}\s+NO\s+FORCE\s+ROW\s+LEVEL\s+SECURITY",
+            RegexOptions.IgnoreCase);
+        var force = new Regex($@"ALTER\s+TABLE\s+(?:ONLY\s+)?{tablaSql}\s+FORCE\s+ROW\s+LEVEL\s+SECURITY",
+            RegexOptions.IgnoreCase);
+
+        // Mata: un segundo NO FORCE más adelante en el Down (con ONLY o sin él), que dejaría la tabla sin FORCE después
+        // de reponerlo.
         Apariciones(down, noForce).Should().Be(1, "FORCE se quita una sola vez, para contar");
 
-        var reponeForce = sql.IndexOf(force, StringComparison.Ordinal);
         if (laTablaSobrevive)
         {
-            // Mata: dejar la tabla sin FORCE tras un Down que no aborta.
-            reponeForce.Should().BeGreaterThan(recuento, "la tabla sigue existiendo y vuelve a tener FORCE");
+            // Mata: dejar la tabla sin FORCE tras un Down que no aborta, también si el FORCE repuesto queda dentro del
+            // bloque de la guarda como código que no se ejecuta.
+            var reponeForce = force.Match(sql, finDo);
+            reponeForce.Success.Should().BeTrue("la tabla sigue existiendo y vuelve a tener FORCE tras la guarda");
             Apariciones(down, force).Should().Be(1);
         }
         else
@@ -85,7 +98,6 @@ public class GuardasDeEvidenciaDelDownQuitanForceTests
         }
     }
 
-    private static int Apariciones(IReadOnlyList<MigrationOperation> down, string sentencia) =>
-        down.OfType<SqlOperation>()
-            .Sum(o => o.Sql.Split(sentencia, StringSplitOptions.None).Length - 1);
+    private static int Apariciones(IReadOnlyList<MigrationOperation> down, Regex sentencia) =>
+        down.OfType<SqlOperation>().Sum(o => sentencia.Matches(o.Sql).Count);
 }
