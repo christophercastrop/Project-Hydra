@@ -1,0 +1,24 @@
+/* Pastilla de sistema del lienzo (`.badge-sistema badge-pequeno` de su bundle del design system; el Badge de la app aún no tiene tono Sistema, como en
+   FilaConversacion `.fila-por-aprobar` y en RepartoAdjuntosPanel `.badge-sistema`, de las que toma la métrica). Cian de sistema (DDL-009): lo que propone
+   Vega, no lo que decide una persona.
+   shortcut: tinte opaco sobre la superficie para que el texto se lea (>= 4,5:1) sobre la fila en hover; con tono Sistema en el Badge, se usa ese. */
+.badge-sistema {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 calc(var(--space-2) - 1px);
+    border: 1px solid color-mix(in srgb, var(--color-system-text) 35%, transparent);
+    border-radius: var(--radius-full);
+    background: linear-gradient(var(--color-system-tint), var(--color-system-tint)), var(--color-surface);
+    color: var(--color-system-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1rem;
+    white-space: nowrap;
+}
+
+.badge-sistema ::deep .icono {
+    width: 12px;
+    height: 12px;
+}

@@ -7,8 +7,8 @@ using QRCoder;
 namespace CaeManager.Web.Components.Account;
 
 /// <summary>
-/// Cómo se enseña la clave del TOTP en las dos altas: la de la página de la 2FA, con sesión,
-/// y la previa a la primera vinculación de Microsoft, en <c>LoginCon2fa</c>.
+/// Cómo se enseña la clave del TOTP en su única alta: la página de la 2FA, con sesión que no
+/// entró con Microsoft (decisión A de 2026-12-01).
 /// </summary>
 public static class ClaveAutenticadorTotp
 {

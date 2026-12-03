@@ -182,10 +182,18 @@ public class RevalidacionClienteActivoTests : IAsyncLifetime
     /// una petición de fondo de la página abierta llegó antes que la recarga,
     /// retiró la selección y borró la cookie; la página siguiente ya no tenía
     /// nada que revalidar y salió «Acceso denegado» sin decir por qué.
+    ///
+    /// <para>
+    /// Un asset de <c>MapStaticAssets</c> (<c>/js/trazaSoporte.js</c> con su
+    /// <c>StaticAssetDescriptor</c>) ya no llega a esta rama: no revalida y deja la
+    /// selección intacta para la siguiente petición (R-05, ver
+    /// <c>RevalidacionClienteActivoMiddlewareEstaticosTests</c> en Web.Tests). Aquí
+    /// quedan las peticiones de fondo que no son assets: las de Blazor y una descarga.
+    /// </para>
     /// </summary>
     [Theory]
     [InlineData("/_blazor/initializers")]
-    [InlineData("/js/trazaSoporte.js")]
+    [InlineData("/documentos/8f3c1e2a-0000-0000-0000-000000000001/archivo")]
     public async Task Una_peticion_sin_pagina_retira_la_seleccion_pero_deja_el_aviso_a_la_siguiente_pagina(string ruta)
     {
         await RetirarLaAsignacionOrdinariaAsync();
