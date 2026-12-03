@@ -168,6 +168,7 @@ public class NucleoCerradoConPapelInboundAuthorizationHandlerTests
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IClienteActivoSeleccionado>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<ISesionOrigenExtension>(_ => throw new NotSupportedException());
+        builder.Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(_ => throw new NotSupportedException());
         await using var app = builder.Build();
         app.MapExtensionTokenEndpoints();
         app.MapAcreditacionesPendientesEndpoints();
