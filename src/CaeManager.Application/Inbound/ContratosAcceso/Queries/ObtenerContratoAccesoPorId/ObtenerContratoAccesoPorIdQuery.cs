@@ -23,7 +23,9 @@ public class ObtenerContratoAccesoPorIdQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return null;
 
-        var contrato = await contratosContext.ContratosAcceso.FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken);
+        var contrato = await contratosContext.ContratosAcceso
+            .Include(c => c.Participaciones)
+            .FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return null;
 
