@@ -49,7 +49,7 @@ public class SelectorClienteActivoTests : BunitContext
     private sealed class Mediador(
         Func<IReadOnlyList<ClienteAutorizadoDto>> lista, Func<Task<MiTrabajoAgregadoDto>> miTrabajo, Action alCalcularMiTrabajo,
         Func<bool> participaEnIncorporacion, Action alPedirContextoMarco,
-        Func<IReadOnlyList<ClienteAutorizadoDto>?> listaPorPapel) : IMediator
+        Func<IReadOnlyList<ClienteAutorizadoDto>?> listaPorPapel, Action alPedirPorPapel) : IMediator
     {
         public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default)
         {
@@ -60,6 +60,7 @@ public class SelectorClienteActivoTests : BunitContext
                 alPedirContextoMarco();
                 return (T)(object)await ContextoMarcoDePrueba.ComponerAsync(this, cancellationToken);
             }
+            if (request is ObtenerClientesAutorizadosQuery { PorPapel: true }) alPedirPorPapel();
             if (request is ObtenerClientesAutorizadosQuery { PorPapel: true } && listaPorPapel() is { } porPapel) return (T)(object)porPapel;
             if (request is ObtenerClientesAutorizadosQuery) return (T)(object)lista();
             if (request is CaeManager.Application.Operaciones.IncorporacionCartera.Queries.ParticipaEnIncorporacionCarteraQuery)
@@ -113,26 +114,34 @@ public class SelectorClienteActivoTests : BunitContext
     private int _cuantasVecesSeCalculoMiTrabajo;
     private bool _participaEnIncorporacion;
     private int _contextosPedidos;
+    private int _listasPorPapelPedidas;
     private readonly BunitPersistentComponentState _estadoPersistente;
 
     public SelectorClienteActivoTests()
     {
         _estadoPersistente = AddBunitPersistentComponentState();
-        JSInterop.Mode = JSRuntimeMode.Loose;
-        Services.AddLocalization();
-        Services.AddScoped<IMediator>(_ => new Mediador(() => _lista, () => _miTrabajo(), () => _cuantasVecesSeCalculoMiTrabajo++,
-            () => _participaEnIncorporacion, () => _contextosPedidos++, () => _listaPorPapel));
-        Services.AddScoped<ContextoMarcoDelAmbito>();
-        Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
-        Services.AddScoped<ICurrentUserService>(_ => new UsuarioFalso(() => _papel, () => _rol));
-        Services.AddScoped<ILectorPapelRecordadoSelectorTenant>(_ => new PapelesRecordadosFalsos(() => _papelesRecordados));
+        Registrar(this);
+    }
+
+    /// <summary>Los mismos dobles para otro contexto de bUnit (otro ámbito: el del circuito), con los mismos contadores.</summary>
+    private void Registrar(BunitContext contexto)
+    {
+        contexto.JSInterop.Mode = JSRuntimeMode.Loose;
+        var servicios = contexto.Services;
+        servicios.AddLocalization();
+        servicios.AddScoped<IMediator>(_ => new Mediador(() => _lista, () => _miTrabajo(), () => _cuantasVecesSeCalculoMiTrabajo++,
+            () => _participaEnIncorporacion, () => _contextosPedidos++, () => _listaPorPapel, () => _listasPorPapelPedidas++));
+        servicios.AddScoped<ContextoMarcoDelAmbito>();
+        servicios.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
+        servicios.AddScoped<ICurrentUserService>(_ => new UsuarioFalso(() => _papel, () => _rol));
+        servicios.AddScoped<ILectorPapelRecordadoSelectorTenant>(_ => new PapelesRecordadosFalsos(() => _papelesRecordados));
         // El Tenant efectivo es el seleccionado, como en la composición real: entra en la clave de la presentación.
-        Services.AddScoped<ITenantActual>(sp =>
+        servicios.AddScoped<ITenantActual>(sp =>
             sp.GetRequiredService<IClienteActivoSeleccionado>() as ITenantActual ?? new SeleccionEmpresaGestionadaDePrueba());
-        Services.AddSingleton<IContadorPendientesSelectorTenant>(new ContadorPendientesSelectorTenant(TimeProvider.System));
-        Services.AddScoped<ILectorRecientesSelectorTenant>(_ => new RecientesFalsos(() => _recientes));
-        Services.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
-        Services.AddSingleton<Microsoft.Extensions.Logging.ILogger<ExcepcionDeCircuitoDesconectado>>(
+        servicios.AddSingleton<IContadorPendientesSelectorTenant>(new ContadorPendientesSelectorTenant(TimeProvider.System));
+        servicios.AddScoped<ILectorRecientesSelectorTenant>(_ => new RecientesFalsos(() => _recientes));
+        servicios.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
+        servicios.AddSingleton<Microsoft.Extensions.Logging.ILogger<ExcepcionDeCircuitoDesconectado>>(
             NullLogger<ExcepcionDeCircuitoDesconectado>.Instance);
     }
 
@@ -206,6 +215,31 @@ public class SelectorClienteActivoTests : BunitContext
         _estadoPersistente.TryTake<ContextoMarcoDelAmbito.ContextoPersistido>(
                 ContextoMarcoDelAmbito.ClavePersistencia, out _)
             .Should().BeFalse("el estado persistido vuelve al servidor en el mensaje de arranque del circuito");
+    }
+
+    [Fact]
+    public void Medida_R22_una_navegacion_pide_la_lista_por_papel_una_sola_vez_entre_prerenderizado_y_circuito()
+    {
+        // Medida de R-22 (despachos por navegación de quien tiene cartera): el prerenderizado lee y deja su estado; el
+        // circuito es otro ámbito (otro contexto de bUnit) que solo recibe ese estado. La clave de la lista va literal
+        // para que la misma prueba mida también el árbol anterior, que no la tenía.
+        _lista = [Propio(), Gestionado(Norte, "Empresa Norte"), Gestionado(Sur, "Empresa Sur")];
+        var prerender = Renderizar(Norte);
+        _estadoPersistente.TriggerOnPersisting();
+        prerender.Dispose();
+
+        using var circuito = new BunitContext();
+        var estadoCircuito = circuito.AddBunitPersistentComponentState();
+        Registrar(circuito);
+        circuito.Services.AddScoped<IClienteActivoSeleccionado>(_ => new SeleccionEmpresaGestionadaDePrueba(Norte));
+        foreach (var clave in new[] { ContextoMarcoDelAmbito.ClavePersistencia, "layout-lista-por-papel-v1" })
+            if (_estadoPersistente.TryTake<System.Text.Json.JsonElement>(clave, out var valor))
+                estadoCircuito.Persist(clave, valor);
+        var interactivo = circuito.Render<SelectorClienteActivo>();
+
+        interactivo.Find(".selector-tenant-disparador").TextContent.Should().Contain("Empresa Norte");
+        _contextosPedidos.Should().Be(1, "el contexto del marco viaja al circuito");
+        _listasPorPapelPedidas.Should().Be(1, "la lista por papel se lee en el prerenderizado y viaja al circuito");
     }
 
     private static ClienteAutorizadoDto Gestionado(Guid id, string nombre) =>
