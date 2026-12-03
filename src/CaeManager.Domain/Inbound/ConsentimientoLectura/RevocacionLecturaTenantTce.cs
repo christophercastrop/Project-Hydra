@@ -5,9 +5,9 @@ namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 /// <summary>
 /// Revocación de la lectura documental para un Tenant TCE (CA-22, D-5; B-09a). La decide siempre el Tenant TEC, su Tenant
 /// propietario; el Tenant TCE nunca la ve (RLS). Mientras esté vigente, ese Tenant TCE no lee aunque el
-/// <see cref="ConsentimientoLecturaDocumental"/> siga sin revocar. No se liga a una fila de consentimiento; si sobrevive a
-/// una revocación global seguida de un consentimiento nuevo lo decide B-09b. <see cref="TenantTceId"/> es de otro Tenant:
-/// sin FK posible.
+/// <see cref="ConsentimientoLecturaDocumental"/> siga sin revocar. No se liga a una fila de consentimiento, así que sobrevive
+/// a una revocación global seguida de un consentimiento nuevo (Chris, 2026-12-02). <see cref="TenantTceId"/> es de otro
+/// Tenant: sin FK posible.
 /// <para>
 /// Solo añade: la única transición es <see cref="Restablecer"/>, una vez; revocar de nuevo es otra fila. Un índice único
 /// filtrado (una vigente por par) y un disparador lo repiten en la base.

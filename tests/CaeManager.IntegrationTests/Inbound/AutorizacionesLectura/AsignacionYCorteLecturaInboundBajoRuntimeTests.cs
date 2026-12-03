@@ -1,0 +1,685 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+/// <summary>
+/// Asignación y corte de la lectura Inbound (B-09a2) bajo <c>cae_app_runtime</c> con contexto firmado por Tenant. TCE es el
+/// Tenant del Cliente empresarial y dueño de los contratos de acceso; TEC, el Tenant de la Empresa contratista y Tenant
+/// propietario de sus Documentos, del consentimiento, de las confirmaciones, de las revocaciones y de las asignaciones.
+/// La lectura del Tenant TCE exige en SQL cuatro condiciones: consentimiento vigente de TEC (C1), ninguna revocación vigente
+/// para el Tenant TCE (C2), contrato aceptado, es decir, gate D10 más confirmación vigente del par en Confirmado (C3), y,
+/// para los Documentos de un Trabajador, su asignación vigente al contrato y a su Centro (C4). La siembra deja la lectura
+/// abierta, que es el control de cada prueba, y cada prueba quita una sola pieza.
+/// OTRO_TCE es un tercer Tenant con su propio contrato aceptado con TEC (y dos Empresas propias, para NombreTce nulo);
+/// OTRO_TEC, un Tenant contratista con un contrato Activo de TCE, confirmación y asignación, pero sin consentimiento.
+/// Reglas de dominio confirmadas por Chris, 2026-12-02: una revocación para el Tenant TCE sobrevive a una revocación global
+/// y a un consentimiento nuevo, y NombreTce es la razón social de la Empresa propia única del Tenant TCE.
+/// </summary>
+public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
+{
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tce = new("Tenant del Cliente empresarial");
+    private readonly Tenant _tec = new("Tenant de la Empresa contratista");
+    private readonly Tenant _otroTce = new("Tenant de otro Cliente empresarial");
+    private readonly Tenant _otroTec = new("Tenant de otra Empresa contratista");
+    private readonly Guid _usuarioTce = Guid.NewGuid();
+    private readonly Guid _usuarioTec = Guid.NewGuid();
+    private readonly Guid _usuarioOtroTce = Guid.NewGuid();
+    private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly Guid _gestorTec = Guid.NewGuid();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+
+    private const string Pagador = "cus_PagadorAsignacionYCorte";
+    private const string NombreTce = "Cliente empresarial propia";
+
+    private Guid _centro;
+    private Guid _otroCentro;
+    private Guid _contrato;
+    private Guid _otroContrato;
+    private Guid _pendiente;
+    private Guid _otroPendiente;
+    private Guid _rechazado;
+    private Guid _conOtroTec;
+    private Guid _pendienteOtroTec;
+    private Guid _deOtroTce;
+    private Guid _consentimiento;
+    private Guid _confirmacion;
+    private Guid _asignacionRosa;
+
+    // Documentos de TEC.
+    private Guid _deEmpresa;
+    private Guid _deAna;
+    private Guid _deLuis;
+    private Guid _deEva;
+    private Guid _deIker;
+    private Guid _deRosa;
+
+    public async Task InitializeAsync()
+    {
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            await contexto.Database.MigrateAsync();
+            contexto.Tenants.AddRange(_tce, _tec, _otroTce, _otroTec);
+            var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
+            Cuenta(contexto, _usuarioTce, _tce.Id, roles[Roles.GestorCae]);
+            Cuenta(contexto, _usuarioTec, _tec.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _usuarioOtroTce, _otroTce.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _usuarioOtroTec, _otroTec.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _gestorTec, _tec.Id, roles[Roles.GestorCae]);
+
+            var propia = new Empresa(NombreTce, "B10380186");
+            var contratistaLocal = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
+            contexto.Empresas.AddRange(propia, contratistaLocal);
+            var centro = new Centro(propia.Id, propia.Id, "Centro de trabajo");
+            var otroCentro = new Centro(propia.Id, propia.Id, "Otro Centro de trabajo");
+            contexto.Centros.AddRange(centro, otroCentro);
+            await contexto.SaveChangesAsync();
+
+            Guid Contrato(Guid tenantContratista, bool pendiente = false)
+            {
+                var c = ContratoAcceso.Crear(propia.Id, centro.Id, contratistaLocal.Id, _hoy.AddDays(-10), null, null,
+                    pendienteDeConfirmar: pendiente);
+                c.VincularTenantContratista(tenantContratista);
+                contexto.ContratosAcceso.Add(c);
+                return c.Id;
+            }
+
+            _contrato = Contrato(_tec.Id);
+            _otroContrato = Contrato(_tec.Id);
+            _pendiente = Contrato(_tec.Id, pendiente: true);
+            _otroPendiente = Contrato(_tec.Id, pendiente: true);
+            _rechazado = Contrato(_tec.Id);
+            _conOtroTec = Contrato(_otroTec.Id);
+            _pendienteOtroTec = Contrato(_otroTec.Id, pendiente: true);
+            contexto.ProductosContratados.Add(LineaInboundVigente());
+            await contexto.SaveChangesAsync();
+            (_centro, _otroCentro) = (centro.Id, otroCentro.Id);
+        }
+
+        await using (var contexto = Contexto(_otroTce.Id))
+        {
+            var una = new Empresa("Una Empresa propia de OTRO_TCE", "B10380210");
+            var otra = new Empresa("Otra Empresa propia de OTRO_TCE", "B10380228");
+            var contratistaLocal = Empresa.CrearComoContraparte("Empresa contratista", "B10380194");
+            contexto.Empresas.AddRange(una, otra, contratistaLocal);
+            var centro = new Centro(una.Id, una.Id, "Centro de OTRO_TCE");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(una.Id, centro.Id, contratistaLocal.Id, _hoy.AddDays(-10), null, null);
+            contrato.VincularTenantContratista(_tec.Id);
+            contexto.ContratosAcceso.Add(contrato);
+            contexto.ProductosContratados.Add(LineaInboundVigente());
+            await contexto.SaveChangesAsync();
+            _deOtroTce = contrato.Id;
+        }
+
+        Guid ana, luis, eva, iker, rosa, delOtroTec;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var propia = new Empresa("Empresa contratista", "B10380194");
+            contexto.Empresas.Add(propia);
+            var deTrabajador = new TipoDocumento("Formación PRL", null, false, 1, AmbitoAplicacion.Trabajador,
+                sensibilidad: SensibilidadDocumental.DatosPersonales);
+            var deEmpresa = new TipoDocumento("Seguro de responsabilidad civil", null, false, 2, AmbitoAplicacion.Empresa,
+                sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+            contexto.TiposDocumento.AddRange(deTrabajador, deEmpresa);
+            await contexto.SaveChangesAsync();
+
+            var trabajadores = new[]
+            {
+                Trabajador.DeEmpresa(propia.Id, "Ana", "Pérez", "12345678Z"),
+                Trabajador.DeEmpresa(propia.Id, "Luis", "García", "00000000T"),
+                Trabajador.DeEmpresa(propia.Id, "Eva", "Ruiz", "00000001R"),
+                Trabajador.DeEmpresa(propia.Id, "Iker", "Sanz", "00000002W"),
+                Trabajador.DeEmpresa(propia.Id, "Rosa", "Gil", "00000003A"),
+            };
+            contexto.Trabajadores.AddRange(trabajadores);
+            await contexto.SaveChangesAsync();
+            (ana, luis, eva, iker, rosa) = (trabajadores[0].Id, trabajadores[1].Id, trabajadores[2].Id, trabajadores[3].Id, trabajadores[4].Id);
+
+            var documentos = new[]
+            {
+                Documento.DeEmpresa(propia.Id, deEmpresa.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/empresa.pdf"),
+                Documento.DeTrabajador(ana, deTrabajador.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/ana.pdf"),
+                Documento.DeTrabajador(luis, deTrabajador.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/luis.pdf"),
+                Documento.DeTrabajador(eva, deTrabajador.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/eva.pdf"),
+                Documento.DeTrabajador(iker, deTrabajador.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/iker.pdf"),
+                Documento.DeTrabajador(rosa, deTrabajador.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, "tec/rosa.pdf"),
+            };
+            contexto.Documentos.AddRange(documentos);
+            contexto.ProductosContratados.Add(LineaInboundVigente());
+            await contexto.SaveChangesAsync();
+            (_deEmpresa, _deAna, _deLuis, _deEva, _deIker, _deRosa) =
+                (documentos[0].Id, documentos[1].Id, documentos[2].Id, documentos[3].Id, documentos[4].Id, documentos[5].Id);
+        }
+
+        await using (var contexto = Contexto(_otroTec.Id))
+        {
+            var propia = new Empresa("Otra Empresa contratista", "B10380236");
+            contexto.Empresas.Add(propia);
+            await contexto.SaveChangesAsync();
+            var trabajador = Trabajador.DeEmpresa(propia.Id, "Pau", "Vidal", "00000004G");
+            contexto.Trabajadores.Add(trabajador);
+            await contexto.SaveChangesAsync();
+            delOtroTec = trabajador.Id;
+        }
+
+        // TEC, bajo el runtime: consiente, confirma a TCE y a OTRO_TCE, y asigna. Ana al contrato y su Centro; Eva a otro
+        // contrato del mismo par; Iker al contrato con otro Centro; Rosa asignada y retirada; Luis sin asignar. Ana también
+        // al contrato de OTRO_TCE, para que la lectura de OTRO_TCE tenga un Trabajador que perder.
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v1", DateTime.UtcNow);
+            var confirmacion = ConfirmacionTenantTce.Confirmar(_tce.Id, _usuarioTec, DateTime.UtcNow);
+            contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
+            contexto.ConfirmacionesTenantTce.AddRange(confirmacion, ConfirmacionTenantTce.Confirmar(_otroTce.Id, _usuarioTec, DateTime.UtcNow));
+            AsignacionTrabajadorContratoAcceso Asignar(Guid tce, Guid contrato, Guid centro, Guid trabajador)
+            {
+                var a = AsignacionTrabajadorContratoAcceso.Asignar(tce, contrato, centro, trabajador, _usuarioTec, DateTime.UtcNow);
+                contexto.AsignacionesTrabajadorContratoAcceso.Add(a);
+                return a;
+            }
+
+            Asignar(_tce.Id, _contrato, _centro, ana);
+            Asignar(_tce.Id, _otroContrato, _centro, eva);
+            Asignar(_tce.Id, _contrato, _otroCentro, iker);
+            var deRosa = Asignar(_tce.Id, _contrato, _centro, rosa);
+            Asignar(_tce.Id, _rechazado, _centro, ana);
+            Asignar(_tce.Id, _pendiente, _centro, ana);
+            Asignar(_otroTce.Id, _deOtroTce, await CentroDelContratoAsync(_deOtroTce), ana);
+            await contexto.SaveChangesAsync();
+            deRosa.Retirar(_usuarioTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            (_consentimiento, _confirmacion, _asignacionRosa) = (consentimiento.Id, confirmacion.Id, deRosa.Id);
+        }
+
+        // OTRO_TEC confirma a TCE y asigna a su Trabajador, pero no consiente: su contrato con TCE no da lectura.
+        await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
+        {
+            contexto.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_tce.Id, _usuarioOtroTec, DateTime.UtcNow));
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _conOtroTec, _centro, delOtroTec, _usuarioOtroTec, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        await EjecutarComoPropietarioAsync("""UPDATE public."ContratosAcceso" SET "Estado" = 'Rechazado' WHERE "Id" = @id""", _rechazado);
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Con_las_cuatro_condiciones_lee_la_Empresa_y_el_Trabajador_asignado_y_la_traza_lleva_el_consentimiento()
+    {
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            var lector = new LectorDocumentosInboundEnBase(contexto);
+            (await lector.DocumentosAutorizadosAsync(_contrato)).Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deAna],
+                "Luis no está asignado, Eva está en otro contrato del par, Iker en otro Centro y Rosa retirada");
+            (await lector.ArchivoAutorizadoAsync(_contrato, _deAna)).Should().NotBeNull();
+            (await lector.AutorizacionDelContratoAsync(_contrato)).Should().Be(
+                new AutorizacionInboundDto(_contrato, _hoy.AddDays(-10), null, false, true, true, 1),
+                "el Tenant TCE no recibe el id ni la fecha del consentimiento del Tenant TEC: el amparo que ve es su propio " +
+                "contrato; el recuento cuenta solo las asignaciones vigentes del contrato y de su Centro");
+        }
+
+        var accesos = await AccesosAsync();
+        accesos.Should().HaveCount(2, "un listado y una apertura; consultar la autorización no deja traza");
+        accesos.Should().AllSatisfy(a =>
+        {
+            a.ConsentimientoId.Should().Be(_consentimiento);
+            a.AutorizacionId.Should().BeNull();
+            a.TenantLectorId.Should().Be(_tce.Id);
+            a.ContratoAccesoId.Should().Be(_contrato);
+        });
+    }
+
+    [Fact]
+    public async Task Un_Trabajador_sin_asignar_de_otro_contrato_de_otro_Centro_o_retirado_no_sale_y_la_Empresa_si()
+    {
+        await using var contexto = Contexto(_tce.Id, _usuarioTce);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+
+        foreach (var (documento, motivo) in new[]
+                 {
+                     (_deLuis, "sin asignar"), (_deEva, "asignada a otro contrato del mismo par"),
+                     (_deIker, "asignado con otro Centro"), (_deRosa, "asignación retirada"),
+                 })
+        {
+            (await lector.DocumentosAutorizadosAsync(_contrato)).Select(d => d.DocumentoId).Should().NotContain(documento, motivo);
+            (await lector.ArchivoAutorizadoAsync(_contrato, documento)).Should().BeNull(motivo);
+        }
+
+        (await lector.DocumentosAutorizadosAsync(_otroContrato)).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo([_deEmpresa, _deEva], "control: Eva sí sale en el contrato al que está asignada");
+    }
+
+    [Fact]
+    public async Task Un_contrato_que_cambia_de_Centro_deja_fuera_a_los_Trabajadores_asignados_al_Centro_anterior()
+    {
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ContratosAcceso" SET "CentroId" = @centro WHERE "Id" = @id""", _contrato, ("centro", _otroCentro));
+
+        await using var contexto = Contexto(_tce.Id, _usuarioTce);
+        var lector = new LectorDocumentosInboundEnBase(contexto);
+        (await lector.DocumentosAutorizadosAsync(_contrato)).Select(d => d.DocumentoId).Should().BeEquivalentTo([_deEmpresa, _deIker],
+            "Ana quedó asignada al Centro anterior; Iker, al nuevo");
+    }
+
+    [Fact]
+    public async Task Sin_consentimiento_o_con_el_consentimiento_revocado_no_lee()
+    {
+        await NoLeeAsync(_tce.Id, _usuarioTce, _conOtroTec, "OTRO_TEC confirmó y asignó pero no consintió");
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            (await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "consentimiento revocado");
+    }
+
+    [Fact]
+    public async Task Un_Tenant_TCE_no_lee_un_contrato_que_no_es_suyo_aunque_el_Tenant_TEC_lo_haya_aceptado()
+    {
+        await NoLeeAsync(_tce.Id, _usuarioTce, _deOtroTce, "el contrato es de OTRO_TCE, no del Tenant TCE del contexto");
+        await LeeAsync(_otroTce.Id, _usuarioOtroTce, _deOtroTce, [_deEmpresa, _deAna]);
+    }
+
+    [Fact]
+    public async Task Revocado_el_Tenant_TCE_no_lee_restablecido_vuelve_a_leer_y_un_tercero_no_pierde_la_lectura()
+    {
+        RevocacionLecturaTenantTce revocacion;
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            revocacion = RevocacionLecturaTenantTce.Revocar(_tce.Id, _usuarioTec, DateTime.UtcNow);
+            contexto.RevocacionesLecturaTenantTce.Add(revocacion);
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "revocación vigente para el Tenant TCE");
+        await LeeAsync(_otroTce.Id, _usuarioOtroTce, _deOtroTce, [_deEmpresa, _deAna]);
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            (await contexto.RevocacionesLecturaTenantTce.SingleAsync(r => r.Id == revocacion.Id)).Restablecer(_usuarioTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
+    }
+
+    /// <summary>Regla confirmada por Chris, 2026-12-02: la revocación para un Tenant TCE sobrevive a un consentimiento nuevo.</summary>
+    [Fact]
+    public async Task Una_revocacion_del_Tenant_TCE_sobrevive_a_la_revocacion_global_y_a_un_consentimiento_nuevo()
+    {
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            contexto.RevocacionesLecturaTenantTce.Add(RevocacionLecturaTenantTce.Revocar(_tce.Id, _usuarioTec, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+            (await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).Revocar(_usuarioTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_usuarioTec, "v2", DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "la revocación del Tenant TCE sigue vigente con el consentimiento nuevo");
+        await LeeAsync(_otroTce.Id, _usuarioOtroTce, _deOtroTce, [_deEmpresa, _deAna]);
+    }
+
+    [Fact]
+    public async Task Un_contrato_pendiente_o_rechazado_o_una_confirmacion_rechazada_no_dan_lectura()
+    {
+        await NoLeeAsync(_tce.Id, _usuarioTce, _pendiente, "contrato PendienteDeConfirmar, aunque Ana esté asignada");
+        await NoLeeAsync(_tce.Id, _usuarioTce, _rechazado, "contrato Rechazado, aunque Ana esté asignada");
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.Id == _confirmacion);
+            var rechazo = vigente.CambiarDecision(_usuarioTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConfirmacionesTenantTce.Add(rechazo);
+            await contexto.SaveChangesAsync();
+        }
+
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "confirmación del par en Rechazado; la Confirmado quedó sustituida");
+    }
+
+    [Fact]
+    public async Task Decidir_acepta_o_rechaza_solo_un_contrato_pendiente_vinculado_con_el_Tenant_TEC_del_contexto()
+    {
+        (await DecidirAsync(_otroTec.Id, _usuarioOtroTec, _pendiente, true)).Should().BeNull("el contrato no está vinculado con OTRO_TEC");
+        // Solo un Administrador del Tenant TEC del contexto: ni el Gestor CAE del Tenant TCE sobre su propio contrato, ni una
+        // cuenta del Tenant TEC sin ese rol, ni el Administrador del Tenant TEC con el contexto de otro Tenant.
+        foreach (var (tenant, usuario, aceptar, motivo) in new (Guid, Guid, bool, string)[]
+                 {
+                     (_tce.Id, _usuarioTce, true, "el Tenant TCE no decide su propio contrato"),
+                     (_tec.Id, _gestorTec, true, "una cuenta del Tenant TEC que no es Administrador no acepta"),
+                     (_tec.Id, _gestorTec, false, "ni rechaza, que además es irreversible"),
+                     (_otroTec.Id, _usuarioTec, false, "el Administrador del Tenant TEC no lo es del Tenant del contexto"),
+                 })
+            (await FluentActions.Awaiting(() => DecidirAsync(tenant, usuario, _pendiente, aceptar)).Should().ThrowAsync<PostgresException>(motivo))
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, motivo);
+        (await DecidirAsync(_tec.Id, _usuarioTec, _contrato, false)).Should().BeNull("un contrato Activo ya no está pendiente");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, null)).Should().BeNull("sin decisión no hay cambio");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar", "ninguna de las llamadas anteriores lo cambió");
+        (await EstadoAsync(_contrato)).Should().Be("Activo");
+
+        (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, true)).Should().Be("Activo");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _otroPendiente, false)).Should().Be("Rechazado");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, false)).Should().BeNull("una decisión tomada no se rehace");
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+        (await EstadoAsync(_otroPendiente)).Should().Be("Rechazado");
+        (await EstadoAsync(_pendienteOtroTec)).Should().Be("PendienteDeConfirmar");
+
+        await LeeAsync(_tce.Id, _usuarioTce, _pendiente, [_deEmpresa, _deAna]);
+    }
+
+    /// <summary>
+    /// El contrato es una fila del Tenant TCE, que la escribe bajo el runtime: sin el disparador devolvería a Activo lo que el
+    /// Tenant TEC rechazó. Mutación declarada: quitar TR_ContratosAcceso_RechazoFinal deja esta prueba en rojo.
+    /// </summary>
+    [Fact]
+    public async Task Un_contrato_Rechazado_no_cambia_de_estado_ni_bajo_el_runtime_del_Tenant_TCE_ni_con_la_identidad_propietaria()
+    {
+        await using (var contexto = Contexto(_tce.Id, _usuarioTce))
+        {
+            var reabrir = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE public."ContratosAcceso" SET "Estado" = 'Activo' WHERE "Id" = {_rechazado}""");
+            (await reabrir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+
+            // Liberar el Id del Rechazado para dar de alta uno Activo con ese Id, que heredaría la asignación de Ana (C4).
+            var liberarId = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE public."ContratosAcceso" SET "Id" = {Guid.NewGuid()} WHERE "Id" = {_rechazado}""");
+            (await liberarId.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation,
+                "el Id de un contrato no cambia: las asignaciones del Tenant TEC lo nombran");
+        }
+
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                $"""UPDATE public."ContratosAcceso" SET "Estado" = 'PendienteDeConfirmar' WHERE "Id" = '{_rechazado}'""", conexion);
+            (await FluentActions.Awaiting(() => comando.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation, "el rechazo es final para cualquier rol");
+        }
+
+        (await EstadoAsync(_rechazado)).Should().Be("Rechazado");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _rechazado, true)).Should().BeNull("tampoco el Tenant TEC lo rehace por la función");
+        await NoLeeAsync(_tce.Id, _usuarioTce, _rechazado, "sigue Rechazado");
+    }
+
+    /// <summary>DN-7 en las funciones del Tenant TEC: sin la línea Inbound vigente del Tenant TCE, sus contratos ni se listan ni se deciden.</summary>
+    [Fact]
+    public async Task Sin_la_linea_Inbound_vigente_del_Tenant_TCE_sus_contratos_ni_se_listan_ni_se_deciden()
+    {
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = @id""", _tce.Id);
+
+        (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Select(v => v.ContratoAccesoId)
+            .Should().BeEquivalentTo([_deOtroTce], "OTRO_TCE conserva su línea Inbound");
+        (await DecidirAsync(_tec.Id, _usuarioTec, _pendiente, true)).Should().BeNull("el Tenant TCE ya no tiene la línea Inbound vigente");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+    }
+
+    [Fact]
+    public async Task Contratos_vinculados_lista_solo_los_del_Tenant_TEC_del_contexto_con_el_nombre_de_la_Empresa_propia_unica()
+    {
+        var vinculados = await ContratosVinculadosAsync(_tec.Id, _usuarioTec);
+
+        vinculados.Select(v => v.ContratoAccesoId).Should().BeEquivalentTo(
+            [_contrato, _otroContrato, _pendiente, _otroPendiente, _rechazado, _deOtroTce]);
+        vinculados.Where(v => v.TenantTceId == _tce.Id).Should().AllSatisfy(v => v.NombreTce.Should().Be(NombreTce));
+        vinculados.Single(v => v.ContratoAccesoId == _deOtroTce).NombreTce
+            .Should().BeNull("OTRO_TCE tiene dos Empresas propias: no hay una razón social que decir");
+        vinculados.Single(v => v.ContratoAccesoId == _pendiente).Estado.Should().Be("PendienteDeConfirmar");
+        vinculados.Single(v => v.ContratoAccesoId == _contrato).CentroNombre.Should().Be("Centro de trabajo");
+
+        (await ContratosVinculadosAsync(_otroTec.Id, _usuarioOtroTec)).Select(v => v.ContratoAccesoId)
+            .Should().BeEquivalentTo([_conOtroTec, _pendienteOtroTec]);
+        (await ContratosVinculadosAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es contratista de nadie");
+    }
+
+    [Fact]
+    public async Task Las_dos_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        foreach (var sql in new[]
+                 {
+                     "SELECT * FROM public.app_inbound_tec_contratos_vinculados()",
+                     $"SELECT public.app_inbound_tec_decidir_contrato('{_pendiente}', true)",
+                 })
+        {
+            await using var comando = new NpgsqlCommand(sql, conexion);
+            (await FluentActions.Awaiting(() => comando.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, sql);
+        }
+
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+    }
+
+    [Fact]
+    public async Task Las_asignaciones_viven_en_el_Tenant_TEC_otro_Tenant_no_las_ve_ni_las_escribe()
+    {
+        (await ContarAsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(7, "control: el Tenant propietario ve las suyas");
+        (await ContarAsignacionesAsync(_tce.Id, _usuarioTce)).Should().Be(0, "el Tenant TCE nombrado en la fila no la ve");
+        (await ContarAsignacionesAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(1, "OTRO_TEC solo ve la suya");
+
+        await using var contexto = Contexto(_tce.Id, _usuarioTce);
+        var insertar = () => contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
+                "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc")
+            VALUES ({Guid.NewGuid()}, {_tec.Id}, {_tce.Id}, {_contrato}, {_centro}, {Guid.NewGuid()}, {_usuarioTce}, now())
+            """);
+        (await insertar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege,
+            "la política de RLS no deja escribir en el Tenant TEC desde el Tenant TCE");
+    }
+
+    [Fact]
+    public async Task El_runtime_solo_actualiza_la_retirada_y_el_disparador_no_deja_nacer_retirada_ni_retirar_dos_veces()
+    {
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var privilegios = new NpgsqlCommand(
+                """
+                SELECT has_table_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'UPDATE'),
+                       has_table_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'DELETE'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'RetiradaEnUtc', 'UPDATE'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'RetiradaPorUsuarioId', 'UPDATE'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'TrabajadorId', 'UPDATE'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'ContratoAccesoId', 'UPDATE'),
+                       has_table_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'INSERT')
+                """, conexion);
+            await using var fila = await privilegios.ExecuteReaderAsync();
+            (await fila.ReadAsync()).Should().BeTrue();
+            Enumerable.Range(0, 7).Select(fila.GetBoolean).Should().Equal([false, false, true, true, false, false, true]);
+        }
+
+        var nace = await FallaComoTecAsync($"""
+            INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
+                "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc", "RetiradaPorUsuarioId", "RetiradaEnUtc")
+            SELECT '{Guid.NewGuid()}', "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId", "TrabajadorId", "AsignadaPorUsuarioId",
+                   now(), "AsignadaPorUsuarioId", now()
+            FROM public."AsignacionesTrabajadorContratoAcceso" WHERE "Id" = '{_asignacionRosa}'
+            """);
+        nace.MessageText.Should().Contain("nace vigente");
+
+        var segunda = await FallaComoTecAsync(
+            $"""UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "RetiradaEnUtc" = now() WHERE "Id" = '{_asignacionRosa}'""");
+        segunda.MessageText.Should().Contain("está retirada");
+    }
+
+    private async Task NoLeeAsync(Guid tenant, Guid usuario, Guid contrato, string motivo)
+    {
+        var antes = (await AccesosAsync()).Count;
+        await using (var contexto = Contexto(tenant, usuario))
+        {
+            var lector = new LectorDocumentosInboundEnBase(contexto);
+            (await lector.DocumentosAutorizadosAsync(contrato)).Should().BeEmpty(motivo);
+            (await lector.ArchivoAutorizadoAsync(contrato, _deEmpresa)).Should().BeNull(motivo);
+            (await lector.ArchivoAutorizadoAsync(contrato, _deAna)).Should().BeNull(motivo);
+            (await lector.AutorizacionDelContratoAsync(contrato)).Should().BeNull(motivo);
+        }
+
+        (await AccesosAsync()).Should().HaveCount(antes, $"una lectura que no se dio no deja traza ({motivo})");
+    }
+
+    private async Task LeeAsync(Guid tenant, Guid usuario, Guid contrato, Guid[] esperados)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        (await new LectorDocumentosInboundEnBase(contexto).DocumentosAutorizadosAsync(contrato)).Select(d => d.DocumentoId)
+            .Should().BeEquivalentTo(esperados);
+    }
+
+    private async Task<List<AccesoLecturaInboundFila>> AccesosAsync()
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        return await contexto.AccesosLecturaInbound
+            .Select(a => new AccesoLecturaInboundFila(a.ConsentimientoId, a.AutorizacionId, a.TenantLectorId, a.ContratoAccesoId))
+            .ToListAsync();
+    }
+
+    private sealed record AccesoLecturaInboundFila(Guid? ConsentimientoId, Guid? AutorizacionId, Guid TenantLectorId, Guid ContratoAccesoId);
+
+    private async Task<string?> DecidirAsync(Guid tenant, Guid usuario, Guid contrato, bool? aceptar)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        return (await contexto.Database.SqlQueryRaw<string?>(
+            """SELECT public.app_inbound_tec_decidir_contrato(@contrato, @aceptar) AS "Value" """,
+            new NpgsqlParameter("contrato", contrato),
+            new NpgsqlParameter("aceptar", NpgsqlTypes.NpgsqlDbType.Boolean) { Value = (object?)aceptar ?? DBNull.Value }).ToListAsync()).Single();
+    }
+
+    private sealed class ContratoVinculado
+    {
+        public Guid ContratoAccesoId { get; set; }
+        public Guid TenantTceId { get; set; }
+        public string? NombreTce { get; set; }
+        public Guid CentroId { get; set; }
+        public string? CentroNombre { get; set; }
+        public string Estado { get; set; } = "";
+        public DateOnly FechaInicio { get; set; }
+        public DateOnly? FechaFin { get; set; }
+    }
+
+    private async Task<List<ContratoVinculado>> ContratosVinculadosAsync(Guid tenant, Guid usuario)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        return await contexto.Database.SqlQueryRaw<ContratoVinculado>(
+            "SELECT * FROM public.app_inbound_tec_contratos_vinculados()").ToListAsync();
+    }
+
+    private async Task<string> EstadoAsync(Guid contrato)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand("""SELECT "Estado" FROM public."ContratosAcceso" WHERE "Id" = @id""", conexion);
+        comando.Parameters.AddWithValue("id", contrato);
+        return (string)(await comando.ExecuteScalarAsync())!;
+    }
+
+    private async Task<Guid> CentroDelContratoAsync(Guid contrato)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand("""SELECT "CentroId" FROM public."ContratosAcceso" WHERE "Id" = @id""", conexion);
+        comando.Parameters.AddWithValue("id", contrato);
+        return (Guid)(await comando.ExecuteScalarAsync())!;
+    }
+
+    private async Task EjecutarComoPropietarioAsync(string sql, Guid id, (string Nombre, Guid Valor)? otro = null)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        comando.Parameters.AddWithValue("id", id);
+        if (otro is { } p)
+            comando.Parameters.AddWithValue(p.Nombre, p.Valor);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+    }
+
+    private async Task<long> ContarAsignacionesAsync(Guid tenant, Guid usuario)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        await contexto.Database.OpenConnectionAsync();
+        await using var comando = new NpgsqlCommand("""SELECT count(*) FROM public."AsignacionesTrabajadorContratoAcceso" """,
+            (NpgsqlConnection)contexto.Database.GetDbConnection());
+        return (long)(await comando.ExecuteScalarAsync())!;
+    }
+
+    private async Task<PostgresException> FallaComoTecAsync(string sql)
+    {
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+        return (await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(sql))
+            .Should().ThrowAsync<PostgresException>()).Which;
+    }
+
+    private static ProductoContratado LineaInboundVigente() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+        Pagador, TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+
+    private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
+    {
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = id,
+            TenantId = tenantId,
+            UserName = $"{id:N}@caemanager.local",
+            NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
+            Email = $"{id:N}@caemanager.local",
+            NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Usuario",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
+    }
+
+    // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    {
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (usuarioActual is not null)
+            opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}
