@@ -934,6 +934,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cliente empresarial; no lee nada de otro Tenant.
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
+        // Informe de cumplimiento (IN-53a): el mismo valorador de requisitos que «Aptos hoy» (plantillas y tipos), más el nombre
+        // del Centro y de la Empresa contratista local de cada fila, solo para pintar.
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ICentrosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
