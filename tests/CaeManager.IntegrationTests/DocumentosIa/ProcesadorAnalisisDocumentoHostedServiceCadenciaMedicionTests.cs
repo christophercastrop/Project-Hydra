@@ -74,16 +74,18 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
             proveedor.GetRequiredService<IServiceScopeFactory>(),
             new SiempreLiderFalso(),
             new AlertaOperativaFalsa(),
+            new RelojSinEsperas(),
             NullLogger<ProcesadorAnalisisDocumentoHostedService>.Instance);
 
         using var cts = new CancellationTokenSource();
         await hostedService.StartAsync(cts.Token);
         try
         {
-            // El primer tick corre de inmediato; a partir de ahí el
-            // PeriodicTimer dispara cada 5 s (ver IntervaloSondeo) — así que
-            // 6 reclamos exigen al menos 5 ticks completos del bucle de
-            // procesamiento real. No se afirma una cuenta EXACTA de
+            // El primer tick corre de inmediato; las esperas entre ticks (5 s
+            // con trabajo, que retroceden hasta 20 s con la cola vacía, R-16)
+            // vencen en el acto con RelojSinEsperas, mientras que la medición
+            // se espacia con el reloj de pared. 6 reclamos exigen al menos 5
+            // ticks completos del bucle de procesamiento real. No se afirma una cuenta EXACTA de
             // mediciones ni un tiempo real concreto: esta máquina comparte
             // PostgreSQL con otras sesiones (ver
             // hydra-postgres-cluster-compartido-worktrees) y un tick puede
@@ -96,7 +98,7 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
             // habrían quedado iguales.
             var limite = DateTime.UtcNow.AddSeconds(50);
             while (repositorio.LlamadasReclamar < 6 && DateTime.UtcNow < limite)
-                await Task.Delay(100);
+                await Task.Delay(10);
         }
         finally
         {
@@ -146,6 +148,28 @@ public class ProcesadorAnalisisDocumentoHostedServiceCadenciaMedicionTests : IAs
         {
             Interlocked.Increment(ref _llamadasContarActivos);
             return Task.FromResult(0);
+        }
+    }
+
+    /// <summary>
+    /// Las esperas entre ticks vencen en el acto: sin el reloj del sistema, el retroceso de la cola vacía (5, 10, 20 s)
+    /// no alarga el test. Solo afecta a la espera del bucle, no a la medición, que sigue el reloj de pared.
+    /// </summary>
+    private sealed class RelojSinEsperas : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(_ => callback(state), null);
+            return new Vencido();
+        }
+
+        private sealed class Vencido : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+
+            public void Dispose() { }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 

@@ -32,4 +32,8 @@
   <data name="AccionPorAprobarTitulo" xml:space="preserve"><value>Acció per aprovar: hi ha una acció proposada per Vega pendent d'aprovar</value></data>
   <data name="BuzonPersonal" xml:space="preserve"><value>La meva bústia personal</value></data>
   <data name="AsignadaA" xml:space="preserve"><value>Assignada a {0}</value></data>
+  <data name="PropuestoPorVega" xml:space="preserve"><value>Proposat per Vega</value></data>
+  <data name="RevisarPropuesta" xml:space="preserve"><value>Revisar proposta</value></data>
+  <data name="RevisarPropuestaDe" xml:space="preserve"><value>Revisar proposta de «{0}»</value></data>
+  <data name="PropuestaPara" xml:space="preserve"><value>Per a {0}</value></data>
 </root>
