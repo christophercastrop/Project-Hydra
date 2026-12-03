@@ -62,8 +62,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// La Empresa contratista con la que se dio de alta el contrato, que es la de su primera participación
-    /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Todos los lectores de Application la
-    /// leen todavía, a la espera de la parte 2 de IN-44.
+    /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
+    /// <c>AlcanceEmpresasContratistas</c> y el filtro por Empresa contratista de <c>ObtenerContratosAccesoQuery</c> leen las
+    /// participaciones; el resto de lectores de Application la leen todavía, a la espera de las partes 2b y 2c.
     /// </summary>
     // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }

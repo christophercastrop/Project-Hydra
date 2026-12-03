@@ -32,6 +32,7 @@ area Domain.Comercial                = Nucleo
 area Domain.Exportacion              = Nucleo      provisional  # § 3 (Exportacion), como Application/Infrastructure/Web.Exportacion
 area Domain.AltaAutonoma             = Nucleo      provisional  # § 3: plano Comercial; hoy solo vende Outbound (INFERENCE)
 area Domain.Cumplimiento             = Nucleo      provisional  # § 3: plano Comercial; firme solo el Producto Contratado
+area Domain.BandejaSalida            = Nucleo      provisional  # IN-41: bandeja de salida transaccional común; nace para Inbound pero no es solo Inbound (sin fila en § 3)
 area Domain.DerechosInteresado       = Nucleo      provisional  # § 3 sin fila; registro RGPD del Tenant propietario, común a Outbound e Inbound (INFERENCE, #2002)
 area Domain.Asignaciones             = Nucleo      provisional  # § 3, N-1
 area Domain.Operaciones              = Nucleo      provisional  # § 3, M-4: entidad común acotada por ServicioCae

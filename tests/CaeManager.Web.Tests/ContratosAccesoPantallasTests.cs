@@ -53,7 +53,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     private static ContratoAccesoDto Contrato(
         EstadoContratoAcceso estado = EstadoContratoAcceso.Activo, DateOnly? fin = null, Guid? id = null, DateOnly? inicio = null) =>
         new(id ?? ContratoId, ClienteId, CentroId, EmpresaId, inicio ?? new DateOnly(2020, 1, 1), fin, null, true, true, null,
-            VersionContrato, estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado");
+            VersionContrato, estado, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado", []);
 
     private sealed class MediadorDePrueba : IMediator
     {

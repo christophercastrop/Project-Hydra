@@ -17,6 +17,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Empresas;
@@ -898,5 +899,47 @@ public class ContratoAccesoAutorizacionTests
             .Should().BeEmpty("el Centro de un Cliente empresarial fuera de alcance no abre sus contratos");
         (await handler.Handle(new ObtenerContratosAccesoQuery(_centro.Id, _contratista.Id, Inicio), CancellationToken.None))
             .Select(c => c.Id).Should().Equal([vigente.Id]);
+    }
+
+    [Fact]
+    public async Task El_filtro_por_Empresa_contratista_va_por_las_participaciones_activas_y_el_listado_las_trae_todas()
+    {
+        // IN-44, parte 2a. El contrato nace con _contratista; entra otra el día siguiente y _contratista se retira ese mismo
+        // día de inicio; una tercera, dada de alta a futuro, se anula. La columna de compatibilidad sigue siendo _contratista.
+        var otra = Guid.NewGuid();
+        var anulada = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null);
+        contrato.AnadirParticipacion(otra, Inicio.AddDays(1));
+        contrato.RetirarParticipacion(_contratista.Id, Inicio, Guid.NewGuid(), ahora);
+        contrato.AnadirParticipacion(anulada, DiaDeNegocio.Hoy().AddDays(10));
+        contrato.AnularParticipacion(anulada, Guid.NewGuid(), ahora);
+        // La otra Empresa contratista también está en un contrato de un Cliente empresarial fuera de alcance: esa
+        // participación no abre el contrato.
+        var fueraDeAlcance = ContratoAcceso.Crear(_otroCliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null);
+        fueraDeAlcance.AnadirParticipacion(otra, Inicio.AddDays(1));
+        var contexto = new ContratosAccesoQueryContextFalso();
+        contexto.ListaContratos.AddRange([contrato, fueraDeAlcance]);
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+
+        (await handler.Handle(new ObtenerContratosAccesoQuery(EmpresaContratistaId: otra), CancellationToken.None))
+            .Select(c => c.Id).Should().Equal([contrato.Id], "la otra tiene una participación activa en él, y el contrato fuera de alcance no sale");
+        (await handler.Handle(new ObtenerContratosAccesoQuery(EmpresaContratistaId: _contratista.Id), CancellationToken.None))
+            .Should().BeEmpty("su participación está retirada, aunque siga en la columna de compatibilidad del contrato");
+        (await handler.Handle(new ObtenerContratosAccesoQuery(EmpresaContratistaId: anulada), CancellationToken.None))
+            .Should().BeEmpty("una participación anulada no cuenta");
+
+        var dto = (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None)).Should().ContainSingle().Subject;
+        dto.EmpresaContratistaId.Should().Be(_contratista.Id);
+        dto.Participaciones.Select(p => (p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada)).Should().Equal(new[]
+        {
+            (_contratista.Id, EstadoParticipacionContrato.Retirada, Inicio, (DateOnly?)Inicio),
+            (otra, EstadoParticipacionContrato.Activa, Inicio.AddDays(1), (DateOnly?)null),
+            (anulada, EstadoParticipacionContrato.Anulada, DiaDeNegocio.Hoy().AddDays(10), (DateOnly?)null),
+        });
+
+        var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerContratoAccesoPorIdQuery(contrato.Id), CancellationToken.None);
+        porId!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal(_contratista.Id, otra, anulada);
     }
 }

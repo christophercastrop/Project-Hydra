@@ -118,6 +118,41 @@ public class ObtenerEmpresasContratistasQueryTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_papel_Inbound_la_Empresa_de_otra_participacion_entra_solo_si_el_contrato_esta_en_su_alcance(bool contratoDeA)
+    {
+        // IN-44, parte 2a: el alcance lee las participaciones, no la columna de compatibilidad del contrato. Gamma (SA)
+        // entra como segunda Empresa contratista; con la cartera solo sobre A, un contrato de B no la abre.
+        var clienteDelContrato = contratoDeA ? _clienteA : _clienteB;
+        var contrato = ContratoAcceso.Crear(clienteDelContrato.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null);
+        contrato.AnadirParticipacion(_subcontrataA.Id, Inicio.AddDays(1));
+        _contratos.ListaContratos.Add(contrato);
+
+        var ids = await ListarAsync(CarteraSoloA(), PapelActivo.Inbound);
+
+        // Por razón social: Delta (SB), Epsilon (C), Gamma (SA).
+        if (contratoDeA)
+            ids.Should().Equal(_subcontrataB.Id, _sinRol.Id, _subcontrataA.Id);
+        else
+            ids.Should().Equal(_sinRol.Id);
+    }
+
+    [Fact]
+    public async Task Con_papel_Inbound_una_participacion_retirada_sigue_habilitando_a_su_contratista()
+    {
+        // Como la Empresa contratista de un contrato cerrado: sigue siendo una Empresa contratista conocida del Tenant.
+        var contrato = ContratoAcceso.Crear(_clienteA.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null);
+        contrato.AnadirParticipacion(_subcontrataA.Id, Inicio.AddDays(1));
+        contrato.RetirarParticipacion(_subcontrataB.Id, Inicio, Guid.NewGuid(), DateTime.UtcNow);
+        _contratos.ListaContratos.Add(contrato);
+
+        var ids = await ListarAsync(CarteraSoloA(), PapelActivo.Inbound);
+
+        ids.Should().Equal(_subcontrataB.Id, _sinRol.Id, _subcontrataA.Id);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Con_papel_Inbound_un_contrato_de_acceso_eliminado_no_habilita_a_su_contratista(bool eliminado)
