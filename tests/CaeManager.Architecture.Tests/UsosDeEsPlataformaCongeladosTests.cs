@@ -245,6 +245,12 @@ public class UsosDeEsPlataformaCongeladosTests
     /// </para>
     ///
     /// <para>
+    /// Actualizado 2026-12-02 (B-07a, cotejo de CIF del alta de una Empresa contratista): nueva migración
+    /// <c>20261202202323_AnadeCotejoCifInbound.cs</c>, +1 fichero y +1 aparición, un predicado que excluye los Tenants de
+    /// plataforma de la búsqueda. Contado el diccionario entero: <b>54 ficheros, 98 apariciones</b>.
+    /// </para>
+    ///
+    /// <para>
     /// Cada entrada se leyó una a una; el conteo <b>no</b> se ajustó a lo que salió del
     /// escaneo — eso es precisamente cómo mueren estos ratchets. Así se explicó, por
     /// ejemplo, que <c>Tenant.cs</c> aportara 7 y no 4: las líneas del mutador contienen
@@ -548,6 +554,11 @@ public class UsosDeEsPlataformaCongeladosTests
                 "la rama esLaPlataforma de ObtenerActividadSoporteQuery en SQL, para que la barrera de rol del " +
                 "Administrador no le quite a Soporte TALVEG la traza de su propia visita. Solo dentro del Tenant del " +
                 "contexto, así que no ve nada que aislamiento_tenant no dejara ver antes"),
+        ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261202202323_AnadeCotejoCifInbound.cs"] =
+            new(1, CategoriaUso.MigracionManual,
+                "predicado NOT t.\"EsPlataforma\" de app_inbound_empresa_por_cif (B-07, cotejo de CIF del alta de una " +
+                "Empresa contratista): un Tenant de plataforma nunca cuenta como Tenant TEC coincidente, así que su " +
+                "razón social no se revela por CIF. Solo excluye; no concede nada a ninguna cuenta"),
         ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261027073902_AnadeContactosSeguridadTenant.cs"] =
             new(2, CategoriaUso.MigracionManual,
                 "comentario y predicado de app_resolver_contacto_seguridad (aviso de violaciones de seguridad, " +

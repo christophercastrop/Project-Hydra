@@ -25,6 +25,25 @@
                 @* Nº de ticket delante de la línea 12/16 apagada (maqueta, `.m-d`); NumeroTicket 0 es «sin número» y no se pinta. *@
                 <span class="tabla-conversaciones-remitente">@PrefijoTicket(conversacion)@conversacion.RemitentePrincipal · @conversacion.FechaUltimoMensajeUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</span>
                 <span class="tabla-conversaciones-canal"><Icono Nombre="@(conversacion.Canal == CanalConversacion.WhatsApp ? "chat" : "correo")" Tamano="TamanoIcono.Pequeno" />@(conversacion.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : Textos["Correo"].Value)</span>
+                @* Vista «Propuestas» (L-16): la misma línea que la fila de la lista (FilaConversacion), dentro de la celda de la conversación y sin
+                   columna nueva. Aquí la fila no abre al pulsarla, así que «Revisar propuesta» abre la conversación como el asunto; solo con un rol
+                   que escribe. *@
+                @if (conversacion.RecordatorioPropuesto)
+                {
+                    <span class="tabla-propuesta">
+                        <DistintivoVega />
+                        @if (!string.IsNullOrWhiteSpace(conversacion.RecordatorioPropuestoDestinatario))
+                        {
+                            var para = TextosPlazo["PropuestaPara", conversacion.RecordatorioPropuestoDestinatario.Trim()].Value;
+                            <span class="tabla-propuesta-para" title="@para">@para</span>
+                        }
+                        <SoloConEscritura>
+                            <button type="button" class="tabla-propuesta-revisar" data-testid="revisar-propuesta"
+                                    aria-label="@TextosPlazo["RevisarPropuestaDe", conversacion.Asunto].Value"
+                                    @onclick="() => OnAbrir.InvokeAsync(conversacion.Id)">@TextosPlazo["RevisarPropuesta"]</button>
+                        </SoloConEscritura>
+                    </span>
+                }
             </div>
             <span role="cell">@(conversacion.ClienteRazonSocial ?? Textos["SinEmpresa"].Value)</span>
             @* Estado como texto plano (maqueta, E13): sin pastilla. *@

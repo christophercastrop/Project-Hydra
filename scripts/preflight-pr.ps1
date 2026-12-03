@@ -6,7 +6,9 @@
     Se ejecuta en local ANTES de abrir cualquier PR. Medido en las ultimas 60 ejecuciones rojas de CI,
     fallan sobre todo formato, compilacion, tests unitarios y la gobernanza del cuerpo de la PR.
     Pasos, en este orden; el primero que falla corta la ejecucion con un mensaje claro:
-      0. Frescura (solo aviso): si la rama no contiene el ultimo origin/main, recomienda integrarlo antes de encolar.
+      0. Remoto del repositorio: el que apunta a christophercastrop/Project-Hydra o, si no hay, `personal`
+         (Resolve-RemotoDelRepositorio); sin remoto o si falla `git fetch <remoto> main`, corta. Frescura (solo
+         aviso): si la rama no contiene el ultimo <remoto>/main, recomienda integrarlo antes de encolar.
       1. dotnet restore CaeManager.slnx                                   (job "Compilacion y tests unitarios")
       2. dotnet build CaeManager.slnx --no-restore -warnaserror           (los mismos flags que el CI)
       3. dotnet format CaeManager.slnx --no-restore --verify-no-changes   (job "Verificar formato"). Con -Corregir
@@ -38,7 +40,7 @@
         ("sin hallazgos" o "aceptados N, rechazados M"), como el .sh;
       - esa seccion no lleva marcadores provisionales: "resultado(s) abajo", la palabra "pendiente" (tambien el
         nombre de estado "Pendiente"; "pendientes" no cuenta) ni TODO/TODOs en mayusculas;
-      - si el diff contra origin/main toca deploy/bootstrap/roles-de-cluster.sql, existe la seccion
+      - si el diff contra <remoto>/main toca deploy/bootstrap/roles-de-cluster.sql, existe la seccion
         "## Paso operativo en servidores" y nombra staging y produccion.
     La paridad con el .sh la comprueba scripts/preflight-pr.tests.ps1 -ContraSh, que corre en CI
     (gobernanza-pr-tests.yml) con los mismos casos que verificar-gobernanza-pr.tests.sh. Si el .sh cambia, el
@@ -244,6 +246,25 @@ function Assert-ComandoPermitido([string]$Comando) {
     }
 }
 
+function Resolve-RemotoDelRepositorio([object[]]$Remotos) {
+    # Remoto contra el que se mide todo (frescura, diff del cuerpo, rama empujada para la Dell). Desde
+    # 2026-11-30 el repositorio vive en christophercastrop/Project-Hydra y `origin` de los clones de la ROG
+    # sigue apuntando a HydraProyect, que GitHub tiene deshabilitado: medir contra origin/main comparaba con
+    # una referencia local que ya no se actualiza, sin avisar. Primero el remoto cuya URL es el repositorio
+    # vivo (en CI es `origin`, el del checkout); si ninguno lo es, el remoto llamado `personal`; si tampoco
+    # existe, $null y quien llama corta. $Remotos: objetos con Nombre y Url (ver Get-RemotosGit).
+    $vivo = @($Remotos | Where-Object { "$($_.Url)" -match '(?i)^(https://([^/@]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)christophercastrop/Project-Hydra(\.git)?/?$' })
+    if ($vivo.Count -gt 0) { return $vivo[0].Nombre }
+    if (@($Remotos | Where-Object { $_.Nombre -eq 'personal' }).Count -gt 0) { return 'personal' }
+    return $null
+}
+
+function Get-RemotosGit {
+    foreach ($n in @(git remote 2>$null)) {
+        [pscustomobject]@{ Nombre = "$n"; Url = "$(git remote get-url $n 2>$null)" }
+    }
+}
+
 # Carga como biblioteca (. .\scripts\preflight-pr.ps1): solo quedan definidas las funciones de arriba.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
@@ -371,22 +392,28 @@ function Add-Omitido([string]$Nombre) {
     [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
 }
 
-# 0. Frescura respecto a origin/main (solo aviso: no corta).
-git fetch origin main --quiet 2>$null
-git rev-parse --verify --quiet origin/main 1>$null 2>$null
+# 0. Remoto del repositorio y frescura respecto a su main. Sin remoto o sin fetch, corta: compararse con un
+# main local viejo daria por buena una rama atrasada y calcularia el diff del cuerpo contra otra base.
+$remotoRepo = Resolve-RemotoDelRepositorio @(Get-RemotosGit)
+if (-not $remotoRepo) {
+    Write-Host 'Ningun remoto apunta a christophercastrop/Project-Hydra ni se llama personal: no hay contra que medir la rama.' -ForegroundColor Red
+    Stop-Con 'sin remoto del repositorio'
+}
+$mainRepo = "$remotoRepo/main"
+git fetch $remotoRepo main --quiet
 if ($LASTEXITCODE -ne 0) {
-    [void]$avisos.Add('no existe origin/main en este clon: no se puede comprobar si la rama esta al dia ni calcular el diff del cuerpo.')
+    Write-Host "git fetch $remotoRepo main ha fallado: sin el main actual no se puede medir la frescura ni el diff del cuerpo." -ForegroundColor Red
+    Stop-Con "git fetch $remotoRepo main"
 }
-else {
-    git merge-base --is-ancestor origin/main HEAD 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        $atras = (git rev-list --count HEAD..origin/main 2>$null)
-        $msg = "la rama NO contiene el ultimo origin/main (le faltan $atras commits). Integralo antes de encolar: git merge origin/main (o git rebase origin/main si la rama aun no esta publicada) y repite el preflight."
-        [void]$avisos.Add($msg)
-        Write-Host "AVISO: $msg" -ForegroundColor Yellow
-    }
-    else { Write-Host 'OK  La rama contiene el ultimo origin/main.' -ForegroundColor Green }
+# Frescura: solo aviso, no corta.
+git merge-base --is-ancestor $mainRepo HEAD 2>$null
+if ($LASTEXITCODE -ne 0) {
+    $atras = (git rev-list --count "HEAD..$mainRepo" 2>$null)
+    $msg = "la rama NO contiene el ultimo $mainRepo (le faltan $atras commits). Integralo antes de encolar: git merge $mainRepo (o git rebase $mainRepo si la rama aun no esta publicada) y repite el preflight."
+    [void]$avisos.Add($msg)
+    Write-Host "AVISO: $msg" -ForegroundColor Yellow
 }
+else { Write-Host "OK  La rama contiene el ultimo $mainRepo." -ForegroundColor Green }
 
 $nombreCompilar = 'Compilar (warnings como errores)'
 $pistaCompilar = 'Corrige el primer error de compilacion; el CI usa -warnaserror: un warning tambien tumba.'
@@ -394,7 +421,8 @@ $ordenCompilar = 'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeRe
 
 function Start-CompilacionEnDell {
     # Salto a la Dell cuando no hay plaza local: SOLO la compilacion con warnings como errores, con
-    # `bld -SoloDell` (el Dell compila origin/<rama>, por eso exige el arbol limpio y HEAD empujado).
+    # `bld -SoloDell` (el Dell compila la rama tal como esta en el remoto del repositorio, por eso exige el
+    # arbol limpio y HEAD empujado a ese remoto).
     # Devuelve un objeto con Motivo no vacio si no es viable; entonces se espera plaza local para todo.
     $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'bld.ps1'
     if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { return [pscustomobject]@{ Motivo = "no existe $bld" } }
@@ -402,9 +430,9 @@ function Start-CompilacionEnDell {
     if (-not $rama) { return [pscustomobject]@{ Motivo = 'HEAD no esta en una rama' } }
     if (@(git status --porcelain 2>$null).Count -gt 0) { return [pscustomobject]@{ Motivo = 'hay cambios sin commitear (la Dell compila lo empujado)' } }
     $head = (git rev-parse HEAD 2>$null)
-    $lr = (git ls-remote origin "refs/heads/$rama" 2>$null)
+    $lr = (git ls-remote $remotoRepo "refs/heads/$rama" 2>$null)
     $remota = if ($lr) { ("$lr" -split '\s+')[0] } else { '' }
-    if ($remota -ne $head) { return [pscustomobject]@{ Motivo = "origin/$rama no es HEAD (empuja la rama)" } }
+    if ($remota -ne $head) { return [pscustomobject]@{ Motivo = "$remotoRepo/$rama no es HEAD (empuja la rama)" } }
     if (-not (Test-DellAlcanzable)) { return [pscustomobject]@{ Motivo = 'la Dell no responde por ssh' } }
     $pd = Enter-PlazaCompilacion -Plazas 0 -PrefijoAlternativo $script:PlazaPrefijoDell -PlazasAlternativas 2 -NoEsperar -Silencioso
     if (-not $pd) { return [pscustomobject]@{ Motivo = 'las 2 plazas de la Dell estan ocupadas' } }
@@ -543,11 +571,11 @@ if ($CuerpoPr -ne '') {
     $cuerpo = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $CuerpoPr).Path, (New-Object Text.UTF8Encoding($false)))
     # --no-renames: un renombrado aparece como baja del nombre viejo y alta del nuevo, para ver ambas rutas
     # (como el .sh, que recibe filename y previous_filename).
-    $tocados = @(git diff --name-only --no-renames origin/main...HEAD 2>$null)
+    $tocados = @(git diff --name-only --no-renames "$mainRepo...HEAD" 2>$null)
     if ($LASTEXITCODE -ne 0) {
         [void]$resultados.Add([pscustomobject]@{ Paso = $nombre; Estado = 'FALLA'; Segundos = 0 })
-        Write-Host 'No se pudo calcular el diff contra origin/main (git fetch origin main).' -ForegroundColor Red
-        Stop-Con "$nombre (sin origin/main)"
+        Write-Host "No se pudo calcular el diff contra $mainRepo." -ForegroundColor Red
+        Stop-Con "$nombre (sin $mainRepo)"
     }
     $r = Invoke-GobernanzaCuerpoPr -Cuerpo $cuerpo -Ficheros $tocados -Autor $Autor
     $r.Lineas | ForEach-Object { Write-Host $_ }

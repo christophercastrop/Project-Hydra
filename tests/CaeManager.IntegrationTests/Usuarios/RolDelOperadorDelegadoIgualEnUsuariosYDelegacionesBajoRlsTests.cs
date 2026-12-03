@@ -256,7 +256,11 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var directorio = new DirectorioUsuariosTenant(
             null!, contexto, new TenantActualPorAmbito(), new PuertaAccesoDatos(), contexto, _sesion);
-        var consulta = new ObtenerDelegacionesQueryHandler(contexto, _sesion, contexto);
+        // Quién lee /delegaciones no es de lo que va este test (lo fija ObtenerDelegacionesQueryTests en Application):
+        // la sesión es de Administrador e Identity lo confirma, así que nunca se llega al catálogo de carteras ni al
+        // equipo del Coordinador CAE, que van a null a propósito por el mismo motivo que userManager.
+        var consulta = new ObtenerDelegacionesQueryHandler(
+            contexto, _sesion, contexto, new IdentityQueConfirmaAlAdministrador(), null!, null!);
 
         using (AmbitoTenantExplicito.Establecer(tenantActivo))
         {
@@ -322,5 +326,29 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult(Rol);
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(TenantOrigenId);
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// Identity para la puerta de lectura de <see cref="ObtenerDelegacionesQueryHandler"/>: confirma solo el rol
+    /// Administrador, que es el de todas las sesiones de este test. Lo demás no lo usa la consulta y estalla si un día lo hiciera.
+    /// </summary>
+    private sealed class IdentityQueConfirmaAlAdministrador : IDirectorioUsuariosService
+    {
+        public Task<bool> EsCuentaActivaConRolAsync(Guid usuarioId, Guid tenantId, string rol, CancellationToken cancellationToken = default) =>
+            Task.FromResult(rol == "Administrador");
+
+        public Task<bool> EsVisibleEnTenantActualAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Guid?> ObtenerTenantDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, string>> ObtenerNombresVisiblesAsync(
+            IReadOnlyCollection<Guid> usuarioIds, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Guid>> ObtenerCuentasActivasConRolAsync(
+            Guid tenantId, string rol, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

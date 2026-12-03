@@ -28,6 +28,7 @@ src/CaeManager.Application/Centros/Commands/EditarCentro/EditarCentroCommand.cs 
 src/CaeManager.Application/Centros/Commands/EstablecerRelacionDeEntradaCentro/EstablecerRelacionDeEntradaCentroCommand.cs :: ClienteId = 2
 src/CaeManager.Application/Centros/Commands/RestaurarCentro/RestaurarCentroCommand.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/EvaluacionDeAccesoPorCentroService.cs :: ClienteId = 1
+src/CaeManager.Application/Centros/NombreYClienteDeCentros.cs :: ClienteId = 4
 src/CaeManager.Application/Centros/PendientesEnPlataformaDeCentros.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/Queries/ContratistasDeSubcontratasEnCentro.cs :: ClienteId = 1
 # Papel por Centro: la ficha lee el ancla y su X en su propia sentencia (presupuesto SQL de Centro 360), así que
@@ -35,7 +36,7 @@ src/CaeManager.Application/Centros/Queries/ContratistasDeSubcontratasEnCentro.cs
 src/CaeManager.Application/Centros/Queries/ObtenerCentroPorId/ObtenerCentroPorIdQuery.cs :: ClienteId = 7
 src/CaeManager.Application/Centros/Queries/ObtenerCentros/ObtenerCentrosQuery.cs :: ClienteId = 11
 src/CaeManager.Application/Centros/Queries/ObtenerCentrosParaSelector/ObtenerCentrosParaSelectorQuery.cs :: ClienteId = 5
-src/CaeManager.Application/Centros/Queries/ObtenerDocumentacionBloqueantePendiente/ObtenerDocumentacionBloqueantePendienteQuery.cs :: ClienteId = 5
+src/CaeManager.Application/Centros/Queries/ObtenerDocumentacionBloqueantePendiente/ObtenerDocumentacionBloqueantePendienteQuery.cs :: ClienteId = 3
 src/CaeManager.Application/Centros/Queries/ObtenerDocumentacionExigidaDeCliente/ObtenerDocumentacionExigidaDeClienteQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Centros/Queries/ObtenerDocumentacionRequeridaDeCentro/ObtenerDocumentacionRequeridaDeCentroQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Clientes/Commands/ReasignarEjecutivoCliente/ReasignarEjecutivoClienteCommand.cs :: ClienteId = 2
@@ -106,7 +107,7 @@ src/CaeManager.Application/Comunicaciones/Queries/ObtenerMacros/ObtenerMacrosQue
 src/CaeManager.Application/Comunicaciones/Queries/ObtenerNotasInternasConversacion/ObtenerNotasInternasConversacionQuery.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Queries/ObtenerRecordatorioPropuestoConversacion/ObtenerRecordatorioPropuestoConversacionQuery.cs :: ClienteId = 2
 src/CaeManager.Application/Comunicaciones/Queries/ObtenerSugerenciaVisitaCorreo/ObtenerSugerenciaVisitaCorreoQuery.cs :: ClienteId = 3
-src/CaeManager.Application/Comunicaciones/Queries/ObtenerSugerenciasVisitaCorreoPendientes/ObtenerSugerenciasVisitaCorreoPendientesQuery.cs :: ClienteId = 5
+src/CaeManager.Application/Comunicaciones/Queries/ObtenerSugerenciasVisitaCorreoPendientes/ObtenerSugerenciasVisitaCorreoPendientesQuery.cs :: ClienteId = 3
 src/CaeManager.Application/Comunicaciones/RellenoMacroRespuesta.cs :: ClienteId = 5
 src/CaeManager.Application/Comunicaciones/ResolucionParticipanteConversacion.cs :: ClienteId = 1
 src/CaeManager.Application/Comunicaciones/ResolucionParticipanteConversacion.cs :: clienteId = 3
@@ -333,7 +334,10 @@ src/CaeManager.Application/Tenants/Commands/RevocarAsignacionOperadorDelegado/Re
 src/CaeManager.Application/Tenants/EstadoDeAccesoDelegado.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/Queries/ObtenerActividadSoporte/ObtenerActividadSoporteQuery.cs :: TenantClienteId = 3
 src/CaeManager.Application/Tenants/Queries/ObtenerClientesAutorizados/ObtenerClientesAutorizadosQuery.cs :: TenantClienteId = 1
-src/CaeManager.Application/Tenants/Queries/ObtenerDelegaciones/ObtenerDelegacionesQuery.cs :: TenantClienteId = 5
+# Alcance de lectura (seg/alcance-lista-congelada): el recorte `alcance.Alcanza(d.TenantClienteId)` de la regla de
+# lectura compara el Tenant propietario de la Asignación de Operación por su nombre legacy
+# (DelegacionTenant.TenantClienteId); no es un Cliente empresarial ni un nombre nuevo.
+src/CaeManager.Application/Tenants/Queries/ObtenerDelegaciones/ObtenerDelegacionesQuery.cs :: TenantClienteId = 6
 src/CaeManager.Application/Tenants/Queries/ObtenerOperadoresCaeExternos/ObtenerOperadoresCaeExternosQuery.cs :: TenantClienteId = 1
 src/CaeManager.Application/Tenants/TenantsBeneficiariosAutorizados.cs :: AmbitoRelacionClienteId = 3
 src/CaeManager.Application/Tenants/TenantsBeneficiariosAutorizados.cs :: TenantClienteId = 2

@@ -42,6 +42,20 @@ public sealed class RequisitoPlantilla : EntidadConTenant
 
     public OrigenRequisito Origen { get; private set; }
 
+    /// <summary>
+    /// Nivel de origen (IN-05, PB-6): N1 norma, N2 convenio, N3 exigencia del Cliente empresarial o práctica. No lo elige el
+    /// Gestor CAE: sale del <see cref="Origen"/> y, si adopta uno del catálogo base, del nivel de ese, y gana el más exigente.
+    /// Así un requisito que adopta uno de base N1 sigue siendo N1 aunque se rotule de Actividad, y no admite «No aplica»
+    /// (<see cref="ExcepcionRequisito"/>, Q-9). Nunca es N1 por defecto: N1 solo con origen legal o base N1.
+    /// </summary>
+    public NivelExigencia NivelOrigen { get; private set; }
+
+    /// <summary>Base normativa citada (IN-05), texto libre corto.</summary>
+    public string? BaseNormativa { get; private set; }
+
+    /// <summary>Referencia opcional de la base normativa; solo con <see cref="BaseNormativa"/>.</summary>
+    public string? ReferenciaNormativa { get; private set; }
+
     public ModoVigenciaRequisito ModoVigencia { get; private set; }
 
     /// <summary>Meses de vigencia, solo con <see cref="ModoVigenciaRequisito.Fija"/>.</summary>
@@ -54,6 +68,14 @@ public sealed class RequisitoPlantilla : EntidadConTenant
     public int? ToleranciaDias { get; private set; }
 
     public bool BloqueaAcceso { get; private set; }
+
+    /// <summary>Si el requisito no acreditado bloquea el pago (IN-06); lo consume el pago condicionado (IN-33).</summary>
+    public bool BloqueaPago { get; private set; }
+
+    /// <summary>Los efectos combinados (IN-06): ninguno es <see cref="EfectoRequisito.SoloAviso"/>.</summary>
+    public EfectoRequisito Efecto =>
+        (BloqueaAcceso ? EfectoRequisito.BloqueaAcceso : EfectoRequisito.SoloAviso)
+        | (BloqueaPago ? EfectoRequisito.BloqueaPago : EfectoRequisito.SoloAviso);
 
     public string? Criterio { get; private set; }
 
@@ -190,8 +212,23 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         if (equivalencias.Count > 0 && sePideA == DestinatarioRequisito.Nacionales)
             throw new ArgumentException("Un requisito que solo se pide a nacionales no tiene equivalencias de extranjero.", nameof(atributos.Equivalencias));
 
+        var baseNormativa = string.IsNullOrWhiteSpace(atributos.BaseNormativa) ? null : atributos.BaseNormativa.Trim();
+        var referencia = string.IsNullOrWhiteSpace(atributos.ReferenciaNormativa) ? null : atributos.ReferenciaNormativa.Trim();
+        if (baseNormativa?.Length > AtributosRequisito.LongitudMaximaBaseNormativa)
+            throw new ArgumentException(
+                $"La base normativa tiene como máximo {AtributosRequisito.LongitudMaximaBaseNormativa} caracteres.", nameof(atributos.BaseNormativa));
+        if (referencia?.Length > AtributosRequisito.LongitudMaximaReferenciaNormativa)
+            throw new ArgumentException(
+                $"La referencia tiene como máximo {AtributosRequisito.LongitudMaximaReferenciaNormativa} caracteres.", nameof(atributos.ReferenciaNormativa));
+        if (referencia is not null && baseNormativa is null)
+            throw new ArgumentException("Una referencia normativa acompaña a una base normativa citada.", nameof(atributos.ReferenciaNormativa));
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
+        NivelOrigen = NivelDe(origen, requisitoBase);
+        BaseNormativa = baseNormativa;
+        ReferenciaNormativa = referencia;
+        BloqueaPago = atributos.BloqueaPago;
         ModoVigencia = modo;
         VigenciaMeses = atributos.VigenciaMeses;
         ToleranciaDias = tolerancia;
@@ -244,6 +281,22 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         if (exagera)
             throw new ArgumentException(
                 $"El requisito de base es {requisitoBase.Nivel}: no se presenta con un origen de nivel superior.", nameof(origen));
+    }
+
+    /// <summary>
+    /// El nivel de origen (IN-05): el del origen declarado (legal N1, convenio N2, el resto N3) o el del requisito de base que
+    /// adopta, el más exigente de los dos. La migración <c>AnadeEsquemaRequisitosOla1</c> rellena con la misma regla, y su
+    /// disparador la aplica al INSERT de la ranura anterior del relevo, que llega sin el nivel.
+    /// </summary>
+    internal static NivelExigencia NivelDe(OrigenRequisito origen, RequisitoBase? requisitoBase)
+    {
+        var porOrigen = origen switch
+        {
+            OrigenRequisito.LegalN1 => NivelExigencia.N1,
+            OrigenRequisito.Convenio => NivelExigencia.N2,
+            _ => NivelExigencia.N3,
+        };
+        return requisitoBase is not null && requisitoBase.Nivel < porOrigen ? requisitoBase.Nivel : porOrigen;
     }
 
     private static List<string> NormalizarEquivalencias(IReadOnlyList<string>? equivalencias)

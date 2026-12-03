@@ -75,7 +75,9 @@ public sealed record RequerimientoTecDto(
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
 /// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
 /// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
-/// contrato sin autorización vigente no da filas. Los requisitos de vehículo o máquina no salen: no hay asignación de
+/// contrato sin autorización vigente no da filas. Deuda declarada (B-09a2): este criterio sigue siendo el de la
+/// autorización M1, que desde esa migración ya no decide la lectura del Tenant TCE (la deciden el consentimiento, la
+/// confirmación del par y la asignación al contrato y a su Centro); B-09b lo migra a esa asignación. Los requisitos de vehículo o máquina no salen: no hay asignación de
 /// vehículos. A cada Trabajador asignado solo se le aplica el requisito si su máscara <c>TiposContratacion</c> incluye el
 /// <c>TipoContratacion</c> del Trabajador (#2338: la máscara es el único criterio para el Trabajador, también para el
 /// Trabajador extranjero). <c>SePideA</c> no se lee en el Trabajador. En los requisitos de Empresa la máscara no acota
