@@ -73,7 +73,7 @@ public static class DecisionesTenantTecErrores
     /// </summary>
     public static readonly Error SoloAdministradorConCuentaPropia = Error.Crear(
         "DecisionesTenantTec.SoloAdministradorConCuentaPropia",
-        "Solo un Administrador con cuenta en tu organización puede decidir sobre los contratos de acceso y sus trabajadores.");
+        "Solo un Administrador con cuenta en esta organización puede decidir sobre los contratos de acceso y sus trabajadores.");
 
     /// <summary>Un único error para «no existe», «no está vinculado contigo» y «es de otro»: la respuesta no sirve de oráculo.</summary>
     public static readonly Error ContratoNoEncontrado = Error.Crear(

@@ -499,7 +499,7 @@
     <value>Solo el Administrador de tu organización puede cambiar quién lee tus documentos.</value>
   </data>
   <data name="QlErrorSinCuentaPropia" xml:space="preserve">
-    <value>Solo un Administrador con cuenta en tu organización puede autorizar o retirar la lectura de sus documentos.</value>
+    <value>Solo un Administrador con cuenta en esta organización puede autorizar o retirar la lectura de sus documentos.</value>
   </data>
   <data name="QlLeia" xml:space="preserve">
     <value>Leía: {0}</value>

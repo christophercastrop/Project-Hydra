@@ -62,7 +62,7 @@ public static class AutorizacionLecturaAutoridad
     /// </summary>
     public static readonly Error SoloAdministradorConCuentaPropia = Error.Crear(
         "AutorizacionLectura.SoloAdministradorConCuentaPropia",
-        "Solo un Administrador con cuenta en tu organización puede autorizar o retirar la lectura de sus documentos.");
+        "Solo un Administrador con cuenta en esta organización puede autorizar o retirar la lectura de sus documentos.");
 
     public static async Task<bool> EsAdministradorAsync(ICurrentUserService currentUserService) =>
         await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador;

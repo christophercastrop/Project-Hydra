@@ -64,7 +64,8 @@ public class RevocarLecturaTenantTceCommandHandler(
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         // El propio Tenant nunca es un Tenant TCE ajeno (también lo para el CHECK CK_RevocacionesLecturaTce_TceAjeno), y sin
-        // Tenant resuelto no se revoca nada: el mismo error, para no decir más de lo que ya dice la lista.
+        // Tenant resuelto no se revoca nada. Sin Tenant ya falló antes la cuenta propia (B9-2); la rama se queda como
+        // defensa en profundidad, con el mismo error, para no decir más de lo que ya dice la lista.
         if (tenantActual.TenantId is not { } tenantPropio || request.TenantTceId == tenantPropio)
             return Result.Fallo(ConsentimientoLecturaErrores.SinContratoVinculado);
 

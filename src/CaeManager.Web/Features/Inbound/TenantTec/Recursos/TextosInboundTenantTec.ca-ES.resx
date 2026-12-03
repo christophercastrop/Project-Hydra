@@ -499,7 +499,7 @@
     <value>Només l&apos;Administrador de la teva organització pot canviar qui llegeix els teus documents.</value>
   </data>
   <data name="QlErrorSinCuentaPropia" xml:space="preserve">
-    <value>Només un Administrador amb compte a la teva organització pot autoritzar o retirar la lectura dels seus documents.</value>
+    <value>Només un Administrador amb compte en aquesta organització pot autoritzar o retirar la lectura dels seus documents.</value>
   </data>
   <data name="QlLeia" xml:space="preserve">
     <value>Llegia: {0}</value>
