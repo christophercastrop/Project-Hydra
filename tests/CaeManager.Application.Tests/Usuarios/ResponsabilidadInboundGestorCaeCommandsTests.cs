@@ -152,6 +152,22 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
     }
 
     [Fact]
+    public async Task La_autoridad_se_vuelve_a_comprobar_bajo_el_candado_y_si_se_pierde_no_se_escribe()
+    {
+        var e = new Escenario().ActorConRol("Administrador");
+        e.Bloqueo.AlTomarElCompartido = () => e.Directorio.Asignar(Actor, Operador, "Consulta");
+
+        var resultado = await e.Asignar(TenantTce);
+
+        resultado.EsFallido.Should().BeTrue("el rol del actor cambió mientras esperaba el candado compartido del Gestor CAE");
+        e.Bloqueo.Compartidos.Should().Equal(Gestor);
+        e.Inbound.Carteras.Should().BeEmpty();
+        e.Inbound.TenantsAlEscribir.Should().BeEmpty();
+        e.Inbound.TenantsAlGuardar.Should().BeEmpty();
+        e.Transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Una_carrera_perdida_al_guardar_devuelve_NoGuardada_y_se_deshace()
     {
         var e = new Escenario().ActorConRol("Administrador");

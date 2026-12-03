@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Clientes;
+using CaeManager.Application.Clientes;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants.Encargo;
