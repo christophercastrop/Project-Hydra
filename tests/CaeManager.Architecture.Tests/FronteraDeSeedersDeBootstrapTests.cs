@@ -64,6 +64,15 @@ public class FronteraDeSeedersDeBootstrapTests
             "inserta, cae_app_aprovisionamiento, solo contrata la línea Inbound y bajo una Sesión Privilegiada de " +
             "Aprovisionamiento que el arranque no tiene. Solo en Development, solo sobre los Tenants de su lista cerrada con " +
             "su marcador de demo, dentro de su ámbito explícito e idempotente",
+        // Diseño de D3 (Negocio, «Protección del marcador en la base de datos», comprobación (2)): los seeders de demo y de
+        // staging marcan el Tenant TEC con un rol que el trigger admite. La identidad de bootstrap es la deducción a partir
+        // del precedente Inbound del 2026-11-16, como la de la línea P.
+        ["ParticipanteTecDemoSeeder"] =
+            "pone una sola columna, Tenants.EsParticipanteTec, en los tres Tenants TEC de la siembra Inbound de Development: el " +
+            "trigger proteger_es_participante_tec solo deja ponerla a cae_app_aprovisionamiento o a un superusuario, y el escritor " +
+            "de producción (MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el " +
+            "arranque no tiene. Solo en Development, solo sobre esos Tenants con su marcador de demo, dentro de su ámbito " +
+            "explícito e idempotente",
     };
 
     /// <summary>

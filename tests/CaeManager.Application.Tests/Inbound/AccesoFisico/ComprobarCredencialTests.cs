@@ -11,6 +11,7 @@ using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -51,6 +52,7 @@ public partial class ComprobarCredencialTests
     private readonly CredencialesFalsas _credenciales = new();
     private readonly AsignacionesFalsas _asignaciones = new();
     private readonly FirmanteFalso _firmante = new();
+    private readonly TrazasFalsas _trazas = new();
     private readonly ContratoAcceso _contrato;
     private readonly PlantillaRequisitos _delCentro;
     private readonly TipoDocumento _formacion;
@@ -395,20 +397,30 @@ public partial class ComprobarCredencialTests
         dto.RequisitosPendientes.Should().BeEmpty();
     }
 
-    // ---------------------------------------------------------------- No escribe
+    // ---------------------------------------------------------------- No escribe, salvo su fila de auditoría
 
     [Fact]
-    public void El_handler_no_recibe_ninguna_dependencia_con_la_que_escribir()
+    public void El_handler_solo_escribe_su_fila_de_auditoria_por_el_repositorio_de_las_lecturas_auditadas()
     {
-        var parametros = typeof(ComprobarCredencialQueryHandler).GetConstructors().Single().GetParameters().Select(p => p.ParameterType);
+        var parametros = typeof(ComprobarCredencialQueryHandler).GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToList();
 
         parametros.Should().NotContain(t => typeof(IUnitOfWork).IsAssignableFrom(t) || typeof(IDescarteCambiosPendientes).IsAssignableFrom(t),
-            "comprobar no confirma nada (O6): sin unidad de trabajo el handler no puede llamar a SaveChanges; que tampoco deje "
-            + "altas ni cambios pendientes en los repositorios que recibe lo fija Comprobar_cien_veces_no_anade_ni_cambia_nada");
+            "comprobar no confirma nada de la bitácora ni de la credencial (O6): sin unidad de trabajo el handler no puede llamar a "
+            + "SaveChanges; que tampoco deje altas ni cambios pendientes en los repositorios que recibe lo fija "
+            + "Comprobar_cien_veces_solo_deja_sus_cien_filas_de_auditoria");
+        parametros.Select(t => t.Name).Should().Equal(
+            [
+                "IFirmanteCredencialAcceso", "ICredencialAccesoRepository", "IUsuarioControlAccesoCentroRepository",
+                "IContratosAccesoQueryContext", "IEvidenciasInboundQueryContext", "IPlantillasRequisitosQueryContext",
+                "ITiposDocumentoQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
+                "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
+            ],
+            "la única escritura es la fila de auditoría de cada comprobación (O0-1), por el repositorio de las lecturas auditadas, "
+            + "que guarda solo esa fila y falla cerrado con cambios ajenos pendientes; una dependencia nueva se revisa aquí");
     }
 
     [Fact]
-    public async Task Comprobar_cien_veces_no_anade_ni_cambia_nada()
+    public async Task Comprobar_cien_veces_solo_deja_sus_cien_filas_de_auditoria()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
         Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
@@ -418,10 +430,80 @@ public partial class ComprobarCredencialTests
         for (var i = 0; i < 100; i++)
             (await ComprobarOk(token)).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
 
+        _trazas.Filas.Should().HaveCount(100, "una fila de auditoría por comprobación (O0-1), y nada más");
         _credenciales.Agregadas.Should().Be(0);
         _asignaciones.Cambios.Should().Be(0);
         _credenciales.Filas.Should().ContainSingle();
         (_credencial.Serie, _credencial.Estado, _credencial.RegeneradaEnUtc, _credencial.RevocadaEnUtc).Should().Be(antes);
+    }
+
+    // ---------------------------------------------------------------- Una fila por comprobación (O0-1, decisión del 2026-11-25)
+
+    [Fact]
+    public async Task Cada_comprobacion_deja_su_fila_con_el_Centro_el_resultado_quien_comprobo_y_la_hora_sin_token_ni_datos_del_Trabajador()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+
+        (await ComprobarOk(token)).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+
+        var traza = _trazas.Filas.Should().ContainSingle().Subject;
+        (traza.EntidadTipo, traza.EntidadId, traza.Accion).Should().Be(
+            (RegistroAuditoria.EntidadTipoComprobacionCredencial, _centro, RegistroAuditoria.AccionCredencialComprobada));
+        (traza.UsuarioId, traza.ActorRealUsuarioId).Should().Be(((Guid?)_portero, (Guid?)_portero));
+        traza.FechaUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1), "la fila lleva la hora de la comprobación");
+        traza.DatosAntes.Should().BeNull();
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"Autorizado\"}");
+        SinDatosDelTrabajador(traza, token);
+    }
+
+    [Fact]
+    public async Task Una_credencial_que_no_vale_tambien_deja_su_fila_sin_el_token()
+    {
+        const string alterado = "v1.k1.alterado";
+
+        (await ComprobarOk(alterado)).Should().Be(ComprobacionCredencialDto.NoValida);
+
+        var traza = _trazas.Filas.Should().ContainSingle().Subject;
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+        SinDatosDelTrabajador(traza, alterado);
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_hay_fila()
+    {
+        (await Comprobar(Token(), ConPuerta())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Comprobar(Token(), centro: Guid.NewGuid())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        _trazas.Filas.Should().BeEmpty("la denegación no escribe nada");
+    }
+
+    [Fact]
+    public async Task La_fila_separa_al_Actor_real_del_Usuario_simulado_y_lleva_la_via_de_acceso()
+    {
+        var actorReal = Guid.NewGuid();
+        var operacion = Guid.NewGuid();
+        var actor = new ActorAuditoria(actorReal, _portero, TipoViaAcceso.OperacionDelegada, operacion);
+
+        (await Comprobar(Token(), actor: actor)).EsExitoso.Should().BeTrue();
+
+        var fila = _trazas.Filas.Should().ContainSingle().Subject;
+        (fila.UsuarioId, fila.ActorRealUsuarioId, fila.ViaAcceso, fila.ViaAccesoId).Should().Be(
+            ((Guid?)_portero, (Guid?)actorReal, (TipoViaAccesoAuditoria?)TipoViaAccesoAuditoria.OperacionDelegada, (Guid?)operacion),
+            "el usuario de la fila es el simulado, y el Actor real y la vía van aparte, como en cualquier fila de auditoría");
+        fila.TipoActor.Should().Be((TipoActorAuditoria)actor.ResolverTipoActor());
+    }
+
+    private void SinDatosDelTrabajador(RegistroAuditoria traza, string token)
+    {
+        var texto = traza.DatosDespues!;
+        foreach (var prohibido in new[]
+                 {
+                     token, _credencial.Id.ToString(), _trabajador.ToString(), _tenantContratista.ToString(), "Pilar", "Sanjuán",
+                     "12345678Z", "678Z", "Montajes",
+                 })
+            texto.Should().NotContain(prohibido);
     }
 
     // ---------------------------------------------------------------- Montaje
@@ -449,16 +531,18 @@ public partial class ComprobarCredencialTests
     /// Control de acceso con AlcanceDatosService); el Gestor CAE, con cartera sobre el Cliente empresarial y el Centro.
     /// </summary>
     private async Task<Result<ComprobacionCredencialDto>> Comprobar(
-        string token, Puerta? puerta = null, AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, Guid? usuario = null)
+        string token, Puerta? puerta = null, AlcanceDatosServiceFalso? alcance = null, Guid? centro = null, Guid? usuario = null,
+        ActorAuditoria? actor = null)
     {
         puerta ??= ConPuerta(CapacidadInbound.ControlarAcceso);
         alcance ??= puerta.Concede(CapacidadInbound.ValidarInbound) ? GestorConCartera() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var quien = usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero;
         var handler = new ComprobarCredencialQueryHandler(
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
             new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
-            new UsuarioActual(usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero),
-            puerta);
+            new UsuarioActual(quien), puerta,
+            new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
     }
 
@@ -503,6 +587,18 @@ public partial class ComprobarCredencialTests
 
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
             Task.FromResult(concedidas.Contains(capacidad));
+    }
+
+    /// <summary>Las filas que el handler guarda por el repositorio de las lecturas auditadas.</summary>
+    private sealed class TrazasFalsas : IRegistroAccesoDatoSensibleRepository
+    {
+        public List<RegistroAuditoria> Filas { get; } = [];
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            Filas.Add(registro);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>Reconoce solo los tokens que firmó (como una firma de verdad, sin la criptografía): cualquier otro texto da null.</summary>

@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Common;
@@ -22,7 +23,8 @@ public class RetirarTrabajadorAutorizacionCommandValidator : AbstractValidator<R
 }
 
 public class RetirarTrabajadorAutorizacionCommandHandler(
-    IAutorizacionLecturaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IAutorizacionLecturaRepository repositorio, ICurrentUserService currentUserService, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual, IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<RetirarTrabajadorAutorizacionCommand, Result>
 {
     public async Task<Result> Handle(RetirarTrabajadorAutorizacionCommand request, CancellationToken cancellationToken)
@@ -32,6 +34,11 @@ public class RetirarTrabajadorAutorizacionCommandHandler(
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        // Recortar la lectura es retirarla: solo una cuenta Administrador del propio Tenant (B9-2).
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         var autorizacion = await repositorio.ObtenerPorIdAsync(request.AutorizacionId, cancellationToken);
         if (autorizacion is null)

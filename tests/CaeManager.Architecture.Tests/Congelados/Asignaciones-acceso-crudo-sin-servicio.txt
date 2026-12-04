@@ -32,6 +32,7 @@ src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs :: Cat
 src/CaeManager.Infrastructure/Operaciones/ExpiracionAsignacionesHostedService.cs :: ExpiracionAsignacionesHostedService.ActivarProgramadasAsync · AsignacionesCartera = 1
 src/CaeManager.Infrastructure/Operaciones/ExpiracionAsignacionesHostedService.cs :: ExpiracionAsignacionesHostedService.CerrarExpiradasAsync · AsignacionesCartera = 2
 src/CaeManager.Infrastructure/Operaciones/PrincipalDeOperacion.cs :: PrincipalDeOperacion.HayPrincipalVivoAsync · AsignacionesCartera = 1
+src/CaeManager.Infrastructure/Operaciones/ResponsabilidadInbound.cs :: ResponsabilidadInbound.AsignarAsync · AsignacionesCartera = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: CaeManagerDbContext.AsignacionesCartera · AsignacionesCartera = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: CaeManagerDbContext.AsignacionesOperacion · AsignacionesOperacion = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: CaeManagerDbContext.IOperacionesQueryContext.AsignacionesCartera · AsignacionesCartera = 1

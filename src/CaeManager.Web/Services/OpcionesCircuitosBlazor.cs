@@ -16,7 +16,8 @@ public static class OpcionesCircuitosBlazor
     /// antes de procesarse. Los ficheros de <c>InputFile</c> viajan por streaming en trozos menores y no dependen de él.</summary>
     public const long TamanoMaximoMensajeRecibido = 32 * 1024;
 
-    /// <summary>1, el valor por defecto, fijado: una conexión SignalR no ejecuta invocaciones del hub en paralelo.</summary>
+    /// <summary>1, el valor por defecto, fijado: una conexión SignalR no ejecuta invocaciones del hub en paralelo.
+    /// <see cref="FiltroUnCircuitoPorConexion"/> cuenta con ello para comprobar y marcar sin carrera.</summary>
     public const int InvocacionesParalelasPorCliente = 1;
 
     public static void ConfigurarCircuito(CircuitOptions opciones, IConfiguration configuracion)
@@ -35,5 +36,6 @@ public static class OpcionesCircuitosBlazor
     {
         opciones.MaximumReceiveMessageSize = TamanoMaximoMensajeRecibido;
         opciones.MaximumParallelInvocationsPerClient = InvocacionesParalelasPorCliente;
+        opciones.AddFilter(new FiltroUnCircuitoPorConexion());
     }
 }

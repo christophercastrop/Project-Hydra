@@ -359,6 +359,9 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] =
             new(Categoria.DelegacionOClienteYaValidado,
                 "propietarioTenantId de cada Tenant beneficiario de ObtenerCarteraUniversalAsync del Gestor CAE desactivado, y de ObtenerOperacionesDondeEsPrincipalAsync, ambos del Operador CAE de origen de quien desactiva, solo cuando ese origen es el Tenant activo y tras AutoridadSobreCuentas y AutoridadSobreCarteraDeGestorCae bajo el candado exclusivo de la cuenta; el mismo propietarioTenantId sirve para leer la línea Outbound de ese Tenant beneficiario (D3) antes de traspasarle la cartera. Nunca un Guid de la página"),
+        ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/ResponsabilidadInboundGestorCaeCommands.cs"] =
+            new(Categoria.DelegacionOClienteYaValidado,
+                "tenantTceId de la petición, solo tras validarlo desde el Tenant de origen: al asignar, IResponsabilidadInbound.TieneOperacionVigenteAsync del Operador CAE de origen; al retirar, ObtenerDelGestorAsync del propio Gestor CAE; ambos tras AutoridadSobreCarteraDeGestorCae, que se repite dentro del candado (Q25, PR-6)"),
         ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/AvisoDeCarteraSinGestorCae.cs"] =
             new(Categoria.TenantDeOrigenDelUsuario,
                 "operadorTenantId que le pasa CambiarActivacionUsuarioCommand: el Tenant de origen de quien desactiva, igual al Tenant activo y propietario de la cuenta desactivada; sella la notificación de sus Administradores como los avisos de apoyo de cartera"),
@@ -505,6 +508,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.BootstrapOSiembra, "9 llamadas — el Tenant TCE y el Tenant TEC de Montajes Moncayo del lote Inbound de staging, los dos localizados por su nombre y exigido su marcador de demo (InboundDemoSeeder.RechazarNombresOcupadosPorUnTenantSinMarcadorAsync antes): en el Tenant TEC solo se lee (la autorización de lectura, los dos Trabajadores, los Documentos originales y sus PDF); en el Tenant TCE se lee lo ya añadido y se añaden la cuenta de portería, su asignación de Centro, las evidencias y las credenciales, y se mide al terminar; solo añade y solo se alcanza desde el modo de CLI --emitir-credenciales-demo-inbound (ver CredencialesDemoInboundSoloDesdeElModoCliTests)"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/LineaInboundDemoSeeder.cs"] =
             new(Categoria.BootstrapOSiembra, "1 llamada — el Tenant TCE de la siembra Inbound, localizado por su nombre y exigido su marcador de demo, para sellar la única fila que escribe (su línea Inbound del Producto Contratado) con el contexto de bootstrap (DECISION_LOG 2026-11-16); inerte salvo DatosPrueba:Inbound:Activo y rechazada fuera de Development; su núcleo, ContratarLineaAsync, lo alcanza además la vía administrativa, solo desde su modo de CLI (ver InboundDemoSoloDesdeElModoCliTests)"),
+        ["src/CaeManager.Infrastructure/Persistence/Seed/ParticipanteTecDemoSeeder.cs"] =
+            new(Categoria.BootstrapOSiembra, "1 llamada, dentro de un bucle — cada uno de los tres Tenants TEC de la siembra Inbound, localizados por su nombre y exigido su marcador de demo, para sellar la única escritura (su marcador de Tenant TEC participante, Tenants.EsParticipanteTec, con el contexto de bootstrap) y el registro de auditoría que la acompaña; inerte salvo DatosPrueba:Inbound:Activo y rechazada fuera de Development; su núcleo, MarcarTenantsTecAsync, lo alcanza además la vía administrativa, solo desde su modo de CLI (ver InboundDemoSoloDesdeElModoCliTests)"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/LineaOutboundGestionPropiaDemoSeeder.cs"] =
             new(Categoria.BootstrapOSiembra, "1 llamada, dentro de un bucle — cada Tenant de demostración de gestión propia de su lista cerrada (hoy el Tenant Beta de la cobertura), localizado por su nombre y exigido su marcador de demo, para sellar la única fila que escribe (su línea Outbound de gestión propia del Producto Contratado) con el contexto de bootstrap, y para las dos lecturas de su guarda de gestión propia (delegación activa de Operador CAE externo y Asignación de Operación externa, sobre filas del propio Tenant), que van dentro de ese mismo ámbito; inerte salvo DatosPrueba:Activo e inerte fuera de Development"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs"] =
@@ -682,6 +687,7 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs"] = 4,
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/LineaInboundDemoSeeder.cs"] = 1,
+            ["src/CaeManager.Infrastructure/Persistence/Seed/ParticipanteTecDemoSeeder.cs"] = 1,
             ["src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs"] = 4,
             ["src/CaeManager.Infrastructure/Persistence/Seed/AccesoFisicoDemoSeeder.cs"] = 3,
             ["src/CaeManager.Infrastructure/Persistence/Seed/CredencialesDemoInboundAdministrativa.cs"] = 9,
@@ -702,7 +708,10 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/AutoridadSobreCarteraDeGestorCae.cs"] = 2,
             // 2 → 3 (2026-11-19, D3): la lectura de la línea Outbound del Tenant beneficiario de cada cartera a traspasar, con el
             // mismo propietarioTenantId ya validado que la escritura de su cartera.
-            ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] = 3,
+            // 3 → 4 (2026-12-03, Q25 PR-6): el cierre de cada Asignación de Cartera Inbound de la cuenta desactivada, con
+            // el Tenant TCE de IResponsabilidadInbound.ObtenerDelGestorAsync del Operador CAE de origen.
+            ["src/CaeManager.Application/Usuarios/Commands/CambiarActivacionUsuario/CambiarActivacionUsuarioCommand.cs"] = 4,
+            ["src/CaeManager.Application/Usuarios/Commands/AsignarCarteraGestorCae/ResponsabilidadInboundGestorCaeCommands.cs"] = 1,
             // 2 → 4 (2026-11-20, D3, R1): la lectura de la línea Outbound del Tenant de origen del Operador CAE y la de
             // cada Tenant beneficiario de las operaciones que se asumirían sin baja previa, con esos mismos Guid. Desde la
             // ronda 2 viven en BeneficiariosDondeSePuedeAsumirAsync, la regla única de «Asumir», del primer usuario elegible

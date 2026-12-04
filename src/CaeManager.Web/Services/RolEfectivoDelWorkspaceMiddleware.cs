@@ -60,7 +60,8 @@ namespace CaeManager.Web.Services;
 /// externo es Administrador en todos los Tenants beneficiarios de la Asignación
 /// de Operación de su organización, con todos sus poderes —también los de
 /// Propiedad— y sin Encargo de administración; Dirección CAE, Coordinador CAE y
-/// Consulta, igual con el suyo; el Gestor CAE, solo donde tiene cartera. El
+/// Consulta, igual con el suyo; el Gestor CAE, en Outbound solo donde tiene
+/// cartera y en Inbound por la operación del Tenant entero (Q25, opción B). El
 /// encargo ya no eleva: <c>ObtenerRolEfectivoAsync</c> no devuelve encargo, así
 /// que este middleware no deja el claim <see cref="TipoClaimEncargoAdministracion"/>
 /// y <see cref="PaginasExcluidasDelEncargoAuthorizationHandler"/> no excluye nada

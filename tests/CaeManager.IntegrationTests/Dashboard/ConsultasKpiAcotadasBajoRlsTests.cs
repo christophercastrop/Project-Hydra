@@ -191,12 +191,13 @@ public class ConsultasKpiAcotadasBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task Los_KPI_de_Inicio_no_leen_mas_filas_de_vigencia_ni_mas_ordenes_al_crecer_los_Documentos()
     {
-        var mediador = _servicios.GetRequiredService<IMediator>();
-
+        // Cada medida en su propio ámbito de DI, como una petición: el memo Scoped de ParametroSistema empieza vacío en las
+        // dos y la segunda no se ahorra la lectura que hizo la primera.
         async Task<(int Ordenes, int FilasVigencia, int Vigentes)> MedirAsync()
         {
+            using var alcance = _servicios.CreateScope();
             _medidor.Reiniciar();
-            var kpis = await mediador.Send(new ObtenerKpisDashboardQuery());
+            var kpis = await alcance.ServiceProvider.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
             return (_medidor.Ordenes, _medidor.FilasLeidasDeVigenciaDeDocumentos, kpis.DocumentosVigentes);
         }
 

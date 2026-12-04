@@ -12,7 +12,8 @@ public class RegistroAccesoDatoSensibleRepository(
     public async Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
     {
         // El registro se guarda desde un camino de LECTURA (las Queries de
-        // credenciales), o desde el cambio de contexto y el rechazo de la guarda
+        // credenciales y la comprobación de una credencial de acceso físico en
+        // portería, O0-1), o desde el cambio de contexto y el rechazo de la guarda
         // de pestaña obsoleta, antes de que ningún handler escriba (D-6 b, R-2;
         // RegistroCambioContextoService), siempre con el DbContext con
         // ámbito, el mismo de cualquier otro handler del circuito. Un
@@ -39,7 +40,9 @@ public class RegistroAccesoDatoSensibleRepository(
             // RegistroAccesoDocumentoSensibleRepository): desde las consultas,
             // una Sesión Privilegiada no llega aquí —AutorizacionSecretosDeTenantBehavior
             // deniega antes las dos familias de consultas y
-            // ObtenerAdjuntoParaDescargaQuery exige rol efectivo—, y si algún
+            // ObtenerAdjuntoParaDescargaQuery exige rol efectivo; a la comprobación de
+            // una credencial de acceso físico no llega porque AutorizacionInbound no
+            // concede ninguna capacidad en una Sesión Privilegiada—, y si algún
             // día llegara, el registro que no se puede escribir significa que el
             // dato no se entrega. El selector tampoco la deja llegar (403, D-6 b,
             // R-2). Sí llega el rechazo de un comando de una pestaña obsoleta

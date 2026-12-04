@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
@@ -28,7 +29,9 @@ public class AsignarTrabajadoresAutorizacionCommandHandler(
     IAutorizacionLecturaRepository repositorio,
     ITrabajadoresQueryContext trabajadoresContext,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<AsignarTrabajadoresAutorizacionCommand, Result>
 {
     public async Task<Result> Handle(AsignarTrabajadoresAutorizacionCommand request, CancellationToken cancellationToken)
@@ -38,6 +41,11 @@ public class AsignarTrabajadoresAutorizacionCommandHandler(
 
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        // Ampliar la lectura es concederla: solo una cuenta Administrador del propio Tenant (B9-2).
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         var autorizacion = await repositorio.ObtenerPorIdAsync(request.AutorizacionId, cancellationToken);
         if (autorizacion is null)

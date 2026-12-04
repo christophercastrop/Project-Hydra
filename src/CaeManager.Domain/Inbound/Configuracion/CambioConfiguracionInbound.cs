@@ -8,9 +8,11 @@ namespace CaeManager.Domain.Inbound.Configuracion;
 ///
 /// <para>
 /// <b>Solo inserción.</b> Lo crea <see cref="ConfiguracionInboundTenant"/> en cada cambio efectivo, nunca otro código; nada lo
-/// modifica. Solo lo borra la cascada de su FK cuando se borra físicamente su configuración, cosa que hoy solo hace la
-/// retirada de un Tenant de demostración con la identidad de bootstrap. La base lo repite: el runtime tiene <c>SELECT</c> e
-/// <c>INSERT</c>, sin <c>UPDATE</c> ni <c>DELETE</c>, y tampoco puede borrar la configuración.
+/// modifica. Lo borra solo la retirada de un Tenant de demostración (<c>RetiradaTenantDemoService</c>), con la identidad de
+/// bootstrap: carga y marca para borrar cada fila del Tenant, historial y configuración por separado, y un único guardado
+/// las ordena por la FK. La cascada de esa FK es la red si alguien borra solo la configuración, no el camino de la
+/// retirada. La base lo repite: el runtime tiene <c>SELECT</c> e <c>INSERT</c>, sin <c>UPDATE</c> ni <c>DELETE</c>, y
+/// tampoco puede borrar la configuración.
 /// </para>
 /// </summary>
 public class CambioConfiguracionInbound : EntidadConTenant
