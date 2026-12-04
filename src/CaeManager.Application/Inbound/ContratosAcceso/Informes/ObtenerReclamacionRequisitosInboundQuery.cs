@@ -1,0 +1,254 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.PendientesValidacion;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
+
+/// <summary>
+/// Cuántos días antes de caducar se avisa de un requisito que sigue al día (Chris, 2026-11-25, Q19 y Q20). El valor es el número de
+/// días que faltan hasta el vencimiento.
+/// </summary>
+public enum OlaAvisoVencimientoInbound
+{
+    Dias30 = 30,
+    Dias15 = 15,
+    Dias7 = 7,
+}
+
+/// <summary>
+/// Qué avisos de vencimiento devuelve el selector. Los dos modos comparten el universo, la autorización y los Pendientes; solo
+/// cambia qué requisito al día entra en Avisos (Chris, 2026-12-02, «Rango hasta 30 días»).
+/// </summary>
+public enum ModoAvisosVencimientoInbound
+{
+    /// <summary>Reclamo automático diario: solo lo que vence exactamente dentro de 30, 15 o 7 días, con su ola.</summary>
+    OlasDelDia = 0,
+
+    /// <summary>Pantalla «Documentación pendiente»: todo lo que vence desde el día pedido hasta 30 días después, ambos incluidos.</summary>
+    Proximos30Dias = 1,
+}
+
+/// <summary>
+/// Un requisito obligatorio que no está al día, o que lo está solo por su tolerancia, de la Empresa contratista o de uno de sus
+/// Trabajadores en un contrato de acceso. <see cref="Causa"/> y <see cref="Vencimiento"/> van vacíos cuando el tipo revela salud:
+/// no se dice por qué un certificado de aptitud no acredita ni si está vencido (como «Aptos hoy», art. 9 RGPD).
+/// </summary>
+public record RequisitoPendienteDto(
+    Guid ContratoAccesoId, Guid CentroId, Guid TipoDocumentoId, string Requisito, SujetoDelRequisitoInbound Sujeto,
+    Guid? TrabajadorOrigenId, string? Trabajador, bool EnTolerancia, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento);
+
+/// <summary>
+/// Un requisito al día que vence pronto: exactamente dentro de 30, 15 o 7 días (<see cref="ModoAvisosVencimientoInbound.OlasDelDia"/>,
+/// con <see cref="Ola"/>) o en los próximos 30 días (<see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>, sin ola). Si el tipo
+/// revela salud, ni <see cref="Vencimiento"/> ni <see cref="Ola"/> (que, con el día, da la fecha) salen del selector (Chris,
+/// 2026-12-02, «Ocultarla en ambos»).
+/// </summary>
+public record AvisoVencimientoDto(
+    Guid ContratoAccesoId, Guid CentroId, Guid TipoDocumentoId, string Requisito, SujetoDelRequisitoInbound Sujeto,
+    Guid? TrabajadorOrigenId, string? Trabajador, OlaAvisoVencimientoInbound? Ola, DateOnly? Vencimiento);
+
+/// <summary>
+/// Lo que hay que reclamar a una Empresa contratista. Sin contacto: el modelo no tiene un contacto de reclamación de la Empresa
+/// contratista legible desde el Tenant TCE (ver <see cref="ObtenerReclamacionRequisitosInboundQueryHandler"/>); quien envía
+/// resuelve el destinatario con <see cref="EmpresaContratistaId"/>.
+/// </summary>
+public record ReclamacionEmpresaContratistaDto(
+    Guid EmpresaContratistaId, string EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
+    IReadOnlyList<AvisoVencimientoDto> Avisos);
+
+/// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
+public record ReclamacionRequisitosInboundDto(IReadOnlyList<ReclamacionEmpresaContratistaDto> EmpresasContratistas)
+{
+    public static ReclamacionRequisitosInboundDto Vacio { get; } = new([]);
+}
+
+/// <summary>
+/// Selector de la reclamación de requisitos Inbound (IN-52a): para el Tenant TCE del contexto y un día de negocio
+/// (<paramref name="Dia"/>; sin él, hoy), qué hay que reclamar a cada Empresa contratista. No envía nada ni recuerda qué se
+/// reclamó: el envío y la programación diaria son de Comunicaciones. <paramref name="Dia"/> sirve para ver o programar un día de
+/// hoy en adelante: el valorador lee las evidencias tal como están ahora, así que un día pasado no reconstruye lo que entonces se
+/// habría reclamado; lo rechaza <see cref="ObtenerReclamacionRequisitosInboundQueryValidator"/> y, sin el pipeline, el handler lo
+/// trata como hoy. <paramref name="Modo"/> elige los avisos: las olas exactas del reclamo diario o el rango de 30 días de la
+/// pantalla.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record ObtenerReclamacionRequisitosInboundQuery(
+    DateOnly? Dia = null, ModoAvisosVencimientoInbound Modo = ModoAvisosVencimientoInbound.OlasDelDia)
+    : IRequest<ReclamacionRequisitosInboundDto>;
+
+/// <summary>Rechaza un día anterior a hoy y un modo fuera de la lista antes de leer nada.</summary>
+public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidator<ObtenerReclamacionRequisitosInboundQuery>
+{
+    public ObtenerReclamacionRequisitosInboundQueryValidator()
+    {
+        RuleFor(q => q.Dia)
+            .Must(dia => dia is not { } d || d >= DiaDeNegocio.Hoy())
+            .WithMessage("El día de la reclamación no puede ser anterior a hoy.");
+        RuleFor(q => q.Modo).IsInEnum();
+    }
+}
+
+/// <summary>
+/// <b>Qué entra.</b> Con el mismo valorador que «Aptos hoy», la portería y el informe de cumplimiento
+/// (<see cref="ValoradorRequisitoInbound"/>), solo requisitos obligatorios (activos, que bloquean el acceso; vehículo y máquina
+/// fuera). (1) Pendientes: los que no están al día (sin documento validado, con el último rechazado, vencidos) y los que están al
+/// día solo por su tolerancia (vencidos, marcados <c>EnTolerancia</c>). (2) Avisos: los al día que vencen pronto. Con
+/// <see cref="ModoAvisosVencimientoInbound.OlasDelDia"/>, exactamente dentro de 30, 15 o 7 días (a 29 o 16 no se avisa; un
+/// requisito sale como mucho en una ola por día). Con <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>, todo lo que
+/// vence entre el día pedido y 30 días después, ambos incluidos. Un opcional no sale nunca.
+///
+/// <para>
+/// <b>IN-D7: lo subido sin validar no se reclama.</b> Un documento que la Empresa contratista ya subió y que el Gestor CAE aún no
+/// ha validado no se reclama; uno rechazado, sí (Chris, 2026-11-30). La fuente es el índice de documentos por validar del Tenant
+/// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>). El requisito no sale ni en Pendientes ni en Avisos solo si
+/// cada uno de sus niveles (una capa que lo exige: el Centro, las exigencias del Cliente empresarial, una Actividad...) tiene al
+/// menos una entrada pendiente de veredicto del mismo contrato de acceso, el mismo sujeto (la Empresa contratista o el mismo
+/// Trabajador) y un tipo de ese nivel: el del requisito o una equivalencia activa que apunta a ese nivel, los mismos con los que
+/// el valorador acepta una evidencia para ese nivel. Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
+/// con los suyos y se queda con el peor: lo subido de un tipo equivalente solo para el Centro no oculta un requisito que las
+/// exigencias del Cliente empresarial piden del tipo propio sin equivalencia. Lo subido para otro contrato de acceso, aunque sea
+/// de la misma Empresa contratista y del mismo Centro, no cuenta. También un Aviso es una reclamación, y lo que lo renovaría ya
+/// está subido. Un veredicto o una retirada sacan la entrada de pendientes, así que un rechazo vuelve a reclamarse. Huecos: (a) una entrada sin tipo del catálogo del Tenant TCE (sin correspondencia de
+/// tipos) no se puede cruzar y el requisito se sigue reclamando; (b) el índice lo llena el procesador de B-12b: hasta que exista,
+/// está vacío y el filtro no quita nada.
+/// </para>
+///
+/// <para>
+/// <b>Autorización.</b> Como el informe: <see cref="CapacidadInbound.ValidarInbound"/>, actor del lado de gestión y recorte por
+/// Asignación de Cartera (Centros y Clientes empresariales que ve), y el Tenant del contexto con su RLS. Sin ellas, vacío.
+/// </para>
+///
+/// <para>
+/// <b>Huecos declarados.</b> (1) Contacto: no hay en el modelo un contacto de reclamación de la Empresa contratista que el Tenant
+/// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
+/// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
+/// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
+/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud,
+/// ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
+/// 2026-12-02, «Ocultarla en ambos»). Que el Aviso exista sí dice que vence en los próximos 30 días (o, con las olas, a 30, 15 o 7),
+/// y varias peticiones con días futuros distintos acotan la fecha: el día en que deja de salir como Aviso y pasa a Pendiente (sin
+/// tolerancia, R-6) es el vencimiento. No da más que lo que ya ve quien tiene <see cref="CapacidadInbound.ValidarInbound"/> (la
+/// fecha del original en la cola de validación) ni que la serie diaria de olas; acotar <c>Dia</c> por arriba queda por decidir.
+/// </para>
+/// </summary>
+public class ObtenerReclamacionRequisitosInboundQueryHandler(
+    IContratosAccesoQueryContext contratosContext,
+    IEvidenciasInboundQueryContext evidenciasContext,
+    IPendientesValidacionInboundQueryContext pendientesValidacionContext,
+    IPlantillasRequisitosQueryContext plantillasContext,
+    ITiposDocumentoQueryContext tiposContext,
+    IEmpresasQueryContext empresasContext,
+    IAlcanceDatosService alcanceDatos,
+    IAutorizacionInbound autorizacionInbound)
+    : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto>
+{
+    private static readonly int[] OlasEnDias = [30, 15, 7];
+
+    /// <summary>Hasta cuántos días después del día pedido entra un vencimiento en <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>.</summary>
+    public const int DiasDelRangoDeAvisos = 30;
+
+    public async Task<ReclamacionRequisitosInboundDto> Handle(
+        ObtenerReclamacionRequisitosInboundQuery request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+            return ReclamacionRequisitosInboundDto.Vacio;
+        if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
+            return ReclamacionRequisitosInboundDto.Vacio;
+
+        // Un día pasado lo rechaza el validador; sin el pipeline, se trata como hoy (ver la petición).
+        var diaDeNegocio = DiaDeNegocio.Hoy();
+        var hoy = request.Dia is { } pedido && pedido > diaDeNegocio ? pedido : diaDeNegocio;
+        var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
+        var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
+        var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
+        foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
+        {
+            var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
+                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+            var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
+            foreach (var (contrato, requisitos) in contratos)
+            {
+                foreach (var r in requisitos)
+                {
+                    // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
+                    // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
+                    if (r.LoCubreLoSubidoSinValidar(tipo => subidosSinValidar.Contains((contrato.Id, r.TrabajadorOrigenId, tipo))))
+                        continue;
+
+                    var resultado = r.Valorado.Resultado;
+                    if (resultado.Estado == EstadoAptitudInbound.Apto)
+                    {
+                        // Con las olas, una por requisito y día: el vencimiento cae exactamente a 30, 15 o 7 días. Con el rango,
+                        // cualquier día entre hoy y 30 días después.
+                        if (resultado.Vencimiento is { } vence && vence.DayNumber - hoy.DayNumber is var dias
+                            && (enRango ? dias is >= 0 and <= DiasDelRangoDeAvisos : OlasEnDias.Contains(dias)))
+                        {
+                            var revelaSalud = r.Valorado.RevelaSalud;
+                            avisos.Add((contrato.EmpresaContratistaId, new AvisoVencimientoDto(
+                                contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
+                                r.TrabajadorOrigenId, r.TrabajadorNombre,
+                                enRango || revelaSalud ? null : (OlaAvisoVencimientoInbound)dias,
+                                revelaSalud ? null : vence)));
+                        }
+                    }
+                    else
+                    {
+                        pendientes.Add((contrato.EmpresaContratistaId, new RequisitoPendienteDto(
+                            contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
+                            r.TrabajadorOrigenId, r.TrabajadorNombre, resultado.Estado == EstadoAptitudInbound.EnTolerancia,
+                            r.Valorado.RevelaSalud ? null : resultado.Causa, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
+                    }
+                }
+            }
+        }
+
+        var empresaIds = pendientes.Select(p => p.EmpresaId).Concat(avisos.Select(a => a.EmpresaId)).Distinct().ToList();
+        if (empresaIds.Count == 0)
+            return ReclamacionRequisitosInboundDto.Vacio;
+
+        var nombres = await empresasContext.Empresas
+            .Where(e => empresaIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.RazonSocial })
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
+        var empresas = empresaIds
+            .Select(id => new ReclamacionEmpresaContratistaDto(
+                id, nombres.GetValueOrDefault(id) ?? string.Empty,
+                pendientes.Where(p => p.EmpresaId == id).Select(p => p.Fila)
+                    .OrderBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador).ThenBy(f => f.ContratoAccesoId).ToList(),
+                avisos.Where(a => a.EmpresaId == id).Select(a => a.Fila)
+                    .OrderBy(f => f.Vencimiento).ThenBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador)
+                    .ThenBy(f => f.ContratoAccesoId).ToList()))
+            .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
+            .ToList();
+        return new ReclamacionRequisitosInboundDto(empresas);
+    }
+
+    /// <summary>
+    /// Contrato, sujeto y tipo de lo que la Empresa contratista subió y espera veredicto en esos contratos (índice B-21). Solo las
+    /// entradas pendientes y con tipo del catálogo de este Tenant TCE; los contratos son los visibles que ya recorrió el valorador.
+    /// </summary>
+    private async Task<HashSet<(Guid ContratoAccesoId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId)>> SubidosSinValidarAsync(
+        List<Guid> contratoIds, CancellationToken cancellationToken)
+    {
+        if (contratoIds.Count == 0)
+            return [];
+
+        var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
+            .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
+            .Where(p => contratoIds.Contains(p.ContratoAccesoId))
+            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value })
+            .ToListAsync(cancellationToken);
+        return filas.Select(f => (f.ContratoAccesoId, f.TrabajadorOrigenId, f.TipoDocumentoId)).ToHashSet();
+    }
+}

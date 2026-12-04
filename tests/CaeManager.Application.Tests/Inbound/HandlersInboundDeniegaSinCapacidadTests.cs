@@ -63,6 +63,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["ContratosAcceso.AptosHoy.ObtenerAptosHoyDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Informes.ObtenerInformeCumplimientoInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
+        ["ContratosAcceso.Informes.ObtenerReclamacionRequisitosInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Commands.ActualizarContratoAcceso.ActualizarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CancelarContratoAcceso.CancelarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.CerrarContratoAcceso.CerrarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -200,6 +201,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // El informe de cumplimiento: sin ningún Centro y con el total a cero.
         if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.Informes.InformeCumplimientoInboundDto cumplimiento)
             return cumplimiento.Centros.Count == 0 && cumplimiento.Total.TotalAlDia == 0 && cumplimiento.Total.TotalNoAlDia == 0;
+        // El selector de reclamación (IN-52a): sin ninguna Empresa contratista.
+        if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.Informes.ReclamacionRequisitosInboundDto reclamacion)
+            return reclamacion.EmpresasContratistas.Count == 0;
         // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
             return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;
