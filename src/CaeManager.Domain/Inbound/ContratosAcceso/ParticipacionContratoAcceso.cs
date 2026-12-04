@@ -37,8 +37,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// contratos de acceso, y desde la parte 2b3 la lectura entre Tenants de la base (las funciones <c>app_inbound_*</c>), que
 /// solo cuenta una participación vigente: empezada y Activa, o Retirada con hoy anterior a su retirada. Desde la parte 2c1
 /// deciden con el mismo criterio (<see cref="VigenteEn"/>) la aptitud («Aptos hoy») y la comprobación de credencial en la
-/// portería, que citan la Empresa contratista de la participación; el registro de accesos sigue escribiendo la que le da
-/// esa comprobación. El vínculo con el Tenant TEC de cada participación, y lo que la base impone sobre él, están en
+/// portería, que citan la Empresa contratista de la participación, y qué contratos entran en el informe de cumplimiento
+/// (los tres por <c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>; el recuento del informe aún no separa por Tenant
+/// TEC, #116); el registro de accesos sigue escribiendo la que le da esa comprobación. El vínculo con el Tenant TEC de cada participación, y lo que la base impone sobre él, están en
 /// <see cref="TenantContratistaId"/>.
 /// </para>
 /// </summary>
@@ -81,7 +82,7 @@ public class ParticipacionContratoAcceso : EntidadBase
     ///
     /// <para>
     /// Lo lee la lectura entre Tenants de la base desde la parte 2b3 (migración <c>LecturaInboundPorParticipacion</c>) y,
-    /// desde la parte 2c1, la aptitud y la comprobación de credencial. Quien lo decide es la base: mientras exista la
+    /// desde la parte 2c1, la aptitud, la comprobación de credencial y el universo de contratos del informe de cumplimiento. Quien lo decide es la base: mientras exista la
     /// columna de compatibilidad del contrato,
     /// la base lo copia de <see cref="ContratoAcceso.TenantContratistaId"/> a las participaciones de la Empresa contratista
     /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato
