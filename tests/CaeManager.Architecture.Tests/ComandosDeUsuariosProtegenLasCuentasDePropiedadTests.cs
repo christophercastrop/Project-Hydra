@@ -86,6 +86,12 @@ public class ComandosDeUsuariosProtegenLasCuentasDePropiedadTests
         [typeof(AsumirPrincipalDeOperacionCommand)] = (Exencion.AutoridadEnElTenantDeOrigen,
             "quien asume la cartera principal es el propio actor, y su rol se lee en su Tenant de origen: no hay cuenta "
             + "destino ajena ni rol de cartera o elevado que lo conceda desde el Tenant que opera"),
+        [typeof(AsignarResponsabilidadInboundCommand)] = (Exencion.AutoridadEnElTenantDeOrigen,
+            "misma autoridad que la cartera Outbound (AutoridadSobreCarteraDeGestorCae, rol del actor en su Tenant de "
+            + "origen, solo sobre un Gestor CAE de su propio Operador CAE): abre una responsabilidad Inbound, no toca la cuenta"),
+        [typeof(RetirarResponsabilidadInboundCommand)] = (Exencion.AutoridadEnElTenantDeOrigen,
+            "misma autoridad que la cartera Outbound: cierra una responsabilidad Inbound de un Gestor CAE de su propio "
+            + "Operador CAE, no toca la cuenta"),
     };
 
     private static readonly List<Type> Comandos = typeof(CuentasConRolDePropiedad).Assembly.GetTypes()

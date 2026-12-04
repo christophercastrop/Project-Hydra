@@ -1,0 +1,25 @@
+namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
+
+/// <summary>
+/// Escritura de lo que decide el Tenant TEC sobre un Tenant TCE y sus contratos de acceso (B-09b, PR 2): la confirmación
+/// del par (<see cref="ConfirmacionTenantTce"/>) y la asignación de sus Trabajadores a un contrato y a su Centro
+/// (<see cref="AsignacionTrabajadorContratoAcceso"/>). Como todo repositorio con Tenant, solo ve las filas del Tenant activo,
+/// el Tenant TEC que es su Tenant propietario (filtro de Tenant y RLS). Sin <c>Eliminar</c>: las dos tablas solo añaden filas
+/// y cierran la vigente una vez, y el rol de runtime no tiene DELETE sobre ellas.
+/// </summary>
+public interface IDecisionesTenantTecRepository
+{
+    /// <summary>La confirmación vigente (sin sustituir) del par con ese Tenant TCE, o null. Hay como mucho una por par.</summary>
+    Task<ConfirmacionTenantTce?> ObtenerConfirmacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default);
+
+    void AgregarConfirmacion(ConfirmacionTenantTce confirmacion);
+
+    /// <summary>La asignación vigente de ese Trabajador a ese contrato de acceso, o null. Hay como mucho una.</summary>
+    Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
+        Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default);
+
+    /// <summary>La asignación con ese Id, vigente o retirada, o null si no existe en el Tenant activo.</summary>
+    Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default);
+
+    void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion);
+}

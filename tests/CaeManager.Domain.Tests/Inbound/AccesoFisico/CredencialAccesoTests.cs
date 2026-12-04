@@ -23,9 +23,13 @@ public class CredencialAccesoTests
         ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria();
 
     [Fact]
-    public void Emitir_no_pide_accion_propia_porque_su_fila_de_auditoria_es_la_de_creacion()
+    public void Emitir_lleva_su_accion_de_alta_y_ninguna_marca_de_modificacion()
     {
-        Consumir(Emitida()).Should().BeNull();
+        var credencial = Emitida();
+
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)credencial).AccionAuditoriaAlta
+            .Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida);
+        Consumir(credencial).Should().BeNull("la emisión es el alta: la marca de un solo uso es para regenerar y revocar");
     }
 
     [Fact]
@@ -55,6 +59,10 @@ public class CredencialAccesoTests
     {
         CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada.Length.Should().BeLessThanOrEqualTo(20);
         CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada.Length.Should().BeLessThanOrEqualTo(20);
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida.Length.Should().BeLessThanOrEqualTo(20);
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada.Length.Should().BeLessThanOrEqualTo(20);
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada.Length.Should().BeLessThanOrEqualTo(20);
+        CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada.Length.Should().BeLessThanOrEqualTo(20);
     }
 
     [Fact]

@@ -17,8 +17,8 @@ namespace CaeManager.Application.EstadoMaterializado;
 
 /// <inheritdoc cref="IRecalculoEstadoMaterializado"/>
 /// <remarks>
-/// Solo lee proyecciones (nunca entidades), así que el <c>DbContext</c> de vida larga de un circuito no le devuelve
-/// instancias rastreadas con valores viejos (diseño § 4.3, revisión A4).
+/// Solo lee proyecciones o entidades sin seguimiento (la fila de <c>ParametrosSistema</c>), así que el <c>DbContext</c> de
+/// vida larga de un circuito no le devuelve instancias rastreadas con valores viejos (diseño § 4.3, revisión A4).
 /// </remarks>
 public sealed class RecalculoEstadoMaterializadoService(
     ICalculoEstadoCentroService calculoEstadoCentro,
@@ -33,7 +33,8 @@ public sealed class RecalculoEstadoMaterializadoService(
     IEmpresasQueryContext empresasContext,
     IProyectosQueryContext proyectosContext,
     IRequisitosEventoQueryContext requisitosEventoContext,
-    IEscritorEstadoMaterializado escritor)
+    IEscritorEstadoMaterializado escritor,
+    MemoParametrosSistema? memoParametros = null)
     : IRecalculoEstadoMaterializado
 {
     /// <summary>Lote de Centros del relleno inicial (diseño § 7.3).</summary>
@@ -320,9 +321,12 @@ public sealed class RecalculoEstadoMaterializadoService(
         if (centroIdsLista.Count == 0 && trabajadorIdsLista.Count == 0 && empresaIdsLista.Count == 0)
             return Vacio(hoy);
 
-        var parametros = await configuracionContext.ParametrosSistema
-            .Select(p => new { p.UmbralAmbarDias, p.UmbralRojoDias })
-            .SingleAsync(cancellationToken);
+        // Una sola lectura de los umbrales por conjunto, y fresca: lo que el estado de Centro y los pares leen por el memo
+        // (CalculoEstadoCentroService) es esta misma fila, no una entrada que el memo guardara antes de que el recálculo
+        // tomara sus cerrojos. Con una entrada anterior, un relleno del Tenant entero hecho entre medias con los umbrales
+        // nuevos quedaría pisado por un estado calculado con los viejos, y su entrada de la cola ya estaría borrada.
+        memoParametros?.Invalidar();
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         DateOnly? Frontera(DocumentoLeido d) =>
             FronteraEstadoDocumento.ProximoCambio(d.EstadoVigencia, d.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias);
 

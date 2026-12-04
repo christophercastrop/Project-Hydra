@@ -747,8 +747,9 @@ builder.Services.AddSolicitudDemo(builder.Configuration);
 // número.
 //
 // Los valores viven en OpcionesCircuitosBlazor, que fija también los límites del hub
-// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR) y cuyo test
-// impide relajarlos sin tocarlo (OWASP API4:2023).
+// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR, un solo circuito
+// enlazado por conexión con FiltroUnCircuitoPorConexion) y cuyo test impide relajarlos sin
+// tocarlo (OWASP API4:2023).
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(opcionesCircuito =>
         CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarCircuito(opcionesCircuito, builder.Configuration))
@@ -1478,6 +1479,11 @@ using (var scope = app.Services.CreateScope())
         // ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
         await LineaInboundDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El marcador de Tenant TEC participante (D3) de sus tres Tenants TEC, con el mismo rol y por la misma razón: el
+        // trigger proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario (ver
+        // ParticipanteTecDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
+        await ParticipanteTecDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // El control de acceso físico de esa siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).
@@ -1766,8 +1772,11 @@ if (app.Environment.IsEnvironment("Escaneo"))
 else
     documentoOpenApi.RequireAuthorization("ApiPublica").AddEndpointFilter<IEndpointConventionBuilder, RastroUsoApiEndpointFilter>();
 
+// /_blazor solo con WebSocket, para que LimitadorConexionesBlazor cuente conexiones vivas
+// (ver TransporteBlazor).
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .Finally(CaeManager.Web.Services.TransporteBlazor.SoloWebSocket);
 
 app.Run();
 

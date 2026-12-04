@@ -113,6 +113,28 @@ public class ResolucionRequisitosPorCapasTests
     }
 
     [Fact]
+    public void Con_No_aplica_en_todos_sus_niveles_ResolverConNoAplica_devuelve_el_requisito_sin_niveles()
+    {
+        // Lo usa el informe de cumplimiento, que cuenta al día un requisito con «No aplica» (DECISION_LOG 2026-11-26).
+        var tipo = Tipo();
+        var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
+        var delCliente = _cliente.AnadirRequisito(tipo, null, Basicos with { Origen = OrigenRequisito.ExigenciaN3 });
+        var otro = _centro.AnadirRequisito(Tipo(), null, Basicos);
+        var capas = new[] { EnCapa(_centro, delCentro), EnCapa(_cliente, delCliente), EnCapa(_centro, otro) };
+
+        var todos = ResolucionRequisitosPorCapas.ResolverConNoAplica(
+            capas, Contrato, [NoAplica(delCentro), NoAplica(delCliente)], [], EntidadRequisito.Trabajador, null, null, Hoy);
+
+        todos.Should().HaveCount(2);
+        var sinNiveles = todos.Single(r => r.TipoDocumentoId == tipo.Id);
+        sinNiveles.Niveles.Should().BeEmpty();
+        sinNiveles.NivelesNoAplica.Select(n => n.Requisito).Should().BeEquivalentTo([delCentro, delCliente]);
+        sinNiveles.BloqueaAcceso.Should().BeFalse("sin niveles exigidos no bloquea");
+        sinNiveles.NivelOrigen.Should().Be(delCentro.NivelOrigen < delCliente.NivelOrigen ? delCentro.NivelOrigen : delCliente.NivelOrigen);
+        todos.Single(r => r.TipoDocumentoId == otro.TipoDocumentoId).Niveles.Should().ContainSingle();
+    }
+
+    [Fact]
     public void Un_No_aplica_de_otro_contrato_de_otro_sujeto_o_que_aun_no_ha_empezado_no_quita_nada()
     {
         var requisito = _centro.AnadirRequisito(Tipo(), null, Basicos);

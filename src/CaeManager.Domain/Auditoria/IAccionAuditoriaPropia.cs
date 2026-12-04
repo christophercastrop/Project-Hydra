@@ -10,7 +10,8 @@ namespace CaeManager.Domain.Auditoria;
 /// <para>
 /// La marca es transitoria (no se persiste) y de un solo uso:
 /// el interceptor la consume al auditar, de modo que una modificación posterior de
-/// la misma instancia vuelve a ser «Modificado».
+/// la misma instancia vuelve a ser «Modificado». No renombra un alta: para eso está
+/// <see cref="IAccionAuditoriaAlta"/>.
 /// </para>
 /// </summary>
 public interface IAccionAuditoriaPropia

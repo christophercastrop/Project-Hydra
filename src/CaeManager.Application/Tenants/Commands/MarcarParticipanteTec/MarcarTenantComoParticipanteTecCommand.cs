@@ -11,9 +11,11 @@ namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 /// <summary>
 /// D3 (decisiones de Chris del 2026-11-19): el Actor de Plataforma TALVEG marca el Tenant activo como Tenant TEC
 /// participante (<c>Tenants.EsParticipanteTec</c>), y desde entonces Outbound queda cerrado para él mientras no tenga una
-/// línea Outbound vigente (<see cref="Comercial.LineaOutbound.IOutboundCerradoTenantTec"/>). Es el único escritor del
-/// marcador: <c>UnicoEscritorDeEsParticipanteTecTests</c> fija que <see cref="Tenant.MarcarComoParticipanteTec"/> solo se
-/// llama desde aquí, y el trigger <c>proteger_es_participante_tec</c> impide que el runtime cambie la columna.
+/// línea Outbound vigente (<see cref="Comercial.LineaOutbound.IOutboundCerradoTenantTec"/>). Es el único escritor de
+/// producción del marcador: <c>UnicoEscritorDeEsParticipanteTecTests</c> fija que <see cref="Tenant.MarcarComoParticipanteTec"/>
+/// solo se llama desde aquí y desde la siembra de demostración <c>ParticipanteTecDemoSeeder</c> (los Tenants TEC de la siembra
+/// Inbound, en Development o por el modo de CLI de staging), y el trigger <c>proteger_es_participante_tec</c> impide que el
+/// runtime cambie la columna.
 ///
 /// <para>
 /// <b>Autorización</b>, como <c>ContratarLineaInboundCommand</c>: solo dentro de una Sesión Privilegiada con la capacidad

@@ -13,4 +13,7 @@ public interface IPlantillasRequisitosQueryContext
     IQueryable<RequisitoPlantilla> RequisitosPlantilla { get; }
     IQueryable<ExcepcionRequisito> ExcepcionesRequisito { get; }
     IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales { get; }
+
+    /// <summary>Ajustes por contrato y requisito (capa 5, B-15-esquema). Ningún lector de negocio los lee aún: B-15b.</summary>
+    IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato { get; }
 }

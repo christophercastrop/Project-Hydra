@@ -107,6 +107,7 @@ public class ExcepcionesDelRegistroDeModulosAncladasTests
         { "Infrastructure.Persistence.Seed.SiembraEmpresaPropia", Modulo.Nucleo },
         { "Infrastructure.Persistence.Seed.DelegacionesSoporteSeeder", Modulo.Nucleo },
         { "Infrastructure.Persistence.Seed.LineaInboundDemoSeeder", Modulo.Nucleo },
+        { "Infrastructure.Persistence.Seed.ParticipanteTecDemoSeeder", Modulo.Nucleo },
         { "Infrastructure.Persistence.Seed.InboundDemoSeeder", Modulo.Composicion },
         { "Infrastructure.Persistence.Seed.InboundVolumenSeeder", Modulo.Composicion },
         { "Infrastructure.Persistence.Seed.InboundDemoAdministrativa", Modulo.Composicion },
