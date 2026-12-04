@@ -113,9 +113,14 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         contexto.CatalogoRiesgos.AddRange(altura, electrico);
 
         var tipos = new Dictionary<string, TipoDocumento>();
+        // R-6 niega la tolerancia a un tipo que revela salud, y el constructor deja por defecto la categoría especial de salud:
+        // los tipos que llevan tolerancia se crean con datos personales sin salud.
+        string[] conTolerancia = ["modificado", "n1 endurece"];
         TipoDocumento Tipo(string clave, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
         {
-            var tipo = new TipoDocumento($"Tipo {clave}", null, false, tipos.Count, ambito);
+            var tipo = conTolerancia.Contains(clave)
+                ? new TipoDocumento($"Tipo {clave}", null, false, tipos.Count, ambito, sensibilidad: SensibilidadDocumental.DatosPersonales)
+                : new TipoDocumento($"Tipo {clave}", null, false, tipos.Count, ambito);
             tipos[clave] = tipo;
             contexto.TiposDocumento.Add(tipo);
             return tipo;
@@ -129,9 +134,9 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         var bases = new[] { "endurece", "relaja", "incomparable" }
             .ToDictionary(c => c, c => new RequisitoBase($"x2-n1-{c}", $"Base N1 {c}", "Ley 31/1995", NivelExigencia.N1));
         contexto.CatalogoRequisitosBase.AddRange(bases.Values);
-        // Con grupo, para que admitan tolerancia (R-6) y la tolerancia del ajuste se pueda medir.
-        tipos["modificado"].EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
-        tipos["n1 endurece"].EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        // Con grupo y sin revelar salud (ver conTolerancia), para que admitan tolerancia (R-6) y la del ajuste se pueda medir.
+        foreach (var clave in conTolerancia)
+            tipos[clave].EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
         await contexto.SaveChangesAsync();
 
         var deCentro = PlantillaRequisitos.ParaCentro(centro.Id);
