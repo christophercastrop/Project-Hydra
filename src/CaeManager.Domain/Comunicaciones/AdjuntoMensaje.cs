@@ -28,9 +28,10 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     /// se cumplen las tres a la vez: Graph lo marca con <c>isInline</c>, su tipo es una imagen (<c>image/*</c>) y el HTML
     /// del cuerpo del mismo mensaje cita su <c>contentId</c> como <c>cid:</c>. Ante la duda, el adjunto se muestra: el
     /// <c>isInline</c> de Graph por sí solo no basta, porque también marca así un PDF de un correo en RTF o las fotos del
-    /// iPhone que el cuerpo no cita. Quien lo decide es la ingesta, no esta entidad, que solo guarda el resultado. Se fija
-    /// al crearlo y no cambia; false en los salientes, en los sembrados y en los ingeridos antes de que existiera. Un
-    /// adjunto en línea se guarda igual que cualquier otro.
+    /// iPhone que el cuerpo no cita. Quien lo decide es la ingesta de correo, no esta entidad, que solo guarda el
+    /// resultado. Se fija al crearlo y no cambia. Es false salvo que la ingesta de correo lo decida: en los salientes, en
+    /// los sembrados, en los entrantes de WhatsApp y en los ingeridos antes de que existiera, false significa «no
+    /// evaluado», no «comprobado que no es en línea». Un adjunto en línea se guarda igual que cualquier otro.
     /// </summary>
     public bool IsInline { get; private set; }
 
