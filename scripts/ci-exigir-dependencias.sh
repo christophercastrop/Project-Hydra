@@ -11,8 +11,9 @@
 # dejar que el job no se ejecute.
 #
 # REGLA.
-#   - Compilación y unitarios, formato y arneses de la extensión: `success`,
-#     en todo evento. Nada más vale.
+#   - Compilación y unitarios, formato, arneses de la extensión y proxy de
+#     borde (job borde-caddy, deploy/caddy-borde.tests.sh): `success`, en todo
+#     evento. Nada más vale.
 #   - Tests de integración (los 4 bloques, resultado agregado de la matriz) y
 #     tests E2E, cada uno por separado:
 #       · en `merge_group`: `success`. Nada más vale. El grupo de fusión es la
@@ -38,7 +39,7 @@
 # `!= 'saltada'` y no `== 'ejecutada'` a propósito: si esta salida faltara
 # (paso renombrado, escritura fallida), corren.
 #
-# Entradas (entorno): EVENTO, R_COMPILACION, R_FORMATO, R_EXTENSION,
+# Entradas (entorno): EVENTO, R_COMPILACION, R_FORMATO, R_EXTENSION, R_BORDE,
 # R_INTEGRACION, R_E2E, R_ALCANCE, ALCANCE_INTEGRACION, ALCANCE_E2E.
 #
 # MODO SOLO_E2E=1. Lo usa el job «Tests E2E (Playwright)», check obligatorio
@@ -53,6 +54,7 @@ EVENTO="${EVENTO:-}"
 R_COMPILACION="${R_COMPILACION:-}"
 R_FORMATO="${R_FORMATO:-}"
 R_EXTENSION="${R_EXTENSION:-}"
+R_BORDE="${R_BORDE:-}"
 R_INTEGRACION="${R_INTEGRACION:-}"
 R_E2E="${R_E2E:-}"
 R_ALCANCE="${R_ALCANCE:-}"
@@ -63,6 +65,7 @@ echo "Evento: ${EVENTO:-<vacío>}"
 echo "Compilación y tests unitarios: ${R_COMPILACION:-<vacío>}"
 echo "Verificar formato: ${R_FORMATO:-<vacío>}"
 echo "Arneses de la extensión: ${R_EXTENSION:-<vacío>}"
+echo "Proxy de borde (Caddy de producción): ${R_BORDE:-<vacío>}"
 echo "Tests de integración (4 bloques): ${R_INTEGRACION:-<vacío>}"
 echo "Tests E2E: ${R_E2E:-<vacío>}"
 echo "Alcance del CI: ${R_ALCANCE:-<vacío>} (integracion=${ALCANCE_INTEGRACION:-<vacío>}, e2e=${ALCANCE_E2E:-<vacío>})"
@@ -76,7 +79,7 @@ if [[ -z "$EVENTO" ]]; then
   rojo "No se sabe qué evento disparó el run."
 fi
 
-if [[ "${SOLO_E2E:-}" != "1" && ( "$R_COMPILACION" != "success" || "$R_FORMATO" != "success" || "$R_EXTENSION" != "success" ) ]]; then
+if [[ "${SOLO_E2E:-}" != "1" && ( "$R_COMPILACION" != "success" || "$R_FORMATO" != "success" || "$R_EXTENSION" != "success" || "$R_BORDE" != "success" ) ]]; then
   rojo "Una dependencia no terminó en success."
 fi
 

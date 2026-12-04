@@ -101,10 +101,19 @@ internal static class HuellaDeBaseDeDatos
             FROM pg_default_acl d
             """),
 
+        // De attoptions se quita solo la clave interna pg_attver (PostgreSQL 18.7,
+        // CVE-2026-6460): es la posición del WAL en el momento de crear o alterar
+        // la columna, así que cambia con cada base creada aunque el esquema sea el
+        // mismo, y el servidor no deja fijarla por DDL. El resto de opciones de la
+        // columna (n_distinct, …) se sigue comparando tal cual.
         ("columna", """
             SELECT format('%I.%I #%s', n.nspname, c.relname, a.attnum),
-                   (to_jsonb(a) - ARRAY['attrelid', 'atttypid', 'attcollation', 'attacl', 'attmissingval', 'attcacheoff']
+                   (to_jsonb(a) - ARRAY['attrelid', 'atttypid', 'attcollation', 'attacl', 'attmissingval', 'attcacheoff',
+                                        'attoptions']
                     || jsonb_build_object(
+                       'attoptions', (SELECT array_agg(o.opcion ORDER BY o.posicion)
+                                      FROM unnest(a.attoptions) WITH ORDINALITY AS o(opcion, posicion)
+                                      WHERE NOT starts_with(o.opcion, 'pg_attver=')),
                        'tipo', format_type(a.atttypid, a.atttypmod),
                        'intercalacion', (SELECT collname FROM pg_collation WHERE oid = a.attcollation),
                        'por_defecto', (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d

@@ -23,7 +23,7 @@
 const ETIQUETA = 'Seguridad: alerta';
 const COLOR_ETIQUETA = 'b60205';
 const DESCRIPCION_ETIQUETA =
-  'Alerta automática de vigilancia de vulnerabilidades (la abren, actualizan y cierran los workflows vigilancia-*)';
+  'Alerta automática de vigilancia de vulnerabilidades (la gestionan los workflows vigilancia-*)';
 const ORDEN_SEVERIDAD = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, UNKNOWN: 0 };
 const SEVERIDADES_ALERTA = new Set(['CRITICAL', 'HIGH']);
 
@@ -333,6 +333,7 @@ async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
 
 module.exports = {
   ETIQUETA,
+  DESCRIPCION_ETIQUETA,
   marcador,
   claveDe,
   escaparCelda,
