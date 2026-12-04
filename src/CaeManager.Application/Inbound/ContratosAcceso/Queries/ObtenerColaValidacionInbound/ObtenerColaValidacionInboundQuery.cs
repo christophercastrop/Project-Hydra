@@ -71,10 +71,15 @@ public class ObtenerColaValidacionInboundQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return [];
 
-        var contratos = await contratosContext.ContratosAcceso
-            .Where(c => c.TenantContratistaId != null)
+        // La autoridad, antes de tocar el lector: lo que no pasa no se lista ni deja traza. Es la regla de
+        // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
+        var legibles = await LecturaInboundAutoridad.LegiblesAsync(
+            contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
+        var contratos = await legibles
             .Select(c => new { c.Id, c.CentroId, c.EmpresaContratistaId })
             .ToListAsync(cancellationToken);
+        if (contratos.Count == 0)
+            return [];
 
         var tipos = (await tiposContext.TiposDocumento
                 .Where(t => !t.Archivado)
@@ -83,12 +88,32 @@ public class ObtenerColaValidacionInboundQueryHandler(
             .GroupBy(t => t.Nombre.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.MinBy(t => t.Id)!, StringComparer.OrdinalIgnoreCase);
 
+        // Lo del Tenant actual se lee una vez para todos los contratos legibles (H-5): las evidencias ya registradas, las
+        // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
+        // contrato, porque cada una deja su traza en el Tenant de la Empresa contratista.
+        var contratoIds = contratos.Select(c => c.Id).ToList();
+        var conVeredictoPorContrato = (await evidenciasContext.EvidenciasInbound
+                .Where(e => contratoIds.Contains(e.ContratoAccesoId))
+                .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
+
+        var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();
+        var empresas = (await empresasContext.Empresas
+                .Where(e => empresaIds.Contains(e.Id))
+                .Select(e => new { e.Id, e.RazonSocial, e.Cif })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(e => e.Id);
+        var centroIds = contratos.Select(c => c.CentroId).Distinct().ToList();
+        var centros = (await centrosContext.Centros
+                .Where(c => centroIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Nombre })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(c => c.Id, c => c.Nombre);
+
         var cola = new List<DocumentoPendienteInboundDto>();
         foreach (var contrato in contratos)
         {
-            // La autoridad, contrato a contrato, antes de tocar el lector: lo que no pasa no se lista ni deja traza.
-            if (!await LecturaInboundAutoridad.PuedeLeerAsync(contrato.Id, contratosContext, alcanceDatos, currentUser, cancellationToken))
-                continue;
             if (await lector.AutorizacionDelContratoAsync(contrato.Id, cancellationToken) is not { VigenteHoy: true })
                 continue;
 
@@ -96,20 +121,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
             if (documentos.Count == 0)
                 continue;
 
-            var conVeredicto = (await evidenciasContext.EvidenciasInbound
-                    .Where(e => e.ContratoAccesoId == contrato.Id)
-                    .Select(e => e.DocumentoOrigenId)
-                    .ToListAsync(cancellationToken))
-                .ToHashSet();
-
-            var empresa = await empresasContext.Empresas
-                .Where(e => e.Id == contrato.EmpresaContratistaId)
-                .Select(e => new { e.RazonSocial, e.Cif })
-                .FirstOrDefaultAsync(cancellationToken);
-            var centro = await centrosContext.Centros
-                .Where(c => c.Id == contrato.CentroId)
-                .Select(c => c.Nombre)
-                .FirstOrDefaultAsync(cancellationToken);
+            var conVeredicto = conVeredictoPorContrato[contrato.Id].ToHashSet();
+            var empresa = empresas.GetValueOrDefault(contrato.EmpresaContratistaId);
+            var centro = centros.GetValueOrDefault(contrato.CentroId);
 
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))
             {

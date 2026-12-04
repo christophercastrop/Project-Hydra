@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso;
 
@@ -26,7 +27,26 @@ public static class ContratoAccesoAutorizacion
     public static async Task<bool> VisibleAsync(
         Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        var clienteIdsVisibles = await CarteraAsync(alcanceDatos, cancellationToken);
         return clienteIdsVisibles is null || clienteIdsVisibles.Contains(clienteEmpresarialId);
     }
+
+    /// <summary>
+    /// La misma regla que <see cref="VisibleAsync"/> para una lista de contratos, en la consulta y no contrato a contrato
+    /// (H-5): con la cartera del actor sin recorte, todos; si no, los de sus Clientes empresariales visibles. Quien cambie una
+    /// tiene que cambiar la otra.
+    /// </summary>
+    public static async Task<IQueryable<ContratoAcceso>> VisiblesAsync(
+        IQueryable<ContratoAcceso> contratos, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
+    {
+        var cartera = await CarteraAsync(alcanceDatos, cancellationToken);
+        return cartera is null ? contratos : contratos.Where(c => cartera.Contains(c.ClienteEmpresarialId));
+    }
+
+    /// <summary>
+    /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos
+    /// formas de la regla (y para la lista congelada de nombres legacy, que solo puede decrecer).
+    /// </summary>
+    private static Task<IReadOnlyList<Guid>?> CarteraAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
 }

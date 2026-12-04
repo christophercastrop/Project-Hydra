@@ -208,7 +208,13 @@ internal static class ValoradorRequisitoInbound
     /// Los requisitos de las capas que alcanzan a cada contrato del Centro: la del Centro, las exigencias de su Cliente empresarial,
     /// las de sus Actividades (Q-5) y las de sus riesgos Validados (CA-4: uno propuesto o descartado no suma). Cada contrato recibe
     /// solo las suyas: las exigencias de otro Cliente empresarial, o las Actividades de otro contrato del mismo Centro, no le
-    /// alcanzan. Los requisitos de vehículo o máquina no entran.
+    /// alcanzan (CA-1). Por eso un «No apto» ajeno solo pesa en un contrato si alguna de sus capas, o un ajuste suyo, pide ese
+    /// tipo o uno al que es equivalente: <see cref="Evaluar"/> solo lo mira dentro de los niveles de un requisito exigido, que
+    /// incluyen las equivalencias activas. Lo de otro Cliente empresarial no tiene hoy efecto observable: dos Clientes
+    /// empresariales con contratos en el mismo Centro es un caso irrepresentable, porque la FK (TenantId, CentroId,
+    /// ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro lo impide y la titularidad del Centro es inmutable
+    /// (cambiar de titular es un Centro nuevo). El filtro se mantiene, con sus tests, por si ese invariante cambia algún día.
+    /// Los requisitos de vehículo o máquina no entran.
     /// </summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasPorContratoAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext, Guid centroId,

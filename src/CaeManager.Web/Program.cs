@@ -27,6 +27,7 @@ using CaeManager.Web.Features.Empresas;
 using CaeManager.Web.Features.Extension;
 using CaeManager.Web.Features.Importacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
+using CaeManager.Web.Features.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Features.Facturacion;
 using CaeManager.Web.Features.Incidencias;
@@ -587,6 +588,9 @@ builder.Services.AddRateLimiter(options =>
     // propio rechazo, que impide que las páginas de estado reejecuten el 429 hacia /not-found.
     options.AddPolicy<string, CaeManager.Web.Features.AltaAutonoma.Antiabuso.PoliticaLimitadorAlta>(
         CaeManager.Web.Features.AltaAutonoma.Antiabuso.LimitadorAlta.Politica);
+    // Importación masiva de Empresas contratistas de Inbound (IN-34): cada envío son hasta mil altas en la misma petición.
+    // 5 por minuto y usuario por defecto; la política lleva su propio rechazo, como la del alta.
+    options.AddPolicy<string, PoliticaLimiteImportacionEmpresasContratistas>(ImportacionEmpresasContratistasEndpoints.PoliticaLimite);
 });
 
 // Los enums viajan por JSON como CADENA, no como número. Sin esto salían
@@ -1730,6 +1734,9 @@ app.MapEntregaArchivoExtensionEndpoints();
 app.MapArchivoValidacionInboundEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
+// La importación masiva de Empresas contratistas (IN-34) tampoco: la decide ImportarEmpresasContratistasCommand (GestionarInbound,
+// autoridad de carga masiva y alcance de Empresas contratistas por fila).
+app.MapImportacionEmpresasContratistasEndpoints();
 nucleoYFacturacion.MapVistaVocabularioPreviewEndpoints();
 nucleoYFacturacion.MapVistaDemoEndpoints();
 nucleoYFacturacion.MapConectarMicrosoft365Endpoints();

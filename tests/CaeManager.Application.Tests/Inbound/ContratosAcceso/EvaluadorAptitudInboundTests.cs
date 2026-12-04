@@ -169,6 +169,125 @@ public class EvaluadorAptitudInboundTests
     }
 
     [Fact]
+    public async Task Un_requisito_de_Trabajador_que_exige_un_Cliente_empresarial_no_alcanza_al_contrato_de_otro_Cliente_empresarial()
+    {
+        // CA-1: las exigencias del Cliente empresarial A alcanzan a los contratos de A, no a los de B en el mismo Centro.
+        var confinados = Tipo("Formación en espacios confinados", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, confinados, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var contratoDeB = ContratoDeOtroClienteEmpresarial();
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+
+        var evaluacion = await Evaluar(null);
+
+        var deA = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar);
+        deA.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        deA.Dto.Requisito.Should().Be(confinados.Nombre);
+        deA.Dto.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.Trabajador);
+        var deB = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan);
+        deB.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "las exigencias del Cliente empresarial A no alcanzan al contrato de B");
+        deB.Pendientes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_Empresa_que_exige_un_Cliente_empresarial_no_alcanza_al_contrato_de_otro_Cliente_empresarial()
+    {
+        var seguro = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua,
+            SensibilidadDocumental.SinDatosPersonales);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var contratoDeB = ContratoDeOtroClienteEmpresarial();
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+
+        var evaluacion = await Evaluar(null);
+
+        var deA = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar);
+        deA.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        deA.Dto.Requisito.Should().Be(seguro.Nombre);
+        deA.Dto.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+        var deB = evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan);
+        deB.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "las exigencias del Cliente empresarial A no alcanzan al contrato de B");
+        deB.Pendientes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_NoApto_ajeno_de_un_contrato_de_otro_Cliente_empresarial_solo_cuenta_si_el_contrato_propio_exige_ese_tipo(
+        bool clienteEmpresarialBLoExige)
+    {
+        // El Trabajador solo figura en un contrato del Cliente empresarial B; su «No apto» está en un contrato suspendido del
+        // Cliente empresarial A, que exige el tipo. El tipo no está en la plantilla del Centro.
+        var alturas = Tipo("Certificado de aptitud para trabajos en altura", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        alturas.EstablecerSoloConclusionAptitud(true);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, alturas, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var contratoDeB = ContratoDeOtroClienteEmpresarial();
+        if (clienteEmpresarialBLoExige)
+        {
+            var exigenciasDeB = PlantillaRequisitos.ParaExigenciasDe(contratoDeB.ClienteEmpresarialId);
+            Requisito(exigenciasDeB, alturas, ModoVigenciaRequisito.Fija, 12);
+            _plantillas.Plantillas.Add(exigenciasDeB);
+        }
+
+        var suspendidoDeA = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        suspendidoDeA.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(suspendidoDeA);
+        suspendidoDeA.Suspender();
+
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", alturas, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contratoDeB);
+        Dar(ivan, "Iván Bescós Lacasa", alturas, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, suspendidoDeA);
+
+        var fila = (await Evaluar(null)).Trabajadores.Should().ContainSingle().Subject;
+
+        if (clienteEmpresarialBLoExige)
+        {
+            fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+            fila.Dto.Requisito.Should().Be(alturas.Nombre);
+            fila.Dto.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+            fila.ContratoOrigenAjenoId.Should().Be(suspendidoDeA.Id);
+        }
+        else
+        {
+            fila.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto,
+                "ni el Centro ni el Cliente empresarial B exigen el tipo; las exigencias de A no alcanzan al contrato de B");
+            fila.Pendientes.Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// Un contrato vigente en el mismo Centro, de otro Cliente empresarial y con otra Empresa contratista. Solo existe en estos
+    /// dobles: la FK (TenantId, CentroId, ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro no deja persistirlo y
+    /// la titularidad del Centro es inmutable (cambiar de titular es un Centro nuevo), así que los tests de CA-1 que lo usan no
+    /// tienen hoy efecto observable; protegen el filtro por si ese invariante cambia algún día.
+    /// </summary>
+    private ContratoAcceso ContratoDeOtroClienteEmpresarial()
+    {
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        contrato.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    [Fact]
     public async Task Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_y_manda_el_nivel_que_peor_esta()
     {
         // El Centro pide la formación con 12 meses y tolerancia de 15 días; el Cliente empresarial, la misma con 6 meses.

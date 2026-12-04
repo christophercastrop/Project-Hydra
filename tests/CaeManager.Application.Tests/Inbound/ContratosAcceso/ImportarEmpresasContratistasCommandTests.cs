@@ -51,7 +51,8 @@ public class ImportarEmpresasContratistasCommandTests
 
     private Task<Result<InformeImportacionEmpresasContratistas>> ImportarAsync(
         CancellationToken cancelacion, Func<DarDeAltaEmpresaContratistaCommand, Error?>? alEnviar, IAlcanceDatosService? alcance,
-        IAutorizacionInbound? autorizacion, FilaEmpresaContratistaAImportar[] filas, PuertaAccesoDatos? puerta = null)
+        IAutorizacionInbound? autorizacion, FilaEmpresaContratistaAImportar[] filas, PuertaAccesoDatos? puerta = null,
+        AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Acotada)
     {
         _sender = new AltaPorElPipeline(new DarDeAltaEmpresaContratistaCommandHandler(
             _repositorio, _unitOfWork, new AutorizacionInboundQuePermite(), _contexto, new ContratosAccesoQueryContextFalso(),
@@ -60,8 +61,35 @@ public class ImportarEmpresasContratistasCommandTests
             AlEnviar = alEnviar
         };
         return new ImportarEmpresasContratistasCommandHandler(
-                autorizacion ?? new AutorizacionInboundQuePermite(), _sender, puerta ?? new PuertaAccesoDatos())
+                autorizacion ?? new AutorizacionInboundQuePermite(), _sender, puerta ?? new PuertaAccesoDatos(),
+                new AutoridadDeCargaMasiva(autoridad))
             .Handle(new ImportarEmpresasContratistasCommand(filas), cancelacion);
+    }
+
+    [Fact]
+    public async Task Cada_alta_se_envia_dentro_del_lote_de_salud()
+    {
+        var resultado = await ImportarAsync(filas:
+        [
+            new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."),
+            new FilaEmpresaContratistaAImportar(3, CifContraparte, "Excavaciones Ebro S.L."),
+        ]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _sender!.DentroDelLote.Should().Equal(true, true);
+    }
+
+    [Fact]
+    public async Task Sin_autoridad_de_carga_masiva_no_se_envia_ninguna_alta()
+    {
+        // El Gestor CAE tiene la capacidad de gestionar Inbound y da de alta de una en una, pero no importa en bloque.
+        var resultado = await ImportarAsync(CancellationToken.None, alEnviar: null, alcance: null, autorizacion: null,
+            filas: [new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L.")], autoridad: AutoridadCargaMasiva.Ninguna);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva);
+        _sender!.Enviadas.Should().Be(0);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -272,6 +300,9 @@ public class ImportarEmpresasContratistasCommandTests
     {
         public int Enviadas { get; private set; }
 
+        /// <summary>Si cada alta se envió dentro del ámbito de lote de la ventana de salud.</summary>
+        public List<bool> DentroDelLote { get; } = [];
+
         /// <summary>
         /// Se llama al enviar cada alta, antes de atenderla. Si devuelve un error, el alta responde con él sin llegar a su handler,
         /// como haría un behavior del pipeline (la guarda de pestaña obsoleta, el gate comercial).
@@ -282,6 +313,7 @@ public class ImportarEmpresasContratistasCommandTests
         {
             var comando = request as DarDeAltaEmpresaContratistaCommand ?? throw new NotSupportedException(request.GetType().Name);
             Enviadas++;
+            DentroDelLote.Add(AmbitoLoteDeSalud.Activo);
             if (AlEnviar?.Invoke(comando) is { } error)
                 return (TResponse)(object)Result.Fallo<EmpresaContratistaDadaDeAlta>(error);
             await new DarDeAltaEmpresaContratistaCommandValidator().ValidateAndThrowAsync(comando, cancellationToken);
@@ -308,6 +340,15 @@ public class ImportarEmpresasContratistasCommandTests
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.TenantDeOrigen);
+    }
+
+    private sealed class AutoridadDeCargaMasiva(AutoridadCargaMasiva autoridad) : IAutorizacionEscrituraEfectiva
+    {
+        public Task<bool> EsActoDeAdministradorAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(autoridad == AutoridadCargaMasiva.Total);
+
+        public Task<AutoridadCargaMasiva> ObtenerAutoridadCargaMasivaAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(autoridad);
     }
 
     private sealed class AutorizacionQueNiega : IAutorizacionInbound

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="ErrorTamano" xml:space="preserve">
+    <value>El archivo tiene que ser un .xlsx de hasta {0} MB.</value>
+  </data>
+  <data name="ErrorOcupado" xml:space="preserve">
+    <value>Hay otra importación o análisis en curso. Prueba de nuevo en unos segundos.</value>
+  </data>
+  <data name="ErrorSinOrganizacion" xml:space="preserve">
+    <value>No hay ninguna organización activa en la que importar.</value>
+  </data>
+  <data name="ErrorArchivo" xml:space="preserve">
+    <value>No se ha podido leer el archivo. Tiene que ser un .xlsx cuya primera hoja visible nombre en la primera fila, una sola vez, las columnas «CIF» y «Razón social», con entre 1 y {0} filas de datos.</value>
+  </data>
+</root>

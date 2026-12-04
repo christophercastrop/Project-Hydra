@@ -59,7 +59,8 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
 /// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el contrato con sus
-/// valores (plantilla del Centro, exigencias del Cliente empresarial, Actividades y riesgos Validados del contrato, y los niveles
+/// valores (plantilla del Centro, exigencias del Cliente empresarial del contrato, nunca las de otro Cliente empresarial del
+/// mismo Centro, CA-1, Actividades y riesgos Validados del contrato, y los niveles
 /// que añade un «Incluir»; un «Modificar» puede hacer que uno bloquee o deje de bloquear; los de vehículo o máquina no entran);
 /// un opcional nunca cuenta como no al día. Se resuelven por capas como en el gate (B-15, <see cref="ResolucionRequisitosPorCapas"/>):
 /// un mismo tipo de documento que piden varias capas cuenta una vez con su peor nivel («Cubre N niveles»), una evidencia de un
