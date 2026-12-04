@@ -130,6 +130,44 @@ public class RegistroAccesoTests
     }
 
     [Fact]
+    public void La_entrada_lleva_la_participacion_de_su_lugar_y_la_salida_copia_la_de_su_entrada()
+    {
+        // IN-44, parte 2c2: la participación la escribe el dominio; la salida no la recalcula, es la de la entrada que cierra.
+        var participacion = Guid.NewGuid();
+        var sujeto = Sujeto();
+        var entrada = Registrar(lugar: Lugar() with { ParticipacionContratoAccesoId = participacion }, sujeto: sujeto);
+
+        entrada.ParticipacionContratoAccesoId.Should().Be(participacion);
+        Salir(entrada, sujeto).ParticipacionContratoAccesoId.Should().Be(participacion);
+    }
+
+    [Fact]
+    public void Sin_participacion_en_el_lugar_el_registro_la_deja_sin_citar_y_una_vacia_se_rechaza()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+
+        entrada.ParticipacionContratoAccesoId.Should().BeNull("la elige la base al insertar");
+        Salir(entrada, sujeto).ParticipacionContratoAccesoId.Should().BeNull();
+        FluentActions.Invoking(() => Registrar(lugar: Lugar() with { ParticipacionContratoAccesoId = Guid.Empty }))
+            .Should().Throw<ArgumentException>().WithParameterName("lugar");
+    }
+
+    [Fact]
+    public void La_salida_con_token_caducado_exige_la_entrada_abierta_de_esa_misma_credencial_DI_4()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var salida = Salir(entrada, sujeto);
+
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, sujeto.CredencialId).Should().BeTrue();
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, Guid.NewGuid()).Should()
+            .BeFalse("la entrada abierta de otra credencial del mismo Trabajador no basta con el token caducado");
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(salida, sujeto.CredencialId).Should().BeFalse("la entrada ya se cerró");
+        RegistroAcceso.EsEntradaAbiertaDeLaCredencial(null, sujeto.CredencialId).Should().BeFalse("no hay entrada");
+    }
+
+    [Fact]
     public void Un_lector_de_tercero_exige_su_punto_de_acceso()
     {
         FluentActions.Invoking(() => Registrar(medio: MedioRegistroAcceso.LectorTercero)).Should().Throw<ArgumentException>()

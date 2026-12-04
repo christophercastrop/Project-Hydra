@@ -1,0 +1,208 @@
+/* División de un adjunto PDF (lienzo «Pulida: correo con 8 adjuntos», L-41). Solo tokens: el DrawerFormulario, el Boton, el CampoSelect, el
+   CampoFecha y el EstadoVacio son los del DS; aquí se ordenan los bloques y se pintan dos piezas que el DS aún no tiene, cada una con su
+   `shortcut:` (el botón de página del corte, .dv-corte, y la pastilla de sistema, .dv-sistema). DN-H: su alta en el DS va con el visto
+   bueno del auditor y, hecha, se borran de aquí. */
+.dv-cuerpo,
+.dv-prep {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    font: var(--font-small);
+    color: var(--color-text);
+}
+
+.dv-bloque {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+}
+
+.dv-tramo.omitido {
+    background: var(--color-surface-subtle);
+}
+
+.dv-cab {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+}
+
+.dv-cab h3 {
+    margin: 0;
+    font: var(--font-label);
+}
+
+.dv-suave {
+    margin: 0;
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
+.dv-cortes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+}
+
+/* shortcut: botón de página para marcar un corte, sin equivalente en el DS (el Boton no tiene estado pulsado ni variante cuadrada de un
+   número). Se mantiene aquí, con tokens y sin colores propios, hasta que el DS la acoja (DN-H); no se rehace con un Boton porque no
+   expresa aria-pressed ni los dos orígenes del corte. */
+.dv-corte {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 var(--space-2);
+    border: var(--border-control);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font: var(--font-label);
+    cursor: pointer;
+}
+
+.dv-corte:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+}
+
+.dv-corte:disabled {
+    cursor: not-allowed;
+    background: var(--color-surface-subtle);
+    color: var(--color-text-muted);
+}
+
+/* El corte de la persona adopta el estado pulsado del DS (primary-50 de fondo, primary-400 de borde, primary-700 de texto). El origen
+   no depende solo del tono: el que sugiere TALVEG se distingue por contorno grueso, texto cian de sistema y sin relleno, hasta que se
+   confirma, y se describe como «sugerido» con aria-describedby y una leyenda a la vista. */
+.dv-corte.on[data-origen="Usuario"] {
+    background: var(--color-primary-50);
+    border-color: var(--color-primary-400);
+    color: var(--color-primary-700);
+}
+
+.dv-corte.on[data-origen="Sugerido"] {
+    background: var(--color-surface);
+    border: 2px solid var(--color-system-text);
+    color: var(--color-system-text);
+}
+
+.dv-corte:focus-visible {
+    outline: var(--border-focus);
+    outline-offset: 2px;
+}
+
+.dv-sugerencia {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font: var(--font-caption);
+}
+
+.dv-esde {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.dv-esde legend {
+    padding: 0;
+    font: var(--font-label);
+    color: var(--color-text-muted);
+}
+
+.dv-esde label,
+.dv-marca {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.dv-campos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-5) var(--space-3);
+}
+
+.dv-falta {
+    margin: 0;
+    font: var(--font-caption);
+    color: var(--color-danger-700);
+}
+
+/* «Sin confirmar»: puede haberse creado, no es un fallo. Tono de advertencia sobre la superficie del drawer (4,5:1 solo sobre Surface). */
+.dv-aviso {
+    font: var(--font-caption);
+    color: var(--color-warning-700);
+}
+
+/* shortcut: lista de motivos del aviso de «no se ha creado ningún documento». El AvisoError del DS admite una lista dentro de su panel
+   (.alerta-formulario-titulo y .alerta-formulario-lista), pero AvisoFormulario de la app aún no la tiene: mientras tanto va en el
+   AvisoFijo del kit, bajo el mensaje de error, con tokens y role="status" (un solo role="alert", el del mensaje). DN-H: cuando el kit
+   acoja la lista (alta en el DS con el visto bueno del auditor), se borra esta clase. */
+.dv-sin-crear {
+    margin-top: var(--space-2);
+    font: var(--font-caption);
+    color: var(--color-text);
+}
+
+.dv-sin-crear ul {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+}
+
+.dv-enlace {
+    color: var(--color-primary-500);
+    text-decoration: underline;
+}
+
+.dv-resultado {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dv-resultado li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+}
+
+/* Distintivo «Sugerido por TALVEG»: la pastilla de sistema del lienzo (`.badge-sistema` de su bundle; el Badge de la app aún no tiene tono
+   Sistema, como en RepartoAdjuntosPanel `.badge-sistema`, de la que toma la métrica). Cian de sistema (DDL-009): lo propone TALVEG, no una persona.
+   shortcut: tercera copia de `.badge-sistema`; cuando exista el tono Sistema en el Badge (PR aparte), se usa ese y se borra esta clase. */
+.dv-sistema {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 calc(var(--space-2) - 1px);
+    border: 1px solid color-mix(in srgb, var(--color-system-text) 35%, transparent);
+    border-radius: var(--radius-full);
+    /* El tinte, opaco sobre la superficie (como `.badge-sistema` y `.fila-por-aprobar`): el par no depende del fondo de debajo y el barrido
+       de ContrasteDeComponentesPorTemaTests lo mide (4,79:1 en claro, 7,31:1 en oscuro). Con el tinte translúcido solo, no lo sabía medir. */
+    background: linear-gradient(var(--color-system-tint), var(--color-system-tint)), var(--color-surface);
+    color: var(--color-system-text);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1rem;
+}
+
+/* Envoltorio de la clave de lista de cada tramo: no pinta ni cuenta para la maquetacion. */
+.dv-item {
+    display: contents;
+}

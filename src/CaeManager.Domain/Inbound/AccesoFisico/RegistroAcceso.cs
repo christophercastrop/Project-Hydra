@@ -58,6 +58,23 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     public Guid ContratoAccesoId { get; private set; }
     public Guid EmpresaContratistaId { get; private set; }
 
+    /// <summary>
+    /// La participación de <see cref="EmpresaContratistaId"/> en <see cref="ContratoAccesoId"/> que ampara el registro (IN-44,
+    /// parte 2b2). Desde la parte 2c2 la escribe el dominio: la entrada lleva la participación vigente del Tenant TEC de la
+    /// credencial que dio el veredicto (<see cref="LugarRegistroAcceso"/>), y la salida copia la de su entrada abierta, aunque
+    /// esa participación ya esté retirada (D-4: la salida se registra siempre, en el lugar de la entrada). Si llega null
+    /// (la ranura anterior del relevo azul/verde, o un llamante que no la pasa), la pone la
+    /// base al insertar (disparador <c>TR_RegistrosAcceso_Participacion</c>), con la participación no anulada de esa Empresa
+    /// contratista en el contrato que ya había empezado el día de negocio del registro: la activa o, si ya salió, la más
+    /// reciente; si ninguna había empezado, la activa no eliminada y, si no, la más reciente; en ese caso aquí queda null
+    /// hasta recargar la fila. La FK compuesta obliga a que sea una participación de ese contrato y de esa Empresa
+    /// contratista, el disparador rechaza una anulada y un CHECK exige que la fila guardada tenga una. Residual declarado: con
+    /// una participación escrita, la base no comprueba que sea la del Tenant TEC del Trabajador (<see cref="TenantOrigenId"/>)
+    /// ni que esté vigente el día del registro; eso lo garantiza solo quien registra (<c>RegistradorAcceso</c>, el único que
+    /// construye el lugar de una entrada).
+    /// </summary>
+    public Guid? ParticipacionContratoAccesoId { get; private set; }
+
     public Guid CredencialId { get; private set; }
     public Guid TenantOrigenId { get; private set; }
     public Guid TrabajadorOrigenId { get; private set; }
@@ -95,7 +112,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     }
 
     /// <summary>Dónde: el Centro, el contrato de acceso que ampara la entrada y la Empresa contratista, todos del Tenant TCE.</summary>
-    public sealed record LugarRegistroAcceso(Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId);
+    public sealed record LugarRegistroAcceso(
+        Guid CentroId, Guid ContratoAccesoId, Guid EmpresaContratistaId, Guid? ParticipacionContratoAccesoId = null);
 
     /// <summary>Quién entra o sale: la credencial leída y la instantánea de su sujeto en el Tenant TEC.</summary>
     public sealed record Sujeto(Guid CredencialId, Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre);
@@ -125,6 +143,13 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         ultimoDelTrabajadorEnElCentro is { Tipo: TipoRegistroAcceso.Entrada };
 
     /// <summary>
+    /// DI-4 (opción A): la salida con el token caducado exige, además, que la entrada abierta se registrara con esa misma
+    /// credencial; la de otra credencial del mismo Trabajador no basta.
+    /// </summary>
+    public static bool EsEntradaAbiertaDeLaCredencial(RegistroAcceso? ultimoDelTrabajadorEnElCentro, Guid credencialId) =>
+        EsEntradaAbierta(ultimoDelTrabajadorEnElCentro) && ultimoDelTrabajadorEnElCentro!.CredencialId == credencialId;
+
+    /// <summary>
     /// La salida de un Trabajador con la entrada abierta en el Centro: <paramref name="ultimoDelTrabajadorEnElCentro"/> tiene que
     /// ser su última fila allí y una entrada, del mismo Trabajador del mismo Tenant TEC. El lugar (Centro, contrato de acceso y
     /// Empresa contratista) es el de esa entrada; el veredicto, el del momento de salir, que puede ser No autorizado (D-4).
@@ -149,7 +174,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
             throw new ArgumentException("La salida es del mismo Trabajador, del mismo Tenant TEC, que la entrada abierta.", nameof(sujeto));
 
         return Crear(TipoRegistroAcceso.Salida, medio,
-            new LugarRegistroAcceso(entrada.CentroId, entrada.ContratoAccesoId, entrada.EmpresaContratistaId), sujeto,
+            new LugarRegistroAcceso(
+                entrada.CentroId, entrada.ContratoAccesoId, entrada.EmpresaContratistaId, entrada.ParticipacionContratoAccesoId), sujeto,
             veredictoAlRegistrar, ocurridoEnUtc, registradoEnUtc, registradoPorUsuarioId, puntoDeAccesoId, claveIdempotencia,
             fechaDatosInstantaneaUtc);
     }
@@ -182,6 +208,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         ExigirId(lugar.CentroId, "el Centro");
         ExigirId(lugar.ContratoAccesoId, "el contrato de acceso");
         ExigirId(lugar.EmpresaContratistaId, "la Empresa contratista");
+        if (lugar.ParticipacionContratoAccesoId == Guid.Empty)
+            throw new ArgumentException("La participación del registro no puede ser un identificador vacío.", nameof(lugar));
         ExigirId(sujeto.CredencialId, "la credencial");
         ExigirId(sujeto.TenantOrigenId, "el Tenant de la Empresa contratista");
         ExigirId(sujeto.TrabajadorOrigenId, "el Trabajador");
@@ -217,6 +245,7 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
             CentroId = lugar.CentroId,
             ContratoAccesoId = lugar.ContratoAccesoId,
             EmpresaContratistaId = lugar.EmpresaContratistaId,
+            ParticipacionContratoAccesoId = lugar.ParticipacionContratoAccesoId,
             CredencialId = sujeto.CredencialId,
             TenantOrigenId = sujeto.TenantOrigenId,
             TrabajadorOrigenId = sujeto.TrabajadorOrigenId,
@@ -295,7 +324,16 @@ public interface IRegistroAccesoRepository
 
     /// <summary>
     /// Guarda lo añadido. <c>false</c> si otra fila con la misma clave de idempotencia se escribió antes (violación del índice
-    /// único, 23505): el lote fallido se descarta y quien llama lee la fila ganadora. Cualquier otro error se propaga.
+    /// único, 23505): el lote fallido se descarta y quien llama lee la fila ganadora. Si la base rechaza la participación del
+    /// registro (la Empresa contratista no participa en el contrato, o la participación citada no es de ese contrato y esa
+    /// Empresa o está anulada), descarta el lote y lanza <see cref="RegistroSinParticipacionException"/>. Cualquier otro error se propaga.
     /// </summary>
     Task<bool> GuardarAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// La base no admite el registro porque ninguna participación del contrato de acceso lo ampara (IN-44, parte 2c2). No es
+/// un fallo técnico: quien registra recibe un error de dominio y no queda fila.
+/// </summary>
+public sealed class RegistroSinParticipacionException(Exception causa)
+    : InvalidOperationException("Ninguna participación del contrato de acceso ampara el registro.", causa);

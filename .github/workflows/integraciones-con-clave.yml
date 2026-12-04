@@ -8,8 +8,17 @@ name: Integraciones con clave de CI (IA y Stripe modo prueba)
 # DÓNDE VIVEN LOS SECRETOS, Y POR QUÉ ASÍ (decisiones P13/P18 del 2026-09-19;
 # la primera versión de este workflow, con secretos de repositorio y disparo
 # por la cola de fusión, fue refutada por la revisión de Codex).
-# Un secreto de Actions se entrega según QUIÉN dispara el workflow, y en un
-# repositorio público el workflow que corre es el de la RAMA que lo dispara:
+#
+# REPOSITORIO PERSONAL (2026-11-30): privado en una cuenta Free. Según la
+# documentación de GitHub, en un repositorio privado los environments, sus
+# secretos y su política de ramas exigen Pro, Team o Enterprise, así que la
+# barrera que describe este bloque NO existe aquí. Mientras siga así, las dos
+# claves NO se cargan (ni en el environment ni como secretos de repositorio): el
+# job termina en verde declarando que no corrió (ver «SIN CLAVE», abajo). Lo que
+# sigue describe la disposición pensada para cuando el environment exista.
+#
+# Un secreto de Actions se entrega según QUIÉN dispara el workflow, y el
+# workflow que corre es el de la RAMA que lo dispara:
 #   - PR de fork y PR de Dependabot: GitHub NO les pasa los secretos del
 #     repositorio (los de Dependabot viven en otro almacén, que aquí no se usa).
 #   - Rama de la propia organización (PR, `push` o `workflow_dispatch --ref`): SÍ
@@ -37,8 +46,8 @@ name: Integraciones con clave de CI (IA y Stripe modo prueba)
 # accidentes; contra un adversario con escritura, la barrera real es la política
 # del environment, que solo el propietario puede tocar.
 #
-# ESTE WORKFLOW NO ES UN CHECK OBLIGATORIO de la protección de `main`: en rojo
-# se ve pero no bloquea la cola. Convertirlo en obligatorio es una decisión del
+# ESTE WORKFLOW NO ES UN CHECK OBLIGATORIO (hoy no hay protección de `main` ni
+# cola de fusión; tampoco lo era en HydraProyect): en rojo se ve pero no bloquea. Convertirlo en obligatorio es una decisión del
 # propietario (un proveedor caído bloquearía todas las fusiones). Como corre
 # una vez al día sobre lo ya fusionado, detecta una regresión de prompts, no la
 # impide.
@@ -128,6 +137,9 @@ jobs:
     name: Regresión de prompts de IA (Anthropic, clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Para `aviso-sin-clave`: 'true' o 'false' según llegue la clave. Vacío si el
@@ -144,16 +156,16 @@ jobs:
     services:
       postgres:
         # Misma imagen (mismo digest) que el servicio db de producción, servida
-        # desde el espejo privado de GHCR y no desde Docker Hub: el motivo está en
+        # desde el espejo GHCR del repositorio (ni ECR Public ni Docker Hub): el motivo está en
         # el servicio postgres del job tests-integracion de ci.yml.
-        image: ghcr.io/hydraproyect/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -161,6 +173,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # La clave entra en el paso SOLO por `env:` y solo se mide su forma; nunca
       # se imprime, ni completa ni en parte. GitHub la enmascara en los logs, pero
@@ -208,6 +222,17 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       - name: Restaurar y compilar los tests de integración
         if: steps.clave.outputs.hay_clave == 'true'
@@ -220,7 +245,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # El inicializador de módulo de IntegrationTests solo toca roles en un
@@ -232,7 +257,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -274,6 +299,9 @@ jobs:
   banco-modelos-ia-matriz:
     name: Banco de modelos de IA — matriz
     if: github.event_name == 'workflow_dispatch' && inputs.banco_modelos != ''
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -324,6 +352,9 @@ jobs:
   banco-modelos-ia:
     name: Banco de modelos de IA — ${{ matrix.modelo }} / ${{ matrix.esfuerzo || 'esfuerzo por defecto' }}
     needs: banco-modelos-ia-matriz
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ci-integraciones
@@ -335,6 +366,8 @@ jobs:
       matrix: ${{ fromJSON(needs.banco-modelos-ia-matriz.outputs.matriz) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Comprobar la clave de Anthropic de CI
         id: clave
@@ -372,6 +405,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
 
       - name: Restaurar y compilar los tests de la Web
         if: steps.clave.outputs.hay_clave == 'true'
@@ -423,6 +458,9 @@ jobs:
     name: Stripe en modo prueba (clave de CI)
     # Una ejecución lanzada para el banco de modelos solo mide el banco.
     if: github.event_name == 'schedule' || inputs.banco_modelos == ''
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ci-integraciones
@@ -430,6 +468,8 @@ jobs:
       hay_clave: ${{ steps.clave.outputs.hay_clave }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Comprobar la clave de Stripe de CI
         id: clave
@@ -474,6 +514,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+          # Job con secretos: nunca restaura la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          cache: false
 
       - name: Restaurar y compilar los tests de la Web
         if: steps.clave.outputs.hay_clave == 'true'
@@ -524,6 +566,9 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main'
       && (github.event_name == 'schedule' || inputs.banco_modelos == '')
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

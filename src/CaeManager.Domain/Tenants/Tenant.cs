@@ -97,9 +97,10 @@ public class Tenant : Entity
     /// restringe, nunca concede. Nace en falso y sin backfill, así que ningún Tenant actual cambia.
     /// Lo lee <c>IOutboundCerradoTenantTec</c>: un Tenant marcado sin línea Outbound vigente no
     /// ejecuta lo que D3 cierra. Solo lo escribe <see cref="MarcarComoParticipanteTec"/>, y a ese
-    /// método solo lo llama el servicio de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>
-    /// (test de arquitectura de único escritor); en la base, el trigger
-    /// <c>proteger_es_participante_tec</c> solo deja cambiarlo a <c>cae_app_aprovisionamiento</c>.
+    /// método solo lo llaman el servicio de plataforma <c>MarcarTenantComoParticipanteTecCommand</c> y,
+    /// en la demostración, <c>ParticipanteTecDemoSeeder</c> (test de arquitectura de único escritor); en
+    /// la base, el trigger <c>proteger_es_participante_tec</c> solo deja cambiarlo a
+    /// <c>cae_app_aprovisionamiento</c> o a un superusuario.
     /// </summary>
     public bool EsParticipanteTec { get; private set; }
 
@@ -193,8 +194,10 @@ public class Tenant : Entity
     /// <summary>
     /// Marca este Tenant como participante TEC (D3). Idempotente y sin método inverso: el marcador
     /// solo restringe, y retirarlo abriría Outbound sin línea de pago, que no tiene regla de producto.
-    /// Su único llamador es el servicio de plataforma <c>MarcarTenantComoParticipanteTecCommand</c>,
-    /// que escribe como <c>cae_app_aprovisionamiento</c>.
+    /// Su único llamador de producción es el servicio de plataforma
+    /// <c>MarcarTenantComoParticipanteTecCommand</c>, que escribe como <c>cae_app_aprovisionamiento</c>;
+    /// el otro es la siembra de demostración <c>ParticipanteTecDemoSeeder</c> (solo los Tenants TEC de la
+    /// siembra Inbound, en Development o por el modo de CLI de staging, con la identidad de bootstrap).
     /// </summary>
     public void MarcarComoParticipanteTec() => EsParticipanteTec = true;
 

@@ -114,7 +114,8 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <para>
 /// <b>Veredicto.</b> El de <see cref="EvaluadorAptitudInbound"/>, el mismo cálculo que «Aptos hoy», recalculado en cada lectura
 /// (P-3) y leído sin seguimiento (un rechazo hecho desde otra sesión se ve en la comprobación siguiente), con sus huecos declarados. Un Trabajador sin evidencia en un contrato que cuente hoy en el Centro (o de otro Tenant TEC
-/// que el de la credencial) es No autorizado, sin requisitos. La identidad (nombre y documento) es la instantánea de la credencial,
+/// que el de la credencial, o cuyo Tenant TEC no tiene hoy una participación vigente en ese contrato: IN-44, parte 2c1) es No
+/// autorizado, sin requisitos. La identidad (nombre y documento) es la instantánea de la credencial,
 /// la del carné que la portería compara con el documento del Trabajador.
 /// </para>
 /// <para>
@@ -129,7 +130,7 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// los Clientes visibles.
 /// </para>
 /// <para>
-/// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la del contrato que da el estado y los
+/// <b>Proyecciones (D-1).</b> La portería ve nombre, DNI parcial, Empresa contratista (la de la participación vigente que da el estado y los
 /// pendientes), fecha máxima, resultado y los requisitos pendientes con su estado y fecha; los que revelan salud (art. 9 RGPD) salen
 /// en una sola entrada genérica al final, sin nombre, sujeto, estado ni fecha. La proyección completa
 /// lleva además el documento entero, el Trabajador, el contrato y el nombre de los requisitos de salud, con
@@ -187,7 +188,7 @@ public class ComprobarCredencialQueryHandler(
 
     private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        // El mismo cálculo con el que registran entrada y salida (AF-06b).
+        // El mismo cálculo con el que registran entrada y salida (AF-06b); la salida admite además el token caducado (DI-4).
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
             alcanceDatos, currentUser, autorizacionInbound);
@@ -206,7 +207,7 @@ public class ComprobarCredencialQueryHandler(
                 completa ? credencial.TrabajadorOrigenId : null));
         }
 
-        // La Empresa contratista es la del contrato que da el estado y los pendientes, en las dos proyecciones.
+        // La Empresa contratista es la de la participación vigente que da el estado y los pendientes, en las dos proyecciones.
         var empresaId = aptitud.Dto.EmpresaContratistaId;
         var empresa = await empresasContext.Empresas
             .Where(e => e.Id == empresaId)

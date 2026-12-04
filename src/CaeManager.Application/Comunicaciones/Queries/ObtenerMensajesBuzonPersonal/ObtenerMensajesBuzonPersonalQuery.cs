@@ -14,6 +14,16 @@ namespace CaeManager.Application.Comunicaciones.Queries.ObtenerMensajesBuzonPers
 /// resolver "el mío" — no recibe el gestor como parámetro, mismo criterio que
 /// <c>ObtenerConversacionesQuery.SoloAsignadasAMi</c>, para que no pueda usarse para leer el buzón
 /// personal de otro gestor.
+///
+/// <para>
+/// Falla cerrado antes de leer: sin usuario en la sesión, vacía (sin esto, el filtro por propietario
+/// se traducía a <c>IS NULL</c> y traía los buzones compartidos del Tenant, que no tienen
+/// propietario); y vacía también sin un rol efectivo de gestión de Comunicaciones
+/// (<see cref="AccesoATriage.Roles"/>), lo que incluye el rol nulo de una Sesión Privilegiada de
+/// plataforma: Soporte TALVEG no es Gestor CAE y el buzón personal del Usuario simulado no se abre
+/// por aquí. No se recorta por Asignación de Cartera: el buzón es del propio usuario, y por eso la
+/// Query no llama a la comprobación de cartera y sigue en la lista congelada de la red de lectura.
+/// </para>
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerMensajesBuzonPersonalQuery : IRequest<IReadOnlyList<MensajeBuzonPersonalDto>>;
@@ -30,7 +40,8 @@ public class ObtenerMensajesBuzonPersonalQueryHandler(
     public async Task<IReadOnlyList<MensajeBuzonPersonalDto>> Handle(
         ObtenerMensajesBuzonPersonalQuery request, CancellationToken cancellationToken)
     {
-        var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId) return [];
+        if (await currentUserService.ObtenerRolEfectivoAsync() is not { } rol || !AccesoATriage.Roles.Contains(rol)) return [];
 
         var conexionIds = await integracionesContext.ConexionesIntegracion
             .Where(c => c.GestorPropietarioId == usuarioId)

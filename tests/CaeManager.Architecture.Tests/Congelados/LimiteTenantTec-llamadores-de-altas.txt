@@ -47,6 +47,7 @@ src/CaeManager.Infrastructure/Operaciones/AsignacionesOperativasWriter.cs :: Asi
 src/CaeManager.Infrastructure/Operaciones/AsignacionesOperativasWriter.cs :: AsignacionOperacion.Externa = 2
 src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs :: AsignacionCartera.Externa = 3
 src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs :: new AsignacionOperadorDelegado = 3
+src/CaeManager.Infrastructure/Operaciones/ResponsabilidadInbound.cs :: AsignacionCartera.Externa = 1
 src/CaeManager.Infrastructure/Persistence/Repositories/RelacionEmpresarialRepository.cs :: RelacionEmpresarial.Crear = 1
 src/CaeManager.Infrastructure/Persistence/Seed/AsignacionesOperativasBackfillSeeder.cs :: AsignacionCartera.Externa = 1
 src/CaeManager.Infrastructure/Persistence/Seed/AsignacionesOperativasBackfillSeeder.cs :: AsignacionOperacion.Externa = 1
@@ -80,6 +81,9 @@ src/CaeManager.Infrastructure/Persistence/Seed/GestorCaeCarteraMultiTenantSeeder
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: Empresa.CrearComoCliente = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: new Centro = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: Empresa.CrearComoCliente = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: new Centro = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: .AbrirOperacionDelegadaAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: .AsegurarCarteraTenantEnteroAsync = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: AsignacionCartera.Externa = 1

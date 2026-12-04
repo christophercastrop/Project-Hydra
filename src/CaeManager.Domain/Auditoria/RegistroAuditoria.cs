@@ -166,6 +166,18 @@ public class RegistroAuditoria : EntidadConTenant
     /// <inheritdoc cref="AccionCredencialComprobada"/>
     public const string EntidadTipoComprobacionCredencial = "ComprobacionCredencialAcceso";
 
+    /// <summary>
+    /// El Administrador del Tenant TEC acepta un contrato de acceso que un Tenant TCE le dejó Pendiente de confirmar
+    /// (B-09b). La transición la hace la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_decidir_contrato</c>, que
+    /// no escribe auditoría ni la puede escribir el interceptor (el contrato es del Tenant TCE y no pasa por EF): la fila
+    /// la escribe la Application en el Tenant TEC, en la misma transacción que la transición, con el Actor real, el
+    /// Usuario simulado si lo hubiera y la vía. <see cref="EntidadId"/> es el contrato de acceso, de otro Tenant.
+    /// </summary>
+    public const string AccionContratoAceptado = "ContratoAceptado";
+
+    /// <summary>Como <see cref="AccionContratoAceptado"/>, para el rechazo, que es final (<c>TR_ContratosAcceso_RechazoFinal</c>).</summary>
+    public const string AccionContratoRechazado = "ContratoRechazado";
+
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
     public string Accion { get; private set; } = string.Empty;

@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,6 +58,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         Services.AddSingleton<MediatR.IMediator>(_mediador);
         Services.AddSingleton<AuthenticationStateProvider>(_autenticacion);
         Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        Services.AddSingleton<IRegistroSesionesUsuario>(_revocaciones);
         Services.AddSingleton<CaeManager.Infrastructure.Coordinacion.IEleccionLiderService>(_cerrojo);
         Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
@@ -67,6 +67,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     private readonly CerrojoVerificacionFalso _cerrojo = new();
     private readonly AutenticacionFalsa _autenticacion = new(UsuarioId) { Sello = SelloVigente };
     private readonly SellosFalsos _sellos = new();
+    private readonly RevocacionesCapturadas _revocaciones = new();
 
     private const string ContrasenaCorrecta = "Contrasena-De-Prueba-1";
 
@@ -92,6 +93,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         cut.Find("[role=alert]").TextContent.Should().Contain("Sesión Privilegiada");
         _almacen.DosFactoresActivo.Should().BeFalse();
         _signIn.SesionReemitida.Should().BeFalse();
+        _revocaciones.DemasCerradas.Should().BeEmpty();
     }
 
     [Fact]
@@ -296,9 +298,11 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void Sin_autenticacion_reciente_quien_entra_con_Microsoft_vuelve_a_iniciar_sesion_con_Microsoft(
+    public void Sin_autenticacion_reciente_quien_entra_con_Microsoft_queda_denegado_con_un_aviso(
         bool sesionDeMicrosoft, bool conContrasena)
     {
+        // Decisión A de 2026-12-01 (fallo cerrado): volver a iniciar sesión con Microsoft ya no concede la
+        // autenticación reciente, así que no se ofrece; ofrecerlo sería un bucle sin salida.
         SinAutenticacionReciente(conContrasena);
         _autenticacion.Microsoft = sesionDeMicrosoft;
         Services.GetRequiredService<NavigationManager>().NavigateTo(
@@ -309,14 +313,36 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         cut.FindAll("#contrasena-actual").Should().BeEmpty(
             "la contraseña no sustituye al inicio con Microsoft, y una cuenta sin contraseña no tiene cuál dar");
         cut.FindAll("img.qr-2fa").Should().BeEmpty();
-        var enlace = cut.FindAll(".tarjeta-reautenticacion a").Should().ContainSingle().Subject;
-        var href = enlace.GetAttribute("href")!;
-        href.Should().StartWith("/cuenta/iniciar-sesion-microsoft?");
-        var consulta = QueryHelpers.ParseQuery(href[href.IndexOf('?')..]);
-        consulta["reautenticar"].ToString().Should().Be("true", "Microsoft debe volver a pedir las credenciales (prompt=login)");
-        consulta["returnUrl"].ToString().Should().Be(
-            "/cuenta/configurar-2fa?motivo=credenciales&returnUrl=%2Fsubcontratas%2F9c1d",
-            "tras el inicio con Microsoft se vuelve a esta página con su motivo y su destino");
+        cut.FindAll(".tarjeta-mostrar-clave").Should().BeEmpty("sin autenticación reciente no se llega a la clave");
+        cut.FindAll(".tarjeta-reautenticacion a").Should().BeEmpty("no hay vuelta a Microsoft que conceda la autenticación reciente");
+        cut.FindAll(".tarjeta-reautenticacion form").Should().BeEmpty();
+        cut.Find(".tarjeta-reautenticacion [role=status]").TextContent.Should().Contain("sesión iniciada con Microsoft",
+            "la denegación se explica en el idioma de la persona, sin jerga interna");
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #33 (MEDIA): una cookie de Microsoft emitida cuando el inicio con Microsoft aún concedía la
+    /// marca de autenticación reciente la conserva vigente. La denegación de Microsoft va antes que esa marca: ni se ofrece
+    /// continuar hasta la clave, ni se genera, ni se pide la contraseña.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void Con_la_marca_reciente_heredada_quien_entro_con_Microsoft_queda_denegado(bool esAdministrador, bool soloProveedor)
+    {
+        _autenticacion.Reciente = true;
+        _autenticacion.Microsoft = !soloProveedor;
+        _autenticacion.ProveedorMicrosoft = soloProveedor;
+        _gestor.EsAdministrador = esAdministrador;
+
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        cut.FindAll(".tarjeta-mostrar-clave").Should().BeEmpty("la marca heredada de Microsoft no abre el alta");
+        cut.FindAll("img.qr-2fa, .clave-manual, #codigo").Should().BeEmpty();
+        cut.FindAll("#contrasena-actual").Should().BeEmpty("la contraseña no sustituye al inicio con Microsoft");
+        _almacen.ClaveGuardada.Should().BeNull("no se genera ninguna clave");
+        cut.Find(".tarjeta-reautenticacion [role=status]").TextContent.Should().Contain("sesión iniciada con Microsoft");
     }
 
     [Fact]
@@ -363,6 +389,7 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         _signIn.SesionReemitida.Should().BeFalse();
         ComprobarSalidaDeSesionObsoleta(cut);
         _registro.Mensajes.Should().ContainSingle(m => m.Contains("Alta de 2FA rechazada, la sesión lleva un sello obsoleto"));
+        _revocaciones.DemasCerradas.Should().BeEmpty("una cookie con el sello obsoleto no puede cerrar las demás sesiones de la cuenta");
     }
 
     [Fact]
@@ -372,6 +399,22 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         await EnviarCodigoAsync(cut);
 
         _almacen.DosFactoresActivo.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// La revocación de las demás sesiones va después de la reautenticación, del sello vigente y de un código
+    /// válido: con un código erróneo, quien tenga la cookie no puede cerrar la sesión de la persona legítima.
+    /// </summary>
+    [Fact]
+    public async Task Un_codigo_erroneo_no_activa_el_factor_ni_cierra_las_demas_sesiones()
+    {
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+        await MostrarClaveAsync(cut);
+        await cut.Find("#codigo").ChangeAsync(new ChangeEventArgs { Value = "000000" });
+        await cut.Find(".tarjeta-confirmacion form").SubmitAsync();
+
+        _almacen.DosFactoresActivo.Should().BeFalse();
+        _revocaciones.DemasCerradas.Should().BeEmpty();
     }
 
     /// <summary>
@@ -611,6 +654,53 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
         _almacen.DosFactoresActivo.Should().BeTrue();
         _signIn.SesionReemitida.Should().BeTrue();
         _registro.Mensajes.Should().ContainSingle(m => m.Contains("2FA activado"));
+    }
+
+    /// <summary>
+    /// Decisión de 2026-11-11: activar el segundo factor revoca las demás sesiones de la cuenta y conserva
+    /// la de esta cookie, que se reemite. Dos pasadas, como el cambio de contraseña: antes de activarlo
+    /// (si falla, el segundo factor queda sin activar) y después (lo abierto en la ventana intermedia).
+    /// </summary>
+    [Fact]
+    public async Task Activar_el_segundo_factor_revoca_las_demas_sesiones_y_conserva_la_actual()
+    {
+        var activoAlRevocar = new List<bool>();
+        _revocaciones.AlCerrarLasDemas = () => activoAlRevocar.Add(_almacen.DosFactoresActivo);
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        await EnviarCodigoAsync(cut);
+
+        _revocaciones.DemasCerradas.Should().Equal([(UsuarioId, (Guid?)_autenticacion.Sid), (UsuarioId, (Guid?)_autenticacion.Sid)],
+            "la sesión de esta cookie sigue viva y las demás caen");
+        activoAlRevocar.Should().Equal([false, true]);
+        _signIn.SesionReemitida.Should().BeTrue("la sesión actual se reemite con el sello nuevo");
+    }
+
+    [Fact]
+    public async Task Si_la_revocacion_previa_falla_el_segundo_factor_no_se_activa()
+    {
+        _revocaciones.LanzaEnNumero = 1;
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        var enviar = () => EnviarCodigoAsync(cut);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>("un fallo de la revocación se propaga");
+        _almacen.DosFactoresActivo.Should().BeFalse("sin revocar las demás sesiones no se activa");
+        _signIn.SesionReemitida.Should().BeFalse();
+        _registro.Mensajes.Should().NotContain(m => m.Contains("2FA activado"));
+    }
+
+    [Fact]
+    public async Task Si_la_segunda_revocacion_falla_la_activacion_ya_hecha_consta_en_la_auditoria()
+    {
+        _revocaciones.LanzaEnNumero = 2;
+        var cut = Render<ConfigurarAutenticadorDosFactores>();
+
+        var enviar = () => EnviarCodigoAsync(cut);
+
+        await enviar.Should().ThrowAsync<InvalidOperationException>("un fallo de la revocación se propaga");
+        _almacen.DosFactoresActivo.Should().BeTrue("la escritura ya ocurrió");
+        _registro.Mensajes.Should().ContainSingle(m => m.Contains("2FA activado"), "un factor activo sin rastro en la auditoría no se ve");
     }
 
     /// <summary>
@@ -909,11 +999,18 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
     {
         public bool Reciente { get; set; } = true;
         public bool Microsoft { get; set; }
+
+        /// <summary>Microsoft identificado solo por el proveedor externo, sin la marca de inicio con SSO.</summary>
+        public bool ProveedorMicrosoft { get; set; }
         public string? Sello { get; set; }
+
+        /// <summary>La sesión de esta cookie, la que activar el segundo factor conserva.</summary>
+        public Guid Sid { get; } = Guid.NewGuid();
 
         public override Task<AuthenticationState> GetAuthenticationStateAsync()
         {
-            var identidad = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString())], "prueba");
+            var identidad = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, usuarioId.ToString()),
+                new Claim(SignInManagerCuentaDesactivada.ClaimSid, Sid.ToString("N"))], "prueba");
             if (Sello is not null)
                 identidad.AddClaim(new Claim(new IdentityOptions().ClaimsIdentity.SecurityStampClaimType, Sello));
             var inicio = Reciente ? DateTimeOffset.UtcNow : DateTimeOffset.UtcNow.AddHours(-1);
@@ -922,6 +1019,8 @@ public partial class ConfigurarAutenticadorDosFactoresEscrituraTests : BunitCont
             if (Microsoft)
                 identidad.AddClaim(new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin,
                     RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
+            if (ProveedorMicrosoft)
+                identidad.AddClaim(new Claim(ClaimTypes.AuthenticationMethod, AzureAdOptions.Esquema));
             return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identidad)));
         }
     }

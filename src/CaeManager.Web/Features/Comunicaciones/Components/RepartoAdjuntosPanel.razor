@@ -42,6 +42,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Localization
 @inject IMediator Mediator
+@inject IJSRuntime JS
 @inject ToastService ToastService
 @inject IStringLocalizer<TextosRepartoAdjuntos> Textos
 @inject ILogger<RepartoAdjuntosPanel> Logger
@@ -182,6 +183,12 @@ else if (_errorCarga is not null)
     </VisorDocumentoPantallaCompleta>
 }
 
+@if (_dividiendo is { } adjuntoADividir)
+{
+    @* Un DrawerFormulario con pasos (el nombre del componente, Modal, es anterior al Drawer). *@
+    <DividirAdjuntoPdfModal AdjuntoId="adjuntoADividir.Id" NombreArchivo="@adjuntoADividir.NombreArchivo" Empresas="_empresas" OnCerrar="AlCerrarDivisionAsync" />
+}
+
 @code {
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
@@ -260,6 +267,7 @@ else if (_errorCarga is not null)
         _visorAbierto = false;
         _cambiosEnVisor = false;
         _adjuntosVisor = [];
+        _dividiendo = null;
         _listosAbiertos = true;
         _cola = [];
         _posicion = 0;
@@ -599,6 +607,16 @@ else if (_errorCarga is not null)
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => AbrirUnoAUno(f.Adjunto.Id)">@Textos["Elegir"]</Boton>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => PedirMotivo(f)">@Textos["Rechazar"]</Boton>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Bloqueado" OnClick="() => DescartarAsync(f)">@Textos["Descartar"]</Boton>
+                @if (_puedeEscribir && EsPdf(f))
+                {
+                    @* L-41 (PR-A5): «Dividir PDF» solo con un rol que escribe; sin las Empresas gestionadas leídas no se sabe a cuál se divide.
+                       shortcut: la acción vive solo en «Más acciones» de la fila porque el lienzo la pone como acción de fila únicamente cuando
+                       Vega detecta varios documentos en el adjunto, y el reparto todavía no recibe esa señal (hasta que exista, sacarla a la
+                       fila ofrecería «Dividir PDF» en cualquier PDF). Además, el Visor de documento no divide y el asistente marca los cortes
+                       por número de página, sin miniaturas: el DS aún no tiene una vista de páginas. *@
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Bloqueado || _selectorFallo)"
+                           aria-label="@Textos["DividirPdfDe", f.Adjunto.NombreArchivo]" OnClick="() => AbrirDivision(f)">@Textos["DividirPdf"]</Boton>
+                }
             </div>
         }
         @if (f.Pendiente && !f.Edicion.MenuAbierto && NotaDeFila(f) is { } notaFila)
@@ -965,6 +983,68 @@ else if (_errorCarga is not null)
         < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
         _ => $"{bytes / (1024.0 * 1024.0):0.#} MB"
     };
+
+    // ---------- Dividir un PDF (L-41, PR-A5) ----------
+
+    private AdjuntoRepartoDto? _dividiendo;
+    private Guid? _devolverFocoA;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_devolverFocoA is not { } adjuntoId) return;
+        _devolverFocoA = null;
+
+        // Mejor esfuerzo, como el foco del kit de formularios: sin módulo JS (tests de componente, circuito cerrándose) el reparto
+        // sigue siendo usable, solo sin devolver el foco.
+        try
+        {
+            var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialogo-foco.js");
+            if (modulo is null) return;
+
+            // La acción salió del menú «Más acciones», que se cerró al abrir el asistente: el foco no puede volver al botón que lo abrió (ya no
+            // está). Se devuelve a «Más acciones» de la misma fila y, si ya no lo tiene (el adjunto quedó dividido), al enlace con el
+            // nombre del archivo de esa fila: la fila no es enfocable (sin tabindex) y el foco va a un control real.
+            await using (modulo)
+            {
+                var fila = $"[data-adjunto='{adjuntoId}']";
+                if (!await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila} .adjb-mas"))
+                    await modulo.InvokeAsync<bool>("enfocarSelector", $"{fila} .adjb-nm");
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    // El servidor aplica la misma regla (extensión .pdf) y vuelve a decidir rol, alcance y Empresa gestionada.
+    private static bool EsPdf(FilaReparto f) => Path.GetExtension(f.Adjunto.NombreArchivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    private void AbrirDivision(FilaReparto f)
+    {
+        if (Bloqueado || _selectorFallo || !EsPdf(f)) return;
+        f.Edicion.MenuAbierto = false;
+        _dividiendo = f.Adjunto;
+    }
+
+    // Con Documentos creados el adjunto ya no está pendiente: se relee el reparto y la página relee el hilo (sus Documentos y el evento
+    // «Adjunto dividido» que escribe el Command). Sin ellos no cambió nada y no se avisa.
+    private async Task AlCerrarDivisionAsync(bool huboCambios)
+    {
+        var conversacionId = ConversacionId;
+        var cerrado = _dividiendo;
+        _dividiendo = null;
+        if (!huboCambios)
+        {
+            _devolverFocoA = cerrado?.Id;
+            return;
+        }
+
+        await CargarAsync(conversacionId);
+        if (conversacionId != ConversacionId) return;
+        // Se fija tras releer: el foco se devuelve ya sobre el reparto nuevo (un adjunto dividido ya no tiene «Más acciones»: va a su fila).
+        _devolverFocoA = cerrado?.Id;
+        await OnCambiado.InvokeAsync();
+    }
 
     // ---------- Acciones ----------
 

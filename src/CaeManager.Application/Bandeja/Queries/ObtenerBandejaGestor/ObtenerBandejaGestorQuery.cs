@@ -204,7 +204,8 @@ public record ItemBandejaDto(
     string? CentroNombre = null,
     bool EsPropagacionPendiente = false);
 
-public class ObtenerBandejaGestorQueryHandler(IMediator mediator, IConfiguracionQueryContext configuracionContext)
+public class ObtenerBandejaGestorQueryHandler(
+    IMediator mediator, IConfiguracionQueryContext configuracionContext, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerBandejaGestorQuery, IReadOnlyList<ItemBandejaDto>>
 {
     public async Task<IReadOnlyList<ItemBandejaDto>> Handle(ObtenerBandejaGestorQuery request, CancellationToken cancellationToken)
@@ -217,7 +218,7 @@ public class ObtenerBandejaGestorQueryHandler(IMediator mediator, IConfiguracion
         var detecciones = await mediator.Send(new ObtenerDeteccionesPendientesQuery(), cancellationToken);
         var pendientesPlataforma = await mediator.Send(new ObtenerAcreditacionesPorProveedorQuery(), cancellationToken);
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         return Fusionar(

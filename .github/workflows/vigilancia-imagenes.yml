@@ -23,9 +23,21 @@ name: Vigilancia de imágenes desplegadas
 #     Límite conocido: el artefacto caduca a los 30 días y una vuelta atrás
 #     manual (volver-atras.sh) no deja rastro en deploy.yml.
 #
-# La imagen de PostgreSQL se lee del espejo de GHCR de la organización con el mismo
-# digest (ver MismaVersionDePostgresTests): Docker Hub limita las descargas
-# anónimas desde las IP compartidas de los runners.
+# La imagen de PostgreSQL se lee, con el mismo digest que producción, del espejo
+# en el GHCR del repositorio (ghcr.io/christophercastrop/postgres, que publica
+# espejo-postgres.yml; ver MismaVersionDePostgresTests), con el GITHUB_TOKEN del
+# run y `packages: read`. Ni Docker Hub ni Amazon ECR Public: los dos limitan las
+# descargas anónimas desde las IP compartidas de los runners (ECR dio «Data
+# limit exceeded» el 2026-11-30). El digest es el del contenido, así que se
+# escanea la misma imagen que corre en producción.
+#
+# REPOSITORIO PERSONAL (2026-11-30): producción no se despliega desde este
+# repositorio (deploy.yml queda apagado sin la variable DESPLIEGUE_DESDE_GITHUB),
+# así que no hay ningún run con «Desplegar a producción». Mientras esa variable
+# no valga `true`, la falta de imagen de producción es un AVISO y no un rojo
+# diario. Sigue sin cerrarse ninguna issue (el escaneo no es completo), y la
+# imagen de la aplicación desplegada queda SIN VIGILAR aquí: lo que corre en
+# producción lo vigila quien la despliega a mano.
 #
 # Criterio de alerta: severidad HIGH o CRITICAL con corrección publicada
 # (`--ignore-unfixed`), respetando el `.trivyignore` de la raíz si existe (Trivy lo
@@ -42,7 +54,8 @@ name: Vigilancia de imágenes desplegadas
 #
 # Un fallo del escáner no es «sin hallazgos»: si la base de CVE no se descarga (o
 # tiene más de 36 h), si el inventario sale recortado, si una imagen no se puede
-# escanear tras tres intentos o si no hay imagen de producción que escanear, el job
+# escanear tras tres intentos o si no hay imagen de producción que escanear (con
+# DESPLIEGUE_DESDE_GITHUB=true; ver arriba), el job
 # termina en rojo y no se cierra ninguna issue (no haber mirado no es haber
 # comprobado que ya no está). Si solo falta la de staging es un aviso, pero tampoco
 # se cierra nada. Sin el latido de Better Stack, el rojo de un run programado lo
@@ -82,15 +95,18 @@ concurrency:
 jobs:
   escanear:
     name: Escanear imágenes desplegadas
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       # Leer los runs y descargar el artefacto imagen-despliegue de deploy.yml.
       actions: read
-      # Leer el espejo de GHCR de la organización.
-      packages: read
       issues: write
+      # Leer el espejo de PostgreSQL en el GHCR del repositorio (ver la cabecera).
+      packages: read
     env:
       HAY_LATIDO: ${{ secrets.BETTERSTACK_LATIDO_VIGILANCIA_IMAGENES != '' }}
     steps:
@@ -102,11 +118,15 @@ jobs:
       # (docker-build) y trivy-nocturno.yml, y que la que instala por dentro la
       # trivy-action v0.36.0 fijada en deploy.yml y seguridad-codigo.yml. Al subir
       # cualquiera de ellas, subir las demás.
+      # Sin caché: este job tiene secretos y un token que escribe, y la caché de
+      # Trivy del ámbito de main la pueden escribir jobs del runner propio
+      # (docker-build, trivy-nocturno). setup-trivy no comprueba el hash del
+      # binario al restaurarlo. Ver RUNNER LIGERO en la cabecera de ci.yml.
       - name: Instalar Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.70.0
-          cache: true
+          cache: false
 
       - name: Descargar la base de CVE del día
         run: |
@@ -129,15 +149,12 @@ jobs:
           echo "::error::Sin base de CVE no hay escaneo: el job falla en vez de dar «sin hallazgos»."
           exit 1
 
-      - name: Acceder al espejo de GHCR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-
       - name: Escanear
         id: escaneo
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Solo con `true` se espera una imagen de producción desplegada desde aquí.
+          DESPLIEGUE_DESDE_GITHUB: ${{ vars.DESPLIEGUE_DESDE_GITHUB }}
         run: |
           set -euo pipefail
           SALIDA="$RUNNER_TEMP/vigilancia"
@@ -208,7 +225,10 @@ jobs:
             digest="${ref#*@}"
             case "$nombre" in
               postgres|postgres:*|docker.io/library/postgres|docker.io/library/postgres:*)
-                escanear "$nombre" remoto "ghcr.io/hydraproyect/postgres@$digest" ;;
+                # Credencial solo para esta llamada: Trivy la lee del entorno y el
+                # resto de imágenes se siguen leyendo sin autenticar.
+                TRIVY_USERNAME="$GITHUB_ACTOR" TRIVY_PASSWORD="$GH_TOKEN" \
+                  escanear "$nombre" remoto "ghcr.io/christophercastrop/postgres@$digest" ;;
               *)
                 escanear "$nombre" remoto "$ref" ;;
             esac
@@ -242,13 +262,20 @@ jobs:
 
           # Sin imagen que escanear: para producción es un rojo (la imagen que más importa
           # quedaría sin vigilar en silencio); para staging, un aviso. En los dos casos el
-          # escaneo deja de ser completo y no se cierra ninguna issue.
+          # escaneo deja de ser completo y no se cierra ninguna issue. Excepción: si
+          # deploy.yml no despliega desde este repositorio (DESPLIEGUE_DESDE_GITHUB
+          # distinto de `true`), la falta de producción es esperada y es un aviso.
           sin_imagen() {
             local nombre="$1" motivo="$2"
             case "$nombre" in
               *producción*)
-                printf '%s\tfallo\t\n' "$nombre" >> "$OBJETIVOS"
-                echo "::error::$motivo" ;;
+                if [ "${DESPLIEGUE_DESDE_GITHUB:-}" = "true" ]; then
+                  printf '%s\tfallo\t\n' "$nombre" >> "$OBJETIVOS"
+                  echo "::error::$motivo"
+                else
+                  printf '%s\tausente\t\n' "$nombre" >> "$OBJETIVOS"
+                  echo "::warning::$motivo Producción no se despliega desde este repositorio (DESPLIEGUE_DESDE_GITHUB no es true): su imagen queda sin vigilar aquí."
+                fi ;;
               *)
                 printf '%s\tausente\t\n' "$nombre" >> "$OBJETIVOS"
                 echo "::warning::$motivo" ;;

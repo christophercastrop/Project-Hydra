@@ -188,6 +188,29 @@ public partial class ComprobarCredencialTests
         dto.EmpresaContratistaId.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("retirada")]
+    [InlineData("retirada hoy")]
+    public async Task Con_la_participacion_de_su_Empresa_contratista_retirada_la_credencial_es_No_autorizado_aunque_otra_participacion_siga_activa(
+        string caso)
+    {
+        // IN-44, parte 2c1: el test que pide el encargo, en la portería. Todo en regla y el contrato vinculado, Activo y vigente.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado, "control: antes de la retirada entra");
+        var hoy = new DateOnly(2026, 11, 17);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+
+        _contrato.RetirarParticipacion(
+            _contrato.EmpresaContratistaId, caso == "retirada hoy" ? hoy : hoy.AddDays(-7), Guid.NewGuid(), Ahora.UtcDateTime);
+
+        var dto = await ComprobarOk(Token());
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        dto.RequisitosPendientes.Should().BeEmpty();
+        dto.EmpresaContratistaId.Should().BeNull("sin participación vigente no hay Empresa contratista que citar");
+        _contrato.TenantContratistaId.Should().Be(_tenantContratista, "el contrato sigue vinculado: esa columna ya no decide");
+    }
+
     [Fact]
     public async Task La_entrada_generica_de_salud_va_al_final_aunque_por_nombre_le_tocara_antes_para_no_delatar_cual_es()
     {

@@ -132,6 +132,15 @@ public class AsignacionOperacion : AsignacionResponsabilidad
     /// es legítimo y es el caso habitual: la delegación completa a una
     /// consultora, que es lo que hoy representa una <c>DelegacionTenant</c>
     /// Comercial.
+    /// <para>
+    /// En Inbound el ámbito es siempre universal. Q25 (DECISION_LOG del 2026-11-25) fija que cada Gestor CAE del Operador CAE
+    /// externo tiene capacidad completa sobre los Tenants TCE que opera su organización, y dentro de un Tenant TCE no hay
+    /// reparto por Clientes empresariales, Centros, Trabajadores ni Proyectos; la forma técnica (la Asignación de Operación
+    /// Inbound externa es del Tenant entero) es la opción B del diseño del módulo Outbound. Una Asignación de Operación Inbound
+    /// externa acotada no se puede construir, y la vía de Operación Inbound (<c>TenantsBeneficiariosAutorizados</c>) ignora, para
+    /// todos los perfiles, cualquier fila Inbound con dimensión de ámbito que llegue a la base por otra vía. En Outbound el
+    /// ámbito acotado sigue siendo legítimo.
+    /// </para>
     /// </summary>
     public static AsignacionOperacion Externa(
         Guid propietarioTenantId,
@@ -146,6 +155,10 @@ public class AsignacionOperacion : AsignacionResponsabilidad
         if (operadorTenantId == propietarioTenantId)
             throw new ArgumentException(
                 "Una operación externa exige un operador distinto del propietario.", nameof(operadorTenantId));
+        if (servicio == ServicioCae.Inbound && !ambito.EsUniversal)
+            throw new ArgumentException(
+                "Una Asignación de Operación Inbound de un Operador CAE externo es siempre del Tenant entero (Q25).",
+                nameof(ambito));
 
         return new AsignacionOperacion(
             propietarioTenantId, operadorTenantId, servicio,

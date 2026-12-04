@@ -43,7 +43,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
 
     /// <summary>
     /// Las tres entidades de auditoría del control de acceso físico (O0-1): la credencial, el registro de una entrada o
-    /// una salida y la comprobación de una credencial en el Centro. Se ofrecen con su rótulo (<see cref="EtiquetaEntidad"/>)
+    /// una salida y la comprobación de una credencial en el Centro. Se ofrecen con su rótulo (<see cref="NombreEntidad"/>)
     /// y su nombre de tipo como valor: el filtro de servidor compara <c>EntidadTipo</c> tal cual.
     /// </summary>
     private static readonly string[] TiposAccesoFisico =
@@ -327,6 +327,23 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     private bool FiltroFueraDelCatalogo =>
         _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo) && !TiposAccesoFisico.Contains(_filtroEntidadTipo);
 
+    /// <summary>
+    /// Nombre que lee la persona para un <c>EntidadTipo</c> (el nombre simple de la clase del dominio, que es lo que
+    /// guarda el registro y lo que viaja en la URL y en el filtro). Sale de <c>TextosAuditoria</c>, es-ES y ca-ES,
+    /// con la clave <c>Entidad_{tipo}</c>. Un tipo sin texto (el interceptor registra el nombre de CUALQUIER entidad
+    /// del dominio) se muestra con un rótulo genérico y nunca con el identificador interno.
+    /// </summary>
+    private string NombreEntidad(string entidadTipo) => TextoOGenerico("Entidad_", entidadTipo, "EntidadOtra");
+
+    /// <summary>Nombre que lee la persona para una acción registrada; misma regla que <see cref="NombreEntidad"/>, con la clave <c>Accion_{accion}</c>.</summary>
+    private string NombreAccion(string accion) => TextoOGenerico("Accion_", accion, "AccionOtra");
+
+    private string TextoOGenerico(string prefijo, string valor, string claveGenerica)
+    {
+        var texto = Textos[prefijo + valor];
+        return texto.ResourceNotFound ? Textos[claveGenerica].Value : texto.Value;
+    }
+
     private string NombreUsuario(Guid? usuarioId) =>
         usuarioId is null ? "Sistema" : _usuariosPorId.GetValueOrDefault(usuarioId.Value, "—");
 
@@ -370,30 +387,6 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             ? nombre
             : Textos["ActorRealNombreNoDisponible"];
 
-    /// <summary>Rótulo de las entidades del acceso físico; el resto de tipos se pinta con su nombre, como hasta ahora.</summary>
-    private string EtiquetaEntidad(string entidadTipo) => entidadTipo switch
-    {
-        nameof(CredencialAcceso) => Textos["EntidadCredencialAcceso"],
-        nameof(RegistroAcceso) => Textos["EntidadRegistroAcceso"],
-        RegistroAuditoria.EntidadTipoComprobacionCredencial => Textos["EntidadComprobacionCredencial"],
-        _ => entidadTipo,
-    };
-
-    /// <summary>
-    /// Rótulo de las acciones de negocio del acceso físico. Cada una lleva su clave en el resx; una acción que no figure
-    /// aquí se pinta con su nombre, nunca con el de otra.
-    /// </summary>
-    private string EtiquetaAccion(string accion) => accion switch
-    {
-        RegistroAuditoria.AccionCredencialEmitida => Textos["AccionCredencialEmitida"],
-        RegistroAuditoria.AccionCredencialRegenerada => Textos["AccionCredencialRegenerada"],
-        RegistroAuditoria.AccionCredencialRevocada => Textos["AccionCredencialRevocada"],
-        RegistroAuditoria.AccionEntradaRegistrada => Textos["AccionEntradaRegistrada"],
-        RegistroAuditoria.AccionSalidaRegistrada => Textos["AccionSalidaRegistrada"],
-        RegistroAuditoria.AccionCredencialComprobada => Textos["AccionCredencialComprobada"],
-        _ => accion,
-    };
-
     private static bool EsAccionDeAccesoFisico(string accion) => accion is
         RegistroAuditoria.AccionCredencialEmitida or RegistroAuditoria.AccionCredencialRegenerada
         or RegistroAuditoria.AccionCredencialRevocada or RegistroAuditoria.AccionEntradaRegistrada
@@ -421,7 +414,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
 
         _restaurando.Remove(registro.Id);
         ToastService.Mostrar(
-            resultado.EsExitoso ? $"{registro.EntidadTipo} restaurado(a) correctamente." : resultado.Error.Mensaje,
+            resultado.EsExitoso ? $"{NombreEntidad(registro.EntidadTipo)} restaurado(a) correctamente." : resultado.Error.Mensaje,
             resultado.EsExitoso ? TonoToast.Exito : TonoToast.Error);
 
         if (resultado.EsExitoso)

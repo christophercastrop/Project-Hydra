@@ -120,37 +120,43 @@
   <data name="PieBuzones" xml:space="preserve">
     <value>Cada conversa que obre un fil nou s'assigna al Responsable de la bústia; queda sense assignar si la bústia no té Responsable o si aquest ja no la pot atendre. Si el correu continua un fil tancat, la conversa nova conserva la persona que tenia assignada l'anterior. Administrador, Direcció CAE i Consulta veuen les converses sense necessitar empreses assignades; Coordinador CAE i Gestor CAE, segons les empreses que tinguin assignades o que la seva organització operi.</value>
   </data>
-  <data name="ModalAcuseTitulo" xml:space="preserve">
+  <data name="CajonAcuseTitulo" xml:space="preserve">
     <value>Confirmació automàtica en rebre un correu</value>
   </data>
-  <data name="ModalAcuseIntro" xml:space="preserve">
+  <data name="CajonAcuseIntro" xml:space="preserve">
     <value>Desactivada per defecte. En activar-la, TALVEG enviarà des d&apos;aquesta bústia una confirmació de recepció al remitent d&apos;algunes converses noves: només les que compleixin les condicions següents.</value>
   </data>
-  <data name="ModalAcuseReglasTitulo" xml:space="preserve">
+  <data name="CajonAcuseReglasTitulo" xml:space="preserve">
     <value>Quan s&apos;envia</value>
   </data>
-  <data name="ModalAcuseRegla1" xml:space="preserve">
+  <data name="CajonAcuseRegla1" xml:space="preserve">
     <value>Només s&apos;envia en el primer correu d&apos;una conversa nova i, com a màxim, una confirmació cada 24 hores per remitent.</value>
   </data>
-  <data name="ModalAcuseRegla2" xml:space="preserve">
+  <data name="CajonAcuseRegla2" xml:space="preserve">
     <value>Només si el correu ha arribat fa menys d&apos;una hora, l&apos;autenticació del correu és vàlida i no demana que es respongui a una altra adreça.</value>
   </data>
-  <data name="ModalAcuseRegla3" xml:space="preserve">
+  <data name="CajonAcuseRegla3" xml:space="preserve">
     <value>S&apos;omet davant d&apos;allò que sembla una resposta automàtica, un missatge de fora d&apos;oficina o una llista de distribució. Aquesta detecció es basa en capçaleres, assumpte i remitent, i pot fallar.</value>
   </data>
-  <data name="ModalAcuseRegla4" xml:space="preserve">
+  <data name="CajonAcuseRegla4" xml:space="preserve">
     <value>S&apos;omet davant de remitents no-reply (noreply, no-reply, donotreply) i davant dels d&apos;una Plataforma CAE. Tampoc s&apos;envia des de bústies personals.</value>
   </data>
-  <data name="ModalAcuseBorrador" xml:space="preserve">
+  <data name="CajonAcuseBorrador" xml:space="preserve">
     <value>El text de la confirmació és fix i encara provisional: està pendent d&apos;aprovació.</value>
   </data>
-  <data name="ModalAcuseAviso" xml:space="preserve">
+  <data name="CajonAcuseAviso" xml:space="preserve">
     <value>S&apos;aplicarà als correus que arribin a aquesta bústia a partir d&apos;ara.</value>
   </data>
-  <data name="ModalAcuseGuardar" xml:space="preserve">
-    <value>Desa la confirmació</value>
+  <data name="CajonAcusePreviaTitulo" xml:space="preserve">
+    <value>Vista prèvia de la confirmació</value>
   </data>
-  <data name="ModalAcuseCancelar" xml:space="preserve">
+  <data name="CajonAcuseTextoFijo" xml:space="preserve">
+    <value>Text fix, igual per a totes les bústies: no porta dades del correu rebut ni un termini de resposta.</value>
+  </data>
+  <data name="CajonAcuseActivar" xml:space="preserve">
+    <value>Activa la confirmació</value>
+  </data>
+  <data name="CajonAcuseCancelar" xml:space="preserve">
     <value>Cancel·la</value>
   </data>
   <data name="ToastAcuseActivado" xml:space="preserve">

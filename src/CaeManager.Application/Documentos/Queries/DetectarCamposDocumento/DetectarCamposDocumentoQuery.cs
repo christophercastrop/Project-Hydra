@@ -47,7 +47,8 @@ public class DetectarCamposDocumentoQueryHandler(
     IOptions<DeteccionPreviaDocumentoOptions> opciones,
     IInstruccionTratamientoIaService instruccionTratamientoIa,
     ITenantActual tenantActual,
-    ISesionPrivilegiadaActual sesionPrivilegiadaActual)
+    ISesionPrivilegiadaActual sesionPrivilegiadaActual,
+    IAlcanceDatosService alcanceDatos)
     : IRequestHandler<DetectarCamposDocumentoQuery, Result<DeteccionCamposDocumentoDto>>
 {
     private const string TipoEsperadoDesconocido = "documento CAE (tipo todavía no seleccionado por el usuario, infiérelo libremente del contenido)";
@@ -142,6 +143,15 @@ public class DetectarCamposDocumentoQueryHandler(
     /// Nombre+Apellidos oficiales ni con el Alias ya guardado, se devuelve
     /// como sugerencia de alias — un clic del Gestor en vez de tener que ir
     /// a Trabajadores a añadirlo a mano (ver Trabajador.AsignarAlias).
+    ///
+    /// <para>
+    /// El DNI solo se cruza con los Trabajadores de la cartera de quien sube el archivo
+    /// (<see cref="IAlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync"/>; ASVS 4.0.3 V4.2.1, OWASP API1). Es el
+    /// mismo universo que el selector de Trabajador de los dos llamadores, <c>DrawerGestionDocumento</c> y
+    /// <c>SubidaMasiva</c> (<c>AlcanceSelectorTrabajadores.Cartera</c>), así que nunca se sugiere a alguien que el
+    /// formulario no deja elegir. Un DNI de un Trabajador fuera de la Asignación de Cartera devuelve lo mismo que un DNI
+    /// desconocido —ni Id ni alias—, sin confirmar que exista en el Tenant. Cartera vacía: nadie (fallo cerrado).
+    /// </para>
     /// </summary>
     private async Task<(Guid? TrabajadorId, string? AliasSugerido)> DetectarTrabajadorAsync(
         IReadOnlyDictionary<string, string?> campos, CancellationToken cancellationToken)
@@ -151,7 +161,11 @@ public class DetectarCamposDocumentoQueryHandler(
             return (null, null);
 
         var dniNormalizado = NormalizarDni(dniDetectado);
-        var trabajadores = await trabajadoresContext.Trabajadores
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var candidatos = trabajadorIdsVisibles is null
+            ? trabajadoresContext.Trabajadores
+            : trabajadoresContext.Trabajadores.Where(t => trabajadorIdsVisibles.Contains(t.Id));
+        var trabajadores = await candidatos
             .Select(t => new { t.Id, t.Dni, t.Nombre, t.Apellidos, t.Alias })
             .ToListAsync(cancellationToken);
 

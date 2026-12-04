@@ -8,6 +8,7 @@ using CaeManager.Application.Clientes.Commands.RestaurarCliente;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
 using CaeManager.Application.Empresas.Commands.RestaurarEmpresa;
 using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Auditoria;
 using CaeManager.Infrastructure.Identity;
@@ -512,7 +513,7 @@ public class AuditoriaPantallaTests : BunitContext
             Fila("Usuario", "Modificado", usuarioId: autor, entidadId: afectado)]);
         var cut = Renderizar();
 
-        foreach (var entidad in new[] { "RolDeUsuario", "Usuario" })
+        foreach (var entidad in new[] { "Rol de usuario", "Cuenta de usuario" })
         {
             var celda = cut.FindAll("table.tabla-datos tbody tr")
                 .Single(tr => tr.QuerySelectorAll("td")[1].TextContent.StartsWith(entidad, StringComparison.Ordinal))
@@ -560,10 +561,94 @@ public class AuditoriaPantallaTests : BunitContext
         var cut = Renderizar();
 
         var filas = cut.FindAll("table.tabla-datos tbody tr");
-        filas[0].QuerySelectorAll("td")[1].TextContent.Should().Be("RolDeUsuario — Juan Pérez (Administrador)",
+        filas[0].QuerySelectorAll("td")[1].TextContent.Should().Be("Rol de usuario — Juan Pérez (Administrador)",
             "el nombre visible en español, no el código interno del rol");
-        filas[1].QuerySelectorAll("td")[1].TextContent.Should().Be("RolDeUsuario — Juan Pérez (rol eliminado)",
+        filas[1].QuerySelectorAll("td")[1].TextContent.Should().Be("Rol de usuario — Juan Pérez (rol eliminado)",
             "guarda defensiva: los 6 roles del sistema son fijos, pero un RolId que ya no exista no debe romper la fila");
+    }
+
+    // ------------------------------------------------ valores internos que no salen en crudo
+
+    /// <summary>
+    /// El EntidadTipo (nombre de la clase del dominio) y la acción registrada son identificadores internos: la
+    /// tabla enseña su texto en español y nunca el identificador.
+    /// </summary>
+    [Fact]
+    public void El_tipo_de_entidad_y_la_accion_se_muestran_con_su_texto_y_no_con_el_nombre_crudo()
+    {
+        _mediador.Filas.AddRange([
+            Fila("TipoDocumento", RegistroAuditoria.AccionAccesoDatoSensible),
+            Fila("CredencialAccesoEmpresa", RegistroAuditoria.AccionCambioDeContexto),
+            Fila("Vehiculo", "Modificado")]);
+        var cut = Renderizar();
+
+        var filas = cut.FindAll("table.tabla-datos tbody tr");
+        filas[0].QuerySelectorAll("td")[1].TextContent.Should().Be("Tipo de documento");
+        filas[0].QuerySelectorAll("td")[2].TextContent.Should().Contain("Acceso a un dato sensible").And.NotContain("AccesoDatoSensible");
+        filas[1].QuerySelectorAll("td")[1].TextContent.Should().Be("Credencial de acceso de una empresa");
+        filas[1].QuerySelectorAll("td")[2].TextContent.Should().Contain("Cambio de contexto de trabajo").And.NotContain("CambioDeContexto");
+        filas[2].QuerySelectorAll("td")[1].TextContent.Should().Be("Vehículo");
+    }
+
+    /// <summary>
+    /// El interceptor registra el nombre de CUALQUIER entidad: uno sin texto sale con un rótulo genérico, en la
+    /// tabla y en la opción que ofrece un <c>?entidad=</c> de la URL; el valor de la opción (lo que filtra) no cambia.
+    /// </summary>
+    [Fact]
+    public void Un_tipo_o_una_accion_sin_texto_salen_con_un_rotulo_generico_y_no_con_el_identificador()
+    {
+        _mediador.Filas.Add(Fila("LineaWhatsApp", "AccionQueNoExiste"));
+        var cut = Renderizar(entidad: "LineaWhatsApp");
+
+        var celdas = cut.Find("table.tabla-datos tbody tr").QuerySelectorAll("td");
+        celdas[1].TextContent.Should().Be("Otro tipo de registro");
+        celdas[2].TextContent.Should().Contain("Otra acción").And.NotContain("AccionQueNoExiste");
+        var opcion = cut.Find("select option[value='LineaWhatsApp']");
+        opcion.TextContent.Should().Be("Otro tipo de registro");
+        cut.Markup.Should().NotContain(">LineaWhatsApp<", "el identificador interno no es un texto para la persona");
+    }
+
+    [Fact]
+    public void Ninguna_opcion_del_desplegable_de_tipo_de_entidad_es_un_nombre_de_clase_en_crudo()
+    {
+        var cut = Renderizar();
+
+        var textos = cut.FindAll("select option").Select(o => o.TextContent).ToList();
+        textos.Should().NotBeEmpty();
+        textos.Should().OnlyContain(t => !System.Text.RegularExpressions.Regex.IsMatch(t, "^[A-Z][a-z0-9]+([A-Z][a-z0-9]+)+$"),
+            "un identificador en PascalCase (TipoDocumento, RolDeUsuario…) no es un texto para la persona");
+    }
+
+    /// <summary>
+    /// Todo tipo de entidad que la pantalla ofrece o que sabe restaurar, y toda acción que el dominio declara, tiene
+    /// su texto. Una constante nueva sin texto rompe aquí y no sale en la pantalla como rótulo genérico sin que
+    /// nadie lo decida. La paridad es-ES / ca-ES la fija <c>LocalizacionRecursosYRegistroTests</c>.
+    /// </summary>
+    [Fact]
+    public void Cada_tipo_de_entidad_y_cada_accion_del_dominio_tienen_su_texto()
+    {
+        Services.AddLocalization();
+        var textos = Services.GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<Features.Auditoria.Recursos.TextosAuditoria>>();
+
+        var tiposDelDesplegable = (string[])typeof(Features.Auditoria.Pages.Auditoria)
+            .GetField("TiposEntidad", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var delAccesoFisico = (string[])typeof(Features.Auditoria.Pages.Auditoria)
+            .GetField("TiposAccesoFisico", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        delAccesoFisico.Should().HaveCount(3, "la reflexión tiene que ver el grupo de acceso físico del desplegable");
+        var restaurables = new[] { "Vehiculo", "Proyecto", "Gestion" };
+        var acciones = typeof(RegistroAuditoria).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.Name.StartsWith("Accion", StringComparison.Ordinal))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Concat(["Creado", "Modificado", "Eliminado"])
+            .ToList();
+        acciones.Count.Should().BeGreaterThan(20, "la reflexión tiene que ver las constantes de acción del dominio");
+
+        var sinTexto = tiposDelDesplegable.Concat(delAccesoFisico).Concat(restaurables).Select(t => "Entidad_" + t)
+            .Concat(acciones.Select(a => "Accion_" + a))
+            .Where(clave => textos[clave].ResourceNotFound)
+            .ToList();
+
+        sinTexto.Should().BeEmpty("cada identificador que sale en la tabla necesita su texto en TextosAuditoria");
     }
 
     // ------------------------------------------------ atajos de lista (I-13)
@@ -640,7 +725,7 @@ public class AuditoriaPantallaTests : BunitContext
     [InlineData("CredencialAcceso", "CredencialRevocada", "Credencial de acceso", "Credencial revocada")]
     [InlineData("RegistroAcceso", "EntradaRegistrada", "Registro de acceso", "Entrada registrada")]
     [InlineData("RegistroAcceso", "SalidaRegistrada", "Registro de acceso", "Salida registrada")]
-    [InlineData("ComprobacionCredencialAcceso", "CredencialComprobada", "Comprobación de credencial", "Credencial comprobada")]
+    [InlineData("ComprobacionCredencialAcceso", "CredencialComprobada", "Comprobación de una credencial de acceso", "Credencial comprobada")]
     public void Las_acciones_de_acceso_fisico_salen_con_su_rotulo_y_sin_jerga_interna(
         string entidad, string accion, string rotuloEntidad, string rotuloAccion)
     {
@@ -654,8 +739,12 @@ public class AuditoriaPantallaTests : BunitContext
         FilasDeLaTabla(cut)[0].TextContent.Should().NotContain(entidad).And.NotContain(accion);
     }
 
+    /// <summary>
+    /// Los rótulos del acceso físico no se cuelan en el resto de filas: una entidad y una acción ajenas conservan su
+    /// propio texto, no el de una credencial ni el de un registro de acceso.
+    /// </summary>
     [Fact]
-    public void Una_accion_o_entidad_sin_rotulo_se_pinta_con_su_nombre_y_no_con_el_de_otra()
+    public void Una_accion_o_entidad_ajena_al_acceso_fisico_conserva_su_propio_rotulo()
     {
         _mediador.Filas.Add(Fila("Trabajador", "Modificado"));
         var cut = Renderizar();
@@ -677,7 +766,7 @@ public class AuditoriaPantallaTests : BunitContext
         grupo.QuerySelectorAll("option").Select(o => (o.GetAttribute("value"), o.TextContent.Trim())).Should().Equal(
             ("CredencialAcceso", "Credencial de acceso"),
             ("RegistroAcceso", "Registro de acceso"),
-            ("ComprobacionCredencialAcceso", "Comprobación de credencial"));
+            ("ComprobacionCredencialAcceso", "Comprobación de una credencial de acceso"));
 
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = "RegistroAcceso" });
 

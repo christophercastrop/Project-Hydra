@@ -49,7 +49,10 @@ run_tsv() { printf '%s|%s|%s|%s|%s|%s' "$@"; }
 # correr EVENTO [PR]  -> CODIGO y RES="integracion e2e carga" leído de GITHUB_OUTPUT
 correr() {
   : > "$FIXTURE_DIR/out"
+  # COLA_ENV sin definir = hay cola (el caso de las pruebas de pull_request de
+  # abajo); COLA_ENV="" o cualquier otro valor = sin cola.
   FIXTURE_DIR="$FIXTURE_DIR" PATH="$TMP/bin:$PATH" EVENTO="$1" PR_NUMERO="${2:-}" CI_ALCANCE_ESPERA_PUSH_S=0 \
+    COLA_DE_FUSION="${COLA_ENV-true}" \
     GITHUB_REPOSITORY="${REPO_ENV-$REPO}" GITHUB_SHA="${SHA_ENV-$SHA}" GITHUB_OUTPUT="$FIXTURE_DIR/out" \
     bash "$SCRIPT" > "$FIXTURE_DIR/stdout" 2> "$FIXTURE_DIR/stderr"
   CODIGO=$?
@@ -232,6 +235,55 @@ nuevo; fx labels "${ETIQUETAS[@]}"; fx files "src/CaeManager.Web/A.razor"; corre
 assert "PR sin número" "$TODO"
 nuevo; fx labels "${ETIQUETAS[@]}"; fx files "src/CaeManager.Web/A.razor"; correr pull_request "77; rm -rf x"
 assert "número de PR que no es un número" "$TODO"
+
+echo "=== pull_request sin cola de fusión ==="
+PESADOS_SIN_K6="true true false"
+prsc() { nuevo; fx labels "${ETIQUETAS[@]}"; fx files "$@"; COLA_ENV="" correr pull_request 77; }
+for cola in "" "false" "TRUE" "1"; do
+  nuevo; fx labels "${ETIQUETAS[@]}"; fx files "src/CaeManager.Web/A.razor"
+  COLA_ENV="$cola" correr pull_request 77
+  assert "PR de Web sin cola (COLA_DE_FUSION='$cola'): integración y E2E, sin k6" "$PESADOS_SIN_K6"
+  nuevo; fx labels "${ETIQUETAS[@]}"; fx files "tests/CaeManager.Web.Tests/A.cs"
+  COLA_ENV="$cola" correr pull_request 77
+  assert "PR solo de bUnit sin cola (COLA_DE_FUSION='$cola')" "$NADA"
+done
+# Lo que con cola sería «ligero» por ruta, sin cola corre integración y E2E.
+prsc "src/CaeManager.Domain/Trabajador.cs"; assert "sin cola: Domain" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.E2ETests/X.cs"; assert "sin cola: tests E2E" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.IntegrationTests/Y.cs"; assert "sin cola: tests de integración" "$PESADOS_SIN_K6"
+prsc "README.md"; assert "sin cola: un fichero fuera de los tests de unidad" "$PESADOS_SIN_K6"
+prsc "extension/background.js"; assert "sin cola: la extensión" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Architecture.Tests/C.cs" "tests/CaeManager.Web.Tests/js/d.test.mjs"
+assert "sin cola: solo tests de bUnit y arquitectura" "$NADA"
+prsc "tests/CaeManager.Web.Tests/Seguridad/AutorizacionRlsTenantTests.cs"
+assert "sin cola: test bUnit con nombre sensible sigue sin entrar en las suites pesadas" "$NADA"
+# Domain.Tests y Application.Tests alimentan el trinquete del núcleo, que se
+# salta con la integración: sin cola no pueden saltarla.
+prsc "tests/CaeManager.Domain.Tests/A.cs"; assert "sin cola: tests de Domain (trinquete del núcleo)" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Application.Tests/B.cs"; assert "sin cola: tests de Application (trinquete del núcleo)" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Architecture.Tests/C.cs" "tests/CaeManager.Application.Tests/B.cs"
+assert "sin cola: arquitectura más Application" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Web.Tests/A.cs" "src/CaeManager.Web/B.razor"
+assert "sin cola: la ruta pesada va la segunda" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Web.TestsOtro/A.cs"; assert "sin cola: un proyecto que solo empieza igual no cuenta" "$PESADOS_SIN_K6"
+prsc "tests/CaeManager.Web.Tests/CaeManager.Web.Tests.csproj"; assert "sin cola: un .csproj de tests de unidad" "$TODO"
+prsc "tests/CaeManager.Domain.Tests/packages.lock.json"; assert "sin cola: un lock de tests de unidad" "$TODO"
+prsc ".github/workflows/ci.yml"; assert "sin cola: un workflow" "$TODO"
+nuevo; fx labels "${ETIQUETAS[@]}"; printf 'tests/CaeManager.Web.Tests/A.cs\r\nsrc/CaeManager.Web/B.razor\r\n' > "$FIXTURE_DIR/files"; COLA_ENV="" correr pull_request 77
+assert "sin cola: lista con finales de línea CRLF" "$PESADOS_SIN_K6"
+ETIQUETAS=("Type: Enhancement" "CI: completo")
+prsc "tests/CaeManager.Web.Tests/A.cs"; assert "sin cola con la etiqueta «CI: completo»" "$TODO"
+ETIQUETAS=("Type: Enhancement")
+nuevo; fx labels MOCK_ERROR; fx files "tests/CaeManager.Web.Tests/A.cs"; COLA_ENV="" correr pull_request 77
+assert "sin cola: no se pueden leer las etiquetas" "$TODO"
+nuevo; fx labels "${ETIQUETAS[@]}"; fx files MOCK_ERROR; COLA_ENV="" correr pull_request 77
+assert "sin cola: no se puede leer la lista de ficheros" "$TODO"
+nuevo; fx labels "${ETIQUETAS[@]}"; fx_vacia files; COLA_ENV="" correr pull_request 77
+assert "sin cola: lista de ficheros vacía" "$TODO"
+nuevo; fx labels "${ETIQUETAS[@]}"; for i in $(seq 1 3000); do echo "tests/CaeManager.Web.Tests/f$i.cs"; done > "$FIXTURE_DIR/files"; COLA_ENV="" correr pull_request 77
+assert "sin cola: 3000 ficheros, la API trunca la lista" "$TODO"
+nuevo; fx labels "${ETIQUETAS[@]}"; fx files "tests/CaeManager.Web.Tests/A.cs"; COLA_ENV="" correr pull_request ""
+assert "sin cola: PR sin número" "$TODO"
 
 echo
 echo "Pruebas: $PRUEBAS · Fallos: $FALLOS"

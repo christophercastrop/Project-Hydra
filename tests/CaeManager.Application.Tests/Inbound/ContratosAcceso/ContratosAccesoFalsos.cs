@@ -24,6 +24,14 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     // prueben contra lo mismo que verían.
     public IQueryable<ContratoAcceso> ContratosAcceso =>
         new TestAsyncQueryable<ContratoAcceso>(ListaContratos.Where(c => !c.EstaEliminado).AsQueryable());
+
+    public List<ActividadContrato> ListaActividades { get; } = [];
+
+    public List<RiesgoContrato> ListaRiesgos { get; } = [];
+
+    public IQueryable<ActividadContrato> ActividadesContrato => new TestAsyncQueryable<ActividadContrato>(ListaActividades.AsQueryable());
+
+    public IQueryable<RiesgoContrato> RiesgosContrato => new TestAsyncQueryable<RiesgoContrato>(ListaRiesgos.AsQueryable());
 }
 
 public sealed class PoliticaNotaInternaFalsa(bool puedeLeer) : IPoliticaNotaInterna

@@ -195,7 +195,7 @@ done
 # en rojo). Si el id de la descarga desapareciera, la expresión se evaluaría vacía y el paso se saltaría en silencio.
 contrato "la descarga de la cobertura de la Web lleva id: recoger-cobertura-web justo debajo" 1 "$(grep -FA1 -- "      - name: Recoger la cobertura de la Web (bUnit)" <<< "$yml" | grep -cxF "        id: recoger-cobertura-web" || true)"
 contrato "el trinquete de la Web exige «Exigir…» y la descarga de su artefacto" 1 "$(grep -FA1 -- "      - name: Umbral de cobertura de la Web (ratchet)" <<< "$yml" | grep -cxF "        if: always() && steps.exigir.outcome == 'success' && steps.recoger-cobertura-web.outcome == 'success'" || true)"
-contrato "el agregador corre siempre y depende de alcance, integración y E2E" 1 "$(sed -n '/^    needs: \[alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses\]$/,/^    steps:$/p' <<< "$yml" | grep -cE '^    if: always\(\)$' || true)"
+contrato "el agregador corre siempre y depende de alcance, integración y E2E" 1 "$(sed -n '/^    needs: \[alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses\]$/,/^    steps:$/p' <<< "$yml" | grep -cE '^    if: always\(\)$' || true)"
 # La guarda de orden de migraciones no tiene otra red: su arnés corre en el mismo job, y si alguien borra los pasos no
 # queda nada que falle. Van en este job porque es el que corre siempre, también cuando `alcance` salta los tests.
 pasos_previos="$(sed -n '/^  build-and-test:$/,/^        id: exigir$/p' <<< "$yml")"

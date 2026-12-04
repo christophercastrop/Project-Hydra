@@ -57,7 +57,8 @@ public class BotonVarianteYUnSoloPrimarioTests
     {
         // 6 el 2026-10-29 (reautenticación antes del alta del TOTP, ASVS V3.7.1): «Continuar» con la contraseña y «Volver a iniciar sesión con Microsoft» son ramas excluyentes entre sí y con el resto de estados de la página (alta, códigos, 2FA activa), así que siempre hay un solo primario pintado.
         // 7 el 2026-11-16 (#2125, la clave TOTP solo en la respuesta a un POST): el «Continuar» de la tarjeta que pide la clave es otra rama excluyente (autenticación reciente y clave aún sin enseñar), con un solo primario pintado.
-        ["src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor"] = 7,
+        // 6 el 2026-12-01 (decisión A, fallo cerrado): «Volver a iniciar sesión con Microsoft» se retira, porque esa vuelta ya no concede la autenticación reciente; en su lugar, un aviso sin botón.
+        ["src/CaeManager.Web/Components/Account/Pages/ConfigurarAutenticadorDosFactores.razor"] = 6,
         // 2 el 2026-10-21 (404 con volver a la lista): el primario de «Volver a la lista de…» (línea 53) y el de la pantalla principal (línea 56) son ramas excluyentes: la línea 56 pasa a Secundario cuando hay lista, así que siempre hay un solo primario pintado.
         ["src/CaeManager.Web/Components/Pages/PaginaEstadoSistema.razor"] = 2,
         ["src/CaeManager.Web/Components/Workspace/PestanaAgendaContactos.razor"] = 2,

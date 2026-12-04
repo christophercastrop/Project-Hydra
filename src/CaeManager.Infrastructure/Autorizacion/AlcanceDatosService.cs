@@ -167,13 +167,6 @@ public class AlcanceDatosService(
     private async Task<bool> PapelSinAlcanceDeDatosAsync() => await ServicioDeAlcanceAsync() is null;
 
     /// <summary>
-    /// El servicio de la cartera que da alcance (B-03): con papel Inbound dentro de una petición de Inbound, solo las
-    /// Asignaciones de Cartera bajo operaciones Inbound amparadas por la línea Inbound del Tenant TCE; si no, las de
-    /// Outbound. Sin alcance (<see cref="PapelSinAlcanceDeDatosAsync"/>) no se llega a pedir cartera.
-    /// </summary>
-    private async Task<ServicioCae> ServicioDeLaCarteraAsync() => await ServicioDeAlcanceAsync() ?? ServicioCae.Outbound;
-
-    /// <summary>
     /// Clave del Tenant actual, tras descartar su memoización si ya caducó. Es la cota de cuánto
     /// tarda un circuito vivo en dejar de LEER con un alcance revocado desde FUERA de él —un
     /// Coordinador CAE que cierra la Asignación de Cartera de un Gestor CAE, o una Asignación que
@@ -364,7 +357,8 @@ public class AlcanceDatosService(
     /// escritura:
     /// <list type="bullet">
     /// <item>en un Tenant beneficiario delegado al que se entra por Asignación de Operación con
-    /// perfil de origen Gestor CAE, el de su Asignación de Cartera;</item>
+    /// perfil de origen Gestor CAE, en Outbound el de su Asignación de Cartera y con papel Inbound el
+    /// Tenant entero de la operación (Q25, opción B);</item>
     /// <item>un Gestor CAE o Coordinador CAE conserva el alcance de su rol real en vez del acceso
     /// total de Consulta (defecto corregido el 2026-10-22): en su Tenant de origen, su cartera o la
     /// de su equipo; por la vía de Operación, el Coordinador CAE alcanza el Tenant entero por
@@ -534,11 +528,15 @@ public class AlcanceDatosService(
         // Lente de demo Gestor: la Asignación de Cartera de ESE Gestor CAE, calculada con el mismo
         // camino que su propia sesión (ObtenerCarteraAsync), e INTERSECADA con lo que la cuenta ya
         // alcanzaba. Sin restricción ∩ cartera = cartera; nunca sale nada que el resultado real no
-        // contuviera. La cartera de la lente es la del servicio del papel activo (B-03): con papel Inbound, la Inbound de
-        // ese Gestor CAE, nunca su cartera de Outbound sobre el mismo Tenant (Codex, ronda 1 de B-03).
+        // contuviera. Con papel Inbound (Q25, opción B) ese Gestor CAE alcanzaría el Tenant TCE entero por la Asignación de
+        // Operación Inbound de su Operador CAE, sin cartera (ObtenerAlcanceRealAsync): la lente da el Tenant entero, que solo
+        // retira el acceso total, y no lee ninguna Asignación de Cartera Inbound; nunca su cartera de Outbound sobre el
+        // mismo Tenant (Codex, ronda 1 de B-03). En cualquier otro papel, su cartera de Outbound, como antes.
         var resultado = real;
         if (await ObtenerGestorDeLenteAsync(cancellationToken) is { } gestorLente)
-            resultado = real.Intersecar(await ObtenerCarteraAsync([gestorLente], await ServicioDeLaCarteraAsync(), cancellationToken));
+            resultado = real.Intersecar(await ServicioDeAlcanceAsync() == ServicioCae.Inbound
+                ? AlcanceCartera.Universal
+                : await ObtenerCarteraAsync([gestorLente], cancellationToken));
 
         Memoizar(_alcanceCartera, tenant, generacion, resultado);
         return resultado;
@@ -551,12 +549,24 @@ public class AlcanceDatosService(
         var rol = await RolQueDecideAlcanceAsync();
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
 
-        // Sin alcance (operación que ya no autoriza, o papel Inbound fuera de una petición de Inbound), ninguno. Con papel
-        // Inbound dentro de una petición de Inbound, el Gestor CAE usa su cartera Inbound y nunca la de Outbound del mismo
-        // Tenant (B-03; ServicioDeLaCarteraAsync), y el Coordinador CAE alcanza el Tenant entero por la operación del Tenant
-        // entero, como en Outbound.
+        // Sin alcance (operación que ya no autoriza, o papel Inbound fuera de una petición de Inbound), ninguno.
         if (await PapelSinAlcanceDeDatosAsync())
             return AlcanceCartera.Ninguno;
+
+        // Con papel Inbound dentro de una petición de Inbound (Q25, opción B; DECISION_LOG Q25, «Solo Inbound» de Chris del
+        // 2026-11-30): el Gestor CAE y el Coordinador CAE alcanzan el Tenant TCE entero por la Asignación de Operación Inbound
+        // de su Operador CAE, sin Asignación de Cartera. El papel Inbound solo existe con una operación Inbound del Tenant
+        // entero que sigue autorizando (TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan), así que el Tenant
+        // entero no excede el de la operación. La señal la da la misma clase que resolvió el rol efectivo; sin ella, o con
+        // cualquier otro rol sin acceso total, ninguno (fallo cerrado). Aquí no se lee ninguna Asignación de Cartera: en
+        // Inbound la cartera es la cola por defecto, no un límite (lo fija CarteraInboundNoAutorizaTests). En Outbound nada
+        // cambia: el Gestor CAE sigue acotado por su cartera.
+        if (await ServicioDeAlcanceAsync() == ServicioCae.Inbound)
+            return rol is Roles.GestorCae or Roles.CoordinadorCae
+                   && currentUserService is IEncargoDeAdministracionActual senalInbound
+                   && await senalInbound.OperaPorAsignacionDeOperacionAsync()
+                ? AlcanceCartera.Universal
+                : AlcanceCartera.Ninguno;
 
         // Decisión Chris 2026-10-20: en un Tenant beneficiario delegado al que entra por la
         // Asignación de Operación de su organización (que cubre el Tenant entero), el Coordinador
@@ -572,7 +582,7 @@ public class AlcanceDatosService(
         return (rol, usuarioId) switch
         {
             (Roles.Cliente, { } id) => AlcanceCartera.DeLista(await ObtenerClienteIdsParaRolClienteAsync(id, cancellationToken)),
-            (Roles.GestorCae, { } id) => await ObtenerCarteraAsync([id], await ServicioDeLaCarteraAsync(), cancellationToken),
+            (Roles.GestorCae, { } id) => await ObtenerCarteraAsync([id], cancellationToken),
             (Roles.CoordinadorCae, { } id) => await ObtenerCarteraParaCoordinadorAsync(id, cancellationToken),
             _ => AlcanceCartera.Ninguno
         };
@@ -636,7 +646,7 @@ public class AlcanceDatosService(
         // puede gestionar directamente un Tenant con una Asignación de Cartera suya —por decisión
         // o por relevo automático del principal—, sin que nadie de su equipo la tenga. Sigue
         // haciendo falta una cartera vigente: sin la suya ni la de su equipo, alcance cero.
-        return await ObtenerCarteraAsync([coordinadorUsuarioId, .. gestorIds], ServicioCae.Outbound, cancellationToken);
+        return await ObtenerCarteraAsync([coordinadorUsuarioId, .. gestorIds], cancellationToken);
     }
 
     /// <summary>
@@ -656,10 +666,10 @@ public class AlcanceDatosService(
     /// <item>su operación debe estar <b>vigente</b>. Una cartera bajo una
     /// operación cerrada o suspendida no concede nada, y el cierre en cascada
     /// puede no haber corrido todavía si la operación caducó por fecha.</item>
-    /// <item>su operación debe ser de <paramref name="servicio"/>, el del papel activo (B-03): con papel Inbound, solo
-    /// Asignaciones de Operación Inbound amparadas por la línea Inbound vigente del Tenant TCE; en otro papel, solo
-    /// Outbound, amparadas por su DelegacionTenant de origen. Una cartera bajo una Asignación de Operación de un servicio
-    /// no concede nada en el otro, tampoco cuando es universal y la del otro está acotada a un Cliente empresarial.</item>
+    /// <item>su operación debe ser <b>Outbound</b>, amparada por su DelegacionTenant de origen. Solo se pide cartera fuera
+    /// del papel Inbound: con papel Inbound la Asignación de Cartera no da ni quita alcance (Q25, opción B;
+    /// <see cref="ObtenerAlcanceRealAsync"/>). Una cartera bajo una Asignación de Operación Inbound no concede nada aquí,
+    /// tampoco cuando es universal y la Outbound está acotada a un Cliente empresarial (B-02a).</item>
     /// </list>
     /// Cada cartera cuenta por su ámbito efectivo: la intersección con el de su
     /// operación. Una cartera universal bajo una operación universal da el Tenant
@@ -669,7 +679,7 @@ public class AlcanceDatosService(
     /// basta una universal efectiva.
     /// </summary>
     private async Task<AlcanceCartera> ObtenerCarteraAsync(
-        IReadOnlyList<Guid> usuarioIds, ServicioCae servicio, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> usuarioIds, CancellationToken cancellationToken)
     {
         if (tenantActual.TenantId is not { } propietarioTenantId) return AlcanceCartera.Ninguno;
 
@@ -685,10 +695,6 @@ public class AlcanceDatosService(
 
         var ahora = DateTime.UtcNow;
 
-        // Con papel Inbound (B-03), la cartera cuelga de una Asignación de Operación Inbound, que no nace de ninguna
-        // DelegacionTenant: la ampara la línea Inbound vigente del Tenant TCE (app_operacion_inbound_amparada, decisión de
-        // Chris del 2026-11-16, opción A de B-02b). Cada servicio con su amparo, nunca el del otro; la vía Outbound no
-        // cambia su consulta.
         var carteras = await dbContext.AsignacionesCartera
             .Where(c => usuarioIds.Contains(c.UsuarioId)
                         && c.PropietarioTenantId == propietarioTenantId
@@ -705,19 +711,19 @@ public class AlcanceDatosService(
             // datos; la consulta lo repite para fallar en cerrado si una fila mal formada llegara a existir
             // —o si la FK se relajara—, en vez de conceder el ámbito de una Operación de otro Tenant.
             //
-            // Y tiene que ser del servicio del papel (B-02a y B-03): una Asignación de Cartera bajo una Asignación de
-            // Operación de un servicio, universal, del mismo Operador CAE y Tenant propietario convertiría en el Tenant
-            // entero el ámbito de una del otro servicio acotada a un Cliente empresarial.
+            // Y tiene que ser Outbound (B-02a; Q25, opción B): una Asignación de Cartera bajo una Asignación de Operación
+            // Inbound, universal, del mismo Operador CAE y Tenant propietario convertiría en el Tenant entero el ámbito de
+            // una Outbound acotada a un Cliente empresarial, y con papel Inbound la cartera ya no interviene.
             //
             // Y una Asignación de Operación externa solo autoriza amparada por la DelegacionTenant concreta de la
             // que nació, activa, sin caducar y sin revocaciones desde entonces (AmparoDeOrigen): otra
             // delegación vigente del par no la sostiene, una que sobrevivió a una revocación no vuelve al
             // reactivarse, y sin origen falla cerrada. La raíz y las internas no dependen de ninguna delegación.
             .Join(dbContext.AsignacionesOperacion
-                    .AmparadasSegunServicio(servicio, o => o.AmparadasPorSuOrigen(dbContext.DelegacionesTenant, ahora))
+                    .AmparadasPorSuOrigen(dbContext.DelegacionesTenant, ahora)
                     .Where(o =>
                     o.Estado == EstadoAsignacion.Vigente
-                    && o.Servicio == servicio
+                    && o.Servicio == ServicioCae.Outbound
                     && o.PropietarioTenantId == propietarioTenantId
                     && o.OperadorTenantId == operadorTenantId.Value
                     && o.VigenciaDesde <= ahora

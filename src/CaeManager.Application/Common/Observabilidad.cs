@@ -118,9 +118,10 @@ public static class Observabilidad
     /// tenants activos. Un <see cref="ObservableGauge{T}"/> exige un callback
     /// síncrono y esto exige una consulta a BD, así que el valor se cachea
     /// aquí — <see cref="ActualizarColaIaProfundidad"/> lo actualiza en cada
-    /// ciclo de sondeo de ProcesadorAnalisisDocumentoHostedService (cada 5 s,
-    /// antes de procesar nada, para medir el atasco real y no el que queda
-    /// tras vaciar la cola) y el gauge solo lee la caché cuando el
+    /// ciclo de sondeo de ProcesadorAnalisisDocumentoHostedService en que toca
+    /// medir (como mucho cada 30 s; el sondeo es de 5 s con trabajo y retrocede
+    /// hasta 20 s en reposo), antes de procesar nada, para medir el atasco real
+    /// y no el que queda tras vaciar la cola, y el gauge solo lee la caché cuando el
     /// exportador de métricas la pide.
     /// </summary>
     public static readonly ObservableGauge<long> ColaIaProfundidad = Meter.CreateObservableGauge(

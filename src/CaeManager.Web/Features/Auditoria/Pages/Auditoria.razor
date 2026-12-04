@@ -37,7 +37,7 @@
                 <optgroup label="Entidades principales">
                     @foreach (var tipo in TiposEntidad)
                     {
-                        <option value="@tipo">@tipo</option>
+                        <option value="@tipo">@NombreEntidad(tipo)</option>
                     }
                 </optgroup>
                 @* Control de acceso físico (O0-1): lo que la portería y la credencial dejan en la auditoría. El valor es el
@@ -45,7 +45,7 @@
                 <optgroup label="@Textos["GrupoAccesoFisico"]">
                     @foreach (var tipo in TiposAccesoFisico)
                     {
-                        <option value="@tipo">@EtiquetaEntidad(tipo)</option>
+                        <option value="@tipo">@NombreEntidad(tipo)</option>
                     }
                 </optgroup>
                 @if (FiltroFueraDelCatalogo)
@@ -53,7 +53,7 @@
                     @* Un ?entidad= que no es de las principales (un enlace
                        compartido) sí filtra en servidor; sin esta opción el
                        desplegable diría «Todas» sobre una tabla filtrada. *@
-                    <option value="@_filtroEntidadTipo">@_filtroEntidadTipo</option>
+                    <option value="@_filtroEntidadTipo">@NombreEntidad(_filtroEntidadTipo!)</option>
                 }
             </CampoSelect>
             @* La tabla está particionada por fecha: sin cota inferior cada
@@ -126,7 +126,7 @@
                     <tr class="@ClaseFila(registro.Id)">
                         <td>@registro.FechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</td>
                         <td>
-                            @EtiquetaEntidad(registro.EntidadTipo)
+                            @NombreEntidad(registro.EntidadTipo)
                             @* Sin esto, "RolDeUsuario / Creado" no dice a quién
                                se le concedió el rol — el registro es correcto
                                en base de datos, pero la pantalla no podía
@@ -149,7 +149,7 @@
                                 "Eliminado" => TonoBadge.Peligro,
                                 _ when EsAccionDeAccesoFisico(registro.Accion) => TonoBadge.Neutro,
                                 _ => TonoBadge.Advertencia
-                            })">@EtiquetaAccion(registro.Accion)</Badge>
+                            })">@NombreAccion(registro.Accion)</Badge>
                             @* PuedeRestaurar es cierto cuando ESTE cambio puso
                                EstaEliminado a true en una de las cinco
                                entidades restaurables. Es un hecho del registro,

@@ -24,5 +24,7 @@ src/CaeManager.Infrastructure/Persistence/Seed/GestorCaeCarteraMultiTenantSeeder
 src/CaeManager.Infrastructure/Persistence/Seed/GestorCaeCarteraMultiTenantSeeder.cs :: CrearComoSubcontrata = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: CrearComoCliente = 1
 src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoSeeder.cs :: CrearComoSubcontrata = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: CrearComoCliente = 1
+src/CaeManager.Infrastructure/Persistence/Seed/InboundVolumenSeeder.cs :: CrearComoSubcontrata = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: CrearComoCliente = 1
 src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs :: CrearComoSubcontrata = 1
