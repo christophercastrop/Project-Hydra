@@ -520,7 +520,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle()
             .Which.Cif.Should().Be(CifQueYaUsaTalveg, "se coteja el CIF normalizado");
 
-        BotonAltaEmpresa(cut).Click();
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
         mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
             .Which.RazonSocial.Should().Be("Andamios Aragón S.L.", "el cotejo no vincula nada: el alta es la de siempre");
@@ -586,7 +586,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
         cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
-        BotonAltaEmpresa(cut).Click();
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
     }
 
@@ -602,18 +602,30 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().NotContain("fallo de base de datos");
     }
 
+    // WaitForAssertion de bUnit solo reevalúa en cada repintado. Con el cotejo en vuelo (el mediador espera) no hay otro
+    // repintado tras enviarse la Query, porque el que provoca el EventCallback ocurre antes del Send.Yield: la aserción
+    // se queda en «vacío» hasta el tiempo límite. Aquí se sondea la lista del mediador, que no depende del DOM.
+    private static void EsperarCotejosEnviados(MediadorDePrueba mediador, int cantidad) =>
+        SpinWait.SpinUntil(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Count() >= cantidad, TimeSpan.FromSeconds(5))
+            .Should().BeTrue($"se esperaban {cantidad} cotejo(s) enviado(s)");
+
     [Fact]
     public async Task El_cotejo_no_pisa_una_razon_social_ya_escrita()
     {
-        var cut = await AbrirAltaAsync(ConCoincidencia());
+        var mediador = ConCoincidencia();
+        var cut = await AbrirAltaAsync(mediador);
 
         await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios del Ebro");
         await EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=alta-empresa-ya-usa-talveg]").TextContent
             .Should().Contain("Andamios Aragón S.L. ya usa TALVEG").And.NotContain("Hemos rellenado"), TimeSpan.FromSeconds(5));
-        ValorDeAltaEmpresa(cut, 1).Should().Be("Andamios del Ebro");
         cut.FindAll("[data-pieza=alta-empresa-rellenado]").Should().BeEmpty();
+        // El atributo value del input solo lo escribe Blazor al repintar un valor ajeno a lo tecleado (ver CampoTexto): lo escrito a mano
+        // no aparece en él. Lo que prueba que el cotejo no lo pisó es la razón social que viaja en el alta.
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<DarDeAltaEmpresaContratistaCommand>().Should().ContainSingle()
+            .Which.RazonSocial.Should().Be("Andamios del Ebro", "el cotejo no pisa lo que ya estaba escrito");
     }
 
     [Fact]
@@ -628,7 +640,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         var cut = await AbrirAltaAsync(mediador);
 
         var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        EsperarCotejosEnviados(mediador, 1);
         await EscribirEnAltaEmpresaAsync(cut, 0, "B12345674");
         espera.SetResult();
         await enVuelo;
@@ -648,12 +660,13 @@ public class ContratosAccesoPantallasTests : BunitContext
             EsperaCotejo = (CifQueYaUsaTalveg, espera),
         };
         var cut = await AbrirAltaAsync(mediador);
-        cut.Find("select").Change(EmpresaId.ToString());
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
 
         var enVuelo = EscribirEnAltaEmpresaAsync(cut, 0, CifQueYaUsaTalveg);
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CotejarCifEmpresaContratistaQuery>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
-        BotonPie(cut, "Continuar").Click();
-        cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito").Click();
+        EsperarCotejosEnviados(mediador, 1);
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[data-pieza=alta-empresa-contratista] button").First(b => b.TextContent.Trim() == "Descartar lo escrito")
+            .ClickAsync(new MouseEventArgs());
         espera.SetResult();
         await enVuelo;
 
