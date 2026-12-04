@@ -83,3 +83,19 @@ public enum AmbitoDocumentoRequisito
     EspecificoTce = 2,
     EspecificoCentro = 3,
 }
+
+/// <summary>
+/// Efecto del requisito cuando no está acreditado (IN-06). Es combinable: un requisito puede bloquear el acceso y el pago a
+/// la vez. <see cref="SoloAviso"/> es la ausencia de bloqueos, no un efecto más, y por eso es el 0 de una máscara de
+/// <see cref="FlagsAttribute"/> en vez de un miembro de un conjunto: así «solo aviso y además bloquea» no se puede
+/// expresar. En la base no se guarda la máscara: cada bloqueo es su columna booleana (<see cref="RequisitoPlantilla.BloqueaAcceso"/>,
+/// que ya existía, y <see cref="RequisitoPlantilla.BloqueaPago"/>), con lo que no hay valor fuera de rango ni copia que
+/// desincronizar. El bloqueo de pago lo consume el pago condicionado (IN-33, D-N5); hasta entonces solo se guarda.
+/// </summary>
+[Flags]
+public enum EfectoRequisito
+{
+    SoloAviso = 0,
+    BloqueaAcceso = 1,
+    BloqueaPago = 2,
+}

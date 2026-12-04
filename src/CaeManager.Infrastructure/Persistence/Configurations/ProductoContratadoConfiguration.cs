@@ -37,7 +37,7 @@ namespace CaeManager.Infrastructure.Persistence.Configurations;
 /// <para>
 /// Una fila de la línea Inbound vigente es condición necesaria, no suficiente, de la lectura entre Tenants de su
 /// Tenant beneficiario (gate DN-7 en <c>app_inbound_tenant_contratista_del_contrato</c>): hacen falta además un
-/// contrato de acceso vigente y vinculado al Tenant de la Empresa contratista y una autorización vigente de ese Tenant.
+/// contrato de acceso vigente con una participación vigente del Tenant de la Empresa contratista y una autorización vigente de ese Tenant.
 /// Aun así, ninguna vía de escritura puede dejar que <c>cae_app_runtime</c> escriba <c>"Linea" = 'Inbound'</c>: la
 /// política <c>aislamiento_tenant</c> solo exige <c>"TenantId" = app_ctx_tenant_id()</c>, así que un INSERT o UPDATE
 /// del propio Tenant bajo ella le dejaría concederse su línea Inbound. Por eso el runtime sigue en SELECT y la escribe

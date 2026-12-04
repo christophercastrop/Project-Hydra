@@ -226,14 +226,30 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task SePideA_todavia_no_filtra_los_requisitos_de_Empresa()
+    public async Task SePideA_de_Empresa_lo_aplica_la_lectura_X2_y_la_Query_no_lo_vuelve_a_filtrar()
     {
-        // shortcut: Empresa no guarda país, así que «Se pide a» no se evalúa en la Empresa propia y el requisito sale siempre.
-        // Si se decide ocultarlo, este test cambia con la decisión.
+        // La base ya quitó el nivel si no se pide al país de la Empresa contratista del contrato (B-15b; sin país, se pide
+        // todo): lo que llega, se pide. La Empresa propia no guarda país y la Query no lo deduce.
         _requisitos.Add(Requisito("Seguro de responsabilidad civil", entidad: "Empresa", sePideA: "Extranjeros"));
         Autorizar(incluyeEmpresa: true);
 
         (await Leer()).Should().ContainSingle().Which.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_de_un_Trabajador_quita_el_nivel_solo_a_ese_Trabajador()
+    {
+        var otro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
+        _trabajadores.ListaTrabajadores.Add(otro);
+        _requisitos.Add(Requisito("Formación en altura") with { NoAplicaSujetoIds = [_asignado.Id] });
+        _requisitos.Add(Requisito("Seguro de responsabilidad civil", entidad: "Empresa") with { NoAplicaSujetoIds = [_propia.Id] });
+        Autorizar(incluyeEmpresa: true, trabajadores: [_asignado, otro]);
+
+        var filas = await Leer();
+
+        filas.Where(f => f.Sujeto == SujetoRequerimientoTec.Trabajador).Select(f => f.SujetoId).Should().Equal(otro.Id);
+        filas.Should().ContainSingle(f => f.Sujeto == SujetoRequerimientoTec.Empresa,
+            "en la Empresa contratista solo cuenta el «No aplica» para todos, que la base ya quitó (como la aptitud del Tenant TCE)");
     }
 
     [Fact]

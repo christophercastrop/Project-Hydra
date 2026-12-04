@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Marco.Queries.ObtenerContextoMarco;
+using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -40,6 +41,16 @@ namespace CaeManager.Web.Components.Layout;
 /// y nada se persiste. Las lecturas que fallan cerradas no pasan por aquí (ver <see cref="ObtenerContextoMarcoQuery"/>).
 /// </para>
 ///
+/// <para>
+/// <b>La lista por papel del selector</b> (<see cref="ObtenerListaPorPapelAsync"/>, R-22). La forma
+/// <see cref="ObtenerClientesAutorizadosQuery.PorPapel"/> no entra en el contexto del marco (la piden solo el selector, y
+/// en los ámbitos sin reutilización cada componente del marco la pagaría), pero sigue sus mismas reglas: la misma
+/// clave exacta, la misma caducidad, el mismo descarte con cada Command y el mismo viaje al circuito, con su propia
+/// clave de persistencia y dentro del mismo tope de bytes que el contexto del marco (los dos juntos no pasan de
+/// <see cref="MaximoBytesPersistidos"/>; si no cabe, el circuito vuelve a leerla, como antes). Sin esto, el circuito
+/// tomaba el contexto del marco del prerenderizado y aun así releía la lista entera para el papel.
+/// </para>
+///
 /// Lo que devuelve no autoriza nada: decide qué se ofrece; los endpoints, los Commands y RLS deciden con el dato
 /// vigente (OWASP ASVS 4.0.3 V4.1.1).
 /// </summary>
@@ -47,6 +58,9 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
 {
     /// <summary>Clave del estado persistido (pública para los tests: sin InternalsVisibleTo en CaeManager.Web).</summary>
     public const string ClavePersistencia = "layout-contexto-marco-v1";
+
+    /// <summary>Clave del estado persistido de la lista por papel del selector.</summary>
+    public const string ClavePersistenciaPorPapel = "layout-lista-por-papel-v1";
 
     /// <summary>Tope de Tenants beneficiarios que se persisten para el circuito; con más, el circuito vuelve a leer.</summary>
     public const int MaximoEmpresasPersistidas = 25;
@@ -66,7 +80,18 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
     /// <summary>Lo que el prerenderizado deja al circuito.</summary>
     public sealed record ContextoPersistido(ContextoLectura Contexto, DateTimeOffset Creado, ContextoMarcoDto Marco);
 
-    private sealed record Entrada(ContextoLectura Contexto, DateTimeOffset Creado, Task<ContextoMarcoDto> Tarea);
+    /// <summary>Lo que el prerenderizado deja al circuito de la lista por papel.</summary>
+    public sealed record ListaPorPapelPersistida(
+        ContextoLectura Contexto, DateTimeOffset Creado, IReadOnlyList<ClienteAutorizadoDto> Lista);
+
+    /// <summary>
+    /// Restaurada: se tomó del prerenderizado y no se reenvía. La suscripción al guardado es una para las dos lecturas
+    /// y puede nacer de la otra, así que ya no basta con que nazca de una lectura propia.
+    /// </summary>
+    private sealed record Entrada(ContextoLectura Contexto, DateTimeOffset Creado, Task<ContextoMarcoDto> Tarea, bool Restaurada = false);
+
+    private sealed record EntradaPorPapel(
+        ContextoLectura Contexto, DateTimeOffset Creado, Task<IReadOnlyList<ClienteAutorizadoDto>> Tarea, bool Restaurada);
 
     private readonly IMediator _mediador;
     private readonly IServiceProvider _servicios;
@@ -76,6 +101,8 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
     private readonly object _cerrojo = new();
     private Entrada? _entrada;
     private bool _restauracionIntentada;
+    private EntradaPorPapel? _porPapel;
+    private bool _restauracionPorPapelIntentada;
 
     public ContextoMarcoDelAmbito(IMediator mediador, IServiceProvider servicios)
     {
@@ -132,6 +159,55 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
         }
     }
 
+    /// <summary>
+    /// La lista de <see cref="ObtenerClientesAutorizadosQuery.PorPapel"/> del ámbito actual (la del selector de papel),
+    /// con las mismas reglas de reutilización que <see cref="ObtenerAsync"/>: misma clave exacta, misma caducidad,
+    /// descarte con cada Command y viaje al circuito. Sin clave segura, despacha cada vez, como antes.
+    /// </summary>
+    public async Task<IReadOnlyList<ClienteAutorizadoDto>> ObtenerListaPorPapelAsync(CancellationToken cancellationToken = default)
+    {
+        var contexto = await ResolverContextoAsync();
+        if (contexto is null)
+            return await _mediador.Send(new ObtenerClientesAutorizadosQuery { PorPapel = true }, cancellationToken);
+
+        Task<IReadOnlyList<ClienteAutorizadoDto>> tarea;
+        TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>>? propia = null;
+        lock (_cerrojo)
+        {
+            var ahora = _reloj.GetUtcNow();
+            if (_porPapel is { } entrada && entrada.Contexto == contexto && Vigente(entrada.Creado, ahora))
+                tarea = entrada.Tarea;
+            else if (RestaurarPorPapel(contexto, ahora) is { } restaurada)
+            {
+                _porPapel = restaurada;
+                tarea = restaurada.Tarea;
+            }
+            else
+            {
+                // Como en ObtenerAsync: la entrada antes del despacho, y el despacho fuera del cerrojo.
+                propia = new TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                tarea = propia.Task;
+                _porPapel = new EntradaPorPapel(contexto, ahora, tarea, Restaurada: false);
+                SuscribirPersistencia();
+            }
+        }
+        if (propia is not null)
+            _ = LeerPorPapelAsync(propia);
+
+        try
+        {
+            return await tarea.WaitAsync(cancellationToken);
+        }
+        catch when (tarea.IsFaulted || tarea.IsCanceled)
+        {
+            lock (_cerrojo)
+            {
+                if (ReferenceEquals(_porPapel?.Tarea, tarea)) _porPapel = null;
+            }
+            throw;
+        }
+    }
+
     /// <summary>Lo descarta todo. Lo llama <c>InvalidacionAlcanceBehavior</c> antes y después de cada Command.</summary>
     public void Invalidar()
     {
@@ -141,6 +217,8 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
         {
             _entrada = null;
             _restauracionIntentada = true;
+            _porPapel = null;
+            _restauracionPorPapelIntentada = true;
         }
     }
 
@@ -174,6 +252,43 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
         }
     }
 
+    /// <summary>El despacho compartido de la lista por papel; sin token de quien llama, como <see cref="LeerAsync"/>.</summary>
+    private async Task LeerPorPapelAsync(TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>> propia)
+    {
+        try
+        {
+            propia.TrySetResult(await _mediador.Send(
+                new ObtenerClientesAutorizadosQuery { PorPapel = true }, CancellationToken.None));
+        }
+        catch (OperationCanceledException cancelacion)
+        {
+            propia.TrySetCanceled(cancelacion.CancellationToken);
+        }
+        catch (Exception excepcion)
+        {
+            propia.TrySetException(excepcion);
+        }
+    }
+
+    /// <summary>Lo que dejó el prerenderizado de la lista por papel, con el mismo criterio que <see cref="Restaurar"/>.</summary>
+    private EntradaPorPapel? RestaurarPorPapel(ContextoLectura contexto, DateTimeOffset ahora)
+    {
+        if (_restauracionPorPapelIntentada || _estadoPersistente is null) return null;
+        _restauracionPorPapelIntentada = true;
+        try
+        {
+            return _estadoPersistente.TryTakeFromJson<ListaPorPapelPersistida>(ClavePersistenciaPorPapel, out var anterior)
+                && anterior is not null && anterior.Contexto == contexto && Vigente(anterior.Creado, ahora)
+                && anterior.Lista is not null
+                ? new EntradaPorPapel(contexto, anterior.Creado, Task.FromResult(anterior.Lista), Restaurada: true)
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private bool Vigente(DateTimeOffset creado, DateTimeOffset ahora) =>
         ahora - creado is var edad && edad >= TimeSpan.Zero && edad < MemoPorContexto.Caducidad;
 
@@ -190,7 +305,7 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
             return _estadoPersistente.TryTakeFromJson<ContextoPersistido>(ClavePersistencia, out var anterior)
                 && anterior is not null && anterior.Contexto == contexto && Vigente(anterior.Creado, ahora)
                 && anterior.Marco.ClientesAutorizados is not null && !anterior.Marco.Degradado
-                ? new Entrada(contexto, anterior.Creado, Task.FromResult(anterior.Marco))
+                ? new Entrada(contexto, anterior.Creado, Task.FromResult(anterior.Marco), Restaurada: true)
                 : null;
         }
         catch (Exception)
@@ -221,23 +336,39 @@ public sealed class ContextoMarcoDelAmbito : IMemoPorContexto, IDisposable
 
     private Task PersistirAsync()
     {
-        Entrada? entrada;
-        lock (_cerrojo) entrada = _entrada;
-
-        // Solo lo leído en este ámbito y ya terminado bien. Lo restaurado no se reenvía sin necesidad de marcarlo: la
-        // suscripción solo nace con una lectura propia, que ocurre después del único intento de restaurar y sustituye
-        // a la entrada restaurada, así que con suscripción la entrada guardada nunca es una restaurada. Un contexto
-        // degradado se suelta antes de completarse (LeerAsync), pero esta comprobación va fuera del cerrojo y la
-        // entrada pudo tomarse aún en vuelo: por eso se mira también aquí.
-        if (entrada is not { Tarea.IsCompletedSuccessfully: true } leida
-            || leida.Tarea.Result.Degradado
-            || leida.Tarea.Result.ClientesAutorizados.Count > MaximoEmpresasPersistidas)
-            return Task.CompletedTask;
-
-        var persistido = new ContextoPersistido(leida.Contexto, leida.Creado, leida.Tarea.Result);
-        if (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(persistido).Length <= MaximoBytesPersistidos)
-            _estadoPersistente!.PersistAsJson(ClavePersistencia, persistido);
+        // Todo bajo el cerrojo: un Command (Invalidar) no puede colarse entre la comprobación y el guardado, y lo que se
+        // guarda es lo vigente en el ámbito en ese momento.
+        lock (_cerrojo)
+            PersistirVigente(_entrada, _porPapel);
         return Task.CompletedTask;
+    }
+
+    private void PersistirVigente(Entrada? entrada, EntradaPorPapel? porPapel)
+    {
+        // Solo lo leído en este ámbito y ya terminado bien; lo restaurado no se reenvía. Un contexto degradado se
+        // suelta antes de completarse (LeerAsync), pero la entrada pudo tomarse aún en vuelo: por eso se mira aquí.
+        var bytesUsados = 0;
+        if (entrada is { Restaurada: false, Tarea.IsCompletedSuccessfully: true } leida
+            && !leida.Tarea.Result.Degradado
+            && leida.Tarea.Result.ClientesAutorizados.Count <= MaximoEmpresasPersistidas)
+        {
+            var persistido = new ContextoPersistido(leida.Contexto, leida.Creado, leida.Tarea.Result);
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(persistido).Length;
+            if (bytes <= MaximoBytesPersistidos)
+            {
+                _estadoPersistente!.PersistAsJson(ClavePersistencia, persistido);
+                bytesUsados = bytes;
+            }
+        }
+
+        // La lista por papel, en lo que deje libre el contexto del marco: los dos juntos no pasan del tope.
+        if (porPapel is { Restaurada: false, Tarea.IsCompletedSuccessfully: true } lista
+            && lista.Tarea.Result.Select(c => c.TenantId).Distinct().Count() <= MaximoEmpresasPersistidas)
+        {
+            var persistida = new ListaPorPapelPersistida(lista.Contexto, lista.Creado, lista.Tarea.Result);
+            if (bytesUsados + System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(persistida).Length <= MaximoBytesPersistidos)
+                _estadoPersistente!.PersistAsJson(ClavePersistenciaPorPapel, persistida);
+        }
     }
 
     /// <summary>

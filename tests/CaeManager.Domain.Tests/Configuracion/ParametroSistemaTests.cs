@@ -41,6 +41,28 @@ public class ParametroSistemaTests
         accion.Should().Throw<ArgumentException>();
         parametros.MinutosInactividadSesion.Should().Be(30);
         parametros.ExigeSegundoFactorTodosLosPerfiles.Should().BeFalse();
+        parametros.GeneracionPoliticaExtension.Should().Be(0, "un ajuste rechazado no sube la generación");
+    }
+
+    /// <summary>
+    /// #2294 (decisión del 2026-11-16): la generación de la política de la extensión nace en 0 y la entidad no la cambia
+    /// nunca, ni al acortar el plazo: la sube la base, en una sola sentencia
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>). Una suma en memoria
+    /// perdería subidas concurrentes y una copia rastreada anterior la bajaría al guardarse.
+    /// </summary>
+    [Fact]
+    public void La_entidad_no_cambia_la_generacion_de_la_politica_de_la_extension()
+    {
+        var parametros = new ParametroSistema(30, 15);
+        parametros.GeneracionPoliticaExtension.Should().Be(0, "nace en 0");
+
+        parametros.ActualizarSeguridadAcceso(60, exigeSegundoFactorTodosLosPerfiles: false);
+        parametros.ActualizarSeguridadAcceso(5, exigeSegundoFactorTodosLosPerfiles: true);
+
+        parametros.MinutosInactividadSesion.Should().Be(5);
+        parametros.GeneracionPoliticaExtension.Should().Be(0, "ni acortar el plazo la sube en memoria");
+        typeof(ParametroSistema).GetProperty(nameof(ParametroSistema.GeneracionPoliticaExtension))!.SetMethod!.IsPublic
+            .Should().BeFalse("nadie fuera de la persistencia la escribe");
     }
 
     [Fact]

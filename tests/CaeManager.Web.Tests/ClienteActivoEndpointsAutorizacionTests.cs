@@ -121,13 +121,20 @@ public class ClienteActivoEndpointsAutorizacionTests
     /// <summary>
     /// B-02b (DN-21): con <c>servicio=Inbound</c> el POST solo pide la vía de Operación Inbound, amparada por la línea
     /// Inbound vigente del Tenant TCE y sin DelegacionTenant; nunca cae a la vía de Outbound ni a la heredada.
+    /// Q25, opción B («Solo Inbound», Chris 2026-11-30): el Gestor CAE entra como los perfiles de organización, por la
+    /// Asignación de Operación Inbound del Tenant entero de su Operador CAE, sin Asignación de Cartera; la cartera no cambia
+    /// nada (control). Una operación Inbound cerrada, sin línea o con dimensión de ámbito no abre a nadie.
     /// </summary>
     [Theory]
     [InlineData("con-linea", "Administrador", true)]
     [InlineData("con-linea-y-cartera", "GestorCae", true)]
-    [InlineData("con-linea", "GestorCae", false)]
+    [InlineData("con-linea", "GestorCae", true)]
     [InlineData("sin-linea", "Administrador", false)]
+    [InlineData("sin-linea", "GestorCae", false)]
     [InlineData("cerrada", "Administrador", false)]
+    [InlineData("cerrada", "GestorCae", false)]
+    [InlineData("acotada", "GestorCae", false)]
+    [InlineData("acotada", "Administrador", false)]
     public async Task Con_servicio_Inbound_solo_abre_la_operacion_Inbound_amparada_por_la_linea(string caso, string rol, bool permitido)
     {
         await using var db = await CrearContexto();
@@ -135,6 +142,11 @@ public class ClienteActivoEndpointsAutorizacionTests
         var inbound = AsignacionOperacion.Externa(Destino, Origen, ServicioCae.Inbound, AmbitoAsignacion.Universal,
             ahora.AddDays(-2), null, ahora);
         if (caso == "cerrada") inbound.Cerrar(MotivoCierreAsignacion.Revocada, ahora);
+        // El dominio no construye una operación Inbound externa acotada (Q25, PR-1); una fila así solo llega a la base por
+        // otra vía, y se simula fijando la dimensión por reflexión, como la materializaría EF.
+        if (caso == "acotada")
+            typeof(AsignacionResponsabilidad).GetProperty(nameof(AsignacionResponsabilidad.AmbitoCentroId))!
+                .SetValue(inbound, (Guid?)Guid.NewGuid());
         db.Add(inbound);
         if (caso == "con-linea-y-cartera")
             db.Add(AsignacionCartera.Externa(inbound, Usuario, "GestorCae", AmbitoAsignacion.Universal, ahora.AddDays(-1), null, ahora));

@@ -303,11 +303,14 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
     {
         var mediador = _servicios.GetRequiredService<IMediator>();
 
+        // Cada medida en su propio ámbito de DI, como una petición: el memo Scoped de ParametroSistema empieza vacío en las
+        // dos y la segunda no se ahorra la lectura que hizo la primera.
         async Task<int> ContarAsync()
         {
+            using var alcance = _servicios.CreateScope();
             using var ambito = AmbitoTenantExplicito.Establecer(_tenantA);
             var antes = _contador.Total;
-            var kpis = await mediador.Send(new ObtenerKpisDashboardQuery());
+            var kpis = await alcance.ServiceProvider.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
             kpis.Centros.Should().BeGreaterThan(0);
             return _contador.Total - antes;
         }
@@ -331,13 +334,13 @@ public class KpisCentrosBloqueadosBajoRlsTests : IAsyncLifetime
     [Fact]
     public async Task El_mismo_Trabajador_bloqueado_en_varios_Centros_cuenta_una_vez_y_sin_consultas_por_Centro()
     {
-        var mediador = _servicios.GetRequiredService<IMediator>();
-
+        // Cada medida en su propio ámbito de DI, como una petición (memo Scoped de ParametroSistema vacío en las dos).
         async Task<(KpisDashboardDto Kpis, int Consultas)> MedirAsync()
         {
+            using var alcance = _servicios.CreateScope();
             using var ambito = AmbitoTenantExplicito.Establecer(_tenantC);
             var antes = _contador.Total;
-            var kpis = await mediador.Send(new ObtenerKpisDashboardQuery());
+            var kpis = await alcance.ServiceProvider.GetRequiredService<IMediator>().Send(new ObtenerKpisDashboardQuery());
             return (kpis, _contador.Total - antes);
         }
 

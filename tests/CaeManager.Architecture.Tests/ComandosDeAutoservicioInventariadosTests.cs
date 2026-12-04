@@ -94,8 +94,9 @@ public class ComandosDeAutoservicioInventariadosTests
         {
             var nombre = Path.GetFileName(archivo);
             // IComandoDeControlAcceso.cs lo nombra para explicar por qué la portería no lo lleva.
+            // RegistroLimiteTenantTec.cs lo nombra para dejar pasar el autoservicio en el límite del Tenant TEC (D3 § 3).
             if (nombre is "IComandoDeAutoservicio.cs" or "AutorizacionEscrituraBehavior.cs" or "GuardaPorServicioBehavior.cs"
-                    or "IComandoDeControlAcceso.cs"
+                    or "IComandoDeControlAcceso.cs" or "RegistroLimiteTenantTec.cs"
                 || archivo.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                 || archivo.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
                 continue;

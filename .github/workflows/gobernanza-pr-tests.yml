@@ -26,9 +26,10 @@ name: Gobernanza de PR — prueba del verificador
 # que ese job se intente siquiera cuando el evento no es el suyo — no hay
 # check que publicar, ni gemelo, ni "skipped".
 #
-# A propósito en `pull_request`, NO en `pull_request_target` (ver
-# gobernanza-pr.yml para el porqué de esa elección en el otro job): este
-# job SÍ quiere el código que trae la propia PR — es su función, probar la
+# A propósito en `pull_request`, NO en `pull_request_target` (desde
+# 2026-12-03 gobernanza-pr.yml también usa `pull_request`, pero hace
+# checkout de la base; ver su cabecera): este job SÍ quiere el código que
+# trae la propia PR — es su función, probar la
 # versión del guion que la PR está proponiendo — y hacerlo bajo
 # `pull_request` es seguro porque no hay nada que proteger:
 # `permissions: contents: read` (sin escritura, sin `pull-requests`), ningún
@@ -46,8 +47,7 @@ on:
       # Solo prueba el guion contra el código que trae la PR: no depende de
       # milestone, etiquetas ni del cuerpo, así que no necesita
       # labeled/unlabeled/milestoned/demilestoned/ready_for_review/edited — esos tipos solo
-      # afectan a lo que evalúa gobernanza-pr.yml (pull_request_target, en
-      # su propio fichero).
+      # afectan a lo que evalúa gobernanza-pr.yml (su propio fichero).
 
 # Cancela una ejecución anterior de la MISMA PR ante un push más reciente —
 # no hace falta meter `github.event_name` en el grupo (T4): este fichero

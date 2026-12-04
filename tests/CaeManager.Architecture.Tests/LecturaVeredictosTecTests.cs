@@ -69,7 +69,7 @@ public class LecturaVeredictosTecTests
     public void El_gate_D10_es_el_mismo_texto_que_el_de_los_requerimientos_P0a()
     {
         var p0a = CuerpoDe(
-            new AnadeLecturaRequerimientosTec().UpOperations.OfType<SqlOperation>().Single().Sql,
+            new AlineaLecturaRequerimientosTecConCapas().UpOperations.OfType<SqlOperation>().Single().Sql,
             "CREATE FUNCTION public.app_inbound_tec_requerimientos()");
 
         var gate = GateD10(Cuerpo);

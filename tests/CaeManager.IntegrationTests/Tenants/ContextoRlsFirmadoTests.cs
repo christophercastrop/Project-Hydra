@@ -626,6 +626,7 @@ SELECT p.oid::regprocedure::text, pg_get_functiondef(p.oid)
     [InlineData("ConcesionesPrivilegio")]
     [InlineData("EstadoBootstrapPlataforma")]
     [InlineData("OrdenMenuLateral")]
+    [InlineData("RegistrosAuditoriaPlataforma")]
     public async Task Las_tablas_del_plano_de_plataforma_quedan_en_el_contexto_validado(string tabla)
     {
         var expresiones = (await ExpresionesDePoliticasAsync()).Where(e => e.Tabla == tabla).ToList();

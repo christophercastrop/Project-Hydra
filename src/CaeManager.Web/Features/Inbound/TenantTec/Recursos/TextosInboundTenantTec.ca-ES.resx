@@ -384,6 +384,15 @@
   <data name="NivelClienteEmpresarial" xml:space="preserve">
     <value>Exigències del Client</value>
   </data>
+  <data name="NivelActividad" xml:space="preserve">
+    <value>Activitat</value>
+  </data>
+  <data name="NivelRiesgo" xml:space="preserve">
+    <value>Risc</value>
+  </data>
+  <data name="NivelOtro" xml:space="preserve">
+    <value>Un altre nivell</value>
+  </data>
   <data name="QlAutorizacionTitulo" xml:space="preserve">
     <value>Autorització única de reutilització</value>
   </data>
@@ -432,6 +441,15 @@
   <data name="QlConcedidaPor" xml:space="preserve">
     <value>El {0}, per {1}</value>
   </data>
+  <data name="QlConcedidaEl" xml:space="preserve">
+    <value>El {0}</value>
+  </data>
+  <data name="QlClienteSinNombre" xml:space="preserve">
+    <value>Client sense nom disponible</value>
+  </data>
+  <data name="QlAutorizarNoDisponible" xml:space="preserve">
+    <value>Encara no pots donar l&apos;autorització des d&apos;aquí: estarà disponible quan es publiqui el text que l&apos;acompanya.</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>
   </data>
@@ -452,6 +470,45 @@
   </data>
   <data name="QlLee" xml:space="preserve">
     <value>Llegeix</value>
+  </data>
+  <data name="QlEstadoSinConfirmar" xml:space="preserve">
+    <value>Sense confirmar</value>
+  </data>
+  <data name="QlEstadoRechazado" xml:space="preserve">
+    <value>Rebutjat</value>
+  </data>
+  <data name="QlEstadoSinContrato" xml:space="preserve">
+    <value>Sense contracte en vigor</value>
+  </data>
+  <data name="QlEstadoSinAutorizacion" xml:space="preserve">
+    <value>Pendent de la teva autorització</value>
+  </data>
+  <data name="QlNadaPorAhora" xml:space="preserve">
+    <value>Res de moment</value>
+  </data>
+  <data name="QlRegistroNoDisponible" xml:space="preserve">
+    <value>El registre de lectures encara no està disponible. Quan ho estigui, hi veuràs cada document llegit i quan.</value>
+  </data>
+  <data name="QlSinPermisoTitulo" xml:space="preserve">
+    <value>No tens permís per veure qui llegeix els teus documents</value>
+  </data>
+  <data name="QlSinPermisoDescripcion" xml:space="preserve">
+    <value>El teu usuari no pot veure aquesta pàgina amb l&apos;accés amb què has entrat.</value>
+  </data>
+  <data name="QlErrorYaRevocada" xml:space="preserve">
+    <value>Ja havies revocat la lectura a aquest Client.</value>
+  </data>
+  <data name="QlErrorSinRevocacion" xml:space="preserve">
+    <value>La lectura d&apos;aquest Client ja no està revocada.</value>
+  </data>
+  <data name="QlErrorSinContrato" xml:space="preserve">
+    <value>No tens cap contracte d&apos;accés amb aquest Client.</value>
+  </data>
+  <data name="QlErrorSinPermiso" xml:space="preserve">
+    <value>Només l&apos;Administrador de la teva organització pot canviar qui llegeix els teus documents.</value>
+  </data>
+  <data name="QlErrorSinCuentaPropia" xml:space="preserve">
+    <value>Només un Administrador amb compte en aquesta organització pot autoritzar o retirar la lectura dels seus documents.</value>
   </data>
   <data name="QlLeia" xml:space="preserve">
     <value>Llegia: {0}</value>

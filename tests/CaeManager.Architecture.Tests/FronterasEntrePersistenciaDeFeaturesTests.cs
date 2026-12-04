@@ -53,6 +53,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
     // interfaz de persistencia ajena de la que depende).
     private static readonly HashSet<(string Handler, string Interfaz)> ReferenciasCruzadasPermitidas = new()
     {
+        // Fila de auditoría de cada comprobación de una credencial de acceso físico (O0-1 del plan backend Inbound completo): una
+        // lectura que deja su fila de auditoría, como las de credenciales y exportaciones, por el repositorio de las
+        // lecturas auditadas de Domain/Auditoria (guarda solo esa fila y falla cerrado con cambios ajenos pendientes).
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "IRegistroAccesoDatoSensibleRepository"),
         // El contacto de seguridad cuelga del Tenant beneficiario (decisión del propietario del 2026-10-26: no
         // existe la entidad Cliente comercial TALVEG), así que su entidad y su repositorio viven en Domain/Tenants;
         // la Feature ContactosSeguridad es solo la superficie de commands y queries sobre ese agregado.
@@ -99,6 +103,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // /delegaciones rotula el rol que se ejerce (hallazgo 16, 2026-10-21) con el mismo
         // predicado de operación del Tenant entero que da el acceso (TenantsBeneficiariosAutorizados).
         ("Tenants.ObtenerDelegacionesQueryHandler", "IOperacionesQueryContext"),
+        // La lectura de personas con cartera recorta con la regla común de Outbound
+        // (EquipoDelOperadorCaeExterno.AlcanceDeLecturaAsync): Coordinador CAE y Consulta leen los
+        // Tenants operados enteros, el universo de la vía sin cartera
+        // (TenantsBeneficiariosAutorizados.OperacionesDelTenantEnteroDeLaOrganizacion), que pide
+        // Asignaciones de Operación y Tenants.
+        ("Usuarios.ObtenerPersonasConCarteraQueryHandler", "IOperacionesQueryContext"),
+        ("Usuarios.ObtenerPersonasConCarteraQueryHandler", "ITenantsQueryContext"),
         // Ficha de Vehículo: valida la selección de Trabajadores del mismo Tenant propietario.
         ("Vehiculos.EditarFichaVehiculoCommandHandler", "ITrabajadoresQueryContext"),
         ("Alertas.ObtenerAlertasQueryHandler", "IAsignacionesQueryContext"),
@@ -841,6 +852,19 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // solo por su Id, igual que AsignarTecnicoProyecto.
         ("AutorizacionesLectura.ConcederAutorizacionLecturaCommandHandler", "ITrabajadoresQueryContext"),
         ("AutorizacionesLectura.AsignarTrabajadoresAutorizacionCommandHandler", "ITrabajadoresQueryContext"),
+        // «Quién lee mis documentos» (B-09b): cuenta solo los Trabajadores asignados que no están eliminados ni
+        // anonimizados (C4), por su Id. Solo lectura, del propio Tenant TEC.
+        ("ConsentimientoLectura.ObtenerQuienLeeQueryHandler", "ITrabajadoresQueryContext"),
+        // Asignar un Trabajador a un contrato de acceso (B-09b, PR 2, C4): comprueba que el Trabajador es del propio Tenant
+        // TEC y no está eliminado ni anonimizado, solo por su Id, como AsignarTrabajadoresAutorizacion. No escribe en
+        // Trabajadores.
+        ("ConsentimientoLectura.AsignarTrabajadorContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
+        // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o
+        // ContratoRechazado) en el Tenant TEC, dentro de la misma ITransaccionDeComando: sin fila no hay transición. Solo
+        // inserta por GuardarAsync, como RegistroExportacionService; no lee ni modifica la auditoría.
+        ("ConsentimientoLectura.DecidirContratoAccesoTecCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
+        ("ConsentimientoLectura.DecidirTenantTceCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.
@@ -892,6 +916,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IEmpresasQueryContext"),
+        // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
+        // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
+        ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "IEmpresasQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "ICentrosQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "IEmpresasQueryContext"),
+        ("AccesoFisico.ObtenerPresentesAhoraEnPorteriaQueryHandler", "IUsuarioControlAccesoCentroRepository"),
         // Registrar entrada y salida (AF-06b): reevalúan con el mismo ComprobadorCredencialEnCentro que la comprobación, así que
         // leen lo mismo que ella salvo la razón social. Escriben solo en su propia feature (RegistrosAcceso).
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IUsuarioControlAccesoCentroRepository"),
@@ -916,11 +947,21 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // Cliente empresarial; no lee nada de otro Tenant.
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerAptosHoyDelCentroQueryHandler", "ITiposDocumentoQueryContext"),
+        // Informe de cumplimiento (IN-53a): el mismo valorador de requisitos que «Aptos hoy» (plantillas y tipos), más el nombre
+        // del Centro y de la Empresa contratista local de cada fila, solo para pintar.
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "IEmpresasQueryContext"),
+        ("ContratosAcceso.ObtenerInformeCumplimientoInboundQueryHandler", "ICentrosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
+        // Configuración de Inbound del Tenant TCE (IN-40b): la entidad vive en Domain.Inbound.Configuracion y las
+        // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
+        // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.
+        ("ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler", "IConfiguracionInboundTenantRepository"),
         // Plantillas de requisitos del Tenant TCE (B-14): un requisito se acredita con un Tipo de documento del catálogo
         // propio y puede adoptar un requisito del catálogo base; el alta comprueba que la Actividad, el riesgo, el Centro o
         // la Empresa Cliente empresarial existen, solo por su Id. El requisito propio crea su Tipo de documento.

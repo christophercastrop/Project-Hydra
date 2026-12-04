@@ -41,12 +41,21 @@
 # actualizaciones automáticas de seguridad (automated-security-fixes). El
 # 2026-11-30 las dos estaban DESACTIVADAS en el repositorio personal: hasta que
 # se activen, no llega ninguna PR de seguridad, con o sin esta pausa.
+#
+# COOLDOWN de 7 días en los tres ecosistemas (2026-11-30): una versión nueva no
+# se propone hasta que lleva una semana publicada, para no adoptar el mismo día
+# un paquete comprometido que se retira a las pocas horas. Lo exige zizmor
+# (dependabot-cooldown) desde que analiza `.github` entero y no solo los
+# workflows. Como la pausa, solo afecta a las actualizaciones de VERSIÓN: las de
+# seguridad no esperan.
 version: 2
 updates:
   - package-ecosystem: "nuget"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7 # ver la cabecera (zizmor, dependabot-cooldown)
     labels:
       - "dependencies"
       - ".NET"
@@ -144,6 +153,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7 # ver la cabecera (zizmor, dependabot-cooldown)
     labels:
       - "dependencies"
       - "docker"
@@ -163,6 +174,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7 # ver la cabecera (zizmor, dependabot-cooldown)
     labels:
       - "dependencies"
       - "github_actions"
