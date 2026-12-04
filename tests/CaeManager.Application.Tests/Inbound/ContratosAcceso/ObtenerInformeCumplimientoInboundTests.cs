@@ -165,6 +165,22 @@ public class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task Un_contrato_sin_participacion_vigente_y_vinculada_no_entra_en_el_informe_aunque_la_columna_siga_vinculada()
+    {
+        // IN-44, parte 2c1: el universo del informe es el del gate. Montajes se retira hoy (D3: el día de la retirada ya no
+        // cuenta) y la Empresa contratista que la releva no está vinculada con ningún Tenant TEC; ContratosAcceso.TenantContratistaId
+        // sigue con valor, así que el filtro por la columna lo contaría.
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        _contrato.RetirarParticipacion(_montajes.Id, DateOnly.FromDateTime(Ahora.UtcDateTime), _usuario, Ahora.UtcDateTime);
+        _contrato.TenantContratistaId.Should().NotBeNull("control: la columna de compatibilidad sigue vinculada");
+
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        (await Consultar()).Should().BeEquivalentTo(InformeCumplimientoInboundDto.Vacio);
+    }
+
+    [Fact]
     public async Task La_peticion_no_lleva_ninguna_coordenada_de_Tenant_ni_de_Centro()
     {
         // La RLS aísla a otro Tenant TCE en la base (no se modela aquí); lo que sí se fija es que la petición no puede

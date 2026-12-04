@@ -53,6 +53,108 @@ public class ParticipacionContratoAccesoTests
         contrato.EmpresaContratistaId.Should().Be(primera, "la columna de compatibilidad sigue siendo la del alta");
     }
 
+    // ---------------------------------------------------------------- IN-44, parte 2c1: vigencia (D3) y Tenant TEC
+
+    [Fact]
+    public void Una_participacion_Activa_cuenta_desde_su_alta_y_no_antes()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var futura = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(5));
+
+        futura.VigenteEn(Inicio.AddDays(4)).Should().BeFalse("todavía no ha empezado");
+        futura.VigenteEn(Inicio.AddDays(5)).Should().BeTrue("el día del alta ya cuenta");
+        futura.VigenteEn(Fin.AddDays(30)).Should().BeTrue("la participación no mira el fin del contrato: eso lo decide el contrato");
+    }
+
+    [Fact]
+    public void Una_Retirada_cuenta_hasta_la_vispera_de_su_retirada_y_el_dia_de_la_retirada_ya_no()
+    {
+        var primera = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        contrato.RetirarParticipacion(primera, Inicio.AddDays(5), Usuario, Ahora);
+        var retirada = contrato.Participaciones.Single(p => p.EmpresaContratistaId == primera);
+
+        retirada.VigenteEn(Inicio.AddDays(-1)).Should().BeFalse("antes del alta");
+        retirada.VigenteEn(Inicio).Should().BeTrue();
+        retirada.VigenteEn(Inicio.AddDays(4)).Should().BeTrue("la víspera de la retirada es el último día que cuenta");
+        retirada.VigenteEn(Inicio.AddDays(5)).Should().BeFalse("D3: deja de contar el mismo día de la retirada");
+        retirada.VigenteEn(Inicio.AddDays(6)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Una_Anulada_no_cuenta_ningun_dia()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var segunda = Guid.NewGuid();
+        var anulada = contrato.AnadirParticipacion(segunda, Inicio.AddDays(15));
+        contrato.AnularParticipacion(segunda, Usuario, Ahora);
+
+        anulada.Estado.Should().Be(EstadoParticipacionContrato.Anulada);
+        anulada.VigenteEn(Inicio.AddDays(14)).Should().BeFalse();
+        anulada.VigenteEn(Inicio.AddDays(15)).Should().BeFalse("ni siquiera el día en que habría empezado");
+        anulada.VigenteEn(Inicio.AddDays(20)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Vincular_el_contrato_refleja_el_Tenant_TEC_solo_en_las_participaciones_de_su_Empresa_contratista()
+    {
+        var primera = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        var deOtra = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        var tenantTec = Guid.NewGuid();
+        contrato.Participaciones.Should().OnlyContain(p => p.TenantContratistaId == null, "sin vincular, ninguna lo tiene");
+
+        contrato.VincularTenantContratista(tenantTec);
+
+        contrato.Participaciones.Single(p => p.EmpresaContratistaId == primera).TenantContratistaId.Should().Be(tenantTec);
+        deOtra.TenantContratistaId.Should().BeNull("la participación de otra Empresa contratista todavía no admite vínculo");
+    }
+
+    [Fact]
+    public void La_Empresa_contratista_del_contrato_que_vuelve_trae_su_Tenant_TEC_y_otra_Empresa_no()
+    {
+        var primera = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        var tenantTec = Guid.NewGuid();
+        contrato.VincularTenantContratista(tenantTec);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio).TenantContratistaId.Should().BeNull();
+        contrato.RetirarParticipacion(primera, Inicio.AddDays(2), Usuario, Ahora);
+
+        var vuelve = contrato.AnadirParticipacion(primera, Inicio.AddDays(3));
+
+        vuelve.TenantContratistaId.Should().Be(tenantTec);
+    }
+
+    [Fact]
+    public void La_participacion_vigente_de_un_Tenant_TEC_es_la_suya_y_solo_mientras_cuenta()
+    {
+        var primera = Guid.NewGuid();
+        var contrato = Contrato(primera);
+        var tenantTec = Guid.NewGuid();
+        contrato.VincularTenantContratista(tenantTec);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+
+        contrato.ParticipacionVigenteDe(tenantTec, Inicio.AddDays(3))!.EmpresaContratistaId.Should().Be(primera);
+        contrato.ParticipacionVigenteDe(Guid.NewGuid(), Inicio.AddDays(3)).Should().BeNull("otro Tenant TEC no tiene participación en este contrato");
+        contrato.ParticipacionVigenteDe(tenantTec, Inicio.AddDays(-1)).Should().BeNull("antes del alta");
+
+        contrato.RetirarParticipacion(primera, Inicio.AddDays(5), Usuario, Ahora);
+
+        contrato.ParticipacionVigenteDe(tenantTec, Inicio.AddDays(4)).Should().NotBeNull("la víspera de la retirada todavía cuenta");
+        contrato.ParticipacionVigenteDe(tenantTec, Inicio.AddDays(5)).Should()
+            .BeNull("retirada: la otra participación del contrato sigue activa, pero no es de este Tenant TEC");
+        contrato.TenantContratistaId.Should().Be(tenantTec, "la columna de compatibilidad sigue vinculada y ya no decide");
+    }
+
+    [Fact]
+    public void Un_contrato_sin_vincular_no_da_participacion_vigente_a_ningun_Tenant()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+
+        contrato.ParticipacionVigenteDe(Guid.NewGuid(), Inicio.AddDays(3)).Should().BeNull();
+    }
+
     [Fact]
     public void Anadir_rechaza_al_Cliente_empresarial_y_una_Empresa_vacia()
     {

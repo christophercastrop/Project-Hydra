@@ -60,7 +60,8 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
 
     /// <summary>
     /// La participación de <see cref="EmpresaContratistaId"/> en <see cref="ContratoAccesoId"/> que ampara el registro (IN-44,
-    /// parte 2b2). El dominio todavía no la recibe: mientras la aptitud no evalúe por participación (parte 2c), la escribe la
+    /// parte 2b2). El dominio todavía no la recibe: la aptitud ya decide por participación (parte 2c1) y le da al registro la
+    /// Empresa contratista de la participación vigente, pero hasta la parte 2c2 la participación de la fila la escribe la
     /// base al insertar (disparador <c>TR_RegistrosAcceso_Participacion</c>), con la participación no anulada de esa Empresa
     /// contratista en el contrato que ya había empezado el día de negocio del registro: la activa o, si ya salió, la más
     /// reciente; si ninguna había empezado, la activa no eliminada y, si no, la más reciente. Por eso aquí queda null tras guardar una fila nueva

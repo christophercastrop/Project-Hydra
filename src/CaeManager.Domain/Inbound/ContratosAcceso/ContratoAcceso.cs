@@ -68,7 +68,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// La Empresa contratista con la que se dio de alta el contrato, que es la de su primera participación
     /// (<see cref="Participaciones"/>). No cambia aunque esa participación se retire. Desde la parte 2a de IN-44,
     /// <c>AlcanceEmpresasContratistas</c> y el filtro por Empresa contratista de <c>ObtenerContratosAccesoQuery</c> leen las
-    /// participaciones; el resto de lectores de Application la leen todavía, a la espera de las partes 2b y 2c.
+    /// participaciones, y desde la parte 2c1 la aptitud y la comprobación de credencial citan la Empresa contratista de la
+    /// participación vigente. El resto de lectores de Application la leen todavía.
     /// </summary>
     // shortcut: columna de compatibilidad hasta la parte 2 de IN-44, se retira cuando todos los lectores pasen por la participación
     public Guid EmpresaContratistaId { get; private set; }
@@ -204,6 +205,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
                 "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
+        // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
+        if (empresaContratistaId == EmpresaContratistaId && TenantContratistaId is { } tenantContratista)
+            participacion.ReflejarTenantContratista(tenantContratista);
         _participaciones.Add(participacion);
         RenovarVersion();
         return participacion;
@@ -483,10 +487,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <para>
     /// Desde IN-44, parte 2b1, la base copia este vínculo a las participaciones de <see cref="EmpresaContratistaId"/>
     /// (<see cref="ParticipacionContratoAcceso.TenantContratistaId"/>, disparador
-    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor. Los lectores de Application siguen
-    /// decidiendo por esta columna; la lectura entre Tenants de la base (funciones <c>app_inbound_*</c>) decide desde la
-    /// parte 2b3 por la participación vigente, así que retirar o anular la participación cierra esa lectura aunque esta
-    /// columna siga vinculada.
+    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor; este método lo refleja en las que el
+    /// contrato tenga cargadas. La lectura entre Tenants de la base (funciones <c>app_inbound_*</c>) decide desde la parte
+    /// 2b3 por la participación vigente, y desde la parte 2c1 también la aptitud y la comprobación de credencial
+    /// (<see cref="ParticipacionVigenteDe"/>), así que retirar o anular la participación cierra esa lectura y ese acceso
+    /// aunque esta columna siga vinculada. El universo de contratos del informe de cumplimiento también sale de la
+    /// participación (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>), aunque su recuento aún no separa por Tenant TEC
+    /// (#116). Los demás lectores de Application siguen decidiendo por esta columna.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)
@@ -501,6 +508,22 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
                 "El contrato de acceso ya está vinculado con el Tenant de la Empresa contratista: para corregirlo, cierra este contrato y crea otro.");
 
         TenantContratistaId = tenantContratistaId;
+        foreach (var participacion in _participaciones.Where(p => p.EmpresaContratistaId == EmpresaContratistaId))
+            participacion.ReflejarTenantContratista(tenantContratistaId);
+    }
+
+    /// <summary>
+    /// La participación con la que el Tenant TEC <paramref name="tenantContratistaId"/> cuenta en este contrato en
+    /// <paramref name="dia"/> (IN-44, D1 y D3): la única vigente (<see cref="ParticipacionContratoAcceso.VigenteEn"/>) con
+    /// ese <see cref="ParticipacionContratoAcceso.TenantContratistaId"/>. <c>null</c> si no tiene ninguna (retirada, anulada,
+    /// sin empezar o de otro Tenant TEC) y también si tiene más de una: no se elige entre dos, falla cerrado. No mira la
+    /// vigencia del contrato (<see cref="VigenteEn"/>). Necesita <see cref="Participaciones"/> cargadas: sin ellas responde
+    /// <c>null</c>.
+    /// </summary>
+    public ParticipacionContratoAcceso? ParticipacionVigenteDe(Guid tenantContratistaId, DateOnly dia)
+    {
+        var suyas = _participaciones.Where(p => p.TenantContratistaId == tenantContratistaId && p.VigenteEn(dia)).Take(2).ToList();
+        return suyas.Count == 1 ? suyas[0] : null;
     }
 
     /// <summary>
