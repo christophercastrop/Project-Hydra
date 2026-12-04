@@ -45,9 +45,11 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly Guid _usuarioTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private Guid _activo;
+    private Guid _cliente;
     private Guid _centro;
     private Guid _requisitoCentro;
     private Guid _requisitoN3;
@@ -145,6 +147,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
 
+            _cliente = cliente.Id;
             _centro = centro.Id;
             _requisitoCentro = requisitoCentro.Id;
             _requisitoN3 = requisitoN3.Id;
@@ -260,6 +263,70 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
 
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.ContratoAccesoId).Distinct().Should().Equal(
             [_activo], "VigenteEn incluye el día de inicio y el de fin");
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_eliminado_no_oculta_el_requisito_ni_para_todos_ni_para_un_Trabajador()
+    {
+        // Un Trabajador del propio Tenant TEC: si no lo fuera, la lectura lo dejaría fuera por el Tenant y no por la baja.
+        Guid trabajador;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            contexto.Empresas.Add(propia);
+            await contexto.SaveChangesAsync();
+            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
+            contexto.Trabajadores.Add(pilar);
+            await contexto.SaveChangesAsync();
+            trabajador = pilar.Id;
+        }
+
+        // Los dos «No aplica» del requisito del Centro (de Trabajador y no N1), vigentes y eliminados. Dos días de margen: el
+        // día de la función sale de now().
+        Guid paraTodos, paraElTrabajador;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var respaldo = Documento.DeEmpresa(_cliente, _tipoN3, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
+            contexto.Documentos.Add(respaldo);
+            await contexto.SaveChangesAsync();
+            var requisito = await contexto.RequisitosPlantilla.SingleAsync(r => r.Id == _requisitoCentro);
+            ExcepcionRequisito NoAplicaEliminado(Guid? sujeto)
+            {
+                var excepcion = ExcepcionRequisito.Marcar(_activo, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz",
+                    "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy);
+                excepcion.MarcarComoEliminado(_usuarioTce);
+                return excepcion;
+            }
+
+            var todos = NoAplicaEliminado(null);
+            var delTrabajador = NoAplicaEliminado(trabajador);
+            contexto.ExcepcionesRequisito.AddRange(todos, delTrabajador);
+            await contexto.SaveChangesAsync();
+            (paraTodos, paraElTrabajador) = (todos.Id, delTrabajador.Id);
+        }
+
+        async Task<Fila?> RequisitoDelCentro() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).SingleOrDefault(f => f.RequisitoId == _requisitoCentro);
+
+        var fila = await RequisitoDelCentro();
+        fila.Should().NotBeNull("un «No aplica» para todos eliminado no quita la fila");
+        fila!.NoAplicaSujetoIds.Should().BeEmpty("un «No aplica» de un Trabajador eliminado no se le aplica");
+
+        // Control: lo único que los dejaba fuera era la baja. Se restauran con la identidad propietaria, uno a uno.
+        async Task Restaurar(Guid excepcion)
+        {
+            await using var conexion = new NpgsqlConnection(_cadena);
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                """UPDATE public."ExcepcionesRequisito" SET "EstaEliminado" = false WHERE "Id" = @id;""", conexion);
+            comando.Parameters.AddWithValue("id", excepcion);
+            (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await Restaurar(paraElTrabajador);
+        (await RequisitoDelCentro())!.NoAplicaSujetoIds.Should().Equal([trabajador], "control: sin la baja, el Trabajador lo tiene");
+        await Restaurar(paraTodos);
+        (await RequisitoDelCentro()).Should().BeNull("control: sin la baja, el «No aplica» para todos quita la fila");
     }
 
     [Fact]
@@ -442,7 +509,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         Guid ContratoAccesoId, string TenantTceNombre, Guid CentroId, string CentroNombre, string ClienteEmpresarialNombre,
         Guid RequisitoId, Guid TipoDocumentoId, string TipoDocumentoNombre, string Entidad, string? Criterio, string ModoVigencia,
         int? VigenciaMeses, int? ToleranciaDias, bool BloqueaAcceso, string AmbitoDocumento, string CapaPlantilla, string SePideA,
-        int TiposContratacion);
+        int TiposContratacion, Guid[] NoAplicaSujetoIds);
 
     private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null)
     {
@@ -470,7 +537,8 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
                 lector.GetGuid(5), lector.GetGuid(6), lector.GetString(7), lector.GetString(8),
                 lector.IsDBNull(9) ? null : lector.GetString(9), lector.GetString(10),
                 lector.IsDBNull(11) ? null : lector.GetInt32(11), lector.IsDBNull(12) ? null : lector.GetInt32(12),
-                lector.GetBoolean(13), lector.GetString(14), lector.GetString(15), lector.GetString(16), lector.GetInt32(17)));
+                lector.GetBoolean(13), lector.GetString(14), lector.GetString(15), lector.GetString(16), lector.GetInt32(17),
+                lector.GetFieldValue<Guid[]>(20)));
         }
 
         return filas;

@@ -384,6 +384,15 @@
   <data name="NivelClienteEmpresarial" xml:space="preserve">
     <value>Exigencias del Cliente</value>
   </data>
+  <data name="NivelActividad" xml:space="preserve">
+    <value>Actividad</value>
+  </data>
+  <data name="NivelRiesgo" xml:space="preserve">
+    <value>Riesgo</value>
+  </data>
+  <data name="NivelOtro" xml:space="preserve">
+    <value>Otro nivel</value>
+  </data>
   <data name="QlAutorizacionTitulo" xml:space="preserve">
     <value>Autorización única de reutilización</value>
   </data>

@@ -123,6 +123,22 @@ public class LecturaRequerimientosTecTests
     }
 
     [Fact]
+    public void Un_No_aplica_eliminado_no_cuenta_y_solo_el_que_no_nombra_sujeto_quita_la_fila()
+    {
+        // Las dos lecturas de ExcepcionesRequisito (la que quita la fila y la que reúne los Trabajadores con No aplica) leen
+        // solo No aplica sin borrar del propio requisito; solo la que quita la fila exige que no nombre sujeto. Recuento
+        // exacto: si una de las dos pierde la cláusula, el recuento baja y esto se pone en rojo.
+        Regex.Matches(Cuerpo, Regex.Escape("FROM public.\"ExcepcionesRequisito\" e")).Should().HaveCount(2);
+        Regex.Matches(Cuerpo, Regex.Escape("e.\"TenantId\" = c.\"TenantId\"")).Should().HaveCount(2);
+        Regex.Matches(Cuerpo, Regex.Escape("AND e.\"RequisitoId\" = r.\"Id\"")).Should().HaveCount(2);
+        Regex.Matches(Cuerpo, Regex.Escape("AND NOT e.\"EstaEliminado\"")).Should().HaveCount(2);
+        Regex.Matches(Cuerpo, Regex.Escape("e.\"SujetoId\" IS NULL")).Should().ContainSingle();
+        Cuerpo.Should().Contain("AND e.\"RequisitoId\" = r.\"Id\" AND e.\"SujetoId\" IS NULL AND NOT e.\"EstaEliminado\"")
+            .And.Contain("AND e.\"RequisitoId\" = r.\"Id\" AND NOT e.\"EstaEliminado\"");
+        Regex.Matches(Cuerpo, Regex.Escape("AND NOT a.\"EstaEliminado\"")).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Ninguna_columna_del_resultado_identifica_a_una_persona_ni_explica_un_ajuste_o_un_No_aplica()
     {
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
