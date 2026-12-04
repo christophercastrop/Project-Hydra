@@ -4,6 +4,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Subcontratas;
@@ -34,7 +35,10 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// confirmar, Suspendido, Finalizado, Cancelado, Rechazado y uno Activo sin vincular con su Tenant TEC); y dos plantillas
 /// de requisitos de B-14 (las de un Centro y las exigencias del Cliente empresarial).</item>
 /// <item><b>Tenants TEC</b>: la Empresa propia, Trabajadores con su documentación en varios estados de vigencia y, donde el
-/// contrato lo admite, la autorización de lectura al Tenant TCE (una vigente con Trabajadores y una revocada).</item>
+/// contrato lo admite, la lectura del Tenant TCE de B-09a2: el consentimiento único, la confirmación del Tenant TCE y la
+/// asignación de Trabajadores a cada contrato y su Centro (una vigente y una retirada); y, solo para el menú y
+/// Requerimientos del Tenant TEC hasta B-09b, la autorización M1 de cada contrato (una vigente y una revocada), que ya no da
+/// lectura entre Tenants.</item>
 /// </list>
 ///
 /// <para>
@@ -49,9 +53,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// pendientes de revisión legal. Los requisitos sembrados son propios del Tenant TCE o exigencias del Cliente empresarial,
 /// sin requisito base.</item>
 /// <item>Las evidencias Inbound (validado, rechazado): solo nacen de leer el documento original del Tenant TEC a través del
-/// contrato y la autorización (<c>RegistrarEvidenciaInboundCommand</c>), y su modelo no tiene «por validar», «incompleto» ni
+/// contrato y la lectura del Tenant TCE (<c>RegistrarEvidenciaInboundCommand</c>), y su modelo no tiene «por validar», «incompleto» ni
 /// «vencido en tolerancia». Los documentos originales del Tenant TEC sí se siembran, en varios estados de vigencia, y los
-/// del Tenant TEC Montajes Moncayo (el de la autorización de lectura) llevan un PDF de prueba adjunto (<see cref="InboundDemoPdf"/>),
+/// del Tenant TEC Montajes Moncayo (el de la lectura del Tenant TCE) llevan un PDF de prueba adjunto (<see cref="InboundDemoPdf"/>),
 /// para que el Gestor CAE pueda validarlos en directo: sin archivo, el registro de la Evidencia lo rechaza.</item>
 /// <item>Dos estados no tienen Command todavía: rechazar por el Tenant TEC (B-09) y suspender (B-18). El Rechazado y el
 /// Suspendido usan los métodos de dominio <see cref="ContratoAcceso.RechazarPorTenantContratista"/> y
@@ -83,9 +87,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 ///
 /// <para>
 /// <b>Frontera.</b> No toca RLS ni autorización. Cada fila se escribe dentro del <see cref="AmbitoTenantExplicito"/> del
-/// Tenant que la posee: el contrato de acceso, su historial y las plantillas en el Tenant TCE; la autorización de lectura,
-/// en el Tenant TEC que la concede. Ninguna escritura cruza de Tenant: el Tenant TEC del contrato y el contrato de la
-/// autorización son Ids, como en el producto. La cartera pasa por el mismo <see cref="AsignacionesOperativasWriter"/> que la
+/// Tenant que la posee: el contrato de acceso, su historial y las plantillas en el Tenant TCE; el consentimiento, la
+/// confirmación del Tenant TCE, las asignaciones y las autorizaciones M1, en el Tenant TEC que decide. Ninguna escritura cruza de Tenant: el Tenant
+/// TEC del contrato, y el contrato y su Centro de las asignaciones, son Ids, como en el producto. La cartera pasa por el mismo <see cref="AsignacionesOperativasWriter"/> que la
 /// aplicación. Los PDF de prueba se guardan por el almacén de la aplicación dentro del ámbito del Tenant TEC que los posee.
 /// Es Composición en el registro de módulos: compone el aprovisionamiento de la demo con las tablas Inbound.
 /// </para>
@@ -93,6 +97,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 public static class InboundDemoSeeder
 {
     public const string ClaveConfiguracion = "DatosPrueba:Inbound:Activo";
+
+    /// <summary>La versión del texto del consentimiento de lectura que registra la siembra: sin contenido legal, solo la marca.</summary>
+    public const string VersionTextoConsentimiento = "siembra-demo";
 
     public const string NombreTenantTce = "Logística Delta Sur S.A. (Inbound demo)";
     public const string NombreTenantMoncayo = "Montajes Moncayo S.L. (Inbound demo)";
@@ -120,7 +127,7 @@ public static class InboundDemoSeeder
 
     /// <summary>
     /// Las notas de cada contrato sembrado, únicas en el Tenant TCE: con ellas la siembra reencuentra sus contratos en otro
-    /// arranque (el Tenant TEC necesita su Id para la autorización) sin una columna propia.
+    /// arranque (el Tenant TEC necesita su Id y su Centro para las asignaciones) sin una columna propia.
     /// </summary>
     public static class Contratos
     {
@@ -308,7 +315,7 @@ public static class InboundDemoSeeder
         // ── Tenant TCE ───────────────────────────────────────────────────────────────────────────────────────────
         // Los contratos de la siembra de cada Tenant TEC, por sus Notas. Solo los vinculados con ese Tenant TEC y, si el
         // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
-        var contratosPorTec = new Dictionary<Guid, Dictionary<string, Guid>>();
+        var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
         bool tceSembrado;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
@@ -332,17 +339,19 @@ public static class InboundDemoSeeder
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             var deLaSiembra = await dbContext.ContratosAcceso
                 .Where(c => c.Notas != null && Contratos.Todas.Contains(c.Notas) && c.TenantContratistaId != null)
-                .Select(c => new { c.Id, Notas = c.Notas!, Tec = c.TenantContratistaId!.Value, c.FechaInicio })
+                .Select(c => new { c.Id, c.CentroId, Notas = c.Notas!, Tec = c.TenantContratistaId!.Value, c.FechaInicio })
                 .ToListAsync(cancellationToken);
             foreach (var grupo in deLaSiembra.GroupBy(c => c.Tec))
                 contratosPorTec[grupo.Key] = grupo.GroupBy(c => c.Notas)
-                    .ToDictionary(g => g.Key, g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).First().Id);
+                    .ToDictionary(
+                        g => g.Key,
+                        g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).Select(c => new ContratoSembrado(c.Id, c.CentroId)).First());
             dbContext.ChangeTracker.Clear();
         }
 
         // ── Tenants TEC ──────────────────────────────────────────────────────────────────────────────────────────
         // Después del Tenant TCE y solo si quedó sembrado: un Tenant TEC sembrado sin sus contratos se quedaría para siempre
-        // sin sus autorizaciones de lectura, porque a partir de ahí ya cuenta como sembrado.
+        // sin su lectura (consentimiento, confirmación y asignaciones), porque a partir de ahí ya cuenta como sembrado.
         if (!tceSembrado)
         {
             logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
@@ -358,13 +367,13 @@ public static class InboundDemoSeeder
                 var yaSembrado = await dbContext.Trabajadores.IgnoreQueryFilters().AnyAsync(t => t.TenantId == tec.Id, cancellationToken) || await dbContext.Documentos.IgnoreQueryFilters().AnyAsync(d => d.TenantId == tec.Id, cancellationToken);
                 if (!yaSembrado)
                 {
-                    var contratos = contratosPorTec.GetValueOrDefault(tec.Id) ?? new Dictionary<string, Guid>();
+                    var contratos = contratosPorTec.GetValueOrDefault(tec.Id) ?? new Dictionary<string, ContratoSembrado>();
                     await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
-                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo).ConstruirAsync(c), cancellationToken);
+                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo, logger).ConstruirAsync(c), cancellationToken);
                 }
                 dbContext.ChangeTracker.Clear();
 
-                // El único Tenant TEC con una autorización de lectura al Tenant TCE: sus Documentos son los que el Gestor CAE
+                // El único Tenant TEC con asignaciones de lectura para el Tenant TCE: sus Documentos son los que el Gestor CAE
                 // puede abrir, y solo con archivo llegan a una Evidencia.
                 if (tec.RazonSocial == Moncayo)
                     await AdjuntarArchivosDePruebaAsync(dbContext, almacen, tec.Id, cancellationToken);
@@ -377,6 +386,9 @@ public static class InboundDemoSeeder
     }
 
     private sealed record TenantTec(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
+
+    /// <summary>Un contrato de la siembra leído en el Tenant TCE: su Id y su Centro actual, el de las asignaciones (B-09a2).</summary>
+    private sealed record ContratoSembrado(Guid Id, Guid CentroId);
 
     /// <summary>Los Tenants TEC del lote, en el orden en que se aprovisionan (su índice fija el CIF y los DNI).</summary>
     internal static readonly IReadOnlyList<(string NombreTenant, string RazonSocial, int Indice)> TenantsTec =
@@ -651,10 +663,16 @@ public static class InboundDemoSeeder
 
     /// <summary>
     /// Un Tenant TEC: Empresa propia, Trabajadores con documentación en varios estados y, si tiene contrato vinculado que lo
-    /// admita, la autorización de lectura al Tenant TCE.
+    /// admita, la lectura del Tenant TCE tal como la exige B-09a2: el consentimiento único del Tenant TEC, la confirmación del
+    /// Tenant TCE y la asignación de sus Trabajadores a cada contrato y a su Centro. Las mismas entidades de dominio que usan
+    /// los Commands del Tenant TEC (<c>DarConsentimientoLectura</c>, <c>DecidirTenantTce</c> y
+    /// <c>AsignarTrabajadorContratoAcceso</c>), todas por su Usuario único, el Administrador del Tenant TEC. Concede además las
+    /// autorizaciones de lectura M1 de antes de B-09a2, que ya no dan lectura entre Tenants, solo para el menú y Requerimientos
+    /// del Tenant TEC hasta B-09b.
     /// </summary>
     private sealed class ConstructorTec(
-        CaeManagerDbContext db, DateOnly hoy, TenantTec tec, Guid tceId, IReadOnlyDictionary<string, Guid> contratos, string tipoBloqueante)
+        CaeManagerDbContext db, DateOnly hoy, TenantTec tec, Guid tceId, IReadOnlyDictionary<string, ContratoSembrado> contratos,
+        string tipoBloqueante, ILogger logger)
     {
         // Personas inventadas, tres por Tenant TEC en el orden en que se aprovisionan.
         private static readonly (string Nombre, string Apellidos)[,] Personas =
@@ -677,7 +695,7 @@ public static class InboundDemoSeeder
             var porDni = await db.Trabajadores
                 .Where(t => t.Dni != null && dnis.Contains(t.Dni))
                 .ToDictionaryAsync(t => t.Dni!, t => t.Id, cancellationToken);
-            await AutorizacionesAsync(dnis.Select(d => porDni[d]).ToList(), cancellationToken);
+            await LecturaAsync(dnis.Select(d => porDni[d]).ToList(), cancellationToken);
         }
 
         private async Task DocumentacionAsync(Empresa propia, IReadOnlyList<string> dnis, CancellationToken cancellationToken)
@@ -719,50 +737,94 @@ public static class InboundDemoSeeder
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        private async Task AutorizacionesAsync(IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
+        /// <summary>
+        /// La lectura del Tenant TCE, solo en Montajes Moncayo: su consentimiento único y la confirmación del Tenant TCE, desde
+        /// el día en que empezó su contrato más antiguo; dos de sus tres Trabajadores asignados al contrato Activo y su Centro,
+        /// y el tercero asignado al contrato Finalizado y retirado al terminar la obra. Como en el producto desde B-09a2, sin
+        /// ninguna asignación el Tenant TCE solo lee los Documentos de la Empresa propia. El consentimiento y la confirmación se
+        /// siembran siempre; las asignaciones, contrato a contrato, y se avisa en el log del contrato que no se encuentre. Con
+        /// cada contrato va también su autorización M1 (vigente la del Activo, revocada la del Finalizado), solo para la
+        /// presentación del Tenant TEC hasta B-09b.
+        /// </summary>
+        private async Task LecturaAsync(IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
         {
             if (tec.RazonSocial != Moncayo)
                 return;
 
-            // Vigente, con Documentos de Empresa y dos de los tres Trabajadores, ligada al contrato Activo.
-            await AutorizacionAsync(Contratos.MoncayoActivo, incluyeDocumentosEmpresa: true, hoy.AddDays(-120), vigenciaHasta: null,
-                [trabajadores[0], trabajadores[1]], revocar: false, cancellationToken);
+            // El consentimiento y la confirmación se siembran siempre: no dependen de ningún contrato.
+            var desdeUtc = hoy.AddDays(-300).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            db.ConsentimientosLecturaDocumental.Add(
+                ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc));
+            db.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tceId, tec.UsuarioUnicoId, desdeUtc));
 
-            // Revocada al terminar la obra del contrato Finalizado.
-            await AutorizacionAsync(Contratos.MoncayoFinalizado, incluyeDocumentosEmpresa: false, hoy.AddDays(-300), hoy.AddDays(-20),
-                [trabajadores[2]], revocar: true, cancellationToken);
-        }
-
-        /// <summary>
-        /// Una autorización por contrato: se concede con sus Trabajadores en un guardado y, si toca, se revoca en otro, porque
-        /// la base solo admite la revocación como UPDATE de sus columnas y no deja tocar los Trabajadores de una revocada. Si
-        /// una pasada se corta entre los dos, la siguiente encuentra la autorización y completa la revocación.
-        /// </summary>
-        private async Task AutorizacionAsync(
-            string notasContrato, bool incluyeDocumentosEmpresa, DateOnly vigenciaDesde, DateOnly? vigenciaHasta,
-            IReadOnlyList<Guid> trabajadores, bool revocar, CancellationToken cancellationToken)
-        {
-            if (!contratos.TryGetValue(notasContrato, out var contratoId))
-                return;
-
-            var autorizacion = await db.AutorizacionesLecturaDocumental
-                .FirstOrDefaultAsync(a => a.TenantDestinatarioId == tceId && a.ContratoAccesoId == contratoId, cancellationToken);
-            if (autorizacion is null)
+            AsignacionTrabajadorContratoAcceso Asignar(ContratoSembrado contrato, Guid trabajadorId, DateOnly desde)
             {
-                autorizacion = AutorizacionLecturaDocumental.Conceder(
-                    tceId, contratoId, incluyeDocumentosEmpresa, vigenciaDesde, vigenciaHasta,
+                var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                    tceId, contrato.Id, contrato.CentroId, trabajadorId, tec.UsuarioUnicoId,
+                    desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                db.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+                return asignacion;
+            }
+
+            // shortcut: M1 solo para el menú y Requerimientos del Tenant TEC, quitar con B-09b
+            // La autorización M1 ya no da lectura entre Tenants (las funciones de lectura usan app_inbound_lectura_del_contrato),
+            // pero el lado del Tenant TEC todavía la lee: el grupo «Mis Clientes» del menú (TieneAutorizacionLecturaConcedidaQuery)
+            // y Requerimientos (ObtenerRequerimientosTecQuery). Sin ella, Montajes Moncayo no vería ni el menú ni sus
+            // requerimientos. Se siembra como antes de B-09a2, junto al consentimiento: con el consentimiento presente,
+            // InboundDemoAdministrativa no la toma por datos de otra versión.
+            AutorizacionLecturaDocumental ConcederM1(
+                ContratoSembrado contrato, bool incluyeDocumentosEmpresa, DateOnly vigenciaDesde, DateOnly? vigenciaHasta,
+                IEnumerable<Guid> trabajadoresM1)
+            {
+                var autorizacion = AutorizacionLecturaDocumental.Conceder(
+                    tceId, contrato.Id, incluyeDocumentosEmpresa, vigenciaDesde, vigenciaHasta,
                     tec.UsuarioUnicoId, vigenciaDesde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
                 db.AutorizacionesLecturaDocumental.Add(autorizacion);
-                foreach (var trabajadorId in trabajadores)
+                foreach (var trabajadorId in trabajadoresM1)
                     db.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(trabajadorId));
-                await db.SaveChangesAsync(cancellationToken);
+                return autorizacion;
             }
 
-            if (revocar && !autorizacion.EstaRevocada)
+            // Cada contrato por separado: si el revisor cambió las Notas de uno tras una pasada cortada, ya no se reencuentra
+            // por ellas; se omiten solo sus asignaciones (y su autorización M1) y se avisa (la pasada entera va en una
+            // transacción, así que no deja nada a medias).
+            // Vigentes: dos de los tres Trabajadores, ligados al contrato Activo y a su Centro; la M1, con los Documentos de
+            // Empresa y esos dos Trabajadores.
+            if (contratos.TryGetValue(Contratos.MoncayoActivo, out var activo))
             {
-                autorizacion.Revocar(tec.UsuarioUnicoId, (vigenciaHasta ?? hoy).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-                await db.SaveChangesAsync(cancellationToken);
+                Asignar(activo, trabajadores[0], hoy.AddDays(-120));
+                Asignar(activo, trabajadores[1], hoy.AddDays(-120));
+                ConcederM1(activo, incluyeDocumentosEmpresa: true, hoy.AddDays(-120), vigenciaHasta: null,
+                    [trabajadores[0], trabajadores[1]]);
             }
+            else
+                logger.LogWarning(
+                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    tec.RazonSocial, Contratos.MoncayoActivo);
+
+            // Retirada al terminar la obra del contrato Finalizado, y su M1 revocada ese día. La base solo admite la retirada y
+            // la revocación como UPDATE de una fila ya guardada (ninguna nace retirada ni revocada), así que van en un segundo
+            // guardado, en la misma transacción.
+            AsignacionTrabajadorContratoAcceso? alTerminar = null;
+            AutorizacionLecturaDocumental? m1AlTerminar = null;
+            if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
+            {
+                alTerminar = Asignar(finalizado, trabajadores[2], hoy.AddDays(-300));
+                m1AlTerminar = ConcederM1(finalizado, incluyeDocumentosEmpresa: false, hoy.AddDays(-300), hoy.AddDays(-20),
+                    [trabajadores[2]]);
+            }
+            else
+                logger.LogWarning(
+                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    tec.RazonSocial, Contratos.MoncayoFinalizado);
+            await db.SaveChangesAsync(cancellationToken);
+
+            if (alTerminar is null || m1AlTerminar is null)
+                return;
+            var alTerminarUtc = hoy.AddDays(-20).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            alTerminar.Retirar(tec.UsuarioUnicoId, alTerminarUtc);
+            m1AlTerminar.Revocar(tec.UsuarioUnicoId, alTerminarUtc);
+            await db.SaveChangesAsync(cancellationToken);
         }
     }
 }

@@ -8,9 +8,6 @@ using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.ContratosAcceso;
-using CaeManager.Domain.Inbound.EvidenciasInbound;
-using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -115,17 +112,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return InformeCumplimientoInboundDto.Vacio;
 
-        // Sin lecturas con seguimiento: el DbContext del circuito vive mucho y no refrescaría un veredicto de otra sesión.
         var hoy = DiaDeNegocio.Hoy();
-        var centroIds = await contratosContext.ContratosAcceso.AsNoTracking()
-            .Where(c => c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
-            .Where(ContratoAcceso.EstaVigenteEn(hoy))
-            .Select(c => c.CentroId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var centrosVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
-        if (centrosVisibles is not null)
-            centroIds = centroIds.Where(centrosVisibles.Contains).ToList();
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
         if (centroIds.Count == 0)
             return InformeCumplimientoInboundDto.Vacio;
 
@@ -168,67 +156,27 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             centros, centros.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, c) => suma.Sumar(c.Total)));
     }
 
-    /// <summary>El recuento por Empresa contratista de los contratos que cuentan en el Centro.</summary>
+    /// <summary>
+    /// El recuento por Empresa contratista de los contratos que cuentan en el Centro y que el actor ve. Qué es al día lo decide el
+    /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
+    /// </summary>
     private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
-        var contratos = new List<ContratoAcceso>();
-        foreach (var contrato in candidatos)
-        {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-                contratos.Add(contrato);
-        }
-
-        if (contratos.Count == 0)
-            return [];
-
-        var contratoIds = contratos.Select(c => c.Id).ToList();
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
-            .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .ToListAsync(cancellationToken);
-        var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-            contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
-            contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
-            cancellationToken);
-        // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
-        // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
-        // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale
-        // del valorador Apto y marcado, y aquí cuenta al día (DECISION_LOG 2026-11-26, «Como cumplido»).
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
-
+        var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
-        foreach (var contrato in contratos)
+        foreach (var (contrato, requisitos) in contratos)
         {
-            var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
-                exigencias.De(contrato, EntidadRequisito.Empresa, null), delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
-                SujetoDelRequisitoInbound.EmpresaContratista);
-            var evaluadasTrabajadores = new List<RequisitoValorado>();
-            foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
-            {
-                // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
-                var propias = porTrabajador.ToList();
-                var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                evaluadasTrabajadores.AddRange(ValoradorRequisitoInbound.Evaluar(
-                    exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
-                    SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet()));
-            }
-
+            var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
+            var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
             var recuento = new RecuentoCumplimientoInbound(
-                evaluadasEmpresa.Count(AlDia), evaluadasEmpresa.Count(e => !AlDia(e)),
-                evaluadasTrabajadores.Count(AlDia), evaluadasTrabajadores.Count(e => !AlDia(e)));
+                deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
+                deTrabajadores.Count(ValoracionCumplimientoInbound.AlDia), deTrabajadores.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
             porEmpresa[contrato.EmpresaContratistaId] =
                 porEmpresa.TryGetValue(contrato.EmpresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }
 
         return porEmpresa;
     }
-
-    /// <summary>
-    /// Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10). Un requisito con «No aplica» vigente en todos
-    /// sus niveles sale del valorador Apto, así que cuenta al día.
-    /// </summary>
-    private static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
 }

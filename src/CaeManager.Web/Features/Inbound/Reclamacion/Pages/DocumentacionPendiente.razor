@@ -1,0 +1,151 @@
+@page "/inbound/documentacion-pendiente"
+@* Pantalla «Documentación pendiente» (maqueta Reclamar): lo que el Gestor CAE tiene que reclamar a cada Empresa contratista, con lo
+   que ya está vencido o en tolerancia y lo que vence de hoy a 30 días (ObtenerReclamacionRequisitosInboundQuery, IN-52a, en modo
+   Proximos30Dias; las olas exactas de 30, 15 y 7 días son del reclamo automático diario). Sin menú hasta que haya envío (Chris,
+   2026-12-02, «Sin menú hasta que envíe»). Sin
+   prerender, como el resto de listados interactivos. Los roles son los de «Documentos por validar»: la consulta pide además
+   ValidarInbound y la Asignación de Cartera, y sin ellas devuelve vacío, no un error; el rol de control de acceso, el de consulta y
+   el rol Cliente no entran y Routes.razor los lleva a «Acceso denegado». Solo lectura: el envío del correo es de Comunicaciones y
+   no hay todavía un contacto de reclamación legible, así que «Reclamar documentación» se muestra deshabilitada con su motivo
+   (la misma mecánica que AvisoVistaPrevia, con el texto que corresponde a esta pantalla, que sí guarda y lee de verdad). *@
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Web.Features.Inbound.Reclamacion.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosDocumentacionPendiente> Textos
+
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["TituloPagina"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Grupo="@Textos["Grupo"]" Titulo="@Textos["TituloPagina"]" Contador="@(HayDatos ? Visibles.Count : null)" />
+    <p class="inbound-secundario" data-pieza="subtitulo">@Textos["Subtitulo"]</p>
+    <BandaAccion Tono="TonoBanda.Neutro"><span id="@IdAvisoSinEnvio" data-pieza="aviso-sin-envio">@Textos["AvisoSinEnvio"]</span></BandaAccion>
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="4" />
+    }
+    else if (_error)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else if (_empresas.Count == 0)
+    {
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]" />
+    }
+    else
+    {
+        @* Buscador propio y no BarraFiltros: la barra obliga a recordar la vista y a guardar filtros (ratchets de listados con barra), que
+           necesitan una Pantalla admitida en Application; aquí solo se busca por nombre sobre lo ya cargado. *@
+        <div class="dpe-buscador">
+            <CampoTexto Etiqueta="@Textos["BuscadorEtiqueta"]" Placeholder="@Textos["BuscadorPlaceholder"]" Valor="@_busqueda" ValorChanged="v => _busqueda = v" />
+        </div>
+        <p class="inbound-secundario" data-pieza="resumen">@Textos["Resumen", TotalPendientes, TotalProximos]</p>
+
+        @if (Visibles.Count == 0)
+        {
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCoincidenciaTitulo"]" Descripcion="@Textos["SinCoincidenciaDescripcion"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="QuitarFiltro">@Textos["QuitarFiltros"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else
+        {
+            <TarjetaListado>
+                <Contenido>
+                    <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">
+                        <thead><tr>
+                            <th scope="col">@Textos["ColEmpresa"]</th>
+                            <th scope="col">@Textos["ColPendientes"]</th>
+                            <th scope="col">@Textos["ColProximos"]</th>
+                            <th scope="col"><span class="dpe-solo-lector">@Textos["ColAcciones"]</span></th>
+                        </tr></thead>
+                        @foreach (var empresa in Visibles)
+                        {
+                            var abierta = _abiertas.Contains(empresa.EmpresaContratistaId);
+                            var nombre = string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["SujetoEmpresa"].Value : empresa.EmpresaContratista;
+                            var idDetalle = IdDetalle(empresa.EmpresaContratistaId);
+                            <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
+                                <tr>
+                                    <th scope="row" class="dpe-cabecera-fila"><span class="dpe-empresa">@nombre</span></th>
+                                    <td data-celda="pendientes">
+                                        @if (empresa.Pendientes.Count == 0)
+                                        {
+                                            <span class="inbound-secundario">@Textos["Ninguno"]</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="dpe-urgente">@TextoPendientes(empresa)</span>
+                                        }
+                                    </td>
+                                    <td data-celda="proximos">
+                                        @if (empresa.Avisos.Count == 0)
+                                        {
+                                            <span class="inbound-secundario">@Textos["Ninguno"]</span>
+                                        }
+                                        else
+                                        {
+                                            @TextoProximos(empresa)
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="dpe-acciones">
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(abierta ? "true" : "false")"
+                                                   aria-controls="@idDetalle" aria-label="@(abierta ? Textos["OcultarDocumentosDe", nombre].Value : Textos["VerDocumentosDe", nombre].Value)"
+                                                   OnClick="() => Alternar(empresa.EmpresaContratistaId)">@(abierta ? Textos["OcultarDocumentos"] : Textos["VerDocumentos"])</Boton>
+                                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="true" title="@Textos["AvisoSinEnvio"]"
+                                                   aria-describedby="@IdAvisoSinEnvio" aria-label="@Textos["ReclamarA", nombre].Value">@Textos["Reclamar"]</Boton>
+                                        </div>
+                                    </td>
+                                </tr>
+                                @if (abierta)
+                                {
+                                    <tr id="@idDetalle" class="dpe-detalle" data-detalle="@empresa.EmpresaContratistaId">
+                                        <td colspan="4">
+                                            @if (empresa.Pendientes.Count > 0)
+                                            {
+                                                <span class="inbound-secundario">@Textos["DetallePendientes"]</span>
+                                                <ul>
+                                                    @foreach (var p in empresa.Pendientes)
+                                                    {
+                                                        <li>
+                                                            <span class="dpe-requisito">@p.Requisito</span>
+                                                            <span class="inbound-secundario">@Sujeto(p.Sujeto, p.Trabajador)</span>
+                                                            @if (CausaDe(p) is { } causa)
+                                                            {
+                                                                <Badge Tono="@(p.EnTolerancia ? TonoBadge.Advertencia : TonoBadge.Peligro)" Tamano="TamanoBadge.Pequeno">@causa</Badge>
+                                                            }
+                                                        </li>
+                                                    }
+                                                </ul>
+                                            }
+                                            @if (empresa.Avisos.Count > 0)
+                                            {
+                                                <span class="inbound-secundario">@Textos["DetalleProximos"]</span>
+                                                <ul>
+                                                    @foreach (var a in empresa.Avisos)
+                                                    {
+                                                        <li>
+                                                            <span class="dpe-requisito">@a.Requisito</span>
+                                                            <span class="inbound-secundario">@Sujeto(a.Sujeto, a.Trabajador)</span>
+                                                            <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@CuandoVence(a)</Badge>
+                                                        </li>
+                                                    }
+                                                </ul>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        }
+                    </table>
+                </Contenido>
+            </TarjetaListado>
+        }
+    }
+</div>
+</LimiteDeErrores>

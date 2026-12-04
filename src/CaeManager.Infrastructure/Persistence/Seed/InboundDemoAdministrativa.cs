@@ -313,8 +313,9 @@ public static class InboundDemoAdministrativa
     /// <summary>
     /// Un Tenant del lote que ya existe (con su marcador: los que no lo llevan ya se han rechazado) solo se completa si sus
     /// datos son de esta versión: sin tipos de salud en su catálogo (D7) y, en un Tenant TEC, sin una Empresa propia con
-    /// otro CIF. Tampoco si sus cuentas del lote son de otro dominio: con otro <see cref="ClaveDominioCorreo"/> la siembra
-    /// crearía un segundo juego de cuentas en un Tenant ya sembrado, sin la cartera ni las autorizaciones del primero. Si no,
+    /// otro CIF ni autorizaciones de lectura del modelo M1 sin el consentimiento único (sembrado antes de B-09a2). No retira
+    /// nada: el mensaje pide retirar los Tenants de demo y volver a sembrar. Tampoco si sus cuentas del lote son de otro dominio: con otro <see cref="ClaveDominioCorreo"/> la siembra
+    /// crearía un segundo juego de cuentas en un Tenant ya sembrado, sin la cartera ni la lectura del primero. Si no,
     /// se niega con su nombre y no se escribe en ninguno.
     /// </summary>
     internal static async Task RechazarDatosDeOtraVersionAsync(CaeManagerDbContext dbContext, string dominio, CancellationToken cancellationToken)
@@ -335,7 +336,13 @@ public static class InboundDemoAdministrativa
                     && await dbContext.Empresas.AnyAsync(cancellationToken)
                     && !await dbContext.Empresas.AnyAsync(e => e.Cif == cifEsperado, cancellationToken);
 
-                if (conSalud || conOtroCif)
+                // Un Tenant TEC sembrado antes de B-09a2 (#126): con autorizaciones de lectura del modelo M1 y sin el consentimiento
+                // único. La siembra de esta versión ya no le añadiría la lectura (cuenta como sembrado), y el Tenant TCE no leería.
+                var conLecturaM1 = cifEsperado is not null
+                    && await dbContext.AutorizacionesLecturaDocumental.AnyAsync(cancellationToken)
+                    && !await dbContext.ConsentimientosLecturaDocumental.AnyAsync(cancellationToken);
+
+                if (conSalud || conOtroCif || conLecturaM1)
                     deOtraVersion.Add(nombre);
 
                 // Las cuentas del Tenant (la RLS de AspNetUsers las acota a su ámbito): una del lote en otro dominio.
@@ -349,7 +356,8 @@ public static class InboundDemoAdministrativa
         if (deOtraVersion.Count > 0)
             throw new InvalidOperationException(
                 $"Los Tenants «{string.Join("», «", deOtraVersion)}» tienen datos de otra versión de la siembra Inbound (tipos de documento " +
-                "de salud en su catálogo o una Empresa propia con otro CIF): hay que retirarlos (--retirar-tenant-demo) antes de sembrar. " +
+                "de salud en su catálogo, una Empresa propia con otro CIF, o autorizaciones de lectura del modelo M1 sin el consentimiento " +
+                "único de B-09a2): hay que retirar los Tenants de demo (--retirar-tenant-demo) y volver a sembrar. " +
                 "La siembra se niega y no escribe nada.");
         if (deOtroDominio.Count > 0)
             throw new InvalidOperationException(
@@ -527,18 +535,31 @@ public static class InboundDemoAdministrativa
                     var trabajadores = await dbContext.Trabajadores.CountAsync(cancellationToken);
                     var documentos = await dbContext.Documentos.Operativos().CountAsync(cancellationToken);
                     var sinArchivo = await dbContext.Documentos.Operativos().CountAsync(d => d.ArchivoUrl == null, cancellationToken);
-                    var autorizaciones = await dbContext.AutorizacionesLecturaDocumental.ToListAsync(cancellationToken);
+                    // La lectura del Tenant TCE desde B-09a2: el consentimiento único, la confirmación del Tenant TCE y las
+                    // asignaciones de Trabajadores a contrato y Centro. La autorización M1 ya no da lectura entre Tenants, pero
+                    // se siembra para el menú y Requerimientos del Tenant TEC hasta B-09b: una vigente y una revocada.
+                    var consentimientos = await dbContext.ConsentimientosLecturaDocumental.ToListAsync(cancellationToken);
+                    var confirmaciones = await dbContext.ConfirmacionesTenantTce.CountAsync(cancellationToken);
+                    var asignaciones = await dbContext.AsignacionesTrabajadorContratoAcceso.ToListAsync(cancellationToken);
+                    var autorizacionesM1 = await dbContext.AutorizacionesLecturaDocumental.ToListAsync(cancellationToken);
                     var esMoncayo = nombre == InboundDemoSeeder.NombreTenantMoncayo;
 
                     Esperar(nombre, "Trabajadores", trabajadores, 3);
                     Esperar(nombre, "Documentos", documentos, 9);
-                    Esperar(nombre, "autorizaciones de lectura", autorizaciones.Count, esMoncayo ? 2 : 0);
-                    Esperar(nombre, "autorizaciones de lectura revocadas", autorizaciones.Count(a => a.EstaRevocada), esMoncayo ? 1 : 0);
+                    Esperar(nombre, "consentimientos de lectura", consentimientos.Count, esMoncayo ? 1 : 0);
+                    Esperar(nombre, "consentimientos de lectura revocados", consentimientos.Count(c => c.EstaRevocado), 0);
+                    Esperar(nombre, "confirmaciones del Tenant TCE", confirmaciones, esMoncayo ? 1 : 0);
+                    Esperar(nombre, "asignaciones de Trabajadores", asignaciones.Count, esMoncayo ? 3 : 0);
+                    Esperar(nombre, "asignaciones de Trabajadores retiradas", asignaciones.Count(a => !a.EstaVigente), esMoncayo ? 1 : 0);
+                    Esperar(nombre, "autorizaciones de lectura M1", autorizacionesM1.Count, esMoncayo ? 2 : 0);
+                    Esperar(nombre, "autorizaciones de lectura M1 revocadas", autorizacionesM1.Count(a => a.EstaRevocada), esMoncayo ? 1 : 0);
                     if (esMoncayo)
                         Esperar(nombre, "Documentos sin el PDF de prueba", sinArchivo, 0);
 
                     medido.Add($"  Tenant TEC «{nombre}»: Trabajadores {trabajadores}, Documentos {documentos} (sin PDF {sinArchivo}), " +
-                               $"autorizaciones de lectura {autorizaciones.Count} (revocadas {autorizaciones.Count(a => a.EstaRevocada)}), tipos de salud {tiposDeSalud}.");
+                               $"consentimientos de lectura {consentimientos.Count}, confirmaciones {confirmaciones}, " +
+                               $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}), " +
+                               $"autorizaciones M1 {autorizacionesM1.Count} (revocadas {autorizacionesM1.Count(a => a.EstaRevocada)}), tipos de salud {tiposDeSalud}.");
                 }
             }
 

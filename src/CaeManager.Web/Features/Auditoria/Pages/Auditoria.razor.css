@@ -17,6 +17,20 @@
     color: var(--color-text-muted);
 }
 
+/* Impersonación: Usuario simulado y Actor real, cada uno en su línea con su rótulo discreto. */
+.actor-auditoria {
+    display: block;
+}
+
+.actor-real-auditoria {
+    color: var(--color-text-muted);
+}
+
+.etiqueta-actor-auditoria {
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
 .columna-acciones-auditoria,
 .celda-acciones-auditoria {
     text-align: right;

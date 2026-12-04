@@ -107,11 +107,14 @@ public static class AuditoriaEndpoints
     private static string? EntidadParaElRastro(string? entidad) =>
         string.IsNullOrWhiteSpace(entidad) ? null : EntidadesDelDominio.Contains(entidad) ? entidad : "otro";
 
+    // La comprobación de credencial guarda un tipo de entidad que no es una clase del Domain: el filtro de la pantalla lo ofrece.
     private static readonly HashSet<string> EntidadesDelDominio =
-        typeof(RegistroAuditoria).Assembly.GetExportedTypes().Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        typeof(RegistroAuditoria).Assembly.GetExportedTypes().Select(t => t.Name)
+            .Append(RegistroAuditoria.EntidadTipoComprobacionCredencial).ToHashSet(StringComparer.Ordinal);
 
     public static async Task<IResult> ExportarAsync(
-        string? entidad, string? desde, string? hasta, IMediator mediator, [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion, CancellationToken cancellationToken)
+        string? entidad, string? desde, string? hasta, IMediator mediator, [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion,
+        [Microsoft.AspNetCore.Mvc.FromServices] Microsoft.Extensions.Localization.IStringLocalizer<Recursos.TextosAuditoria> textos, CancellationToken cancellationToken)
     {
         // Sin «desde»/«hasta» exporta todo el historial (contrato de siempre); la pantalla de
         // Auditoría los envía siempre con el rango que muestra, para que el Excel sea lo que se ve.
@@ -119,14 +122,22 @@ public static class AuditoriaEndpoints
         var fechaHasta = RangoFechasAuditoria.Interpretar(hasta);
 
         using var libro = new XLWorkbook();
-        var hoja = libro.Worksheets.Add("Auditoría");
+        // Cabeceras y rótulos en el idioma de quien exporta (TextosAuditoria, es-ES y ca-ES), los mismos que la pantalla.
+        var hoja = libro.Worksheets.Add(textos["ExcelHoja"].Value);
 
         // La hoja sale de la aplicación y una celda de Excel no lleva zona: se
         // rotula para que nadie la lea como UTC ni como la hora de su equipo.
-        hoja.Cell(1, 1).Value = "Fecha (hora peninsular)";
-        hoja.Cell(1, 2).Value = "Entidad";
-        hoja.Cell(1, 3).Value = "Acción";
-        hoja.Cell(1, 4).Value = "Usuario";
+        hoja.Cell(1, 1).Value = textos["ExcelColumnaFecha"].Value;
+        hoja.Cell(1, 2).Value = textos["ExcelColumnaEntidad"].Value;
+        hoja.Cell(1, 3).Value = textos["ExcelColumnaAccion"].Value;
+        // Con una impersonación esta columna es el Usuario simulado, y la cabecera lo dice; quien estaba detrás del teclado
+        // va aparte. Sin impersonación la celda del Actor real queda vacía: el Actor real es el de esta columna.
+        hoja.Cell(1, 4).Value = textos["ExcelColumnaUsuario"].Value;
+        hoja.Cell(1, 5).Value = textos["ActorReal"].Value;
+        // La columna Entidad lleva el rótulo, y un tipo sin rótulo sale como «Otro tipo de registro». La copia de auditoría no
+        // puede perder qué cambió: el tipo tal como está guardado y el identificador del registro van en sus propias columnas.
+        hoja.Cell(1, 6).Value = textos["ExcelColumnaTipoRegistrado"].Value;
+        hoja.Cell(1, 7).Value = textos["ExcelColumnaIdentificadorRegistro"].Value;
         hoja.Row(1).Style.Font.Bold = true;
 
         // Pagina en lotes en vez de TamanoPagina: int.MaxValue (P2.7): no
@@ -156,10 +167,31 @@ public static class AuditoriaEndpoints
                 usuariosPorId[registro.UsuarioId.Value] = nombreUsuario;
             }
 
+            var actorReal = string.Empty;
+            if (registro.HayUsuarioSimulado)
+            {
+                var idActorReal = registro.ActorRealUsuarioId!.Value;
+                if (!usuariosPorId.TryGetValue(idActorReal, out var nombreActorReal))
+                {
+                    nombreActorReal = await NombreDeCuentaAsync(mediator, idActorReal, cancellationToken);
+                    usuariosPorId[idActorReal] = nombreActorReal;
+                }
+
+                // Una cuenta que Identity no devuelve no se declara «eliminada»: desde aquí no se distingue de otra organización.
+                // Una lectura privilegiada sin registrar devuelve cadena vacía: con impersonación eso tampoco puede leerse
+                // como «sin impersonación», así que se rotula igual.
+                actorReal = nombreActorReal is CuentaNoEncontrada or "" ? textos["ActorRealNombreNoDisponible"].Value : nombreActorReal;
+            }
+
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
-            hoja.Cell(fila, 2).Value = registro.EntidadTipo;
-            hoja.Cell(fila, 3).Value = registro.Accion;
-            hoja.Cell(fila, 4).Value = nombreUsuario;
+            // Mismo criterio que la pantalla: sin rótulo, un texto genérico; el valor técnico va en las columnas 6 y 7.
+            hoja.Cell(fila, 2).Value = RotulosAuditoria.Entidad(textos, registro.EntidadTipo);
+            hoja.Cell(fila, 3).Value = RotulosAuditoria.Accion(textos, registro.Accion);
+            // Un nombre que no se sirve (lectura privilegiada sin registrar) se rotula como en la pantalla y en el Actor real.
+            hoja.Cell(fila, 4).Value = nombreUsuario is "" ? textos["ActorRealNombreNoDisponible"].Value : nombreUsuario;
+            hoja.Cell(fila, 5).Value = actorReal;
+            hoja.Cell(fila, 6).Value = registro.EntidadTipo;
+            hoja.Cell(fila, 7).Value = registro.EntidadId.ToString();
             fila++;
         }
 
@@ -193,17 +225,20 @@ public static class AuditoriaEndpoints
             "auditoria.xlsx");
     }
 
+    private const string CuentaNoEncontrada = "(usuario eliminado)";
+
     /// <summary>
     /// Nombre para la columna «Usuario» de la exportación. Bajo una Sesión Privilegiada cuya
-    /// lectura no quedó registrada (issue #2001) el nombre no se sirve: la celda queda vacía en vez
-    /// de tumbar la exportación con un 500. Pública para poder probarla (sin InternalsVisibleTo).
+    /// lectura no quedó registrada (issue #2001) el nombre no se sirve: devuelve cadena vacía en vez
+    /// de tumbar la exportación con un 500, y la exportación la rotula «Nombre no disponible», como la
+    /// pantalla. Pública para poder probarla (sin InternalsVisibleTo).
     /// </summary>
     public static async Task<string> NombreDeCuentaAsync(IMediator mediator, Guid usuarioId, CancellationToken cancellationToken)
     {
         try
         {
             var usuario = await mediator.Send(new ObtenerNombreCuentaQuery(usuarioId), cancellationToken);
-            return usuario?.NombreCompleto ?? usuario?.Email ?? "(usuario eliminado)";
+            return usuario?.NombreCompleto ?? usuario?.Email ?? CuentaNoEncontrada;
         }
         catch (LecturaPrivilegiadaNoRegistradaException)
         {

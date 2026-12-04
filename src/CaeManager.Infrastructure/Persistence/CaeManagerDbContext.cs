@@ -88,6 +88,7 @@ public class CaeManagerDbContext(
         CaeManager.Application.Plataforma.IPlataformaQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
+        CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
         CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext,
         CaeManager.Application.Inbound.AccesoFisico.Bitacora.IBitacoraAccesoQueryContext,
@@ -347,6 +348,7 @@ public class CaeManagerDbContext(
     // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
     // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.
     public DbSet<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound> PendientesValidacionInbound => Set<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound>();
+    IQueryable<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound> CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext.PendientesValidacionInbound => PendientesValidacionInbound;
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();

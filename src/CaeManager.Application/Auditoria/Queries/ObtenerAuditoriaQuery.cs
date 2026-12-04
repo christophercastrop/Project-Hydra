@@ -60,6 +60,12 @@ public record ObtenerAuditoriaQuery(
 /// de una de Consulta. Application sigue sin conocer Identity/RoleManager
 /// (vive en Infrastructure): expone el Id crudo, Web lo resuelve a nombre.
 /// </param>
+/// <param name="ActorRealUsuarioId">
+/// Quien estaba detrás del teclado (<c>RegistroAuditoria.ActorRealUsuarioId</c>). <see cref="UsuarioId"/> es el autor
+/// efectivo, el Usuario simulado durante una impersonación; sin este Id la pantalla no puede separarlos y atribuiría la
+/// acción solo al simulado (contrato de lenguaje). Nulo en las filas anteriores a esa columna y en los guardados sin
+/// identidad resuelta.
+/// </param>
 public record RegistroAuditoriaListaDto(
     Guid Id,
     string EntidadTipo,
@@ -69,7 +75,17 @@ public record RegistroAuditoriaListaDto(
     DateTime FechaUtc,
     bool PuedeRestaurar,
     bool TieneArchivoAnterior,
-    Guid? RolId = null);
+    Guid? RolId = null,
+    Guid? ActorRealUsuarioId = null)
+{
+    /// <summary>
+    /// Hubo un Usuario simulado: el autor efectivo (<see cref="UsuarioId"/>) y quien estaba detrás del teclado son personas
+    /// distintas. El interceptor escribe <c>UsuarioId = UsuarioSimulado ?? ActorReal</c>, así que un autor nulo no deja un
+    /// Actor real aparte, y una fila anterior a la columna (Actor real nulo) no tiene nada que separar. Una sola definición
+    /// para la pantalla y la exportación a Excel.
+    /// </summary>
+    public bool HayUsuarioSimulado => ActorRealUsuarioId is { } real && UsuarioId is { } efectivo && real != efectivo;
+}
 
 /// <summary>
 /// Detalle completo de una fila de auditoría, con el snapshot JSON —usado
@@ -171,6 +187,7 @@ public class ObtenerAuditoriaQueryHandler(
                 r.EntidadId,
                 r.Accion,
                 r.UsuarioId,
+                r.ActorRealUsuarioId,
                 r.FechaUtc,
                 EsCandidataARestaurar =
                     EntidadesRestaurables.Contains(r.EntidadTipo) && r.Accion == "Modificado"
@@ -216,7 +233,8 @@ public class ObtenerAuditoriaQueryHandler(
                     && siguenEliminadasHoy.TryGetValue(r.EntidadTipo, out var idsEliminados)
                     && idsEliminados.Contains(r.EntidadId),
                 r.TieneArchivoAnteriorCandidato,
-                ExtraerRolId(r.JsonRolDeUsuario)))
+                ExtraerRolId(r.JsonRolDeUsuario),
+                r.ActorRealUsuarioId))
             .ToList();
 
         return new ResultadoPaginado<RegistroAuditoriaListaDto>(elementos, total, request.Pagina, request.TamanoPagina);

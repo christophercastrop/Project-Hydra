@@ -276,6 +276,71 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
             "JsonRolDeUsuario solo se computa para EntidadTipo == \"RolDeUsuario\", nunca para \"Usuario\"");
     }
 
+    /// <summary>
+    /// Contrato de lenguaje: en una impersonación el Actor real y el Usuario simulado van separados y la acción nunca se
+    /// atribuye solo al simulado. La pantalla y el Excel los separan con <c>ActorRealUsuarioId</c>, que la consulta
+    /// proyecta desde la base en dos sitios (la proyección SQL y la construcción del DTO). Sin este test, proyectar
+    /// <c>null</c> en cualquiera de los dos dejaba toda la suite en verde y la fila atribuida solo al Usuario simulado.
+    /// </summary>
+    [Fact]
+    public async Task Con_un_Usuario_simulado_la_consulta_proyecta_el_Actor_real_desde_la_base()
+    {
+        var entidadId = Guid.NewGuid();
+        var usuarioSimulado = Guid.NewGuid();
+        var actorReal = Guid.NewGuid();
+        await using (var contextoEscritura = CrearContexto())
+        {
+            contextoEscritura.RegistrosAuditoria.Add(new RegistroAuditoria(
+                "RegistroAcceso", entidadId, "EntradaRegistrada", datosAntes: null, datosDespues: null,
+                usuarioId: usuarioSimulado, tipoActor: TipoActorAuditoria.Desconocido, actorRealUsuarioId: actorReal));
+            await contextoEscritura.SaveChangesAsync();
+        }
+
+        var fila = await LeerFilaAsync("RegistroAcceso", entidadId);
+
+        fila.UsuarioId.Should().Be(usuarioSimulado, "UsuarioId es el autor efectivo: el Usuario simulado");
+        fila.ActorRealUsuarioId.Should().Be(actorReal, "quien estaba detrás del teclado viaja desde la base, no se pierde");
+        fila.HayUsuarioSimulado.Should().BeTrue();
+    }
+
+    /// <summary>Control: sin impersonación el Actor real es el propio autor (o falta en filas antiguas) y no hay Usuario simulado.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_impersonacion_la_consulta_no_declara_Usuario_simulado(bool conActorReal)
+    {
+        var entidadId = Guid.NewGuid();
+        var autor = Guid.NewGuid();
+        await using (var contextoEscritura = CrearContexto())
+        {
+            contextoEscritura.RegistrosAuditoria.Add(new RegistroAuditoria(
+                "RegistroAcceso", entidadId, "SalidaRegistrada", datosAntes: null, datosDespues: null,
+                usuarioId: autor, tipoActor: TipoActorAuditoria.Desconocido, actorRealUsuarioId: conActorReal ? autor : null));
+            await contextoEscritura.SaveChangesAsync();
+        }
+
+        var fila = await LeerFilaAsync("RegistroAcceso", entidadId);
+
+        fila.UsuarioId.Should().Be(autor);
+        fila.ActorRealUsuarioId.Should().Be(conActorReal ? autor : null);
+        fila.HayUsuarioSimulado.Should().BeFalse();
+    }
+
+    private async Task<RegistroAuditoriaListaDto> LeerFilaAsync(string entidadTipo, Guid entidadId)
+    {
+        await using var contextoLectura = CrearContexto();
+        var handler = new ObtenerAuditoriaQueryHandler(
+            contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
+            contextoLectura, contextoLectura, contextoLectura,
+            new TenantActualAmbiental { TenantId = _tenant });
+
+        var resultado = await handler.Handle(
+            new ObtenerAuditoriaQuery(EntidadTipo: entidadTipo, UsuarioId: null, Pagina: 1, TamanoPagina: 10),
+            CancellationToken.None);
+
+        return resultado.Elementos.Single(r => r.EntidadId == entidadId);
+    }
+
     private static readonly HashSet<string> EntidadesRestaurables = ["Cliente", "Empresa", "Centro", "Trabajador", "Documento"];
 
     private static bool EsCandidataHistoricaOraculo(string entidadTipo, string accion, string? datosDespues)
