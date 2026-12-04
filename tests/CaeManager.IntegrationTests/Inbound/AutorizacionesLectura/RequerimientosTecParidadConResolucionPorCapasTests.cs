@@ -30,8 +30,18 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// bloqueo; y, por cada Trabajador del Tenant TEC, los niveles que un «No aplica» le quita.
 /// <para>
 /// Las capas que alcanzan a cada contrato se seleccionan aquí con el mismo criterio que <c>ValoradorRequisitoInbound</c>
-/// (privado en Application): la plantilla del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y las de sus
-/// riesgos Validados. La resolución, que es lo que se vigila, es la de Domain sin copiar nada.
+/// (privado en Application): la plantilla activa del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y
+/// las de sus riesgos Validados, con los requisitos activos que no son de un vehículo o máquina (el valorador los excluye al
+/// cargar; la función no los filtra, y esta siembra no tiene ninguno). La resolución, que es lo que se vigila, es la de Domain
+/// sin copiar nada; la selección de capas, en cambio, es una copia: si el criterio privado del valorador cambia, esta prueba no
+/// lo detecta.
+/// </para>
+/// <para>
+/// Lo que el dominio no deja crear (un «Modificar» que relaja un N1, vigencias ya vencidas, borrados lógicos) se fuerza al final
+/// de la siembra con la identidad propietaria, para que cada rama de la función que lo descarta tenga una fila que la ejerza. Un
+/// «No aplica» sobre un N1 no se siembra: la base lo hace imposible (CHECK <c>CK_ExcepcionesRequisito_NuncaN1</c> sobre la copia
+/// del nivel y FK compuesta con el nivel del requisito), así que la rama <c>r."NivelOrigen" = 'N1' OR ...</c> de la función no
+/// tiene fila que la ejerza.
 /// </para>
 /// <para>
 /// Fuera de la comparación, por diseño del primer corte de la función: el ajuste «Incluir» (la función no lo devuelve; divergencia
@@ -58,10 +68,12 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     private static readonly Dictionary<string, string[]> Escenarios = new()
     {
         ["capas"] = ["centro n3", "centro n2", "cliente", "cliente ajeno", "compartido centro", "compartido cliente", "actividad",
-            "otra actividad", "riesgo validado", "riesgo propuesto"],
-        ["pais"] = ["nacional", "extranjero", "empresa todos"],
-        ["ajustes"] = ["centro n1", "n1 relaja", "n1 incomparable", "modificado", "modificado bloquea", "modificado futuro"],
-        ["no aplica"] = ["no aplica bloquea", "no aplica no bloquea", "no aplica sujeto", "no aplica futuro"],
+            "otra actividad", "riesgo validado", "riesgo propuesto", "plantilla inactiva", "requisito retirado"],
+        ["pais"] = ["nacional", "extranjero", "empresa todos", "trabajador nacional", "trabajador extranjero"],
+        ["ajustes"] = ["centro n1", "n1 relaja", "n1 incomparable", "n1 sin vencimiento", "modificado", "modificado bloquea",
+            "modificado futuro", "modificado sin vencimiento", "modificado vencido", "modificado borrado"],
+        ["no aplica"] = ["no aplica bloquea", "no aplica no bloquea", "no aplica sujeto", "no aplica futuro", "no aplica vencido",
+            "no aplica borrado"],
         ["equivalencias"] = ["equivalencia activa", "equivalencia retirada"],
     };
 
@@ -78,6 +90,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 
     private Guid _espana;
     private Guid _francia;
+    private Guid _sinPais;
     private Guid _delOtroTec;
     private Guid _pilar;
     private Guid _jorge;
@@ -130,15 +143,17 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         contexto.Centros.Add(centro);
         var soldadura = new ActividadCatalogo("x2p-soldadura", "Soldadura");
         var pintura = new ActividadCatalogo("x2p-pintura", "Pintura");
+        var montaje = new ActividadCatalogo("x2p-montaje", "Montaje");
         var altura = RiesgoCatalogo.Nuevo("x2p-caida-altura", "Caída en altura");
         var electrico = RiesgoCatalogo.Nuevo("x2p-electrico", "Riesgo eléctrico");
-        contexto.CatalogoActividades.AddRange(soldadura, pintura);
+        contexto.CatalogoActividades.AddRange(soldadura, pintura, montaje);
         contexto.CatalogoRiesgos.AddRange(altura, electrico);
 
         var tipos = new Dictionary<string, TipoDocumento>();
         // R-6 niega la tolerancia a un tipo que revela salud, y el constructor deja por defecto la categoría especial de salud:
         // los tipos que llevan tolerancia se crean con datos personales sin salud y con grupo.
-        string[] conTolerancia = ["modificado", "centro n1"];
+        // «n1 relaja» lleva la tolerancia que se fuerza en su ajuste.
+        string[] conTolerancia = ["modificado", "centro n1", "modificado sin vencimiento", "n1 relaja"];
         void Tipo(string clave, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
         {
             var tipo = conTolerancia.Contains(clave)
@@ -152,12 +167,14 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                      "otra actividad", "riesgo validado", "riesgo propuesto", "n1 relaja", "n1 incomparable", "modificado",
                      "modificado bloquea", "modificado futuro", "no aplica bloquea", "no aplica no bloquea", "no aplica sujeto",
                      "no aplica futuro", "equivalencia activa", "equivalencia retirada", "equivalente activo", "equivalente retirado",
-                     "incluido" })
+                     "incluido", "trabajador nacional", "trabajador extranjero", "n1 sin vencimiento", "modificado sin vencimiento",
+                     "modificado vencido", "modificado borrado", "no aplica vencido", "no aplica borrado", "plantilla inactiva",
+                     "requisito retirado" })
             Tipo(clave);
         foreach (var clave in new[] { "nacional", "extranjero", "empresa todos", "respaldo" })
             Tipo(clave, AmbitoAplicacion.Empresa);
         var baseN2 = new RequisitoBase("x2p-n2", "Base N2 de convenio", "Convenio colectivo del sector", NivelExigencia.N2);
-        var basesN1 = new[] { "centro n1", "n1 relaja", "n1 incomparable" }
+        var basesN1 = new[] { "centro n1", "n1 relaja", "n1 incomparable", "n1 sin vencimiento" }
             .ToDictionary(c => c, c => new RequisitoBase($"x2p-{c.Replace(' ', '-')}", $"Base {c}", "Ley 31/1995", NivelExigencia.N1));
         contexto.CatalogoRequisitosBase.Add(baseN2);
         contexto.CatalogoRequisitosBase.AddRange(basesN1.Values);
@@ -183,19 +200,31 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         Pedir(deCentro, "centro n1", N1Fija with { ToleranciaDias = 15 }, basesN1["centro n1"]);
         Pedir(deCentro, "n1 relaja", N1Fija with { VigenciaMeses = 6 }, basesN1["n1 relaja"]);
         Pedir(deCentro, "n1 incomparable", N1Fija, basesN1["n1 incomparable"]);
+        Pedir(deCentro, "n1 sin vencimiento", N1Fija, basesN1["n1 sin vencimiento"]);
         Pedir(deCentro, "modificado", Basicos with { ToleranciaDias = 10 });
         Pedir(deCentro, "modificado bloquea", Basicos with { BloqueaAcceso = false });
         Pedir(deCentro, "modificado futuro", Basicos);
+        Pedir(deCentro, "modificado sin vencimiento", Basicos with { ToleranciaDias = 10 });
+        Pedir(deCentro, "modificado vencido", Basicos with { BloqueaAcceso = false });
+        Pedir(deCentro, "modificado borrado", Basicos with { BloqueaAcceso = false });
         Pedir(deCentro, "no aplica bloquea", Basicos);
         Pedir(deCentro, "no aplica no bloquea", Basicos with { BloqueaAcceso = false });
         Pedir(deCentro, "no aplica sujeto", Basicos);
         Pedir(deCentro, "no aplica futuro", Basicos);
+        Pedir(deCentro, "no aplica vencido", Basicos);
+        Pedir(deCentro, "no aplica borrado", Basicos);
         Pedir(deCentro, "equivalencia activa", Basicos);
         Pedir(deCentro, "equivalencia retirada", Basicos);
         Pedir(deCentro, "compartido centro", Basicos, tipo: "compartido");
+        // SePideA se lee con el país del contrato en la Empresa contratista y nunca en el Trabajador (#2338).
         Pedir(deCentro, "nacional", Basicos with { SePideA = DestinatarioRequisito.Nacionales });
         Pedir(deCentro, "extranjero", Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
         Pedir(deCentro, "empresa todos", Basicos);
+        Pedir(deCentro, "trabajador nacional", Basicos with { SePideA = DestinatarioRequisito.Nacionales });
+        Pedir(deCentro, "trabajador extranjero", Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
+        // Un requisito retirado no se pide en ninguna de las dos reglas.
+        Pedir(deCentro, "requisito retirado", Basicos);
+        deCentro.RetirarRequisito(_requisitos["requisito retirado"]);
 
         // Exigencias del Cliente empresarial del contrato (con el mismo tipo que el Centro, «Cubre 2 niveles») y de otro.
         var exigencia = Basicos with { Origen = OrigenRequisito.ExigenciaN3 };
@@ -214,7 +243,12 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         Pedir(deAltura, "riesgo validado", Basicos);
         var deElectrico = PlantillaRequisitos.ParaRiesgo(electrico);
         Pedir(deElectrico, "riesgo propuesto", Basicos);
-        contexto.PlantillasRequisitos.AddRange(deCentro, deCliente, deOtroCliente, deSoldadura, dePintura, deAltura, deElectrico);
+        // Una plantilla retirada de una Actividad del contrato de España: no alcanza.
+        var deMontaje = PlantillaRequisitos.ParaActividad(montaje);
+        Pedir(deMontaje, "plantilla inactiva", Basicos);
+        deMontaje.Retirar();
+        contexto.PlantillasRequisitos.AddRange(deCentro, deCliente, deOtroCliente, deSoldadura, dePintura, deAltura, deElectrico,
+            deMontaje);
 
         ContratoAcceso Contrato(Guid empresaContratista, string? pais, Guid tenantContratista)
         {
@@ -227,6 +261,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 
         var espana = Contrato(contratista.Id, "ES", _tec.Id);
         var francia = Contrato(contratista.Id, "FR", _tec.Id);
+        // País desconocido: en la Empresa contratista se pide a nacionales y a extranjeros (falla cerrado).
+        var sinPais = Contrato(contratista.Id, null, _tec.Id);
         // Mismo Centro, Cliente empresarial y Actividad que el de España, pero del otro Tenant TEC: no debe salir al primero.
         var delOtroTec = Contrato(otraContratista.Id, "ES", _otroTec.Id);
         contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorDeltaSur",
@@ -243,6 +279,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         alturaOtroTec.Validar(_usuarioTce, DateTime.UtcNow);
         contexto.ActividadesContrato.AddRange(
             ActividadContrato.Anadir(espana.Id, soldadura, _usuarioTce),
+            ActividadContrato.Anadir(espana.Id, montaje, _usuarioTce),
             ActividadContrato.Anadir(francia.Id, pintura, _usuarioTce),
             ActividadContrato.Anadir(delOtroTec.Id, soldadura, _usuarioTce));
         contexto.RiesgosContrato.AddRange(alturaEspana, alturaOtroTec, RiesgoContrato.Proponer(espana.Id, electrico, _usuarioTce));
@@ -262,7 +299,12 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             NoAplica("no aplica sujeto", _pilar, _hoy.AddDays(-2)),
             NoAplica("no aplica sujeto", _trabajadorOtroTec, _hoy.AddDays(-2)),
             NoAplica("no aplica sujeto", Guid.NewGuid(), _hoy.AddDays(-2)),
-            NoAplica("no aplica futuro", null, _hoy.AddDays(2)));
+            NoAplica("no aplica futuro", null, _hoy.AddDays(2)),
+            // Para todos y para Pilar; al final se fuerzan vencidos o borrados, y entonces no quitan nada.
+            NoAplica("no aplica vencido", null, _hoy.AddDays(-2)),
+            NoAplica("no aplica vencido", _pilar, _hoy.AddDays(-2)),
+            NoAplica("no aplica borrado", null, _hoy.AddDays(-2)),
+            NoAplica("no aplica borrado", _pilar, _hoy.AddDays(-2)));
 
         // Ajustes del contrato de España: uno que endurece un N1 (vigencia más corta, menos tolerancia y bloqueo), uno que hace
         // bloquear un nivel que no bloqueaba, uno que sustituye los valores de un N3, uno futuro, uno «Incluir» y dos sobre N1 que
@@ -272,7 +314,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 _hoy.AddDays(desdeDias), null, _hoy);
         var relaja = Modificar("n1 relaja", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, null, null));
         var incomparable = Modificar("n1 incomparable", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
+        var n1SinVencimiento = Modificar("n1 sin vencimiento", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
+        var vencido = Modificar("modificado vencido", new ValoresModificadosRequisito(null, null, null, true));
+        var borrado = Modificar("modificado borrado", new ValoresModificadosRequisito(null, null, null, true));
         contexto.AjustesRequisitoContrato.AddRange(
+            // Un N3 que pasa a no vencer pierde la tolerancia del requisito.
+            Modificar("modificado sin vencimiento", new ValoresModificadosRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, null)),
+            n1SinVencimiento, vencido, borrado,
             Modificar("centro n1", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true)),
             Modificar("modificado", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, false)),
             Modificar("modificado bloquea", new ValoresModificadosRequisito(null, null, null, true)),
@@ -290,20 +338,38 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             EquivalenciaDocumental.Crear(tipos["equivalente activo"], Requisito("equivalencia activa")), retirada);
         await contexto.SaveChangesAsync();
 
-        // El dominio rechaza al crear un «Modificar» que relaja un N1; si llega a la base (un requisito que sube a N1 después),
-        // las dos reglas deben ignorarlo igual. Se fuerza con la identidad propietaria, que no pasa por el dominio.
+        // El dominio rechaza al crear un «Modificar» que relaja un N1 (vigencia más larga o que no vence, más tolerancia, sin
+        // bloqueo); si llega a la base (un requisito que sube a N1 después), las dos reglas deben ignorarlo igual. Tampoco deja
+        // crear un ajuste ni un «No aplica» ya vencidos, ni borra: la base sí los guarda, y las dos reglas deben descartarlos. Se
+        // fuerza con la identidad propietaria, que no pasa por el dominio; los borrados no llegan al dominio por el filtro global.
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
         await using var forzar = new NpgsqlCommand(
             """
-            UPDATE "AjustesRequisitoContrato" SET "VigenciaMeses" = 24, "BloqueaAcceso" = false WHERE "Id" = @relaja;
+            UPDATE "AjustesRequisitoContrato" SET "VigenciaMeses" = 24, "ToleranciaDias" = 30, "BloqueaAcceso" = false WHERE "Id" = @relaja;
             UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'LaPoneElDocumento', "VigenciaMeses" = NULL WHERE "Id" = @incomparable;
+            UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'SinVencimiento', "VigenciaMeses" = NULL WHERE "Id" = @n1SinVencimiento;
+            UPDATE "AjustesRequisitoContrato" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido WHERE "Id" = @vencido;
+            UPDATE "AjustesRequisitoContrato" SET "EstaEliminado" = true WHERE "Id" = @borrado;
+            UPDATE "ExcepcionesRequisito" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido
+             WHERE "ContratoAccesoId" = @espana AND "RequisitoId" = @noAplicaVencido;
+            UPDATE "ExcepcionesRequisito" SET "EstaEliminado" = true
+             WHERE "ContratoAccesoId" = @espana AND "RequisitoId" = @noAplicaBorrado;
             """, propietario);
         forzar.Parameters.AddWithValue("relaja", relaja.Id);
         forzar.Parameters.AddWithValue("incomparable", incomparable.Id);
-        await forzar.ExecuteNonQueryAsync();
+        forzar.Parameters.AddWithValue("n1SinVencimiento", n1SinVencimiento.Id);
+        forzar.Parameters.AddWithValue("vencido", vencido.Id);
+        forzar.Parameters.AddWithValue("borrado", borrado.Id);
+        forzar.Parameters.AddWithValue("espana", espana.Id);
+        forzar.Parameters.AddWithValue("noAplicaVencido", _requisitos["no aplica vencido"]);
+        forzar.Parameters.AddWithValue("noAplicaBorrado", _requisitos["no aplica borrado"]);
+        // Días de margen a los dos lados: el día de la función sale de now() en Madrid.
+        forzar.Parameters.AddWithValue("desdeVencido", _hoy.AddDays(-10));
+        forzar.Parameters.AddWithValue("hastaVencido", _hoy.AddDays(-5));
+        (await forzar.ExecuteNonQueryAsync()).Should().Be(9, "cinco ajustes y dos «No aplica» por requisito, para todos y para Pilar");
 
-        (_espana, _francia, _delOtroTec) = (espana.Id, francia.Id, delOtroTec.Id);
+        (_espana, _francia, _sinPais, _delOtroTec) = (espana.Id, francia.Id, sinPais.Id, delOtroTec.Id);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -410,6 +476,46 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La siembra de las ramas que solo se ejercen con datos forzados o poco comunes tiene efecto: sin esto, una siembra que no
+    /// llegara a la base dejaría la paridad en verde con las dos reglas de acuerdo en no pedir nada.
+    /// </summary>
+    [Fact]
+    public async Task Las_ramas_poco_comunes_tienen_fila_en_la_siembra()
+    {
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        var niveles = Niveles(filas);
+        Nivel Uno(Guid contrato, string clave) => niveles.Should().ContainSingle(n => n.Contrato == contrato && n.Clave == clave).Subject;
+
+        // País: desconocido pide las dos; en el Trabajador no se lee.
+        Uno(_sinPais, "nacional");
+        Uno(_sinPais, "extranjero");
+        niveles.Should().NotContain(n => (n.Contrato == _espana && n.Clave == "extranjero") || (n.Contrato == _francia && n.Clave == "nacional"));
+        foreach (var contrato in new[] { _espana, _francia, _sinPais })
+        {
+            Uno(contrato, "trabajador nacional");
+            Uno(contrato, "trabajador extranjero");
+        }
+
+        // Retirados: ni la plantilla ni el requisito alcanzan.
+        niveles.Should().NotContain(n => n.Clave == "plantilla inactiva" || n.Clave == "requisito retirado");
+
+        // Ajustes: sin vencimiento quita la tolerancia en un N3 y se ignora en un N1; en un N1 la tolerancia no crece.
+        Uno(_espana, "modificado sin vencimiento").Should().Match<Nivel>(n => n.Vigencias == "SinVencimiento:" && n.ToleranciaDias == 0);
+        Uno(_francia, "modificado sin vencimiento").ToleranciaDias.Should().Be(10);
+        Uno(_espana, "n1 sin vencimiento").Vigencias.Should().Be("Fija:12");
+        Uno(_espana, "n1 relaja").Should().Match<Nivel>(n => n.Vigencias == "Fija:6" && n.ToleranciaDias == 0 && n.BloqueaAcceso);
+
+        // Vencidos y borrados no cuentan, ni el ajuste ni el «No aplica» (para todos o para Pilar).
+        Uno(_espana, "modificado vencido").BloqueaAcceso.Should().BeFalse();
+        Uno(_espana, "modificado borrado").BloqueaAcceso.Should().BeFalse();
+        Uno(_espana, "no aplica vencido");
+        Uno(_espana, "no aplica borrado");
+        filas.Where(f => f.ContratoAccesoId == _espana
+                         && (f.RequisitoId == _requisitos["no aplica vencido"] || f.RequisitoId == _requisitos["no aplica borrado"]))
+            .Should().OnlyContain(f => f.NoAplicaSujetoIds.Length == 0);
+    }
+
+    /// <summary>
     /// Divergencia conocida, fijada en vez de omitida (un <c>Skip</c> nuevo solo cabe por entorno,
     /// <c>SkipsDeTestsCongeladosTests</c>): la resolución añade un nivel N3 por cada «Incluir» vigente del contrato y la aptitud lo
     /// exige; la función no lo devuelve (primer corte de <c>AlineaLecturaRequerimientosTecConCapas</c>: el «Incluir» cambia la
@@ -427,6 +533,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 "la resolución exige el nivel incluido");
 
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        filas.Should().Contain(f => f.ContratoAccesoId == _espana, "la función lee el contrato del «Incluir»");
         filas.Should().NotContain(f => f.TipoDocumentoId == _tipos["incluido"],
             "divergencia conocida X-2: el «Incluir» queda para el segundo corte de la función");
     }
@@ -516,7 +623,10 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 .ToListAsync())
             .ToLookup(r => r.ContratoAccesoId, r => r.RiesgoId);
         var plantillas = await contexto.PlantillasRequisitos.AsNoTracking().Where(p => p.Activa).ToDictionaryAsync(p => p.Id);
-        var requisitos = await contexto.RequisitosPlantilla.AsNoTracking().Where(r => r.Activo).ToListAsync();
+        // Copia del criterio privado de ValoradorRequisitoInbound (también excluye al cargar los de vehículo o máquina): si ese
+        // criterio cambia, esta prueba no lo ve.
+        var requisitos = await contexto.RequisitosPlantilla.AsNoTracking()
+            .Where(r => r.Activo && r.Entidad != EntidadRequisito.VehiculoOMaquina).ToListAsync();
 
         bool Alcanza(PlantillaRequisitos p, ContratoAcceso c) => p.Tipo switch
         {
