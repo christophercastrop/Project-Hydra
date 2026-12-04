@@ -57,7 +57,7 @@
     <Using Include="Xunit" />
     <Compile Include="..\CaeManager.E2ETests\Rendimiento\MedidorConsultasSql.cs" Link="Rendimiento\MedidorConsultasSql.cs" />
     <!-- Lo que TrazaAlFallar decide sin navegador (borrar, publicar, anotar el -sin-traza.txt): se prueba aquí, en local
-         y en el job de bUnit, porque el proyecto de E2E solo corre con servidor y navegador (ver TramosDeTrazaTests). -->
+         y en los pasos de bUnit de «Compilación y tests unitarios», porque el proyecto de E2E solo corre con servidor y navegador (ver TramosDeTrazaTests). -->
     <Compile Include="..\CaeManager.E2ETests\TramosDeTraza.cs" Link="E2E\TramosDeTraza.cs" />
     <!-- Los falsos de la puerta del conector, para probarla con el conector dokify real (internal de Infrastructure). -->
     <Compile Include="..\CaeManager.Application.Tests\Integraciones\ConexionPlataformaCaeRepositorioFalso.cs" Link="PuertaConector\ConexionPlataformaCaeRepositorioFalso.cs" />

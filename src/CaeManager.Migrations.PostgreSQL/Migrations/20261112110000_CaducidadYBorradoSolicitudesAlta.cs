@@ -208,12 +208,26 @@ public partial class CaducidadYBorradoSolicitudesAlta : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         // No descartar silenciosamente evidencia ya generada al revertir la migración.
+        // La comprobación tiene que ver todas las trazas. Con FORCE y sin políticas, ni el propietario evita la RLS: un
+        // migrador que no sea superusuario ni tenga BYPASSRLS vería cero filas. Por eso quita FORCE antes de contar
+        // (precedente: AnadeSenalesInbound): solo puede el propietario de la tabla o un miembro con INHERIT de su rol, y
+        // cualquier otro rol falla aquí, cerrado, como fallaría después al cambiar la restricción. La negativa por
+        // row_security_active es defensa: si la RLS siguiera activa, se niega en vez de contar cero. Todo va en la
+        // transacción de la migración, con la tabla bloqueada hasta el final: si la guarda aborta, el ALTER se deshace; si
+        // no aborta, la tabla sigue existiendo y FORCE se repone justo después de contar.
         migrationBuilder.Sql("""
+            LOCK TABLE public."TrazasPurga" IN ACCESS EXCLUSIVE MODE;
+            ALTER TABLE ONLY public."TrazasPurga" NO FORCE ROW LEVEL SECURITY;
             DO $$ BEGIN
+                IF pg_catalog.row_security_active('public."TrazasPurga"'::regclass) THEN
+                    RAISE EXCEPTION 'CaducidadYBorradoSolicitudesAlta no se revierte: el rol % sigue sujeto a la RLS de TrazasPurga y no vería todas las trazas.', current_user
+                        USING ERRCODE = '42501';
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."TrazasPurga" WHERE "Purga" = 'SolicitudesAlta') THEN
                     RAISE EXCEPTION 'No se puede eliminar la evidencia de purgas de Solicitudes de alta';
                 END IF;
             END $$;
+            ALTER TABLE ONLY public."TrazasPurga" FORCE ROW LEVEL SECURITY;
             DROP FUNCTION public.app_alta_borrar_datos_personales(integer);
             DROP FUNCTION public.app_alta_caducar_solicitudes(integer);
             ALTER TABLE public."TrazasPurga" DROP CONSTRAINT "CK_TrazasPurga_Purga";

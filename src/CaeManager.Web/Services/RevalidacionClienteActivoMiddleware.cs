@@ -23,7 +23,8 @@ namespace CaeManager.Web.Services;
 ///
 /// Aquí es el sitio correcto: una sola consulta por petición HTTP, y solo
 /// para quien trae cookie de selección, es decir solo para Operadores
-/// Delegados. Para todos los demás el middleware no hace nada.
+/// Delegados, y nunca en un recurso estático de <c>MapStaticAssets</c>. Para
+/// todos los demás el middleware no hace nada.
 ///
 /// Limitación que tenía esta pieza en solitario: un circuito de Blazor
 /// Server ya establecido puede seguir interactuando por SignalR sin generar
@@ -56,8 +57,21 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
         // normal, que es la inmensa mayoría. Una petición de la extensión ya se
         // resolvió con el mismo predicado en ContextoExtensionMiddleware, y si
         // trajera cookie no es la suya: ni se lee ni se borra.
+        //
+        // Un recurso estático de MapStaticAssets (CSS, JS, fuentes, imágenes)
+        // tampoco revalida: sale del manifiesto de compilación, no lleva datos
+        // de ningún Tenant, ya se sirve a anónimos y su respuesta no depende de
+        // la selección, así que revalidar ahí eran de una a tres consultas por
+        // asset en cada carga fría sin proteger nada. La revalidación, su aviso
+        // y la retirada de la cookie quedan para la siguiente petición que no lo
+        // sea, que es la que sí lee el Tenant. Lo único que sigue leyendo la
+        // selección en un asset es el enriquecimiento de Serilog (Program.cs),
+        // que puede registrar el Tenant de una selección aún no retirada: es
+        // diagnóstico, no acceso. Se reconoce por el metadato del endpoint,
+        // nunca por la ruta (ver RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico).
         if (ContextoExtension.Es(contexto)
-            || string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie]))
+            || string.IsNullOrEmpty(contexto.Request.Cookies[ClienteActivoSeleccionado.NombreCookie])
+            || RolEfectivoDelWorkspaceMiddleware.EsRecursoEstatico(contexto))
         {
             await siguiente(contexto);
             return;
@@ -119,8 +133,10 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
 
             if (!sigueAutorizado && !PuedePintarElAviso(contexto.Request))
             {
-                // Petición que no pinta una página (módulo JS, imagen,
-                // /_blazor/initializers...): la selección se retira en ella
+                // Petición que no pinta una página (/_blazor/initializers, una
+                // descarga, un JS o una imagen que no sirva MapStaticAssets...;
+                // los assets de MapStaticAssets ya salieron arriba sin
+                // revalidar): la selección se retira en ella
                 // igual —el acceso ya está decidido y no se debilita—, pero la
                 // cookie se conserva para que la próxima página vuelva a
                 // revalidar, la retire allí y cuente por qué. Borrarla aquí
@@ -300,8 +316,9 @@ public class RevalidacionClienteActivoMiddleware(RequestDelegate siguiente)
     /// concedió la selección en <c>/cuenta/cliente-activo</c> y que lista el
     /// selector (invariante I2): la operación del token tiene que seguir siendo
     /// vigente, no raíz, del Operador CAE de origen del usuario, del Tenant que
-    /// el token declara, y, si su perfil de origen es Gestor CAE, con la cartera
-    /// del usuario vigente bajo ella (decisión Chris 2026-10-20). Antes
+    /// el token declara, y, si es de Outbound y su perfil de origen es Gestor CAE,
+    /// con la cartera del usuario vigente bajo ella (decisión Chris 2026-10-20;
+    /// en Inbound el Gestor CAE no necesita cartera, Q25, opción B). Antes
     /// la revalidación no volvía a exigir las dos primeras (Codex C5).
     /// </summary>
     internal static async Task<bool> SigueAutorizadoAsync(
@@ -428,6 +445,16 @@ public static class RevalidacionClienteActivoMiddlewareExtensions
     /// sean un agujero de autorización. Lo que se pierde en el hueco es
     /// diagnóstico y limpieza de cookie, no la comprobación que decide el
     /// acceso.
+    /// </para>
+    ///
+    /// <para>
+    /// Excepción a «en cada petición»: en un asset de <c>MapStaticAssets</c>
+    /// (endpoint con <c>StaticAssetDescriptor</c>) no actúa ninguno de los dos
+    /// —tampoco antes en <c>/_framework</c> y <c>/_content</c> el del rol—, y el
+    /// principal conserva en esa petición el rol del Tenant de origen. No concede
+    /// nada: esos endpoints son <c>AllowAnonymous()</c>, sirven ficheros del
+    /// manifiesto de compilación y ninguno lleva <c>[Authorize(Roles = …)]</c> ni
+    /// lee datos del Tenant (R-05).
     /// </para>
     /// </summary>
     public static IApplicationBuilder UseRevalidacionClienteActivo(this IApplicationBuilder app) =>

@@ -14,23 +14,29 @@
 <TituloDePaginaSinPrerender Titulo="@($"Conectar extensión — {Marca.Nombre}")" />
 
 <div class="pagina-conectar-extension">
-    <div class="cabecera-pagina">
-        <h1>Conectar extensión de navegador</h1>
-    </div>
+    @* Cabecera del design system: el h1, la entradilla y la única acción de la página. Un solo primario («Generar
+       token»); una vez generado, la acción pasa a secundaria y con su objeto («Generar otro token»). *@
+    <CabeceraPagina Titulo="Conectar extensión de navegador">
+        <Descripcion>
+            Genera un token para conectar la extensión de @Marca.Nombre en tu navegador y subir
+            documentos a las plataformas CAE externas directamente desde aquí, sin descargarlos antes
+            a tu disco. Lo normal es que la extensión se conecte sola en cuanto generas el token; si no
+            lo hace, aquí abajo te decimos por qué y cómo conectarla a mano.
+            @Comunes["ExtensionVigenciaToken"]
+        </Descripcion>
+        <Acciones>
+            @if (_token is null)
+            {
+                <Boton Variante="VarianteBoton.Primario" Cargando="_generando" OnClick="GenerarAsync">Generar token</Boton>
+            }
+            else
+            {
+                <Boton Variante="VarianteBoton.Secundario" Cargando="_generando" OnClick="GenerarAsync">Generar otro token</Boton>
+            }
+        </Acciones>
+    </CabeceraPagina>
 
-    <p class="descripcion-delegaciones">
-        Genera un token para conectar la extensión de @Marca.Nombre en tu navegador y subir
-        documentos a las plataformas CAE externas directamente desde aquí, sin descargarlos antes
-        a tu disco. Lo normal es que la extensión se conecte sola en cuanto generas el token; si no
-        lo hace, aquí abajo te decimos por qué y cómo conectarla a mano.
-        @Comunes["ExtensionVigenciaToken"]
-    </p>
-
-    @if (_token is null)
-    {
-        <Boton Variante="VarianteBoton.Primario" Cargando="_generando" OnClick="GenerarAsync">Generar token</Boton>
-    }
-    else
+    @if (_token is not null)
     {
         @switch (_enlace)
         {
@@ -101,9 +107,6 @@
             </p>
         }
 
-        <div class="acciones-extension">
-            <Boton Variante="VarianteBoton.Secundario" Cargando="_generando" OnClick="GenerarAsync">Generar otro</Boton>
-        </div>
     }
 
     @if (_error is not null)

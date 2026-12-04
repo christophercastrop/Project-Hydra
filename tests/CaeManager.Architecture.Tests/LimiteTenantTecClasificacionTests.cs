@@ -14,8 +14,10 @@ namespace CaeManager.Architecture.Tests;
 /// <item><b>Clasificación</b> (<see cref="Todo_Command_esta_clasificado_y_la_clasificacion_es_la_que_aplica_el_codigo"/>): cada
 /// Command de Application tiene una línea en <c>Datos/LimiteTenantTecClasificacion.txt</c>. Las clases que el código aplica
 /// (<c>cerrado-behavior</c>, <c>cerrado-datos</c>, <c>cerrado-handler</c>, <c>pendiente</c> y el <c>abierto</c> por una
-/// decisión de <see cref="RegistroLimiteTenantTec.AbiertasAlTenantTec"/>, hoy las Subcontratas por D5) se comprueban contra
-/// el código por reflexión; <c>abierto</c> exige motivo y <c>no-aplica</c> es lo que no es un alta de Outbound de D3. Un Command nuevo
+/// decisión de <see cref="RegistroLimiteTenantTec.AbiertasAlTenantTec"/>, hoy las Subcontratas por D5, o de
+/// <see cref="RegistroLimiteTenantTec.BajasAbiertasDeOutbound"/>, las bajas de DN-7) se comprueban contra
+/// el código por reflexión; <c>abierto</c> exige motivo y <c>no-aplica</c> es lo que no es de Outbound, o lo es pero D3 lo deja
+/// pasar siempre (autoservicio, Inbound, actos globales del Actor de Plataforma TALVEG) o queda en Facturación. Un Command nuevo
 /// sin línea da rojo, y una línea que diga «cerrado» sin que el código lo cierre, también.</item>
 /// <item><b>Llamadores de las altas</b> (<see cref="Los_llamadores_de_las_altas_de_Outbound_son_los_congelados"/>): quién llama a
 /// las factorías de alta de Centros, Clientes empresariales, Relaciones Empresariales, delegaciones, Asignaciones de Operación
@@ -65,6 +67,10 @@ public class LimiteTenantTecClasificacionTests
         // Abierto por una decisión (D5, Subcontratas): el código lo deja abierto a propósito y la lista no puede decir
         // otra cosa.
         if (RegistroLimiteTenantTec.EstaAbiertaAlTenantTec(comando))
+            return "abierto";
+        // Las bajas de Outbound que DN-7 deja abiertas: el resto de su área se cierra por DN-4, así que la lista no puede
+        // decir «no-aplica» de ellas.
+        if (RegistroLimiteTenantTec.EsBajaAbiertaDeOutbound(comando))
             return "abierto";
         return null;
     }
@@ -165,6 +171,11 @@ public class LimiteTenantTecClasificacionTests
         ClaseDelCodigo(restaurarSubcontrata).Should().Be("cerrado-handler", "como RestaurarEmpresaCommandHandler");
         ClaseDelCodigo(notaSubcontrata).Should().Be("abierto", "D5 abre el resto de las Subcontratas al Tenant TEC");
         ClaseDelCodigo(editarCentro).Should().BeNull();
+        // DN-4 (a): todo Outbound se cierra en el behavior; DN-7 deja abiertas sus bajas.
+        ClaseDelCodigo(Commands.Single(c => c.Name == "CrearVisitaCommand")).Should().Be("cerrado-behavior");
+        ClaseDelCodigo(Commands.Single(c => c.Name == "EliminarGestionCommand")).Should().Be("abierto");
+        ClaseDelCodigo(Commands.Single(c => c.Name == "GuardarPreferenciaDashboardCommand")).Should()
+            .BeNull("el autoservicio no se cierra aunque sea de un área de Outbound");
         Commands.Where(RegistroLimiteTenantTec.EstaPendiente).Select(ClaseDelCodigo).Should().NotBeEmpty()
             .And.OnlyContain(c => c == "pendiente", "control positivo de «pendiente»: Comunicaciones espera a DN-5");
 
