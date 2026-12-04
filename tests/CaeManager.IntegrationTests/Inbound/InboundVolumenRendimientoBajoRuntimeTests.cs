@@ -143,7 +143,6 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     private const int UmbralColaMilisegundos = 300;
     private const int Repeticiones = 7;
 
-    private static int Pendientes => PerfilVolumenInbound.Documentos.Count(d => d.Veredicto == PerfilVolumenInbound.Veredicto.Pendiente);
 
     [Fact]
     public async Task La_siembra_deja_el_volumen_del_perfil_y_una_segunda_pasada_no_escribe_nada()
@@ -165,14 +164,17 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Plantillas"].Should().Be(PerfilVolumenInbound.Centros + 1, "una por Centro y las exigencias del Cliente empresarial");
         primera["Evidencias"].Should().Be(evidencias);
         primera["Evidencias Rechazadas"].Should().Be(PerfilVolumenInbound.Documentos.Count(d => d.Veredicto == PerfilVolumenInbound.Veredicto.Rechazada));
-        primera["Autorizaciones"].Should().Be(PerfilVolumenInbound.Contratos.Count(c => c.ConAutorizacion));
+        primera["Consentimientos"].Should().Be(PerfilVolumenInbound.TenantsTec, "cada Tenant TEC consintió una vez");
+        primera["Consentimientos sin revocar"].Should().Be(
+            Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Count(PerfilVolumenInbound.ConsentimientoVigente));
+        primera["Confirmaciones del Tenant TCE"].Should().Be(PerfilVolumenInbound.TenantsTec);
+        primera["Autorizaciones M1"].Should().Be(0, "desde B-09a2 la autorización M1 no da lectura y la siembra no la concede");
         primera["Trabajadores de los Tenants TEC"].Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
         primera["Documentos de los Tenants TEC"].Should().Be(
             PerfilVolumenInbound.TenantsTec * (PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count
                                               + PerfilVolumenInbound.TiposDeEmpresa.Count));
         primera["Historial de vigencia"].Should().Be(1, "el primer contrato lleva el cambio de fin que da la siembra del Tenant TCE por hecha");
-        primera["Autorizaciones de Trabajadores"].Should().Be(
-            PerfilVolumenInbound.Contratos.Where(c => c.ConAutorizacion).Sum(c => c.Trabajadores.Count));
+        primera["Asignaciones vigentes"].Should().Be(PerfilVolumenInbound.Asignaciones);
         segunda.Should().BeEquivalentTo(primera, "la segunda pasada no escribe nada");
 
         // Un reintento que choca con un índice único no rompe nada, pero lo dice con un aviso («no repone»): ni la primera pasada
@@ -194,12 +196,14 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         });
 
         // Duro: lo que prueba que se mide la cola del perfil y no una lista vacía o a medias.
-        filas.Should().Be(Pendientes, "la cola lista exactamente los documentos autorizados sin evidencia en su contrato");
+        filas.Should().Be(PerfilVolumenInbound.PendientesEnLaCola,
+            "la cola lista exactamente los documentos que se leen hoy (consentimiento vigente y, los de Trabajador, con asignación) " +
+            "sin evidencia en su contrato");
 
         var mediana = Mediana(tiempos);
         Publicar(
-            $"MEDIDA cola de validación: {filas} documentos pendientes en {PerfilVolumenInbound.Contratos.Count(c => c.ConAutorizacion)} contratos " +
-            $"con autorización; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
+            $"MEDIDA cola de validación: {filas} documentos pendientes en {PerfilVolumenInbound.ContratosLeidos} contratos " +
+            $"leídos de {PerfilVolumenInbound.Contratos.Count}; mediana {mediana} ms (mínimo {tiempos.Min()}, máximo {tiempos.Max()}; {Repeticiones} medidas tras calentar); " +
             $"umbral de la § 2: {UmbralColaMilisegundos} ms.");
 
         try
@@ -329,15 +333,25 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Asignaciones de cartera"] = await db.AsignacionesCartera.CountAsync(),
         });
 
-        recuentos["Autorizaciones"] = 0;
-        recuentos["Autorizaciones de Trabajadores"] = 0;
+        recuentos["Consentimientos"] = 0;
+        recuentos["Consentimientos sin revocar"] = 0;
+        recuentos["Confirmaciones del Tenant TCE"] = 0;
+        recuentos["Asignaciones vigentes"] = 0;
+        recuentos["Autorizaciones M1"] = 0;
         recuentos["Empresas de los Tenants TEC"] = 0;
         recuentos["Trabajadores de los Tenants TEC"] = 0;
         recuentos["Documentos de los Tenants TEC"] = 0;
+        var tce = fixture.Siembra.TenantTceId;
         foreach (var tec in fixture.Siembra.TenantsTecIds)
         {
-            recuentos["Autorizaciones"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaDocumental.CountAsync());
-            recuentos["Autorizaciones de Trabajadores"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaTrabajadores.CountAsync());
+            recuentos["Consentimientos"] += await EnTenantAsync(tec, db => db.ConsentimientosLecturaDocumental.CountAsync());
+            recuentos["Consentimientos sin revocar"] += await EnTenantAsync(
+                tec, db => db.ConsentimientosLecturaDocumental.CountAsync(c => c.RevocadoEnUtc == null));
+            recuentos["Confirmaciones del Tenant TCE"] += await EnTenantAsync(
+                tec, db => db.ConfirmacionesTenantTce.CountAsync(c => c.TenantTceId == tce && c.SustituidaEnUtc == null));
+            recuentos["Asignaciones vigentes"] += await EnTenantAsync(
+                tec, db => db.AsignacionesTrabajadorContratoAcceso.CountAsync(a => a.TenantTceId == tce && a.RetiradaEnUtc == null));
+            recuentos["Autorizaciones M1"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaDocumental.CountAsync());
             recuentos["Empresas de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Empresas.CountAsync());
             recuentos["Trabajadores de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Trabajadores.CountAsync());
             recuentos["Documentos de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Documentos.CountAsync());

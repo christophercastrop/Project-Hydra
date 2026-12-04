@@ -7,7 +7,8 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// El plan de la siembra de volumen de Inbound (V10) es puro y determinista: estos tests fijan su reparto (7 Tenants TEC, 300
 /// Centros con Empresas contratistas repetidas, unos mil documentos pendientes de validar y evidencias Aceptadas y Rechazadas),
-/// su coherencia interna (cada documento pertenece a un contrato con autorización que incluye a su sujeto) y que sus generadores
+/// sus variaciones de la lectura entre Tenants (un Tenant TEC con el consentimiento revocado y contratos sin Trabajadores
+/// asignados), su coherencia interna (cada documento de Trabajador es de un asignado a su contrato) y que sus generadores
 /// no repiten identidades. La escritura de las filas y la medida de la cola y del evaluador sobre ellas son del test de
 /// integración <c>InboundVolumenRendimientoBajoRuntimeTests</c>.
 /// </summary>
@@ -38,13 +39,33 @@ public class PerfilVolumenInboundTests
     }
 
     [Fact]
-    public void Quedan_unos_mil_documentos_pendientes_y_el_resto_Aceptados_o_Rechazados()
+    public void La_cola_lista_unos_mil_documentos_pendientes_y_el_resto_queda_Aceptado_o_Rechazado()
     {
         var porVeredicto = PerfilVolumenInbound.Documentos.GroupBy(d => d.Veredicto).ToDictionary(g => g.Key, g => g.Count());
 
-        porVeredicto[PerfilVolumenInbound.Veredicto.Pendiente].Should().BeInRange(900, 1_100);
+        PerfilVolumenInbound.PendientesEnLaCola.Should().BeInRange(900, 1_100);
+        PerfilVolumenInbound.PendientesEnLaCola.Should().Be(
+            PerfilVolumenInbound.Documentos.Count(d => d.Veredicto == PerfilVolumenInbound.Veredicto.Pendiente && d.Tec != PerfilVolumenInbound.TecConConsentimientoRevocado));
         porVeredicto[PerfilVolumenInbound.Veredicto.Aceptada].Should().BeGreaterThan(300);
         porVeredicto[PerfilVolumenInbound.Veredicto.Rechazada].Should().BeGreaterThan(50);
+    }
+
+    [Fact]
+    public void Hay_un_Tenant_TEC_con_el_consentimiento_revocado_y_contratos_sin_Trabajadores_asignados()
+    {
+        // C1: un Tenant TEC deja de dar lectura, y tiene pendientes que la cola ya no lista.
+        Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Count(t => !PerfilVolumenInbound.ConsentimientoVigente(t)).Should().Be(1);
+        PerfilVolumenInbound.Documentos.Should().Contain(d =>
+            d.Tec == PerfilVolumenInbound.TecConConsentimientoRevocado && d.Veredicto == PerfilVolumenInbound.Veredicto.Pendiente);
+        PerfilVolumenInbound.ContratosLeidos.Should().BeLessThan(PerfilVolumenInbound.Contratos.Count);
+
+        // C4: contratos leídos sin Trabajadores asignados, que solo dan a leer los documentos de la Empresa contratista.
+        var sinAsignar = PerfilVolumenInbound.Contratos
+            .Where(c => c.Trabajadores.Count == 0 && PerfilVolumenInbound.ConsentimientoVigente(c.Tec)).ToList();
+        sinAsignar.Should().NotBeEmpty();
+        PerfilVolumenInbound.Documentos.Where(d => sinAsignar.Any(c => c.Indice == d.Contrato))
+            .Should().OnlyContain(d => d.Trabajador == null).And.Contain(d => PerfilVolumenInbound.EnLaCola(d));
+        PerfilVolumenInbound.Asignaciones.Should().Be(PerfilVolumenInbound.Contratos.Sum(c => c.Trabajadores.Count));
     }
 
     [Fact]
@@ -64,12 +85,11 @@ public class PerfilVolumenInboundTests
     }
 
     [Fact]
-    public void Cada_documento_es_de_un_contrato_con_autorizacion_que_incluye_a_su_sujeto_y_no_se_repite()
+    public void Cada_documento_de_Trabajador_es_de_un_asignado_al_contrato_y_cada_contrato_lleva_los_de_la_Empresa()
     {
         foreach (var documento in PerfilVolumenInbound.Documentos)
         {
             var contrato = PerfilVolumenInbound.Contratos[documento.Contrato];
-            contrato.ConAutorizacion.Should().BeTrue();
             documento.Tec.Should().Be(contrato.Tec);
             if (documento.Trabajador is { } trabajador)
             {
@@ -78,14 +98,17 @@ public class PerfilVolumenInboundTests
             }
             else
             {
-                contrato.IncluyeDocumentosEmpresa.Should().BeTrue();
                 PerfilVolumenInbound.TiposDeEmpresa.Should().Contain(documento.Tipo);
             }
         }
 
+        // Los de la Empresa propia salen en todos los contratos del Tenant TEC, con o sin Trabajadores asignados.
+        foreach (var contrato in PerfilVolumenInbound.Contratos)
+            PerfilVolumenInbound.Documentos.Where(d => d.Contrato == contrato.Indice && d.Trabajador == null).Select(d => d.Tipo)
+                .Should().BeEquivalentTo(PerfilVolumenInbound.TiposDeEmpresa, $"contrato {contrato.Indice}");
+
         PerfilVolumenInbound.Documentos.Select(d => (d.Contrato, d.Trabajador, d.Tipo)).Should().OnlyHaveUniqueItems();
-        PerfilVolumenInbound.Contratos.Where(c => !c.ConAutorizacion).Should().OnlyContain(c => c.Trabajadores.Count == 0 && !c.IncluyeDocumentosEmpresa);
-        PerfilVolumenInbound.Contratos.Where(c => c.ConAutorizacion).Should().OnlyContain(c => c.Trabajadores.Distinct().Count() == c.Trabajadores.Count);
+        PerfilVolumenInbound.Contratos.Should().OnlyContain(c => c.Trabajadores.Distinct().Count() == c.Trabajadores.Count);
     }
 
     [Fact]
