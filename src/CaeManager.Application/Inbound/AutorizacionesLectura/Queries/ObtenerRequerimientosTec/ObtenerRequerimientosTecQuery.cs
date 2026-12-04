@@ -71,15 +71,20 @@ public sealed record RequerimientoTecDto(
 /// propio (demo Inbound, P1).
 ///
 /// <para>
-/// <b>Qué requisitos.</b> Los de la lectura inversa X-2 (<see cref="ILectorRequerimientosTec"/>), que ya aplica D9 y D10.
+/// <b>Qué requisitos.</b> Los niveles de la lectura inversa X-2 (<see cref="ILectorRequerimientosTec"/>), que ya aplica D10 y
+/// las capas y reglas de la aptitud del Tenant TCE (B-15b): Actividades y riesgos Validados del contrato, país de la Empresa
+/// contratista, «No aplica» para todos y «Modificar». Una fila por nivel: la fusión «Cubre N niveles» aún no se hace aquí.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
 /// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
 /// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
-/// contrato sin autorización vigente no da filas. Los requisitos de vehículo o máquina no salen: no hay asignación de
+/// contrato sin autorización vigente no da filas. Deuda declarada (B-09a2): este criterio sigue siendo el de la
+/// autorización M1, que desde esa migración ya no decide la lectura del Tenant TCE (la deciden el consentimiento, la
+/// confirmación del par y la asignación al contrato y a su Centro); B-09b lo migra a esa asignación. Los requisitos de vehículo o máquina no salen: no hay asignación de
 /// vehículos. A cada Trabajador asignado solo se le aplica el requisito si su máscara <c>TiposContratacion</c> incluye el
 /// <c>TipoContratacion</c> del Trabajador (#2338: la máscara es el único criterio para el Trabajador, también para el
-/// Trabajador extranjero). <c>SePideA</c> no se lee en el Trabajador. En los requisitos de Empresa la máscara no acota
-/// (llega como 7 o 15) y <c>SePideA</c>, que en la Empresa contratista sigue vigente, todavía no se evalúa.
+/// Trabajador extranjero) y si un «No aplica» vigente no le quita ese nivel (<see cref="RequisitoTecDto.NoAplicaA"/>).
+/// <c>SePideA</c> no se lee en el Trabajador. En los requisitos de Empresa la máscara no acota (llega como 7 o 15) y
+/// <c>SePideA</c> ya lo aplicó la base con el país del contrato.
 /// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC con el mismo nombre exacto
 /// (D1), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
 /// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
@@ -238,13 +243,14 @@ public class ObtenerRequerimientosTecQueryHandler(
         bool EsAptitud(string nombre) =>
             tiposPropios.Any(t => string.Equals(t.Nombre, nombre, StringComparison.Ordinal) && t.SoloConclusionAptitud);
 
+        // shortcut: el Tenant TEC no ve los requisitos incluidos en el contrato ni la fusión «cubre N niveles» ni las
+        // equivalencias, segundo corte de X-2 pendiente de decisión sobre la clave del requerimiento.
         var resultado = new List<RequerimientoTecDto>();
         foreach (var requisito in requisitos)
         {
             if (string.Equals(requisito.Entidad, EntidadEmpresa, StringComparison.Ordinal))
             {
-                // shortcut: SePideA (Nacionales o Extranjeros) no se evalúa en la Empresa propia: Empresa no guarda país, así que
-                // el requisito se muestra siempre. Mostrarlo u ocultarlo cuando haya país es una decisión de producto pendiente.
+                // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo).
                 if (empresaPropia is null || !contratosConEmpresa.Contains(requisito.ContratoAccesoId))
                     continue;
 
@@ -259,7 +265,14 @@ public class ObtenerRequerimientosTecQueryHandler(
                     var trabajador = trabajadoresPorId[trabajadorId];
                     // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
                     // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
+                    // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
+                    // y le exige todo (ExigenciasDelCentro.De, en ValoradorRequisitoInbound, pasa nulo): un requisito que bloquea
+                    // y cuya máscara no lo incluye lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
+                    // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
                     if (!contrataciones.Incluye(trabajador.TipoContratacion))
+                        continue;
+                    // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige este nivel.
+                    if (requisito.NoAplicaA(trabajadorId))
                         continue;
 
                     var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;

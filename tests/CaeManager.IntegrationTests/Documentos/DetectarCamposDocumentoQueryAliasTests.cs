@@ -106,7 +106,8 @@ public class DetectarCamposDocumentoQueryAliasTests : IAsyncLifetime
 
         return new DetectarCamposDocumentoQueryHandler(
             router, contexto, contexto, Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new SinSesionPrivilegiada());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new SinSesionPrivilegiada(),
+            new AlcanceDatosServiceFalso());
     }
 
     private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual

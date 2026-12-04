@@ -20,9 +20,18 @@
 #                 terminado en `success` y con el mismo SHA que se acaba de
 #                 empujar. Un push directo o un revert manual no lo tienen:
 #                 corre todo.
-#   pull_request  Integración y E2E corren si el diff toca las rutas de abajo
-#                 o si la PR lleva la etiqueta `CI: completo`. k6 solo con la
-#                 etiqueta o si cambia la propia infraestructura de CI.
+#   pull_request  SIN cola de fusión (COLA_DE_FUSION distinto de `true`):
+#                 integración y E2E corren, salvo si TODOS los ficheros son
+#                 tests de arquitectura o bUnit (no entran en esas dos suites
+#                 ni en el trinquete del núcleo); k6 solo con la etiqueta o si cambia la
+#                 infraestructura. Sin grupo de fusión que lo pruebe después,
+#                 saltar más dejaría fusionar sin integración ni E2E. Es el
+#                 caso del repositorio personal (2026-11-30): una cuenta Free
+#                 no tiene cola de fusión. Ver alcance_pr_sin_cola.
+#                 CON cola (COLA_DE_FUSION=true): integración y E2E corren si el
+#                 diff toca las rutas de abajo o si la PR lleva la etiqueta
+#                 `CI: completo`. k6 solo con la etiqueta o si cambia la propia
+#                 infraestructura de CI.
 #   otro evento   Todo.
 #
 # FALLO CERRADO = CORRER. Cada salida es `true` salvo que este guion pueda
@@ -51,7 +60,9 @@
 # Web a re_integracion.
 #
 # Entradas (entorno): EVENTO, GITHUB_REPOSITORY, GITHUB_SHA, PR_NUMERO (solo en
-# pull_request), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
+# pull_request), COLA_DE_FUSION (`true` solo si main tiene cola de fusión con
+# este workflow en `merge_group`; cualquier otro valor, o vacío, es «no hay
+# cola»), GH_TOKEN (lo usa `gh`). Salidas: `integracion`, `e2e` y
 # `carga`, `true` o `false`, en $GITHUB_OUTPUT y en la salida estándar.
 # Sin `jq`: todo el filtrado usa el `--jq` integrado de `gh`.
 set -uo pipefail
@@ -70,6 +81,7 @@ EVENTO="${EVENTO:-}"
 REPO="${GITHUB_REPOSITORY:-}"
 SHA="${GITHUB_SHA:-}"
 PR_NUMERO="${PR_NUMERO:-}"
+COLA_DE_FUSION="${COLA_DE_FUSION:-}"
 
 integracion=true
 e2e=true
@@ -146,11 +158,20 @@ alcance_push() {
 }
 
 # --- pull_request: rutas del diff y etiqueta ---------------------------------
-alcance_pr() {
+# Infraestructura del propio CI y del despliegue, y lo que cambia la
+# compilación o las dependencias de TODOS los proyectos (un salto de versión
+# de Npgsql o de EF en un .csproj no toca ninguna ruta «de integración» y
+# rompe la integración igual): activa los tres.
+RE_INFRA='^(\.github/(workflows|actions)/|deploy/|\.config/)|(^|/)(Dockerfile[^/]*|docker-[^/]*|Directory\.[^/]*|global\.json|packages\.lock\.json|[^/]*\.(csproj|props|targets|slnx?))$'
+
+# Lee las etiquetas y la lista de ficheros de la PR y deja la lista en
+# `ficheros`. Cualquier duda (no se pueden leer, lista vacía, truncada) sale
+# por `todo`; la etiqueta «CI: completo» también.
+leer_pr() {
   if [[ -z "$REPO" || ! "$PR_NUMERO" =~ ^[0-9]+$ ]]; then
     todo "sin repositorio o sin número de PR: corre todo."
   fi
-  local etiquetas ficheros
+  local etiquetas
   # Las etiquetas se leen en vivo, no del payload del evento: así basta poner
   # la etiqueta y relanzar el run, sin añadir `labeled` a los disparadores del
   # workflow (despertaría todo el CI con cada etiqueta de gobernanza).
@@ -180,12 +201,14 @@ alcance_pr() {
   if (( n_ficheros >= MAX_FICHEROS_API )); then
     todo "la PR toca $MAX_FICHEROS_API ficheros o más y la API trunca la lista: corre todo."
   fi
+}
 
-  # Infraestructura del propio CI y del despliegue, y lo que cambia la
-  # compilación o las dependencias de TODOS los proyectos (un salto de versión
-  # de Npgsql o de EF en un .csproj no toca ninguna ruta «de integración» y
-  # rompe la integración igual): activa los tres.
-  local re_infra='^(\.github/(workflows|actions)/|deploy/|\.config/)|(^|/)(Dockerfile[^/]*|docker-[^/]*|Directory\.[^/]*|global\.json|packages\.lock\.json|[^/]*\.(csproj|props|targets|slnx?))$'
+# Con cola de fusión: lo que el grupo de fusión probará de todas formas puede
+# saltarse en la PR.
+alcance_pr() {
+  local ficheros=""
+  leer_pr
+  local re_infra="$RE_INFRA"
   # Integración: lo que toca base de datos, RLS, migraciones, guiones y
   # autorización. Los directorios de tests entran porque los 6 rojos propios
   # de integración medidos en PR tocaban tests/CaeManager.IntegrationTests/.
@@ -221,16 +244,71 @@ alcance_pr() {
   # activaría nada y la PR saldría con el alcance mínimo.
   done < <(printf '%s\n' "$ficheros")
 
-  local txt_i="se deja para el grupo de fusión" txt_e="se deja para el grupo de fusión"
+  # Solo se llega aquí con COLA_DE_FUSION=true: el grupo de fusión corre todo.
+  local txt_i="no corre en la PR; lo prueba el grupo de fusión" txt_e="no corre en la PR; lo prueba el grupo de fusión"
   [[ -n "$porque_integracion" ]] && txt_i="corre por «$porque_integracion»"
   [[ -n "$porque_e2e" ]] && txt_e="corre por «$porque_e2e»"
   motivo="PR #$PR_NUMERO — integración: $txt_i; E2E: $txt_e. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."
   emitir
 }
 
+# Sin cola de fusión (2026-12-02): ningún grupo probará la PR después, así que
+# integración y E2E corren en la PR salvo en el único caso en que su resultado
+# no puede depender de ella: TODOS sus ficheros son tests de arquitectura o
+# bUnit (tests/CaeManager.Architecture.Tests, tests/CaeManager.Web.Tests), que
+# ni CaeManager.IntegrationTests ni CaeManager.E2ETests compilan, enlazan ni
+# leen (medido: ninguno de los dos los referencia). Un .csproj o un
+# packages.lock.json de esos proyectos cae en RE_INFRA y corre todo. Lo que
+# la PR sí cambia (esos tests) lo ejecuta «Compilación y tests unitarios»
+# (bUnit incluido), que no depende del alcance, y el `push` a main vuelve a
+# correrlo todo sobre el commit fusionado.
+#
+# Domain.Tests y Application.Tests NO entran, aunque tampoco los compilen las
+# suites pesadas: su cobertura se suma a la de integración en el trinquete del
+# núcleo de «Build, format y tests», que se salta cuando se salta la
+# integración. Una PR que borrara tests de Application bajaría el núcleo sin
+# que ningún trinquete la parase antes de fusionar. Arquitectura no recoge
+# cobertura, y la de bUnit solo alimenta el trinquete de la Web, que no
+# depende del alcance.
+#
+# k6 («Prueba de carga base») no es obligatorio ni bloquea (continue-on-error,
+# fuera de «Build, format y tests»): en la PR corre solo con la etiqueta o si
+# cambia la infraestructura (RE_INFRA), igual que con cola. Sigue corriendo
+# en cada `push` a main.
+alcance_pr_sin_cola() {
+  local ficheros=""
+  leer_pr
+  local re_solo_unitarios='^tests/CaeManager\.(Architecture|Web)\.Tests/'
+  integracion=false; e2e=false; carga=false
+  local porque_pesados="" porque_carga="" f
+  while IFS= read -r f; do
+    f="${f%$'\r'}"
+    [[ -z "$f" ]] && continue
+    if [[ "$f" =~ $RE_INFRA ]]; then
+      carga=true; porque_carga="${porque_carga:-$f}"
+      integracion=true; e2e=true; porque_pesados="${porque_pesados:-$f}"
+      continue
+    fi
+    if [[ ! "$f" =~ $re_solo_unitarios ]]; then
+      integracion=true; e2e=true; porque_pesados="${porque_pesados:-$f}"
+    fi
+  done < <(printf '%s\n' "$ficheros")
+
+  local txt_p="no corren: la PR solo toca tests de arquitectura o bUnit" txt_c="no corre en la PR (no obligatoria; corre en main)"
+  [[ -n "$porque_pesados" ]] && txt_p="corren por «$porque_pesados»"
+  [[ -n "$porque_carga" ]] && txt_c="corre por «$porque_carga»"
+  motivo="PR #$PR_NUMERO sin cola de fusión — integración y E2E: $txt_p; k6: $txt_c. Etiqueta «$ETIQUETA_COMPLETO» para forzarlo todo."
+  emitir
+}
+
 case "$EVENTO" in
   merge_group)  todo "grupo de fusión: corre todo, siempre." ;;
   push)         alcance_push ;;
-  pull_request) alcance_pr ;;
+  pull_request)
+    if [[ "$COLA_DE_FUSION" == "true" ]]; then
+      alcance_pr
+    else
+      alcance_pr_sin_cola
+    fi ;;
   *)            todo "evento no previsto: corre todo." ;;
 esac

@@ -1,18 +1,25 @@
-# Espejo de la imagen de PostgreSQL en GHCR (ghcr.io/hydraproyect/postgres).
+# Espejo de la imagen de PostgreSQL en GHCR (ghcr.io/christophercastrop/postgres).
 #
 # Por qué existe: Amazon ECR Public limita la descarga anónima de imágenes
 # desde las IP compartidas de los runners («toomanyrequests: Data limit
 # exceeded»). Ese límite tumbó jobs de la CI en «Initialize containers» los
-# días 2026-10-11 y 2026-10-12. Este workflow copia a GHCR, dentro de la misma
-# organización, la imagen que ya usa la CI, para poder cambiar después las
-# referencias de los servicios sin depender de ECR Public.
+# días 2026-10-11 y 2026-10-12, y otra vez el 2026-11-30 en el repositorio
+# personal. Este workflow copia a GHCR, en el propio repositorio, la imagen que
+# usa la CI, para no depender de ECR Public.
+#
+# REPOSITORIO PERSONAL (2026-11-30): se retiró en la primera ronda de la
+# revisión a posteriori (hallazgos 7 y 8) y vuelve, con destino en la cuenta
+# personal, porque ECR Public directo volvió a fallar. El espejo antiguo,
+# ghcr.io/hydraproyect/postgres, da 401 desde aquí.
 #
 # SOLO SE LANZA A MANO (workflow_dispatch). No tiene push, pull_request,
 # schedule ni merge_group: no corre nunca sola ni al fusionar.
 #
-# Las referencias de ci.yml e integraciones-con-clave.yml bajan de
-# ghcr.io/hydraproyect/postgres (el espejo que publica este workflow) con el
-# GITHUB_TOKEN del run. Este workflow sigue copiando desde Amazon ECR Public:
+# Las referencias de ci.yml, integraciones-con-clave.yml y seguridad-codigo.yml
+# bajan de ghcr.io/christophercastrop/postgres (el espejo que publica este
+# workflow) con el GITHUB_TOKEN del run, y vigilancia-imagenes.yml escanea con
+# Trivy la imagen de producción desde ese mismo espejo, por digest. Este
+# workflow sigue copiando desde Amazon ECR Public:
 # IMAGEN_ORIGEN es el origen de la copia.
 #
 # La referencia de origen vive en una sola variable, IMAGEN_ORIGEN, con la
@@ -33,7 +40,8 @@
 #
 # Cuando se actualice PostgreSQL: hay que cambiar IMAGEN_ORIGEN aquí, volver a
 # lanzar este workflow y comprobar que el resultado es correcto ANTES de cambiar
-# las referencias de la CI. En ese orden, nunca al revés.
+# las referencias de la CI y el compose de producción (que vigilancia-imagenes
+# escanea desde aquí por su digest). En ese orden, nunca al revés.
 #
 # Tras la primera publicación el paquete nace PRIVADO. La CI lo lee con el
 # GITHUB_TOKEN del run (credentials y packages: read), así que no hace falta
@@ -60,9 +68,17 @@ concurrency:
 jobs:
   espejo:
     name: Copiar postgres a GHCR
-    # Solo desde main. La confirmación se comprueba en el primer paso, para que
-    # un valor distinto de «publicar» deje el run en rojo y no en «skipped».
-    if: github.ref == 'refs/heads/main'
+    # Desde cualquier rama (2026-11-30). Antes era solo desde main, pero el
+    # espejo tiene que existir antes de que la PR que lo usa pueda pasar CI, y
+    # en este repositorio no se empuja a main. La guarda de rama no protegía el
+    # contenido: los servicios bajan la imagen por DIGEST, así que una etiqueta
+    # sobrescrita desde otra rama no cambia lo que ejecutan (como mucho, la
+    # descarga falla). Lanzarlo exige permiso de escritura en el repositorio y
+    # escribir «publicar». La confirmación se comprueba en el primer paso, para
+    # que un valor distinto deje el run en rojo y no en «skipped».
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -70,7 +86,9 @@ jobs:
       packages: write
     env:
       IMAGEN_ORIGEN: public.ecr.aws/docker/library/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
-      DESTINO: ghcr.io/hydraproyect/postgres
+      DESTINO: ghcr.io/christophercastrop/postgres
+      # Sin etiqueta ni digest: se toman de IMAGEN_ORIGEN (ver «Copiar»).
+      ORIGEN_RESERVA: docker.io/library/postgres
     steps:
       - name: Comprobar la confirmación
         shell: bash
@@ -119,9 +137,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker buildx imagetools create \
-            --tag "$DESTINO:$ETIQUETA" \
-            "$ORIGEN:$ETIQUETA@$DIGEST"
+          # ECR Public responde 429 («Rate exceeded») cuando la copia pide en
+          # paralelo los manifiestos de todas las arquitecturas del índice
+          # (2026-11-30), y desde la IP compartida de un runner alojado puede
+          # seguir haciéndolo varios minutos. Por eso, tras dos intentos, la
+          # copia prueba Docker Hub (ORIGEN_RESERVA): la imagen oficial es la
+          # misma y se pide por el MISMO digest, así que el contenido no puede
+          # cambiar; el paso siguiente lo verifica igualmente.
+          for intento in 1 2 3 4; do
+            for origen in "$ORIGEN" "$ORIGEN_RESERVA"; do
+              if [ "$origen" = "$ORIGEN_RESERVA" ] && [ "$intento" -lt 2 ]; then
+                continue
+              fi
+              if docker buildx imagetools create \
+                  --tag "$DESTINO:$ETIQUETA" \
+                  "$origen:$ETIQUETA@$DIGEST"; then
+                echo "Copiado desde $origen"
+                exit 0
+              fi
+              echo "::warning::Copia desde $origen fallida (intento $intento de 4)."
+            done
+            sleep $((intento * 30))
+          done
+          echo "::error::La copia falló desde los dos orígenes."
+          exit 1
 
       - name: Verificar digest y accesibilidad
         shell: bash

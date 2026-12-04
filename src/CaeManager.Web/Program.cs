@@ -315,6 +315,9 @@ builder.Services.AddScoped<IClienteActivoSeleccionado, CaeManager.Web.Services.C
 // Guarda de pestaña obsoleta (D-6 b, R-2): la selección vigente de cada sesión de navegador, en memoria del proceso.
 builder.Services.AddSingleton<CaeManager.Web.Services.RegistroSeleccionVigente>();
 builder.Services.AddScoped<IGuardaSeleccionVigente, CaeManager.Web.Services.GuardaSeleccionVigente>();
+// E-05: la última sustitución de rol registrada por sesión, en memoria del proceso; el log de RolEfectivoDelWorkspaceMiddleware
+// solo se escribe cuando cambia (ver RegistroDeCambiosDeRolEfectivo).
+builder.Services.AddSingleton(_ => new CaeManager.Web.Services.RegistroDeCambiosDeRolEfectivo(TimeProvider.System));
 // Una petición de la extensión ya resuelta no se vuelve a autenticar (ver EvaluadorPoliticaExtension).
 builder.Services.AddTransient<Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator, CaeManager.Web.Services.EvaluadorPoliticaExtension>();
 builder.Services.AddSingleton<CaeManager.Web.Services.IContadorPendientesSelectorTenant>(
@@ -626,10 +629,10 @@ builder.Services.AddOpenApi("v1", options =>
 // runner de CI (o un usuario real detrás de un NAT/proxy compartido) hace
 // varias cargas de página desde la misma IP y se quedaba sin poder ni ver el
 // formulario de login (regresión real, encontrada en los E2E de este mismo
-// cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico de
-// la aplicación Blazor no se limita: con sesión iniciada, el
-// tráfico útil viaja por el circuito SignalR, no por peticiones HTTP
-// repetidas. Limitador en memoria: suficiente mientras el techo sea 1
+// cambio — devolvía 429 antes de que existiera nada que enviar). El tráfico
+// dentro del circuito SignalR no se limita aquí; sí sus conexiones y desconexiones
+// en /_blazor (LimitadorConexionesBlazor, encadenado al final de este bloque).
+// Limitador en memoria: suficiente mientras el techo sea 1
 // réplica (autodocumentado en Project-Hydra-Negocio/tecnico/ARCHITECTURE.md); con multi-réplica habría que
 // moverlo a un almacén compartido, igual que el resto de estado de proceso.
 // Techos configurables con los mismos valores de siempre por defecto: la
@@ -647,7 +650,7 @@ builder.Services.AddRateLimiter(opciones =>
 {
     opciones.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     opciones.OnRejected = LimitadorExtension.RechazarAsync;
-    opciones.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(contexto =>
+    var limitadorGeneral = System.Threading.RateLimiting.PartitionedRateLimiter.Create<HttpContext, string>(contexto =>
     {
         // Techo por IP bajo /api/v1, delante del cupo por clave de la política ApiPublica.
         if (LimitadorApiPublica.ParticionGlobal(contexto, rateLimitPorMinutoPorIp) is { } particionApi)
@@ -700,6 +703,12 @@ builder.Services.AddRateLimiter(opciones =>
                 QueueLimit = 0
             });
     });
+
+    // Conexiones de Blazor Server en /_blazor (OWASP API4:2023): conexiones nuevas y
+    // desconexiones por minuto y peticiones de transporte abiertas a la vez, por usuario
+    // o por IP. El limitador general devuelve sin-limite para /_blazor; este actúa ahí.
+    opciones.GlobalLimiter = System.Threading.RateLimiting.PartitionedRateLimiter.CreateChained(
+        limitadorGeneral, LimitadorConexionesBlazor.Crear());
 });
 
 // Formulario «Pedir una demo» de la web pública talveg.es: CORS solo para
@@ -736,18 +745,15 @@ builder.Services.AddSolicitudDemo(builder.Configuration);
 // poder ajustarlos en producción sin recompilar si la telemetría real (una
 // vez haya observabilidad, ver Project-Hydra-Negocio/tecnico/RUNBOOK-HORIZONTE-0.md § 0.3) apunta a otro
 // número.
+//
+// Los valores viven en OpcionesCircuitosBlazor, que fija también los límites del hub
+// (mensaje recibido de 32 KB, una invocación a la vez por conexión SignalR, un solo circuito
+// enlazado por conexión con FiltroUnCircuitoPorConexion) y cuyo test impide relajarlos sin
+// tocarlo (OWASP API4:2023).
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(opcionesCircuito =>
-    {
-        opcionesCircuito.DisconnectedCircuitMaxRetained =
-            builder.Configuration.GetValue("Circuit:DisconnectedCircuitMaxRetained", 50);
-        opcionesCircuito.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(
-            builder.Configuration.GetValue("Circuit:DisconnectedCircuitRetentionMinutes", 3));
-        opcionesCircuito.PersistedCircuitInMemoryMaxRetained =
-            builder.Configuration.GetValue("Circuit:PersistedCircuitInMemoryMaxRetained", 100);
-        opcionesCircuito.MaxBufferedUnacknowledgedRenderBatches =
-            builder.Configuration.GetValue("Circuit:MaxBufferedUnacknowledgedRenderBatches", 10);
-    });
+        CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarCircuito(opcionesCircuito, builder.Configuration))
+    .AddHubOptions(CaeManager.Web.Services.OpcionesCircuitosBlazor.ConfigurarHub);
 
 // "Circuitos activos" (Horizonte 2.3, ver Observabilidad.CircuitosActivos):
 // singleton porque no guarda estado por circuito, solo cuenta — compone con
@@ -782,6 +788,13 @@ builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CaeManage
 // conexión). Sin esto, un cierre a mitad de una consulta corrompe el protocolo
 // de la conexión y la deja en el pool: ver la clase.
 builder.Services.AddScoped<CircuitHandler, CaeManager.Web.Services.LiberacionDeAccesoADatosAlCerrarCircuito>();
+
+// Cupos del limitador de /_blazor (LimitadorConexionesBlazor, encadenado al limitador
+// global): cifras y motivo en OpcionesLimitadorBlazor, configurables en RateLimiting:Blazor.
+builder.Services.AddOptions<CaeManager.Web.Services.OpcionesLimitadorBlazor>()
+    .Bind(builder.Configuration.GetSection(CaeManager.Web.Services.OpcionesLimitadorBlazor.Seccion))
+    .Validate(o => o.SonValidas())
+    .ValidateOnStart();
 
 // Coste de cada carga (pieza 0.1 del plan de rendimiento): cabecera Server-Timing en las respuestas SSR
 // de página. Apagado por defecto; ver OpcionesServerTiming. Las cargas dentro del circuito interactivo
@@ -1389,6 +1402,7 @@ using (var scope = app.Services.CreateScope())
         PilotoOutboundSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         CoberturaPantallasSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
+        InboundVolumenSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
 
         // Identidad ADMINISTRATIVA para los seeders que no son trafico de
         // aplicacion: IdentitySeeder escribe estado de sistema sin identidad de
@@ -1465,10 +1479,21 @@ using (var scope = app.Services.CreateScope())
         // ver LineaInboundDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
         await LineaInboundDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
+        // El marcador de Tenant TEC participante (D3) de sus tres Tenants TEC, con el mismo rol y por la misma razón: el
+        // trigger proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario (ver
+        // ParticipanteTecDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
+        await ParticipanteTecDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // El control de acceso físico de esa siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).
         await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+
+        // Siembra de volumen de Inbound (V10, línea base de B-15): un Tenant TCE con 300 Centros, siete Tenants TEC aportantes y
+        // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
+        // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
+        // Con el contexto de tráfico, sin la línea Inbound del Producto Contratado: la contrata un Actor de Plataforma TALVEG.
+        await InboundVolumenSeeder.SeedAsync(dbContext, userManager, userStore, app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
@@ -1747,8 +1772,11 @@ if (app.Environment.IsEnvironment("Escaneo"))
 else
     documentoOpenApi.RequireAuthorization("ApiPublica").AddEndpointFilter<IEndpointConventionBuilder, RastroUsoApiEndpointFilter>();
 
+// /_blazor solo con WebSocket, para que LimitadorConexionesBlazor cuente conexiones vivas
+// (ver TransporteBlazor).
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .Finally(CaeManager.Web.Services.TransporteBlazor.SoloWebSocket);
 
 app.Run();
 

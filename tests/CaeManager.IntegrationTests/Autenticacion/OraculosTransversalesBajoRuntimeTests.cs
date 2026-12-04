@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plataforma;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace CaeManager.IntegrationTests.Autenticacion;
 
@@ -24,7 +26,7 @@ namespace CaeManager.IntegrationTests.Autenticacion;
 /// rol de la sesión. El contexto firmado sin Tenant ni usuario, el de una petición anónima, sigue resolviendo:
 /// es el control positivo de cada comprobación.
 /// </summary>
-public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
+public class OraculosTransversalesBajoRuntimeTests(ITestOutputHelper salida) : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly TenantPorAmbito _tenantActual = new();
@@ -33,6 +35,7 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
     private Guid _tenantB;
     private Guid _cuentaA;
     private Guid _actor;
+    private Guid _actorGlobal;
     private Guid _conexionGraph;
     private Guid _sidA;
     private string _nombreA = null!;
@@ -60,6 +63,8 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
         (_actor, _, _correoActor) = await SembrarCuentaAsync(plataforma.Id);
         _propietario.ConcesionesPrivilegio.Add(ConcesionPrivilegio.SobreTenants(
             _actor, CapacidadPrivilegio.AdminPlataforma, [_tenantA], DateTime.UtcNow.AddMinutes(-10), null));
+        (_actorGlobal, _, _) = await SembrarCuentaAsync(plataforma.Id);
+        _propietario.ConcesionesPrivilegio.Add(ConcesionPrivilegio.Global(_actorGlobal, DateTime.UtcNow.AddMinutes(-10), null));
         await _propietario.SaveChangesAsync();
 
         using (AmbitoTenantExplicito.Establecer(_tenantA))
@@ -243,12 +248,106 @@ public class OraculosTransversalesBajoRuntimeTests : IAsyncLifetime
         (await RechazoAsync(conexion, sql)).SqlState.Should().Be("42501");
     }
 
+    /// <summary>
+    /// Los tres predicados del Actor de Plataforma TALVEG, cada uno con la respuesta que da con contexto firmado.
+    /// Los <c>true</c> son el control positivo: sin firma, el mismo SQL tiene que dar <c>false</c>.
+    /// </summary>
+    private IReadOnlyList<(string Pregunta, string Sql, bool ConFirma)> PredicadosAdminPlataforma =>
+    [
+        ("admin de plataforma con alcance sobre A", $"SELECT app_es_admin_plataforma('{_actor}')", true),
+        ("admin de plataforma global", $"SELECT app_es_admin_plataforma('{_actorGlobal}')", true),
+        ("cuenta de Tenant sin concesión", $"SELECT app_es_admin_plataforma('{_cuentaA}')", false),
+        ("global, con concesión global", $"SELECT app_es_admin_plataforma_global('{_actorGlobal}')", true),
+        ("global, con concesión sobre A", $"SELECT app_es_admin_plataforma_global('{_actor}')", false),
+        ("sobre A, con concesión sobre A", $"SELECT app_es_admin_plataforma_sobre('{_actor}', '{_tenantA}')", true),
+        ("sobre B, con concesión sobre A", $"SELECT app_es_admin_plataforma_sobre('{_actor}', '{_tenantB}')", false),
+        ("sobre B, con concesión global", $"SELECT app_es_admin_plataforma_sobre('{_actorGlobal}', '{_tenantB}')", true),
+    ];
+
+    /// <summary>
+    /// Migración <c>PredicadosAdminPlataformaExigenContextoFirmado</c> (decisión 1 de la auditoría Codex 2026-11-02,
+    /// opción b): sin contexto firmado, ni con las variables de sesión sueltas, los predicados no dicen quién administra
+    /// la plataforma; con el contexto firmado responden lo que respondían, aunque pregunten por otra cuenta, que es como
+    /// los usa <c>app_actor_plataforma_que_exporta</c>; y la sesión que ya evita RLS sigue exenta.
+    /// </summary>
+    [Fact]
+    public async Task Los_predicados_de_Admin_de_Plataforma_responden_false_sin_contexto_firmado()
+    {
+        await using (var sinFirma = await AbrirComoRuntimeAsync())
+        {
+            foreach (var (pregunta, sql, _) in PredicadosAdminPlataforma)
+                (await ConsultarAsync(sinFirma, sql)).Should().BeFalse($"{pregunta}: sin contexto firmado no responde");
+
+            await using (var variables = new NpgsqlCommand(
+                "SELECT set_config('app.tenant_id', @tenant, false), set_config('app.usuario_id', @usuario, false)", sinFirma))
+            {
+                variables.Parameters.AddWithValue("tenant", _tenantA.ToString());
+                variables.Parameters.AddWithValue("usuario", _actor.ToString());
+                await variables.ExecuteNonQueryAsync();
+            }
+            foreach (var (pregunta, sql, _) in PredicadosAdminPlataforma)
+                (await ConsultarAsync(sinFirma, sql)).Should().BeFalse($"{pregunta}: las variables sueltas no son el contexto firmado");
+
+            // Un token presente pero inválido no da false: app_contexto_validado lanza, como en toda política.
+            await using (var corrupto = new NpgsqlCommand("SELECT set_config('app.contexto', 'x', false)", sinFirma))
+                await corrupto.ExecuteNonQueryAsync();
+            (await RechazoAsync(sinFirma, PredicadosAdminPlataforma[0].Sql)).SqlState.Should().Be("42501");
+        }
+
+        await using (var firmada = await AbrirComoRuntimeAsync())
+        {
+            await ContextoRlsDePruebas.FijarAsync(firmada);
+            foreach (var (pregunta, sql, conFirma) in PredicadosAdminPlataforma)
+                (await ConsultarAsync(firmada, sql)).Should().Be(conFirma, $"{pregunta}: contexto firmado anónimo");
+
+            await ContextoRlsDePruebas.FijarAsync(firmada, tenantId: _tenantB, usuarioId: _cuentaA);
+            foreach (var (pregunta, sql, conFirma) in PredicadosAdminPlataforma)
+                (await ConsultarAsync(firmada, sql)).Should().Be(conFirma, $"{pregunta}: firmado con otro Tenant y otro usuario");
+        }
+
+        await using var propietario = new NpgsqlConnection(_cadenaConexion);
+        await propietario.OpenAsync();
+        foreach (var (pregunta, sql, conFirma) in PredicadosAdminPlataforma)
+            (await ConsultarAsync(propietario, sql)).Should().Be(conFirma, $"{pregunta}: la sesión que ya evita RLS queda exenta");
+    }
+
+    /// <summary>
+    /// Coste de la guardia (decisión 1, «midiendo el coste»): cada evaluación por fila de un predicado paga una consulta
+    /// a <c>pg_roles</c> y un <c>app_contexto_validado()</c> completo. Se mide como el runtime firmado, con llamadas que
+    /// dependen de la fila: con argumentos constantes el planificador haría un One-Time Filter y la evaluaría una vez.
+    /// La cota es holgada a propósito (5 ms por llamada); el valor medido sale en el mensaje si la supera.
+    /// </summary>
+    [Fact]
+    public async Task La_guardia_de_los_predicados_cuesta_poco_por_llamada_bajo_el_runtime_firmado()
+    {
+        const int llamadas = 500;
+        var consulta = $"""
+            SELECT count(*) FROM generate_series(1, {llamadas}) g
+            WHERE app_es_admin_plataforma_sobre(CASE WHEN g > 0 THEN '{_actor}'::uuid END, '{_tenantA}')
+            """;
+        await using var conexion = await AbrirComoRuntimeAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tenantA, usuarioId: _actor);
+
+        await using (var cuenta = new NpgsqlCommand(consulta, conexion))
+            ((long)(await cuenta.ExecuteScalarAsync())!).Should().Be(llamadas, "cada fila toma la rama firmada y responde true");
+
+        await using var plan = new NpgsqlCommand("EXPLAIN (ANALYZE, FORMAT JSON) " + consulta, conexion);
+        using var json = JsonDocument.Parse((string)(await plan.ExecuteScalarAsync())!);
+        var milisegundos = json.RootElement[0].GetProperty("Execution Time").GetDouble();
+        salida.WriteLine(FormattableString.Invariant(
+            $"MEDIDO predicados AdminPlataforma: {llamadas} llamadas en {milisegundos:F1} ms, {milisegundos / llamadas:F3} ms por llamada"));
+        (milisegundos / llamadas).Should().BeLessThan(5, $"{llamadas} llamadas tardaron {milisegundos:F1} ms");
+    }
+
     [Fact]
     public async Task Contrato_de_catalogo_de_las_resoluciones_y_de_la_guardia()
     {
         await using var propietario = new NpgsqlConnection(_cadenaConexion);
         await propietario.OpenAsync();
-        var definidoras = Resoluciones.Select(r => r.Funcion).Append("app_actor_plataforma_que_exporta").ToArray();
+        var definidoras = Resoluciones.Select(r => r.Funcion)
+            .Append("app_actor_plataforma_que_exporta")
+            .Concat(new[] { "app_es_admin_plataforma", "app_es_admin_plataforma_global", "app_es_admin_plataforma_sobre" })
+            .ToArray();
         string[] tambienSoporte = ["app_estado_cuenta_emisora", "app_sesion_vigente"];
 
         await using var orden = new NpgsqlCommand(

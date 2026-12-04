@@ -57,6 +57,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
         Services.AddSingleton<IClienteActivoSeleccionado>(new Seleccion(sesionPrivilegiada));
         Services.AddSingleton<IRegistroSesionesUsuario>(_sesiones);
         Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         Services.AddSingleton<IDataProtectionProvider>(_protector);
         Services.AddSingleton<ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         Services.AddSingleton(Gestor());
@@ -151,6 +152,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
         builder.Services.AddSingleton<IClienteActivoSeleccionado>(new Seleccion(sesionPrivilegiada));
         builder.Services.AddSingleton<IRegistroSesionesUsuario>(_sesiones);
         builder.Services.AddSingleton<ISelloSeguridadCuenta>(_sellos);
+        builder.Services.AddSingleton<CaeManager.Infrastructure.Autenticacion.IGeneracionPoliticaExtension>(new GeneracionPoliticaExtensionFalsa());
         builder.Services.AddSingleton<IDataProtectionProvider>(_protector);
         builder.Services.AddSingleton<ISesionOrigenExtension>(new CaeManager.Web.Services.SesionOrigenExtension(new CaeManager.Web.Services.ActividadSesiones(), TimeProvider.System));
         builder.Services.AddSingleton(Gestor());
@@ -177,7 +179,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
     [Fact]
     public async Task Sin_sesion_privilegiada_emite_token_legible()
     {
-        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
         DebeNombrarSoloALaCuentaAutenticada(resultado);
         TokenSesionExtension.Leer(_protector, resultado.Valor.Token)!.SecurityStamp.Should().Be("sello");
         _registro.Avisos.Should().BeEmpty();
@@ -192,7 +194,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
     [InlineData(null)]
     public async Task Sesion_sin_el_sello_vigente_no_obtiene_token(string? selloDeLaSesion)
     {
-        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, selloDeLaSesion, Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, selloDeLaSesion, Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsExitoso.Should().BeFalse();
         resultado.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
@@ -204,7 +206,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
     {
         _sellos.Vigente = "sello-del-restablecimiento";
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsExitoso.Should().BeFalse();
         resultado.Error!.Codigo.Should().Be("Extension.SesionNoVigente");
@@ -215,7 +217,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
     {
         _sellos.Vigente = "sello-del-restablecimiento";
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello-del-restablecimiento", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello-del-restablecimiento", Gestor(), _protector, _sesiones, _sellos, new Seleccion(false), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         resultado.EsExitoso.Should().BeTrue();
         TokenSesionExtension.Leer(_protector, resultado.Valor.Token)!.SecurityStamp.Should().Be("sello-del-restablecimiento");
@@ -282,7 +284,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
         seleccion.SesionPrivilegiadaIdSeleccionada.Should().Be(SesionPrivilegiada);
         seleccion.Invalidar();
 
-        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, seleccion, new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        var resultado = await EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, seleccion, new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
         DebeNombrarSoloALaCuentaAutenticada(resultado);
     }
@@ -299,7 +301,7 @@ public class EmisionExtensionSesionPrivilegiadaTests : BunitContext
     }
 
     private Task<Result<(string Token, DateTime ExpiraEnUtc)>> EmitirConCookieAsync(string cookie) =>
-        EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, SeleccionReal(cookie), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes());
+        EmisorTokenExtension.EmitirAsync(Usuario, Sid, "sello", Gestor(), _protector, _sesiones, _sellos, SeleccionReal(cookie), new LoggerFactory([_registro]), MarcasSesionDePrueba.Recientes(), new GeneracionPoliticaExtensionFalsa());
 
     private ClienteActivoSeleccionado SeleccionReal(string cookie)
     {

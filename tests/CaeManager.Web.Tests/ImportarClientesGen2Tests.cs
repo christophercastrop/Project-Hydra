@@ -343,6 +343,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
         Services.AddSingleton<IPlantillaCaeCompletaConfigurada>(_ => new PlantillaCaeConfiguradaFalsa(_plantillaCaeConfigurada));
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
+        Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuestoMemoria);
         Services.AddLogging();
         Services.AddLocalization();
         Services.GetRequiredService<NavigationManager>().NavigateTo(url);
@@ -523,7 +524,7 @@ public partial class ImportarClientesGen2Tests : BunitContext
         clientes.QuerySelector("a.enlace-plantilla-blanco")!.GetAttribute("href").Should().Be("/clientes/plantilla.xlsx");
 
         var cae = cut.Find("[data-plantilla='cae']");
-        Texto(cae.QuerySelector(".limite-tarjeta-plantilla")!).Should().Be(".xlsx · máx. 20 MB");
+        Texto(cae.QuerySelector(".limite-tarjeta-plantilla")!).Should().Be(".xlsx · máx. 10 MB");
         cae.QuerySelector("a.enlace-plantilla-blanco").Should().BeNull("la CAE completa procesa un archivo que ya existe");
 
         Texto(cut.Find(".vacio-historial-importacion")).Should().Be("Todavía no se ha ejecutado ninguna importación.");
@@ -1443,12 +1444,13 @@ public partial class ImportarClientesGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Documentos_admite_hasta_5_MB_y_la_CAE_completa_20()
+    public void Documentos_admite_hasta_5_MB_y_la_CAE_completa_el_tope_de_archivo_subido()
     {
+        // T8b H3: la CAE completa admitía 20 MB, más de lo que ArchivoSubidoReservado lee; queda en el menor de los dos.
         var (cut, _) = Renderizar(new Escenario(), url: "importacion");
 
         Texto(cut.Find("[data-plantilla='documentos'] .limite-tarjeta-plantilla")).Should().Be(".xlsx · máx. 5 MB");
-        Texto(cut.Find("[data-plantilla='cae'] .limite-tarjeta-plantilla")).Should().Be(".xlsx · máx. 20 MB");
+        Texto(cut.Find("[data-plantilla='cae'] .limite-tarjeta-plantilla")).Should().Be($".xlsx · máx. {LimitesArchivoSubido.TamanoMaximoMb} MB");
     }
 
     [Fact]

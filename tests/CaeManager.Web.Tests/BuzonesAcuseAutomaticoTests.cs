@@ -19,6 +19,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Integraciones.Pages;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,8 +84,22 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         /// <summary>Si es true, solo falla la petición de actividad: la tabla sigue y esas dos celdas enseñan «—».</summary>
         public bool FallaLaActividad { get; set; }
 
+        /// <summary>Si se pone, «Activar acuse» registra el comando y espera a que el test libere la puerta: un guardado en curso.</summary>
+        public TaskCompletionSource? PuertaDelComandoAcuse { get; set; }
+
+        private async Task<TResponse> RetenerYAplicar<TResponse>(FijarAcuseAutomaticoBuzonCommand comando, Task puerta)
+        {
+            ComandosAcuse.Add(comando);
+            await puerta;
+            Conexiones = Conexiones.Select(c => c.Id == comando.ConexionId ? c with { AcuseAutomaticoActivo = comando.Activo } : c).ToList();
+            return (TResponse)(object)Result.Exito();
+        }
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
+            if (request is FijarAcuseAutomaticoBuzonCommand retenido && PuertaDelComandoAcuse is { } puerta)
+                return RetenerYAplicar<TResponse>(retenido, puerta.Task);
+
             object respuesta = request switch
             {
                 ObtenerConexionesIntegracionQuery => FallaElListado
@@ -244,23 +259,57 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
             .QuerySelector("[data-testid=interruptor-acuse]")!.GetAttribute("aria-checked").Should().Be("true");
     }
 
+    private static AngleSharp.Dom.IElement Cajon(IRenderedComponent<Buzones> cut) => cut.Find("[role=dialog]");
+
+    private static AngleSharp.Dom.IElement BotonDelCajon(IRenderedComponent<Buzones> cut, string texto) =>
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == texto);
+
     [Fact]
-    public void Activar_el_acuse_pide_confirmar_con_las_reglas_y_no_envia_nada_hasta_guardar()
+    public void Activar_el_acuse_abre_un_cajon_con_las_reglas_y_no_envia_nada_hasta_guardar()
     {
         var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")] };
         var cut = Renderizar(mediador);
+        cut.FindAll("[role=dialog]").Should().BeEmpty("control: cerrado hasta pulsar el interruptor");
 
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        var modal = cut.Find(".modal-contenido").TextContent;
-        modal.Should().Contain("Acuse automático al recibir un correo").And.Contain("cae@ejemplo.test");
-        modal.Should().Contain("Solo se envía en el primer correo de una conversación nueva")
+        var cajon = Cajon(cut).TextContent;
+        cajon.Should().Contain("Acuse automático al recibir un correo").And.Contain("cae@ejemplo.test");
+        cajon.Should().Contain("Solo se envía en el primer correo de una conversación nueva")
             .And.Contain("respuesta automática").And.Contain("lista de distribución").And.Contain("no-reply");
-        modal.Should().Contain("puede fallar", "la detección de automáticos y listas es heurística y el texto no promete lo contrario")
+        cajon.Should().Contain("puede fallar", "la detección de automáticos y listas es heurística y el texto no promete lo contrario")
             .And.Contain("24 horas").And.Contain("autenticación");
-        modal.Should().NotContain("Nunca se envía a listas").And.NotContain("cada conversación nueva");
-        mediador.ComandosAcuse.Should().BeEmpty("el interruptor solo abre la confirmación: activar envía correo externo");
+        cajon.Should().NotContain("Nunca se envía a listas").And.NotContain("cada conversación nueva");
+        cut.FindAll(".modal-contenido").Should().BeEmpty("el acuse ya no se configura en un modal");
+        mediador.ComandosAcuse.Should().BeEmpty("el interruptor solo abre el cajón: activar envía correo externo");
         cut.Find("[data-testid=interruptor-acuse]").GetAttribute("aria-checked").Should().Be("false");
+    }
+
+    /// <summary>
+    /// L-58: la vista previa es el texto fijo que sale de verdad (<see cref="PlantillaAcuseBuzon.CuerpoHtml"/>), sin campos
+    /// editables: el modelo no tiene plantilla, variables ni plazo por buzón y el cajón dice que el texto es fijo.
+    /// </summary>
+    [Fact]
+    public void El_cajon_enseña_el_texto_fijo_que_se_enviara_sin_campos_editables_ni_variables_ni_plazo()
+    {
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        var previa = cut.Find("[data-testid=previa-acuse]");
+        previa.GetAttribute("aria-label").Should().BeNull("el grupo se nombra por su título visible, no por un aria-label que lo repite");
+        var titulo = cut.Find($"#{previa.GetAttribute("aria-labelledby")}");
+        titulo.TextContent.Trim().Should().Be("Vista previa del acuse");
+        previa.Contains(titulo).Should().BeTrue("el título que nombra al grupo es el de dentro del grupo");
+        previa.QuerySelector(".previa-acuse-texto")!.TextContent.Should().Contain("Hemos recibido tu mensaje")
+            .And.Contain("no hace falta que contestes");
+        previa.QuerySelector(".previa-acuse-texto")!.InnerHtml.Should().Be(PlantillaAcuseBuzon.CuerpoHtml, "es el cuerpo exacto que envía el servicio");
+        cut.Find("[data-testid=previa-acuse-fijo]").TextContent.Trim().Should().Be(
+            "Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta.",
+            "no promete una edición que el producto no tiene prevista");
+        var cajon = Cajon(cut);
+        cajon.QuerySelectorAll("input, select, textarea").Should().BeEmpty("el texto no se edita: no hay plantilla, variables ni plazo en el modelo");
+        cajon.TextContent.Should().NotContain("{{").And.NotContain("Plazo");
     }
 
     [Fact]
@@ -274,42 +323,280 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
         cut.Find("[data-testid=aviso-acuse-borrador]").TextContent.Should().Contain("provisional");
     }
 
+    /// <summary>El cajón usa el ancho de 640 px del kit (<c>AnchoDrawer.Ancho</c>), no el estándar de 480 px.</summary>
     [Fact]
-    public void Guardar_en_la_confirmacion_activa_el_acuse_recarga_el_estado_y_lo_avisa()
+    public void El_cajon_del_acuse_es_el_ancho_de_640_px_del_kit()
+    {
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        Cajon(cut).ClassList.Contains("drawer-panel-ancho").Should().BeTrue("640 px es el ancho decidido para este cajón");
+    }
+
+    [Fact]
+    public void El_pie_del_cajon_solo_ofrece_Cancelar_y_un_unico_primario_Activar_acuse()
+    {
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        var guardar = BotonDelCajon(cut, "Activar acuse");
+        BotonDelCajon(cut, "Cancelar").Should().NotBeNull();
+        cut.FindAll("[role=dialog] button.boton-primario").Should().ContainSingle().Which.Should().BeSameAs(guardar);
+        guardar.GetAttribute("disabled").Should().BeNull("control: habilitado, el cajón no tiene campos que validar");
+    }
+
+    [Fact]
+    public void Activar_acuse_en_el_cajon_activa_el_acuse_recarga_el_estado_y_lo_avisa()
     {
         var buzon = Buzon("cae");
         var mediador = new MediadorBuzones { Conexiones = [buzon] };
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
 
-        cut.Find("[data-testid=guardar-acuse]").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
 
         mediador.ComandosAcuse.Should().ContainSingle().Which.Should().Be(new FijarAcuseAutomaticoBuzonCommand(buzon.Id, true));
         cut.WaitForAssertion(() =>
         {
             cut.Find("[data-testid=interruptor-acuse]").GetAttribute("aria-checked").Should().Be("true");
             cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Activado");
-            cut.FindAll(".modal-contenido").Should().BeEmpty("la confirmación se cierra al guardar");
+            cut.FindAll("[role=dialog]").Should().BeEmpty("el cajón se cierra al guardar");
         });
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().StartWith("Acuse automático activado en cae.")
             .And.NotContain("cada conversación nueva", "el aviso no promete un acuse a todas las conversaciones");
     }
 
-    [Fact]
-    public void Cancelar_la_confirmacion_no_cambia_nada()
+    /// <summary>«Cancelar» y la X salen igual: el cajón se cierra, no se envía ningún comando y la fila sigue «Desactivado».</summary>
+    [Theory]
+    [InlineData("Cancelar")]
+    [InlineData("X")]
+    public void Cancelar_y_la_X_cierran_el_cajon_sin_enviar_ningun_comando(string salida)
     {
         var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")] };
         var cut = Renderizar(mediador);
         cut.Find("[data-testid=interruptor-acuse]").Click();
+        cut.FindAll("[role=dialog]").Should().ContainSingle("control: el cajón estaba abierto");
 
-        cut.FindAll(".modal-contenido button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
+        if (salida == "X") cut.Find("[role=dialog] .drawer-cerrar").Click();
+        else BotonDelCajon(cut, "Cancelar").Click();
 
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
         mediador.ComandosAcuse.Should().BeEmpty();
-        cut.FindAll(".modal-contenido").Should().BeEmpty();
         cut.Find("[data-testid=interruptor-acuse]").GetAttribute("aria-checked").Should().Be("false");
+        cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Desactivado");
     }
 
+    private static string? AvisoDelCajon(IRenderedComponent<Buzones> cut) =>
+        cut.FindAll("[role=dialog] .drawer-aviso [role=alert]").SingleOrDefault()?.TextContent.Trim();
+
+    /// <summary>
+    /// Si el servidor rechaza el cambio, el cajón sigue abierto con el error arriba del cuerpo (no en un toast que lo deje
+    /// cerrado), «Activar acuse» vuelve a estar disponible sin el check de «Hecho» y la fila sigue «Desactivado».
+    /// </summary>
+    [Fact]
+    public void Si_el_servidor_rechaza_Activar_acuse_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_sigue_desactivada()
+    {
+        var mediador = new MediadorBuzones
+        {
+            Conexiones = [Buzon("cae")],
+            FalloDelComando = Error.Crear("ConexionIntegracion.NoEncontrada", "No encontramos esta conexión.")
+        };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+        AvisoDelCajon(cut).Should().BeNull("control: sin guardar no hay aviso");
+
+        BotonDelCajon(cut, "Activar acuse").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            mediador.ComandosAcuse.Should().ContainSingle();
+            cut.FindAll("[role=dialog]").Should().ContainSingle("el cajón no se cierra tras un fallo");
+            AvisoDelCajon(cut).Should().Be("No encontramos esta conexión.");
+            cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Desactivado");
+        });
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("el error está en el aviso del cajón, no repetido en un toast");
+        cut.FindAll("[role=dialog] .boton-espera-check").Should().BeEmpty("un guardado fallido no enseña el check de «Hecho»");
+        BotonDelCajon(cut, "Activar acuse").GetAttribute("disabled").Should().BeNull("se puede reintentar");
+
+        Cajon(cut).KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        cut.FindAll("[role=dialog]").Should().ContainSingle("con el error a la vista Escape no cierra por fuera");
+    }
+
+    /// <summary>
+    /// Si el servidor rechaza con un mensaje vacío, el aviso del cajón enseña el texto genérico «ErrorAcuse»: AvisoFormulario no pinta
+    /// un texto en blanco y el cajón quedaría bloqueado (sin cierre por fuera con error) sin explicar nada.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Si_el_servidor_rechaza_con_un_mensaje_vacio_el_cajon_sigue_abierto_y_el_aviso_enseña_el_texto_generico(string mensaje)
+    {
+        var mediador = new MediadorBuzones
+        {
+            Conexiones = [Buzon("cae")],
+            FalloDelComando = Error.Crear("ConexionIntegracion.SinMensaje", mensaje)
+        };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        BotonDelCajon(cut, "Activar acuse").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            mediador.ComandosAcuse.Should().ContainSingle();
+            cut.FindAll("[role=dialog]").Should().ContainSingle("el cajón no se cierra tras un fallo");
+            AvisoDelCajon(cut).Should().Be("No pudimos cambiar el acuse automático.", "un mensaje vacío no deja el aviso en blanco");
+        });
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty("el error está en el aviso del cajón, no en un toast");
+    }
+
+    /// <summary>Tras un fallo, reintentar limpia el aviso y, si sale bien, cierra el cajón; cerrarlo con el error y reabrirlo no lo arrastra.</summary>
+    [Fact]
+    public void Tras_un_fallo_reintentar_limpia_el_aviso_y_cierra_y_cerrar_con_error_no_lo_arrastra_al_reabrir()
+    {
+        var mediador = new MediadorBuzones
+        {
+            Conexiones = [Buzon("cae")],
+            FalloDelComando = Error.Crear("ConexionIntegracion.NoEncontrada", "No encontramos esta conexión.")
+        };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+        BotonDelCajon(cut, "Activar acuse").Click();
+        cut.WaitForAssertion(() => AvisoDelCajon(cut).Should().NotBeNull());
+
+        // Cerrar con la X y reabrir: el aviso del intento anterior no vuelve.
+        cut.Find("[role=dialog] .drawer-cerrar").Click();
+        cut.FindAll("[role=dialog]").Should().BeEmpty("la X cierra aunque haya un error");
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+        AvisoDelCajon(cut).Should().BeNull("el error es del intento anterior");
+
+        // Reintento con éxito.
+        BotonDelCajon(cut, "Activar acuse").Click();
+        cut.WaitForAssertion(() => AvisoDelCajon(cut).Should().NotBeNull());
+        mediador.FalloDelComando = null;
+        BotonDelCajon(cut, "Activar acuse").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty("el reintento salió bien");
+            cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Activado");
+        });
+        mediador.ComandosAcuse.Should().HaveCount(3);
+    }
+
+    /// <summary>
+    /// Una excepción no dice si el comando guardó: el cajón sigue abierto con el aviso genérico y la fila enseña lo que el
+    /// servidor tiene (aquí el comando guardó y luego cayó), no el «Desactivado» de antes.
+    /// </summary>
+    [Fact]
+    public void Si_Activar_acuse_lanza_una_excepcion_el_cajon_sigue_abierto_con_el_aviso_y_la_fila_enseña_lo_guardado()
+    {
+        var mediador = new MediadorBuzones
+        {
+            Conexiones = [Buzon("cae")],
+            ExcepcionTrasAplicar = new InvalidOperationException("cae tras confirmar")
+        };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        BotonDelCajon(cut, "Activar acuse").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            mediador.ComandosAcuse.Should().ContainSingle();
+            cut.FindAll("[role=dialog]").Should().ContainSingle("la excepción no cierra el cajón");
+            AvisoDelCajon(cut).Should().Be("No pudimos cambiar el acuse automático.");
+            cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Activado",
+                "el comando ya lo activó: la fila lo enseña tras releer");
+        });
+        Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
+        cut.FindAll("[role=dialog] .boton-espera-check").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Mientras el comando está en vuelo el cajón no se puede cerrar por ninguna vía y «Activar acuse» no envía dos veces; al
+    /// terminar, se cierra con el estado guardado.
+    /// </summary>
+    [Fact]
+    public void Mientras_se_guarda_Cancelar_esta_deshabilitado_ni_Escape_ni_la_X_cierran_y_dos_clics_envian_un_solo_comando()
+    {
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mediador = new MediadorBuzones { Conexiones = [Buzon("cae")], PuertaDelComandoAcuse = puerta };
+        var cut = Renderizar(mediador);
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        BotonDelCajon(cut, "Activar acuse").Click();
+        cut.WaitForAssertion(() => cut.Find("[role=dialog] button.boton-primario").GetAttribute("disabled").Should().NotBeNull("control: se está guardando"));
+        cut.Find("[role=dialog] button.boton-primario").Click();
+        cut.Find("[role=dialog] button.boton-primario").Click();
+
+        BotonDelCajon(cut, "Cancelar").GetAttribute("disabled").Should().NotBeNull();
+        BotonDelCajon(cut, "Cancelar").Click();
+        cut.Find("[role=dialog] .drawer-cerrar").Click();
+        Cajon(cut).KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        cut.FindAll("[role=dialog]").Should().ContainSingle("ni Cancelar, ni la X, ni Escape cierran con el guardado en curso");
+        mediador.ComandosAcuse.Should().ContainSingle("dos clics en «Activar acuse» envían un solo comando");
+
+        puerta.SetResult();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty("el guardado terminó bien");
+            cut.Find("[data-testid=estado-acuse]").TextContent.Trim().Should().Be("Activado");
+        });
+        mediador.ComandosAcuse.Should().ContainSingle();
+    }
+
+    /// <summary>Los dos grupos del cajón se nombran por su título visible (aria-labelledby, ids únicos) y el texto estático no es una región viva.</summary>
+    [Fact]
+    public void Los_grupos_del_cajon_se_nombran_por_su_titulo_visible_con_ids_unicos_y_el_texto_estatico_no_es_status()
+    {
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+        cut.Find("[data-testid=interruptor-acuse]").Click();
+
+        var grupos = cut.FindAll("[role=dialog] [role=group]");
+        grupos.Should().HaveCount(2);
+        grupos.Should().OnlyContain(g => g.GetAttribute("aria-label") == null && !string.IsNullOrEmpty(g.GetAttribute("aria-labelledby")));
+        var ids = grupos.Select(g => g.GetAttribute("aria-labelledby")!).ToList();
+        ids.Should().OnlyHaveUniqueItems();
+        foreach (var grupo in grupos)
+        {
+            var titulo = cut.FindAll($"#{grupo.GetAttribute("aria-labelledby")}").Should().ContainSingle("el id es único en la página").Subject;
+            grupo.Contains(titulo).Should().BeTrue();
+            titulo.TextContent.Trim().Should().NotBeEmpty();
+        }
+        cut.FindAll("[role=dialog] [role=status]").Where(s => !s.ClassList.Contains("boton-espera-mensaje")).Should().BeEmpty(
+            "el aviso de «Qué pasa al activarlo» es texto fijo: una región viva sin cambios no anuncia nada");
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Acuse automático al recibir un correo", "Vista previa del acuse", "Activar acuse", "Cuándo se envía",
+        "Texto fijo, igual para todos los buzones: no lleva datos del correo recibido ni un plazo de respuesta.")]
+    [InlineData("ca-ES", "Confirmació automàtica en rebre un correu", "Vista prèvia de la confirmació", "Activa la confirmació", "Quan s'envia",
+        "Text fix, igual per a totes les bústies: no porta dades del correu rebut ni un termini de resposta.")]
+    public void El_cajon_del_acuse_esta_en_es_y_en_ca(string cultura, string titulo, string previa, string activar, string reglas, string textoFijo)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo(cultura);
+        try
+        {
+            var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] });
+
+            cut.Find("[data-testid=interruptor-acuse]").Click();
+
+            Cajon(cut).TextContent.Should().Contain(titulo).And.Contain(previa).And.Contain(reglas);
+            BotonDelCajon(cut, activar).Should().NotBeNull();
+            cut.Find("[data-testid=previa-acuse-fijo]").TextContent.Trim().Should().Be(textoFijo);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
     [Fact]
     public void Desactivar_el_acuse_no_pide_confirmar()
     {
@@ -365,6 +652,7 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
 
         cut.FindAll("[data-testid=fila-buzon]").Should().HaveCount(2, "control positivo: el listado se ve");
         cut.FindAll("[data-testid=interruptor-acuse]").Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty("sin interruptor no hay cómo abrir el cajón del acuse: solo el Administrador lo configura");
         cut.FindAll("[data-testid=selector-responsable]").Should().BeEmpty();
         cut.FindAll("[data-testid=anadir-buzon]").Should().BeEmpty("con la URL pública configurada solo el Administrador ve «Añadir buzón»");
         cut.FindAll("[data-testid=estado-acuse]").Select(e => e.TextContent.Trim()).Should().Equal("Activado", "Desactivado");

@@ -177,3 +177,15 @@ export function atraparFoco(contenedor, devolverFila = false) {
         }
     };
 }
+
+// Devuelve el foco a un elemento de la página por selector, cuando quien abrió el diálogo ya no existe (un menú «Más acciones» que se
+// cierra al abrir el diálogo desde él): el foco previo que guarda la trampa apunta a un botón retirado del documento. Sin coincidencia no hace nada.
+export function enfocarSelector(selector) {
+    const elemento = document.querySelector(selector);
+    if (elemento instanceof HTMLElement && !elemento.hasAttribute('disabled')) {
+        elemento.focus();
+        return true;
+    }
+
+    return false;
+}

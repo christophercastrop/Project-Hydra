@@ -529,12 +529,18 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             // acción (una Empresa con 800 Centros) en una tabla que se conserva 5 años.
             if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.EstadoMaterializado.EstadoRequisito).Namespace) continue;
 
+            // Bandeja de salida (IN-41; diseño REC-022, D-4 opción a): por el mismo motivo. El hecho lo produce una acción
+            // que ya se audita en su transacción; auditar además el evento copiaría su payload a una tabla de 5 años, y cada
+            // reclamo, despacho o fallo del servicio de fondo metería filas «Modificado» sin valor. Las marcas de procesado
+            // tampoco: el efecto del suscriptor se audita por sí mismo si es de dominio.
+            if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.BandejaSalida.EventoBandejaSalida).Namespace) continue;
+
             var esDominio = entrada.Entity.GetType().Namespace?.StartsWith("CaeManager.Domain", StringComparison.Ordinal) == true;
             var esIdentidadAuditada = TiposDeIdentidadAuditados.ContainsKey(entrada.Entity.GetType());
             if (!esDominio && !esIdentidadAuditada) continue;
 
             // Acción propia pedida por la entidad (p. ej. «Restaurado»): solo sustituye al genérico
-            // «Modificado»; Creado/Eliminado no se renombran. Se consume SIEMPRE, incluso si la entidad
+            // «Modificado»; Eliminado no se renombra y Creado solo con IAccionAuditoriaAlta, abajo. Se consume SIEMPRE, incluso si la entidad
             // quedó sin cambios, para que la marca no sobreviva a este guardado y etiquete el siguiente.
             var accionPropia = (entrada.Entity as IAccionAuditoriaPropia)?.ConsumirAccionAuditoria();
 
@@ -550,6 +556,11 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
 
             if (accionPropia is not null && entrada.State == EntityState.Modified)
                 accion = accionPropia;
+
+            // Acción de alta pedida por la entidad (p. ej. «CredencialEmitida»): solo sustituye al genérico «Creado», y la
+            // decide el estado de la entidad, no una marca (IAccionAuditoriaAlta). La fila sigue siendo la del alta entera.
+            if (entrada.State == EntityState.Added && (entrada.Entity as IAccionAuditoriaAlta)?.AccionAuditoriaAlta is { } accionAlta)
+                accion = accionAlta;
 
             var (entidadTipo, entidadId) = ResolverTipoEId(entrada);
             var sensibles = EsAnonimizacionDeTrabajador(entrada)

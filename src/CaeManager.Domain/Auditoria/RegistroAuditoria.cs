@@ -128,16 +128,55 @@ public class RegistroAuditoria : EntidadConTenant
     public const string AccionHuecoReconocido = "HuecoReconocido";
 
     /// <summary>
-    /// Acciones de negocio de una <c>CredencialAcceso</c> de Inbound (plan de control de acceso físico, AF-09): la emisión
-    /// queda como «Creado»; regenerar (la serie anterior deja de valer) y revocar, con su acción propia, escrita por el
-    /// interceptor a petición de la credencial vía <see cref="IAccionAuditoriaPropia"/>. Seguimiento
-    /// declarado del plan: la emisión y el registro de una entrada con acción propia, y la traza agregada de comprobar; el
-    /// registro de una entrada es hoy una fila de la bitácora de ingresos, no una modificación de la credencial.
+    /// Acciones de negocio de una <c>CredencialAcceso</c> de Inbound (plan de control de acceso físico, AF-09; plan backend
+    /// Inbound completo, O0-1): la emisión, con <see cref="AccionCredencialEmitida"/> en lugar de «Creado», vía
+    /// <see cref="IAccionAuditoriaAlta"/>; regenerar (la serie anterior deja de valer) y revocar, con su acción propia vía
+    /// <see cref="IAccionAuditoriaPropia"/>. Las escribe el interceptor, con la instantánea del Trabajador enmascarada.
     /// </summary>
+    public const string AccionCredencialEmitida = "CredencialEmitida";
+
+    /// <inheritdoc cref="AccionCredencialEmitida"/>
     public const string AccionCredencialRegenerada = "CredencialRegenerada";
 
-    /// <inheritdoc cref="AccionCredencialRegenerada"/>
+    /// <inheritdoc cref="AccionCredencialEmitida"/>
     public const string AccionCredencialRevocada = "CredencialRevocada";
+
+    /// <summary>
+    /// El registro de una entrada o de una salida en la bitácora de control de acceso físico (<c>RegistroAcceso</c>, O0-1):
+    /// el alta de la fila lleva esta acción en lugar de «Creado», vía <see cref="IAccionAuditoriaAlta"/>, con el nombre del
+    /// Trabajador enmascarado. La escribe el interceptor, con el Actor real de quien registra en la portería.
+    /// </summary>
+    public const string AccionEntradaRegistrada = "EntradaRegistrada";
+
+    /// <inheritdoc cref="AccionEntradaRegistrada"/>
+    public const string AccionSalidaRegistrada = "SalidaRegistrada";
+
+    /// <summary>
+    /// La <b>comprobación</b> de una credencial de acceso físico en un Centro (<c>ComprobarCredencialQuery</c>, O0-1): una
+    /// lectura, así que no la escribe el interceptor sino el propio handler, una fila por comprobación admitida (con
+    /// capacidad y en un Centro que se puede operar), sea cual sea su resultado; la denegación no escribe fila.
+    /// <see cref="EntidadTipo"/> es <see cref="EntidadTipoComprobacionCredencial"/> (no el de la credencial ni el del Centro:
+    /// la fila no es del historial de ninguno de los dos), <see cref="EntidadId"/> el Centro y <see cref="DatosDespues"/> solo
+    /// el resultado, <c>{"Resultado":"Autorizado"}</c>. Nunca el token, la credencial, el Trabajador ni su nombre o documento.
+    /// Es una fila por comprobación, con el actor y la hora (decisión del 2026-11-25, que sustituye a la traza agregada que
+    /// pedía AF-09); por la hora y el Centro se puede cruzar con la entrada que registre la portería, y así se avisa al DPD.
+    /// </summary>
+    public const string AccionCredencialComprobada = "CredencialComprobada";
+
+    /// <inheritdoc cref="AccionCredencialComprobada"/>
+    public const string EntidadTipoComprobacionCredencial = "ComprobacionCredencialAcceso";
+
+    /// <summary>
+    /// El Administrador del Tenant TEC acepta un contrato de acceso que un Tenant TCE le dejó Pendiente de confirmar
+    /// (B-09b). La transición la hace la función <c>SECURITY DEFINER</c> <c>app_inbound_tec_decidir_contrato</c>, que
+    /// no escribe auditoría ni la puede escribir el interceptor (el contrato es del Tenant TCE y no pasa por EF): la fila
+    /// la escribe la Application en el Tenant TEC, en la misma transacción que la transición, con el Actor real, el
+    /// Usuario simulado si lo hubiera y la vía. <see cref="EntidadId"/> es el contrato de acceso, de otro Tenant.
+    /// </summary>
+    public const string AccionContratoAceptado = "ContratoAceptado";
+
+    /// <summary>Como <see cref="AccionContratoAceptado"/>, para el rechazo, que es final (<c>TR_ContratosAcceso_RechazoFinal</c>).</summary>
+    public const string AccionContratoRechazado = "ContratoRechazado";
 
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
