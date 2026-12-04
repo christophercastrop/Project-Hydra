@@ -86,6 +86,17 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(c => c.HistorialVigencia).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // IN-44: las Empresas contratistas del contrato. La FK lleva también ClienteEmpresarialId, contra la clave
+        // alternativa (TenantId, Id, ClienteEmpresarialId), para que el CHECK de la participación pueda comparar la
+        // contratista con el Cliente empresarial del contrato sin leer otra tabla. Cascade por la misma razón que el
+        // historial: la retirada de un Tenant de demostración de la ranura anterior solo borra el contrato.
+        builder.HasMany(c => c.Participaciones)
+            .WithOne()
+            .HasForeignKey(p => new { p.TenantId, p.ContratoAccesoId, p.ClienteEmpresarialId })
+            .HasPrincipalKey(c => new { c.TenantId, c.Id, c.ClienteEmpresarialId })
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(c => c.Participaciones).UsePropertyAccessMode(PropertyAccessMode.Field);
+
         // Sin índice único por (Centro, Empresa contratista): los contratos solapados no se prohíben (D-20, DECISION_LOG
         // 2026-11-14). Estos dos índices sirven a las lecturas por Centro y por Empresa contratista.
         builder.HasIndex(c => new { c.TenantId, c.CentroId });

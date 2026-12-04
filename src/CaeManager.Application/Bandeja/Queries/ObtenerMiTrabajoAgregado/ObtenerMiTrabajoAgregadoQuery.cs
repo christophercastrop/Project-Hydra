@@ -172,7 +172,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
     ICalculoEstadoCentroService calculoEstadoCentro, IAlcanceDatosService alcanceDatos,
     ILogger<ObtenerMiTrabajoAgregadoQueryHandler> logger,
     CaeManager.Application.Plataforma.ICoordenadaSesionPrivilegiada coordenadaSesionPrivilegiada, ITenantActual tenantActual,
-    PuertaAccesoDatos? puerta = null)
+    PuertaAccesoDatos? puerta = null, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerMiTrabajoAgregadoQuery, MiTrabajoAgregadoDto>,
       IStreamRequestHandler<ObtenerMiTrabajoPorPartesQuery, ParteMiTrabajoDto>
 {
@@ -287,7 +287,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
     private async Task<MiTrabajoTenantDto> ConstruirTenantAsync(
         ClienteAutorizadoDto tenant, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var alertas = await mediator.Send(new ObtenerAlertasQuery(), cancellationToken);
         var revisiones = await mediator.Send(new ObtenerRevisionesIaPendientesQuery(), cancellationToken);
         var requisitos = await mediator.Send(new ObtenerDocumentacionBloqueantePendienteQuery(), cancellationToken);

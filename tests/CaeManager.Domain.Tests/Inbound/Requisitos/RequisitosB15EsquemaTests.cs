@@ -25,7 +25,8 @@ public class RequisitosB15EsquemaTests
         AmbitoDocumentoRequisito.GeneralTec);
 
     private static readonly AtributosInclusionRequisito Inclusion = new(
-        ModoVigenciaRequisito.Fija, VigenciaMeses: 12, ToleranciaDias: null, BloqueaAcceso: true, TiposContratacion.Todos);
+        ModoVigenciaRequisito.Fija, VigenciaMeses: 12, ToleranciaDias: null, BloqueaAcceso: true, TiposContratacion.Todos,
+        BloqueaPago: true, Criterio: null, AmbitoDocumentoRequisito.EspecificoTce);
 
     private static TipoDocumento Tipo(
         AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador, GrupoTipoDocumento? grupo = GrupoTipoDocumento.RelacionLaboral)
@@ -418,6 +419,69 @@ public class RequisitosB15EsquemaTests
         ajuste.VigenciaMeses.Should().Be(12);
         ajuste.BloqueaAcceso.Should().BeTrue();
         ajuste.TiposContratacion.Should().Be(TiposContratacion.Todos);
+        ajuste.BloqueaPago.Should().BeTrue();
+        ajuste.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+        ajuste.Criterio.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false, AmbitoDocumentoRequisito.GeneralTec)]
+    [InlineData(true, AmbitoDocumentoRequisito.EspecificoTce)]
+    [InlineData(false, AmbitoDocumentoRequisito.EspecificoCentro)]
+    public void Una_inclusion_lleva_bloqueo_de_pago_ambito_y_criterio_como_un_requisito_de_plantilla(
+        bool bloqueaPago, AmbitoDocumentoRequisito ambito)
+    {
+        var ajuste = AjusteRequisitoContrato.Incluir(
+            Contrato, Tipo(), Inclusion with { BloqueaPago = bloqueaPago, AmbitoDocumento = ambito, Criterio = "  Firmado por el Trabajador.  " },
+            "Motivo", Autor, Hoy, null, Hoy);
+
+        ajuste.BloqueaPago.Should().Be(bloqueaPago);
+        ajuste.AmbitoDocumento.Should().Be(ambito);
+        ajuste.Criterio.Should().Be("Firmado por el Trabajador.", "como en RequisitoPlantilla, sin espacios sobrantes");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void El_criterio_en_blanco_de_una_inclusion_es_nulo(string criterio)
+    {
+        AjusteRequisitoContrato.Incluir(Contrato, Tipo(), Inclusion with { Criterio = criterio }, "Motivo", Autor, Hoy, null, Hoy)
+            .Criterio.Should().BeNull();
+    }
+
+    [Fact]
+    public void Una_inclusion_rechaza_un_criterio_demasiado_largo_y_un_ambito_desconocido()
+    {
+        var largo = new string('x', AtributosRequisito.LongitudMaximaCriterio + 1);
+        FluentActions.Invoking(() => AjusteRequisitoContrato.Incluir(Contrato, Tipo(), Inclusion with { Criterio = largo }, "Motivo", Autor, Hoy, null, Hoy))
+            .Should().Throw<ArgumentException>();
+        AjusteRequisitoContrato.Incluir(
+                Contrato, Tipo(), Inclusion with { Criterio = new string('x', AtributosRequisito.LongitudMaximaCriterio) }, "Motivo", Autor, Hoy, null, Hoy)
+            .Criterio.Should().HaveLength(AtributosRequisito.LongitudMaximaCriterio);
+
+        FluentActions.Invoking(() => AjusteRequisitoContrato.Incluir(
+                Contrato, Tipo(), Inclusion with { AmbitoDocumento = (AmbitoDocumentoRequisito)0 }, "Motivo", Autor, Hoy, null, Hoy))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => AjusteRequisitoContrato.Incluir(
+                Contrato, Tipo(), Inclusion with { AmbitoDocumento = (AmbitoDocumentoRequisito)99 }, "Motivo", Autor, Hoy, null, Hoy))
+            .Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Una_modificacion_no_lleva_bloqueo_de_pago_ambito_ni_criterio()
+    {
+        var requisito = Requisito();
+        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true), requisito);
+
+        ajuste.BloqueaPago.Should().BeNull();
+        ajuste.AmbitoDocumento.Should().BeNull();
+        ajuste.Criterio.Should().BeNull();
+
+        ajuste.EditarModificacion(requisito.Requisito, requisito.Tipo, SoloBloqueo, "Otro motivo", Hoy, null, Hoy);
+
+        ajuste.BloqueaPago.Should().BeNull("editar una modificación tampoco los informa");
+        ajuste.AmbitoDocumento.Should().BeNull();
+        ajuste.Criterio.Should().BeNull();
     }
 
     [Fact]
@@ -536,9 +600,24 @@ public class RequisitosB15EsquemaTests
         var tipo = Tipo();
         var ajuste = AjusteRequisitoContrato.Incluir(Contrato, tipo, Inclusion, "Motivo", Autor, Hoy, null, Hoy);
 
-        ajuste.EditarInclusion(tipo, Inclusion with { BloqueaAcceso = false }, "Motivo", Hoy, null, Hoy);
+        ajuste.EditarInclusion(
+            tipo,
+            Inclusion with
+            {
+                BloqueaAcceso = false,
+                BloqueaPago = false,
+                AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
+                Criterio = "Con sello del Centro",
+            },
+            "Motivo", Hoy, null, Hoy);
 
         ajuste.BloqueaAcceso.Should().BeFalse();
+        ajuste.BloqueaPago.Should().BeFalse();
+        ajuste.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
+        ajuste.Criterio.Should().Be("Con sello del Centro");
+
+        ajuste.EditarInclusion(tipo, Inclusion with { Criterio = " " }, "Motivo", Hoy, null, Hoy);
+        ajuste.Criterio.Should().BeNull("quitar el criterio al editar lo deja nulo");
         FluentActions.Invoking(() => ajuste.EditarInclusion(Tipo(), Inclusion, "Motivo", Hoy, null, Hoy))
             .Should().Throw<ArgumentException>();
     }

@@ -114,7 +114,9 @@ public static class ActosExcluidosDelEncargo
         "ApiKeys",      // claves de API del Tenant propietario
         // Autorizaciones de lectura del Tenant de la Empresa contratista: todas sus peticiones son solo del rol
         // efectivo Administrador (AutorizacionLecturaAutoridad). Con encargo no pleno el Tenant propietario tiene
-        // Administrador propio, que es quien las concede; con encargo pleno esta lista no rige.
+        // Administrador propio, que es quien las concede; con encargo pleno esta lista no rige, pero dar, revocar o
+        // restablecer la lectura (consentimiento y M1) exige además una cuenta Administrador del propio Tenant, así que
+        // quien administra por encargo pleno tampoco lo hace (B9-2, Chris, 2026-12-03). Leer sí.
         "AutorizacionesLectura",
         // Capacidades del Tenant (decisión D-3 del 2026-11-15): las concede y revoca solo el Administrador del Tenant
         // propietario operando su propio Tenant (AutoridadCapacidadesTenant); nunca quien administra por encargo.

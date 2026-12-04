@@ -23,9 +23,13 @@ name: Vigilancia de imágenes desplegadas
 #     Límite conocido: el artefacto caduca a los 30 días y una vuelta atrás
 #     manual (volver-atras.sh) no deja rastro en deploy.yml.
 #
-# La imagen de PostgreSQL se lee de Amazon ECR Public con el mismo digest que
-# producción (ver MismaVersionDePostgresTests): Docker Hub limita las descargas
-# anónimas desde las IP compartidas de los runners.
+# La imagen de PostgreSQL se lee, con el mismo digest que producción, del espejo
+# en el GHCR del repositorio (ghcr.io/christophercastrop/postgres, que publica
+# espejo-postgres.yml; ver MismaVersionDePostgresTests), con el GITHUB_TOKEN del
+# run y `packages: read`. Ni Docker Hub ni Amazon ECR Public: los dos limitan las
+# descargas anónimas desde las IP compartidas de los runners (ECR dio «Data
+# limit exceeded» el 2026-11-30). El digest es el del contenido, así que se
+# escanea la misma imagen que corre en producción.
 #
 # REPOSITORIO PERSONAL (2026-11-30): producción no se despliega desde este
 # repositorio (deploy.yml queda apagado sin la variable DESPLIEGUE_DESDE_GITHUB),
@@ -101,6 +105,8 @@ jobs:
       # Leer los runs y descargar el artefacto imagen-despliegue de deploy.yml.
       actions: read
       issues: write
+      # Leer el espejo de PostgreSQL en el GHCR del repositorio (ver la cabecera).
+      packages: read
     env:
       HAY_LATIDO: ${{ secrets.BETTERSTACK_LATIDO_VIGILANCIA_IMAGENES != '' }}
     steps:
@@ -219,7 +225,10 @@ jobs:
             digest="${ref#*@}"
             case "$nombre" in
               postgres|postgres:*|docker.io/library/postgres|docker.io/library/postgres:*)
-                escanear "$nombre" remoto "public.ecr.aws/docker/library/postgres@$digest" ;;
+                # Credencial solo para esta llamada: Trivy la lee del entorno y el
+                # resto de imágenes se siguen leyendo sin autenticar.
+                TRIVY_USERNAME="$GITHUB_ACTOR" TRIVY_PASSWORD="$GH_TOKEN" \
+                  escanear "$nombre" remoto "ghcr.io/christophercastrop/postgres@$digest" ;;
               *)
                 escanear "$nombre" remoto "$ref" ;;
             esac

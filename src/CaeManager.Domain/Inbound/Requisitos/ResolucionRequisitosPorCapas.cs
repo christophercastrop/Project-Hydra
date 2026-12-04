@@ -55,7 +55,9 @@ public sealed record NivelExigido(
 /// <summary>
 /// Lo que se pide a un sujeto por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N niveles»,
 /// DECISION_LOG 2026-11-13). <see cref="Niveles"/> son los que se exigen; <see cref="NivelesNoAplica"/>, los que un «No aplica»
-/// vigente quita a ese sujeto. Si todos los niveles tienen «No aplica», el requisito no se pide y no sale.
+/// vigente quita a ese sujeto. Si todos los niveles tienen «No aplica», el requisito no se pide:
+/// <see cref="ResolucionRequisitosPorCapas.Resolver"/>
+/// no lo devuelve y <see cref="ResolucionRequisitosPorCapas.ResolverConNoAplica"/> lo devuelve sin niveles.
 /// </summary>
 public sealed record RequisitoEfectivo(
     EntidadRequisito Entidad, Guid TipoDocumentoId, IReadOnlyList<NivelExigido> Niveles, IReadOnlyList<RequisitoEnCapa> NivelesNoAplica)
@@ -67,8 +69,19 @@ public sealed record RequisitoEfectivo(
 
     public bool BloqueaPago => Niveles.Any(n => n.BloqueaPago);
 
-    /// <summary>El nivel de origen más exigente de los que se exigen (N1 antes que N2 y N3).</summary>
-    public NivelExigencia NivelOrigen => Niveles.Min(n => n.NivelOrigen);
+    /// <summary>
+    /// Si alguno de los niveles que quita un «No aplica» bloquearía el acceso con los valores de ese contrato (con su ajuste
+    /// «Modificar», si lo tiene). Lo usa quien solo cuenta lo que bloquea para saber si el «No aplica» quitó un bloqueo.
+    /// </summary>
+    public bool NoAplicaQuitaUnBloqueo { get; init; }
+
+    /// <summary>
+    /// El nivel de origen más exigente de los que se exigen (N1 antes que N2 y N3); sin niveles exigidos, el de los que tienen
+    /// «No aplica».
+    /// </summary>
+    public NivelExigencia NivelOrigen => Niveles.Count > 0
+        ? Niveles.Min(n => n.NivelOrigen)
+        : NivelesNoAplica.Min(n => n.Requisito.NivelOrigen);
 }
 
 /// <summary>
@@ -94,7 +107,7 @@ public sealed record RequisitoEfectivo(
 /// la que peor la deja. Un ajuste sobre
 /// un requisito que no alcanza al contrato no añade nada.</item>
 /// <item>Ajuste «Incluir» vigente del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
-/// contratación. Lo que su esquema aún no guarda y decide un bloqueo se da por bloqueante (decisión 6).</item>
+/// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea.</item>
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
 /// <item>Equivalencias: una <see cref="EquivalenciaDocumental"/> activa añade su tipo a los que cubren el nivel al que apunta, y
@@ -110,6 +123,29 @@ public static class ResolucionRequisitosPorCapas
     /// <param name="paisEmpresaContratista">El país del contrato (<c>ContratoAcceso.PaisEmpresaContratista</c>); nulo si no se conoce.</param>
     /// <param name="ajustes">Los ajustes «Modificar» e «Incluir»; solo cuentan los del contrato vigentes ese día.</param>
     public static IReadOnlyList<RequisitoEfectivo> Resolver(
+        IEnumerable<RequisitoEnCapa> capas,
+        Guid contratoAccesoId,
+        string? paisEmpresaContratista,
+        IEnumerable<ExcepcionRequisito> excepciones,
+        IEnumerable<EquivalenciaDocumental> equivalencias,
+        IEnumerable<AjusteRequisitoContrato> ajustes,
+        EntidadRequisito entidad,
+        Guid? sujetoId,
+        TipoContratacion? tipoContratacion,
+        DateOnly dia) =>
+        ResolverConNoAplica(
+                capas, contratoAccesoId, paisEmpresaContratista, excepciones, equivalencias, ajustes, entidad, sujetoId,
+                tipoContratacion, dia)
+            .Where(r => r.Niveles.Count > 0)
+            .ToList();
+
+    /// <summary>
+    /// Como <see cref="Resolver"/>, pero devuelve también los requisitos que un «No aplica» vigente deja sin ningún nivel (con
+    /// <see cref="RequisitoEfectivo.Niveles"/> vacío y todos en <see cref="RequisitoEfectivo.NivelesNoAplica"/>). No se piden ni
+    /// bloquean; el informe de cumplimiento los cuenta como al día (DECISION_LOG 2026-11-26, «Como cumplido»), con las mismas
+    /// capas, país y ajustes que la aptitud.
+    /// </summary>
+    public static IReadOnlyList<RequisitoEfectivo> ResolverConNoAplica(
         IEnumerable<RequisitoEnCapa> capas,
         Guid contratoAccesoId,
         string? paisEmpresaContratista,
@@ -166,11 +202,17 @@ public static class ResolucionRequisitosPorCapas
         return ordenados.Select(c => c.Requisito.TipoDocumentoId)
             .Concat(inclusiones.Select(a => a.TipoDocumentoId!.Value))
             .Distinct()
-            .Select(tipo => new RequisitoEfectivo(
-                entidad, tipo,
-                niveles.Where(n => n.Tipo == tipo).Select(n => n.Nivel).ToList(),
-                quitados.Where(c => c.Requisito.TipoDocumentoId == tipo).ToList()))
-            .Where(r => r.Niveles.Count > 0)
+            .Select(tipo =>
+            {
+                var quitadosDelTipo = quitados.Where(c => c.Requisito.TipoDocumentoId == tipo).ToList();
+                return new RequisitoEfectivo(
+                    entidad, tipo, niveles.Where(n => n.Tipo == tipo).Select(n => n.Nivel).ToList(), quitadosDelTipo)
+                {
+                    // El «No aplica» quita el nivel aunque tenga un «Modificar»; si bloquearía se mira con los valores del contrato.
+                    NoAplicaQuitaUnBloqueo = quitadosDelTipo.Any(c =>
+                        NivelDeCapa(c, modificaciones[c.Requisito.Id].ToList(), []).BloqueaAcceso),
+                };
+            })
             .OrderBy(r => r.TipoDocumentoId)
             .ToList();
     }
@@ -255,11 +297,11 @@ public static class ResolucionRequisitosPorCapas
         var modo = inclusion.ModoVigencia ?? ModoVigenciaRequisito.LaPoneElDocumento;
         var meses = modo == ModoVigenciaRequisito.Fija ? inclusion.VigenciaMeses : null;
         var tolerancia = modo == ModoVigenciaRequisito.SinVencimiento ? 0 : inclusion.ToleranciaDias ?? 0;
-        // shortcut: el «Incluir» aún no guarda BloqueaPago, ámbito ni criterio (decisión 6 del 2026-12-03, PR de esquema aparte):
-        // el bloqueo de pago se da por cierto (falla cerrado) y ámbito y criterio no los lee esta resolución.
+        // El «Incluir» guarda su bloqueo de pago (decisión 6 del 2026-12-03); sin él, se da por cierto (falla cerrado). Ámbito y
+        // criterio no deciden lo que se exige y esta resolución no los lee.
         return new NivelExigido(
             null, null, inclusion.NivelOrigenRequisito, [new VigenciaNivel(modo, meses)], tolerancia,
-            inclusion.BloqueaAcceso ?? true, BloqueaPago: true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value });
+            inclusion.BloqueaAcceso ?? true, inclusion.BloqueaPago ?? true, new HashSet<Guid> { inclusion.TipoDocumentoId!.Value });
     }
 
     private sealed record Valores(IReadOnlyList<VigenciaNivel> Vigencias, int ToleranciaDias, bool BloqueaAcceso);

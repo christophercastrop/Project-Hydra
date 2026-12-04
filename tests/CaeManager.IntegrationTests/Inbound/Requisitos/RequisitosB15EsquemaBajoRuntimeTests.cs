@@ -27,7 +27,8 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// dos Tenants TCE. Prueba que <c>ActividadesContrato</c>, <c>RiesgosContrato</c> y <c>AjustesRequisitoContrato</c> tienen RLS
 /// forzada, sin DELETE y con UPDATE solo de lo editable; que Y ve cero filas de X; que las FK compuestas rechazan un contrato,
 /// un requisito o un tipo de documento de otro Tenant; que los CHECK rechazan lo que el dominio no deja hacer; que solo un
-/// ajuste por clave está vigente cada día; que el nivel del requisito se propaga al ajuste; y que el país de la Empresa
+/// ajuste por clave está vigente cada día; que el bloqueo de pago, el ámbito del documento y el criterio solo los lleva una
+/// inclusión, y el runtime los edita (migración <c>AnadeAtributosPlantillaAInclusionB15b</c>); que el nivel del requisito se propaga al ajuste; y que el país de la Empresa
 /// contratista solo admite dos letras en mayúsculas.
 /// </summary>
 public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
@@ -40,7 +41,8 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
         AmbitoDocumentoRequisito.GeneralTec);
 
     private static readonly AtributosInclusionRequisito Inclusion = new(
-        ModoVigenciaRequisito.Fija, VigenciaMeses: 12, ToleranciaDias: null, BloqueaAcceso: true, TiposContratacion.Todos);
+        ModoVigenciaRequisito.Fija, VigenciaMeses: 12, ToleranciaDias: null, BloqueaAcceso: true, TiposContratacion.Todos,
+        BloqueaPago: true, Criterio: "Firmado por el Trabajador", AmbitoDocumentoRequisito.EspecificoTce);
 
     private static readonly ValoresModificadosRequisito SinBloqueo = new(null, null, null, BloqueaAcceso: false);
 
@@ -156,6 +158,9 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [InlineData("RiesgosContrato", "Descartado", "DescripcionOtro")]
     [InlineData("AjustesRequisitoContrato", "VigenteHasta", "RequisitoId")]
     [InlineData("AjustesRequisitoContrato", "ToleranciaDias", "Clase")]
+    [InlineData("AjustesRequisitoContrato", "BloqueaPago", "TipoDocumentoId")]
+    [InlineData("AjustesRequisitoContrato", "AmbitoDocumento", "Entidad")]
+    [InlineData("AjustesRequisitoContrato", "Criterio", "NivelOrigenRequisito")]
     public async Task El_runtime_lee_inserta_y_edita_solo_lo_editable_sin_borrar_y_Soporte_no_toca(
         string tabla, string? editable, string fija)
     {
@@ -258,6 +263,10 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [InlineData("Motivo", "'   '", "CK_AjustesRequisitoContrato_Motivo")]
     [InlineData("VigenteHasta", "@ayerDelInicio", "CK_AjustesRequisitoContrato_Vigencia")]
     [InlineData("NivelOrigenRequisito", "'N4'", "CK_AjustesRequisitoContrato_NivelOrigen")]
+    [InlineData("BloqueaPago", "true", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
+    [InlineData("BloqueaPago", "false", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
+    [InlineData("AmbitoDocumento", "'GeneralTec'", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
+    [InlineData("Criterio", "'Criterio suelto'", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
     public async Task La_base_rechaza_una_modificacion_invalida_aunque_se_salte_el_dominio(string columna, string valor, string restriccion)
     {
         var fallo = await InsertarAjusteAsync(_modificacion, columna, valor);
@@ -274,12 +283,50 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [InlineData("Entidad", "'Persona'", "CK_AjustesRequisitoContrato_Entidad")]
     [InlineData("ToleranciaDias", "0", "CK_AjustesRequisitoContrato_Tolerancia")]
     [InlineData("TiposContratacion", "64", "CK_AjustesRequisitoContrato_TiposContratacion")]
+    [InlineData("BloqueaPago", "NULL", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
+    [InlineData("AmbitoDocumento", "NULL", "CK_AjustesRequisitoContrato_AtributosDeInclusion")]
+    [InlineData("AmbitoDocumento", "'Global'", "CK_AjustesRequisitoContrato_AmbitoDocumento")]
     public async Task La_base_rechaza_una_inclusion_invalida_aunque_se_salte_el_dominio(string columna, string valor, string restriccion)
     {
         var fallo = await InsertarAjusteAsync(_inclusion, columna, valor);
 
         fallo.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         fallo.ConstraintName.Should().Be(restriccion);
+    }
+
+    [Fact]
+    public async Task Una_inclusion_guarda_y_edita_bajo_el_runtime_su_bloqueo_de_pago_ambito_y_criterio()
+    {
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var guardada = await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == _inclusion);
+            guardada.BloqueaPago.Should().BeTrue();
+            guardada.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
+            guardada.Criterio.Should().Be("Firmado por el Trabajador");
+
+            var modificacion = await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == _modificacion);
+            modificacion.BloqueaPago.Should().BeNull();
+            modificacion.AmbitoDocumento.Should().BeNull();
+            modificacion.Criterio.Should().BeNull();
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var inclusion = await contexto.AjustesRequisitoContrato.SingleAsync(a => a.Id == _inclusion);
+            inclusion.EditarInclusion(
+                _tipoX,
+                Inclusion with { BloqueaPago = false, AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro, Criterio = null },
+                "Exigencia del contrato", Hoy, null, Hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var editada = await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == _inclusion);
+            editada.BloqueaPago.Should().BeFalse("el runtime tiene UPDATE de la columna");
+            editada.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
+            editada.Criterio.Should().BeNull();
+        }
     }
 
     [Fact]

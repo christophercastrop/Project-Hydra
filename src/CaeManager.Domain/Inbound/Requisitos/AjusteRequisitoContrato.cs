@@ -38,15 +38,24 @@ public sealed record ValoresModificadosRequisito(
 
 /// <summary>
 /// Los atributos del requisito que un ajuste <see cref="ClaseAjusteRequisito.Incluir"/> añade al contrato, con las mismas
-/// reglas que <see cref="AtributosRequisito"/>: meses si y solo si la vigencia es fija, tolerancia con R-6 y la máscara de
-/// contratación solo acota requisitos de Trabajador.
+/// reglas que <see cref="AtributosRequisito"/>: meses si y solo si la vigencia es fija, tolerancia con R-6, la máscara de
+/// contratación solo acota requisitos de Trabajador, y el bloqueo de pago (IN-06), el criterio de validación y el ámbito del
+/// documento como en un requisito de plantilla (decisión de B-15b del 2026-12-03, «Incluir» como plantilla).
+/// <para>
+/// A diferencia de <see cref="AtributosRequisito.BloqueaPago"/>, que es una propiedad con «no» por defecto, aquí
+/// <see cref="BloqueaPago"/> y <see cref="AmbitoDocumento"/> son posicionales: quien incluye un requisito los decide siempre,
+/// sin un valor por defecto que relaje el bloqueo.
+/// </para>
 /// </summary>
 public sealed record AtributosInclusionRequisito(
     ModoVigenciaRequisito ModoVigencia,
     int? VigenciaMeses,
     int? ToleranciaDias,
     bool BloqueaAcceso,
-    TiposContratacion TiposContratacion);
+    TiposContratacion TiposContratacion,
+    bool BloqueaPago,
+    string? Criterio,
+    AmbitoDocumentoRequisito AmbitoDocumento);
 
 /// <summary>
 /// Ajuste por contrato y requisito del Tenant TCE (contrato de acceso § 4.1, capa 5; CA-1, aceptada el 2026-11-12): en un
@@ -64,6 +73,13 @@ public sealed record AtributosInclusionRequisito(
 /// <see cref="ExcepcionRequisito"/>. Sobre un N1, un «Modificar» solo puede endurecerlo (B-15b, 2026-12-03): lo rechaza el
 /// dominio al crear o editar (<see cref="ExigirQueSoloEndurezca"/>) y la resolución por capas falla cerrado al leer, también si
 /// el requisito sube a N1 después o si solo esta copia dice N1.
+/// </para>
+///
+/// <para>
+/// <b>Lo que solo lleva una inclusión.</b> <see cref="BloqueaPago"/>, <see cref="AmbitoDocumento"/> y
+/// <see cref="Criterio"/> son los de un requisito de plantilla (decisión de B-15b del 2026-12-03): en una inclusión el
+/// bloqueo de pago y el ámbito van siempre informados y el criterio es opcional; en una modificación los tres son nulos,
+/// porque <see cref="ValoresModificadosRequisito"/> no los cambia. La base lo repite con CHECK.
 /// </para>
 ///
 /// <para>
@@ -113,6 +129,24 @@ public sealed class AjusteRequisitoContrato : EntidadBase
 
     /// <summary>Modelos de contratación a los que se pide lo incluido; solo en <see cref="ClaseAjusteRequisito.Incluir"/>.</summary>
     public TiposContratacion? TiposContratacion { get; private set; }
+
+    /// <summary>
+    /// Si lo incluido, no acreditado, bloquea el pago (IN-06), como <see cref="RequisitoPlantilla.BloqueaPago"/>; solo en
+    /// <see cref="ClaseAjusteRequisito.Incluir"/>, y ahí nunca nulo.
+    /// </summary>
+    public bool? BloqueaPago { get; private set; }
+
+    /// <summary>
+    /// Ámbito del documento que acredita lo incluido (CA-15 a CA-17), como <see cref="RequisitoPlantilla.AmbitoDocumento"/>;
+    /// solo en <see cref="ClaseAjusteRequisito.Incluir"/>, y ahí nunca nulo.
+    /// </summary>
+    public AmbitoDocumentoRequisito? AmbitoDocumento { get; private set; }
+
+    /// <summary>
+    /// Criterio de validación de lo incluido, como <see cref="RequisitoPlantilla.Criterio"/> (opcional, sin espacios sobrantes
+    /// y nulo si va en blanco); solo en <see cref="ClaseAjusteRequisito.Incluir"/>.
+    /// </summary>
+    public string? Criterio { get; private set; }
 
     public string Motivo { get; private set; } = string.Empty;
 
@@ -302,11 +336,19 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         if (Entidad != EntidadRequisito.Trabajador && contratacion != Trabajadores.TiposContratacion.Todos)
             throw new ArgumentException("El tipo de contratación solo acota requisitos de Trabajador.", nameof(atributos.TiposContratacion));
 
+        var criterio = string.IsNullOrWhiteSpace(atributos.Criterio) ? null : atributos.Criterio.Trim();
+        if (criterio?.Length > AtributosRequisito.LongitudMaximaCriterio)
+            throw new ArgumentException($"El criterio tiene como máximo {AtributosRequisito.LongitudMaximaCriterio} caracteres.", nameof(atributos.Criterio));
+        var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+
         ModoVigencia = modo;
         VigenciaMeses = atributos.VigenciaMeses;
         ToleranciaDias = tolerancia;
         BloqueaAcceso = atributos.BloqueaAcceso;
         TiposContratacion = contratacion;
+        BloqueaPago = atributos.BloqueaPago;
+        Criterio = criterio;
+        AmbitoDocumento = ambito;
     }
 
     private static void ValidarVigencia(ModoVigenciaRequisito modo, int? meses)

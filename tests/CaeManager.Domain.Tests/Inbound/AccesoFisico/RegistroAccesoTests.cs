@@ -70,6 +70,22 @@ public class RegistroAccesoTests
             Ocurrido.AddHours(8), Registrado.AddHours(8), Usuario, null, clave ?? Guid.NewGuid());
 
     [Fact]
+    public void La_entrada_y_la_salida_llevan_su_accion_de_alta_en_la_auditoria_O0_1()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var salida = Salir(entrada, sujeto);
+
+        AccionAlta(entrada).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada);
+        AccionAlta(salida).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada);
+        ((CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria)entrada).PropiedadesSensiblesAuditoria
+            .Should().Equal(nameof(RegistroAcceso.SujetoNombre));
+    }
+
+    private static string? AccionAlta(RegistroAcceso registro) =>
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)registro).AccionAuditoriaAlta;
+
+    [Fact]
     public void La_salida_cierra_la_entrada_abierta_en_su_lugar_aunque_ya_no_este_autorizado_D_4()
     {
         var lugar = Lugar();
@@ -111,6 +127,30 @@ public class RegistroAccesoTests
             .Should().Throw<ArgumentException>().WithParameterName("sujeto");
         FluentActions.Invoking(() => Salir(entrada, sujeto with { TenantOrigenId = Guid.NewGuid() }))
             .Should().Throw<ArgumentException>().WithParameterName("sujeto");
+    }
+
+    [Fact]
+    public void La_entrada_lleva_la_participacion_de_su_lugar_y_la_salida_copia_la_de_su_entrada()
+    {
+        // IN-44, parte 2c2: la participación la escribe el dominio; la salida no la recalcula, es la de la entrada que cierra.
+        var participacion = Guid.NewGuid();
+        var sujeto = Sujeto();
+        var entrada = Registrar(lugar: Lugar() with { ParticipacionContratoAccesoId = participacion }, sujeto: sujeto);
+
+        entrada.ParticipacionContratoAccesoId.Should().Be(participacion);
+        Salir(entrada, sujeto).ParticipacionContratoAccesoId.Should().Be(participacion);
+    }
+
+    [Fact]
+    public void Sin_participacion_en_el_lugar_el_registro_la_deja_sin_citar_y_una_vacia_se_rechaza()
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+
+        entrada.ParticipacionContratoAccesoId.Should().BeNull("la elige la base al insertar");
+        Salir(entrada, sujeto).ParticipacionContratoAccesoId.Should().BeNull();
+        FluentActions.Invoking(() => Registrar(lugar: Lugar() with { ParticipacionContratoAccesoId = Guid.Empty }))
+            .Should().Throw<ArgumentException>().WithParameterName("lugar");
     }
 
     [Fact]

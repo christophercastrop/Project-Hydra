@@ -114,6 +114,28 @@ public class ResolucionRequisitosPorCapasTests
     }
 
     [Fact]
+    public void Con_No_aplica_en_todos_sus_niveles_ResolverConNoAplica_devuelve_el_requisito_sin_niveles()
+    {
+        // Lo usa el informe de cumplimiento, que cuenta al día un requisito con «No aplica» (DECISION_LOG 2026-11-26).
+        var tipo = Tipo();
+        var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
+        var delCliente = _cliente.AnadirRequisito(tipo, null, Basicos with { Origen = OrigenRequisito.ExigenciaN3 });
+        var otro = _centro.AnadirRequisito(Tipo(), null, Basicos);
+        var capas = new[] { EnCapa(_centro, delCentro), EnCapa(_cliente, delCliente), EnCapa(_centro, otro) };
+
+        var todos = ResolucionRequisitosPorCapas.ResolverConNoAplica(
+            capas, Contrato, null, [NoAplica(delCentro), NoAplica(delCliente)], [], [], EntidadRequisito.Trabajador, null, null, Hoy);
+
+        todos.Should().HaveCount(2);
+        var sinNiveles = todos.Single(r => r.TipoDocumentoId == tipo.Id);
+        sinNiveles.Niveles.Should().BeEmpty();
+        sinNiveles.NivelesNoAplica.Select(n => n.Requisito).Should().BeEquivalentTo([delCentro, delCliente]);
+        sinNiveles.BloqueaAcceso.Should().BeFalse("sin niveles exigidos no bloquea");
+        sinNiveles.NivelOrigen.Should().Be(delCentro.NivelOrigen < delCliente.NivelOrigen ? delCentro.NivelOrigen : delCliente.NivelOrigen);
+        todos.Single(r => r.TipoDocumentoId == otro.TipoDocumentoId).Niveles.Should().ContainSingle();
+    }
+
+    [Fact]
     public void Un_No_aplica_de_otro_contrato_de_otro_sujeto_o_que_aun_no_ha_empezado_no_quita_nada()
     {
         var requisito = _centro.AnadirRequisito(Tipo(), null, Basicos);
@@ -357,10 +379,10 @@ public class ResolucionRequisitosPorCapasTests
         var tipo = Tipo();
         var delCentro = _centro.AnadirRequisito(tipo, null, Basicos);
         var soloAutonomos = Tipo();
-        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, null, true, TiposContratacion.Todos));
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.Fija, 6, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec));
         var deAutonomos = Incluir(soloAutonomos, new AtributosInclusionRequisito(
-            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo));
-        var futuro = Incluir(Tipo(), new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos),
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo, false, null, AmbitoDocumentoRequisito.GeneralTec));
+        var futuro = Incluir(Tipo(), new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec),
             desde: Hoy.AddDays(1));
 
         var efectivos = Resolver([EnCapa(_centro, delCentro)], ajustes: [incluido, deAutonomos, futuro],
@@ -372,7 +394,7 @@ public class ResolucionRequisitosPorCapasTests
         nivel.NivelOrigen.Should().Be(NivelExigencia.N3);
         nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.Fija, 6));
         nivel.BloqueaAcceso.Should().BeTrue();
-        nivel.BloqueaPago.Should().BeTrue("sin la columna de la decisión 6, lo que decide un bloqueo falla cerrado");
+        nivel.BloqueaPago.Should().BeTrue("el «Incluir» guarda su bloqueo de pago (decisión 6)");
         nivel.TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
         Resolver([], ajustes: [incluido], entidad: EntidadRequisito.Empresa).Should().BeEmpty("se pide al sujeto de su tipo");
     }
@@ -386,9 +408,30 @@ public class ResolucionRequisitosPorCapasTests
 
         Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [modificado]).Should().BeEmpty();
 
-        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos));
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec));
         var efectivo = Resolver([EnCapa(_centro, requisito)], [NoAplica(requisito)], ajustes: [incluido]).Single();
         efectivo.Niveles.Should().ContainSingle().Which.Requisito.Should().BeNull();
         efectivo.NivelesNoAplica.Select(n => n.Requisito).Should().Equal(requisito);
+    }
+
+    [Fact]
+    public void Con_No_aplica_en_todos_sus_niveles_dice_si_quito_un_nivel_que_bloquearia_con_los_valores_del_contrato()
+    {
+        // Lo usa el valorador: un requisito sin niveles cuenta al día en el informe solo si el «No aplica» quitó un bloqueo.
+        var tipo = Tipo();
+        var opcional = _centro.AnadirRequisito(tipo, null, Basicos with { BloqueaAcceso = false });
+        ResolucionRequisitosPorCapas.Resolver(
+                [EnCapa(_centro, opcional)], Contrato, null, [NoAplica(opcional)], [], [], EntidadRequisito.Trabajador, null, null, Hoy)
+            .Should().BeEmpty();
+
+        IReadOnlyList<RequisitoEfectivo> ConNoAplica(IEnumerable<AjusteRequisitoContrato> ajustes) =>
+            ResolucionRequisitosPorCapas.ResolverConNoAplica(
+                [EnCapa(_centro, opcional)], Contrato, null, [NoAplica(opcional)], [], ajustes, EntidadRequisito.Trabajador, null, null, Hoy);
+
+        ConNoAplica([]).Single().NoAplicaQuitaUnBloqueo.Should().BeFalse("el nivel no bloquea");
+        var hazloBloquear = Modificar(opcional, tipo, new ValoresModificadosRequisito(null, null, null, true));
+        var efectivo = ConNoAplica([hazloBloquear]).Single();
+        efectivo.Niveles.Should().BeEmpty("el «No aplica» quita el nivel aunque tenga un «Modificar»");
+        efectivo.NoAplicaQuitaUnBloqueo.Should().BeTrue("con el «Modificar» del contrato, el nivel bloquearía");
     }
 }
