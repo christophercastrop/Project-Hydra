@@ -9,8 +9,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// del contrato; la Actividad es del catálogo global, sin Tenant.
 ///
 /// <para>
-/// <b>Solo esquema (B-15-esquema).</b> Qué requisitos alcanzan al contrato por sus Actividades lo resuelve B-15b; ningún
-/// lector de negocio la lee todavía. La base impide la misma Actividad dos veces en un contrato (índice único). Cómo se
+/// <b>Capa del contrato (B-15b).</b> Los requisitos de las plantillas por Actividad de cada Actividad del contrato le alcanzan:
+/// la aptitud Inbound los pasa a <see cref="Requisitos.ResolucionRequisitosPorCapas"/>. La base impide la misma Actividad dos veces en un contrato (índice único). Cómo se
 /// quita una Actividad de un contrato no está fijado: el runtime no tiene ni UPDATE ni DELETE sobre la tabla.
 /// </para>
 /// </summary>

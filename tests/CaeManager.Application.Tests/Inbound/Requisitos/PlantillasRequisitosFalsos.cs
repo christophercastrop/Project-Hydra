@@ -28,6 +28,14 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
     public IQueryable<RequisitoPlantilla> RequisitosPlantilla =>
         new TestAsyncQueryable<RequisitoPlantilla>(repositorio.Plantillas.SelectMany(p => p.Requisitos).AsQueryable());
 
+    public List<ExcepcionRequisito> Excepciones { get; } = [];
+    public List<EquivalenciaDocumental> Equivalencias { get; } = [];
+
+    public IQueryable<ExcepcionRequisito> ExcepcionesRequisito => new TestAsyncQueryable<ExcepcionRequisito>(Excepciones.AsQueryable());
+
+    public IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales =>
+        new TestAsyncQueryable<EquivalenciaDocumental>(Equivalencias.AsQueryable());
+
     public List<AjusteRequisitoContrato> Ajustes { get; } = [];
 
     public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato =>

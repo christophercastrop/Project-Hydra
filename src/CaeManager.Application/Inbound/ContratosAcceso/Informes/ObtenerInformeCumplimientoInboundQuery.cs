@@ -58,9 +58,15 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
-/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el Centro (plantilla del
-/// Centro y exigencias del Cliente empresarial de cada contrato, nunca las de otro Cliente empresarial del mismo Centro, CA-1;
-/// los de vehículo o máquina no entran); un opcional nunca cuenta como no al día.
+/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el contrato con sus
+/// valores (plantilla del Centro, exigencias del Cliente empresarial del contrato, nunca las de otro Cliente empresarial del
+/// mismo Centro, CA-1, Actividades y riesgos Validados del contrato, y los niveles
+/// que añade un «Incluir»; un «Modificar» puede hacer que uno bloquee o deje de bloquear; los de vehículo o máquina no entran);
+/// un opcional nunca cuenta como no al día. Se resuelven por capas como en el gate (B-15, <see cref="ResolucionRequisitosPorCapas"/>):
+/// un mismo tipo de documento que piden varias capas cuenta una vez con su peor nivel («Cubre N niveles»), una evidencia de un
+/// tipo equivalente acredita, en la Empresa contratista <c>SePideA</c> se lee con el país del contrato, y un nivel con «No aplica»
+/// vigente no se exige. Un requisito con «No aplica» vigente en todos sus niveles cuenta al día si alguno bloquearía (DECISION_LOG
+/// 2026-11-26, «Como cumplido»); el gate tampoco lo exige.
 /// Al día es Apto o dentro de su tolerancia (como el gate de acceso); un documento sin veredicto del Gestor CAE o rechazado no
 /// está al día. Universo de contratos: el del gate, Activos y vigentes hoy con alguna participación vigente y vinculada con
 /// su Tenant TEC (IN-44, parte 2c1).
@@ -74,16 +80,20 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// </para>
 ///
 /// <para>
-/// <b>Huecos declarados.</b> (1) Sin «No aplica»: no hay excepción persistida (B-16); cuando exista, un «No aplica» vigente
-/// contará como cumplido. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1 de «Aptos hoy»). (3) Hereda
-/// los huecos del gate: no hay resolución por capas ni se evalúa la máscara de contratación ni <c>SePideA</c>. (4) La unidad es el
+/// <b>Huecos declarados.</b> (1) Un «No aplica» parcial (solo en algunos niveles de un requisito) no cuenta aparte: el requisito
+/// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
+/// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
+/// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir» y la retirada de Actividades. (4) La unidad es el
 /// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
-/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por dos plantillas (Centro y Cliente empresarial) cuenta
-/// una vez, con el peor resultado, como el gate (basta que uno bloquee). (5) Dentro de un contrato que cuenta, el recuento no
+/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por varias plantillas cuenta
+/// una vez, con el peor nivel, como el gate. (5) Dentro de un contrato que cuenta, el recuento no
 /// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
 /// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
 /// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
-/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones.
+/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones. (6) <c>SePideA</c> en los requisitos
+/// de la Empresa contratista se lee con <c>ContratoAcceso.PaisEmpresaContratista</c>: el país es el del contrato, no el de cada
+/// Empresa contratista participante (hueco 10 de «Aptos hoy»). Hoy no es reproducible, porque solo se copia el vínculo de
+/// <c>ContratoAcceso.EmpresaContratistaId</c>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(
@@ -181,30 +191,31 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
             contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
             cancellationToken);
-        var exigidos = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, cancellationToken);
+        // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
+        // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
+        // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale
+        // del valorador Apto y marcado, y aquí cuenta al día (DECISION_LOG 2026-11-26, «Como cumplido»).
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
         foreach (var contrato in contratos)
         {
-            // Como el gate (CA-1): a cada contrato solo le cuentan la plantilla del Centro y las exigencias de su Cliente empresarial.
-            var exigidosDelContrato = ValoradorRequisitoInbound.DelContrato(exigidos, contrato);
-            var deEmpresa = exigidosDelContrato.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
-            var deTrabajador = exigidosDelContrato.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
             var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var evaluadasEmpresa = EvaluarUnoPorTipo(
-                deEmpresa, delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista);
+            var evaluadasEmpresa = ValoradorRequisitoInbound.Evaluar(
+                exigencias.De(contrato, EntidadRequisito.Empresa, null), delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
+                SujetoDelRequisitoInbound.EmpresaContratista);
             var evaluadasTrabajadores = new List<RequisitoValorado>();
             foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
             {
                 // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
                 var propias = porTrabajador.ToList();
                 var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
-                evaluadasTrabajadores.AddRange(EvaluarUnoPorTipo(
-                    deTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
-                    ajenas.Select(e => e.Id).ToHashSet()));
+                evaluadasTrabajadores.AddRange(ValoradorRequisitoInbound.Evaluar(
+                    exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
+                    SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet()));
             }
 
-            // shortcut: sin No aplica persistido, sumarlo cuando exista la excepción de B-16
             var recuento = new RecuentoCumplimientoInbound(
                 evaluadasEmpresa.Count(AlDia), evaluadasEmpresa.Count(e => !AlDia(e)),
                 evaluadasTrabajadores.Count(AlDia), evaluadasTrabajadores.Count(e => !AlDia(e)));
@@ -216,21 +227,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     }
 
     /// <summary>
-    /// Un resultado por tipo de documento: si dos plantillas (Centro y Cliente empresarial) piden el mismo tipo, el gate las evalúa
-    /// por separado y basta que una bloquee; aquí cuenta el peor, para no contar dos veces el mismo documento.
+    /// Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10). Un requisito con «No aplica» vigente en todos
+    /// sus niveles sale del valorador Apto, así que cuenta al día.
     /// </summary>
-    private static List<RequisitoValorado> EvaluarUnoPorTipo(
-        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null) =>
-        exigidos
-            .GroupBy(x => x.Requisito.TipoDocumentoId)
-            .Select(grupo =>
-            {
-                var valorados = ValoradorRequisitoInbound.Evaluar(grupo.ToList(), delSujeto, hoy, sujeto, ajenas);
-                return valorados.FirstOrDefault(v => !AlDia(v)) ?? valorados[0];
-            })
-            .ToList();
-
-    /// <summary>Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10).</summary>
     private static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
 }

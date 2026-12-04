@@ -22,9 +22,10 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound (P0a): <c>app_inbound_tec_requerimientos()</c> bajo <c>cae_app_runtime</c> con el
 /// contexto firmado. El Tenant TEC lee los requisitos que el Tenant TCE le pide en sus contratos de acceso Activos y
-/// vinculados (D10) y dentro de sus fechas el día de negocio (opción C), solo de las capas del Centro y de las exigencias
-/// del Cliente empresarial (D9), con la aplicabilidad de cada requisito (<c>SePideA</c>, <c>TiposContratacion</c>) y sin
-/// ninguna columna que identifique a un Gestor CAE (P-4, Q-18). Contratos y plantillas comparten Centro y Cliente
+/// vinculados (D10) y dentro de sus fechas el día de negocio (opción C), de las capas del Centro y de las exigencias del
+/// Cliente empresarial de su contrato, con la aplicabilidad de cada requisito (<c>SePideA</c>, <c>TiposContratacion</c>) y sin
+/// ninguna columna que identifique a un Gestor CAE (P-4, Q-18). Las capas por Actividad y por riesgo, el país, el «No aplica»
+/// y el «Modificar» (B-15b) los mide <see cref="RequerimientosTecPorCapasBajoRuntimeTests"/>. Contratos y plantillas comparten Centro y Cliente
 /// empresarial, así que lo único que separa un contrato que se lee de uno que no es su estado, sus fechas, su vínculo o la
 /// línea Inbound de su Tenant TCE.
 /// </summary>
@@ -44,9 +45,11 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly Guid _usuarioTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private Guid _activo;
+    private Guid _cliente;
     private Guid _centro;
     private Guid _requisitoCentro;
     private Guid _requisitoN3;
@@ -144,6 +147,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
 
+            _cliente = cliente.Id;
             _centro = centro.Id;
             _requisitoCentro = requisitoCentro.Id;
             _requisitoN3 = requisitoN3.Id;
@@ -259,6 +263,70 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
 
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.ContratoAccesoId).Distinct().Should().Equal(
             [_activo], "VigenteEn incluye el día de inicio y el de fin");
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_eliminado_no_oculta_el_requisito_ni_para_todos_ni_para_un_Trabajador()
+    {
+        // Un Trabajador del propio Tenant TEC: si no lo fuera, la lectura lo dejaría fuera por el Tenant y no por la baja.
+        Guid trabajador;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            contexto.Empresas.Add(propia);
+            await contexto.SaveChangesAsync();
+            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
+            contexto.Trabajadores.Add(pilar);
+            await contexto.SaveChangesAsync();
+            trabajador = pilar.Id;
+        }
+
+        // Los dos «No aplica» del requisito del Centro (de Trabajador y no N1), vigentes y eliminados. Dos días de margen: el
+        // día de la función sale de now().
+        Guid paraTodos, paraElTrabajador;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var respaldo = Documento.DeEmpresa(_cliente, _tipoN3, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
+            contexto.Documentos.Add(respaldo);
+            await contexto.SaveChangesAsync();
+            var requisito = await contexto.RequisitosPlantilla.SingleAsync(r => r.Id == _requisitoCentro);
+            ExcepcionRequisito NoAplicaEliminado(Guid? sujeto)
+            {
+                var excepcion = ExcepcionRequisito.Marcar(_activo, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz",
+                    "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy);
+                excepcion.MarcarComoEliminado(_usuarioTce);
+                return excepcion;
+            }
+
+            var todos = NoAplicaEliminado(null);
+            var delTrabajador = NoAplicaEliminado(trabajador);
+            contexto.ExcepcionesRequisito.AddRange(todos, delTrabajador);
+            await contexto.SaveChangesAsync();
+            (paraTodos, paraElTrabajador) = (todos.Id, delTrabajador.Id);
+        }
+
+        async Task<Fila?> RequisitoDelCentro() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).SingleOrDefault(f => f.RequisitoId == _requisitoCentro);
+
+        var fila = await RequisitoDelCentro();
+        fila.Should().NotBeNull("un «No aplica» para todos eliminado no quita la fila");
+        fila!.NoAplicaSujetoIds.Should().BeEmpty("un «No aplica» de un Trabajador eliminado no se le aplica");
+
+        // Control: lo único que los dejaba fuera era la baja. Se restauran con la identidad propietaria, uno a uno.
+        async Task Restaurar(Guid excepcion)
+        {
+            await using var conexion = new NpgsqlConnection(_cadena);
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                """UPDATE public."ExcepcionesRequisito" SET "EstaEliminado" = false WHERE "Id" = @id;""", conexion);
+            comando.Parameters.AddWithValue("id", excepcion);
+            (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await Restaurar(paraElTrabajador);
+        (await RequisitoDelCentro())!.NoAplicaSujetoIds.Should().Equal([trabajador], "control: sin la baja, el Trabajador lo tiene");
+        await Restaurar(paraTodos);
+        (await RequisitoDelCentro()).Should().BeNull("control: sin la baja, el «No aplica» para todos quita la fila");
     }
 
     [Fact]
@@ -399,7 +467,8 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         columnas.Should().Equal(
             "ContratoAccesoId", "TenantTceNombre", "CentroId", "CentroNombre", "ClienteEmpresarialNombre", "RequisitoId",
             "TipoDocumentoId", "TipoDocumentoNombre", "Entidad", "Criterio", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
-            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion");
+            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion", "ModoVigenciaAdicional",
+            "VigenciaMesesAdicional", "NoAplicaSujetoIds");
         columnas.Should().NotContain(c => c.Contains("Usuario", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Gestor", StringComparison.OrdinalIgnoreCase)
                                           || c.Contains("Email", StringComparison.OrdinalIgnoreCase)
@@ -440,7 +509,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         Guid ContratoAccesoId, string TenantTceNombre, Guid CentroId, string CentroNombre, string ClienteEmpresarialNombre,
         Guid RequisitoId, Guid TipoDocumentoId, string TipoDocumentoNombre, string Entidad, string? Criterio, string ModoVigencia,
         int? VigenciaMeses, int? ToleranciaDias, bool BloqueaAcceso, string AmbitoDocumento, string CapaPlantilla, string SePideA,
-        int TiposContratacion);
+        int TiposContratacion, Guid[] NoAplicaSujetoIds);
 
     private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null)
     {
@@ -468,7 +537,8 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
                 lector.GetGuid(5), lector.GetGuid(6), lector.GetString(7), lector.GetString(8),
                 lector.IsDBNull(9) ? null : lector.GetString(9), lector.GetString(10),
                 lector.IsDBNull(11) ? null : lector.GetInt32(11), lector.IsDBNull(12) ? null : lector.GetInt32(12),
-                lector.GetBoolean(13), lector.GetString(14), lector.GetString(15), lector.GetString(16), lector.GetInt32(17)));
+                lector.GetBoolean(13), lector.GetString(14), lector.GetString(15), lector.GetString(16), lector.GetInt32(17),
+                lector.GetFieldValue<Guid[]>(20)));
         }
 
         return filas;

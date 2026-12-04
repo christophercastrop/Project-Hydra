@@ -239,13 +239,83 @@ public class RequisitosB15EsquemaTests
         ajuste.Motivo.Should().Be("Trabajos en altura más frecuentes en este contrato");
     }
 
-    [Fact]
-    public void Una_modificacion_sobre_un_N1_se_guarda_porque_la_regla_no_esta_fijada()
+    // Sobre un N1, un «Modificar» solo endurece (B-15b, decisión del 2026-12-03, opción A).
+
+    private static (RequisitoPlantilla Requisito, TipoDocumento Tipo) N1(
+        ModoVigenciaRequisito modo, int? meses = null, int? tolerancia = null, bool bloquea = true)
     {
-        // Si relajar un N1 en un contrato se prohíbe lo decide B-15b; hoy el esquema solo lo guarda con su nivel.
-        var ajuste = Modificacion(SoloBloqueo, Requisito(origen: OrigenRequisito.LegalN1, nivelBase: NivelExigencia.N1));
+        var tipo = Tipo();
+        var requisito = PlantillaRequisitos.ParaCentro(Guid.NewGuid()).AnadirRequisito(
+            tipo, new RequisitoBase("base-n1", "Base", "Fundamento", NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.LegalN1, ModoVigencia = modo, VigenciaMeses = meses, ToleranciaDias = tolerancia, BloqueaAcceso = bloquea });
+        return (requisito, tipo);
+    }
+
+    public static TheoryData<ModoVigenciaRequisito, int?, ModoVigenciaRequisito, int?> VigenciasQueEndurecen => new()
+    {
+        { ModoVigenciaRequisito.Fija, 12, ModoVigenciaRequisito.Fija, 6 },
+        { ModoVigenciaRequisito.Fija, 12, ModoVigenciaRequisito.Fija, 12 },
+        { ModoVigenciaRequisito.SinVencimiento, null, ModoVigenciaRequisito.Fija, 24 },
+        { ModoVigenciaRequisito.SinVencimiento, null, ModoVigenciaRequisito.LaPoneElDocumento, null },
+        { ModoVigenciaRequisito.LaPoneElDocumento, null, ModoVigenciaRequisito.LaPoneElDocumento, null },
+    };
+
+    [Theory]
+    [MemberData(nameof(VigenciasQueEndurecen))]
+    public void Sobre_un_N1_se_acepta_la_vigencia_que_endurece_con_cualquier_evidencia(
+        ModoVigenciaRequisito modo, int? meses, ModoVigenciaRequisito nuevoModo, int? nuevosMeses)
+    {
+        var ajuste = Modificacion(new ValoresModificadosRequisito(nuevoModo, nuevosMeses, null, null), N1(modo, meses));
 
         ajuste.NivelOrigenRequisito.Should().Be(NivelExigencia.N1);
+        ajuste.ModoVigencia.Should().Be(nuevoModo);
+    }
+
+    public static TheoryData<ModoVigenciaRequisito, int?, ModoVigenciaRequisito, int?> VigenciasQueNoEndurecenSiempre => new()
+    {
+        { ModoVigenciaRequisito.Fija, 12, ModoVigenciaRequisito.Fija, 24 },
+        { ModoVigenciaRequisito.Fija, 12, ModoVigenciaRequisito.LaPoneElDocumento, null },
+        { ModoVigenciaRequisito.LaPoneElDocumento, null, ModoVigenciaRequisito.Fija, 6 },
+        { ModoVigenciaRequisito.Fija, 12, ModoVigenciaRequisito.SinVencimiento, null },
+        { ModoVigenciaRequisito.LaPoneElDocumento, null, ModoVigenciaRequisito.SinVencimiento, null },
+    };
+
+    [Theory]
+    [MemberData(nameof(VigenciasQueNoEndurecenSiempre))]
+    public void Sobre_un_N1_se_rechaza_la_vigencia_que_no_endurece_con_cualquier_evidencia(
+        ModoVigenciaRequisito modo, int? meses, ModoVigenciaRequisito nuevoModo, int? nuevosMeses)
+    {
+        FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(nuevoModo, nuevosMeses, null, null), N1(modo, meses)))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Sobre_un_N1_la_tolerancia_no_crece_y_el_bloqueo_no_se_quita()
+    {
+        var conTolerancia = N1(ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
+        Modificacion(new ValoresModificadosRequisito(null, null, 15, null), conTolerancia).ToleranciaDias.Should().Be(15);
+        Modificacion(new ValoresModificadosRequisito(null, null, 0, null), conTolerancia).ToleranciaDias.Should().Be(0);
+        FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, null, 16, null), conTolerancia))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => Modificacion(new ValoresModificadosRequisito(null, null, 1, null), N1(ModoVigenciaRequisito.Fija, 12)))
+            .Should().Throw<InvalidOperationException>("sin tolerancia en el requisito, cualquier tolerancia la hace crecer");
+
+        Modificacion(new ValoresModificadosRequisito(null, null, null, true), N1(ModoVigenciaRequisito.LaPoneElDocumento, bloquea: false))
+            .BloqueaAcceso.Should().BeTrue("pasar a bloquear endurece");
+        FluentActions.Invoking(() => Modificacion(SoloBloqueo, N1(ModoVigenciaRequisito.LaPoneElDocumento)))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Editar_una_modificacion_sobre_un_N1_tampoco_la_relaja()
+    {
+        var (requisito, tipo) = N1(ModoVigenciaRequisito.Fija, 12);
+        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null), (requisito, tipo));
+
+        FluentActions.Invoking(() => ajuste.EditarModificacion(requisito, tipo,
+                new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 18, null, null), "Motivo", Hoy, null, Hoy))
+            .Should().Throw<InvalidOperationException>();
+        ajuste.VigenciaMeses.Should().Be(6);
     }
 
     [Fact]

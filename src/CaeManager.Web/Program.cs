@@ -1402,6 +1402,7 @@ using (var scope = app.Services.CreateScope())
         PilotoOutboundSeeder.RechazarEnProduccion(app.Configuration, app.Environment);
         CoberturaPantallasSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
         InboundDemoSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
+        InboundVolumenSeeder.RechazarFueraDeDevelopment(app.Configuration, app.Environment);
 
         // Identidad ADMINISTRATIVA para los seeders que no son trafico de
         // aplicacion: IdentitySeeder escribe estado de sistema sin identidad de
@@ -1487,6 +1488,12 @@ using (var scope = app.Services.CreateScope())
         // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
         // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).
         await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
+
+        // Siembra de volumen de Inbound (V10, línea base de B-15): un Tenant TCE con 300 Centros, siete Tenants TEC aportantes y
+        // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
+        // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
+        // Con el contexto de tráfico, sin la línea Inbound del Producto Contratado: la contrata un Actor de Plataforma TALVEG.
+        await InboundVolumenSeeder.SeedAsync(dbContext, userManager, userStore, app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
