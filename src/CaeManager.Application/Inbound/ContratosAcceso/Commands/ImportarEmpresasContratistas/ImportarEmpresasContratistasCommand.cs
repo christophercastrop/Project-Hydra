@@ -39,7 +39,8 @@ public sealed record InformeImportacionEmpresasContratistas(IReadOnlyList<FilaIm
 /// Importación masiva de Empresas contratistas de Inbound (IN-34) en el Tenant propietario actual. Cada fila es una alta mínima
 /// (<see cref="DarDeAltaEmpresaContratistaCommand"/>) enviada por el pipeline completo de MediatR: la misma validación, la misma
 /// capacidad, el mismo alcance de Empresas contratistas (<see cref="AlcanceEmpresasContratistas"/>) y las mismas respuestas ante
-/// un CIF repetido que el alta de una en una. Esta importación no escribe nada por su cuenta.
+/// un CIF repetido que el alta de una en una. Esta importación no escribe nada por su cuenta. Además de la
+/// capacidad exige la autoridad de carga masiva (Administrador, Dirección CAE o Coordinador CAE): el Gestor CAE da de alta de una en una.
 /// <para>
 /// Fila a fila, no todo o nada (decisión derivada de IN-34: el código vecino no fija la transaccionalidad de un alta masiva de
 /// Inbound): cada alta guarda su fila, una fila rechazada no deshace las anteriores y el informe dice qué pasó con cada una. Si una
@@ -80,12 +81,13 @@ public class ImportarEmpresasContratistasCommandValidator : AbstractValidator<Im
     }
 }
 
-public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta)
+public class ImportarEmpresasContratistasCommandHandler(
+    IAutorizacionInbound autorizacionInbound, ISender sender, PuertaAccesoDatos puerta, IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva)
     : IRequestHandler<ImportarEmpresasContratistasCommand, Result<InformeImportacionEmpresasContratistas>>
 {
     // Sin estado: se valida la fila aquí antes de enviarla, para que un dato mal escrito, que en un fichero real es lo normal, no
-    // llegue al pipeline como excepción (LoggingBehavior la contaría como fallo de salud y la registraría con su traza). El
-    // pipeline sigue validando el alta al enviarla.
+    // llegue al pipeline como excepción (LoggingBehavior la registraría como error con su traza). El pipeline sigue validando el
+    // alta al enviarla.
     private static readonly DarDeAltaEmpresaContratistaCommandValidator ValidadorAlta = new();
 
     /// <summary>
@@ -103,12 +105,22 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         DarDeAltaEmpresaContratistaCommandHandler.CodigoEsEmpresaPropia,
     ];
 
+    public static readonly Error SinAutoridadCargaMasiva = Error.Crear(
+        "ImportacionEmpresasContratistas.SinAutoridadCargaMasiva",
+        "Solo el Administrador, la Dirección CAE o el Coordinador CAE pueden importar Empresas contratistas en bloque.");
+
     public async Task<Result<InformeImportacionEmpresasContratistas>> Handle(
         ImportarEmpresasContratistasCommand request, CancellationToken cancellationToken)
     {
         // La misma capacidad que cada alta: sin ella no se lee ninguna fila ni se envía ningún alta.
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad);
+
+        // Una importación es una carga masiva: la hacen el Administrador, la Dirección CAE y el Coordinador CAE; el Gestor CAE
+        // conserva el alta de una en una (misma regla que el Importador, IAutorizacionEscrituraEfectiva). El alcance de cada fila lo
+        // sigue decidiendo el alta mínima.
+        if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(cancellationToken) == AutoridadCargaMasiva.Ninguna)
+            return Result.Fallo<InformeImportacionEmpresasContratistas>(SinAutoridadCargaMasiva);
 
         // Un lote largo retiene la puerta de acceso a datos del circuito (reentrante para sus altas): si el circuito se cierra, se
         // le pide que termine, y entre filas no se envía ninguna más.
@@ -118,8 +130,13 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         var informe = new List<FilaImportadaEmpresaContratista>(request.Filas.Count);
         var aceptadasPorCif = new Dictionary<string, int>(StringComparer.Ordinal);
 
+        // Las altas por fila no cuentan en la ventana de salud: un rechazo de negocio por fila no es un fallo del sistema, y esta
+        // importación cuenta una vez al terminar (AmbitoLoteDeSalud).
+        using var lote = AmbitoLoteDeSalud.Abrir();
         foreach (var fila in request.Filas)
         {
+            // Entre filas: si quien importa cancela o se cierra el circuito, no se envían más altas. Las filas ya guardadas
+            // persisten (ver la nota de clase); el informe de las que no llegaron a enviarse no existe.
             token.ThrowIfCancellationRequested();
             var cif = (fila.Cif ?? string.Empty).Trim();
             // La misma normalización que la búsqueda por CIF del alta (IEmpresaRepository.ObtenerDuplicadaPorCifAsync).
@@ -153,7 +170,6 @@ public class ImportarEmpresasContratistasCommandHandler(IAutorizacionInbound aut
         Result<EmpresaContratistaDadaDeAlta> alta;
         try
         {
-            // shortcut: rechazos por fila cuentan en VentanaSaludOperativa; arreglar con ámbito de lote antes de exponer el endpoint (parte 2)
             alta = await sender.Send(comando, cancellationToken);
         }
         catch (ValidationException invalida)

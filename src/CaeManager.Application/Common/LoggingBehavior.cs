@@ -151,7 +151,7 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
                 "{Request} falló con {CodigoError} en {DuracionMs} ms",
                 nombre, codigo, cronometro.ElapsedMilliseconds);
             Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoFallo);
-            _ventanaSalud.RegistrarDesenlace(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
+            ContarEnVentanaSalud(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;
         }
         catch (ArchivoRechazadoException)
@@ -167,7 +167,7 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
                 "{Request} falló con {CodigoError} en {DuracionMs} ms",
                 nombre, codigo, cronometro.ElapsedMilliseconds);
             Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoFallo);
-            _ventanaSalud.RegistrarDesenlace(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
+            ContarEnVentanaSalud(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;
         }
         catch (Exception ex)
@@ -192,7 +192,7 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             // igual que un Result fallido a efectos de la tasa de error —
             // ver RegistrarDesenlace para el otro punto de entrada.
             Observabilidad.RegistrarDuracionComando(nombre, cronometro.ElapsedMilliseconds, Observabilidad.ResultadoExcepcion);
-            _ventanaSalud.RegistrarDesenlace(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
+            ContarEnVentanaSalud(fallo: true, lento: cronometro.ElapsedMilliseconds >= UmbralLentitudMs);
             throw;
         }
     }
@@ -209,8 +209,9 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
 
         // Alertas por tasa (Horizonte 2.4): se alimenta aquí, antes de
         // cualquier "return" de abajo, para que todo desenlace (éxito,
-        // Result fallido, lento) cuente exactamente una vez en la ventana.
-        _ventanaSalud.RegistrarDesenlace(
+        // Result fallido, lento) cuente exactamente una vez en la ventana
+        // (los envíos anidados de un lote, ninguna: ver ContarEnVentanaSalud).
+        ContarEnVentanaSalud(
             fallo: respuesta is Result { EsFallido: true }, lento: duracionMs >= UmbralLentitudMs);
 
         // Un Result fallido es un desenlace de negocio esperado, no un error
@@ -245,6 +246,18 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             _logger.LogInformation("{Request} completado en {DuracionMs} ms", nombre, duracionMs);
         else
             _logger.LogDebug("{Request} completado en {DuracionMs} ms", nombre, duracionMs);
+    }
+
+    /// <summary>
+    /// Cuenta el desenlace en <see cref="VentanaSaludOperativa"/>, salvo dentro de un lote (<see cref="AmbitoLoteDeSalud"/>):
+    /// ahí la petición que abrió el lote cuenta una sola vez al terminar, y sus envíos anidados (una fila de una importación)
+    /// no cuentan, aunque sigan en el log, la traza y la métrica de duración.
+    /// </summary>
+    private void ContarEnVentanaSalud(bool fallo, bool lento)
+    {
+        if (AmbitoLoteDeSalud.Activo)
+            return;
+        _ventanaSalud.RegistrarDesenlace(fallo, lento);
     }
 
     /// <summary>

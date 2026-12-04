@@ -286,6 +286,12 @@ excepcion Infrastructure.Documentos.ConciliacionAcreditacionesEmpresaOptions    
 excepcion Infrastructure.Integraciones.ConectoresPlataformaCae = Outbound provisional  # A-2: las implementaciones de IConectorPlataformaCae siguen a su puerto (Application.Integraciones.ConectoresPlataformaCae)
 # Infrastructure/Dashboard solo tiene el trabajo de fondo del cierre mensual (fila A'). Sin área, como Domain.Dashboard.
 excepcion Infrastructure.Dashboard.CierreMensualCuadroDireccionHostedService      = Facturacion provisional  # D-M1, A'
+# Las protecciones de un .xlsx subido no son de ningún flujo: las usan la importación de Outbound y la de Empresas contratistas
+# de Inbound (IN-34). Suben al Núcleo (ADR-013 § 4.3) sin moverse de carpeta; el resto de Infrastructure.Importacion sigue en Outbound.
+excepcion Infrastructure.Importacion.InspectorXlsxSeguro              = Nucleo provisional  # IN-34: inspección de un .xlsx subido antes de abrirlo
+excepcion Infrastructure.Importacion.OpcionesLimitesImportacion       = Nucleo provisional  # IN-34: topes del .xlsx y huecos de análisis
+excepcion Infrastructure.Importacion.LimiteHojaImportacionException   = Nucleo provisional  # IN-34: rechazo por tope de filas o celdas
+excepcion Infrastructure.Importacion.LimitadorAnalisisImportacion     = Nucleo provisional  # IN-34: huecos de análisis por Tenant propietario
 
 # Siembra: sin fila en § 3. Solo InboundDemoSeeder, AccesoFisicoDemoSeeder y CredencialesDemoInboundAdministrativa siembran tablas Inbound (Development, y staging por InboundDemoAdministrativa y la última; excepciones Composición, abajo); la de demo, la del piloto y los rellenos que solo
 # tocan datos Outbound (AsignacionesOperativasBackfillSeeder, que corre en cada arranque) existen para Outbound («ante la
