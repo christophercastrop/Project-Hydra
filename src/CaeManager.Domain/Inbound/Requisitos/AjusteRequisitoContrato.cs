@@ -23,7 +23,7 @@ public enum ClaseAjusteRequisito
 /// Nulo es «el del requisito»; al menos uno va informado. Una <see cref="ToleranciaDias"/> de 0 quita la tolerancia en ese
 /// contrato.
 /// <para>
-/// <b>Cómo se combinan con los del requisito</b> (lo que leerá B-15b). <see cref="ModoVigencia"/> y
+/// <b>Cómo se combinan con los del requisito</b> (lo que lee <see cref="ResolucionRequisitosPorCapas"/>). <see cref="ModoVigencia"/> y
 /// <see cref="VigenciaMeses"/> se sustituyen juntos: con un modo informado, los meses son los del ajuste (nulo si el modo no
 /// es fijo), nunca los del requisito; sin modo, no hay meses. Un modo efectivo sin vencimiento no tiene tolerancia, tampoco
 /// la heredada del requisito. La tolerancia efectiva vuelve a aplicar R-6 sobre el tipo de ese momento, como
@@ -70,8 +70,9 @@ public sealed record AtributosInclusionRequisito(
 /// N3 (PB-6): es exigencia del Tenant TCE en ese contrato, nunca obligación legal; su sujeto sale del tipo de documento,
 /// como en <see cref="RequisitoPlantilla.EntidadDe"/>. Un ajuste de modificación copia el nivel del requisito en
 /// <see cref="NivelOrigenRequisito"/>, que una FK compuesta con <c>ON UPDATE CASCADE</c> mantiene al día como en
-/// <see cref="ExcepcionRequisito"/>; ninguna regla lo usa todavía: si un N1 admite que se relaje en un contrato no está
-/// fijado (B-15b).
+/// <see cref="ExcepcionRequisito"/>. Sobre un N1, un «Modificar» solo puede endurecerlo (B-15b, 2026-12-03): lo rechaza el
+/// dominio al crear o editar (<see cref="ExigirQueSoloEndurezca"/>) y la resolución por capas falla cerrado al leer, también si
+/// el requisito sube a N1 después o si solo esta copia dice N1.
 /// </para>
 ///
 /// <para>
@@ -90,9 +91,9 @@ public sealed record AtributosInclusionRequisito(
 /// </para>
 ///
 /// <para>
-/// <b>Retirar es editar con fin hoy (D-23)</b>, sin estado Retirado ni borrado (<see cref="Retirar"/>). Qué ajustes cuentan
-/// en la resolución por capas, y si el requisito modificado alcanza de verdad al contrato, lo decide B-15b: este incremento
-/// solo fija el esquema y las invariantes de una fila.
+/// <b>Retirar es editar con fin hoy (D-23)</b>, sin estado Retirado ni borrado (<see cref="Retirar"/>). En la resolución por
+/// capas (<see cref="ResolucionRequisitosPorCapas"/>) cuentan los del contrato vigentes ese día; una modificación sobre un
+/// requisito que no alcanza al contrato no lo añade.
 /// </para>
 /// </summary>
 public sealed class AjusteRequisitoContrato : EntidadBase
@@ -219,7 +220,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     /// <para>
     /// Uno que aún no ha empezado no se retira: acabarlo hoy lo dejaría acabando antes de empezar. Tampoco se puede anular
     /// sin que valga al menos un día, porque no hay estado de anulado ni borrado. Cómo se anula un ajuste futuro no está
-    /// fijado (lo decide B-15b o el Command que lo escriba); hasta entonces, se acorta a un solo día.
+    /// fijado (pendiente de Chris desde el 2026-12-03); hasta entonces, se acorta a un solo día.
     /// </para>
     /// </summary>
     public void Retirar(DateOnly hoy)
@@ -268,6 +269,9 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         if (modo is not null)
             ValidarVigencia(modo.Value, valores.VigenciaMeses);
 
+        if (requisito.NivelOrigen == NivelExigencia.N1)
+            ExigirQueSoloEndurezca(requisito, modo, valores);
+
         var modoEfectivo = modo ?? requisito.ModoVigencia;
         if (valores.ToleranciaDias is { } dias)
         {
@@ -285,6 +289,23 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         VigenciaMeses = valores.VigenciaMeses;
         ToleranciaDias = valores.ToleranciaDias;
         BloqueaAcceso = valores.BloqueaAcceso;
+    }
+
+    /// <summary>
+    /// Sobre un N1, un «Modificar» solo puede endurecerlo (B-15b, decisión del 2026-12-03, opción A): la vigencia solo pasa a una
+    /// al menos igual de exigente con cualquier evidencia (<see cref="VigenciaNivel.AlMenosTanExigenteQue"/>), la tolerancia no
+    /// crece y el requisito no deja de bloquear.
+    /// </summary>
+    private static void ExigirQueSoloEndurezca(RequisitoPlantilla requisito, ModoVigenciaRequisito? modo, ValoresModificadosRequisito valores)
+    {
+        if (modo is { } nuevo
+            && !new VigenciaNivel(nuevo, valores.VigenciaMeses).AlMenosTanExigenteQue(new VigenciaNivel(requisito.ModoVigencia, requisito.VigenciaMeses)))
+            throw new InvalidOperationException(
+                "En un requisito N1 la vigencia solo se endurece: los mismos meses o menos, o un vencimiento donde no lo había.");
+        if (valores.ToleranciaDias is { } dias && dias > (requisito.ToleranciaDias ?? 0))
+            throw new InvalidOperationException("En un requisito N1 la tolerancia no crece.");
+        if (valores.BloqueaAcceso == false && requisito.BloqueaAcceso)
+            throw new InvalidOperationException("Un requisito N1 que bloquea el acceso no deja de bloquearlo.");
     }
 
     private void AplicarInclusion(TipoDocumento tipo, AtributosInclusionRequisito atributos)

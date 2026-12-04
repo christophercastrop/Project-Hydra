@@ -74,7 +74,12 @@ internal enum AlcanceEvaluacionAptitud
 /// <summary>
 /// La evaluación de aptitud de los Trabajadores de un Centro hoy, extraída de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>
 /// (refactor sin cambio de reglas ni de DTO) para que la comprobación de credencial use exactamente el mismo cálculo. La regla, los
-/// huecos declarados y la proyección por rol están documentados en el handler; aquí no se decide nada nuevo.
+/// huecos declarados y la proyección por rol están documentados en el handler; aquí no se decide nada nuevo. Lo que se exige a
+/// cada sujeto y su valor salen de <see cref="ValoradorRequisitoInbound"/>, que desde B-15 resuelve por capas
+/// (<see cref="ResolucionRequisitosPorCapas"/>: las capas que alcanzan a cada contrato, que son Centro, exigencias de su Cliente
+/// empresarial, sus Actividades y sus riesgos Validados; el país de la Empresa contratista y los ajustes del contrato; un
+/// requisito por tipo de documento aunque lo pidan varias capas, «Cubre N niveles» con el peor nivel, sin los niveles con
+/// «No aplica» vigente y aceptando las equivalencias) y lo comparte con el informe de cumplimiento.
 ///
 /// <para>
 /// <b>No autoriza la capacidad.</b> Quien lo llama exige antes su capacidad y decide la proyección: «Aptos hoy» pide
@@ -151,7 +156,12 @@ internal sealed class EvaluadorAptitudInbound(
                 : Task.FromResult(true),
             cancellationToken);
 
-        var exigidos = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, cancellationToken);
+        // B-15b: lo que se exige a cada sujeto se resuelve por contrato en el valorador (la misma resolución que cuenta el informe
+        // de cumplimiento): las capas que alcanzan al contrato (plantilla del Centro, exigencias de su Cliente empresarial y
+        // plantillas de sus Actividades y de sus riesgos Validados), el país del contrato para SePideA, los ajustes «Modificar» e
+        // «Incluir», los «No aplica» y las equivalencias.
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
@@ -161,10 +171,9 @@ internal sealed class EvaluadorAptitudInbound(
         // Los contratos van del más reciente al más antiguo: el primero en el que sale un Trabajador es el más reciente que cuenta.
         // Junto con la identidad (nombre y documento) que trae su evidencia más reciente: la proyección restringida cita ese contrato.
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
-        var exigidosEmpresa = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
-        var exigidosTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
         foreach (var contrato in contratos)
         {
+            var exigidosEmpresa = exigencias.De(contrato, EntidadRequisito.Empresa, null);
             // Cada Tenant TEC cuenta en el contrato por su participación vigente (IN-44, D1 y D3). Las evidencias de un Tenant TEC
             // que no la tiene hoy (retirada, anulada, sin empezar, o más de una: no se elige) no dan fila ni acreditan nada aquí,
             // aunque otra participación del contrato siga activa. Los requisitos de Empresa se evalúan con las de su Tenant TEC, y
@@ -185,8 +194,9 @@ internal sealed class EvaluadorAptitudInbound(
                     // acreditación positiva. Los del propio contrato ya están en `propias`.
                     var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
                     var evaluadas = evaluadasEmpresa.Concat(
-                        ValoradorRequisitoInbound.Evaluar(exigidosTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador,
-                            ajenas.Select(e => e.Id).ToHashSet())).ToList();
+                        ValoradorRequisitoInbound.Evaluar(
+                            exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
+                            SujetoDelRequisitoInbound.Trabajador, ajenas.Select(e => e.Id).ToHashSet())).ToList();
                     var identidad = propias.OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).First();
                     identidades[(porTrabajador.Key, contrato.Id)] = identidad;
                     empresasCitadas[(porTrabajador.Key, contrato.Id)] = participacion.EmpresaContratistaId;
