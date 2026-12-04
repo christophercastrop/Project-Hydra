@@ -111,11 +111,15 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// <para>
 /// <b>IN-D7: lo subido sin validar no se reclama.</b> Un documento que la Empresa contratista ya subió y que el Gestor CAE aún no
 /// ha validado no se reclama; uno rechazado, sí (Chris, 2026-11-30). La fuente es el índice de documentos por validar del Tenant
-/// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>): si hay una entrada pendiente de veredicto del mismo contrato
-/// de acceso, el mismo sujeto (la Empresa contratista o el mismo Trabajador) y un tipo que acredita el requisito (el suyo o una
-/// equivalencia activa, los mismos con los que el valorador acepta una evidencia), el requisito no sale ni en Pendientes ni en
-/// Avisos: también un Aviso es una reclamación, y lo que lo renovaría ya está subido. Un veredicto saca la entrada del índice, así
-/// que un rechazo vuelve a reclamarse. Huecos: (a) una entrada sin tipo del catálogo del Tenant TCE (sin correspondencia de
+/// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>). El requisito no sale ni en Pendientes ni en Avisos solo si
+/// cada uno de sus niveles (una capa que lo exige: el Centro, las exigencias del Cliente empresarial, una Actividad...) tiene al
+/// menos una entrada pendiente de veredicto del mismo contrato de acceso, el mismo sujeto (la Empresa contratista o el mismo
+/// Trabajador) y un tipo de ese nivel: el del requisito o una equivalencia activa que apunta a ese nivel, los mismos con los que
+/// el valorador acepta una evidencia para ese nivel. Los tipos no se juntan entre niveles, porque el valorador valora cada nivel
+/// con los suyos y se queda con el peor: lo subido de un tipo equivalente solo para el Centro no oculta un requisito que las
+/// exigencias del Cliente empresarial piden del tipo propio sin equivalencia. Lo subido para otro contrato de acceso, aunque sea
+/// de la misma Empresa contratista y del mismo Centro, no cuenta. También un Aviso es una reclamación, y lo que lo renovaría ya
+/// está subido. Un veredicto o una retirada sacan la entrada de pendientes, así que un rechazo vuelve a reclamarse. Huecos: (a) una entrada sin tipo del catálogo del Tenant TCE (sin correspondencia de
 /// tipos) no se puede cruzar y el requisito se sigue reclamando; (b) el índice lo llena el procesador de B-12b: hasta que exista,
 /// está vacío y el filtro no quita nada.
 /// </para>
@@ -178,7 +182,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                 foreach (var r in requisitos)
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
-                    if (r.TiposQueLoAcreditan.Any(tipo => subidosSinValidar.Contains((contrato.Id, r.TrabajadorOrigenId, tipo))))
+                    // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
+                    if (r.LoCubreLoSubidoSinValidar(tipo => subidosSinValidar.Contains((contrato.Id, r.TrabajadorOrigenId, tipo))))
                         continue;
 
                     var resultado = r.Valorado.Resultado;

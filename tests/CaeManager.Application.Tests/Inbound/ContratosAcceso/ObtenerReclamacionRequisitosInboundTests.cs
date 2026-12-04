@@ -40,6 +40,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
@@ -50,9 +51,11 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly PlantillaRequisitos _plantilla;
     private readonly TipoDocumento _seguro;
     private readonly TipoDocumento _formacion;
+    private readonly RequisitoPlantilla _seguroDelCentro;
 
     public ObtenerReclamacionRequisitosInboundTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         _centro = new Centro(_cliente, Guid.NewGuid(), "Planta Delta Norte");
         _centros.ListaCentros.Add(_centro);
         _empresas.ListaEmpresas.Add(_montajes);
@@ -61,7 +64,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         _seguro = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
         _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
         _plantilla = PlantillaRequisitos.ParaCentro(_centro.Id);
-        Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _seguroDelCentro = Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_plantilla);
     }
@@ -452,7 +455,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
-    public async Task Lo_subido_sin_validar_solo_quita_el_requisito_de_su_sujeto_y_de_su_contrato()
+    public async Task Lo_subido_sin_validar_solo_quita_el_requisito_de_su_sujeto()
     {
         var ivan = Guid.NewGuid();
         var pilar = Guid.NewGuid();
@@ -461,16 +464,132 @@ public class ObtenerReclamacionRequisitosInboundTests
         Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1))
             .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
         Subido(pilar, _formacion);
-        // El seguro de la Empresa contratista subido por otro contrato no cuenta para este.
-        var otroCentro = new Centro(_cliente, Guid.NewGuid(), "Planta Delta Sur");
-        _centros.ListaCentros.Add(otroCentro);
-        Subido(null, _seguro, Contrato(otroCentro.Id, _montajes.Id));
 
         var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
 
         empresa.Pendientes.Should().Contain(p => p.TrabajadorOrigenId == ivan);
         empresa.Pendientes.Should().NotContain(p => p.TrabajadorOrigenId == pilar);
-        empresa.Pendientes.Should().Contain(p => p.Sujeto == SujetoDelRequisitoInbound.EmpresaContratista && p.ContratoAccesoId == _contrato.Id);
+        empresa.Pendientes.Should().Contain(p => p.Sujeto == SujetoDelRequisitoInbound.EmpresaContratista,
+            "lo subido para Pilar no cubre el seguro de la Empresa contratista");
+    }
+
+    [Fact]
+    public async Task Lo_subido_en_un_contrato_no_quita_el_requisito_de_otro_contrato_de_la_misma_Empresa_en_el_mismo_Centro()
+    {
+        // Dos contratos de acceso de la misma Empresa contratista en el mismo Centro: el seguro solo se subió en el primero.
+        var contratoB = Contrato(_centro.Id, _montajes.Id);
+        Subido(null, _seguro);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject
+            .Pendientes.Should().ContainSingle("el seguro del primer contrato ya está subido").Subject;
+
+        pendiente.ContratoAccesoId.Should().Be(contratoB.Id, "lo subido en el contrato A no acredita el contrato B");
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+        pendiente.Sujeto.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+    }
+
+    [Fact]
+    public async Task Lo_subido_de_un_tipo_con_equivalencia_activa_no_se_reclama()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        Subido(null, poliza);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio,
+            "la póliza equivalente subida acreditaría el único nivel del seguro");
+    }
+
+    [Fact]
+    public async Task Lo_subido_de_un_tipo_con_equivalencia_retirada_se_sigue_reclamando()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var equivalencia = EquivalenciaDocumental.Crear(poliza, _seguroDelCentro);
+        equivalencia.Retirar();
+        _plantillasConsulta.Equivalencias.Add(equivalencia);
+        Subido(null, poliza);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id, "una equivalencia retirada no acredita");
+    }
+
+    [Fact]
+    public async Task Lo_subido_que_solo_acredita_uno_de_los_niveles_no_quita_el_requisito()
+    {
+        // El Centro admite la póliza como equivalente del seguro; las exigencias del Cliente empresarial piden el seguro sin
+        // equivalencia. El valorador valora cada nivel con sus tipos y se queda con el peor: la póliza no acreditaría el segundo.
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(exigencias);
+        Subido(null, poliza);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+
+        // Con el seguro propio subido, los dos niveles quedan cubiertos y ya no se reclama.
+        Subido(null, _seguro);
+        (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Una_entrada_retirada_del_indice_no_quita_el_requisito()
+    {
+        Subido(null, _seguro).Retirar(Ahora.UtcDateTime);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id, "lo retirado ya no espera veredicto");
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(40, true)]
+    [InlineData(41, false)]
+    public async Task Con_el_rango_de_30_dias_y_un_dia_futuro_el_rango_cuenta_desde_el_dia_pedido(int vencimientoEnDias, bool sale)
+    {
+        var diaPedido = Dia.AddDays(10);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(vencimientoEnDias));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var resultado = await Pedir(diaPedido, modo: ModoAvisosVencimientoInbound.Proximos30Dias);
+
+        if (sale)
+        {
+            var aviso = resultado.EmpresasContratistas.Single().Avisos.Should().ContainSingle().Subject;
+            aviso.Vencimiento.Should().Be(Dia.AddDays(vencimientoEnDias));
+            aviso.Ola.Should().BeNull();
+        }
+        else
+        {
+            resultado.Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio, "vence 31 días después del día pedido");
+        }
+    }
+
+    [Fact]
+    public async Task Cada_fila_lleva_el_tipo_del_requisito_que_la_produce()
+    {
+        // Dos requisitos de la Empresa contratista con resultados distintos: el tipo, el nombre y el resultado van emparejados.
+        var corriente = Tipo("Certificado de estar al corriente con la Seguridad Social", AmbitoAplicacion.Empresa,
+            GrupoTipoDocumento.SegurosYMutua);
+        Requisito(_plantilla, corriente, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(null, "Montajes Moncayo S.L.", corriente, new DateOnly(2026, 1, 1), venc: Dia.AddDays(7));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
+
+        var pendiente = empresa.Pendientes.Should().ContainSingle().Subject;
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+        pendiente.Requisito.Should().Be("Seguro de responsabilidad civil");
+        var aviso = empresa.Avisos.Should().ContainSingle().Subject;
+        aviso.TipoDocumentoId.Should().Be(corriente.Id);
+        aviso.Requisito.Should().Be("Certificado de estar al corriente con la Seguridad Social");
     }
 
     [Fact]
@@ -495,6 +614,7 @@ public class ObtenerReclamacionRequisitosInboundTests
 
         (await Pedir(Dia, modo: modo)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
+
     [Fact]
     public async Task Un_contrato_que_no_cuenta_hoy_no_reclama_nada()
     {
@@ -514,7 +634,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
-            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _plantillasConsulta, _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
     }
