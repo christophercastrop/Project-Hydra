@@ -3,6 +3,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -35,7 +36,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// de requisitos de B-14 (las de un Centro y las exigencias del Cliente empresarial).</item>
 /// <item><b>Tenants TEC</b>: la Empresa propia, Trabajadores con su documentación en varios estados de vigencia y, donde el
 /// contrato lo admite, la lectura del Tenant TCE de B-09a2: el consentimiento único, la confirmación del Tenant TCE y la
-/// asignación de Trabajadores a cada contrato y su Centro (una vigente y una retirada).</item>
+/// asignación de Trabajadores a cada contrato y su Centro (una vigente y una retirada); y, solo para el menú y
+/// Requerimientos del Tenant TEC hasta B-09b, la autorización M1 de cada contrato (una vigente y una revocada), que ya no da
+/// lectura entre Tenants.</item>
 /// </list>
 ///
 /// <para>
@@ -85,7 +88,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Frontera.</b> No toca RLS ni autorización. Cada fila se escribe dentro del <see cref="AmbitoTenantExplicito"/> del
 /// Tenant que la posee: el contrato de acceso, su historial y las plantillas en el Tenant TCE; el consentimiento, la
-/// confirmación del Tenant TCE y las asignaciones, en el Tenant TEC que decide. Ninguna escritura cruza de Tenant: el Tenant
+/// confirmación del Tenant TCE, las asignaciones y las autorizaciones M1, en el Tenant TEC que decide. Ninguna escritura cruza de Tenant: el Tenant
 /// TEC del contrato, y el contrato y su Centro de las asignaciones, son Ids, como en el producto. La cartera pasa por el mismo <see cref="AsignacionesOperativasWriter"/> que la
 /// aplicación. Los PDF de prueba se guardan por el almacén de la aplicación dentro del ámbito del Tenant TEC que los posee.
 /// Es Composición en el registro de módulos: compone el aprovisionamiento de la demo con las tablas Inbound.
@@ -663,8 +666,9 @@ public static class InboundDemoSeeder
     /// admita, la lectura del Tenant TCE tal como la exige B-09a2: el consentimiento único del Tenant TEC, la confirmación del
     /// Tenant TCE y la asignación de sus Trabajadores a cada contrato y a su Centro. Las mismas entidades de dominio que usan
     /// los Commands del Tenant TEC (<c>DarConsentimientoLectura</c>, <c>DecidirTenantTce</c> y
-    /// <c>AsignarTrabajadorContratoAcceso</c>), todas por su Usuario único, el Administrador del Tenant TEC. No concede
-    /// autorizaciones de lectura M1, que ya no dan lectura.
+    /// <c>AsignarTrabajadorContratoAcceso</c>), todas por su Usuario único, el Administrador del Tenant TEC. Concede además las
+    /// autorizaciones de lectura M1 de antes de B-09a2, que ya no dan lectura entre Tenants, solo para el menú y Requerimientos
+    /// del Tenant TEC hasta B-09b.
     /// </summary>
     private sealed class ConstructorTec(
         CaeManagerDbContext db, DateOnly hoy, TenantTec tec, Guid tceId, IReadOnlyDictionary<string, ContratoSembrado> contratos,
@@ -738,7 +742,9 @@ public static class InboundDemoSeeder
         /// el día en que empezó su contrato más antiguo; dos de sus tres Trabajadores asignados al contrato Activo y su Centro,
         /// y el tercero asignado al contrato Finalizado y retirado al terminar la obra. Como en el producto desde B-09a2, sin
         /// ninguna asignación el Tenant TCE solo lee los Documentos de la Empresa propia. El consentimiento y la confirmación se
-        /// siembran siempre; las asignaciones, contrato a contrato, y se avisa en el log del contrato que no se encuentre.
+        /// siembran siempre; las asignaciones, contrato a contrato, y se avisa en el log del contrato que no se encuentre. Con
+        /// cada contrato va también su autorización M1 (vigente la del Activo, revocada la del Finalizado), solo para la
+        /// presentación del Tenant TEC hasta B-09b.
         /// </summary>
         private async Task LecturaAsync(IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
         {
@@ -760,34 +766,64 @@ public static class InboundDemoSeeder
                 return asignacion;
             }
 
+            // shortcut: M1 solo para el menú y Requerimientos del Tenant TEC, quitar con B-09b
+            // La autorización M1 ya no da lectura entre Tenants (las funciones de lectura usan app_inbound_lectura_del_contrato),
+            // pero el lado del Tenant TEC todavía la lee: el grupo «Mis Clientes» del menú (TieneAutorizacionLecturaConcedidaQuery)
+            // y Requerimientos (ObtenerRequerimientosTecQuery). Sin ella, Montajes Moncayo no vería ni el menú ni sus
+            // requerimientos. Se siembra como antes de B-09a2, junto al consentimiento: con el consentimiento presente,
+            // InboundDemoAdministrativa no la toma por datos de otra versión.
+            AutorizacionLecturaDocumental ConcederM1(
+                ContratoSembrado contrato, bool incluyeDocumentosEmpresa, DateOnly vigenciaDesde, DateOnly? vigenciaHasta,
+                IEnumerable<Guid> trabajadoresM1)
+            {
+                var autorizacion = AutorizacionLecturaDocumental.Conceder(
+                    tceId, contrato.Id, incluyeDocumentosEmpresa, vigenciaDesde, vigenciaHasta,
+                    tec.UsuarioUnicoId, vigenciaDesde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                db.AutorizacionesLecturaDocumental.Add(autorizacion);
+                foreach (var trabajadorId in trabajadoresM1)
+                    db.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(trabajadorId));
+                return autorizacion;
+            }
+
             // Cada contrato por separado: si el revisor cambió las Notas de uno tras una pasada cortada, ya no se reencuentra
-            // por ellas; se omiten solo sus asignaciones y se avisa (la pasada entera va en una transacción, así que no deja
-            // nada a medias).
-            // Vigentes: dos de los tres Trabajadores, ligados al contrato Activo y a su Centro.
+            // por ellas; se omiten solo sus asignaciones (y su autorización M1) y se avisa (la pasada entera va en una
+            // transacción, así que no deja nada a medias).
+            // Vigentes: dos de los tres Trabajadores, ligados al contrato Activo y a su Centro; la M1, con los Documentos de
+            // Empresa y esos dos Trabajadores.
             if (contratos.TryGetValue(Contratos.MoncayoActivo, out var activo))
             {
                 Asignar(activo, trabajadores[0], hoy.AddDays(-120));
                 Asignar(activo, trabajadores[1], hoy.AddDays(-120));
+                ConcederM1(activo, incluyeDocumentosEmpresa: true, hoy.AddDays(-120), vigenciaHasta: null,
+                    [trabajadores[0], trabajadores[1]]);
             }
             else
                 logger.LogWarning(
                     "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
                     tec.RazonSocial, Contratos.MoncayoActivo);
 
-            // Retirada al terminar la obra del contrato Finalizado. La base solo admite la retirada como UPDATE de una
-            // asignación ya guardada (la fila no nace retirada), así que va en un segundo guardado, en la misma transacción.
+            // Retirada al terminar la obra del contrato Finalizado, y su M1 revocada ese día. La base solo admite la retirada y
+            // la revocación como UPDATE de una fila ya guardada (ninguna nace retirada ni revocada), así que van en un segundo
+            // guardado, en la misma transacción.
             AsignacionTrabajadorContratoAcceso? alTerminar = null;
+            AutorizacionLecturaDocumental? m1AlTerminar = null;
             if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
+            {
                 alTerminar = Asignar(finalizado, trabajadores[2], hoy.AddDays(-300));
+                m1AlTerminar = ConcederM1(finalizado, incluyeDocumentosEmpresa: false, hoy.AddDays(-300), hoy.AddDays(-20),
+                    [trabajadores[2]]);
+            }
             else
                 logger.LogWarning(
                     "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
                     tec.RazonSocial, Contratos.MoncayoFinalizado);
             await db.SaveChangesAsync(cancellationToken);
 
-            if (alTerminar is null)
+            if (alTerminar is null || m1AlTerminar is null)
                 return;
-            alTerminar.Retirar(tec.UsuarioUnicoId, hoy.AddDays(-20).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+            var alTerminarUtc = hoy.AddDays(-20).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            alTerminar.Retirar(tec.UsuarioUnicoId, alTerminarUtc);
+            m1AlTerminar.Revocar(tec.UsuarioUnicoId, alTerminarUtc);
             await db.SaveChangesAsync(cancellationToken);
         }
     }

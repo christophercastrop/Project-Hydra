@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -434,6 +435,8 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
         RevocacionSinRestablecer,
         ConfirmacionSustituidaPorRechazo,
         TrabajadorSinAsignacionVigente,
+        AsignacionAOtroCentro,
+        LineaInboundFinalizada,
     }
 
     [Theory]
@@ -441,6 +444,8 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
     [InlineData(PiezaQueFalta.RevocacionSinRestablecer, "*revocada, sin restablecer, la lectura del Tenant TCE*")]
     [InlineData(PiezaQueFalta.ConfirmacionSustituidaPorRechazo, "*confirmación vigente del Tenant TCE en estado Confirmado*")]
     [InlineData(PiezaQueFalta.TrabajadorSinAsignacionVigente, "*no tiene una asignación vigente al contrato*")]
+    [InlineData(PiezaQueFalta.AsignacionAOtroCentro, "*no tiene una asignación vigente al contrato y a su Centro*")]
+    [InlineData(PiezaQueFalta.LineaInboundFinalizada, "*no tiene la línea Inbound vigente*")]
     public async Task Sin_una_pieza_de_la_lectura_del_producto_se_niega_antes_de_escribir(PiezaQueFalta pieza, string mensaje)
     {
         await using var arnes = await ArnesPilotoOutbound.CrearAsync();
@@ -454,7 +459,30 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
             var tecId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantMoncayo);
             var emailUsuarioTec = InboundDemoAdministrativa.CuentasDe(InboundDemoAdministrativaFixture.Dominio).UsuarioMoncayo;
 
-            var escritas = await arnes.EnTenantAsync(tecId, async (db, _) =>
+            // Del Tenant TCE: el contrato Activo con Montajes Moncayo, su Centro actual y otro Centro del Tenant TCE.
+            var (contratoId, centroContrato, otroCentro) = await arnes.EnTenantAsync(tceId, async (db, _) =>
+            {
+                var contrato = await db.ContratosAcceso
+                    .Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo && c.TenantContratistaId == tecId)
+                    .Select(c => new { c.Id, c.CentroId })
+                    .SingleAsync();
+                var otro = await db.Centros.Where(c => c.Id != contrato.CentroId).Select(c => c.Id).FirstAsync();
+                return (contrato.Id, contrato.CentroId, otro);
+            });
+            otroCentro.Should().NotBe(centroContrato, "control: el Tenant TCE tiene otro Centro");
+
+            // La línea Inbound es del plano comercial: la finaliza la plataforma (DarDeBajaLineaInboundCommand), aquí con el
+            // contexto de bootstrap y la transición del dominio.
+            var escritasTce = pieza != PiezaQueFalta.LineaInboundFinalizada ? 0 : await arnes.ComoBootstrapAsync(async b =>
+            {
+                var linea = await b.ProductosContratados.IgnoreQueryFilters().SingleAsync(
+                    p => p.TenantId == tceId && p.Linea == LineaProductoContratado.Inbound && p.Estado == EstadoProductoContratado.Vigente);
+                var ahora = DateTime.UtcNow;
+                linea.Finalizar(ahora, ahora);
+                return await b.SaveChangesAsync();
+            });
+
+            var escritas = escritasTce + await arnes.EnTenantAsync(tecId, async (db, _) =>
             {
                 var usuarioTec = await db.Users.Where(u => u.Email == emailUsuarioTec).Select(u => u.Id).SingleAsync();
                 var ahora = DateTime.UtcNow;
@@ -478,6 +506,16 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
                         var laura = await db.Trabajadores.Where(t => t.Nombre == "Laura" && t.Apellidos == "Gimeno Royo").Select(t => t.Id).SingleAsync();
                         (await db.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == laura && a.RetiradaEnUtc == null))
                             .Retirar(usuarioTec, ahora);
+                        break;
+                    case PiezaQueFalta.AsignacionAOtroCentro:
+                        // Laura sigue asignada al contrato, pero a otro Centro del Tenant TCE: la lectura exige el Centro actual
+                        // del contrato. Primero la retirada y después la asignación nueva, como al reasignar en el producto.
+                        var lauraOtroCentro = await db.Trabajadores.Where(t => t.Nombre == "Laura" && t.Apellidos == "Gimeno Royo").Select(t => t.Id).SingleAsync();
+                        (await db.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == lauraOtroCentro && a.RetiradaEnUtc == null))
+                            .Retirar(usuarioTec, ahora);
+                        await db.SaveChangesAsync();
+                        db.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                            tceId, contratoId, otroCentro, lauraOtroCentro, usuarioTec, ahora));
                         break;
                 }
                 return await db.SaveChangesAsync();
@@ -539,8 +577,10 @@ public class InboundDemoAdministrativaLecturaM1Tests
             var sembrar = () => InboundDemoAdministrativaFixture.SembrarEnAsync(
                 arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
 
-            await sembrar.Should().ThrowAsync<InvalidOperationException>().WithMessage(
-                $"*«{InboundDemoSeeder.NombreTenantRibera}»*otra versión*modelo M1*--retirar-tenant-demo*volver a sembrar*");
+            (await sembrar.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+                $"*«{InboundDemoSeeder.NombreTenantRibera}»*otra versión*modelo M1*--retirar-tenant-demo*volver a sembrar*"))
+                .Which.Message.Should().NotContain(InboundDemoSeeder.NombreTenantMoncayo,
+                    "Montajes Moncayo tiene sus autorizaciones M1 de la presentación, pero junto al consentimiento: es de esta versión");
             (await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantRibera)).Should().Be(riberaId, "la guarda no retira nada");
             (await arnes.EnTenantAsync(riberaId, (db, _) => db.AutorizacionesLecturaDocumental.CountAsync()))
                 .Should().Be(1, "ni borra la autorización M1");

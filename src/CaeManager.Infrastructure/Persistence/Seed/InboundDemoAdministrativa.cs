@@ -536,10 +536,12 @@ public static class InboundDemoAdministrativa
                     var documentos = await dbContext.Documentos.Operativos().CountAsync(cancellationToken);
                     var sinArchivo = await dbContext.Documentos.Operativos().CountAsync(d => d.ArchivoUrl == null, cancellationToken);
                     // La lectura del Tenant TCE desde B-09a2: el consentimiento único, la confirmación del Tenant TCE y las
-                    // asignaciones de Trabajadores a contrato y Centro (la autorización M1 ya no da lectura y no se siembra).
+                    // asignaciones de Trabajadores a contrato y Centro. La autorización M1 ya no da lectura entre Tenants, pero
+                    // se siembra para el menú y Requerimientos del Tenant TEC hasta B-09b: una vigente y una revocada.
                     var consentimientos = await dbContext.ConsentimientosLecturaDocumental.ToListAsync(cancellationToken);
                     var confirmaciones = await dbContext.ConfirmacionesTenantTce.CountAsync(cancellationToken);
                     var asignaciones = await dbContext.AsignacionesTrabajadorContratoAcceso.ToListAsync(cancellationToken);
+                    var autorizacionesM1 = await dbContext.AutorizacionesLecturaDocumental.ToListAsync(cancellationToken);
                     var esMoncayo = nombre == InboundDemoSeeder.NombreTenantMoncayo;
 
                     Esperar(nombre, "Trabajadores", trabajadores, 3);
@@ -549,12 +551,15 @@ public static class InboundDemoAdministrativa
                     Esperar(nombre, "confirmaciones del Tenant TCE", confirmaciones, esMoncayo ? 1 : 0);
                     Esperar(nombre, "asignaciones de Trabajadores", asignaciones.Count, esMoncayo ? 3 : 0);
                     Esperar(nombre, "asignaciones de Trabajadores retiradas", asignaciones.Count(a => !a.EstaVigente), esMoncayo ? 1 : 0);
+                    Esperar(nombre, "autorizaciones de lectura M1", autorizacionesM1.Count, esMoncayo ? 2 : 0);
+                    Esperar(nombre, "autorizaciones de lectura M1 revocadas", autorizacionesM1.Count(a => a.EstaRevocada), esMoncayo ? 1 : 0);
                     if (esMoncayo)
                         Esperar(nombre, "Documentos sin el PDF de prueba", sinArchivo, 0);
 
                     medido.Add($"  Tenant TEC «{nombre}»: Trabajadores {trabajadores}, Documentos {documentos} (sin PDF {sinArchivo}), " +
                                $"consentimientos de lectura {consentimientos.Count}, confirmaciones {confirmaciones}, " +
-                               $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}), tipos de salud {tiposDeSalud}.");
+                               $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}), " +
+                               $"autorizaciones M1 {autorizacionesM1.Count} (revocadas {autorizacionesM1.Count(a => a.EstaRevocada)}), tipos de salud {tiposDeSalud}.");
                 }
             }
 

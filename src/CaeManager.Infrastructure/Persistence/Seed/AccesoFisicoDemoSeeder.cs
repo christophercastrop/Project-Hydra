@@ -34,7 +34,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Inerte por defecto.</b> Corre solo con <see cref="ClaveConfiguracion"/> además de <see cref="InboundDemoSeeder.ClaveConfiguracion"/>
 /// y únicamente en Development: comparte la contraseña pública de la demo. Idempotente: si el Tenant TCE ya tiene la credencial
-/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
+/// de ese Trabajador, no escribe nada. Falla cerrada, antes de escribir, si el Tenant TEC no tiene la lectura de B-09a2 para ese
+/// Trabajador (consentimiento sin revocar, ninguna revocación, confirmación Confirmado y asignación vigente al contrato y a su
+/// Centro). Cada escritura va en el ámbito del Tenant que la posee: la comprobación de la lectura de B-09a2, la lectura de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
 /// </para>
 /// </summary>
 public static class AccesoFisicoDemoSeeder
@@ -88,7 +90,7 @@ public static class AccesoFisicoDemoSeeder
         var hoy = DiaDeNegocio.Hoy();
 
         // ── Tenant TCE: ya sembrado, el contrato de Moncayo y los tipos de documento de sus plantillas ──────────────
-        Guid contratoId;
+        Guid contratoId, centroContratoId;
         Dictionary<string, Guid> tiposTce;
         ApplicationUser gestora;
         using (AmbitoTenantExplicito.Establecer(tceId))
@@ -103,22 +105,32 @@ public static class AccesoFisicoDemoSeeder
             gestora = await userManager.FindByEmailAsync(InboundDemoSeeder.EmailGestoraTce)
                       ?? throw new InvalidOperationException("La siembra de acceso físico no encuentra a la Gestora CAE de la siembra Inbound.");
 
-            contratoId = await db.ContratosAcceso
+            var contrato = await db.ContratosAcceso
                 .Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo && c.TenantContratistaId == tecId)
-                .Select(c => c.Id)
+                .Select(c => new { c.Id, c.CentroId })
                 .SingleAsync(cancellationToken);
+            (contratoId, centroContratoId) = (contrato.Id, contrato.CentroId);
             tiposTce = await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, t => t.Id, cancellationToken);
             db.ChangeTracker.Clear();
         }
 
-        // ── Tenant TEC: los Documentos originales ────────────────────────────────────────────────────────────────────
-        // El amparo de cada evidencia es el id del propio contrato, como en el producto desde B-09a2 (la autorización M1 ya no
-        // da lectura): el consentimiento del Tenant TEC no sale de la lectura.
+        // ── Tenant TEC: la lectura del Tenant TCE y los Documentos originales ────────────────────────────────────────
+        // Antes de crear evidencias, la lectura de B-09a2 que el producto exigiría para leer los originales: el consentimiento
+        // único sin revocar, ninguna revocación sin restablecer, la confirmación del Tenant TCE en estado Confirmado y la
+        // asignación vigente del Trabajador al contrato y a su Centro (la misma comprobación que el modo de credenciales de
+        // staging). El amparo de cada evidencia es el id del propio contrato, como en el producto desde B-09a2: la autorización
+        // M1 ya no da lectura y no ampara ninguna evidencia.
         Guid trabajadorId;
         List<(string Tipo, Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento, bool DeTrabajador)> originales;
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
             trabajadorId = await db.Trabajadores.Where(t => t.Dni == dni).Select(t => t.Id).SingleAsync(cancellationToken);
+            var conLectura = await CredencialesDemoInboundAdministrativa.TrabajadoresConLecturaAsync(
+                db, tceId, contratoId, centroContratoId, cancellationToken);
+            if (!conLectura.Contains(trabajadorId))
+                throw new InvalidOperationException(
+                    $"{NombreTrabajador} no tiene una asignación vigente al contrato de acceso y a su Centro en el Tenant TEC: el producto " +
+                    "no dejaría leer sus documentos. La siembra de acceso físico no escribe nada.");
             var tiposTec = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = await db.Documentos
                 .Operativos()
