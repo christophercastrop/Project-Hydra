@@ -1,26 +1,45 @@
 name: Desplegar
 
-# --- REPOSITORIO PERSONAL (2026-11-30): este workflow está APAGADO ----------
+# --- REPOSITORIO PERSONAL: condiciones para encenderlo (2026-12-04) ---------
 #
-# Desde el traslado a un repositorio PRIVADO en una cuenta Free, todos los jobs
-# exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`, y esa
-# variable NO está puesta. Sin ella, cada CI verde en main dispara este
-# workflow, que termina con todos sus jobs saltados.
+# Desde el traslado a christophercastrop/Project-Hydra (2026-11-30), todos los
+# jobs exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`. Sin
+# ella, cada CI verde en main dispara este workflow, que termina con todos sus
+# jobs saltados. El 2026-12-04 Chris decidió volver a desplegar desde GitHub
+# con environments protegidos («Activar GitHub»), lo que revisa la opción A de
+# DECISION_LOG 5a6f320 (producción a mano y sin secretos de producción aquí).
+# Las tres condiciones que lo impedían están resueltas:
 #
-# Por qué no se enciende sin más:
-#   - En privado Free no existen las reglas de protección de environments: el
-#     environment `produccion` NO pide aprobación, así que el job de producción
-#     correría solo detrás de staging. Por eso VPS_SSH_KEY y
-#     VPS_SSH_KEY_PRODUCCION no deben cargarse NUNCA en este repositorio
-#     (DECISION_LOG 5a6f320, opción A: producción la despliega Chris a mano).
-#     Solo VPS_SSH_KEY_STAGING, cuyo comando forzado (`--clave staging` en
-#     deploy/ci-deploy.sh) no admite producción.
-#   - Los pasos `git ls-remote` y `git fetch` de abajo son ANÓNIMOS por HTTPS y
-#     daban por hecho un repositorio público: en uno privado fallan.
-#   - La firma cosign lleva la identidad del workflow de ESTE repositorio, y
-#     deploy/ci-deploy.sh exige la de HydraProyect: el VPS la rechazaría.
-# Encender la variable exige resolver antes esos tres puntos, cada uno en su
-# propia PR.
+#   1. El environment `produccion` pide aprobación (revisor obligatorio
+#      christophercastrop) y solo admite despliegues desde la rama `main`. En
+#      una cuenta Free, GitHub solo aplica esas reglas a un repositorio
+#      PÚBLICO: si el repositorio volviera a ser privado, la aprobación
+#      desaparecería sin aviso y habría que apagar la variable antes.
+#   2. El repositorio es público (desde el 2026-12-02), así que los pasos
+#      `git ls-remote` y `git fetch` ANÓNIMOS por HTTPS de abajo funcionan.
+#   3. deploy/ci-deploy.sh exige la identidad de firma de ESTE repositorio:
+#      deploy.yml@refs/heads/main de christophercastrop/Project-Hydra.
+#
+# La variable la enciende la coordinadora, y SOLO cuando Chris haya hecho las
+# dos cosas que no viven en este repositorio:
+#
+#   a. Cargar los secretos (ver «Las claves SSH» y el paso «Actualizar
+#      secretos de producción»): VPS_SSH_KEY_STAGING como secreto de
+#      repositorio, y VPS_SSH_KEY_PRODUCCION y los de aplicación (estos,
+#      opcionales) como secretos del environment `produccion`. VPS_SSH_KEY, la
+#      clave única anterior a D6, NO se carga: sin `--clave` en su comando
+#      forzado admite producción, y como secreto de repositorio la leería
+#      cualquier workflow de main sin pasar por la aprobación. Sin ella, un
+#      job cuya clave nueva falte no tiene con qué conectar y falla cerrado.
+#   b. Instalar a mano en el VPS el deploy/ci-deploy.sh con la identidad
+#      nueva. El comando forzado ejecuta la copia que hay en disco en
+#      /opt/talveg (ver la limitación conocida de la cabecera de
+#      ci-deploy.sh), y la copia anterior verifica la identidad de
+#      HydraProyect ANTES de tocar el checkout: rechazaría por firma cada
+#      despliegue y nunca llegaría a actualizarse sola. Además
+#      deploy/resolve-deploy-sha.sh hace `git fetch origin main` en
+#      /opt/talveg, así que el `origin` de ese checkout tiene que apuntar a
+#      christophercastrop/Project-Hydra.
 #
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #
@@ -194,10 +213,9 @@ name: Desplegar
 #     `id-token: write`, sin el cual GitHub no emite el token OIDC que Fulcio
 #     certifica (ver "Permisos del GITHUB_TOKEN").
 #   - La firma queda en el registro público de transparencia de Sigstore
-#     (Rekor) con el repositorio, el workflow y el SHA. Mientras el repositorio
-#     fue público no se publicaba nada que no lo fuera. Desde que es privado
-#     (2026-11-30), firmar publica en Rekor su nombre y el SHA: es otra razón
-#     para que este workflow siga apagado (ver arriba).
+#     (Rekor) con el repositorio, el workflow y el SHA. Con el repositorio
+#     público (de nuevo desde el 2026-12-02) no se publica nada que no lo sea
+#     ya; si volviera a ser privado, firmar publicaría su nombre y el SHA.
 #   - La firma exige `refs/heads/main`: un `workflow_dispatch` lanzado sobre
 #     otra rama produce una firma que el VPS rechaza. La vía manual solo
 #     despliega commits de main lanzándola sobre main.
