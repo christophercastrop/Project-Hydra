@@ -31,15 +31,20 @@ name: Desplegar
 #      forzado admite producción, y como secreto de repositorio la leería
 #      cualquier workflow de main sin pasar por la aprobación. Sin ella, un
 #      job cuya clave nueva falte no tiene con qué conectar y falla cerrado.
-#   b. Instalar a mano en el VPS el deploy/ci-deploy.sh con la identidad
-#      nueva. El comando forzado ejecuta la copia que hay en disco en
-#      /opt/talveg (ver la limitación conocida de la cabecera de
-#      ci-deploy.sh), y la copia anterior verifica la identidad de
-#      HydraProyect ANTES de tocar el checkout: rechazaría por firma cada
-#      despliegue y nunca llegaría a actualizarse sola. Además
-#      deploy/resolve-deploy-sha.sh hace `git fetch origin main` en
-#      /opt/talveg, así que el `origin` de ese checkout tiene que apuntar a
-#      christophercastrop/Project-Hydra.
+#   b. Actualizar a mano el checkout de /opt/talveg a un commit de main que ya
+#      traiga el deploy/ci-deploy.sh con la identidad nueva. El comando
+#      forzado ejecuta la copia que hay en disco en /opt/talveg (ver la
+#      limitación conocida de la cabecera de ci-deploy.sh), y la copia
+#      anterior verifica la identidad de HydraProyect ANTES de tocar el
+#      checkout: rechazaría por firma cada despliegue y nunca llegaría a
+#      actualizarse sola. Además deploy/resolve-deploy-sha.sh hace
+#      `git fetch origin main` en /opt/talveg, así que el `origin` de ese
+#      checkout tiene que apuntar a christophercastrop/Project-Hydra. La forma
+#      es mover el checkout entero (`git remote set-url origin`, `git fetch
+#      origin main` y `git checkout --detach <sha de main>`), nunca copiar el
+#      fichero encima: un ci-deploy.sh modificado deja el árbol sucio y el
+#      `git checkout --detach` de resolve-deploy-sha.sh aborta en el primer
+#      despliegue.
 #
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #
@@ -169,7 +174,10 @@ name: Desplegar
 #
 # TRANSICIÓN SIN CORTE: mientras un secreto nuevo no exista, su job usa
 # VPS_SSH_KEY (la clave única de antes, que sin argumentos en el comando forzado
-# admite los cuatro modos). Cada job imprime qué clave usó. La clave antigua y
+# admite los cuatro modos). Cada job imprime qué clave usó. En el repositorio
+# personal VPS_SSH_KEY NO se carga (condición a de la cabecera): sin ella, la
+# transición deja de existir y un job sin su clave nueva falla cerrado, con el
+# aviso «se usa VPS_SSH_KEY» aunque esa clave esté vacía. La clave antigua y
 # ese modo de compatibilidad se retiran juntos, al final de
 # Project-Hydra-Negocio/tecnico/RUNBOOK-CLAVES-SSH-D6-P32-2026-09.md (repositorio de negocio).
 #
@@ -316,7 +324,8 @@ name: Desplegar
 # `secrets.VPS_SSH_KEY` — que no es el `GITHUB_TOKEN` y no depende de
 # `permissions:`. La comprobación de la punta de `main` (más abajo) tampoco
 # lo necesita: usa `git ls-remote` anónimo por HTTPS, válido SOLO mientras el
-# repositorio era público (en el privado falla: ver arriba) — mide estrictamente menos privilegio que pedir
+# repositorio sea público (lo es de nuevo desde el 2026-12-02; en privado
+# falla) — mide estrictamente menos privilegio que pedir
 # `contents: read` por la API de GitHub, que sí habría exigido conceder ese
 # scope a un job (fuente: docs.github.com, "Using jobs" → "Assigning
 # permissions to jobs", consultado 2026-09-03: "As a good security practice,
@@ -717,7 +726,8 @@ jobs:
     #
     # Las DOS condiciones hacen falta. `branches: [main]` de arriba compara el
     # NOMBRE de la rama en la que corrió CI, no el evento: si el repositorio es
-    # público (lo fue hasta 2026-11-30), cualquiera puede abrir una PR desde la rama `main` de
+    # público (lo es: lo fue hasta el 2026-11-30 y otra vez desde el
+    # 2026-12-02), cualquiera puede abrir una PR desde la rama `main` de
     # su fork, y el run de CI de esa PR lleva `head_branch` = `main`. Sin
     # `workflow_run.event == 'push'`, ese run verde activaría este workflow,
     # que sí tiene acceso a `secrets.VPS_SSH_KEY` aunque el de la PR no lo
