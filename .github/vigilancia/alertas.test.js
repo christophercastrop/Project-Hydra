@@ -24,6 +24,15 @@ const vuln = (id, sev, extra = {}) => ({
   ...extra,
 });
 
+test('las descripciones de las etiquetas caben en el límite de 100 caracteres de GitHub', () => {
+  // GitHub rechaza una etiqueta con una descripción de más de 100 caracteres y el
+  // workflow de vigilancia fallaba al crearla, antes de abrir ninguna alerta.
+  const sinClave = require('./integraciones-sin-clave.js');
+  for (const descripcion of [v.DESCRIPCION_ETIQUETA, sinClave.DESCRIPCION_ETIQUETA]) {
+    assert.ok(descripcion.length > 0 && descripcion.length <= 100, `${descripcion.length} caracteres: ${descripcion}`);
+  }
+});
+
 test('el marcador identifica capa y clave y no confunde capas', () => {
   const cuerpo = `texto\n${v.marcador('imagenes', 'CVE-2026-0001')}\nmás`;
   assert.equal(v.claveDe(cuerpo, 'imagenes'), 'CVE-2026-0001');

@@ -268,6 +268,13 @@ public class EquivalenciaDelClonConLaBaseMigradaTests
             "[columna] "
         },
         {
+            // La huella quita de attoptions la clave interna pg_attver; una
+            // opción de columna de verdad tiene que seguir viéndose.
+            "fijar una opcion de columna (n_distinct)",
+            """ALTER TABLE "__EFMigrationsHistory" ALTER COLUMN "MigrationId" SET (n_distinct = 7);""",
+            """[columna] public."__EFMigrationsHistory" #"""
+        },
+        {
             "borrar un indice",
             """
             DO $$ DECLARE i regclass; BEGIN

@@ -30,14 +30,16 @@ namespace CaeManager.Web.Services;
 ///
 /// <para>
 /// <b>De qué depende entonces que la IP del cliente sea auténtica</b> (REC-019,
-/// medido el 2026-09-18 contra <c>caddy:2.11.4-alpine</c>, el mismo digest que
-/// fija el compose de producción). De dos supuestos, ninguno de ellos garantizado
-/// por este código:
+/// medido a mano el 2026-09-18 contra <c>caddy:2.11.4-alpine</c>; desde la subida a
+/// 2.11.7 lo mide cada run de CI con la imagen y el digest que fije el compose de
+/// producción, job <c>borde-caddy</c>, <c>deploy/caddy-borde.tests.sh</c>). De dos
+/// supuestos, ninguno de ellos garantizado por este código:
 /// </para>
 /// <list type="number">
 ///   <item><description>
 ///     <b>Caddy descarta el <c>X-Forwarded-For</c> entrante.</b> Comprobado en
-///     un experimento real: con el Caddyfile de producción —que no configura
+///     un experimento real, que el job <c>borde-caddy</c> repite en cada run de CI
+///     (también con <c>X-Forwarded-Proto</c>): con el Caddyfile de producción —que no configura
 ///     <c>trusted_proxies</c>— una petición con <c>X-Forwarded-For: 1.2.3.4</c>
 ///     llega al backend con la IP real del cliente y sin rastro del valor
 ///     falsificado; lo mismo con una cadena de varios saltos y con la cabecera

@@ -1,5 +1,10 @@
 // Puerto a C# del lexer del Caddyfile de Caddy v2.11.4:
 //   https://github.com/caddyserver/caddy/blob/v2.11.4/caddyconfig/caddyfile/lexer.go
+// Contrastado el 2026-12-04 con v2.11.7, la versión que fija el compose de producción:
+// entre las dos, lexer.go solo añade isOpenCurlyBrace e isCloseCurlyBrace (#7875), que no
+// cambian cómo se tokeniza, y lexer_test.go no cambia. Lo que #7875 sí cambia, que una
+// llave entrecomillada deja de ser estructura, lo sigue ArbolCaddyfile (EsLlave). Que la
+// imagen fijada carga el Caddyfile real lo comprueba el job borde-caddy de CI.
 //
 // Copyright 2015 Matthew Holt and The Caddy Authors
 //
@@ -35,7 +40,7 @@ internal sealed record TokenCaddyfile(int Linea, string Texto, char Comillas)
 }
 
 /// <summary>
-/// El lexer de Caddy 2.11.4, línea por línea del original (<c>next</c> y
+/// El lexer de Caddy 2.11.4 (igual en 2.11.7, ver la cabecera), línea por línea del original (<c>next</c> y
 /// <c>finalizeHeredoc</c>), con sus mismos mensajes de error. Go lee runas y aquí se leen
 /// <c>char</c>: ningún carácter con significado para el lexer queda fuera del plano básico,
 /// y <c>char.IsWhiteSpace</c> reconoce el mismo conjunto que <c>unicode.IsSpace</c>.
@@ -274,9 +279,10 @@ internal sealed record SegmentoCaddyfile(IReadOnlyList<TokenCaddyfile> Tokens, I
 internal sealed record BloqueSuperiorCaddyfile(IReadOnlyList<string> Claves, BloqueCaddyfile Cuerpo);
 
 /// <summary>
-/// Agrupa los tokens en bloques como parse.go: llave es el token cuyo TEXTO es
-/// exactamente <c>{</c> o <c>}</c>, entrecomillado o no (parse.go compara <c>Val()</c>,
-/// que es <c>Text</c>, sin mirar <c>wasQuoted</c>), y una directiva acaba donde el token
+/// Agrupa los tokens en bloques como parse.go de Caddy 2.11.7: llave es el token cuyo
+/// texto es exactamente <c>{</c> o <c>}</c> y SIN comillas (<c>isOpenCurlyBrace</c>,
+/// #7875; hasta 2.11.4 parse.go comparaba solo <c>Val()</c> y una llave entrecomillada
+/// también abría o cerraba bloque), y una directiva acaba donde el token
 /// siguiente empieza en otra línea (<c>isNextOnNewLine</c>, que cuenta los saltos de un
 /// token entrecomillado o de un heredoc). No expande los <c>import</c>: quedan como
 /// directivas.
@@ -301,7 +307,7 @@ internal static class ArbolCaddyfile
         {
             // addresses(): las claves hasta la llave; otra línea solo tras una coma final.
             var claves = new List<string>();
-            while (tokens[i].Texto != "{")
+            while (!EsLlave(tokens[i], "{"))
             {
                 if (EmpiezaLinea(tokens, i) && (claves.Count == 0 ? tokens[i].Texto == "import" : !claves[^1].EndsWith(',')))
                     throw new FormatException($"línea {tokens[i].Linea}: un import de nivel superior o un bloque sin llaves, que este árbol no modela");
@@ -311,7 +317,7 @@ internal static class ArbolCaddyfile
             }
             // Un snippet o un sitio vacío, `(x) { }`: parse.go lo lee como un bloque sin
             // directivas, y aquí también.
-            if (++i == tokens.Count || tokens[i].Texto != "}")
+            if (++i == tokens.Count || !EsLlave(tokens[i], "}"))
                 ExigirFinDeLinea(tokens, i);
             bloques.Add(new BloqueSuperiorCaddyfile(claves, LeerBloque(tokens, ref i)));
         }
@@ -325,19 +331,19 @@ internal static class ArbolCaddyfile
         {
             if (i == tokens.Count)
                 throw new FormatException("falta una llave de cierre");
-            if (tokens[i].Texto == "}")
+            if (EsLlave(tokens[i], "}"))
             {
                 ExigirFinDeLinea(tokens, ++i);
                 return new BloqueCaddyfile(segmentos);
             }
-            if (tokens[i].Texto == "{")
+            if (EsLlave(tokens[i], "{"))
                 throw new FormatException($"línea {tokens[i].Linea}: llave de apertura al principio de una línea (Caddy la rechaza)");
 
             var propios = new List<TokenCaddyfile> { tokens[i++] };
             var subbloques = new List<BloqueCaddyfile>();
-            while (i < tokens.Count && !EmpiezaLinea(tokens, i) && tokens[i].Texto != "}")
+            while (i < tokens.Count && !EmpiezaLinea(tokens, i) && !EsLlave(tokens[i], "}"))
             {
-                if (tokens[i++].Texto == "{")
+                if (EsLlave(tokens[i++], "{"))
                 {
                     ExigirFinDeLinea(tokens, i);
                     subbloques.Add(LeerBloque(tokens, ref i));
@@ -357,6 +363,12 @@ internal static class ArbolCaddyfile
         if (i < tokens.Count && !EmpiezaLinea(tokens, i))
             throw new FormatException($"línea {tokens[i - 1].Linea}: una llave seguida de '{tokens[i].Texto}' en la misma línea, que parse.go y Dispenser.NextBlock leen distinto");
     }
+
+    /// <summary>
+    /// <c>isOpenCurlyBrace</c> / <c>isCloseCurlyBrace</c> de Caddy 2.11.7 (#7875): una llave
+    /// entrecomillada es un argumento literal, no estructura.
+    /// </summary>
+    private static bool EsLlave(TokenCaddyfile token, string llave) => token.Texto == llave && token.Comillas == '\0';
 
     /// <summary><c>isNextOnNewLine</c> entre el token anterior y este (un solo fichero, sin imports).</summary>
     private static bool EmpiezaLinea(IReadOnlyList<TokenCaddyfile> tokens, int i) =>

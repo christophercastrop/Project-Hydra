@@ -215,7 +215,7 @@ elif [[ $'\n'"$NOMBRES_EN_HOST"$'\n' == *$'\n'caemanager-app$'\n'* \
     fi
 fi
 
-IMAGEN_PG="${ENSAYO_IMAGEN_PG:-postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280}"
+IMAGEN_PG="${ENSAYO_IMAGEN_PG:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}"
 RPO_MAX_HORAS="${RPO_MAX_HORAS:-24}"
 RTO_MAX_HORAS="${RTO_MAX_HORAS:-4}"
 # Cadencia de las copias diarias: ventana de los archivos que deben ser diarios

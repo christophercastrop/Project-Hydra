@@ -310,7 +310,7 @@ services:
     # sin dejar rastro en el repositorio de CUÁNDO cambió ni con qué CI lo
     # validó — Dependabot (.github/dependabot.yml, ecosistema "docker") es
     # ahora quien propone el siguiente parche, en un PR normal.
-    image: postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     container_name: caemanager-db
     restart: unless-stopped
     environment:
@@ -341,7 +341,7 @@ services:
     mem_limit: ${LIMITE_MEMORIA_CADDY:-0}
     #
     # Versión exacta + digest, mismo motivo que "db" de arriba.
-    image: caddy:2.11.4-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    image: caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
     container_name: caemanager-caddy
     restart: unless-stopped
     # Solo las dos variables que el Caddyfile interpola ({$DOMINIO}, {$ACME_EMAIL}).
