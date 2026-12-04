@@ -89,7 +89,10 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
 /// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
 /// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
-/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones.
+/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones. (6) <c>SePideA</c> en los requisitos
+/// de la Empresa contratista se lee con <c>ContratoAcceso.PaisEmpresaContratista</c>: el país es el del contrato, no el de cada
+/// Empresa contratista participante (hueco 10 de «Aptos hoy»). Hoy no es reproducible, porque solo se copia el vínculo de
+/// <c>ContratoAcceso.EmpresaContratistaId</c>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(
