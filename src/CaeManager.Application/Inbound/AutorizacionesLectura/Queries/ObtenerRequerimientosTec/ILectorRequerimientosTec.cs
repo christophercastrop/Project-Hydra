@@ -2,13 +2,15 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound: los requisitos que los Tenants TCE piden al Tenant TEC activo por sus contratos de
-/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migraciones <c>AnadeLecturaRequerimientosTec</c>
-/// y <c>AlineaLecturaRequerimientosTecConCapas</c>), que toma el Tenant TEC del contexto firmado, nunca de un parámetro, y solo
-/// devuelve contratos Activos, vinculados, dentro de sus fechas y con la línea Inbound vigente del Tenant TCE (D10). Sin
-/// contexto firmado la base lanza 42501: «sin contexto» no es «sin requisitos».
+/// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migraciones <c>AnadeLecturaRequerimientosTec</c>,
+/// <c>LecturaInboundPorParticipacion</c> y <c>AlineaLecturaRequerimientosTecConCapas</c>), que toma el Tenant TEC del contexto
+/// firmado, nunca de un parámetro, y solo devuelve contratos Activos, con una participación vigente de ese Tenant TEC (IN-44,
+/// parte 2b3), dentro de sus fechas y con la línea Inbound vigente del Tenant TCE (D10). Sin contexto firmado la base lanza
+/// 42501: «sin contexto» no es «sin requisitos».
 /// <para>
 /// <b>Qué niveles.</b> Una fila por nivel (contrato de acceso y requisito de plantilla) con las capas y reglas que la aptitud
-/// del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, B-15b): Centro, exigencias del Cliente
+/// del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, que usa <c>ValoradorRequisitoInbound</c>,
+/// B-15b): Centro, exigencias del Cliente
 /// empresarial, Actividades del contrato y sus riesgos Validados; <c>SePideA</c> de la Empresa con el país del contrato (sin
 /// país, todo); sin los niveles con un «No aplica» vigente para todos (nunca en N1); y con los valores que fija un «Modificar»
 /// vigente (en N1, solo lo que endurece).

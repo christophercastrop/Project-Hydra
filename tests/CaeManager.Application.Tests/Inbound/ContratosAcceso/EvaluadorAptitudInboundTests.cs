@@ -167,6 +167,7 @@ public class EvaluadorAptitudInboundTests
         filtrada.Trabajadores.Single().Dto.Should().BeEquivalentTo(completa.Trabajadores.Single().Dto);
         filtrada.Trabajadores.Single().ContratoOrigenAjenoId.Should().Be(completa.Trabajadores.Single().ContratoOrigenAjenoId);
     }
+
     [Fact]
     public async Task Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_y_manda_el_nivel_que_peor_esta()
     {
@@ -487,7 +488,7 @@ public class EvaluadorAptitudInboundTests
     {
         var epi = Tipo("Entrega de EPI", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
         _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
-            _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, true, null, AmbitoDocumentoRequisito.GeneralTec),
+            _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec),
             "Lo pide la dirección de la obra", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
         var pilar = PilarAcreditada();
 
@@ -497,6 +498,125 @@ public class EvaluadorAptitudInboundTests
 
         Dar(pilar, "Pilar Sanjuán Aznar", epi, new DateOnly(2026, 11, 2));
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    // ---------------------------------------------------------------- IN-44, parte 2c1: la aptitud decide por participación
+
+    // La otra participación activa es de una Empresa contratista sin Tenant TEC (la base todavía no admite otro vínculo), así que
+    // el contrato entero deja de contar. El filtro por Tenant TEC dentro de un contrato que sí cuenta lo miden los dos tests de
+    // «otro Tenant TEC» de más abajo. En «anulada» el alta además es futura: la Anulada con el alta pasada la mide el dominio.
+    [Theory]
+    [InlineData("retirada")]
+    [InlineData("retirada hoy")]
+    [InlineData("sin empezar")]
+    [InlineData("anulada")]
+    public async Task Sin_participacion_vigente_de_su_Empresa_contratista_el_Trabajador_no_sale_aunque_otra_participacion_del_contrato_siga_activa(
+        string caso)
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Evaluar(pilar)).Trabajadores.Should().ContainSingle("control: con la participación de su Empresa contratista vigente, sale")
+            .Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        var hoy = new DateOnly(2026, 11, 17);
+        var suEmpresa = _contrato.EmpresaContratistaId;
+        var otraEmpresa = Guid.NewGuid();
+        _contrato.AnadirParticipacion(otraEmpresa, new DateOnly(2026, 6, 1));
+
+        _contrato.RetirarParticipacion(suEmpresa, caso == "retirada hoy" ? hoy : hoy.AddDays(-7), _usuario, Ahora.UtcDateTime);
+        if (caso is "sin empezar" or "anulada")
+        {
+            var vuelve = _contrato.AnadirParticipacion(suEmpresa, hoy.AddDays(14));
+            vuelve.TenantContratistaId.Should().Be(_tenantContratista, "la que vuelve es de su mismo Tenant TEC: lo que falta es que empiece");
+            if (caso == "anulada")
+                _contrato.AnularParticipacion(suEmpresa, _usuario, Ahora.UtcDateTime);
+        }
+
+        _contrato.TenantContratistaId.Should().Be(_tenantContratista, "el contrato sigue vinculado: esa columna ya no decide");
+        _contrato.VigenteEn(hoy).Should().BeTrue("el contrato sigue Activo y vigente");
+        _contrato.Participaciones.Should().Contain(p => p.EmpresaContratistaId == otraEmpresa && p.VigenteEn(hoy), "la otra participación sigue activa");
+        (await Evaluar(pilar)).Trabajadores.Should().BeEmpty("la participación de su Empresa contratista no cuenta hoy");
+        (await Evaluar(null)).Trabajadores.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Las_evidencias_de_un_Tenant_TEC_sin_participacion_en_el_contrato_no_dan_fila_aunque_el_contrato_cuente_por_otro_Tenant_TEC()
+    {
+        // El contrato cuenta por la participación vigente de su Tenant TEC; las evidencias que cuelgan de él con otro Tenant de
+        // origen no toman prestada esa participación.
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otroTenantTec = Guid.NewGuid();
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), tenantOrigen: otroTenantTec);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, tenantOrigen: otroTenantTec);
+
+        var fila = (await Evaluar(null)).Trabajadores.Should().ContainSingle("solo sale el Trabajador del Tenant TEC con participación").Subject;
+
+        fila.Dto.TrabajadorId.Should().Be(pilar);
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        (await Evaluar(ivan)).Trabajadores.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_NoApto_de_un_Tenant_TEC_sin_participacion_en_un_contrato_que_cuenta_sigue_bloqueando_donde_si_la_tiene()
+    {
+        var otroTenantTec = Guid.NewGuid();
+        var suyo = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        suyo.VincularTenantContratista(otroTenantTec);
+        _contratos.ListaContratos.Add(suyo);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contrato: suyo, tenantOrigen: otroTenantTec);
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, suyo, tenantOrigen: otroTenantTec);
+        (await Evaluar(ivan)).Trabajadores.Should().ContainSingle("control: en su contrato sale Apto")
+            .Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        // En el otro contrato del Centro, que cuenta por otro Tenant TEC, su Tenant TEC no tiene participación.
+        Dar(ivan, "Iván Bescós Lacasa", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, tenantOrigen: otroTenantTec);
+
+        var fila = (await Evaluar(ivan)).Trabajadores.Should().ContainSingle().Subject;
+
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto, "no dar fila en un contrato no borra su «No apto»: falla cerrado");
+        fila.Dto.ContratoAccesoId.Should().Be(suyo.Id);
+        fila.Dto.EmpresasContratistaIds.Should().Equal(suyo.EmpresaContratistaId);
+    }
+
+    [Fact]
+    public async Task Con_la_retirada_de_su_Empresa_contratista_fechada_manana_el_Trabajador_todavia_sale_hoy()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        // Registrada mañana con fecha de mañana; la evaluación es la de hoy (17/11), la víspera.
+        _contrato.RetirarParticipacion(_contrato.EmpresaContratistaId, new DateOnly(2026, 11, 18), _usuario, Ahora.UtcDateTime.AddDays(1));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject.Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        fila.EmpresaContratistaId.Should().Be(_contrato.EmpresaContratistaId);
+    }
+
+    [Fact]
+    public async Task Un_NoApto_de_un_contrato_cuya_participacion_ya_no_cuenta_sigue_bloqueando_en_otro_contrato_del_Centro()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, otro);
+        otro.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        otro.RetirarParticipacion(otro.EmpresaContratistaId, new DateOnly(2026, 11, 10), _usuario, Ahora.UtcDateTime);
+
+        var evaluacion = await Evaluar(pilar);
+
+        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject;
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto, "salir de un contrato no borra un «No apto»: falla cerrado");
+        fila.Dto.ContratoAccesoId.Should().Be(_contrato.Id, "del contrato que ya no cuenta no sale ninguna fila");
+        fila.Dto.EmpresasContratistaIds.Should().Equal(_contrato.EmpresaContratistaId);
+        evaluacion.ContratosPorId.Should().NotContainKey(otro.Id);
     }
 
     private async Task<EvaluacionAptitudCentro> Evaluar(Guid? trabajador)
@@ -525,9 +645,9 @@ public class EvaluadorAptitudInboundTests
 
     private void Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null,
-        ContratoAcceso? contrato = null, DateOnly? venc = null) =>
+        ContratoAcceso? contrato = null, DateOnly? venc = null, Guid? tenantOrigen = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+            new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigen ?? _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"),
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,

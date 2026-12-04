@@ -22,7 +22,7 @@ public interface ICurrentUserService
     /// <item>en un Workspace operativo derivado abierto por Asignación de
     /// Operación, el perfil de la sesión en el Tenant de origen, mientras la
     /// operación le siga autorizando ese Tenant (decisión Chris 2026-10-20: la
-    /// cartera solo da acceso y alcance al Gestor CAE, no el rol); por la
+    /// cartera solo da acceso y alcance al Gestor CAE en Outbound, no el rol); por la
     /// delegación heredada (acceso de soporte), el rol de su fila acotado por el techo de login local;</item>
     /// <item>bajo <c>AmbitoTenantExplicito</c> (fan-out multi-Tenant), el del
     /// Tenant visitado en cada vuelta — el de sesión si es el de origen;</item>
@@ -56,7 +56,7 @@ public interface ICurrentUserService
     /// (<c>TenantsBeneficiariosAutorizados.OperacionesQueAutorizan</c>): el rol del token antes
     /// de sustituirse por el del Tenant operado y, si la sesión quedó limitada a Consulta por
     /// login local, el perfil anterior a esa restricción, para que la restricción nunca amplíe
-    /// el alcance (un Gestor CAE sigue acotado por cartera). No es rol efectivo. A diferencia de
+    /// el alcance (un Gestor CAE sigue acotado por cartera en Outbound). No es rol efectivo. A diferencia de
     /// <see cref="ObtenerRolOrigenAsync"/>, sí vale para autorizar: es la sesión, no Identity.
     /// La implementación por defecto solo sirve a dobles de prueba sin Tenant delegado.
     /// </summary>

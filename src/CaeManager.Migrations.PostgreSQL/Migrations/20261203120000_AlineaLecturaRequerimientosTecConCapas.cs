@@ -6,8 +6,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
     /// B-15b, lectura inversa X-2 (primer corte): <c>app_inbound_tec_requerimientos()</c> aplica a cada nivel las capas y reglas
-    /// que la aptitud del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, que lee
-    /// <c>EvaluadorAptitudInbound</c>), para que el Tenant TEC vea pedido en cada contrato de acceso lo que el Tenant TCE le exige.
+    /// que la aptitud del Tenant TCE aplica a nivel de requisito (<c>ResolucionRequisitosPorCapas</c>, que usa
+    /// <c>ValoradorRequisitoInbound</c>), para que el Tenant TEC vea pedido en cada contrato de acceso lo que el Tenant TCE le exige.
     /// Sin paridad en el modelo de contratación del Trabajador: la aptitud no lo conoce y exige todo, y la Query del Tenant TEC
     /// sigue acotando por la máscara <c>"TiposContratacion"</c> (decisión pendiente del 2026-12-03). Sigue saliendo una fila por
     /// nivel (contrato de acceso y requisito de plantilla), con la misma clave que antes: la fusión «Cubre N niveles», el ajuste
@@ -34,8 +34,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// Qué no cambia: las dos guardias (propietario que evita la RLS y contexto firmado con Tenant y usuario, 42501), el Tenant
-    /// TEC tomado de <c>app_ctx_tenant_id()</c>, el filtro de contratos (Activo sin cierre real, no eliminado, vinculado, dentro de
-    /// sus fechas el día de negocio y con la línea Inbound vigente del Tenant TCE), <c>SECURITY DEFINER</c> con el propietario de
+    /// TEC tomado de <c>app_ctx_tenant_id()</c>, el filtro de contratos (Activo sin cierre real, no eliminado, con una
+    /// participación vigente de ese Tenant TEC como la deja <see cref="LecturaInboundPorParticipacion"/>, IN-44 parte 2b3, dentro
+    /// de sus fechas el día de negocio y con la línea Inbound vigente del Tenant TCE), <c>SECURITY DEFINER</c> con el propietario de
     /// las migraciones, el <c>search_path</c> fijo y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>. Ninguna columna identifica a
     /// un Gestor CAE ni a una persona del Tenant TCE (P-4); <c>"NoAplicaSujetoIds"</c> solo lleva ids de Trabajadores del propio
     /// Tenant TEC. No toca tablas ni políticas.
@@ -44,12 +45,27 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// La firma de salida crece (tres columnas al final), así que se borra y se vuelve a crear: <c>CREATE OR REPLACE</c> no
     /// cambia el tipo de retorno. Compatible con la ranura anterior mientras drena: lee las columnas por nombre y las nuevas le
     /// sobran; no aplica el «No aplica» por Trabajador, que solo deja de quitar filas en la pantalla de esa ranura. Down vuelve
-    /// a la definición literal de <c>AnadeLecturaRequerimientosTec</c>.
+    /// a la definición que dejó <c>LecturaInboundPorParticipacion</c>, con sus privilegios.
     /// </para>
     /// </summary>
     public partial class AlineaLecturaRequerimientosTecConCapas : Migration
     {
-        public const string RedefineFuncionRequerimientosTec =
+        /// <summary>
+        /// El Up con el filtro por la participación vigente del Tenant TEC (IN-44, parte 2b3), el mismo que
+        /// <see cref="LecturaInboundPorParticipacion"/> puso en las lecturas inversas: esta migración es posterior y parte de él.
+        /// </summary>
+        public static readonly string RedefineFuncionRequerimientosTec = PorParticipacion(RedefinePorContrato);
+
+        /// <summary>
+        /// El Down: la función como la dejó <see cref="LecturaInboundPorParticipacion"/> (el texto de
+        /// <see cref="AnadeLecturaRequerimientosTec"/> con el filtro por participación), con sus privilegios, porque el DROP los borra.
+        /// </summary>
+        public static readonly string RestauraFuncionAnterior =
+            "DROP FUNCTION public.app_inbound_tec_requerimientos();\n"
+            + PorParticipacion(AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec);
+
+        /// <summary>El cuerpo nuevo escrito con el filtro por contrato, que <see cref="PorParticipacion"/> sustituye.</summary>
+        private const string RedefinePorContrato =
             """
             DROP FUNCTION public.app_inbound_tec_requerimientos();
             CREATE FUNCTION public.app_inbound_tec_requerimientos()
@@ -178,8 +194,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;
             """;
 
-        public const string RestauraFuncionAnterior =
-            "DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec;
+        // Falla al aplicar, antes de tocar nada, si el texto no tiene exactamente un filtro por contrato: un reemplazo que no
+        // hiciera nada devolvería al Tenant TEC los contratos en los que ya no participa.
+        private static string PorParticipacion(string sql)
+        {
+            var filtro = LecturaInboundPorParticipacion.FiltroPorContrato;
+            var primera = sql.IndexOf(filtro, System.StringComparison.Ordinal);
+            if (primera < 0 || sql.IndexOf(filtro, primera + filtro.Length, System.StringComparison.Ordinal) >= 0)
+                throw new System.InvalidOperationException($"Se esperaba una sola aparición de «{filtro}».");
+            return sql.Remove(primera, filtro.Length).Insert(primera, LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec);
+        }
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

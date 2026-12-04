@@ -9,6 +9,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -39,13 +40,15 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// <summary>
 /// Copias de evidencia validada de Inbound M1 (PR 4) bajo <c>cae_app_runtime</c> con contexto firmado. X es el Tenant del
 /// Cliente empresarial (lector y Tenant propietario de las copias); Y, el Tenant de la Empresa contratista (Tenant
-/// propietario de los originales y de la autorización); Z, otro Tenant. Lo que prueba la base: EvidenciasInbound tiene RLS
+/// propietario de los originales, de su consentimiento único, de su confirmación de X y de la asignación de Ana al contrato:
+/// B-09a2); Z, otro Tenant. Lo que prueba la base: EvidenciasInbound tiene RLS
 /// forzada con la política de aislamiento; el runtime inserta y cambia solo el estado, nunca borra ni reescribe la copia, y
 /// Soporte solo lee; el CHECK médico y el trigger impiden archivo en una evidencia de solo conclusión de aptitud; la lectura
 /// entre Tenants deja pasar un tipo de salud solo si lleva la marca; el registro de verdad copia el binario al
-/// almacenamiento de X con su huella y no abre nada en la médica; y revocar la autorización conserva las copias y deja la
-/// lectura en cero filas. El resto de la lectura (sustituidos, IncluyeDocumentosEmpresa, Trabajadores eliminados o
-/// anonimizados, contexto firmado, traza) sigue en LecturaInboundBajoRuntimeTests, sin cambios.
+/// almacenamiento de X con su huella y no abre nada en la médica; y revocar el consentimiento conserva las copias y deja la
+/// lectura en cero filas. El resto de la lectura (sustituidos, Trabajadores eliminados o anonimizados, contexto firmado,
+/// traza) sigue en LecturaInboundBajoRuntimeTests, y las cuatro condiciones de B-09a2 en
+/// AsignacionYCorteLecturaInboundBajoRuntimeTests.
 /// </summary>
 public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
@@ -66,7 +69,11 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private ContratoAcceso _contrato = null!;
     private Guid _tipoFormacionX;
     private Guid _tipoAptitudX;
+    // El consentimiento de Y que ampara la lectura (B-09a2). X no lo recibe: la base le devuelve como "AutorizacionId" el id
+    // de su propio contrato, y eso es lo que guarda la evidencia.
+    private Guid _consentimiento;
     private Guid _autorizacion;
+    private Guid _ana;
     private Guid _formacion;
     private Guid _aptitudMarcada;
     private Guid _informeSinMarca;
@@ -129,15 +136,23 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 Documento.DeTrabajador(ana.Id, informe.Id, _hoy.AddMonths(-1), VigenciaDocumento.NoCaduca, $"{_contratista.Id:N}/informe.pdf"),
             };
             contexto.Documentos.AddRange(documentos);
-            var autorizacion = AutorizacionLecturaDocumental.Conceder(
-                _lector.Id, _contrato.Id, true, _hoy.AddDays(-10), null, _usuarioContratista, DateTime.UtcNow);
-            contexto.AutorizacionesLecturaDocumental.Add(autorizacion);
             await contexto.SaveChangesAsync();
-            contexto.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(ana.Id));
-            await contexto.SaveChangesAsync();
+            (_formacion, _aptitudMarcada, _informeSinMarca) = (documentos[0].Id, documentos[1].Id, documentos[2].Id);
+            _ana = ana.Id;
+        }
 
-            (_autorizacion, _formacion, _aptitudMarcada, _informeSinMarca) =
-                (autorizacion.Id, documentos[0].Id, documentos[1].Id, documentos[2].Id);
+        // B-09a2: la lectura de Y la abren su consentimiento, su confirmación de X y la asignación de Ana al contrato y a su
+        // Centro, escritos bajo el runtime con el contexto firmado de Y. El "AutorizacionId" que devuelve la base, y que la
+        // evidencia guarda, es el del contrato de X; el del consentimiento solo queda en la traza de Y.
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var consentimiento = ConsentimientoLecturaDocumental.Otorgar(_usuarioContratista, "v1", DateTime.UtcNow);
+            contexto.ConsentimientosLecturaDocumental.Add(consentimiento);
+            contexto.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(_lector.Id, _usuarioContratista, DateTime.UtcNow));
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, _contrato.Id, _contrato.CentroId, _ana, _usuarioContratista, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+            (_consentimiento, _autorizacion) = (consentimiento.Id, _contrato.Id);
         }
     }
 
@@ -514,7 +529,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tras_revocar_la_autorizacion_las_evidencias_se_conservan_y_la_lectura_da_cero_filas()
+    public async Task Tras_revocar_el_consentimiento_las_evidencias_se_conservan_y_la_lectura_da_cero_filas()
     {
         // El certificado de aptitud se lee antes de revocar y se deja sin registrar: tras la revocación, intentarlo debe dar
         // «no encontrado». Con el de formación no serviría, porque ya tiene evidencia y responde YaRegistrada antes de leer.
@@ -523,10 +538,10 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             (await new LectorDocumentosInboundEnBase(contexto).DocumentosAutorizadosAsync(_contrato.Id))
                 .Select(d => d.DocumentoId).Should().Contain(_aptitudMarcada, "antes de revocar, el certificado se lee");
 
-        await using (var contexto = Contexto(_contratista.Id))
+        await using (var contexto = Contexto(_contratista.Id, _usuarioContratista))
         {
-            var autorizacion = await contexto.AutorizacionesLecturaDocumental.SingleAsync(a => a.Id == _autorizacion);
-            autorizacion.Revocar(_usuarioContratista, DateTime.UtcNow);
+            var consentimiento = await contexto.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento);
+            consentimiento.Revocar(_usuarioContratista, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
         }
 
@@ -575,8 +590,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         var acceso = (await AccesosEnElTenantPropietarioAsync()).Should().ContainSingle().Subject;
         (acceso.TenantId, acceso.Tipo, acceso.DocumentoId).Should().Be((_contratista.Id, TipoAccesoLecturaInbound.Apertura, (Guid?)_formacion));
-        (acceso.TenantLectorId, acceso.ContratoAccesoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId)
-            .Should().Be((_lector.Id, _contrato.Id, _autorizacion, _usuarioLector, (Guid?)null));
+        (acceso.TenantLectorId, acceso.ContratoAccesoId, acceso.ConsentimientoId, acceso.AutorizacionId, acceso.UsuarioId, acceso.TenantOrigenLectorId)
+            .Should().Be((_lector.Id, _contrato.Id, (Guid?)_consentimiento, (Guid?)null, _usuarioLector, (Guid?)null),
+                "desde B-09a2 la lectura la ampara el consentimiento de Y, no una autorización M1");
     }
 
     [Fact]

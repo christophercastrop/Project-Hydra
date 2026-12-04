@@ -195,12 +195,14 @@ internal sealed class RegistradorAcceso(
         RegistroAcceso registro;
         if (tipo == TipoRegistroAcceso.Entrada)
         {
-            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud)
+            // Sin participación vigente no hay aptitud (parte 2c1); que falte aquí con aptitud es imposible y falla cerrado.
+            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud
+                || comprobada.ParticipacionContratoAccesoId is not { } participacionId)
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
 
-            // El contrato de acceso que da el estado: el que ampara la entrada.
+            // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
             var lugar = new RegistroAcceso.LugarRegistroAcceso(
-                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId);
+                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);
             registro = RegistroAcceso.Registrar(
                 TipoRegistroAcceso.Entrada, solicitud.Medio, lugar, sujeto, veredicto, ahora, ahora, usuarioId, null,
                 solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
@@ -222,8 +224,20 @@ internal sealed class RegistradorAcceso(
         }
 
         registros.Agregar(registro);
-        if (await registros.GuardarAsync(cancellationToken))
-            return Result.Exito(Dto(registro, yaRegistrado: false));
+        try
+        {
+            if (await registros.GuardarAsync(cancellationToken))
+                return Result.Exito(Dto(registro, yaRegistrado: false));
+        }
+        catch (RegistroSinParticipacionException) when (tipo == TipoRegistroAcceso.Entrada)
+        {
+            // Defensa en profundidad (IN-44, parte 2c2): la base no admite la participación citada. Hoy no tiene camino, porque
+            // la participación vigente ya empezó y una empezada no se anula; si lo tuviera, la base no deja fila y la entrada
+            // no está autorizada, que es lo que diría la comprobación siguiente. En una salida solo lo tendría una entrada
+            // amparada por una participación sin empezar que se anulara después (residual 2 de la migración de la parte 2b2:
+            // solo una fila sin participación escrita, de la ranura anterior); no se disfraza de otro error: se propaga.
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+        }
 
         // Otro registro con la misma clave se escribió antes (23505): su fila es el resultado.
         var ganador = await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken)

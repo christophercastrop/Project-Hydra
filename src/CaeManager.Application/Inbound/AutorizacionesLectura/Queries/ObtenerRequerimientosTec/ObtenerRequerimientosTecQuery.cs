@@ -77,7 +77,9 @@ public sealed record RequerimientoTecDto(
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
 /// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
 /// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
-/// contrato sin autorización vigente no da filas. Los requisitos de vehículo o máquina no salen: no hay asignación de
+/// contrato sin autorización vigente no da filas. Deuda declarada (B-09a2): este criterio sigue siendo el de la
+/// autorización M1, que desde esa migración ya no decide la lectura del Tenant TCE (la deciden el consentimiento, la
+/// confirmación del par y la asignación al contrato y a su Centro); B-09b lo migra a esa asignación. Los requisitos de vehículo o máquina no salen: no hay asignación de
 /// vehículos. A cada Trabajador asignado solo se le aplica el requisito si su máscara <c>TiposContratacion</c> incluye el
 /// <c>TipoContratacion</c> del Trabajador (#2338: la máscara es el único criterio para el Trabajador, también para el
 /// Trabajador extranjero) y si un «No aplica» vigente no le quita ese nivel (<see cref="RequisitoTecDto.NoAplicaA"/>).
@@ -264,8 +266,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                     // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
                     // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
                     // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
-                    // y le exige todo (EvaluadorAptitudInbound pasa nulo): un requisito que bloquea y cuya máscara no lo incluye
-                    // lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
+                    // y le exige todo (ExigenciasDelCentro.De, en ValoradorRequisitoInbound, pasa nulo): un requisito que bloquea
+                    // y cuya máscara no lo incluye lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
                     // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
                     if (!contrataciones.Incluye(trabajador.TipoContratacion))
                         continue;

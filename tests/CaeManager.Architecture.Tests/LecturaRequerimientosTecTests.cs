@@ -40,9 +40,11 @@ public class LecturaRequerimientosTecTests
     }
 
     [Fact]
-    public void Down_vuelve_a_la_definicion_literal_anterior_con_sus_permisos()
+    public void Down_vuelve_a_la_definicion_por_participacion_anterior_con_sus_permisos()
     {
-        Down.Should().Be("DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec);
+        // La que dejó LecturaInboundPorParticipacion: el texto de AnadeLecturaRequerimientosTec con el filtro por participación.
+        Down.Should().Be("DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec
+            .Replace(LecturaInboundPorParticipacion.FiltroPorContrato, LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, StringComparison.Ordinal));
         Down.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;");
     }
 
@@ -66,7 +68,8 @@ public class LecturaRequerimientosTecTests
     public void El_Tenant_TEC_sale_del_contexto_firmado_y_nunca_de_un_parametro_ni_de_la_GUC()
     {
         Cuerpo.Should().Contain("v_tec := public.app_ctx_tenant_id();")
-            .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec")
+            .And.Contain("WHERE " + LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)
+            .And.NotContain(LecturaInboundPorParticipacion.FiltroPorContrato, "el Tenant TEC sale de su participación vigente (IN-44, parte 2b3)")
             .And.NotContain("current_setting(");
     }
 

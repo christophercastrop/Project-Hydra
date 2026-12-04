@@ -8,6 +8,7 @@ using CaeManager.Application.Importacion.Queries.ObtenerHistorialImportaciones;
 using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Infrastructure.Importacion;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Documentos;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -17,7 +18,10 @@ namespace CaeManager.Web.Features.Importacion.Pages;
 
 public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableConfiguracionBase, IDisposable
 {
-    private const long TamanoMaximoCaeCompletaBytes = 20 * 1024 * 1024;
+    // Ninguna plantilla puede declarar más que lo que ArchivoSubidoReservado lee (LimitesArchivoSubido.TamanoMaximoBytes):
+    // un tope mayor anunciaría un tamaño que la lectura rechazaría. La CAE completa admitía 20 MB y queda en el menor de
+    // los dos (T8b H3); el resto ya estaba por debajo.
+    private const long TamanoMaximoCaeCompletaBytes = LimitesArchivoSubido.TamanoMaximoBytes;
     private const long TamanoMaximoPlantillaBytes = 5 * 1024 * 1024;
     private const string IdPlantillaClientes = "clientes";
     private const string IdPlantillaCombinada = "combinada";
@@ -206,6 +210,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private ILogger<Importacion> Logger { get; set; } = default!;
     [Inject] private IPlantillaCaeCompletaConfigurada PlantillaCaeCompleta { get; set; } = default!;
+    [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
 
     /// <summary>M-43: la plantilla CAE completa sin hojas de Trabajadores configuradas no puede importarse.</summary>
     private bool PlantillaActualBloqueada => PlantillaActual.Id == "cae" && !PlantillaCaeCompleta.EstaConfigurada;
@@ -616,10 +621,12 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         var token = cicloAnalisis.Token;
         try
         {
-            await using var flujo = archivo.OpenReadStream(plantilla.TamanoMaximoBytes, token);
-            using var memoria = new MemoryStream();
-            await flujo.CopyToAsync(memoria, token);
-            var contenido = memoria.ToArray();
+            // T8b H3 (OWASP API4:2023, ASVS 4.0.3 V12.1.1): el archivo no se carga sin reservar antes su sitio en el
+            // presupuesto de memoria del proceso, que comparten todos los Tenants. La reserva sigue viva mientras el análisis
+            // usa el contenido y se suelta al salir del método; ningún handler del análisis reserva por su cuenta, así que
+            // no se espera a sí misma.
+            using var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria, token);
+            var contenido = lectura.Contenido;
             if (version != _versionAnalisis) return;
 
             // El hueco se pide después de recibir el archivo: una subida lenta no debe ocupar uno de los
@@ -665,6 +672,12 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Página retirada o análisis descartado con el análisis en vuelo: no hay a quién pintarlo.
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            // Saturación transitoria del proceso, no un fallo del archivo: no se leyó nada y se puede volver a subir.
+            if (version != _versionAnalisis) return;
+            _mensajeError = PresupuestoMemoriaAgotadoException.MensajeUsuario;
         }
         catch (LimiteHojaImportacionException ex)
         {

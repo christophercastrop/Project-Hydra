@@ -948,6 +948,57 @@ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relrowsecurity;";
     }
 
     /// <summary>
+    /// Categoría 6: <b>auditoría de plataforma</b> (<c>RegistrosAuditoriaPlataforma</c>, O0-2). Plano de
+    /// Plataforma sin TenantId, con FORCE, como los incidentes de seguridad: la lee solo una concesión
+    /// AdminPlataforma <b>global</b> vigente, y la escribe esa misma concesión a su propio nombre. Dos
+    /// políticas, las dos de <c>cae_app_runtime</c>, y ninguna de UPDATE ni de DELETE: sin política, ni un
+    /// GRANT posterior sobre todas las tablas abriría la reescritura del rastro.
+    /// </summary>
+    [Fact]
+    public async Task La_auditoria_de_plataforma_solo_la_leen_y_la_registran_las_concesiones_globales()
+    {
+        var estado = await LeerEstadoRlsAsync(["RegistrosAuditoriaPlataforma"]);
+
+        estado.Should().ContainKey("RegistrosAuditoriaPlataforma");
+        var e = estado["RegistrosAuditoriaPlataforma"];
+
+        using var _ = new AssertionScope();
+
+        e.Habilitado.Should().BeTrue();
+        e.Forzado.Should().BeTrue("sin FORCE la política no ataría al propietario de la tabla");
+        e.Politicas.Select(p => p.Nombre).Should().BeEquivalentTo(
+            ["actor_de_plataforma_lee", "actor_de_plataforma_registra"],
+            "una de lectura y una de alta, y NINGUNA de UPDATE ni de DELETE: el rastro solo se añade");
+
+        foreach (var politica in e.Politicas)
+        {
+            politica.Permisiva.Should().BeTrue();
+            (politica.Roles ?? []).Should().BeEquivalentTo(["cae_app_runtime"],
+                $"{politica.Nombre} es solo del runtime: Soporte TALVEG y Aprovisionamiento no tocan el plano de Plataforma");
+        }
+
+        var lectura = e.Politicas.FirstOrDefault(p => p.Nombre == "actor_de_plataforma_lee");
+        lectura.Should().NotBeNull();
+        lectura!.Comando.Should().Be('r');
+        lectura.WithCheck.Should().BeNull();
+        lectura.Using.Should().NotBeNull();
+        lectura.Using!.Should().Contain("app_es_admin_plataforma_global(").And.Contain("app_ctx_usuario_id()")
+            .And.NotContain("current_setting(");
+        InspeccionTextoPoliticaRls.TieneDisyuncion(lectura.Using).Should().BeFalse();
+
+        var alta = e.Politicas.FirstOrDefault(p => p.Nombre == "actor_de_plataforma_registra");
+        alta.Should().NotBeNull();
+        alta!.Comando.Should().Be('a');
+        alta.Using.Should().BeNull();
+        alta.WithCheck.Should().NotBeNull();
+        alta.WithCheck!.Should().Contain("app_es_admin_plataforma_global(").And.Contain("app_ctx_usuario_id()")
+            .And.Contain("\"ActorUsuarioId\"", "el alta es a nombre del Actor real que firma el contexto, no de otro")
+            .And.Contain("\"FechaUtc\"", "el rastro no admite filas antedatadas ni postdatadas")
+            .And.NotContain("current_setting(");
+        InspeccionTextoPoliticaRls.TieneDisyuncion(alta.WithCheck).Should().BeFalse();
+    }
+
+    /// <summary>
     /// Categoría 3. Hasta F2b-5 esta lista afirmaba un hueco —"todavía sin RLS,
     /// y este es el motivo"— para que un pendiente no se quedara pendiente para
     /// siempre. Ese test cumplió su función: al implementarse la política se

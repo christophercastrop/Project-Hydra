@@ -596,7 +596,7 @@ public class PrincipalDeCarteraBajoRuntimeTests : IAsyncLifetime
                     cuentas, usuario, sp.GetRequiredService<ITenantActual>(),
                     new TransaccionDeComando(contexto), new BloqueoCarteraUsuario(contexto),
                     new CatalogoIncorporacionCartera(contexto, usuario), directorio, directorio,
-                    new AdministradoresDelTenant(contexto, directorio), aviso, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia)
+                    new AdministradoresDelTenant(contexto, directorio), aviso, CaeManager.IntegrationTests.OutboundTenantTecAbierto.Instancia, new CaeManager.Infrastructure.Operaciones.ResponsabilidadInbound(contexto))
                 .Handle(new CambiarActivacionUsuarioCommand(usuarioId, Activar: false, destinoId, sinDestinoConfirmado), CancellationToken.None);
         });
 
