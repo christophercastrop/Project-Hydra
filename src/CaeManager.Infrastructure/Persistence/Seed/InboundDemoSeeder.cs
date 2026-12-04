@@ -366,7 +366,7 @@ public static class InboundDemoSeeder
                 {
                     var contratos = contratosPorTec.GetValueOrDefault(tec.Id) ?? new Dictionary<string, ContratoSembrado>();
                     await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
-                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo).ConstruirAsync(c), cancellationToken);
+                        c => new ConstructorTec(dbContext, hoy, tec, tceId, contratos, parametros.Bloqueante.Tipo, logger).ConstruirAsync(c), cancellationToken);
                 }
                 dbContext.ChangeTracker.Clear();
 
@@ -668,7 +668,7 @@ public static class InboundDemoSeeder
     /// </summary>
     private sealed class ConstructorTec(
         CaeManagerDbContext db, DateOnly hoy, TenantTec tec, Guid tceId, IReadOnlyDictionary<string, ContratoSembrado> contratos,
-        string tipoBloqueante)
+        string tipoBloqueante, ILogger logger)
     {
         // Personas inventadas, tres por Tenant TEC en el orden en que se aprovisionan.
         private static readonly (string Nombre, string Apellidos)[,] Personas =
@@ -737,19 +737,15 @@ public static class InboundDemoSeeder
         /// La lectura del Tenant TCE, solo en Montajes Moncayo: su consentimiento único y la confirmación del Tenant TCE, desde
         /// el día en que empezó su contrato más antiguo; dos de sus tres Trabajadores asignados al contrato Activo y su Centro,
         /// y el tercero asignado al contrato Finalizado y retirado al terminar la obra. Como en el producto desde B-09a2, sin
-        /// ninguna asignación el Tenant TCE solo lee los Documentos de la Empresa propia.
+        /// ninguna asignación el Tenant TCE solo lee los Documentos de la Empresa propia. El consentimiento y la confirmación se
+        /// siembran siempre; las asignaciones, contrato a contrato, y se avisa en el log del contrato que no se encuentre.
         /// </summary>
         private async Task LecturaAsync(IReadOnlyList<Guid> trabajadores, CancellationToken cancellationToken)
         {
             if (tec.RazonSocial != Moncayo)
                 return;
 
-            // Si el revisor cambió las Notas de un contrato tras una pasada cortada no se reencuentra por ellas: se omite su
-            // asignación (la pasada entera va en una transacción, así que no deja nada a medias).
-            if (!contratos.TryGetValue(Contratos.MoncayoActivo, out var activo) ||
-                !contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
-                return;
-
+            // El consentimiento y la confirmación se siembran siempre: no dependen de ningún contrato.
             var desdeUtc = hoy.AddDays(-300).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             db.ConsentimientosLecturaDocumental.Add(
                 ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc));
@@ -764,15 +760,33 @@ public static class InboundDemoSeeder
                 return asignacion;
             }
 
+            // Cada contrato por separado: si el revisor cambió las Notas de uno tras una pasada cortada, ya no se reencuentra
+            // por ellas; se omiten solo sus asignaciones y se avisa (la pasada entera va en una transacción, así que no deja
+            // nada a medias).
             // Vigentes: dos de los tres Trabajadores, ligados al contrato Activo y a su Centro.
-            Asignar(activo, trabajadores[0], hoy.AddDays(-120));
-            Asignar(activo, trabajadores[1], hoy.AddDays(-120));
+            if (contratos.TryGetValue(Contratos.MoncayoActivo, out var activo))
+            {
+                Asignar(activo, trabajadores[0], hoy.AddDays(-120));
+                Asignar(activo, trabajadores[1], hoy.AddDays(-120));
+            }
+            else
+                logger.LogWarning(
+                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    tec.RazonSocial, Contratos.MoncayoActivo);
 
             // Retirada al terminar la obra del contrato Finalizado. La base solo admite la retirada como UPDATE de una
             // asignación ya guardada (la fila no nace retirada), así que va en un segundo guardado, en la misma transacción.
-            var alTerminar = Asignar(finalizado, trabajadores[2], hoy.AddDays(-300));
+            AsignacionTrabajadorContratoAcceso? alTerminar = null;
+            if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
+                alTerminar = Asignar(finalizado, trabajadores[2], hoy.AddDays(-300));
+            else
+                logger.LogWarning(
+                    "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",
+                    tec.RazonSocial, Contratos.MoncayoFinalizado);
             await db.SaveChangesAsync(cancellationToken);
 
+            if (alTerminar is null)
+                return;
             alTerminar.Retirar(tec.UsuarioUnicoId, hoy.AddDays(-20).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
             await db.SaveChangesAsync(cancellationToken);
         }

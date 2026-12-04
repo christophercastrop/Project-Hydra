@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -301,6 +302,33 @@ public static class CredencialesDemoInboundAdministrativa
                     "No se escribe nada.");
             (contratoId, empresaContratistaId, centroContratoId) = (contrato[0].Id, contrato[0].EmpresaContratistaId, contrato[0].CentroId);
 
+            // Las piezas de app_inbound_lectura_del_contrato que viven en el Tenant TCE (su auxiliar
+            // app_inbound_tenant_contratista_del_contrato): el contrato vigente hoy, una sola Empresa contratista vinculada por
+            // sus participaciones vigentes, y esa es el Tenant TEC del lote, y la línea Inbound vigente del Tenant TCE.
+            var idContrato = contratoId;
+            if (!await dbContext.ContratosAcceso.Where(c => c.Id == idContrato).AnyAsync(ContratoAcceso.EstaVigenteEn(hoy), cancellationToken))
+                throw new InvalidOperationException(
+                    $"El contrato de acceso con «{InboundDemoSeeder.NombreTenantMoncayo}» no está vigente hoy ({hoy:yyyy-MM-dd}): " +
+                    "el producto no dejaría leer los documentos del Tenant TEC. No se escribe nada.");
+            var tenantsVinculados = (await dbContext.ParticipacionesContratoAcceso
+                    .Where(p => p.ContratoAccesoId == idContrato && p.TenantContratistaId != null)
+                    .ToListAsync(cancellationToken))
+                .Where(p => p.VigenteEn(hoy))
+                .Select(p => p.TenantContratistaId!.Value)
+                .Distinct()
+                .ToList();
+            if (tenantsVinculados.Count != 1 || tenantsVinculados[0] != tecId)
+                throw new InvalidOperationException(
+                    $"El contrato de acceso no tiene hoy una participación vigente vinculada solo al Tenant TEC «{InboundDemoSeeder.NombreTenantMoncayo}» " +
+                    $"(Tenants vinculados medidos: {tenantsVinculados.Count}): el producto no dejaría leer sus documentos. No se escribe nada.");
+            var ahoraLinea = DateTime.UtcNow;
+            if (!await dbContext.ProductosContratados.AnyAsync(
+                    p => p.TenantId == tceId && p.Linea == LineaProductoContratado.Inbound && p.Estado == EstadoProductoContratado.Vigente
+                         && !p.EstaEliminado && p.VigenteDesdeUtc <= ahoraLinea,
+                    cancellationToken))
+                throw new InvalidOperationException(
+                    "El Tenant TCE no tiene la línea Inbound vigente: el producto no le dejaría leer los documentos del Tenant TEC. No se escribe nada.");
+
             // La Empresa contratista con la que el Tenant TCE la representa en el contrato (su Empresa contraparte local), como en
             // el producto: no una FK hacia el otro Tenant. Se lee aquí para que su falta niegue antes de escribir.
             var empresas = await dbContext.Empresas
@@ -354,14 +382,28 @@ public static class CredencialesDemoInboundAdministrativa
         var originales = new Dictionary<EvidenciaRequerida, Original>();
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
-            // La lectura del producto desde B-09a2: el consentimiento único del Tenant TEC sin revocar, la confirmación vigente del
-            // Tenant TCE en estado Confirmado y la asignación de cada Trabajador al contrato y a su Centro actual. Sin las tres piezas
-            // el producto no dejaría leer sus documentos, y esta siembra tampoco los copia.
+            // La lectura del producto desde B-09a2 (app_inbound_lectura_del_contrato y app_inbound_documentos_del_contrato) exige
+            // todas estas piezas, y el modo, que copia los documentos, también; si falta una, falla antes de escribir nada:
+            //   1. en el Tenant TCE (arriba): el contrato vigente hoy (Activo o Finalizado, empezado, sin pasar su fin ni su cierre
+            //      real), una sola Empresa contratista vinculada por sus participaciones vigentes, que es el Tenant TEC del lote,
+            //      y la línea Inbound vigente del Tenant TCE;
+            //   2. el consentimiento único del Tenant TEC sin revocar;
+            //   3. ninguna revocación de lectura sin restablecer de ese Tenant TEC a este Tenant TCE;
+            //   4. la confirmación vigente (no sustituida) del Tenant TCE en estado Confirmado;
+            //   5. la asignación vigente de cada Trabajador al contrato y a su Centro actual, con el Trabajador no eliminado ni
+            //      anonimizado; para los documentos de Empresa, una única Empresa propia del Tenant TEC; y ningún tipo de salud que
+            //      no sea solo conclusión de aptitud.
             var consentimientos = await dbContext.ConsentimientosLecturaDocumental
                 .CountAsync(c => c.RevocadoEnUtc == null, cancellationToken);
             if (consentimientos != 1)
                 throw new InvalidOperationException(
                     $"El Tenant TEC no tiene un único consentimiento de lectura sin revocar (medido: {consentimientos}). No se escribe nada.");
+
+            var revocado = await dbContext.RevocacionesLecturaTenantTce
+                .AnyAsync(r => r.TenantTceId == tceId && r.RestablecidaEnUtc == null, cancellationToken);
+            if (revocado)
+                throw new InvalidOperationException(
+                    "El Tenant TEC tiene revocada, sin restablecer, la lectura del Tenant TCE: el producto no dejaría leer sus documentos. No se escribe nada.");
 
             var confirmado = await dbContext.ConfirmacionesTenantTce
                 .AnyAsync(c => c.TenantTceId == tceId && c.SustituidaEnUtc == null && c.Estado == EstadoConfirmacionTenantTce.Confirmado,

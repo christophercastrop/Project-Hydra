@@ -313,7 +313,8 @@ public static class InboundDemoAdministrativa
     /// <summary>
     /// Un Tenant del lote que ya existe (con su marcador: los que no lo llevan ya se han rechazado) solo se completa si sus
     /// datos son de esta versión: sin tipos de salud en su catálogo (D7) y, en un Tenant TEC, sin una Empresa propia con
-    /// otro CIF. Tampoco si sus cuentas del lote son de otro dominio: con otro <see cref="ClaveDominioCorreo"/> la siembra
+    /// otro CIF ni autorizaciones de lectura del modelo M1 sin el consentimiento único (sembrado antes de B-09a2). No retira
+    /// nada: el mensaje pide retirar los Tenants de demo y volver a sembrar. Tampoco si sus cuentas del lote son de otro dominio: con otro <see cref="ClaveDominioCorreo"/> la siembra
     /// crearía un segundo juego de cuentas en un Tenant ya sembrado, sin la cartera ni la lectura del primero. Si no,
     /// se niega con su nombre y no se escribe en ninguno.
     /// </summary>
@@ -335,7 +336,13 @@ public static class InboundDemoAdministrativa
                     && await dbContext.Empresas.AnyAsync(cancellationToken)
                     && !await dbContext.Empresas.AnyAsync(e => e.Cif == cifEsperado, cancellationToken);
 
-                if (conSalud || conOtroCif)
+                // Un Tenant TEC sembrado antes de B-09a2 (#126): con autorizaciones de lectura del modelo M1 y sin el consentimiento
+                // único. La siembra de esta versión ya no le añadiría la lectura (cuenta como sembrado), y el Tenant TCE no leería.
+                var conLecturaM1 = cifEsperado is not null
+                    && await dbContext.AutorizacionesLecturaDocumental.AnyAsync(cancellationToken)
+                    && !await dbContext.ConsentimientosLecturaDocumental.AnyAsync(cancellationToken);
+
+                if (conSalud || conOtroCif || conLecturaM1)
                     deOtraVersion.Add(nombre);
 
                 // Las cuentas del Tenant (la RLS de AspNetUsers las acota a su ámbito): una del lote en otro dominio.
@@ -349,7 +356,8 @@ public static class InboundDemoAdministrativa
         if (deOtraVersion.Count > 0)
             throw new InvalidOperationException(
                 $"Los Tenants «{string.Join("», «", deOtraVersion)}» tienen datos de otra versión de la siembra Inbound (tipos de documento " +
-                "de salud en su catálogo o una Empresa propia con otro CIF): hay que retirarlos (--retirar-tenant-demo) antes de sembrar. " +
+                "de salud en su catálogo, una Empresa propia con otro CIF, o autorizaciones de lectura del modelo M1 sin el consentimiento " +
+                "único de B-09a2): hay que retirar los Tenants de demo (--retirar-tenant-demo) y volver a sembrar. " +
                 "La siembra se niega y no escribe nada.");
         if (deOtroDominio.Count > 0)
             throw new InvalidOperationException(

@@ -3,6 +3,8 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -295,6 +297,23 @@ public class CredencialesDemoInboundAdministrativaTests(CredencialesDemoInboundA
         }
     }
 
+    /// <summary>
+    /// Como en el producto desde B-09a2, la procedencia de cada evidencia lleva como <c>AutorizacionId</c> el id del propio
+    /// contrato (deuda de nombre declarada en <c>app_inbound_lectura_del_contrato</c>), no el de ninguna autorización M1.
+    /// </summary>
+    [Fact]
+    public async Task La_procedencia_de_cada_evidencia_lleva_el_contrato_como_AutorizacionId()
+    {
+        var tceId = await Arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+        var procedencias = await Arnes.EnTenantAsync(tceId, (db, _) => db.EvidenciasInbound
+            .Where(e => e.Estado == EstadoAcreditacion.Aceptada)
+            .Select(e => new { e.ContratoAccesoId, e.AutorizacionId })
+            .ToListAsync());
+
+        procedencias.Should().HaveCount(6, "control positivo: el modo añade las seis evidencias del recorrido");
+        procedencias.Should().OnlyContain(p => p.AutorizacionId == p.ContratoAccesoId && p.AutorizacionId != Guid.Empty);
+    }
+
     [Fact]
     public async Task Con_otro_dominio_se_niega_antes_de_escribir()
     {
@@ -394,6 +413,137 @@ public class CredencialesDemoInboundAdministrativaSinLoteTests
             await emitir.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no está sembrado entero*--sembrar-demo-inbound*");
             Directory.GetFiles(directorio).Should().BeEmpty();
             arnes.Correo.Intentos.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+}
+
+/// <summary>
+/// Sin una de las piezas que el producto exige para que el Tenant TCE lea los documentos del Tenant TEC (B-09a2), el modo se
+/// niega antes de escribir: ni fichero de credenciales, ni cuenta, ni ninguna otra fila. Una base por caso, porque cada uno
+/// quita una pieza del lote, siempre con las entidades y transiciones del dominio, como el Tenant TEC en el producto.
+/// </summary>
+public class CredencialesDemoInboundAdministrativaSinLecturaTests
+{
+    public enum PiezaQueFalta
+    {
+        ConsentimientoRevocado,
+        RevocacionSinRestablecer,
+        ConfirmacionSustituidaPorRechazo,
+        TrabajadorSinAsignacionVigente,
+    }
+
+    [Theory]
+    [InlineData(PiezaQueFalta.ConsentimientoRevocado, "*único consentimiento de lectura sin revocar (medido: 0)*")]
+    [InlineData(PiezaQueFalta.RevocacionSinRestablecer, "*revocada, sin restablecer, la lectura del Tenant TCE*")]
+    [InlineData(PiezaQueFalta.ConfirmacionSustituidaPorRechazo, "*confirmación vigente del Tenant TCE en estado Confirmado*")]
+    [InlineData(PiezaQueFalta.TrabajadorSinAsignacionVigente, "*no tiene una asignación vigente al contrato*")]
+    public async Task Sin_una_pieza_de_la_lectura_del_producto_se_niega_antes_de_escribir(PiezaQueFalta pieza, string mensaje)
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-credenciales-sin-lectura-").FullName;
+        try
+        {
+            var lote = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            lote.Discrepancias.Should().BeEmpty("control positivo: el lote de staging está sembrado entero");
+            var tceId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            var tecId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantMoncayo);
+            var emailUsuarioTec = InboundDemoAdministrativa.CuentasDe(InboundDemoAdministrativaFixture.Dominio).UsuarioMoncayo;
+
+            var escritas = await arnes.EnTenantAsync(tecId, async (db, _) =>
+            {
+                var usuarioTec = await db.Users.Where(u => u.Email == emailUsuarioTec).Select(u => u.Id).SingleAsync();
+                var ahora = DateTime.UtcNow;
+                switch (pieza)
+                {
+                    case PiezaQueFalta.ConsentimientoRevocado:
+                        (await db.ConsentimientosLecturaDocumental.SingleAsync(c => c.RevocadoEnUtc == null)).Revocar(usuarioTec, ahora);
+                        break;
+                    case PiezaQueFalta.RevocacionSinRestablecer:
+                        db.RevocacionesLecturaTenantTce.Add(RevocacionLecturaTenantTce.Revocar(tceId, usuarioTec, ahora));
+                        break;
+                    case PiezaQueFalta.ConfirmacionSustituidaPorRechazo:
+                        // Como DecidirTenantTce: la vigente queda sustituida y la nueva, Rechazado, va en un segundo guardado.
+                        var vigente = await db.ConfirmacionesTenantTce.SingleAsync(c => c.TenantTceId == tceId && c.SustituidaEnUtc == null);
+                        var rechazo = vigente.CambiarDecision(usuarioTec, ahora);
+                        await db.SaveChangesAsync();
+                        db.ConfirmacionesTenantTce.Add(rechazo);
+                        break;
+                    case PiezaQueFalta.TrabajadorSinAsignacionVigente:
+                        // Laura es del recorrido y está asignada al contrato Activo: sin esa asignación, el producto no deja leer sus documentos.
+                        var laura = await db.Trabajadores.Where(t => t.Nombre == "Laura" && t.Apellidos == "Gimeno Royo").Select(t => t.Id).SingleAsync();
+                        (await db.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == laura && a.RetiradaEnUtc == null))
+                            .Retirar(usuarioTec, ahora);
+                        break;
+                }
+                return await db.SaveChangesAsync();
+            });
+            escritas.Should().BeGreaterThan(0, "control positivo: el caso quita de verdad su pieza");
+
+            var antes = await Instantanea.TomarAsync(arnes);
+            var ficheros = Directory.GetFiles(directorio).Length;
+
+            var emitir = () => CredencialesDemoInboundAdministrativaFixture.EmitirEnAsync(
+                arnes, CredencialesDemoInboundAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+
+            await emitir.Should().ThrowAsync<InvalidOperationException>().WithMessage(mensaje);
+            (await Instantanea.TomarAsync(arnes)).Should().BeEquivalentTo(antes, "ninguna cuenta, asignación, evidencia ni credencial");
+            Directory.GetFiles(directorio).Length.Should().Be(ficheros, "el fichero de credenciales no llega a crearse");
+            arnes.Correo.Intentos.Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+}
+
+/// <summary>
+/// Un Tenant TEC del lote sembrado antes de B-09a2 (#126) tiene autorizaciones de lectura del modelo M1 y no tiene el
+/// consentimiento único: la siembra lo trata como datos de otra versión, pide retirar los Tenants de demo y volver a sembrar,
+/// y no retira nada. Se reproduce en Electricidad Ribera Baja, a la que esta versión no da consentimiento, con la autorización
+/// M1 que concedía la siembra anterior (la tabla sigue admitiendo filas hasta su retirada, B9-4).
+/// </summary>
+public class InboundDemoAdministrativaLecturaM1Tests
+{
+    [Fact]
+    public async Task Un_Tenant_TEC_con_autorizaciones_M1_y_sin_consentimiento_se_rechaza_como_otra_version_sin_retirar_nada()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-lectura-m1-").FullName;
+        try
+        {
+            var lote = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            lote.Discrepancias.Should().BeEmpty("control positivo: el lote de staging está sembrado entero");
+            var tceId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            var riberaId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantRibera);
+            var contratoId = await arnes.EnTenantAsync(tceId, (db, _) =>
+                db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.RiberaSuspendido).Select(c => c.Id).SingleAsync());
+            var emailUsuarioTec = InboundDemoAdministrativa.CuentasDe(InboundDemoAdministrativaFixture.Dominio).UsuarioRibera;
+
+            await arnes.EnTenantAsync(riberaId, async (db, _) =>
+            {
+                (await db.ConsentimientosLecturaDocumental.AnyAsync()).Should().BeFalse("control: esta versión no da consentimiento a Ribera");
+                var usuarioTec = await db.Users.Where(u => u.Email == emailUsuarioTec).Select(u => u.Id).SingleAsync();
+                db.AutorizacionesLecturaDocumental.Add(AutorizacionLecturaDocumental.Conceder(
+                    tceId, contratoId, incluyeDocumentosEmpresa: true, DiaDeNegocio.Hoy().AddDays(-30), vigenciaHasta: null,
+                    usuarioTec, DateTime.UtcNow));
+                return await db.SaveChangesAsync();
+            });
+
+            var sembrar = () => InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+
+            await sembrar.Should().ThrowAsync<InvalidOperationException>().WithMessage(
+                $"*«{InboundDemoSeeder.NombreTenantRibera}»*otra versión*modelo M1*--retirar-tenant-demo*volver a sembrar*");
+            (await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantRibera)).Should().Be(riberaId, "la guarda no retira nada");
+            (await arnes.EnTenantAsync(riberaId, (db, _) => db.AutorizacionesLecturaDocumental.CountAsync()))
+                .Should().Be(1, "ni borra la autorización M1");
         }
         finally
         {
