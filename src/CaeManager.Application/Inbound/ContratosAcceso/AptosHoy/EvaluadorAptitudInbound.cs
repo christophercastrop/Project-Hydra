@@ -173,6 +173,8 @@ internal sealed class EvaluadorAptitudInbound(
         var masRecientePorTrabajador = new Dictionary<Guid, (ContratoAcceso Contrato, EvidenciaInbound Identidad)>();
         foreach (var contrato in contratos)
         {
+            // Solo las capas que alcanzan a este contrato (CA-1, en el valorador): las exigencias de otro Cliente empresarial con
+            // contrato en el mismo Centro no lo alcanzan.
             var exigidosEmpresa = exigencias.De(contrato, EntidadRequisito.Empresa, null);
             // Cada Tenant TEC cuenta en el contrato por su participación vigente (IN-44, D1 y D3). Las evidencias de un Tenant TEC
             // que no la tiene hoy (retirada, anulada, sin empezar, o más de una: no se elige) no dan fila ni acreditan nada aquí,

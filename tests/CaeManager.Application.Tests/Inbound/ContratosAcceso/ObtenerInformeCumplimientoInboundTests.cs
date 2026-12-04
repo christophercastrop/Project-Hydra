@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Tests.Clientes;
@@ -366,6 +367,51 @@ public class ObtenerInformeCumplimientoInboundTests
         var recuento = (await Consultar()).Total;
 
         (recuento.RequisitosEmpresaAlDia, recuento.RequisitosEmpresaNoAlDia).Should().Be((0, 1));
+    }
+
+    [Fact]
+    public async Task Las_exigencias_de_un_Cliente_empresarial_no_cuentan_en_el_contrato_de_otro_y_el_informe_coincide_con_la_aptitud()
+    {
+        // CA-1: el Cliente empresarial A exige un requisito de Empresa y otro de Trabajador que no están en la plantilla del
+        // Centro; el contrato del Cliente empresarial B en el mismo Centro no los recibe, ni en el informe ni en la aptitud.
+        var planPrevencion = Tipo("Plan de prevención de riesgos laborales", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var confinados = Tipo("Formación en espacios confinados", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        var exigenciasDeA = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigenciasDeA, planPrevencion, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Requisito(exigenciasDeA, confinados, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(exigenciasDeA);
+        var cimentaciones = new Empresa("Cimentaciones Cinca S.A.");
+        _empresas.ListaEmpresas.Add(cimentaciones);
+        var contratoDeB = Contrato(_centro.Id, cimentaciones.Id, Guid.NewGuid());
+        var pilar = Guid.NewGuid();
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        var ivan = Guid.NewGuid();
+        Dar(null, "Cimentaciones Cinca S.A.", _seguro, new DateOnly(2026, 1, 1), contratoDeB, venc: new DateOnly(2027, 1, 1));
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1), contratoDeB);
+
+        var informe = await Consultar();
+        var aptitud = await EvaluarAptitud();
+
+        var filas = informe.Centros.Single().EmpresasContratistas;
+        filas.Single(f => f.EmpresaContratistaId == _montajes.Id).Recuento.Should().Be(new RecuentoCumplimientoInbound(1, 1, 1, 1),
+            "al contrato de A le cuentan la plantilla del Centro y las exigencias de A");
+        filas.Single(f => f.EmpresaContratistaId == cimentaciones.Id).Recuento.Should().Be(new RecuentoCumplimientoInbound(1, 0, 1, 0),
+            "las exigencias de A no alcanzan al contrato de B");
+        aptitud.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar).Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto,
+            "como en el informe, a Pilar le falta lo que exige A");
+        var deIvan = aptitud.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan);
+        deIvan.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto, "como en el informe, el contrato de B está al día");
+        deIvan.Pendientes.Should().BeEmpty();
+    }
+
+    private async Task<EvaluacionAptitudCentro> EvaluarAptitud()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var evaluador = new EvaluadorAptitudInbound(
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            new AlcanceDatosServiceFalso());
+        return await evaluador.EvaluarAsync(_centro.Id, null, CancellationToken.None);
     }
 
     private async Task<InformeCumplimientoInboundDto> Consultar(IAutorizacionInbound? puerta = null, AlcanceDatosServiceFalso? alcance = null)
