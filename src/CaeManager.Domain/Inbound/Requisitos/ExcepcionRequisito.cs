@@ -19,7 +19,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 ///
 /// <para>
 /// <b>Retirar es Editar con fin hoy (D-23)</b>: no hay estado Retirada ni borrado; vigente o vencida se lee de las fechas.
-/// Qué requisitos alcanzan a un contrato (las capas) lo resuelve B-15; este incremento solo fija el esquema y las invariantes.
+/// Qué requisitos alcanzan a un contrato (las capas) lo resuelve <see cref="ResolucionRequisitosPorCapas"/> (B-15): un «No
+/// aplica» vigente quita a su sujeto, o a todos si no lo indica, el nivel del requisito al que apunta, y solo ese.
 /// </para>
 /// </summary>
 public sealed class ExcepcionRequisito : EntidadBase

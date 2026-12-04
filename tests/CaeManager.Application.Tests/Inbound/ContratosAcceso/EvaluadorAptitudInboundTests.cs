@@ -32,6 +32,7 @@ public class EvaluadorAptitudInboundTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
@@ -39,6 +40,7 @@ public class EvaluadorAptitudInboundTests
 
     public EvaluadorAptitudInboundTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         _contrato = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -165,6 +167,138 @@ public class EvaluadorAptitudInboundTests
         filtrada.Trabajadores.Single().ContratoOrigenAjenoId.Should().Be(completa.Trabajadores.Single().ContratoOrigenAjenoId);
     }
 
+    [Fact]
+    public async Task Un_tipo_que_piden_el_Centro_y_el_Cliente_sale_una_vez_y_manda_el_nivel_que_peor_esta()
+    {
+        // El Centro pide la formación con 12 meses y tolerancia de 15 días; el Cliente empresarial, la misma con 6 meses.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _formacion, ModoVigenciaRequisito.Fija, 6);
+        _plantillas.Plantillas.Add(exigencias);
+        var pilar = Guid.NewGuid();
+        // Emitida el 10/11/2025: para el Centro vence el 10/11/2026 y está en tolerancia; para el Cliente venció el 10/05/2026.
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 10));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var evaluada = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Subject;
+
+        evaluada.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        evaluada.Dto.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        evaluada.Dto.FechaVencimiento.Should().Be(new DateOnly(2026, 5, 10));
+        var pendiente = evaluada.Pendientes.Should().ContainSingle("un requisito que piden dos capas se pide una vez").Subject;
+        pendiente.Nombre.Should().Be(_formacion.Nombre);
+        pendiente.Estado.Should().Be(EstadoAptitudInbound.NoApto, "manda el nivel que peor está, no el que está en tolerancia");
+    }
+
+    [Fact]
+    public async Task La_evidencia_de_un_equivalente_que_no_admite_tolerancia_no_la_tiene_aunque_la_admita_el_requisito()
+    {
+        var formacionPrl = Equivalente("Curso PRL 60 h", GrupoTipoDocumento.FormacionPrl, SensibilidadDocumental.DatosPersonales);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", formacionPrl, new DateOnly(2025, 11, 10)); // vencida el 10/11/2026, hace 7 días
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, "R-6 se decide por el tipo que acredita");
+        fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+    }
+
+    [Fact]
+    public async Task Un_requisito_cubierto_por_un_equivalente_de_salud_no_filtra_causa_ni_fecha()
+    {
+        var reconocimiento = Equivalente("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", reconocimiento, new DateOnly(2024, 1, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+        fila.FechaVencimiento.Should().BeNull("un tipo de salud que cubre el requisito lo vuelve de salud (art. 9 RGPD)");
+    }
+
+    [Fact]
+    public async Task Si_otro_nivel_deja_el_mismo_estado_por_lo_propio_la_fila_no_cita_el_No_apto_ajeno()
+    {
+        // La aptitud la pide el Centro con 12 meses y el Cliente empresarial con 6. El apto propio vale para el Centro y venció
+        // para el Cliente; un «No apto» vigente de un contrato suspendido deja No apto el nivel del Centro por lo ajeno.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _aptitud, ModoVigenciaRequisito.Fija, 6);
+        _plantillas.Plantillas.Add(exigencias);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 3, 1), ConclusionAptitud.Apto);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        otro.Suspender();
+        _contratos.ListaContratos.Add(otro);
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, otro);
+
+        var evaluada = (await Evaluar(pilar)).Trabajadores.Single();
+
+        evaluada.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        evaluada.ContratoOrigenAjenoId.Should().BeNull("el nivel del Cliente ya lo deja No apto por lo propio");
+    }
+
+    [Fact]
+    public async Task Un_requisito_que_un_equivalente_vuelve_de_salud_pierde_la_tolerancia_tambien_con_el_tipo_propio()
+    {
+        // Decisión de falla cerrada (B-15a): con un tipo de salud entre los que lo cubren, el requisito entero es de salud, no
+        // tiene tolerancia y no saca causa ni fecha, aunque la evidencia presentada sea del tipo propio, que sí la admite.
+        Equivalente("Reconocimiento médico", GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2025, 11, 10)); // vencida hace 7 días; tolerancia de 15
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+        fila.FechaVencimiento.Should().BeNull();
+    }
+
+    /// <summary>Un tipo de Trabajador que la equivalencia activa hace cubrir el requisito de formación del Centro.</summary>
+    private TipoDocumento Equivalente(string nombre, GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad)
+    {
+        var formacion = _plantillas.Plantillas.Single().Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        var tipo = Tipo(nombre, AmbitoAplicacion.Trabajador, grupo, sensibilidad);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(tipo, formacion));
+        return tipo;
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_vigente_del_Trabajador_quita_el_requisito_y_el_de_otro_Trabajador_no()
+    {
+        var plantilla = _plantillas.Plantillas.Single();
+        var formacion = plantilla.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        var pilar = Guid.NewGuid();
+        var ivan = Guid.NewGuid();
+        foreach (var (id, nombre) in new[] { (pilar, "Pilar Sanjuán Aznar"), (ivan, "Iván Bescós Lacasa") })
+            Dar(id, nombre, _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, formacion, pilar, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
+
+        var evaluacion = await Evaluar(null);
+
+        evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == pilar).Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        evaluacion.Trabajadores.Single(t => t.Dto.TrabajadorId == ivan).Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+    }
+
+    [Fact]
+    public async Task Una_evidencia_de_un_tipo_equivalente_acredita_el_requisito()
+    {
+        var equivalente = Equivalente("Certificado de formación IPAF", GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", equivalente, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
     // ---------------------------------------------------------------- IN-44, parte 2c1: la aptitud decide por participación
 
     // La otra participación activa es de una Empresa contratista sin Tenant TEC (la base todavía no admite otro vínculo), así que
@@ -288,7 +422,7 @@ public class EvaluadorAptitudInboundTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evaluador = new EvaluadorAptitudInbound(
-            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), _plantillasConsulta, _tipos,
             new AlcanceDatosServiceFalso());
         return await evaluador.EvaluarAsync(_centro, trabajador, CancellationToken.None);
     }
