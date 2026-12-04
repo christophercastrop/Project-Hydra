@@ -104,7 +104,7 @@ pesado() {
 if [[ "${SOLO_E2E:-}" == "1" ]]; then
   pesado "bloques de tests E2E" "$R_E2E" "$ALCANCE_E2E"
   if [[ "$ESTADO" == "saltada" ]]; then
-    echo "E2E saltados por el alcance del CI: corren en el grupo de fusión."
+    echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main."
   else
     echo "Los bloques de E2E terminaron en success."
   fi
@@ -123,10 +123,10 @@ pesado "tests E2E" "$R_E2E" "$ALCANCE_E2E"
 estado_e2e="$ESTADO"
 
 if [[ "$estado_integracion" == "saltada" ]]; then
-  echo "Integración saltada por el alcance del CI: corre en el grupo de fusión. Los pasos que leen sus artefactos (reparto, recuento, cobertura y trinquete del núcleo) no se ejecutan en este run."
+  echo "Integración saltada por el alcance del CI: corre en el grupo de fusión o, sin cola, en el push a main. Los pasos que leen sus artefactos (reparto, recuento, cobertura y trinquete del núcleo) no se ejecutan en este run."
 fi
 if [[ "$estado_e2e" == "saltada" ]]; then
-  echo "E2E saltados por el alcance del CI: corren en el grupo de fusión."
+  echo "E2E saltados por el alcance del CI: corren en el grupo de fusión o, sin cola, en el push a main."
 fi
 if [[ "$estado_integracion" == "ejecutada" && "$estado_e2e" == "ejecutada" ]]; then
   echo "Todas las dependencias terminaron en success."

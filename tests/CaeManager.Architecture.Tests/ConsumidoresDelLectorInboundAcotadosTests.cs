@@ -163,6 +163,25 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "otro consumidor leería los requisitos de los Tenants TCE sin la capacidad ni el filtro de sujetos asignados");
     }
 
+    /// <summary>
+    /// El cotejo de CIF (B-07, <c>app_inbound_empresa_por_cif</c>) da al Tenant TCE la razón social de un Tenant TEC. La función
+    /// solo comprueba el contexto firmado y la línea Inbound; la capacidad del alta de la Empresa contratista
+    /// (<c>GestionarInbound</c>) la comprueba el único handler que lo pide. Otro consumidor podría cotejar con una capacidad
+    /// menor (por ejemplo, la de solo lectura).
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_del_cotejo_pide_el_cotejo_de_CIF()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.CotejarCifEmpresaContratistaQueryHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.CotejoCifInboundEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor cotejaría CIF sin la capacidad del alta de la Empresa contratista");
+    }
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

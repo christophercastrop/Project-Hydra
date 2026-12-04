@@ -111,6 +111,9 @@ public class EvaluacionDeAccesoPorCentroService(
     IAlcanceDatosService alcanceDatos)
     : IEvaluacionDeAccesoPorCentroService, IEvaluacionDeAccesoDelTenant
 {
+    /// <summary>Etiqueta SQL de la carga de requisitos bloqueantes: la usa el test que mide qué filas trae (R-03).</summary>
+    public const string EtiquetaRequisitosBloqueantes = "evaluacion-acceso-requisitos-bloqueantes";
+
     public async Task<EvaluacionDeAccesoPorCentro> EvaluarAsync(
         IReadOnlyCollection<Guid>? centroIds, CancellationToken cancellationToken) =>
         await EvaluarEnAlcanceAsync(centroIds, await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
@@ -201,19 +204,26 @@ public class EvaluacionDeAccesoPorCentroService(
     private async Task<List<RequisitoBloqueanteDelCentro>> CargarRequisitosAsync(
         IReadOnlyCollection<Guid>? centroIds, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
     {
-        bool EnAlcance(Guid centroId) =>
-            (centroIdsVisibles is null || centroIdsVisibles.Contains(centroId))
-            && (centroIds is null || centroIds.Contains(centroId));
+        // El alcance de Centros va en la consulta (R-03): sin él se traían todos los requisitos bloqueantes del Tenant para
+        // descartar en memoria los de otros Centros. Mismo predicado que antes en memoria: null = sin restricción; una lista
+        // (aunque esté vacía) restringe a sus Centros, y los dos filtros se cumplen a la vez.
+        var filasDelCentro = tiposDocumentoContext.TiposDocumentoCentros.Where(tc => tc.Incluido && tc.BloqueaAcceso);
+        if (centroIdsVisibles is not null)
+            filasDelCentro = filasDelCentro.Where(tc => centroIdsVisibles.Contains(tc.CentroId));
+        if (centroIds is not null)
+            filasDelCentro = filasDelCentro.Where(tc => centroIds.Contains(tc.CentroId));
 
         var filas = (await (
-            from tc in tiposDocumentoContext.TiposDocumentoCentros
-            where tc.Incluido && tc.BloqueaAcceso
+            from tc in filasDelCentro
             join tipo in tiposDocumentoContext.TiposDocumento on tc.TipoDocumentoId equals tipo.Id
             // Un tipo archivado no bloquea a nadie: no admite altas nuevas (catálogo del 2026-10-17).
             where !tipo.Archivado
             select new { tc.TipoDocumentoId, tc.CentroId, tc.PeriodicidadEspecialMeses, tc.ToleranciaDias, tipo.AmbitoAplicacion })
+            .TagWith(EtiquetaRequisitosBloqueantes)
             .ToListAsync(cancellationToken))
-            .Where(f => ReglaBloqueoDeAcceso.AmbitoPuedeBloquear(f.AmbitoAplicacion) && EnAlcance(f.CentroId))
+            // El ámbito se queda en memoria: es la regla única de dominio, y la columna es texto sin CHECK, así que un valor
+            // no canónico podría compararse en SQL (igualdad exacta) distinto de como se materializa el enumerado.
+            .Where(f => ReglaBloqueoDeAcceso.AmbitoPuedeBloquear(f.AmbitoAplicacion))
             .ToList();
 
         if (filas.Count == 0)

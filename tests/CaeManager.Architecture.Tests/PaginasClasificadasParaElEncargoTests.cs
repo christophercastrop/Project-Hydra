@@ -89,9 +89,10 @@ public class PaginasClasificadasParaElEncargoTests
             + "AsignarCentrosControlAccesoCommand (área ContratosAcceso), ambas áreas permitidas al encargo no pleno; lo que acota la "
             + "escritura es la capacidad GestionarInbound (papel Inbound y operación vigente) y el alcance de Centros de quien asigna",
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/QuienLeeMisDocumentos.razor"] =
-            "pantalla del Tenant TEC sin backend (shortcut de B-09): quién lee sus documentos y su autorización única; "
-            + "solo muestra «no disponible» y no lee datos; su clasificación se revisa al cablear B-09, junto con la de "
-            + "Requerimientos",
+            "pantalla del Tenant TEC (B-09b, PR 1): lee por ObtenerQuienLeeQuery y escribe por los Commands del consentimiento "
+            + "único y de la revocación por Tenant TCE, todos con ParticipanteTec, rol efectivo Administrador y área "
+            + "AutorizacionesLectura, excluida del encargo no pleno: quien administra por ese encargo recibe el aviso de error "
+            + "sin ningún dato (falla cerrado en la petición). Excluir también la página queda pendiente, junto con Requerimientos",
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/Credenciales.razor"] =
             "carnés de los Trabajadores del Tenant TEC (AF-04): no puede ir en PaginasExcluidasDelEncargo porque el Núcleo no "
             + "conoce a Inbound (ADR-013 § 4.1, regla 3); como Requerimientos, lee por ObtenerCarnesTecQuery, que pide "

@@ -182,10 +182,14 @@ public class ExpiracionAsignacionesHostedService(
         //
         // Solo se activan las programadas de un servicio cuyo cierre se confirmó: con el cierre
         // caído, una operación vencida seguiría figurando vigente y la activación de sus carteras
-        // la tomaría por viva.
+        // la tomaría por viva. Y cada servicio activa justo después de su propio cierre, no al final
+        // de todos (medio previo de la PR #2215): antes la activación de Outbound esperaba al cierre
+        // de Inbound, y un pase Inbound lento, en reintentos o cancelado la retrasaba o la dejaba
+        // para otro ciclo. Ningún índice único cruza servicios, así que activar Outbound antes de
+        // cerrar Inbound no choca con nada.
         var fallos = new List<Exception>();
         var cerradas = 0;
-        var serviciosCerrados = new List<bool>();
+        var activadas = 0;
         foreach (var deOutbound in PasesPorServicio)
         {
             try
@@ -199,7 +203,6 @@ public class ExpiracionAsignacionesHostedService(
                 if (cierre.EsFallido)
                     throw new InvalidOperationException($"El cierre de asignaciones expiradas falló: {cierre.Error}");
                 cerradas += delPase;
-                serviciosCerrados.Add(deOutbound);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -210,12 +213,9 @@ public class ExpiracionAsignacionesHostedService(
                 // Lo que el pase caído dejó en memoria no puede colarse en el guardado del siguiente.
                 dbContext.ChangeTracker.Clear();
                 fallos.Add(ex);
+                continue;
             }
-        }
 
-        var activadas = 0;
-        foreach (var deOutbound in serviciosCerrados)
-        {
             try
             {
                 activadas += await ActivarProgramadasAsync(dbContext, ahora, deOutbound, logger, stoppingToken);

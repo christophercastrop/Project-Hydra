@@ -166,10 +166,9 @@ public class ResponderConversacionCommandHandler(
         if (!conexion.OperativaVerificada(DateTime.UtcNow))
             return Result.Fallo<(Mensaje, string?)>(ErroresBuzonSinVerificar.Crear());
 
-        var ultimoMensajeEntrante = conversacion.Mensajes
-            .Where(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId is not null)
-            .OrderByDescending(m => m.FechaUtc)
-            .FirstOrDefault();
+        // Desempate por Id con el orden de uuid de PostgreSQL: la vista de propuestas resuelve el «Para» en la base de datos.
+        var ultimoMensajeEntrante = UltimoMensajeEntrante.Elegir(conversacion.Mensajes
+            .Where(m => m.Direccion == DireccionMensaje.Entrante && m.MensajeExternoId is not null));
         if (ultimoMensajeEntrante is null)
             return Result.Fallo<(Mensaje, string?)>(Error.Crear(
                 "Conversacion.SinMensajeOrigen", "No hay ningún mensaje entrante al que responder en este hilo."));

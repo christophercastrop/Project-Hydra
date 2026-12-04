@@ -52,11 +52,17 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Historial: []);
     }
 
+    /// <summary>
+    /// Nombre visible de la capa de plantilla que pide el requisito. Las cuatro capas que devuelve la lectura X-2 tienen texto
+    /// propio; una capa que no se conozca se enseña con un texto genérico, nunca con el valor interno.
+    /// </summary>
     private string NivelDe(string capa) => capa switch
     {
+        "PorActividad" => textos["NivelActividad"].Value,
+        "PorRiesgo" => textos["NivelRiesgo"].Value,
         "DeCentro" => textos["NivelCentro"].Value,
         "ExigenciasClienteEmpresarial" => textos["NivelClienteEmpresarial"].Value,
-        _ => capa,
+        _ => textos["NivelOtro"].Value,
     };
 
     private static VigenciaRequerimientoTec VigenciaDe(EstadoDocumento? estado) => estado switch

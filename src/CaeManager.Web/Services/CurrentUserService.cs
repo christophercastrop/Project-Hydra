@@ -252,8 +252,8 @@ public class CurrentUserService(
     /// (decisión Chris 2026-10-20): el rol de sesión en origen, salvo que la sesión esté
     /// limitada a Consulta por login local; entonces, el perfil anterior a esa restricción
     /// (<see cref="RestriccionLoginLocalClaimsTransformation.TipoClaimPerfilAntesDeRestringir"/>),
-    /// para que la restricción nunca amplíe el alcance de un Gestor CAE de su cartera a toda la
-    /// operación. No es rol efectivo: el rol sigue siendo <see cref="RolDeSesionEnOrigen"/>.
+    /// para que la restricción nunca amplíe el alcance de un Gestor CAE en Outbound de su cartera a
+    /// toda la operación (con papel Inbound su alcance ya es la operación entera, Q25, opción B). No es rol efectivo: el rol sigue siendo <see cref="RolDeSesionEnOrigen"/>.
     ///
     /// <para>
     /// Si el claim de la restricción existe, manda aunque esté vacío: la cuenta no traía rol
@@ -344,7 +344,8 @@ public class CurrentUserService(
     /// le siga autorizando ese Tenant por el predicado único
     /// (<see cref="TenantsBeneficiariosAutorizados.RolEnTenantDelegadoAsync"/>):
     /// operación del Tenant entero de su organización para Administrador, Dirección
-    /// CAE, Coordinador CAE y Consulta; además cartera vigente para el Gestor CAE.
+    /// CAE, Coordinador CAE y Consulta; además cartera vigente para el Gestor CAE en Outbound (en Inbound,
+    /// sin cartera: Q25, opción B).
     /// El rol guardado en la cartera y el Encargo de administración ya no deciden.
     /// </summary>
     private async Task<RolEfectivoPorOperacion> ResolverRolViaOperacionAsync(

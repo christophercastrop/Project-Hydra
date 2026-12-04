@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
 using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes;
 using CaeManager.Application.Operaciones.ApoyoCartera;
 using CaeManager.Application.Operaciones.ApoyoCartera.Queries;
@@ -82,6 +83,10 @@ public class CampanaAvisosCircuitoTests : BunitContext
         {
             Consultas.Add(request.GetType());
             if (excepcion is not null) throw excepcion;
+            // La Query de la campana se compone con el handler real sobre otro falso, para que aquí solo se
+            // cuenten los despachos del componente.
+            if (request is ObtenerAvisosCampanaQuery avisos)
+                return (Task<TResponse>)(object)new ObtenerAvisosCampanaQueryHandler(new MediatorQueFalla(null), new CaeManager.Application.Common.PuertaAccesoDatos()).Handle(avisos, cancellationToken);
             object respuesta = request switch
             {
                 ObtenerNotificacionesPendientesQuery => (IReadOnlyList<NotificacionDto>)[],
@@ -141,10 +146,11 @@ public class CampanaAvisosCircuitoTests : BunitContext
         var campana = Render<CampanaAvisos>();
         campana.Render();
 
+        // Presupuesto del arranque: dos despachos, no cinco. Las cuatro fuentes del Núcleo van en
+        // ObtenerAvisosCampanaQuery (una sola operación de la puerta de acceso a datos); la normativa, de Outbound, aparte.
         mediador.Consultas.Should().Equal(
-            typeof(ObtenerNotificacionesPendientesQuery), typeof(ObtenerAvisosRevisionNormativaQuery),
-            typeof(ObtenerSolicitudesIncorporacionCarteraQuery), typeof(ObtenerPropuestasApoyoPendientesQuery),
-            typeof(ObtenerOperacionesSinPrincipalQuery));
+            [typeof(ObtenerAvisosCampanaQuery), typeof(ObtenerAvisosRevisionNormativaQuery)],
+            "cada despacho del componente es una operación de la puerta y una conexión con su contexto RLS");
     }
 
     [Fact]
