@@ -538,6 +538,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
     private string DetalleDocumento(DocumentoVisitaItemDto documento) => documento switch
     {
+        // Un «Faltante» con Documento es el que no cubre el requisito (p. ej. una renuncia): existe, pero no lo acredita.
+        { Estado: EstadoDocumento.Faltante, DocumentoId: not null } => Textos["Visita360FilaNoAcredita"].Value,
         { Estado: EstadoDocumento.Faltante } => Textos["Visita360FilaSinDocumento"].Value,
         { Estado: EstadoDocumento.SinCaducidad } => Textos["Visita360FilaNoCaduca"].Value,
         { FechaVencimiento: null } => Textos["Visita360FilaSinFecha"].Value,

@@ -19,8 +19,9 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// requerimiento no se guarda: es el trío (<paramref name="ContratoAccesoId"/>, <paramref name="RequisitoId"/>, sujeto) que
 /// calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícito y se revalida en el servidor. El
 /// documento es un Documento propio del Tenant TEC (su Tenant propietario), con el tipo de su catálogo del mismo nombre
-/// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE lo ve porque <c>app_inbound_documentos_del_alcance</c> se
-/// calcula al leer.
+/// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
+/// Tenant TEC tiene consentimiento vigente, confirmó al Tenant TCE y, para un Trabajador, lo asignó al contrato y a su
+/// Centro (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no basta para que se lea.
 ///
 /// <para>
 /// <b>Qué se revalida.</b> El requisito sale de la lectura inversa X-2 del contrato (que ya aplica D10: contrato Activo y
@@ -41,7 +42,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
-/// Lado del Tenant TEC (DN-2), como Conceder, Asignar, Retirar y Revocar autorización de lectura: lo sube su Administrador
+/// Lado del Tenant TEC (DN-2). A diferencia de Conceder, Asignar, Retirar y Revocar autorización de lectura, que exigen
+/// una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03), subir el Documento lo hace su Administrador
 /// propio o el Administrador del Operador CAE externo que lo opera en Outbound. Por eso no lleva <see cref="IComandoInbound"/>
 /// (con el marcador, la guarda de servicio lo negaba con papel Outbound; decisión del 2026-11-17, opción b) y lo
 /// autoriza <see cref="CapacidadInbound.ParticipanteTec"/>, que niega el papel Inbound. Nada del resultado identifica a un

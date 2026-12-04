@@ -9,11 +9,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # La cola de merge construye cada PR sobre una referencia temporal
-  # (`gh-readonly-queue/main/...`) que incluye los que van delante, y espera ahí
-  # los mismos checks obligatorios. Sin este disparador esos checks no se
-  # ejecutan nunca y la cola se queda colgada en silencio — no falla, espera.
-  merge_group:
+  # SIN `merge_group` desde el 2026-12-02: el repositorio personal (cuenta Free)
+  # no tiene cola de fusión, así que el evento no llega nunca. Las condiciones
+  # `github.event_name == 'merge_group'` de los jobs y de los guiones se quedan
+  # (no cambian nada sin el evento): si vuelve a haber cola, basta con devolver
+  # aquí `merge_group:` y poner COLA_DE_FUSION=true (ver scripts/ci-alcance.sh).
+  # Sin este disparador, una cola que exija estos checks se quedaría colgada
+  # en silencio — no falla, espera.
 
 # Cancela ejecuciones anteriores del mismo PR/rama cuando llega un push nuevo
 # — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
@@ -51,25 +53,115 @@ jobs:
   #     propio de la ROG. Un solo runner, así que esos jobs van de uno en uno.
   # Quitar la variable devuelve todo a los alojados sin tocar este fichero.
   #
-  # ANTES DE FIJAR RUNNER_PESADO (pendiente, sin resolver en este fichero):
-  #   - Los servicios de PostgreSQL publican `5432:5432` en el host. En la ROG,
-  #     todas las distros de WSL2 comparten la misma red, y en ella está el
-  #     clúster de desarrollo compartido entre worktrees: un servicio del CI
-  #     chocaría con él o, peor, los tests se conectarían a él. Hay que pasar
-  #     esos servicios a puerto dinámico (`- 5432` y
-  #     `job.services.<servicio>.ports['5432']` en la cadena de conexión) o
-  #     dar al runner una red propia antes de activar la variable.
-  #   - RUNNER_PESADO tiene que ser JSON válido (un array de etiquetas o una
-  #     cadena entre comillas). Con un valor inválido `fromJSON` falla y el
-  #     workflow entero no arranca: se nota enseguida, pero en rojo.
+  # RUNNER LIGERO (2026-12-01). El resto de jobs de los 14 workflows, los que
+  # tenían `runs-on: ubuntu-latest` fijo, llevan la misma forma con su propia
+  # variable: `${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}`. Sin la
+  # variable, todo sigue en ubuntu-latest como hasta ahora.
+  # EXCEPCIÓN DE SEGURIDAD: el runner propio es persistente (no `--ephemeral`,
+  # sudo sin contraseña) y ejecuta código de PR, así que un job de PR puede
+  # dejar algo plantado que lea el siguiente (un `gh` falso en el PATH, un
+  # ~/.bashrc). Por eso los jobs con `environment:`, con un secreto distinto
+  # del GITHUB_TOKEN, con algún permiso `write` o en un workflow
+  # `pull_request_target` se quedan en `ubuntu-latest` fijo, con un comentario
+  # junto a su `runs-on`: todo deploy.yml, carga-staging.yml,
+  # integraciones-con-clave.yml, gobernanza-pr.yml (lee la PR con el token;
+  # lo fija GobernanzaPrEjecutaElGuionDeLaBaseTests), espejo-postgres.yml, el
+  # `escanear` de vigilancia-imagenes.yml, pr-huerfanas.yml,
+  # etiquetar-fallo-cola.yml, vigilancia-avisos.yml y el `codeql` de
+  # seguridad-codigo.yml. Los que pasan por RUNNER_LIGERO o RUNNER_PESADO solo
+  # tienen el GITHUB_TOKEN de lectura. Lo fija
+  # RunnerPropioSinSecretosNiEscrituraTests (Architecture.Tests): un job nuevo
+  # con escritura o secretos en RUNNER_* deja ese test en rojo.
+  # Canales indirectos: se cierran por el CONSUMIDOR, no por el productor. La
+  # caché de Actions del ámbito de main la puede escribir cualquier job que
+  # vaya al runner propio (docker-build, trivy-nocturno, o la caché implícita
+  # de una acción), y no se intenta enumerarlos. En su lugar, ningún job
+  # sensible restaura caché: ningún job de deploy.yml, ni con `environment:`,
+  # secretos distintos del GITHUB_TOKEN, escritura o `pull_request_target`,
+  # usa actions/cache*, un `cache:` distinto de false ni cache-from/cache-to, y
+  # solo usa acciones de una lista cerrada del test de arriba, cada una con su
+  # caché apagada de forma explícita aunque hoy venga apagada por defecto
+  # (setup-dotnet, setup-trivy y trivy-action con `cache: false`, codeql init
+  # sin dependency-caching ni trap-caching). Una acción nueva en un job
+  # sensible deja el test en rojo hasta que se revisa si restaura caché.
+  # Riesgo residual declarado (Chris, 2026-12-01, «cerrar por consumidor»): el
+  # runner es persistente y comparte el ámbito de caché, en un repositorio
+  # privado con solo ramas propias. deploy.yml arranca staging por
+  # `workflow_run` cuando CI termina en verde, y ese verde, o la caché que usa
+  # el gate Trivy de las PR, puede salir del runner propio; un runner
+  # envenenado podría falsearlos. Se elimina con una VM efímera, en un
+  # incremento aparte.
   #
-  # Sin cola de fusión, ni protección de rama, ni rulesets (privado en Free): nada
-  # impone que el agregador «Build, format y tests» esté en verde antes de
-  # fusionar. Es disciplina, no un control. Por eso, sin la variable de
-  # repositorio COLA_DE_FUSION=true, ci-alcance.sh corre TODO en `pull_request`:
-  # no hay grupo de fusión que pruebe después lo que la PR se saltara. Y sin
-  # `merge_group`, en un push a main nunca encuentra un grupo verde para su SHA,
-  # así que en main los pesados corren siempre.
+  # EL RUNNER PROPIO NO PUEDE VER WINDOWS. Es una distro de WSL2: por defecto
+  # monta C: en /mnt/c ([automount]) y ejecuta .exe de Windows como el usuario
+  # que arrancó WSL ([interop]). Un job de PR o una dependencia NuGet o npm
+  # comprometida leería desde ahí claves, `.env` y repositorios del host, o
+  # lanzaría powershell.exe. El /etc/wsl.conf de la distro del runner tiene que
+  # llevar `[automount] enabled=false` e `[interop] enabled=false` y
+  # `appendWindowsPath=false`, y el runner, un gancho
+  # ACTIONS_RUNNER_HOOK_JOB_STARTED que corte el job si ve /mnt/c o
+  # /proc/sys/fs/binfmt_misc/WSLInterop. Eso es necesario pero no suficiente:
+  # con sudo sin contraseña, o con el grupo docker (que equivale a root: un
+  # `docker run --privileged -v /:/h`), un job puede volver a montar C: a mano
+  # (`mount -t drvfs`) o reescribir el gancho; y la red de WSL2 es compartida,
+  # así que llega al host y al clúster de desarrollo. Quitar sudo no basta: lo
+  # elimina la máquina virtual efímera propia (sin carpetas compartidas y con
+  # red aislada), que va en un incremento aparte. Hasta entonces RUNNER_PESADO
+  # y RUNNER_LIGERO solo se fijan con el wsl.conf y el gancho de arriba ya
+  # aplicados, y quien las fija asume el riesgo residual descrito aquí. Pasos
+  # en el runbook del runner (Project-Hydra-Negocio, RUNBOOK-GITHUB-PERSONAL).
+  #
+  # PUERTO DINÁMICO DE POSTGRESQL (H9, 2026-12-01). Los servicios de PostgreSQL
+  # publicaban `5432:5432`. En la ROG todas las distros de WSL2 comparten la
+  # red, y en ella vive el clúster de desarrollo compartido entre worktrees: un
+  # servicio del CI chocaría con él o, peor, los tests se conectarían a él; y
+  # dos jobs a la vez en el mismo runner chocarían entre sí. Ahora publican
+  # `- 5432` (Docker elige un puerto libre del host) y cada job tiene un paso
+  # «Exponer el puerto de PostgreSQL del job» que lee
+  # `job.services.postgres.ports['5432']` y deja PGHOST, PGPORT (los leen psql y
+  # pg_isready) y CAEMANAGER_TESTS_PG (la leen los tests de integración y E2E)
+  # en el entorno; ver scripts/ci-puerto-postgres.sh. Las cadenas de conexión
+  # de la app (k6, ZAP) llevan `Port=` explícito.
+  #
+  # LO QUE EL RUNNER PROPIO TIENE QUE TRAER, porque los jobs lo dan por hecho
+  # como en ubuntu-latest: sudo sin contraseña (apt-get de LibreOffice y age,
+  # `sudo install` de gitleaks, iptables de ZAP), el Docker del propio runner
+  # (servicios, `docker restart`/`logs` del servicio, ZAP con
+  # `--network host`, buildx, y `docker compose` en deploy-script-tests por
+  # deploy/compose-techos-memoria.tests.sh), y los
+  # puertos 127.0.0.1:5000 (k6), :5080 y :8090 (ZAP) libres: esos siguen
+  # fijos, así que dos de esos jobs no pueden coincidir en el mismo runner.
+  # Y las herramientas que ubuntu-latest trae preinstaladas y los jobs usan sin
+  # instalarlas: gh (ci-alcance.sh, etiquetar-fallo-cola, pr-huerfanas,
+  # vigilancia-*), node y npm sin setup-node (el paso de comprobación de JS de
+  # este fichero, trivy-nocturno, extension-arneses con su Chromium), pwsh
+  # (gobernanza-pr-tests), jq, python3, curl y git.
+  #
+  # RUNNER_PESADO y RUNNER_LIGERO tienen que ser JSON válido (un array de
+  # etiquetas o una cadena entre comillas). Con un valor inválido `fromJSON`
+  # falla y el workflow entero no arranca: se nota enseguida, pero en rojo.
+  #
+  # Sin cola de fusión, ni protección de rama, ni rulesets (cuenta Free; el
+  # repositorio es público desde el 2026-12-02): nada impone que el agregador
+  # «Build, format y tests» esté en verde antes de fusionar. Es disciplina, no
+  # un control. Por eso, sin la variable de repositorio COLA_DE_FUSION=true,
+  # ci-alcance.sh corre integración y E2E en todo `pull_request` salvo en las
+  # PR que solo tocan tests de arquitectura o bUnit (no entran en esas suites
+  # ni en el trinquete del núcleo), y k6, que no es obligatorio, solo con la
+  # etiqueta «CI: completo» o un cambio de infraestructura: no hay grupo de
+  # fusión que pruebe después lo que la PR se saltara. Y sin `merge_group`, en
+  # un push a main nunca encuentra un grupo verde para su SHA, así que en main
+  # los pesados corren siempre.
+  #
+  # Con el repositorio público los minutos alojados no cuentan, pero la cuenta
+  # Free tiene un tope de 20 jobs simultáneos: con muchas PR a la vez lo que
+  # marca el ritmo son los minutos-job de cada run, no su reloj.
+  #
+  # Los comentarios de este fichero que hablan de «required status checks», de
+  # «checks obligatorios», de la «protección de rama» o de la cola de fusión
+  # describen el diseño medido en HydraProyect, donde las tres existían. En el
+  # repositorio personal no hay ninguna: ese razonamiento solo vale si vuelven,
+  # y un job saltado o en rojo hoy no bloquea nada por sí mismo.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -84,9 +176,9 @@ jobs:
   # pesadas de scripts/integracion-clases-fijadas.txt, que se fijan a un
   # bloque para que el hash no las junte.
   #
-  # En el repositorio privado los minutos de los runners alojados cuentan
-  # (2.000 al mes en Free): cuatro bloques en paralelo gastan cuatro veces el
-  # tiempo de reloj. Ese gasto es lo que lleva los jobs pesados al runner
+  # Mientras el repositorio fue privado (2026-11-30 a 2026-12-02) los minutos
+  # de los runners alojados contaban (2.000 al mes en Free): cuatro bloques en
+  # paralelo gastan cuatro veces el tiempo de reloj. Ese gasto es lo que lleva los jobs pesados al runner
   # propio (RUNNER_PESADO, arriba); apilar PRs lo multiplica igual (§ 22).
   #
   # ALCANCE (2026-10-09). Este job, los E2E y la prueba de carga son los
@@ -100,7 +192,9 @@ jobs:
   #     pasó el CI completo en un grupo de fusión;
   #   - en `pull_request`, solo si la variable COLA_DE_FUSION es `true`, corren
   #     si el diff toca rutas sensibles o la PR lleva la etiqueta «CI: completo».
-  #     Sin cola de fusión (el repositorio personal, 2026-11-30) corren siempre.
+  #     Sin cola de fusión (el repositorio personal, desde 2026-11-30) corren
+  #     siempre, salvo lo que se describe arriba (PR solo de tests de
+  #     arquitectura o bUnit; k6 sin etiqueta ni cambio de infraestructura).
   #
   # La decisión vive en scripts/ci-alcance.sh (job `alcance`, abajo), y la
   # condición de cada job pesado está escrita para CORRER ante la duda: solo
@@ -113,7 +207,7 @@ jobs:
   # cancelado por un push nuevo arrancaría igualmente los pesados.
   alcance:
     name: Alcance del CI
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -165,8 +259,9 @@ jobs:
       fail-fast: false
       matrix:
         bloque: [1, 2, 3, 4]
-    # Cada bloque levanta su propio PostgreSQL: son procesos distintos en
-    # máquinas distintas, así que no comparten clúster y no pueden pisarse.
+    # Cada bloque levanta su propio PostgreSQL en su propio contenedor, con un
+    # puerto dinámico del host: aunque dos bloques coincidan en el mismo runner
+    # propio, no comparten clúster y no pueden pisarse.
     services:
       postgres:
         # Misma etiqueta y digest que el servicio db de
@@ -194,7 +289,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -226,6 +321,15 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       # Solo lo necesita CaeManager.IntegrationTests, en
       # Conversion/LibreOfficeConversorWordPdfServiceTests. Por eso se instala
@@ -276,14 +380,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET max_locks_per_transaction = 256"
           docker restart ${{ job.services.postgres.id }}
+          # Con el puerto dinámico, el del host puede cambiar al reiniciar: se
+          # relee del contenedor y se vuelve a publicar en $GITHUB_ENV.
+          PGPORT=$(bash scripts/ci-puerto-postgres.sh ${{ job.services.postgres.id }})
+          export PGPORT
           for i in $(seq 1 30); do
-            pg_isready -h localhost -U postgres && break
+            pg_isready -h localhost -p "${PGPORT:?}" -U postgres && break
             sleep 2
           done
-          valor=$(psql -h localhost -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
+          valor=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At -c "SHOW max_locks_per_transaction")
           echo "max_locks_per_transaction=$valor"
           [ "$valor" = "256" ] || { echo "::error::max_locks_per_transaction no quedó en 256 (vale '$valor')"; exit 1; }
 
@@ -293,7 +401,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # El inicializador de módulo de CaeManager.IntegrationTests
@@ -310,7 +418,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -391,8 +499,10 @@ jobs:
       # ejecutan. Era de 40 min (~2,7× el bloque más lento medido, 14,7). En el
       # runner alojado de 2 núcleos del repositorio personal (2026-11-30, run
       # 46460518864) los bloques tardan 23,4 a 28,7 min, y el bloque 3 se cortó
-      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60:
-      # unas 2 veces el bloque más lento medido aquí. Un cuelgue real lo sigue
+      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60.
+      # Con el reparto de scripts/integracion-clases-fijadas.txt el bloque más
+      # lento medido aquí tardó 33,6 min (run 46478071298) y 41,8 (46489205667),
+      # así que el margen ronda 1,4 a 1,8 veces. Un cuelgue real lo sigue
       # cortando --blame-hang a los 10 min sin actividad. Con el runner propio
       # (RUNNER_PESADO) habrá que volver a medir y bajarlo.
       - name: Ejecutar el bloque
@@ -589,7 +699,13 @@ jobs:
 
   compilacion-y-unitarios:
     name: Compilación y tests unitarios
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    # Techo del job entero. Medido el 2026-12-02 (run 46951406283, alojado de
+    # 4 núcleos): 8,8 min sin bUnit, más ~4 de los tests de componentes que
+    # ahora corren aquí. 45 es ~3,5× eso y cubre los 20 del paso de bUnit con
+    # una compilación lenta; sin techo, el de GitHub es de 6 h (ver el paso
+    # «Tests de componentes Blazor»).
+    timeout-minutes: 45
     permissions:
       contents: read
     # Ya no espera a los bloques: la agregacion vive en su propio job, asi
@@ -631,6 +747,7 @@ jobs:
       # -warnaserror: ningún warning nuevo pasa desapercibido — coherente con
       # el nivel de rigor que ya pide Project-Hydra-Negocio/tecnico/CODING_STANDARDS.md, ahora ejecutable.
       - name: Compilar (warnings como errores)
+        id: compilar
         run: dotnet build CaeManager.slnx --no-restore -warnaserror
 
       - name: Tests de Domain
@@ -653,6 +770,85 @@ jobs:
           name: cobertura-unitarios
           path: coverage
           retention-days: 1
+
+      # TESTS DE COMPONENTES (bUnit). Hasta el 2026-12-02 eran un job propio,
+      # «Tests de componentes (bUnit)», que restauraba y volvía a compilar
+      # CaeManager.Web.Tests: medido en el run alojado 46951406283, 6,9 min de
+      # job, unos 3 de ellos recompilando lo que «Compilar (warnings como
+      # errores)» de este job ya acaba de compilar (la solución entera, Web.Tests
+      # incluido, y con -warnaserror, que aquel job no pasaba). Con el repositorio
+      # público el recurso escaso son los 20 jobs simultáneos de la cuenta, así
+      # que aquí corren con --no-build sobre esa compilación, como ya hace
+      # scripts/preflight.ps1. Mismos tests, mismo filtro de cobertura, mismo
+      # artefacto `cobertura-web` (lo exige el trinquete de la Web de «Build,
+      # format y tests»): si este paso falla, este job falla y el agregador
+      # también, como antes.
+      #
+      # --settings acota la instrumentación a [CaeManager.Web]*: sin él,
+      # coverlet instrumentaba todo el árbol de dependencias de la suite y la
+      # cifra era «cuánto del código TOTAL toca bUnit de refilón» (0,4 % en
+      # local), que no significaba nada. Acotada, alimenta el trinquete de la
+      # Web del gate "Build, format y tests" (ver el comentario de ese paso).
+      #
+      # CUELGUES: mismo mecanismo que «Ejecutar el bloque» de tests-integracion
+      # (ver su comentario): --blame-hang mata el testhost cuando pasan 5 min
+      # sin que empiece ni termine ningún test, y deja en la consola el test en
+      # curso y en coverage-web/<guid>/Sequence_*.xml la secuencia; volcado
+      # `none` por la misma razón. 5 y no 10: en el run 43248669783 el test más
+      # lento tardó 48 s (BancoModelosIaTests, el siguiente 6 s) y la suite
+      # entera 3,5 min, así que 5 min sin actividad solo se dan con un cuelgue.
+      # El timeout del paso (20 min) es la red si blame no llega a cortar; al
+      # ser del paso y no del job, el paso de diagnóstico de abajo se ejecuta.
+      # Antes el job tenía un techo de 30 min por un cuelgue de casi 5 h en la
+      # PR #2182; ahora lo cubre el techo de este job (ver `timeout-minutes`).
+      #
+      # Va en coverage-web y no bajo coverage/: así no entra en el artefacto
+      # `cobertura-unitarios` de arriba, y la Web conserva su propio universo y
+      # su propio trinquete.
+      #
+      # Corre aunque hayan fallado los tests de Domain, Application o
+      # arquitectura (como cuando era un job aparte, que daba su resultado
+      # siempre), pero solo si la compilación pasó: sin ella no hay nada que
+      # ejecutar con --no-build.
+      - name: Tests de componentes Blazor
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        timeout-minutes: 20
+        run: >
+          dotnet test tests/CaeManager.Web.Tests --no-build --logger "console;verbosity=normal"
+          --collect "XPlat Code Coverage" --results-directory ./coverage-web
+          --settings tests/CaeManager.Web.Tests/coverlet.runsettings
+          --blame-hang --blame-hang-timeout 5min --blame-hang-dump-type none
+
+      # Tras un cuelgue cortado por --blame-hang, el Sequence_*.xml con los
+      # tests que estaban en curso. cancelled() se suma a failure() para cubrir
+      # el job cortado por su timeout-minutes o cancelado a mano. El intento va
+      # en el nombre porque «Re-run failed jobs» repite el job en la misma
+      # ejecución y dos artefactos no pueden llamarse igual.
+      - name: Publicar la secuencia de blame si los tests fallaron o se cortaron
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blame-bunit-intento-${{ github.run_attempt }}
+          path: coverage-web/**/Sequence_*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Publicar la cobertura de la Web
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-web
+          path: coverage-web
+          retention-days: 1
+
+      # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
+      # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
+      # "Build, format y tests", que recoge el artefacto de arriba.
+      - name: Informe de cobertura de la Web
+        if: always()
+        continue-on-error: true
+        run: |
+          dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:MarkdownSummaryGithub
+          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
   # EL GATE FINAL. Conserva el nombre "Build, format y tests" a proposito.
   #
@@ -680,7 +876,7 @@ jobs:
   # formato sigue bloqueando la rama exactamente igual que antes.
   formato:
     name: Verificar formato
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -702,13 +898,14 @@ jobs:
 
   extension-arneses:
     name: Arneses de la extensión de navegador
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 22
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Node fijado a parche exacto. Sin caché de paquetes: la caché de
       # Actions es compartida entre ramas y aquí no ahorra casi nada.
@@ -761,12 +958,16 @@ jobs:
           EVENTO: ${{ github.event_name }}
           RAMA_BASE: ${{ github.base_ref }}
           SHA_BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
-          if [ "$EVENTO" = "merge_group" ]; then
-            git fetch --no-tags --depth=1 origin "$SHA_BASE_COLA"
-          else
-            git fetch --no-tags --depth=1 origin "$RAMA_BASE"
-          fi
+          set -euo pipefail
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          if [ "$EVENTO" = "merge_group" ]; then base="$SHA_BASE_COLA"; else base="$RAMA_BASE"; fi
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           mkdir -p "$RUNNER_TEMP/base"
           git archive FETCH_HEAD extension | tar -x -C "$RUNNER_TEMP/base"
 
@@ -837,10 +1038,10 @@ jobs:
         run: npm run test:chromium
   build-and-test:
     name: Build, format y tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
-    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, bunit-tests, extension-arneses]
+    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses]
     # SIEMPRE se ejecuta, incluso si sus dependencias fallan. No es un detalle:
     # un job que se salta reporta su check como "skipped", y la proteccion de
     # rama trata un check obligatorio omitido como aprobado. Sin esto, un bloque
@@ -868,7 +1069,8 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Va en este job y no en uno propio porque este corre siempre, también
       # cuando `alcance` salta los tests: una PR ligera no se libra de la guarda.
@@ -886,8 +1088,9 @@ jobs:
       - name: Probar la guarda del modelo de migración
         run: python3 scripts/verificar-modelo-migracion.tests.py
 
-      # Es lo único que sale de ZAP a un repositorio público, y seguridad-codigo.yml
-      # no es obligatorio: aquí un filtro roto sí bloquea la PR.
+      # Es lo único que sale de ZAP a los artefactos y resúmenes, que se escriben
+      # como públicos (ver la cabecera de seguridad-codigo.yml), y el job de ZAP no
+      # bloquea: aquí un filtro roto deja en rojo «Build, format y tests».
       - name: Probar el resumen publicable de ZAP
         run: python3 scripts/resumen-zap.tests.py
 
@@ -897,11 +1100,17 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE_PR: ${{ github.event.pull_request.base.sha }}
           BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
           test -n "$base"
-          git fetch --no-tags --depth=1 origin "$base"
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 
@@ -1104,7 +1313,7 @@ jobs:
           dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
           echo "## Núcleo (Domain + Application + Infrastructure)" >> "$GITHUB_STEP_SUMMARY"
           if [ "$INTEGRACION" != "ejecutada" ]; then
-            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión." >> "$GITHUB_STEP_SUMMARY"
+            echo "> **Cifra parcial**: en este run no corrieron los tests de integración (alcance del CI), así que el núcleo solo cuenta las suites unitarias. El trinquete del núcleo se mide en el grupo de fusión o, sin cola, en el push a main." >> "$GITHUB_STEP_SUMMARY"
           fi
           cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
           dotnet reportgenerator -reports:"coverage-web/**/coverage.cobertura.xml" -targetdir:coveragereport-web -reporttypes:"MarkdownSummaryGithub;JsonSummary;XmlSummary"
@@ -1274,12 +1483,13 @@ jobs:
 
   migraciones-pendientes:
     name: Detectar migraciones EF olvidadas
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Copia temprana del paso «Comprobar el orden de las migraciones» de
       # «Build, format y tests», con la misma base: `merge_group.base_sha` en la
@@ -1298,11 +1508,17 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE_PR: ${{ github.event.pull_request.base.sha }}
           BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
           test -n "$base"
-          git fetch --no-tags --depth=1 origin "$base"
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 
@@ -1537,89 +1753,6 @@ jobs:
             --severity CRITICAL,HIGH --ignore-unfixed --ignorefile .trivyignore \
             --format table --exit-code 1 caemanager:ci
 
-  bunit-tests:
-    name: Tests de componentes (bUnit)
-    runs-on: ubuntu-latest
-    # Techo del job entero, preparación incluida. Medido en los 17 runs verdes
-    # de main del 2026-11-11 y 2026-11-12: 4,7 a 7,1 min, p90 6,7. 30 es 4,5×
-    # ese p90 y cubre los 20 del paso «Tests de componentes Blazor» más una
-    # restauración lenta. Sin esto, el techo es el de GitHub, 6 h: en la PR
-    # #2182 el job estuvo colgado de 17:59 a 22:57 UTC del 2026-11-12, casi
-    # 5 h, hasta que se canceló.
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Instalar .NET SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
-        with:
-          global-json-file: global.json
-
-      - name: Restaurar dependencias
-        run: dotnet restore CaeManager.slnx
-
-      - name: Restaurar herramientas locales
-        run: dotnet tool restore
-
-      # --settings acota la instrumentación a [CaeManager.Web]*: sin él,
-      # coverlet instrumentaba todo el árbol de dependencias de la suite y la
-      # cifra era «cuánto del código TOTAL toca bUnit de refilón» (0,4 % en
-      # local), que no significaba nada. Acotada, alimenta el trinquete de la
-      # Web del gate "Build, format y tests" (ver el comentario de ese paso).
-      #
-      # CUELGUES: mismo mecanismo que «Ejecutar el bloque» de tests-integracion
-      # (ver su comentario): --blame-hang mata el testhost cuando pasan 5 min
-      # sin que empiece ni termine ningún test, y deja en la consola el test en
-      # curso y en coverage/web/<guid>/Sequence_*.xml la secuencia; volcado
-      # `none` por la misma razón. 5 y no 10: en el run 43248669783 el test más
-      # lento tardó 48 s (BancoModelosIaTests, el siguiente 6 s) y la suite
-      # entera 3,5 min, así que 5 min sin actividad solo se dan con un cuelgue.
-      # El timeout del paso (20 min) es la red si blame no llega a cortar: el
-      # paso compila además de probar, medido 4,1 a 6,4 min (p90 6,0) en los
-      # mismos 17 runs, y un cuelgue en el peor momento acaba hacia 6,4 + 5.
-      # Al ser del paso y no del job, el paso de diagnóstico de abajo se ejecuta.
-      - name: Tests de componentes Blazor
-        timeout-minutes: 20
-        run: >
-          dotnet test tests/CaeManager.Web.Tests --logger "console;verbosity=normal"
-          --collect "XPlat Code Coverage" --results-directory ./coverage/web
-          --settings tests/CaeManager.Web.Tests/coverlet.runsettings
-          --blame-hang --blame-hang-timeout 5min --blame-hang-dump-type none
-
-      # Tras un cuelgue cortado por --blame-hang, el Sequence_*.xml con los
-      # tests que estaban en curso. cancelled() se suma a failure() para cubrir
-      # el job cortado por su timeout-minutes o cancelado a mano. El intento va
-      # en el nombre porque «Re-run failed jobs» repite el job en la misma
-      # ejecución y dos artefactos no pueden llamarse igual.
-      - name: Publicar la secuencia de blame si los tests fallaron o se cortaron
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: blame-bunit-intento-${{ github.run_attempt }}
-          path: coverage/web/**/Sequence_*.xml
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Publicar la cobertura de la Web
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cobertura-web
-          path: coverage/web
-          retention-days: 1
-
-      # continue-on-error: un fallo en el informe no debe tumbar un job cuyos
-      # tests ya pasaron — aquí es visibilidad; el gate de la Web vive en
-      # "Build, format y tests", que recoge el artefacto de arriba.
-      - name: Informe de cobertura
-        if: always()
-        continue-on-error: true
-        run: |
-          dotnet reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coveragereport -reporttypes:MarkdownSummaryGithub
-          cat coveragereport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
   # E2E EN CUATRO BLOQUES, POR COLECCIÓN DE XUNIT.
   #
@@ -1672,7 +1805,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -1698,6 +1831,15 @@ jobs:
 
       - name: Extraer compilación compartida
         run: tar -xf compilacion-compartida.tar
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       # El paquete Microsoft.Playwright genera un playwright.ps1 en el output
       # del proyecto que lo referencia — se usa ese, no una instalación
@@ -1725,7 +1867,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # WebAppFixture da LOGIN a cae_app_runtime (un rol de clúster) con una
@@ -1739,7 +1881,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          id=$(psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
+          id=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 -tA -c "SELECT system_identifier FROM pg_control_system();")
           test -n "$id"
           echo "CAEMANAGER_TESTS_CLUSTER_DESECHABLE=$id" >> "$GITHUB_ENV"
 
@@ -1902,7 +2044,7 @@ jobs:
   # tests como se descubrieron.
   e2e-tests:
     name: Tests E2E (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     needs: [alcance, e2e-bloques]
@@ -2043,7 +2185,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -2069,6 +2211,15 @@ jobs:
 
       - name: Extraer compilación compartida
         run: tar -xf compilacion-compartida.tar
+
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
 
       - name: Instalar k6
         uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
@@ -2099,14 +2250,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Arrancar la app
         run: |
           ASPNETCORE_ENVIRONMENT=Development \
           ASPNETCORE_URLS=http://127.0.0.1:5000 \
-          ConnectionStrings__CaeManagerDb="Host=localhost;Port=5432;Database=caemanager_carga;Username=postgres;Password=postgres" \
+          ConnectionStrings__CaeManagerDb="Host=localhost;Port=$PGPORT;Database=caemanager_carga;Username=postgres;Password=postgres" \
           DatosPrueba__Activo=true \
           nohup dotnet src/CaeManager.Web/bin/Debug/net10.0/CaeManager.Web.dll > app.log 2>&1 &
           app_pid=$!
@@ -2151,7 +2302,7 @@ jobs:
 
   gitleaks:
     name: Escaneo de secretos (gitleaks)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 8
     permissions:
       contents: read
@@ -2298,7 +2449,7 @@ jobs:
 
   deploy-script-tests:
     name: Prueba de mutación — SHA determinista en el despliegue
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -2472,6 +2623,11 @@ jobs:
       - name: scripts/ensayo-restauracion-borg.tests.sh
         run: bash scripts/ensayo-restauracion-borg.tests.sh
 
+      # Puerto dinámico del servicio postgres (H9): lo que deja en GITHUB_ENV y
+      # la relectura con `docker port` tras un restart, con un docker falso.
+      - name: scripts/ci-puerto-postgres.tests.sh
+        run: bash scripts/ci-puerto-postgres.tests.sh
+
       # Copia cifrada de las claves de Data Protection (P38): esta prueba usa
       # `age` REAL (el cifrado no se puede simular) y NO da verde sin él.
       - name: Instalar age
@@ -2486,7 +2642,7 @@ jobs:
 
   licencias-dependencias:
     name: Licencias de dependencias
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:
@@ -2528,7 +2684,7 @@ jobs:
 
   paquetes-vulnerables:
     name: Paquetes NuGet vulnerables
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
     steps:

@@ -19,7 +19,11 @@ name: Etiquetar fallo de la cola
 # varias construcciones especulativas, un grupo puede fallar por un defecto de una PR
 # que va delante (cascada); entonces la PR de detrás también recibe la etiqueta. Es un
 # falso positivo barato y a propósito: solo le cuesta una ejecución completa en su
-# siguiente push, y los minutos de Actions no se pagan en un repositorio público.
+# siguiente push. (Medido en HydraProyect, público, donde los minutos de Actions no
+# se pagaban. En el repositorio personal privado no hay cola de fusión: el workflow
+# se dispara con cada run de CI, pero su job se salta por el `if` de abajo, porque
+# ningún run llega con el evento merge_group. Si la cola vuelve, la ejecución extra
+# sí gasta minutos.)
 # Distinguir el culpable exigiría reconstruir la cola, y equivocarse en el otro
 # sentido devuelve justo el fallo que este workflow quiere cortar.
 #
@@ -51,6 +55,9 @@ permissions: {}
 jobs:
   etiquetar:
     name: Etiquetar la PR del grupo que falló
+    # Alojado a propósito, nunca RUNNER_LIGERO: el GITHUB_TOKEN de este job
+    # escribe (permissions: write), y el runner propio es persistente y ejecuta
+    # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 3
     if: >-

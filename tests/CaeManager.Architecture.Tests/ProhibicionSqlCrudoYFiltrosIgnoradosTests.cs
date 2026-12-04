@@ -220,6 +220,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif(p_cif) de la migración
+        // AnadeCotejoCifInbound. La Empresa propia del Tenant TEC es de otro Tenant y RLS la oculta, como debe, a la conexión
+        // del Tenant TCE; la función toma el Tenant TCE y el Usuario del contexto firmado, exige la línea Inbound vigente,
+        // cuenta los límites, deja la traza y solo devuelve razón social y CIF. El CIF normalizado va parametrizado por EF.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/CotejoCifInboundEnBase.cs",
+            """filas = await dbContext.Database.SqlQuery<FilaCotejo>($"SELECT * FROM app_inbound_empresa_por_cif({cifNormalizado})").ToListAsync(cancellationToken);""")] = 1,
+
         // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
         // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de
@@ -246,6 +253,21 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // son solo el rango de fechas y van interpolados como parámetros de la consulta, no como texto.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorIngresosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaIngreso>($"SELECT * FROM app_inbound_tec_ingresos({desde}, {hasta})").ToListAsync(cancellationToken);""")] = 1,
+
+        // Quién lee mis documentos (B-09b): app_inbound_tec_contratos_vinculados() de la migración
+        // AnadeAsignacionYCorteLecturaInbound. Los contratos de acceso son de los Tenants TCE y RLS los oculta a la conexión
+        // del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de contexto y no
+        // devuelve ningún dato de Trabajadores ni de documentos del Tenant TCE. Sin parámetros.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);""")] = 1,
+
+        // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
+        // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
+        // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y
+        // la línea Inbound vigente del Tenant TCE, y solo cambia Pendiente de confirmar a Activo o Rechazado. Los dos
+        // parámetros (el contrato y la decisión) van interpolados como parámetros de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorContratoAccesoTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<string?>($"SELECT app_inbound_tec_decidir_contrato({contratoAccesoId}, {aceptar}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
@@ -605,6 +627,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // lock de elección de líder se perdía a mitad de un lote.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajoAnalisisDocumentoRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
+        // Bandeja de salida (IN-41b): el reclamo del lote del despachador, por el mismo motivo (FOR UPDATE SKIP LOCKED),
+        // con el TenantId explícito además de la RLS y dentro de la estrategia de ejecución; compuesto por EF con el
+        // filtro global, sin IgnoreQueryFilters.
+        [("src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
 
         // Una verificación IA que llega tarde no pisa una decisión manual:
         // la comprobación y la escritura van en una transacción que bloquea

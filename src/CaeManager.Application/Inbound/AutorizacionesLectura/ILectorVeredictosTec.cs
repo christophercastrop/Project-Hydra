@@ -5,7 +5,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound (P0b): el veredicto que los Tenants TCE dieron sobre los Documentos del Tenant TEC
 /// del contexto firmado, por la función <c>app_inbound_tec_veredictos()</c> (migración <c>AnadeLecturaVeredictosTec</c>).
-/// Solo evidencias cuyo origen es el Tenant TEC y solo por contratos de acceso que pasan el gate D10 (Activo, vinculado,
+/// Solo evidencias cuyo origen es el Tenant TEC y solo por contratos de acceso que pasan el gate D10 (Activo, con una participación vigente de ese Tenant TEC desde IN-44, parte 2b3,
 /// dentro de sus fechas y con la línea Inbound vigente del Tenant TCE). No recibe ningún Tenant: lo pone el contexto firmado.
 /// Todavía sin consumidor: la Query del Tenant TEC (P1) lo cableará en su PR.
 /// </summary>

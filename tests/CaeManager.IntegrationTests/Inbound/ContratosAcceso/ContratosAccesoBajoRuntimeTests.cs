@@ -1,4 +1,6 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
@@ -23,7 +25,8 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 /// <summary>
 /// Contrato de acceso (Inbound M1) bajo <c>cae_app_runtime</c> con contexto firmado: el aislamiento por Tenant lo da RLS
 /// y no solo el filtro de EF, el runtime no puede borrar filas (solo soft delete), la FK compuesta contra el Centro
-/// rechaza un ClienteEmpresarialId que no sea el del Centro, y el listado traduce a SQL el criterio de vigencia.
+/// rechaza un ClienteEmpresarialId que no sea el del Centro, y el listado traduce a SQL el criterio de vigencia. Al final,
+/// las participaciones de IN-44 (varias Empresas contratistas por contrato) bajo el mismo runtime.
 /// </summary>
 public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 {
@@ -40,6 +43,7 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     private Guid _contratoCaducado;
     private Guid _contratoAjeno;
     private Guid _contratistaAjena;
+    private Guid _segundaContratista;
 
     public async Task InitializeAsync()
     {
@@ -54,7 +58,9 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
             var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380202", false, null, null);
             var contratista = new Empresa("Empresa contratista", "B10380194");
-            contexto.Empresas.AddRange(cliente, otroCliente, contratista);
+            var segunda = new Empresa("Segunda Empresa contratista", "B10380210");
+            contexto.Empresas.AddRange(cliente, otroCliente, contratista, segunda);
+            _segundaContratista = segunda.Id;
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
             contexto.Centros.Add(centro);
             await contexto.SaveChangesAsync();
@@ -256,8 +262,16 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             new ObtenerContratosAccesoQuery(_centro, _contratista, DiaDeNegocio.Hoy()), CancellationToken.None);
         vigentes.Select(c => c.Id).Should().Equal([_contratoVigente]);
         vigentes.Single().VigenteHoy.Should().BeTrue();
+        // IN-44, parte 2a: el listado carga las participaciones (Include en EF real, no el grafo del doble en memoria).
+        vigentes.Single().Participaciones.Should().ContainSingle()
+            .Which.Should().Match<ParticipacionContratoAccesoDto>(p =>
+                p.EmpresaContratistaId == _contratista && p.Estado == EstadoParticipacionContrato.Activa);
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().NotContain(_contratoAjeno);
+
+        var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);
+        porId!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal([_contratista]);
     }
 
     // ── B-05: estado, condiciones e historial de vigencia ───────────────────────────────────────────────────────────
@@ -621,6 +635,404 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         (await bootstrap.ContratosAcceso.IgnoreQueryFilters().CountAsync(c => c.Id == _contratoCaducado))
             .Should().Be(1, "solo se borra el contrato pedido");
     }
+
+    [Fact]
+    public async Task Participaciones_el_alta_bajo_runtime_guarda_la_primera_y_otro_Tenant_no_la_ve()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        Guid nuevo;
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = ContratoAcceso.Crear(_cliente, _centro, _segundaContratista, hoy, null, null);
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+            nuevo = contrato.Id;
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var participacion = await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().SingleAsync(p => p.ContratoAccesoId == nuevo);
+        participacion.Should().Match<ParticipacionContratoAcceso>(p => p.TenantId == _propietario.Id && p.ClienteEmpresarialId == _cliente
+            && p.EmpresaContratistaId == _segundaContratista && p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta == hoy);
+        (await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().Select(p => p.ContratoAccesoId).ToListAsync())
+            .Should().BeEquivalentTo([_contratoVigente, _contratoCaducado, nuevo], "control positivo: una por contrato del propio Tenant");
+
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        (await ajeno.ParticipacionesContratoAcceso.IgnoreQueryFilters().Select(p => p.ContratoAccesoId).ToListAsync())
+            .Should().Equal([_contratoAjeno], "RLS oculta las participaciones del Tenant ajeno aunque se quite el filtro de EF");
+    }
+
+    [Fact]
+    public async Task Participaciones_anadir_y_retirar_con_el_dominio_se_guardan_bajo_runtime()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, hoy);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.Participaciones.Should().HaveCount(2);
+            contrato.RetirarParticipacion(_contratista, hoy, _administrador, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var filas = await lectura.ParticipacionesContratoAcceso.Where(p => p.ContratoAccesoId == _contratoVigente).ToListAsync();
+        filas.Single(p => p.EmpresaContratistaId == _contratista).Should().Match<ParticipacionContratoAcceso>(p =>
+            p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada == hoy && p.RetiradaPorUsuarioId == _administrador);
+        filas.Single(p => p.EmpresaContratistaId == _segundaContratista).EstaActiva.Should().BeTrue();
+        (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente)).EmpresaContratistaId
+            .Should().Be(_contratista, "la columna de compatibilidad no cambia al retirar la primera participación");
+    }
+
+    [Fact]
+    public async Task Participaciones_anular_bajo_runtime_no_cuenta_dias_y_deja_volver_a_la_misma_Empresa()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(3));
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnularParticipacion(_segundaContratista, _administrador, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            // El índice único solo cuenta las activas: la Anulada no impide volver a darla de alta.
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(1));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var suyas = await lectura.ParticipacionesContratoAcceso
+            .Where(p => p.ContratoAccesoId == _contratoVigente && p.EmpresaContratistaId == _segundaContratista).ToListAsync();
+        suyas.Should().ContainSingle(p => p.Estado == EstadoParticipacionContrato.Anulada && p.FechaRetirada == null
+            && p.RetiradaPorUsuarioId == _administrador && p.RetiradaEnUtc != null);
+        suyas.Should().ContainSingle(p => p.EstaActiva && p.FechaAlta == hoy.AddDays(1));
+    }
+
+    [Fact]
+    public async Task Participaciones_la_base_admite_una_sola_sin_retirar_por_Empresa_y_contrato()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+
+        var duplicada = () => InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _contratista);
+        (await duplicada.Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation, "la Empresa contratista ya tiene una participación activa");
+
+        (await contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "ParticipacionesContratoAcceso"
+               SET "Estado" = 'Retirada', "FechaRetirada" = "FechaAlta", "RetiradaPorUsuarioId" = {_administrador}, "RetiradaEnUtc" = now()
+             WHERE "ContratoAccesoId" = {_contratoVigente};
+            """)).Should().Be(1, "el runtime puede retirar: tiene UPDATE de las columnas de la retirada");
+
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _contratista))
+            .Should().Be(1, "retirada la anterior, la misma Empresa contratista puede volver con otra participación");
+    }
+
+    [Fact]
+    public async Task Participaciones_la_base_rechaza_al_Cliente_empresarial_como_contratista_y_otro_Tenant()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+
+        var clienteComoContratista = () => InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _cliente);
+        (await clienteComoContratista.Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente");
+
+        // Una Anulada registra quién y cuándo, como una Retirada; sin ellos, el CHECK la rechaza. Sobre una participación que
+        // aún no ha empezado, para que no la pare antes el disparador de la salida.
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _segundaContratista, DiaDeNegocio.Hoy().AddDays(3)))
+            .Should().Be(1);
+        var anuladaSinQuien = () => contexto.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"ParticipacionesContratoAcceso\" SET \"Estado\" = 'Anulada' WHERE \"EmpresaContratistaId\" = {_segundaContratista};");
+        (await anuladaSinQuien.Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("CK_ParticipacionesContratoAcceso_RetiradaCoherente");
+
+        // Copiar otro Cliente empresarial para esquivar el CHECK no pasa: la FK compuesta exige el del contrato.
+        var otroCliente = () => InsertarParticipacionAsync(contexto, _propietario.Id, _otroCliente, _cliente);
+        (await otroCliente.Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+
+        var tenantAjeno = () => InsertarParticipacionAsync(contexto, _ajeno.Id, _cliente, _segundaContratista);
+        (await tenantAjeno.Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "el WITH CHECK rechaza el TenantId ajeno");
+
+        // Desde el Tenant ajeno, con su propio TenantId y su Empresa contratista, el WITH CHECK pasa: lo que impide colgarse
+        // del contrato del propietario es la FK compuesta, que busca el contrato en el Tenant de la fila.
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        var colgarseDeOtroTenant = () => InsertarParticipacionAsync(ajeno, _ajeno.Id, _cliente, _contratistaAjena);
+        (await colgarseDeOtroTenant.Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~");
+    }
+
+    /// <summary>
+    /// Hallazgo MEDIA de Gemini sobre la parte 1 de IN-44: con el UPDATE de las columnas de la salida, el runtime podía, por
+    /// SQL directo, devolver una salida a Activa o pasar a Anulada una participación ya empezada o una Retirada, y borrar su
+    /// historial de presencia. Lo rechaza TR_ParticipacionesContratoAcceso_SalidaIrreversible.
+    /// </summary>
+    [Fact]
+    public async Task Participaciones_la_salida_es_irreversible_y_solo_se_anula_antes_del_alta_bajo_runtime()
+    {
+        const string disparador = "TR_ParticipacionesContratoAcceso_SalidaIrreversible";
+        var hoy = DiaDeNegocio.Hoy();
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _segundaContratista, hoy.AddDays(3))).Should().Be(1);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _otroCliente, hoy)).Should().Be(1);
+
+        // Solo literales del propio test: el SET es parte de lo que se prueba y no admite parámetros.
+        Task<int> Escribir(Guid contratista, string set)
+        {
+            var sql = $"UPDATE \"ParticipacionesContratoAcceso\" SET {set} WHERE \"ContratoAccesoId\" = '{_contratoVigente}' AND \"EmpresaContratistaId\" = '{contratista}';";
+            return contexto.Database.ExecuteSqlRawAsync(sql);
+        }
+        var anular = $"\"Estado\" = 'Anulada', \"RetiradaPorUsuarioId\" = '{_administrador}', \"RetiradaEnUtc\" = now()";
+        async Task RechazaAsync(Guid contratista, string set, string porque)
+        {
+            var escribir = () => Escribir(contratista, set);
+            (await escribir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be(disparador, porque);
+        }
+
+        // Anular solo antes del alta: ni la que empezó hace días ni la que empieza hoy.
+        await RechazaAsync(_contratista, anular, "una participación ya empezada se retira, no se anula");
+        await RechazaAsync(_otroCliente, anular, "el día de alta ya cuenta como empezada");
+        (await Escribir(_segundaContratista, anular)).Should().Be(1, "la futura sí se anula");
+
+        // La Anulada es terminal: ni vuelve a Activa ni pasa a Retirada.
+        await RechazaAsync(_segundaContratista, "\"Estado\" = 'Activa', \"RetiradaPorUsuarioId\" = NULL, \"RetiradaEnUtc\" = NULL",
+            "una Anulada no vuelve a Activa");
+        await RechazaAsync(_segundaContratista, $"\"Estado\" = 'Retirada', \"FechaRetirada\" = '{hoy.AddDays(3):yyyy-MM-dd}'",
+            "una Anulada no pasa a Retirada");
+
+        // La Retirada también: ni se anula (perdería su fecha de retirada), ni cambia su salida, ni vuelve a Activa.
+        (await Escribir(_contratista,
+                $"\"Estado\" = 'Retirada', \"FechaRetirada\" = '{hoy:yyyy-MM-dd}', \"RetiradaPorUsuarioId\" = '{_administrador}', \"RetiradaEnUtc\" = now()"))
+            .Should().Be(1, "Activa → Retirada es la salida normal");
+        await RechazaAsync(_contratista, "\"Estado\" = 'Anulada', \"FechaRetirada\" = NULL", "anular una Retirada borraría su historial de presencia");
+        await RechazaAsync(_contratista, "\"FechaRetirada\" = \"FechaRetirada\" - 1", "la fecha de una retirada ya escrita no cambia");
+        await RechazaAsync(_contratista, $"\"RetiradaPorUsuarioId\" = '{Guid.NewGuid()}'", "ni quién la retiró");
+        await RechazaAsync(_contratista, "\"RetiradaEnUtc\" = now() - interval '1 day'", "ni cuándo");
+        await RechazaAsync(_contratista, "\"Estado\" = 'Activa', \"FechaRetirada\" = NULL, \"RetiradaPorUsuarioId\" = NULL, \"RetiradaEnUtc\" = NULL",
+            "una Retirada no vuelve a Activa");
+        (await Escribir(_contratista, $"\"Version\" = '{Guid.NewGuid()}'"))
+            .Should().Be(1, "la concurrencia optimista sigue pudiendo renovar la Version de una salida");
+
+        (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT p.prosecdef::text || '|' || array_to_string(p.proconfig, ';') AS "Value"
+                  FROM pg_proc p
+                 WHERE p.proname = 'participacion_contrato_acceso_salida_irreversible' AND p.pronamespace = 'public'::regnamespace
+                """).SingleAsync())
+            .Should().Be("false|search_path=pg_catalog, pg_temp", "como TR_ContratosAcceso_CierreIrreversible: sin SECURITY DEFINER y con search_path fijo");
+    }
+
+    [Fact]
+    public async Task Participaciones_el_runtime_no_borra_ni_cambia_las_coordenadas_y_soporte_solo_lee()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        foreach (var (sql, que) in new[]
+                 {
+                     ("DELETE FROM \"ParticipacionesContratoAcceso\";", "DELETE"),
+                     ($"UPDATE \"ParticipacionesContratoAcceso\" SET \"EmpresaContratistaId\" = '{_segundaContratista}';", "UPDATE de la Empresa"),
+                     ("UPDATE \"ParticipacionesContratoAcceso\" SET \"FechaAlta\" = \"FechaAlta\" - 1;", "UPDATE del alta"),
+                     ("UPDATE \"ParticipacionesContratoAcceso\" SET \"EstaEliminado\" = true;", "UPDATE de la baja lógica"),
+                 })
+        {
+            var escribir = () => contexto.Database.ExecuteSqlRawAsync(sql);
+            (await escribir.Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, $"cae_app_runtime no tiene {que}");
+        }
+
+        // El conjunto exacto, por tabla y por columna, de todo rol salvo el propietario, PUBLIC incluido (grantee 0, que no
+        // está en pg_roles): cualquier permiso de más (UPDATE de ContratoAccesoId, algo para aprovisionamiento o para
+        // PUBLIC, DELETE para soporte, un WITH GRANT OPTION) cambia esta lista.
+        (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
+                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END AS "Value"
+                  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE c.oid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner
+                UNION ALL
+                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type || ':' || att.attname
+                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END
+                  FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+                       CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+                 WHERE att.attrelid = 'public."ParticipacionesContratoAcceso"'::regclass AND a.grantee <> c.relowner
+                """).ToListAsync()).Should().BeEquivalentTo(
+            "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
+            "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:FechaRetirada", "cae_app_runtime:UPDATE:RetiradaPorUsuarioId",
+            "cae_app_runtime:UPDATE:RetiradaEnUtc", "cae_app_runtime:UPDATE:Version", "cae_app_runtime:UPDATE:TenantContratistaId");
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using (var catalogo = new NpgsqlCommand(
+                         "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.\"ParticipacionesContratoAcceso\"'::regclass",
+                         conexion))
+        {
+            ((bool)(await catalogo.ExecuteScalarAsync())!).Should().BeTrue("RLS activa y forzada también para el propietario");
+        }
+
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        var contextoFirmado = await ContextoRlsDePruebas.FirmarAsync(conexion, tenantId: _propietario.Id);
+        await using (var preparar = conexion.CreateCommand())
+        {
+            preparar.CommandText = "SELECT set_config('app.contexto', @contexto, true); SET LOCAL ROLE cae_app_soporte;";
+            preparar.Parameters.AddWithValue("contexto", contextoFirmado);
+            await preparar.ExecuteNonQueryAsync();
+        }
+        await using (var leer = conexion.CreateCommand())
+        {
+            leer.CommandText = "SELECT count(*) FROM \"ParticipacionesContratoAcceso\";";
+            ((long)(await leer.ExecuteScalarAsync())!).Should().Be(2, "Soporte lee las participaciones de su Tenant, y solo esas");
+        }
+        await using var escribirSoporte = conexion.CreateCommand();
+        escribirSoporte.CommandText = "UPDATE \"ParticipacionesContratoAcceso\" SET \"Estado\" = 'Retirada';";
+        (await FluentActions.Awaiting(() => escribirSoporte.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "la migración solo concede SELECT a cae_app_soporte");
+    }
+
+    /// <summary>
+    /// IN-44, parte 2b1 (D1): el vínculo con el Tenant TEC vive también en la participación. Mientras exista la columna del
+    /// contrato, la base lo copia solo a las participaciones de la Empresa contratista del contrato, al vincular y al dar de
+    /// alta; el vínculo de una participación se escribe una sola vez; y ni un UPDATE ni un INSERT directos del runtime
+    /// escriben otro valor que el del contrato (hallazgo MEDIA del revisor-puente: sin esto, contrato y participación podían
+    /// nombrar Tenants distintos para la misma Empresa contratista).
+    /// </summary>
+    [Fact]
+    public async Task Participaciones_el_Tenant_TEC_sigue_al_contrato_solo_en_las_de_su_Empresa_y_se_escribe_una_sola_vez_bajo_runtime()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tec = Guid.NewGuid();
+        var otroTec = Guid.NewGuid();
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _segundaContratista)).Should().Be(1);
+
+        // Solo literales del propio test.
+        Task<int> Ejecutar(string sql) => contexto.Database.ExecuteSqlRawAsync(sql);
+        Task<int> VincularContrato(Guid contrato, Guid tenant) =>
+            Ejecutar($"UPDATE \"ContratosAcceso\" SET \"TenantContratistaId\" = '{tenant}' WHERE \"Id\" = '{contrato}';");
+        Task<int> VincularParticipacion(Guid contrato, Guid contratista, string valor) =>
+            Ejecutar($"UPDATE \"ParticipacionesContratoAcceso\" SET \"TenantContratistaId\" = {valor} WHERE \"ContratoAccesoId\" = '{contrato}' AND \"EmpresaContratistaId\" = '{contratista}';");
+        Task<List<string>> VinculosAsync(Guid contrato) => contexto.Database.SqlQuery<string>($"""
+            SELECT p."EmpresaContratistaId"::text || '|' || COALESCE(p."TenantContratistaId"::text, 'sin vincular') AS "Value"
+              FROM "ParticipacionesContratoAcceso" p WHERE p."ContratoAccesoId" = {contrato}
+            """).ToListAsync();
+        async Task RechazaAsync(Func<Task<int>> escribir, string restriccion, string porque) =>
+            (await escribir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be(restriccion, porque);
+
+        Task<int> InsertarVinculada(Guid contratista, Guid tenant) => contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
+                "EmpresaContratistaId", "Estado", "FechaAlta", "TenantContratistaId", "Version", "CreadoEnUtc", "EstaEliminado")
+            VALUES ({Guid.NewGuid()}, {_propietario.Id}, {_contratoVigente}, {_cliente}, {contratista}, 'Activa', {hoy.AddDays(1)},
+                {tenant}, {Guid.NewGuid()}, now(), false);
+            """);
+        const string delContrato = "TR_ParticipacionesContratoAcceso_TenantContratistaDelContrato";
+
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, $"'{tec}'"), delContrato,
+            "la participación no se vincula antes que su contrato");
+
+        (await VincularContrato(_contratoVigente, tec)).Should().Be(1);
+        (await VinculosAsync(_contratoVigente)).Should().BeEquivalentTo(
+            [$"{_contratista}|{tec}", $"{_segundaContratista}|sin vincular"],
+            "vincular el contrato solo vincula las participaciones de su Empresa contratista");
+
+        const string unaVez = "TR_ParticipacionesContratoAcceso_TenantContratistaUnaVez";
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, $"'{otroTec}'"), unaVez, "el vínculo no cambia");
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _contratista, "NULL"), unaVez, "ni se vacía");
+        (await VincularParticipacion(_contratoVigente, _contratista, $"'{tec}'")).Should().Be(1, "reescribir el mismo valor no es un cambio");
+        await RechazaAsync(() => VincularParticipacion(_contratoVigente, _segundaContratista, $"'{otroTec}'"), delContrato,
+            "la participación de otra Empresa contratista todavía no admite vínculo");
+
+        // Una participación nueva de la Empresa contratista del contrato nace vinculada; la de otra Empresa, no.
+        (await Ejecutar($"""
+            UPDATE "ParticipacionesContratoAcceso"
+               SET "Estado" = 'Retirada', "FechaRetirada" = '{hoy:yyyy-MM-dd}', "RetiradaPorUsuarioId" = '{_administrador}', "RetiradaEnUtc" = now()
+             WHERE "ContratoAccesoId" = '{_contratoVigente}' AND "EmpresaContratistaId" = '{_contratista}';
+            """)).Should().Be(1);
+        await RechazaAsync(() => InsertarVinculada(_contratista, otroTec), delContrato,
+            "un INSERT con otro Tenant no desvía la participación de la Empresa contratista del contrato");
+        await RechazaAsync(() => InsertarVinculada(_otroCliente, otroTec), delContrato,
+            "ni vincula por su cuenta la de otra Empresa contratista");
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _contratista, hoy.AddDays(1))).Should().Be(1);
+        (await InsertarParticipacionAsync(contexto, _propietario.Id, _cliente, _otroCliente)).Should().Be(1);
+        (await VinculosAsync(_contratoVigente)).Should().BeEquivalentTo(
+            [$"{_contratista}|{tec}", $"{_contratista}|{tec}", $"{_segundaContratista}|sin vincular", $"{_otroCliente}|sin vincular"]);
+
+        // Un contrato que se guarda ya vinculado, con su primera participación en el mismo SaveChanges (así siembra la demo):
+        // EF inserta el contrato antes que la participación, y esta nace con el Tenant TEC del contrato.
+        var yaVinculado = ContratoAcceso.Crear(_cliente, _centro, _contratista, hoy, null, null);
+        yaVinculado.VincularTenantContratista(tec);
+        contexto.ContratosAcceso.Add(yaVinculado);
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(yaVinculado.Id)).Should().Equal($"{_contratista}|{tec}");
+
+        // IN-44, parte 2c1: un contrato cargado con sus participaciones, como queda en el contexto del circuito, y vinculado
+        // después. El dominio refleja el Tenant TEC en la participación rastreada, EF no envía esa columna en la
+        // actualización (PropertySaveBehavior.Ignore) y la fila la escribe el disparador del contrato. Si EF la enviara y su
+        // orden llegara antes que la del contrato, el disparador de la participación la rechazaría.
+        var sinVincular = ContratoAcceso.Crear(_cliente, _centro, _contratista, hoy, null, null);
+        contexto.ContratosAcceso.Add(sinVincular);
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(sinVincular.Id)).Should().Equal($"{_contratista}|sin vincular");
+        contexto.ChangeTracker.Clear();
+        var cargado = await contexto.ContratosAcceso.AsTracking().Include(c => c.Participaciones).SingleAsync(c => c.Id == sinVincular.Id);
+        cargado.VincularTenantContratista(tec);
+        cargado.Participaciones.Should().ContainSingle().Which.TenantContratistaId.Should().Be(tec, "el agregado en memoria dice lo mismo que dirá la fila");
+        await contexto.SaveChangesAsync();
+        (await VinculosAsync(sinVincular.Id)).Should().Equal($"{_contratista}|{tec}");
+
+        (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT p.proname || '|' || p.prosecdef::text || '|' || array_to_string(p.proconfig, ';') AS "Value"
+                  FROM pg_proc p
+                 WHERE p.pronamespace = 'public'::regnamespace
+                   AND p.proname IN ('participacion_contrato_acceso_tenant_contratista', 'contrato_acceso_copia_tenant_contratista')
+                """).ToListAsync())
+            .Should().BeEquivalentTo(
+                [
+                    "participacion_contrato_acceso_tenant_contratista|false|search_path=pg_catalog, pg_temp",
+                    "contrato_acceso_copia_tenant_contratista|false|search_path=pg_catalog, pg_temp",
+                ],
+                "sin SECURITY DEFINER y con search_path fijo: escriben con los permisos y la RLS de quien ejecuta");
+
+        // Otro Tenant no ve ni vincula las participaciones del Tenant propietario.
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        (await ajeno.Database.ExecuteSqlAsync(
+                $"UPDATE \"ParticipacionesContratoAcceso\" SET \"TenantContratistaId\" = {otroTec} WHERE \"ContratoAccesoId\" = {_contratoVigente};"))
+            .Should().Be(0, "la RLS oculta las participaciones de otro Tenant");
+    }
+
+    [Fact]
+    public async Task Participaciones_borrar_el_contrato_con_la_identidad_de_la_retirada_las_borra()
+    {
+        await using var bootstrap = Contexto(_propietario.Id);
+        (await bootstrap.Database.SqlQueryRaw<bool>(
+                "SELECT (rolsuper OR rolbypassrls) AS \"Value\" FROM pg_roles WHERE rolname = current_user").SingleAsync())
+            .Should().BeTrue("la retirada usa la identidad de bootstrap, que salta RLS");
+        (await bootstrap.Database.SqlQueryRaw<string>(
+                "SELECT confdeltype::text AS \"Value\" FROM pg_constraint WHERE conname = 'FK_ParticipacionesContratoAcceso_ContratosAcceso_TenantId_Cont~'")
+            .SingleAsync()).Should().Be("c", "la FK de la participación hacia el contrato es ON DELETE CASCADE");
+
+        (await bootstrap.Database.ExecuteSqlAsync($"DELETE FROM \"ContratosAcceso\" WHERE \"Id\" = {_contratoVigente};"))
+            .Should().Be(1, "la participación no bloquea el borrado de su contrato");
+
+        (await bootstrap.ParticipacionesContratoAcceso.IgnoreQueryFilters().Select(p => p.ContratoAccesoId).ToListAsync())
+            .Should().BeEquivalentTo([_contratoCaducado, _contratoAjeno], "solo se van las del contrato borrado");
+    }
+
+    private Task<int> InsertarParticipacionAsync(
+        CaeManagerDbContext contexto, Guid tenant, Guid cliente, Guid contratista, DateOnly? fechaAlta = null) =>
+        contexto.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ParticipacionesContratoAcceso" ("Id", "TenantId", "ContratoAccesoId", "ClienteEmpresarialId",
+                "EmpresaContratistaId", "Estado", "FechaAlta", "Version", "CreadoEnUtc", "EstaEliminado")
+            VALUES ({Guid.NewGuid()}, {tenant}, {_contratoVigente}, {cliente}, {contratista}, 'Activa', {fechaAlta ?? DiaDeNegocio.Hoy()},
+                {Guid.NewGuid()}, now(), false);
+            """);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

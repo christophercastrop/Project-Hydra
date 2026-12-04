@@ -1,0 +1,152 @@
+using System.Text.RegularExpressions;
+using CaeManager.Migrations.PostgreSQL.Migrations;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+namespace CaeManager.Architecture.Tests;
+
+/// <summary>
+/// IN-44, parte 2b3, sin base de datos: la migración <see cref="LecturaInboundPorParticipacion"/> reescribe cinco funciones de
+/// la lectura Inbound entre Tenants para que el Tenant de la Empresa contratista (Tenant TEC) salga de la participación y no
+/// de la columna de compatibilidad del contrato. Aquí se fija el texto que una revisión podría romper sin ponerla en rojo en
+/// local: qué cambia en cada función, que no cambia nada más y a qué vuelve el Down. Qué devuelven bajo
+/// <c>cae_app_runtime</c> lo mide la suite de integración, solo en CI.
+/// </summary>
+public class LecturaInboundPorParticipacionTests
+{
+    private static List<string> Up => SqlDe(new LecturaInboundPorParticipacion().UpOperations);
+
+    private static List<string> Down => SqlDe(new LecturaInboundPorParticipacion().DownOperations);
+
+    private static List<string> SqlDe(IReadOnlyList<MigrationOperation> operaciones)
+    {
+        operaciones.Should().AllBeOfType<SqlOperation>("la migración solo reescribe funciones: ni tablas, ni columnas, ni índices");
+        return [.. operaciones.Cast<SqlOperation>().Select(o => o.Sql)];
+    }
+
+    private static string Plano(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
+
+    [Fact]
+    public void El_Up_reescribe_la_auxiliar_y_las_cuatro_lecturas_inversas_sin_tocar_privilegios_ni_politicas()
+    {
+        Up.Should().HaveCount(5);
+        Up[0].Should().Be(LecturaInboundPorParticipacion.AuxiliarPorParticipacion);
+        Up.Skip(1).Should().Equal(LecturaInboundPorParticipacion.LecturasInversas.Select(LecturaInboundPorParticipacion.PorParticipacion));
+        Up.Select(sql => Regex.Match(sql, @"^CREATE OR REPLACE FUNCTION public\.(\w+)\(").Groups[1].Value).Should().Equal(
+            "app_inbound_tenant_contratista_del_contrato", "app_inbound_tec_requerimientos", "app_inbound_tec_veredictos",
+            "app_inbound_tec_credenciales", "app_inbound_tec_ingresos");
+
+        foreach (var sql in Up.Concat(Down))
+        {
+            Regex.Matches(sql, @"\bCREATE\s").Should().ContainSingle("cada sentencia reescribe una función y nada más");
+            Regex.Matches(sql, @"\b(GRANT|REVOKE|DROP|ALTER|POLICY)\b").Should().BeEmpty(
+                "CREATE OR REPLACE conserva propietario y privilegios; la migración no concede, retira ni borra nada");
+            sql.TrimEnd().Should().EndWith("$$;", "después del cuerpo de la función no hay nada");
+        }
+    }
+
+    [Fact]
+    public void Cada_lectura_inversa_solo_cambia_el_filtro_del_Tenant_TEC_por_la_participacion_vigente()
+    {
+        foreach (var original in LecturaInboundPorParticipacion.LecturasInversas)
+        {
+            var porContrato = LecturaInboundPorParticipacion.PorContrato(original);
+            var porParticipacion = LecturaInboundPorParticipacion.PorParticipacion(original);
+
+            // El texto de partida es el de la migración que creó la función, sin el REVOKE y el GRANT del final.
+            var creacion = porContrato.Replace("CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ");
+            original.Should().StartWith(creacion);
+            Plano(original[creacion.Length..]).Should().MatchRegex(
+                @"^REVOKE ALL ON FUNCTION [^;]+ FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento; GRANT EXECUTE ON FUNCTION [^;]+ TO cae_app_runtime;$");
+
+            Regex.Matches(porContrato, Regex.Escape(LecturaInboundPorParticipacion.FiltroPorContrato)).Should().ContainSingle();
+            porContrato.Should().NotContain("ParticipacionesContratoAcceso");
+
+            porParticipacion.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato,
+                "la columna de compatibilidad del contrato ya no decide quién lee");
+            Regex.Matches(porParticipacion, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec))
+                .Should().ContainSingle();
+            porParticipacion.Replace(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, LecturaInboundPorParticipacion.FiltroPorContrato)
+                .Should().Be(porContrato, "fuera de ese filtro, la firma, las guardas, el gate y el resto del cuerpo son los mismos");
+
+            // Los nombres que usa el filtro nuevo existen en las cuatro funciones y valen lo que el filtro supone.
+            porParticipacion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+                .And.Contain("v_tec := public.app_ctx_tenant_id();")
+                .And.Contain("v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;")
+                .And.Contain("public.\"ContratosAcceso\" c");
+        }
+    }
+
+    [Fact]
+    public void La_participacion_vigente_es_la_de_D3_y_es_del_Tenant_TEC_del_contexto_firmado()
+    {
+        // D3 (DECISION_LOG 2026-12-02): empezada y Activa, o Retirada con hoy anterior a su retirada. La Anulada y la eliminada, nunca.
+        Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec).Should().Be(
+            "EXISTS (SELECT 1 FROM public.\"ParticipacionesContratoAcceso\" pa"
+            + " WHERE pa.\"TenantId\" = c.\"TenantId\" AND pa.\"ContratoAccesoId\" = c.\"Id\""
+            + " AND pa.\"TenantContratistaId\" = v_tec"
+            + " AND NOT pa.\"EstaEliminado\""
+            + " AND pa.\"FechaAlta\" <= v_hoy"
+            + " AND (pa.\"Estado\" = 'Activa' OR (pa.\"Estado\" = 'Retirada' AND v_hoy < pa.\"FechaRetirada\")))");
+    }
+
+    [Fact]
+    public void La_auxiliar_devuelve_el_Tenant_TEC_de_las_participaciones_vigentes_y_con_mas_de_uno_falla_cerrada()
+    {
+        var auxiliar = Plano(LecturaInboundPorParticipacion.AuxiliarPorParticipacion);
+        var anterior = Plano(LecturaInboundPorParticipacion.AuxiliarPorContrato);
+
+        auxiliar.Should().Contain(
+                "SELECT CASE WHEN count(DISTINCT pa.\"TenantContratistaId\") = 1 THEN (array_agg(pa.\"TenantContratistaId\"))[1] END",
+                "con participaciones vigentes de más de un Tenant TEC no elige ninguno: NULL cierra la lectura del Tenant TCE")
+            .And.Contain("JOIN public.\"ParticipacionesContratoAcceso\" pa ON pa.\"TenantId\" = c.\"TenantId\" AND pa.\"ContratoAccesoId\" = c.\"Id\"")
+            .And.Contain(
+                "AND pa.\"TenantContratistaId\" IS NOT NULL AND NOT pa.\"EstaEliminado\" AND pa.\"FechaAlta\" <= p_hoy"
+                + " AND (pa.\"Estado\" = 'Activa' OR (pa.\"Estado\" = 'Retirada' AND p_hoy < pa.\"FechaRetirada\"))")
+            .And.NotContain("c.\"TenantContratistaId\"", "la columna de compatibilidad del contrato ya no se lee")
+            .And.NotContain("SECURITY DEFINER", "la auxiliar sigue leyendo con la identidad de la función pública que la llama");
+
+        // Lo demás no cambia: firma, lenguaje, volatilidad, search_path, filtros del contrato y gate de la línea Inbound.
+        var cabecera = anterior[..anterior.IndexOf("SELECT c.\"TenantContratistaId\"", StringComparison.Ordinal)];
+        auxiliar.Should().StartWith(cabecera);
+        var desdeElContrato = anterior[anterior.IndexOf("WHERE c.\"TenantId\" = p_lector", StringComparison.Ordinal)..];
+        var filtrosDelContrato = desdeElContrato[..desdeElContrato.IndexOf(" AND c.\"TenantContratistaId\" IS NOT NULL", StringComparison.Ordinal)];
+        var gate = desdeElContrato[desdeElContrato.IndexOf(" AND EXISTS (SELECT 1 FROM public.\"ProductosContratados\"", StringComparison.Ordinal)..];
+        filtrosDelContrato.Should().Contain("c.\"Estado\" IN ('Activo', 'Finalizado')").And.Contain("c.\"FechaCierreReal\"");
+        auxiliar.Should().Contain(filtrosDelContrato).And.EndWith(gate);
+    }
+
+    [Fact]
+    public void Ninguna_otra_migracion_redefine_las_lecturas_inversas_que_esta_reescribe_desde_su_texto_de_creacion()
+    {
+        // El Up parte de la constante de la migración que creó cada lectura inversa, no de la definición vigente. Una
+        // migración intermedia que redefiniera una de ellas quedaría revertida en silencio; una posterior tiene que partir
+        // del texto por participación. Quien añada una, que la apunte aquí después de comprobarlo. Solo cuentan las cuatro
+        // que reescribe: otras funciones app_inbound_tec_* (las de B-09a2) no las toca esta migración.
+        var definidoras = typeof(LecturaInboundPorParticipacion).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
+            .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
+                .Any(o => Regex.IsMatch(
+                    o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_tec_(requerimientos|veredictos|credenciales|ingresos)""?\s*\(",
+                    RegexOptions.IgnoreCase)))
+            .Select(t => t.Name);
+
+        definidoras.Should().BeEquivalentTo(
+            nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
+            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion));
+    }
+
+    [Fact]
+    public void El_Down_devuelve_las_cinco_funciones_al_texto_anterior()
+    {
+        Down.Should().HaveCount(5);
+        Down.Take(4).Should().Equal(LecturaInboundPorParticipacion.LecturasInversas.Select(LecturaInboundPorParticipacion.PorContrato),
+            "primero las lecturas inversas, que dejan de leer la participación");
+        Down[4].Should().Be(LecturaInboundPorParticipacion.AuxiliarPorContrato);
+
+        var delReloj = new GateInboundConRelojDeEvaluacion().UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
+        Plano(LecturaInboundPorParticipacion.AuxiliarPorContrato).Should().Be(Plano(delReloj),
+            "la auxiliar anterior es la que dejó la migración del reloj de evaluación");
+    }
+}
