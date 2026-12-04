@@ -23,7 +23,9 @@ internal sealed record RequisitoValorado(
 /// <summary>
 /// La única definición de «un requisito está al día» de Inbound: qué requisitos bloquean en un Centro, y el valor de cada uno con
 /// las evidencias Aceptadas del sujeto. La comparten <see cref="EvaluadorAptitudInbound"/> («Aptos hoy» y la portería) y el informe
-/// de cumplimiento, de modo que ninguno tiene un segundo criterio. Extraído del Evaluador sin cambiar ninguna regla (IN-53a).
+/// de cumplimiento, de modo que ninguno tiene un segundo criterio. Se extrajo del Evaluador sin cambiar ninguna regla (IN-53a);
+/// después, IN-44 (parte 2c1) le añadió la regla de qué contratos cuentan por participación. El informe todavía no separa el
+/// recuento por Tenant TEC (#116).
 /// No autoriza nada: quien lo usa comprueba antes la capacidad y el alcance.
 /// </summary>
 internal static class ValoradorRequisitoInbound
