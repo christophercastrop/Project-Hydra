@@ -9,7 +9,7 @@ namespace CaeManager.Infrastructure.Importacion;
 /// <summary>
 /// Puerta de entrada de todo .xlsx subido, antes de pasárselo a ClosedXML.
 ///
-/// Un .xlsx es un .zip, y el tope de la pantalla de importación (5 / 20 MB)
+/// Un .xlsx es un .zip, y el tope de la pantalla de importación (5 / 10 MB)
 /// acota el archivo comprimido, no lo que sale de él: un paquete diminuto
 /// puede declarar gigabytes de XML (bomba de descompresión) y ClosedXML lo
 /// cargaría entero en memoria dentro del proceso web único que atiende a todos
@@ -29,7 +29,7 @@ public static class InspectorXlsxSeguro
     /// cadenas compartidas, temas, relaciones); con cien hojas no pasa de
     /// ~120. Mil deja un margen holgado y frena los paquetes con decenas de
     /// miles de entradas. El directorio central ya se ha leído al comprobarlo,
-    /// pero con un paquete de 20 MB como mucho ese coste queda acotado.
+    /// pero con un paquete de 10 MB como mucho (LimitesArchivoSubido) ese coste queda acotado.
     /// </summary>
     public const int MaximoEntradas = 1_000;
 

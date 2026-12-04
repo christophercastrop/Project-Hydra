@@ -1,13 +1,18 @@
+using System.Collections;
 using System.Data;
 using System.Data.Common;
+using System.Linq.Expressions;
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 
@@ -81,7 +86,120 @@ public class TransaccionDeComandoReintentoAlcanceTests
         registro.Confirmadas.Should().Be(1);
     }
 
+    /// <summary>
+    /// Revisión Codex de la PR de <c>MemoParametrosSistema</c> (hallazgo MEDIO): el memo de la fila de ParametrosSistema es
+    /// del ámbito, no de la transacción. Si el primer intento lo llena y falla de forma transitoria, y otro circuito cambia los
+    /// umbrales antes del reintento, el reintento tiene que leer los umbrales nuevos: con los viejos escribiría un estado
+    /// materializado incoherente que ninguna caducidad posterior corrige.
+    /// </summary>
+    [Fact]
+    public async Task El_reintento_lee_los_umbrales_cambiados_entre_intentos_y_no_los_memoizados_en_el_intento_deshecho()
+    {
+        var tenant = new TenantActualAmbiental { TenantId = Guid.NewGuid() };
+        var configuracion = new ConfiguracionEnMemoria(tenant.TenantId!.Value, ambar: 30, rojo: 7);
+        var memo = new MemoParametrosSistema(new UsuarioDePrueba(Guid.NewGuid(), tenant.TenantId!.Value), tenant);
+        var registro = new RegistroTransacciones();
+        using var contexto = CrearContextoSinServidor(registro);
+        var umbralesLeidos = new List<int>();
+
+        var resultado = await new TransaccionDeComando(contexto, new InvalidadorAlcanceInerte(), [memo]).EjecutarAsync(async ct =>
+        {
+            // Dos lecturas por intento, como el estado de Centro y sus pares: la segunda sale del memo.
+            umbralesLeidos.Add((await configuracion.LeerParametrosSistemaAsync(memo, ct)).UmbralAmbarDias);
+            umbralesLeidos.Add((await configuracion.LeerParametrosSistemaAsync(memo, ct)).UmbralAmbarDias);
+            if (umbralesLeidos.Count == 2)
+            {
+                // Otro circuito confirma umbrales nuevos y la conexión de este cae antes de confirmar.
+                configuracion.Reemplazar(ambar: 45, rojo: 10);
+                throw new FalloTransitorio();
+            }
+            return Result.Exito();
+        });
+
+        resultado.EsExitoso.Should().BeTrue();
+        registro.Confirmadas.Should().Be(1);
+        umbralesLeidos.Should().Equal([30, 30, 45, 45],
+            "el reintento calcula con los umbrales de ahora, no con los que el memo guardó en el intento deshecho");
+        configuracion.Lecturas.Should().Be(2, "control del instrumento: dentro de un intento el memo sí reutiliza la fila");
+    }
+
     private static TenantActualAmbiental Tenant() => new() { TenantId = Guid.NewGuid() };
+
+    private sealed class UsuarioDePrueba(Guid usuarioId, Guid tenantOrigenId) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(usuarioId);
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("GestorCae");
+        public Task<string?> ObtenerRolOrigenAsync() => ObtenerRolEfectivoAsync();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(tenantOrigenId);
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+    }
+
+    /// <summary>La fila de ParametrosSistema de un Tenant, leída sin seguimiento y contando cada consulta.</summary>
+    private sealed class ConfiguracionEnMemoria : IConfiguracionQueryContext
+    {
+        private readonly Guid _tenantId;
+        private ParametroSistema _fila = null!;
+
+        public ConfiguracionEnMemoria(Guid tenantId, int ambar, int rojo)
+        {
+            _tenantId = tenantId;
+            Reemplazar(ambar, rojo);
+        }
+
+        public int Lecturas { get; private set; }
+
+        public void Reemplazar(int ambar, int rojo)
+        {
+            var fila = new ParametroSistema(ambar, rojo);
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(fila, _tenantId);
+            _fila = fila;
+        }
+
+        public IQueryable<ParametroSistema> ParametrosSistema
+        {
+            get
+            {
+                Lecturas++;
+                return new ConsultaAsincrona<ParametroSistema>(new[] { _fila }.AsQueryable());
+            }
+        }
+
+        public IQueryable<PreferenciaDashboardUsuario> PreferenciasDashboardUsuario => throw new NotSupportedException();
+        public IQueryable<FiltroGuardado> FiltrosGuardados => throw new NotSupportedException();
+        public IQueryable<OrdenCajasFicha> OrdenesCajasFicha => throw new NotSupportedException();
+        public IQueryable<EstadoAutomatizacion> EstadosAutomatizacion => throw new NotSupportedException();
+    }
+
+    private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    {
+        public Type ElementType => typeof(T);
+        public Expression Expression => interna.Expression;
+        public IQueryProvider Provider => new ProveedorAsincrono(interna.Provider);
+        public IEnumerator<T> GetEnumerator() => interna.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => new EnumeradorAsincrono<T>(GetEnumerator());
+    }
+
+    private sealed class ProveedorAsincrono(IQueryProvider interno) : IAsyncQueryProvider
+    {
+        public IQueryable CreateQuery(Expression expression) => throw new NotSupportedException();
+        public IQueryable<TElement> CreateQuery<TElement>(Expression expression) => new ConsultaAsincrona<TElement>(interno.CreateQuery<TElement>(expression));
+        public object? Execute(Expression expression) => interno.Execute(expression);
+        public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
+        public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default)
+        {
+            var tipoResultado = typeof(TResult).GetGenericArguments()[0];
+            var resultado = interno.Execute(expression);
+            return (TResult)typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(tipoResultado).Invoke(null, [resultado])!;
+        }
+    }
+
+    private sealed class EnumeradorAsincrono<T>(IEnumerator<T> interno) : IAsyncEnumerator<T>
+    {
+        public T Current => interno.Current;
+        public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(interno.MoveNext());
+        public ValueTask DisposeAsync() { interno.Dispose(); return ValueTask.CompletedTask; }
+    }
 
     private static CaeManagerDbContext CrearContextoSinServidor(RegistroTransacciones registro)
     {
