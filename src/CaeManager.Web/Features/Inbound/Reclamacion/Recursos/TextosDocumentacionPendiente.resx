@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Documentación pendiente</value>
+  </data>
+  <data name="Grupo" xml:space="preserve">
+    <value>Validación</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>Lo que le falta a cada Empresa contratista y lo que vence en los próximos 30 días.</value>
+  </data>
+  <data name="Resumen" xml:space="preserve">
+    <value>Documentos pendientes: {0} · Próximos a vencer: {1}</value>
+  </data>
+  <data name="AvisoSinEnvio" xml:space="preserve">
+    <value>El envío de la reclamación por correo llegará más adelante. Hoy puedes ver aquí lo que le falta a cada Empresa contratista.</value>
+  </data>
+  <data name="BuscadorEtiqueta" xml:space="preserve">
+    <value>Buscar Empresa contratista</value>
+  </data>
+  <data name="BuscadorPlaceholder" xml:space="preserve">
+    <value>Filtrar por Empresa contratista</value>
+  </data>
+  <data name="ColEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="ColPendientes" xml:space="preserve">
+    <value>Pendientes</value>
+  </data>
+  <data name="ColProximos" xml:space="preserve">
+    <value>Próximos a vencer</value>
+  </data>
+  <data name="ColAcciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="PendientesUno" xml:space="preserve">
+    <value>1 documento obligatorio</value>
+  </data>
+  <data name="PendientesVarios" xml:space="preserve">
+    <value>{0} documentos obligatorios</value>
+  </data>
+  <data name="PendientesEnTolerancia" xml:space="preserve">
+    <value>{0} en tolerancia</value>
+  </data>
+  <data name="Ninguno" xml:space="preserve">
+    <value>Ninguno</value>
+  </data>
+  <data name="ProximosEnRango" xml:space="preserve">
+    <value>{0} en los próximos 30 días</value>
+  </data>
+  <data name="VerDocumentos" xml:space="preserve">
+    <value>Ver documentos</value>
+  </data>
+  <data name="OcultarDocumentos" xml:space="preserve">
+    <value>Ocultar documentos</value>
+  </data>
+  <data name="VerDocumentosDe" xml:space="preserve">
+    <value>Ver documentos de {0}</value>
+  </data>
+  <data name="OcultarDocumentosDe" xml:space="preserve">
+    <value>Ocultar documentos de {0}</value>
+  </data>
+  <data name="ReclamarA" xml:space="preserve">
+    <value>Reclamar documentación a {0}</value>
+  </data>
+  <data name="Reclamar" xml:space="preserve">
+    <value>Reclamar documentación</value>
+  </data>
+  <data name="DetallePendientes" xml:space="preserve">
+    <value>Documentos pendientes</value>
+  </data>
+  <data name="DetalleProximos" xml:space="preserve">
+    <value>Próximos a vencer</value>
+  </data>
+  <data name="SujetoEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="SujetoTrabajador" xml:space="preserve">
+    <value>Trabajador: {0}</value>
+  </data>
+  <data name="TrabajadorSinNombre" xml:space="preserve">
+    <value>Trabajador sin nombre disponible</value>
+  </data>
+  <data name="CausaSinDocumento" xml:space="preserve">
+    <value>Sin documento validado</value>
+  </data>
+  <data name="CausaVencido" xml:space="preserve">
+    <value>Vencido</value>
+  </data>
+  <data name="CausaVencidoEl" xml:space="preserve">
+    <value>Vencido el {0}</value>
+  </data>
+  <data name="CausaSinFecha" xml:space="preserve">
+    <value>Sin fecha de vencimiento</value>
+  </data>
+  <data name="CausaSinAcreditar" xml:space="preserve">
+    <value>Sin acreditar</value>
+  </data>
+  <data name="ToleranciaEl" xml:space="preserve">
+    <value>Vencido el {0}, en tolerancia</value>
+  </data>
+  <data name="VenceEl" xml:space="preserve">
+    <value>Vence el {0}</value>
+  </data>
+  <data name="EnDias" xml:space="preserve">
+    <value>En {0} días</value>
+  </data>
+  <data name="EnUnDia" xml:space="preserve">
+    <value>Mañana</value>
+  </data>
+  <data name="VenceHoy" xml:space="preserve">
+    <value>Vence hoy</value>
+  </data>
+  <data name="VenceEnRango" xml:space="preserve">
+    <value>Vence en los próximos 30 días</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se pudo cargar la documentación pendiente</value>
+  </data>
+  <data name="ErrorCargaDetalle" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="BotonReintentar" xml:space="preserve">
+    <value>Reintentar la carga</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>No hay documentación pendiente en tu cartera</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Aquí solo aparecen las Empresas contratistas de tu cartera a las que les falta un documento obligatorio o se les vence alguno en los próximos 30 días.</value>
+  </data>
+  <data name="SinCoincidenciaTitulo" xml:space="preserve">
+    <value>Ninguna Empresa contratista coincide con el filtro</value>
+  </data>
+  <data name="SinCoincidenciaDescripcion" xml:space="preserve">
+    <value>Prueba con otro nombre o quita el filtro.</value>
+  </data>
+  <data name="QuitarFiltros" xml:space="preserve">
+    <value>Quitar los filtros</value>
+  </data>
+</root>
