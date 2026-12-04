@@ -21,16 +21,16 @@ name: Seguridad del código
 # fichero; SBOM y ZAP informan y dejan evidencia, pero no bloquean.
 #
 # En el repositorio personal no hay protección de rama, ni rulesets, ni cola de
-# fusión (privado en Free): ningún check es `required` y mirar el agregador en
-# verde antes de fusionar es disciplina, no una regla de GitHub. Lo que sigue
-# describe cómo estaba montado en HydraProyect y cómo debe seguir funcionando si
-# vuelven la protección y la cola: `CodeQL (resultado)` era obligatorio, así que
-# este workflow DEBE correr en `merge_group` (la cola espera ahí los checks
-# obligatorios y, sin el disparador, se quedaría colgada en silencio para todas
-# las PR). En `merge_group` CodeQL analiza pero no sube el SARIF
-# (`upload: never`): la subida solo tiene sentido sobre la rama o la PR, y un
-# fallo de subida no debe expulsar de la cola un cambio cuyo código no tiene
-# nada. Los hallazgos se publican en el run de la PR y en el push a main.
+# fusión (cuenta Free): ningún check es `required` y mirar el agregador en
+# verde antes de fusionar es disciplina, no una regla de GitHub. Por eso el
+# disparador `merge_group` está fuera desde el 2026-12-02 (sin cola el evento no
+# llega). Si vuelven la protección y la cola y `CodeQL (resultado)` vuelve a ser
+# obligatorio, este workflow DEBE correr otra vez en `merge_group` (la cola
+# espera ahí los checks obligatorios y, sin el disparador, se quedaría colgada
+# en silencio para todas las PR). En `merge_group` CodeQL analiza pero no sube
+# el SARIF (`upload: never`): la subida solo tiene sentido sobre la rama o la
+# PR, y un fallo de subida no debe expulsar de la cola un cambio cuyo código no
+# tiene nada. Los hallazgos se publican en el run de la PR y en el push a main.
 #
 # El check que se mira es el job agregador, no los de la matriz: el nombre del
 # agregador es estable aunque cambien los lenguajes, y un job de matriz saltado
@@ -56,7 +56,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  merge_group:
+  # Sin `merge_group` desde el 2026-12-02: sin cola de fusión el evento no llega
+  # (ver el `on:` de ci.yml). Si vuelve la cola, se devuelve aquí también.
   # Semanal: CodeQL actualiza sus consultas y ZAP sus reglas aunque el código
   # no cambie.
   schedule:
