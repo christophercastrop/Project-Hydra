@@ -732,11 +732,11 @@ public class EvidenciasInboundTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task La_cola_decide_la_autoridad_contrato_a_contrato_y_no_lee_el_contrato_de_un_Cliente_empresarial_fuera_de_cartera(
+    public async Task La_cola_decide_la_autoridad_de_cada_contrato_y_no_lee_el_contrato_de_un_Cliente_empresarial_fuera_de_cartera(
         bool elAjenoVaPrimero)
     {
         // Mismo Tenant TCE, otro Cliente empresarial que la Asignación de Cartera no cubre: la función SQL no mira la cartera,
-        // así que solo esta comprobación, en cada contrato, separa a los dos. Se prueba en los dos órdenes.
+        // así que solo la autoridad de cada contrato (LegiblesAsync, en la consulta) separa a los dos. Se prueba en los dos órdenes.
         var otroCliente = Guid.NewGuid();
         var centroAjeno = new Centro(otroCliente, otroCliente, nombre: "Almacén ajeno", codigoCentro: "AJ-1",
             direccion: "Calle de prueba, 2", contacto: null, contratoVigenteHasta: null);
@@ -753,6 +753,109 @@ public class EvidenciasInboundTests
         cola.Should().NotBeEmpty().And.OnlyContain(c => c.ContratoAccesoId == _contrato.Id);
         _lector.ContratosLeidos.Should().NotContain(ajeno.Id, "el contrato fuera de cartera no se lee ni deja traza")
             .And.Contain(_contrato.Id, "el de la cartera sí, esté antes o después");
+    }
+
+    private ObtenerColaValidacionInboundQueryHandler ColaCon(AlcanceDatosServiceFalso alcance, string? rol = "GestorCae") =>
+        new(_contratos, alcance, new UsuarioConRol(rol), _lector,
+            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
+
+    private ContratoAcceso ContratoDeOtroClienteEmpresarial()
+    {
+        var otroCliente = Guid.NewGuid();
+        var centroAjeno = new Centro(otroCliente, otroCliente, nombre: "Almacén ajeno", codigoCentro: "AJ-2",
+            direccion: "Calle de prueba, 4", contacto: null, contratoVigenteHasta: null);
+        _centros.ListaCentros.Add(centroAjeno);
+        var ajeno = ContratoAcceso.Crear(otroCliente, centroAjeno.Id, _empresas.ListaEmpresas[0].Id, new DateOnly(2026, 3, 1), null, null);
+        ajeno.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(ajeno);
+        return ajeno;
+    }
+
+    [Fact]
+    public async Task La_cola_con_la_cartera_sin_recorte_lista_tambien_el_contrato_de_otro_Cliente_empresarial()
+    {
+        // Rama «cartera nula» de LegiblesAsync (H-5): sin recorte entran todos los contratos del Tenant, como con PuedeLeerAsync.
+        var ajeno = ContratoDeOtroClienteEmpresarial();
+
+        var cola = await ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Select(c => c.ContratoAccesoId).Should().Contain([_contrato.Id, ajeno.Id]);
+        _lector.ContratosLeidos.Should().Contain([_contrato.Id, ajeno.Id]);
+    }
+
+    [Fact]
+    public async Task La_cola_con_la_cartera_vacia_esta_vacia_y_no_toca_el_lector()
+    {
+        // Una lista vacía no es «sin recorte»: no ve ningún contrato (H-5, la rama que sería una fuga si se confundiera con null).
+        ContratoDeOtroClienteEmpresarial();
+
+        var cola = await ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
+            .Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty("sin contratos legibles no se deja traza en el Tenant de la Empresa contratista");
+    }
+
+    public static TheoryData<string?, string> CasosDeParidad()
+    {
+        var datos = new TheoryData<string?, string>();
+        foreach (var rol in new[] { "GestorCae", "Consulta", "Cliente", null })
+            foreach (var cartera in new[] { "sin recorte", "vacia", "la suya", "otra" })
+                datos.Add(rol, cartera);
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosDeParidad))]
+    public async Task LegiblesAsync_da_para_cada_contrato_lo_mismo_que_PuedeLeerAsync(string? rol, string cartera)
+    {
+        // «Quien cambie una tiene que cambiar la otra»: la forma de lista y la de un contrato deciden igual para cada rol y
+        // cada forma de cartera, también con un contrato de otro Cliente empresarial en el mismo Tenant.
+        var ajeno = ContratoDeOtroClienteEmpresarial();
+        var alcance = cartera switch
+        {
+            "sin recorte" => new AlcanceDatosServiceFalso(tieneAccesoTotal: true),
+            "vacia" => new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []),
+            "la suya" => Alcance(_cliente),
+            _ => Alcance(Guid.NewGuid()),
+        };
+        var usuario = new UsuarioConRol(rol);
+
+        var legibles = (await LecturaInboundAutoridad.LegiblesAsync(_contratos.ContratosAcceso, alcance, usuario, CancellationToken.None))
+            .Select(c => c.Id).ToList();
+
+        foreach (var contrato in new[] { _contrato, ajeno })
+        {
+            var puede = await LecturaInboundAutoridad.PuedeLeerAsync(contrato.Id, _contratos, alcance, usuario, CancellationToken.None);
+            legibles.Contains(contrato.Id).Should().Be(puede, $"rol {rol ?? "ninguno"}, cartera {cartera}, contrato {contrato.Id}");
+        }
+    }
+
+    [Fact]
+    public async Task La_cola_con_dos_contratos_cita_la_Empresa_y_el_Centro_de_cada_uno_y_no_mezcla_sus_evidencias()
+    {
+        // H-5: las evidencias, las Empresas contratistas y los Centros se leen una vez para todos los contratos. Cada fila tiene
+        // que seguir llevando los de su contrato, y una evidencia de un contrato no quita el Documento de la cola del otro.
+        var otraEmpresa = new Empresa("Otra contratista", "A58818501");
+        _empresas.ListaEmpresas.Add(otraEmpresa);
+        var otroCentro = new Centro(_cliente, _cliente, nombre: "Almacén Huesca", codigoCentro: "HU-1",
+            direccion: "Calle de prueba, 3", contacto: null, contratoVigenteHasta: null);
+        _centros.ListaCentros.Add(otroCentro);
+        var otro = ContratoAcceso.Crear(_cliente, otroCentro.Id, otraEmpresa.Id, new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        (await Registrar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Should().ContainSingle(c => c.DocumentoOrigenId == _documento)
+            .Which.Should().Match<DocumentoPendienteInboundDto>(c => c.ContratoAccesoId == otro.Id
+                && c.EmpresaContratista == "Otra contratista" && c.CifEmpresaContratista == "A58818501"
+                && c.Centro == "Almacén Huesca");
+        cola.Where(c => c.ContratoAccesoId == _contrato.Id).Should().NotContain(c => c.DocumentoOrigenId == _documento,
+            "ya tiene evidencia en su propio contrato");
+        _lector.ContratosLeidos.Should().Contain([_contrato.Id, otro.Id]);
     }
 
     [Fact]

@@ -253,15 +253,9 @@ internal static class SujetoAcreditable
             // (ContratoAcceso.EstadoEfectivo, durante el relevo de la versión anterior).
             consulta = consulta.Where(c => c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null);
 
-        var candidatos = await consulta.Select(c => new { c.Id, c.ClienteEmpresarialId }).ToListAsync(cancellationToken);
-        var visibles = new List<Guid>();
-        foreach (var contrato in candidatos)
-        {
-            if (await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
-                visibles.Add(contrato.Id);
-        }
-
-        return visibles;
+        // La cartera del actor, en la consulta y no contrato a contrato (H-5).
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
+        return await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
     }
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).

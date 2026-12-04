@@ -34,17 +34,27 @@ public sealed class LlaveroCredencialAcceso
 
     private readonly string _ruta;
     private readonly IDataProtector _protector;
+    /// <summary>Lo que espera una escritura a que otro proceso suelte el cerrojo de fichero antes de rendirse.</summary>
+    internal static readonly TimeSpan EsperaMaximaCandado = TimeSpan.FromSeconds(10);
+
     private readonly ILogger? _registrador;
+    private readonly TimeProvider _reloj;
     private readonly object _cerrojo = new();
     private List<ClaveLlavero>? _claves;
     private (bool Existe, DateTime Escritura, long Longitud) _sello;
     private (bool Existe, DateTime Escritura, long Longitud) _selloAvisado;
 
-    public LlaveroCredencialAcceso(string rutaFichero, IDataProtectionProvider proveedor, ILogger? registrador = null)
+    /// <param name="reloj">
+    /// Fecha de creación de cada clave (<c>CreadaUtc</c>) y plazo de espera del cerrojo; la espera usa la marca monótona
+    /// (<see cref="TimeProvider.GetTimestamp"/>), no la hora de pared, para que un ajuste del reloj no la acorte ni la alargue.
+    /// </param>
+    public LlaveroCredencialAcceso(
+        string rutaFichero, IDataProtectionProvider proveedor, ILogger? registrador = null, TimeProvider? reloj = null)
     {
         _ruta = rutaFichero;
         _protector = proveedor.CreateProtector(PropositoProtector);
         _registrador = registrador;
+        _reloj = reloj ?? TimeProvider.System;
     }
 
     /// <summary><c>PrivadaProtegida</c> queda vacía al pasar a anterior: ya solo verifica.</summary>
@@ -142,7 +152,7 @@ public sealed class LlaveroCredencialAcceso
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var kid = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         return new ClaveLlavero(
-            kid, Activa: true, DateTime.UtcNow,
+            kid, Activa: true, _reloj.GetUtcNow().UtcDateTime,
             Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo()),
             _protector.Protect(Convert.ToBase64String(ecdsa.ExportPkcs8PrivateKey())),
             MaxFechaFirmada: null);
@@ -170,14 +180,14 @@ public sealed class LlaveroCredencialAcceso
         if (!string.IsNullOrEmpty(directorio))
             Directory.CreateDirectory(directorio);
 
-        var limite = DateTime.UtcNow.AddSeconds(10);
+        var inicio = _reloj.GetTimestamp();
         while (true)
         {
             try
             {
                 return new FileStream(_ruta + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException) when (DateTime.UtcNow < limite)
+            catch (IOException) when (_reloj.GetElapsedTime(inicio) < EsperaMaximaCandado)
             {
                 Thread.Sleep(25);
             }
