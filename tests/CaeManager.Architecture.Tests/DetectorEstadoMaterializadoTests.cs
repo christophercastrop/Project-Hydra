@@ -44,6 +44,10 @@ public class DetectorEstadoMaterializadoTests
         // Equivalencias documentales (IN-07, ola 1): solo esquema; ningún servicio del cálculo las lee todavía. La ola que
         // las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
+        // Ajustes por contrato y requisito (capa 5, B-15-esquema): solo esquema; apuntan al tipo de documento de lo que
+        // incluyen, pero ningún servicio del cálculo los lee. B-15b, que los resuelve por capas, los saca de aquí si el cálculo
+        // pasa a leerlos.
+        "CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
         // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
@@ -82,6 +86,9 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Empresas.OficioEmpresa",
         "CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial",
         "CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound",
+        // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
+        // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
+        "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",

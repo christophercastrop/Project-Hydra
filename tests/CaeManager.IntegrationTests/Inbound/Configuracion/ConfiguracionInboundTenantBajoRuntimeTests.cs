@@ -274,6 +274,30 @@ public class ConfiguracionInboundTenantBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_repositorio_relee_la_configuracion_que_el_circuito_ya_tenia_rastreada_tras_el_cambio_de_otra_persona()
+    {
+        // El contexto de un circuito de Blazor Server: guarda una vez y sigue vivo con la configuración rastreada (IN-40b).
+        await using var circuito = Contexto(_tceX.Id, _usuarioX);
+        var repositorio = new CaeManager.Infrastructure.Inbound.Persistence.ConfiguracionInboundTenantRepository(circuito);
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, DateTime.UtcNow);
+        repositorio.Agregar(configuracion);
+        await circuito.SaveChangesAsync();
+
+        // Otra persona, desde otro circuito, la sube a la versión 2.
+        await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarModo(CadenaInbound.ContratoFinalizado, ModoCadena.SoloProponer, _usuarioX, DateTime.UtcNow));
+
+        // El primer circuito relee la versión 2 (no la 1 rastreada) y su cambio sobre ella se guarda sin conflicto.
+        var releida = await repositorio.ObtenerAsync();
+        releida!.NumeroVersion.Should().Be(2, "sin la relectura, el comando compararía la versión de pantalla con la rastreada");
+        releida.CambiarAltaPorCif(ModoAltaPorCif.Automatica, _usuarioX, DateTime.UtcNow);
+        await circuito.SaveChangesAsync();
+
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.ConfiguracionesInboundTenant.Select(c => c.NumeroVersion).SingleAsync()).Should().Be(3);
+    }
+
+    [Fact]
     public async Task Borrar_la_configuracion_con_la_identidad_propietaria_borra_su_historial_en_cascada()
     {
         var deX = await GuardarCambioAsync(_tceX.Id, _usuarioX, c => c.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuarioX, DateTime.UtcNow));

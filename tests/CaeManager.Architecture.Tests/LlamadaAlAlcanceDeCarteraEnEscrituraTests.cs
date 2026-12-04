@@ -643,12 +643,25 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "CrearDocumentoCommand o RenovarDocumentoCommand, cuyos handlers comprueban la cartera. Vale SOLO mientras la autoridad sea " +
             "únicamente Administrador: si DN-2 la amplía a un rol con cartera, la característica sale de esta lista. Lo " +
             "ata EscriturasSobreEntidadesConCarteraTests.La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
+        ["ConsentimientoLectura"] =
+            "consentimiento único de lectura documental del Tenant TEC y revocación de la lectura de un Tenant TCE (B-09b): " +
+            "plano de Propiedad, con la misma autoridad que AutorizacionesLectura (AutorizacionLecturaAutoridad, solo rol " +
+            "Administrador, alcance null); escriben ConsentimientosLecturaDocumental y RevocacionesLecturaTenantTce, que no " +
+            "tienen cartera. La PR 2 añade, con la misma autoridad (AutoridadDecisionTenantTec), ConfirmacionesTenantTce, la " +
+            "decisión de un contrato de acceso del Tenant TCE por app_inbound_tec_decidir_contrato y " +
+            "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
+            "Administrador es el Tenant entero, así que no hay cartera que recortar. Vale SOLO mientras la autoridad sea " +
+            "únicamente Administrador, como AutorizacionesLectura",
         ["Comercial"] =
             "estado comercial y suscripción del Tenant: plano Comercial, autorizado por " +
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
         ["Configuracion"] =
             "parámetros, automatizaciones y presupuesto de IA del Tenant (por rol) y preferencias del propio usuario " +
             "(filtros, vistas recordadas, orden de cajas); ninguna fila con cartera",
+        ["ConfiguracionTenant"] =
+            "configuración de Inbound del Tenant TCE (Inbound.ConfiguracionTenant, IN-40b): interruptores de las " +
+            "cadenas de reacción y su historial, una fila por Tenant; capacidad GobernarInbound (solo el Administrador " +
+            "en su propio Tenant); ninguna fila con cartera",
         ["Cumplimiento"] =
             "aceptación de términos de la propia persona (autoservicio) e instrucción de tratamiento de IA del " +
             "Tenant propietario: plano de Propiedad, autorizado por IAutorizacionAdminPlataforma o rol Administrador",
@@ -830,6 +843,44 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "estas carpetas ya inyectan el alcance (y entran en la población) o ya no tienen escrituras: retíralas");
 
         CaracteristicasSinCartera.Values.Should().NotContain(v => string.IsNullOrWhiteSpace(v), "cada exclusión dice por qué");
+    }
+
+    /// <summary>
+    /// La exención de <c>ConsentimientoLectura</c> es por carpeta, y su motivo (solo el Administrador, filas sin cartera)
+    /// vale para las cuatro escrituras de B-09b PR 1 y las cuatro de la PR 2 (decidir contrato, decidir el par, asignar y
+    /// retirar un Trabajador; el motivo se amplió en el mismo diff). Una escritura nueva en la carpeta heredaría la exención
+    /// sin que nadie la mire: este test se pone en rojo para que quien la añada decida si comprueba la cartera o amplía el
+    /// motivo, y actualice la lista.
+    /// </summary>
+    [Fact]
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_ocho_escrituras_de_hoy()
+    {
+        const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
+        var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
+            .Where(t => t is { IsClass: true, IsAbstract: false }
+                        && t.Namespace is { } ns
+                        && (ns == carpeta || ns.StartsWith(carpeta + ".", StringComparison.Ordinal)))
+            .Where(t => t.GetInterfaces().Any(i =>
+                i.IsGenericType
+                && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+                && typeof(ICommandBase).IsAssignableFrom(i.GetGenericArguments()[0])))
+            .Select(t => t.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        escrituras.Should().Equal(
+            [
+                "AsignarTrabajadorContratoAccesoCommandHandler",
+                "DarConsentimientoLecturaCommandHandler",
+                "DecidirContratoAccesoTecCommandHandler",
+                "DecidirTenantTceCommandHandler",
+                "RestablecerLecturaTenantTceCommandHandler",
+                "RetirarTrabajadorContratoAccesoCommandHandler",
+                "RevocarConsentimientoLecturaCommandHandler",
+                "RevocarLecturaTenantTceCommandHandler",
+            ],
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas ocho escrituras; una nueva tiene " +
+            "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
     }
 
     [Fact]
