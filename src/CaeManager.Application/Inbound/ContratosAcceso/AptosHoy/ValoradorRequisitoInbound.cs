@@ -69,7 +69,9 @@ internal sealed class ExigenciasDelCentro(
                 capasPorContrato.TryGetValue(contrato.Id, out var capas) ? capas : [], contrato.Id, contrato.PaisEmpresaContratista,
                 excepciones, equivalencias, ajustes, entidad, sujetoId, null, hoy)
             .Select(r => (Efectivo: r, Bloqueantes: r.Niveles.Where(n => n.BloqueaAcceso).ToList()))
-            .Where(r => r.Bloqueantes.Count > 0 || r.Efectivo.Niveles.Count == 0 && r.Efectivo.NoAplicaQuitaUnBloqueo)
+            // Sin niveles que bloqueen, sale como «No aplica» si el «No aplica» quitó uno que bloquearía, aunque quede otro que no
+            // bloquea: cuenta al día, como cuando solo se leían los que bloquean (B-15a).
+            .Where(r => r.Bloqueantes.Count > 0 || r.Efectivo.NoAplicaQuitaUnBloqueo)
             .Select(x =>
             {
                 var r = x.Efectivo;
