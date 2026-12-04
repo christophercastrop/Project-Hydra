@@ -17,7 +17,9 @@
 #
 # Las referencias de ci.yml, integraciones-con-clave.yml y seguridad-codigo.yml
 # bajan de ghcr.io/christophercastrop/postgres (el espejo que publica este
-# workflow) con el GITHUB_TOKEN del run. Este workflow sigue copiando desde Amazon ECR Public:
+# workflow) con el GITHUB_TOKEN del run, y vigilancia-imagenes.yml escanea con
+# Trivy la imagen de producción desde ese mismo espejo, por digest. Este
+# workflow sigue copiando desde Amazon ECR Public:
 # IMAGEN_ORIGEN es el origen de la copia.
 #
 # La referencia de origen vive en una sola variable, IMAGEN_ORIGEN, con la
@@ -38,7 +40,8 @@
 #
 # Cuando se actualice PostgreSQL: hay que cambiar IMAGEN_ORIGEN aquí, volver a
 # lanzar este workflow y comprobar que el resultado es correcto ANTES de cambiar
-# las referencias de la CI. En ese orden, nunca al revés.
+# las referencias de la CI y el compose de producción (que vigilancia-imagenes
+# escanea desde aquí por su digest). En ese orden, nunca al revés.
 #
 # Tras la primera publicación el paquete nace PRIVADO. La CI lo lee con el
 # GITHUB_TOKEN del run (credentials y packages: read), así que no hace falta
@@ -73,6 +76,9 @@ jobs:
     # descarga falla). Lanzarlo exige permiso de escritura en el repositorio y
     # escribir «publicar». La confirmación se comprueba en el primer paso, para
     # que un valor distinto deje el run en rojo y no en «skipped».
+    # Alojado a propósito, nunca RUNNER_LIGERO: este job maneja secretos, firma o
+    # escritura, y el runner propio es persistente y ejecuta código de PR. Ver la
+    # sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -365,9 +365,12 @@ public static class CredencialesDemoInboundAdministrativa
                     $"(medido: {autorizaciones.Count}). No se escribe nada.");
             autorizacionId = autorizaciones[0].Id;
 
-            // El alcance es el de app_inbound_documentos_del_alcance, la lectura del producto: los Trabajadores de la
-            // autorización (no anonimizados), la Empresa propia única del Tenant TEC y ningún tipo de salud que no sea solo
-            // conclusión de aptitud. El modo no puede copiar al Tenant TCE nada que el producto no le dejaría leer.
+            // El alcance es el de la autorización M1: los Trabajadores de la autorización (no anonimizados), la Empresa propia
+            // única del Tenant TEC y ningún tipo de salud que no sea solo conclusión de aptitud. Deuda declarada (B-09a2):
+            // desde esa migración la lectura del producto ya no sale de M1, sino del consentimiento del Tenant TEC, la
+            // confirmación del par y la asignación de cada Trabajador al contrato y a su Centro, y esta siembra de demo no
+            // las comprueba ni las crea. Se migra con la retirada de M1 (B9-4); hasta entonces este modo puede copiar al
+            // Tenant TCE lo que el producto ya no le dejaría leer.
             var idAutorizacion = autorizacionId;
             var autorizados = await dbContext.AutorizacionesLecturaTrabajadores
                 .Where(h => h.AutorizacionId == idAutorizacion)

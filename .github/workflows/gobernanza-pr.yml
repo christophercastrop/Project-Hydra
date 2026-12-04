@@ -13,39 +13,37 @@ name: Gobernanza de PR
 # propio `on:`, así que revalidarse ante un cambio de milestone o etiqueta no
 # toca ci.yml en absoluto (medido y demostrado en HO-140-01 § 9).
 #
-# REC-213 (turno 2026-09-18, T4): este fichero usa `pull_request_target`, no
-# `pull_request`. Para el evento `pull_request`, GitHub resuelve el WORKFLOW
-# YAML del commit de MERGE de la PR — una PR podía editar este mismo fichero
-# (quitar un paso, desactivar el job) y evaluarse con su propia versión, sin
-# tocar siquiera el guion. `pull_request_target` lee el YAML de la rama POR
-# DEFECTO del repositorio (2ª pasada de Codex sobre esta PR: no es "siempre
-# la rama base de la PR" en general — son la misma rama aquí porque toda PR
-# de este repo se corta de `origin/main` y va contra `main`, que es la rama
-# por defecto; una PR contra una base distinta de `main` rompería esa
-# coincidencia). Inmune a lo que la PR declare en su propia copia.
+# EVENTO: `pull_request` desde 2026-12-03 (antes `pull_request_target`, REC-213).
+# El repositorio es público desde 2026-12-02, y ese mismo día GitHub empezó a
+# restringir por defecto `pull_request_target` en los repositorios públicos:
+# desde las 22:47Z todo run de este fichero acabó en `startup_failure` (la
+# anotación del run lo dice; p. ej. 46988510875), sin publicar check. Chris
+# eligió volver a `pull_request` en vez de crear una «Actions policy» que lo
+# permitiera (decisión de la coordinadora superior, 2026-12-03).
 #
-# El motivo habitual para EVITAR `pull_request_target` (ejecuta código ajeno
-# con más autoridad/secretos) no aplica aquí: ningún paso hace checkout del
-# head de la PR ni de ninguna otra rama que no sea la base —
-# `scripts/verificar-gobernanza-pr.sh` no lee el árbol de la PR en absoluto,
-# recibe cuerpo/ficheros/autor por API (ver el paso de abajo). Si algún día
-# se añade un checkout del head aquí, esa garantía desaparece — no lo hagas
-# sin repetir el análisis de REC-213.
+# RIESGO RESIDUAL DE REC-213, aceptado: con `pull_request`, GitHub lee el YAML
+# de ESTE fichero del commit de merge de la PR, no de main. Una PR puede, por
+# tanto, editar este workflow (quitar un paso, cambiar el `ref` del checkout,
+# borrar el job) y evaluarse con su propia versión. Lo que sigue a salvo:
+#   - mientras la PR no toque este fichero, el guion que corre es el de la
+#     base (`ref: base.sha` en el checkout de abajo), así que editar
+#     scripts/verificar-gobernanza-pr.sh en la PR no cambia su veredicto;
+#   - el bloque `permissions:` NO protege frente a esto (también lo edita la
+#     PR). El límite real es de GitHub: en una PR de fork el token es de solo
+#     lectura y sin secretos, haga lo que haga el YAML; en una rama propia el
+#     autor ya tiene escritura en el repositorio y no gana nada nuevo. Lo que
+#     se gana manipulando la copia es, como mucho, falsear este check, que no
+#     es `required`.
+# Por eso, una PR que toque este fichero o scripts/verificar-gobernanza-pr.sh
+# se revisa a mano: el verde de este check no prueba nada sobre ella.
 #
-# Caso límite documentado por GitHub y señalado por Codex (severidad baja,
-# no se protege activamente): una rama cuyo nombre coincide con el formato
-# de un SHA puede no disparar `pull_request_target`. Las ramas de este repo
-# siguen la convención `claude/<slug-legible>` (protocolo § 21) — no
-# colisiona en el uso normal.
+# Ningún paso hace checkout del head de la PR ni lee su árbol: el guion recibe
+# cuerpo, ficheros y autor por API (ver el paso de abajo).
 #
-# Verificado en una PR real (repo privado desechable, 2026-09-18): el check
-# de un job disparado por `pull_request_target` SÍ aparece en la lista de
-# checks de la PR y queda asociado al SHA de HEAD de la PR (confirmado por
-# `gh pr checks` y por `commits/{head_sha}/check-runs`), pese a que el propio
-# job se ejecuta en el contexto de la base — GitHub separa "a qué commit se
-# asocia el check" (el head de la PR) de "qué código ejecuta el job" (la
-# base). Sin esto no se puede dar el cambio por bueno: un check invisible en
-# la PR protegería menos que uno falsificable.
+# Diferencias de `pull_request` que se aceptan: no se dispara si la PR tiene
+# conflictos con la base (no hay commit de merge), igual que ci.yml; y en una
+# PR de un fork de alguien sin historial en el repo espera la aprobación de
+# los workflows (política «all_external_contributors» del repositorio).
 #
 # FICHERO SEPARADO de gobernanza-pr-tests.yml (mismo turno T4, hallazgo de
 # la sesión coordinadora sobre esta misma PR): un job con `if:` que no
@@ -59,9 +57,12 @@ name: Gobernanza de PR
 # hiciera falta ninguna PR maliciosa, agravando el propio hueco de
 # "suplantación por nombre" que ya declara la PR. Separar en dos ficheros,
 # cada uno con un solo evento y un solo job, sin `if:`, hace que el job que
-# no aplica ni siquiera se intente — no hay gemelo que publicar.
+# no aplica ni siquiera se intente — no hay gemelo que publicar. Desde
+# 2026-12-03 los dos ficheros escuchan `pull_request`, pero con tipos y
+# checkout distintos (este, la base; el de pruebas, el código de la PR), y
+# siguen separados por el mismo motivo: ningún job con `if:` por tipo.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - synchronize # el SHA sobre el que se publica el check cambió
@@ -82,8 +83,7 @@ on:
 # Project-Hydra-Negocio/tecnico/CONVENCION-METADATOS-PR.md) nunca aplicó a esos dos eventos — en
 # `push` el commit ya está fusionado y no hay nada que exigir, y en
 # `merge_group` la referencia temporal no lleva una PR en el payload que
-# resolver. Este workflow no cambia ese alcance, solo el disparador de
-# `pull_request_target` y la fuente del dato. No es un required status
+# resolver. No es un required status
 # check (sigue fuera de los ocho de la protección de `main`, DEC-42), así
 # que su ausencia en la cola de fusión no la bloquea — igual que antes.
 #
@@ -103,6 +103,8 @@ permissions: {}
 
 jobs:
   gobernanza-pr:
+    # (Medido en HydraProyect; en el repositorio personal no hay protección de
+    # rama ni cola de fusión, 2026-11-30.)
     # Nombre sin cambios a propósito: nada en la protección de rama, la cola
     # de fusión o Project-Hydra-Negocio/tecnico/CONVENCION-METADATOS-PR.md depende de él (medido:
     # `required_status_checks.contexts` de main y el ruleset de la cola no lo
@@ -110,6 +112,9 @@ jobs:
     # conservarlo evita que la pestaña de checks de las PR ya abiertas
     # muestre un check nuevo sin historial en vez de continuar el mismo.
     name: "Gobernanza — metadatos de PR"
+    # Alojado a propósito, nunca RUNNER_LIGERO: lee datos de la PR con el token,
+    # y el runner propio es persistente y ejecuta código de PR. Ver la sección
+    # RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -117,25 +122,19 @@ jobs:
       contents: read # turno 2026-09-18 (T3): el paso nuevo hace checkout para
       # correr scripts/verificar-gobernanza-pr.sh y lista los ficheros de la
       # PR con GET /pulls/{n}/files, que documenta ese mismo permiso. NO
-      # subir a `write` — la garantía de REC-213 (T4) de que este job nunca
-      # ejecuta código de la PR depende de que ningún paso tenga autoridad ni
-      # motivo para tocar el head de la PR.
+      # subir a `write`: mínimo privilegio para el YAML de main. No es un
+      # control frente a una PR que edite este fichero (ver la cabecera).
     steps:
-      # REC-213 (T4): bajo `pull_request_target` el checkout por defecto YA
-      # trae la rama base (GITHUB_SHA = último commit de la base en este
-      # evento) — a diferencia de `pull_request`, aquí no hace falta fijar el
-      # `ref` a mano para evitar el código de la PR. Se fija explícitamente
-      # de todos modos, a `base.sha` (no a la rama base "actual"): pinta el
-      # commit exacto del INSTANTE del evento, inmune a que la base avance
-      # mientras este job espera cola — más determinista que confiar en el
-      # valor implícito, por una línea de más. NUNCA cambiar este `ref` a
-      # `head.sha` ni quitarlo para apuntar al de la PR: eso ejecutaría
-      # código ajeno bajo el contexto de más autoridad de
-      # `pull_request_target`, que es precisamente el riesgo que este evento
-      # tiene fama de abrir y que aquí se evita por diseño (ningún paso lee
-      # el árbol de la PR; ver el permiso `contents: read` de arriba).
-      # Falsado por mutación: rama con el guion saboteado para salir 0
-      # siempre sigue en rojo, porque el guion que corre es el de la base.
+      # Checkout de la BASE, no de la PR. Bajo `pull_request` el checkout por
+      # defecto traería el commit de merge (GITHUB_SHA), es decir, el guion
+      # que propone la PR: una PR podría sabotear scripts/verificar-gobernanza-
+      # pr.sh para salir 0 siempre y darse el verde. Con `ref: base.sha` corre
+      # el guion de la base, del instante del evento (inmune a que la base
+      # avance mientras el job espera runner). NUNCA quitar este `ref` ni
+      # cambiarlo a `head.sha`. Esto protege el guion, no este YAML: ver el
+      # riesgo residual de REC-213 en la cabecera. Lo fija, junto con el
+      # runner alojado, GobernanzaPrEjecutaElGuionDeLaBaseTests
+      # (Architecture.Tests).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

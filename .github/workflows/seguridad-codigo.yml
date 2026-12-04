@@ -17,19 +17,22 @@ name: Seguridad del código
 # runner pesado si existe (RUNNER_PESADO, ver ci.yml).
 # Pruebas de código seguro que no caben en el CI obligatorio: análisis estático
 # (CodeQL), inventario de dependencias (SBOM CycloneDX) y escaneo pasivo de la
-# aplicación en marcha (ZAP baseline). Solo `CodeQL (resultado)` es `required`
-# (protección de la rama main); SBOM y ZAP informan y dejan evidencia, pero no
-# bloquean la cola de fusión.
+# aplicación en marcha (ZAP baseline). `CodeQL (resultado)` es el veredicto del
+# fichero; SBOM y ZAP informan y dejan evidencia, pero no bloquean.
 #
-# Como `CodeQL (resultado)` es obligatorio, este workflow DEBE correr en
-# `merge_group`: la cola espera ahí los checks obligatorios y, sin el
-# disparador, se quedaría colgada en silencio para todas las PR. En `merge_group`
-# CodeQL analiza pero no sube el SARIF (`upload: never`): la subida solo tiene
-# sentido sobre la rama o la PR, y un fallo de subida no debe expulsar de la
-# cola un cambio cuyo código no tiene nada. Los hallazgos se publican en el run
-# de la PR y en el push a main.
+# En el repositorio personal no hay protección de rama, ni rulesets, ni cola de
+# fusión (cuenta Free): ningún check es `required` y mirar el agregador en
+# verde antes de fusionar es disciplina, no una regla de GitHub. Por eso el
+# disparador `merge_group` está fuera desde el 2026-12-02 (sin cola el evento no
+# llega). Si vuelven la protección y la cola y `CodeQL (resultado)` vuelve a ser
+# obligatorio, este workflow DEBE correr otra vez en `merge_group` (la cola
+# espera ahí los checks obligatorios y, sin el disparador, se quedaría colgada
+# en silencio para todas las PR). En `merge_group` CodeQL analiza pero no sube
+# el SARIF (`upload: never`): la subida solo tiene sentido sobre la rama o la
+# PR, y un fallo de subida no debe expulsar de la cola un cambio cuyo código no
+# tiene nada. Los hallazgos se publican en el run de la PR y en el push a main.
 #
-# El check obligatorio es el job agregador, no los de la matriz: el nombre del
+# El check que se mira es el job agregador, no los de la matriz: el nombre del
 # agregador es estable aunque cambien los lenguajes, y un job de matriz saltado
 # (PR de fork o de Dependabot) no se publica con su nombre expandido, así que
 # exigirlo dejaría esas PR esperando para siempre un check que nunca llega.
@@ -39,8 +42,8 @@ name: Seguridad del código
 # recorre formularios podría disparar envíos.
 #
 # Los artefactos, logs y resúmenes de run los descarga cualquiera con acceso al
-# repositorio (sin cuenta mientras fue público, y lo sería otra vez si vuelve a
-# serlo): se escribe como si fueran públicos. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
+# repositorio. Hoy es privado, pero fue público hasta 2026-11-30 y podría volver
+# a serlo: se escribe como si fueran públicos. De ZAP solo sale lo que escribe scripts/resumen-zap.py: recuentos por
 # riesgo y por nombre de alerta. El informe completo y el log de la aplicación se
 # quedan en el runner y mueren con él; para ver un detalle se repite el escaneo en
 # local.
@@ -53,7 +56,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  merge_group:
+  # Sin `merge_group` desde el 2026-12-02: sin cola de fusión el evento no llega
+  # (ver el `on:` de ci.yml). Si vuelve la cola, se devuelve aquí también.
   # Semanal: CodeQL actualiza sus consultas y ZAP sus reglas aunque el código
   # no cambie.
   schedule:
@@ -76,6 +80,9 @@ env:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.lenguaje }})
+    # Alojado a propósito, nunca RUNNER_LIGERO: el GITHUB_TOKEN de este job
+    # escribe (permissions: write), y el runner propio es persistente y ejecuta
+    # código de PR. Ver la sección RUNNER LIGERO de la cabecera de ci.yml.
     runs-on: ubuntu-latest
     # El análisis de C# tarda ~10-12 min (medido en las PR del 2026-10-25); el
     # tope evita que un cuelgue del extractor retenga la cola hasta el timeout
@@ -114,6 +121,10 @@ jobs:
           languages: ${{ matrix.lenguaje }}
           build-mode: none
           queries: security-extended
+          # Job con escritura: sin las cachés de dependencias ni TRAP, que saldrían
+          # de la caché de Actions (RunnerPropioSinSecretosNiEscrituraTests).
+          dependency-caching: false
+          trap-caching: false
 
       - name: Analizar
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
@@ -134,9 +145,12 @@ jobs:
   #     ref-confusion, known-vulnerable-actions): las acciones ya van fijadas
   #     por SHA y Dependabot vigila sus versiones.
   #   - --min-severity medium: medio o mayor bloquea. Lo bajo no se mira.
+  #   - Analiza `.github` entero, no solo `.github/workflows`: también la
+  #     acción compuesta propia (actions/apt-acotado) y dependabot.yml.
+  #     El nombre del job se conserva para no cambiar el check.
   zizmor:
     name: zizmor (workflows)
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -148,7 +162,7 @@ jobs:
       # La rueda de PyPI lleva el binario compilado: se descarga, se comprueba
       # su sha256 y se extrae sin pip (el Python del runner es «externally
       # managed», PEP 668) y sin tocar GITHUB_PATH.
-      - name: Instalar zizmor 1.32.0 y analizar los workflows
+      - name: Instalar zizmor 1.32.0 y analizar .github
         run: |
           set -euo pipefail
           rueda="$RUNNER_TEMP/zizmor.whl"
@@ -159,9 +173,10 @@ jobs:
             "$rueda" "$RUNNER_TEMP/zizmor"
           chmod +x "$RUNNER_TEMP/zizmor"
           "$RUNNER_TEMP/zizmor" --version
-          "$RUNNER_TEMP/zizmor" --offline --min-severity medium --config .github/zizmor.yml --format plain .github/workflows
+          "$RUNNER_TEMP/zizmor" --offline --min-severity medium --config .github/zizmor.yml --format plain .github
 
-  # Check obligatorio de la rama main. Falla si zizmor no pasa, o si algún
+  # Veredicto del fichero (era el check obligatorio de la rama main en
+  # HydraProyect; aquí no hay protección, ver la cabecera). Falla si zizmor no pasa, o si algún
   # lenguaje de CodeQL falla o se cancela. Pasa si zizmor pasa y CodeQL termina
   # bien o se salta (sin GHAS, siempre; antes también en las PR de fork o de
   # Dependabot, que no pueden subir el SARIF). No ejecuta código del repositorio
@@ -172,7 +187,7 @@ jobs:
     # No `always()`: en una ejecución cancelada (push nuevo a la PR) el run está
     # obsoleto y no debe publicar un rojo sobre su SHA.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -200,7 +215,7 @@ jobs:
     name: SBOM CycloneDX
     # No es obligatorio: en la cola de fusión solo corre CodeQL.
     if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -214,6 +229,9 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          # Sin caché de Actions: puede ir al runner propio y no debe escribir la
+          # base de CVE en el ámbito de main.
+          cache: false
           format: cyclonedx
           output: sbom.cdx.json
 
@@ -252,7 +270,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -268,6 +286,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
+
       - name: Compilar la aplicación
         run: dotnet build src/CaeManager.Web -c Release
 
@@ -277,7 +304,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       # Contraseña efímera de este runner, igual que AccesoBajoRolRuntimeTests:
@@ -287,7 +314,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # Entorno distinto de Development a propósito: activa el manejador de
@@ -298,8 +325,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Database=cae_zap;Username=postgres;Password=postgres
-          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           # Obligatoria fuera de Development (ValidadorUrlBasePublica): sin ella la aplicación
           # no arranca. Dominio .invalid reservado: los enlaces no apuntan a ningún sitio real
           # y, con la guarda de envío cerrada y sin SMTP configurado, ningún correo sale de este job.
@@ -381,7 +408,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -397,6 +424,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      # PUERTO DINÁMICO (H9): el servicio publica el 5432 del contenedor en un
+      # puerto libre del host, no en el 5432. Este paso deja PGHOST, PGPORT (los
+      # leen psql y pg_isready) y CAEMANAGER_TESTS_PG en el entorno de los pasos
+      # siguientes. Ver scripts/ci-puerto-postgres.sh y la cabecera de ci.yml.
+      - name: Exponer el puerto de PostgreSQL del job
+        env:
+          PUERTO_PG: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/ci-puerto-postgres.sh
+
       - name: Compilar la aplicación
         run: dotnet build src/CaeManager.Web -c Release
 
@@ -404,14 +440,14 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -f deploy/bootstrap/roles-de-cluster.sql
 
       - name: Dar LOGIN al rol de tráfico
         env:
           PGPASSWORD: postgres
         run: >
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1
           -c "ALTER ROLE cae_app_runtime LOGIN PASSWORD 'zap-ci-efimera';"
 
       # El runner vuelca al log público del job, al parar, el log del contenedor de
@@ -423,12 +459,12 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET log_min_messages = 'panic'" \
             -c "ALTER SYSTEM SET log_min_error_statement = 'panic'" \
             -c "SELECT pg_reload_conf()"
           for i in $(seq 1 10); do
-            ajuste=$(psql -h localhost -U postgres -d postgres -At \
+            ajuste=$(psql -h localhost -p "${PGPORT:?}" -U postgres -d postgres -At \
               -c "SELECT current_setting('log_min_messages') || ' ' || current_setting('log_min_error_statement')")
             if [ "$ajuste" = "panic panic" ]; then
               exit 0
@@ -467,8 +503,8 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Escaneo
           ASPNETCORE_URLS: http://127.0.0.1:5080
-          ConnectionStrings__CaeManagerDb: Host=localhost;Database=cae_zap;Username=postgres;Password=postgres
-          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
+          ConnectionStrings__CaeManagerDb: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=postgres;Password=postgres
+          ConnectionStrings__CaeManagerDbRuntime: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Database=cae_zap;Username=cae_app_runtime;Password=zap-ci-efimera
           Smtp__UrlBasePublica: https://escaneo-zap.invalid
           DatosPrueba__Activo: "true"
           RateLimiting__Cuenta__LimiteAnonimo: "1000000"
@@ -477,6 +513,9 @@ jobs:
           RateLimiting__Extension__LimitePorMinuto: "1000000"
           ApiPublica__RateLimitPorMinuto: "1000000"
           ApiPublica__RateLimitPorMinutoPorIp: "1000000"
+          RateLimiting__Blazor__ConexionesSimultaneas: "1000000"
+          RateLimiting__Blazor__NegociacionesPorMinuto: "1000000"
+          RateLimiting__Blazor__DesconexionesPorMinuto: "1000000"
         run: |
           export DatosPrueba__Contrasena="$ZAP_CONTRASENA"
           export DatosPrueba__ClaveApiActiva="$ZAP_CLAVE_API"
@@ -503,7 +542,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           hash=$(printf '%s' "$ZAP_CLAVE_API" | sha256sum | cut -d' ' -f1)
-          psql -h localhost -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
+          psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -v ON_ERROR_STOP=1 -At <<SQL
           WITH ventana AS (
             UPDATE "DelegacionesTenant" d
             SET "Activa" = true,
@@ -634,7 +673,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          sql() { psql -h localhost -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
+          sql() { psql -h localhost -p "${PGPORT:?}" -U postgres -d cae_zap -At -c "$1" 2>/dev/null | head -n 1; }
           tenant=$(sql "SELECT \"TenantId\" FROM \"AspNetUsers\" WHERE \"NormalizedEmail\" = upper('$ZAP_CUENTA')")
           primero() { sql "SELECT \"Id\" FROM \"$1\" WHERE \"TenantId\" = '$tenant' ORDER BY \"Id\" LIMIT 1"; }
           pedir() { curl -sS -o /dev/null -w "%{http_code} $1\n" -x "$ZAP_API" "$ZAP_BASE$1" || true; }

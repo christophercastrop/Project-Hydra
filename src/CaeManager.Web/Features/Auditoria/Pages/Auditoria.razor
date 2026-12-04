@@ -37,7 +37,7 @@
                 <optgroup label="Entidades principales">
                     @foreach (var tipo in TiposEntidad)
                     {
-                        <option value="@tipo">@tipo</option>
+                        <option value="@tipo">@NombreEntidad(tipo)</option>
                     }
                 </optgroup>
                 @if (FiltroFueraDelCatalogo)
@@ -45,7 +45,7 @@
                     @* Un ?entidad= que no es de las principales (un enlace
                        compartido) sí filtra en servidor; sin esta opción el
                        desplegable diría «Todas» sobre una tabla filtrada. *@
-                    <option value="@_filtroEntidadTipo">@_filtroEntidadTipo</option>
+                    <option value="@_filtroEntidadTipo">@NombreEntidad(_filtroEntidadTipo!)</option>
                 }
             </CampoSelect>
             @* La tabla está particionada por fecha: sin cota inferior cada
@@ -121,7 +121,7 @@
                     <tr class="@ClaseFila(registro.Id)">
                         <td>@registro.FechaUtc.EnHoraPeninsular().ToString("dd/MM/yyyy HH:mm")</td>
                         <td>
-                            @registro.EntidadTipo
+                            @NombreEntidad(registro.EntidadTipo)
                             @* Sin esto, "RolDeUsuario / Creado" no dice a quién
                                se le concedió el rol — el registro es correcto
                                en base de datos, pero la pantalla no podía
@@ -142,7 +142,7 @@
                                 "Creado" => TonoBadge.Exito,
                                 "Eliminado" => TonoBadge.Peligro,
                                 _ => TonoBadge.Advertencia
-                            })">@registro.Accion</Badge>
+                            })">@NombreAccion(registro.Accion)</Badge>
                             @* PuedeRestaurar es cierto cuando ESTE cambio puso
                                EstaEliminado a true en una de las cinco
                                entidades restaurables. Es un hecho del registro,

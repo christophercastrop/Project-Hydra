@@ -68,6 +68,9 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
     ICurrentUserService currentUserService)
     : IRequestHandler<DarDeAltaEmpresaContratistaCommand, Result<EmpresaContratistaDadaDeAlta>>
 {
+    /// <summary>El CIF es el de la Empresa propia del Tenant: la Empresa contratista es siempre otra Empresa.</summary>
+    public const string CodigoEsEmpresaPropia = "EmpresaContratista.EsEmpresaPropia";
+
     public async Task<Result<EmpresaContratistaDadaDeAlta>> Handle(
         DarDeAltaEmpresaContratistaCommand request, CancellationToken cancellationToken)
     {
@@ -140,7 +143,7 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         // El CIF de la Empresa propia del Tenant: la Empresa contratista es siempre otra Empresa.
         if (existente.EsPropia)
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(Error.Crear(
-                "EmpresaContratista.EsEmpresaPropia",
+                CodigoEsEmpresaPropia,
                 "Esta identificación fiscal es la de tu propia Empresa; una Empresa contratista es otra Empresa."));
 
         return Result.Exito(new EmpresaContratistaDadaDeAlta(existente.Id, existente.RazonSocial, existente.Cif, Reutilizada: true));

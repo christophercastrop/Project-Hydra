@@ -11,7 +11,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Tenants;
 
 /// <summary>
-/// D3: <see cref="MarcarTenantComoParticipanteTecCommand"/>, el único escritor de <c>Tenants.EsParticipanteTec</c>. Solo
+/// D3: <see cref="MarcarTenantComoParticipanteTecCommand"/>, el único escritor de producción de <c>Tenants.EsParticipanteTec</c>
+/// (el otro escritor es la siembra de demostración <c>ParticipanteTecDemoSeeder</c>, con la identidad de bootstrap). Solo
 /// una Sesión Privilegiada de Aprovisionamiento sobre el Tenant activo, sin impersonación, lo pone; cualquier otra
 /// combinación se deniega sin leer ni guardar. Que la base solo deje escribir la columna a
 /// <c>cae_app_aprovisionamiento</c> lo prueba <c>LimiteTenantTecBajoRuntimeTests</c> en integración.
