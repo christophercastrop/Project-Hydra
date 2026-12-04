@@ -54,6 +54,9 @@ public class AuditoriaPantallaTests : BunitContext
         public List<RegistroAuditoriaListaDto> Filas { get; } = [];
         public Dictionary<string, ApplicationUser> Usuarios { get; } = [];
 
+        /// <summary>Cuentas cuyo nombre no se sirve porque la lectura bajo una Sesión Privilegiada no quedó registrada.</summary>
+        public HashSet<Guid> SinLecturaRegistrada { get; } = [];
+
         /// <summary>Total que declara la respuesta; sin valor, el número de filas que casan.</summary>
         public int? TotalDeclarado { get; set; }
 
@@ -70,6 +73,9 @@ public class AuditoriaPantallaTests : BunitContext
                 case ObtenerAuditoriaQuery consulta:
                     Consultas.Add(consulta);
                     return Convertir<TResponse>((Responder ?? ResponderAplicandoFiltro)(consulta));
+                case ObtenerNombreCuentaQuery nombre when SinLecturaRegistrada.Contains(nombre.UsuarioId):
+                    // Lo que hace RegistroLecturaSesionPrivilegiadaBehavior cuando la lectura privilegiada no queda registrada.
+                    throw new LecturaPrivilegiadaNoRegistradaException("test");
                 case ObtenerNombreCuentaQuery nombre:
                     return Task.FromResult((TResponse)(object?)(Usuarios.GetValueOrDefault(nombre.UsuarioId.ToString()) is { } usuario
                     ? new NombreCuentaDto(usuario.NombreCompleto, usuario.Email)
@@ -830,6 +836,43 @@ public class AuditoriaPantallaTests : BunitContext
         var celda = FilasDeLaTabla(cut).Single().QuerySelectorAll("td")[3];
         celda.TextContent.Should().Contain("Marta Ruiz").And.Contain("Nombre no disponible");
         celda.TextContent.Should().NotContain("(usuario eliminado)");
+    }
+
+    [Fact]
+    public void Un_nombre_cuya_lectura_privilegiada_no_quedo_registrada_sale_como_no_disponible_sin_tumbar_la_pagina()
+    {
+        var simulado = Guid.NewGuid();
+        var actorReal = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        _usuarios[simulado.ToString()] = new ApplicationUser { Id = simulado, NombreCompleto = "Marta Ruiz" };
+        _usuarios[otro.ToString()] = new ApplicationUser { Id = otro, NombreCompleto = "Pablo Soto" };
+        _mediador.SinLecturaRegistrada.Add(actorReal);
+        _mediador.Filas.AddRange([
+            Fila("RegistroAcceso", "EntradaRegistrada", usuarioId: simulado, actorRealId: actorReal),
+            Fila("Empresa", "Creado", usuarioId: otro, actorRealId: otro)]);
+        var cut = Renderizar();
+
+        cut.Markup.Should().NotContain("No pudimos cargar la auditoría", "un nombre sin servir no tumba la pantalla entera");
+        FilasDeLaTabla(cut).Should().HaveCount(2);
+        var celdaImpersonada = FilaDe(cut, "Registro de acceso").QuerySelectorAll("td")[3];
+        celdaImpersonada.TextContent.Should().Contain("Marta Ruiz").And.Contain("Actor real").And.Contain("Nombre no disponible");
+        celdaImpersonada.TextContent.Should().NotContain("(usuario eliminado)");
+        FilaDe(cut, "Empresa").QuerySelectorAll("td")[3].TextContent.Should().Be("Pablo Soto", "las demás cuentas se resuelven igual");
+    }
+
+    [Fact]
+    public void Un_Usuario_simulado_cuyo_nombre_no_se_sirve_tampoco_sale_como_guion_ni_como_eliminado()
+    {
+        var simulado = Guid.NewGuid();
+        var actorReal = Guid.NewGuid();
+        _usuarios[actorReal.ToString()] = new ApplicationUser { Id = actorReal, NombreCompleto = "Pablo Soto" };
+        _mediador.SinLecturaRegistrada.Add(simulado);
+        _mediador.Filas.Add(Fila("CredencialAcceso", "CredencialRevocada", usuarioId: simulado, actorRealId: actorReal));
+        var cut = Renderizar();
+
+        var celda = FilasDeLaTabla(cut).Single().QuerySelectorAll("td")[3];
+        celda.TextContent.Should().Contain("Nombre no disponible").And.Contain("Pablo Soto");
+        celda.TextContent.Should().NotContain("(usuario eliminado)").And.NotContain("—");
     }
 
     [Fact]

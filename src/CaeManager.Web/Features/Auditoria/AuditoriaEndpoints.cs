@@ -122,16 +122,17 @@ public static class AuditoriaEndpoints
         var fechaHasta = RangoFechasAuditoria.Interpretar(hasta);
 
         using var libro = new XLWorkbook();
-        var hoja = libro.Worksheets.Add("Auditoría");
+        // Cabeceras y rótulos en el idioma de quien exporta (TextosAuditoria, es-ES y ca-ES), los mismos que la pantalla.
+        var hoja = libro.Worksheets.Add(textos["ExcelHoja"].Value);
 
         // La hoja sale de la aplicación y una celda de Excel no lleva zona: se
         // rotula para que nadie la lea como UTC ni como la hora de su equipo.
-        hoja.Cell(1, 1).Value = "Fecha (hora peninsular)";
-        hoja.Cell(1, 2).Value = "Entidad";
-        hoja.Cell(1, 3).Value = "Acción";
-        hoja.Cell(1, 4).Value = "Usuario";
-        // Con una impersonación «Usuario» es el Usuario simulado; quien estaba detrás del teclado va aparte. Sin impersonación
-        // la celda queda vacía: el Actor real es el de «Usuario».
+        hoja.Cell(1, 1).Value = textos["ExcelColumnaFecha"].Value;
+        hoja.Cell(1, 2).Value = textos["ExcelColumnaEntidad"].Value;
+        hoja.Cell(1, 3).Value = textos["ExcelColumnaAccion"].Value;
+        // Con una impersonación esta columna es el Usuario simulado, y la cabecera lo dice; quien estaba detrás del teclado
+        // va aparte. Sin impersonación la celda del Actor real queda vacía: el Actor real es el de esta columna.
+        hoja.Cell(1, 4).Value = textos["ExcelColumnaUsuario"].Value;
         hoja.Cell(1, 5).Value = textos["ActorReal"].Value;
         hoja.Row(1).Style.Font.Bold = true;
 
@@ -179,8 +180,9 @@ public static class AuditoriaEndpoints
             }
 
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
-            hoja.Cell(fila, 2).Value = registro.EntidadTipo;
-            hoja.Cell(fila, 3).Value = registro.Accion;
+            // Mismo criterio que la pantalla: sin rótulo, un texto genérico y nunca el nombre interno.
+            hoja.Cell(fila, 2).Value = RotulosAuditoria.Entidad(textos, registro.EntidadTipo);
+            hoja.Cell(fila, 3).Value = RotulosAuditoria.Accion(textos, registro.Accion);
             hoja.Cell(fila, 4).Value = nombreUsuario;
             hoja.Cell(fila, 5).Value = actorReal;
             fila++;

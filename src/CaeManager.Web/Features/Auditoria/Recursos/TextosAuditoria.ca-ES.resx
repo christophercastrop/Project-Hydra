@@ -195,4 +195,19 @@
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contracte d&apos;accés rebutjat</value>
   </data>
+  <data name="ExcelHoja" xml:space="preserve">
+    <value>Auditoria</value>
+  </data>
+  <data name="ExcelColumnaFecha" xml:space="preserve">
+    <value>Data (hora peninsular)</value>
+  </data>
+  <data name="ExcelColumnaEntidad" xml:space="preserve">
+    <value>Entitat</value>
+  </data>
+  <data name="ExcelColumnaAccion" xml:space="preserve">
+    <value>Acció</value>
+  </data>
+  <data name="ExcelColumnaUsuario" xml:space="preserve">
+    <value>Usuari (en una impersonació, l&apos;Usuari simulat)</value>
+  </data>
 </root>

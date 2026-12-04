@@ -78,6 +78,50 @@ public class AuditoriaExportacionActorRealTests
     }
 
     [Fact]
+    public async Task Las_cabeceras_dicen_que_con_impersonacion_la_columna_de_usuario_es_el_Usuario_simulado()
+    {
+        var hoja = await ExportarAsync(Fila("Trabajador", "Creado", Real, Real));
+
+        Enumerable.Range(1, 5).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
+            "Fecha (hora peninsular)", "Entidad", "Acción", "Usuario (en una impersonación, el Usuario simulado)", "Actor real");
+        hoja.Name.Should().Be("Auditoría");
+    }
+
+    [Fact]
+    public async Task Entidad_y_accion_salen_con_el_rotulo_de_la_pantalla_y_nunca_con_el_nombre_interno()
+    {
+        var hoja = await ExportarAsync(
+            Fila("RegistroAcceso", "EntradaRegistrada", Simulado, Real),
+            Fila(RegistroAuditoria.EntidadTipoComprobacionCredencial, "CredencialComprobada", Real, Real),
+            Fila("EntidadSinRotulo", "AccionSinRotulo", Real, Real));
+
+        (hoja.Cell(2, 2).GetString(), hoja.Cell(2, 3).GetString()).Should().Be(("Registro de acceso", "Entrada registrada"));
+        (hoja.Cell(3, 2).GetString(), hoja.Cell(3, 3).GetString()).Should().Be(("Comprobación de una credencial de acceso", "Credencial comprobada"));
+        (hoja.Cell(4, 2).GetString(), hoja.Cell(4, 3).GetString()).Should().Be(("Otro tipo de registro", "Otra acción"),
+            "un valor sin rótulo no se enseña con su identificador interno");
+    }
+
+    [Fact]
+    public async Task En_catalan_las_cabeceras_y_los_rotulos_salen_en_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
+        try
+        {
+            var hoja = await ExportarAsync(Fila("RegistroAcceso", "SalidaRegistrada", Simulado, Real));
+
+            Enumerable.Range(1, 5).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
+                "Data (hora peninsular)", "Entitat", "Acció", "Usuari (en una impersonació, l'Usuari simulat)", "Actor real");
+            hoja.Name.Should().Be("Auditoria");
+            (hoja.Cell(2, 2).GetString(), hoja.Cell(2, 3).GetString()).Should().Be(("Registre d'accés", "Sortida registrada"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
     public async Task Filtrar_por_la_comprobacion_de_credencial_consta_en_el_rastro_con_su_tipo_y_no_como_otro()
     {
         var registro = new RegistroExportacionFalso();
