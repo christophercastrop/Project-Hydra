@@ -54,6 +54,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 {
     public const int LongitudMaximaNotas = 1000;
 
+    /// <summary>Longitud del código ISO 3166-1 alfa-2 de <see cref="PaisEmpresaContratista"/>.</summary>
+    public const int LongitudPais = 2;
+
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];
 
@@ -80,6 +83,15 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     public int? CupoTrabajadores { get; private set; }
     public int? CupoSubcontratas { get; private set; }
     public string? MotivoCupo { get; private set; }
+
+    /// <summary>
+    /// País de la Empresa contratista en este contrato: código ISO 3166-1 alfa-2 en mayúsculas, o nulo si no se conoce. Es lo
+    /// que leerá <c>RequisitoPlantilla.SePideA</c> (Nacionales o Extranjeros) en los requisitos de Empresa contratista
+    /// (decisión del 2026-11-14); con nulo, ese criterio no se puede aplicar, y cómo se resuelve lo decide B-15b. Vive en el
+    /// contrato y no en la Empresa contraparte. La base repite el formato con un CHECK. Ver
+    /// <see cref="FijarPaisEmpresaContratista"/>.
+    /// </summary>
+    public string? PaisEmpresaContratista { get; private set; }
 
     /// <summary>
     /// El Tenant de la Empresa contratista (Inbound M1, PR 2): el otro extremo del contrato, donde viven los Documentos
@@ -317,6 +329,34 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         return true;
     }
 
+    /// <summary>
+    /// Fija el país de la Empresa contratista (<see cref="PaisEmpresaContratista"/>): dos letras ISO 3166-1 alfa-2, que se
+    /// guardan en mayúsculas, o nulo (o en blanco) para «desconocido». Solo en un contrato abierto, como
+    /// <see cref="Actualizar"/>. Devuelve false, sin tocar el contrato, si el país es el que ya tiene. Comprueba el formato,
+    /// no que el código esté asignado.
+    /// </summary>
+    public bool FijarPaisEmpresaContratista(string? pais)
+    {
+        ExigirEstado("cambiar de país de la Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        var normalizado = NormalizarPais(pais);
+        if (normalizado == PaisEmpresaContratista)
+            return false;
+
+        PaisEmpresaContratista = normalizado;
+        return true;
+    }
+
+    private static string? NormalizarPais(string? pais)
+    {
+        if (string.IsNullOrWhiteSpace(pais))
+            return null;
+        var codigo = pais.Trim().ToUpperInvariant();
+        if (codigo.Length != LongitudPais || !codigo.All(c => c is >= 'A' and <= 'Z'))
+            throw new ArgumentException("El país es un código ISO 3166-1 alfa-2: dos letras.", nameof(pais));
+        return codigo;
+    }
+
     private void AplicarCondiciones(CondicionesContratoAcceso condiciones)
     {
         Tipo = condiciones.Tipo;
@@ -437,6 +477,13 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// cuando el contrato ya se guardó (lo sella el interceptor al guardar): para un contrato recién creado la
     /// comprobación la repiten <c>VincularTenantContratistaCommand</c>, contra el Tenant activo, y el CHECK
     /// <c>CK_ContratosAcceso_TenantContratistaAjeno</c> en la base.
+    /// </para>
+    ///
+    /// <para>
+    /// Desde IN-44, parte 2b1, la base copia este vínculo a las participaciones de <see cref="EmpresaContratistaId"/>
+    /// (<see cref="ParticipacionContratoAcceso.TenantContratistaId"/>, disparador
+    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor. Los lectores siguen decidiendo por
+    /// esta columna.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)

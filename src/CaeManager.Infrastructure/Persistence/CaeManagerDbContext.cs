@@ -119,6 +119,15 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.PlantillasRequisitos => PlantillasRequisitos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Requisitos.RequisitoPlantilla> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.RequisitosPlantilla => RequisitosPlantilla.AsNoTracking();
 
+    // Capas del contrato de acceso (B-15-esquema), del Tenant TCE con RLS por Tenant: Actividades y riesgos del contrato y
+    // ajustes por contrato y requisito. Solo esquema: los lee la resolución por capas de B-15b.
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> ActividadesContrato => Set<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> RiesgosContrato => Set<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato>();
+    public DbSet<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> AjustesRequisitoContrato => Set<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato>();
+    IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ActividadesContrato => ActividadesContrato.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.RiesgosContrato => RiesgosContrato.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();
+
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CatalogoActividades => Set<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo>();
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.CodigoOficialActividad> CatalogoActividadesCodigosOficiales => Set<CaeManager.Domain.Inbound.CatalogoBase.CodigoOficialActividad>();
@@ -319,6 +328,12 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce> ConfirmacionesTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConfirmacionTenantTce>();
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.ConsentimientoLecturaDocumental>();
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.RevocacionLecturaTenantTce>();
+    // B-21a (X-3): señales sin datos del Tenant TEC al Tenant TCE, que solo inserta app_inbound_senalar. Sin lector
+    // todavía: el procesador de señales es B-12b.
+    public DbSet<CaeManager.Domain.Inbound.Senales.SenalInbound> SenalesInbound => Set<CaeManager.Domain.Inbound.Senales.SenalInbound>();
+    // B-21b (IN-D7 y D-4): índice de documentos por validar del Tenant TCE, solo metadatos. Sin escritor ni lector todavía:
+    // lo escribe el procesador de señales (B-12b) y lo leen el selector de reclamación y la cola de Documentación pendiente.
+    public DbSet<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound> PendientesValidacionInbound => Set<CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound>();
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();

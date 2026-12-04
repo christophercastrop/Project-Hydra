@@ -58,6 +58,18 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     public Guid ContratoAccesoId { get; private set; }
     public Guid EmpresaContratistaId { get; private set; }
 
+    /// <summary>
+    /// La participación de <see cref="EmpresaContratistaId"/> en <see cref="ContratoAccesoId"/> que ampara el registro (IN-44,
+    /// parte 2b2). El dominio todavía no la recibe: mientras la aptitud no evalúe por participación (parte 2c), la escribe la
+    /// base al insertar (disparador <c>TR_RegistrosAcceso_Participacion</c>), con la participación no anulada de esa Empresa
+    /// contratista en el contrato que ya había empezado el día de negocio del registro: la activa o, si ya salió, la más
+    /// reciente; si ninguna había empezado, la más reciente sin más. Por eso aquí queda null tras guardar una fila nueva
+    /// hasta recargarla, y la auditoría del alta la registra a null aunque la fila ya cite su participación. La FK compuesta
+    /// obliga a que sea una participación de ese contrato y de esa Empresa contratista, y un CHECK a que la fila guardada
+    /// tenga una.
+    /// </summary>
+    public Guid? ParticipacionContratoAccesoId { get; private set; }
+
     public Guid CredencialId { get; private set; }
     public Guid TenantOrigenId { get; private set; }
     public Guid TrabajadorOrigenId { get; private set; }
