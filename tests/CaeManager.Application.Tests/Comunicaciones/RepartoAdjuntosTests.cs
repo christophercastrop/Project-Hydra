@@ -536,6 +536,23 @@ public class RepartoAdjuntosTests
     }
 
     [Fact]
+    public async Task El_reparto_deja_fuera_la_imagen_en_linea_de_un_mensaje_pero_sigue_resolviendose_por_su_Id()
+    {
+        // Un mismo mensaje con la firma en línea y un PDF adjuntado: el reparto trae solo el PDF. Sin el filtro trae los dos.
+        var pdf = Sembrar();
+        var enLinea = new AdjuntoMensaje(pdf.MensajeId, "firma.png", "image/png", 2, "clave-firma", isInline: true);
+        _contexto.ListaAdjuntosMensaje.Add(enLinea);
+
+        var filas = await Consulta(Total()).Handle(new ObtenerRepartoAdjuntosQuery(_conversacion.Id), CancellationToken.None);
+
+        filas.Should().ContainSingle().Which.Id.Should().Be(pdf.Id);
+        // Un DNI pegado se reparte desde el adjunto del mensaje: la lectura por Id del reparto no lo esconde.
+        (await Resolver(Total()).Handle(new ResolverAdjuntoCommand(enLinea.Id, ResolucionAdjunto.Descartar), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        enLinea.EstadoReparto.Should().Be(EstadoRepartoAdjunto.Descartado);
+    }
+
+    [Fact]
     public async Task El_lote_relee_cada_adjunto_y_no_asigna_una_propuesta_cambiada_a_mitad_del_lote()
     {
         var primero = Sembrar();

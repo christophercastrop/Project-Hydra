@@ -24,6 +24,18 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     public string ArchivoUrl { get; private set; } = string.Empty;
 
     /// <summary>
+    /// Imagen del cuerpo del correo (una firma, una captura pegada), no un adjunto que el remitente adjuntó. Solo lo es si
+    /// se cumplen las tres a la vez: Graph lo marca con <c>isInline</c>, su tipo es una imagen (<c>image/*</c>) y el HTML
+    /// del cuerpo del mismo mensaje cita su <c>contentId</c> como <c>cid:</c>. Ante la duda, el adjunto se muestra: el
+    /// <c>isInline</c> de Graph por sí solo no basta, porque también marca así un PDF de un correo en RTF o las fotos del
+    /// iPhone que el cuerpo no cita. Quien lo decide es la ingesta de correo, no esta entidad, que solo guarda el
+    /// resultado. Se fija al crearlo y no cambia. Es false salvo que la ingesta de correo lo decida: en los salientes, en
+    /// los sembrados, en los entrantes de WhatsApp y en los ingeridos antes de que existiera, false significa «no
+    /// evaluado», no «comprobado que no es en línea». Un adjunto en línea se guarda igual que cualquier otro.
+    /// </summary>
+    public bool IsInline { get; private set; }
+
+    /// <summary>
     /// Quien reparte y quien da el alta pueden coincidir: la transición a Asignado se guarda con el Documento, y este
     /// token decide ese guardado. Si el adjunto cambió desde que se leyó, no queda ni transición ni Documento.
     /// </summary>
@@ -66,7 +78,8 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     {
     }
 
-    public AdjuntoMensaje(Guid mensajeId, string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl)
+    public AdjuntoMensaje(
+        Guid mensajeId, string nombreArchivo, string tipoContenido, long tamanoBytes, string archivoUrl, bool isInline = false)
     {
         if (mensajeId == Guid.Empty)
             throw new ArgumentException("El adjunto debe pertenecer a un mensaje.", nameof(mensajeId));
@@ -90,6 +103,7 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
         TipoContenido = tipoContenido.Trim();
         TamanoBytes = tamanoBytes;
         ArchivoUrl = archivoUrl;
+        IsInline = isInline;
     }
 
     public void FijarDestino(Guid? trabajadorId, Guid? empresaId, Guid? tipoDocumentoId)
