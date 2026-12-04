@@ -1,0 +1,195 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Domain.Common;
+using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.Localization;
+using Xunit;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// El adaptador de «Quién lee mis documentos» (B-09b) solo traduce: el lector se identifica por su Tenant TCE (deuda
+/// terminológica: la interfaz lo llama <c>clienteEmpresarialId</c>), un Tenant TCE sin razón social única sale con un texto
+/// neutro y no con un nombre inventado, y cada acción va al Command que le toca con ese mismo identificador.
+/// </summary>
+public class QuienLeeTenantTecConBackendTests
+{
+    private static readonly Guid Tce = Guid.NewGuid();
+    private static readonly Guid SinNombre = Guid.NewGuid();
+
+    private static QuienLeeDto Panorama() => new(
+        new ConsentimientoVigenteDto(new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
+        [
+            new TenantTceQuienLeeDto(Tce, "Logística Delta Sur S.A.", null, EstadoConfirmacionPar.Confirmado, 4,
+                new DateTime(2026, 11, 12, 9, 30, 0, DateTimeKind.Utc),
+                [
+                    new ContratoQuienLeeDto(Guid.NewGuid(), Guid.NewGuid(), "Planta Norte", "Activo", new DateOnly(2026, 1, 1), null, true),
+                    new ContratoQuienLeeDto(Guid.NewGuid(), Guid.NewGuid(), "Planta Norte", "Activo", new DateOnly(2026, 2, 1), null, true),
+                    new ContratoQuienLeeDto(Guid.NewGuid(), Guid.NewGuid(), "Almacén Sur", "PendienteDeConfirmar", new DateOnly(2026, 3, 1), null, false),
+                    new ContratoQuienLeeDto(Guid.NewGuid(), Guid.NewGuid(), "Almacén Este", "Activo", new DateOnly(2025, 1, 1), new DateOnly(2025, 6, 30), false),
+                ],
+                EstadoLecturaTenantTce.Lee),
+            new TenantTceQuienLeeDto(SinNombre, null, new DateTime(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc), EstadoConfirmacionPar.SinDecidir,
+                0, null, [], EstadoLecturaTenantTce.RevocadaPorTi),
+        ]);
+
+    [Fact]
+    public async Task Traduce_el_panorama_sin_inventar_nombres_y_con_el_Tenant_TCE_como_identificador()
+    {
+        var mediador = new MediatorFalso { Panorama = Panorama() };
+
+        var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
+
+        panorama.Should().NotBeNull();
+        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa"));
+        var lee = panorama.Clientes.Single(c => c.ClienteEmpresarialId == Tce);
+        lee.Cliente.Should().Be("Logística Delta Sur S.A.");
+        lee.ContratosActivos.Should().Be(2, "ni el pendiente de confirmar ni el vencido están en vigor");
+        lee.Centros.Should().Equal(["Planta Norte"]);
+        lee.Trabajadores.Should().Be(4);
+        lee.Vehiculos.Should().Be(0, "la lectura no incluye ningún documento de vehículo");
+        lee.UltimaLectura.Should().NotBeNull();
+        lee.RevocadoEl.Should().BeNull();
+        lee.Estado.Should().Be(EstadoLecturaClienteTec.Lee);
+        var revocado = panorama.Clientes.Single(c => c.ClienteEmpresarialId == SinNombre);
+        revocado.Cliente.Should().Be(TextosFalsos.Neutro);
+        revocado.RevocadoEl.Should().Be(new DateOnly(2026, 10, 1));
+        revocado.Estado.Should().Be(EstadoLecturaClienteTec.RevocadaPorTi);
+    }
+
+    [Theory]
+    [InlineData(EstadoLecturaTenantTce.Lee, EstadoLecturaClienteTec.Lee)]
+    [InlineData(EstadoLecturaTenantTce.RevocadaPorTi, EstadoLecturaClienteTec.RevocadaPorTi)]
+    [InlineData(EstadoLecturaTenantTce.SinConfirmar, EstadoLecturaClienteTec.SinConfirmar)]
+    [InlineData(EstadoLecturaTenantTce.Rechazado, EstadoLecturaClienteTec.Rechazado)]
+    [InlineData(EstadoLecturaTenantTce.SinContratoEnVigor, EstadoLecturaClienteTec.SinContratoEnVigor)]
+    [InlineData(EstadoLecturaTenantTce.SinConsentimiento, EstadoLecturaClienteTec.SinAutorizacion)]
+    public async Task Cada_estado_de_lectura_llega_a_la_pantalla_sin_cambiar_de_significado(
+        EstadoLecturaTenantTce estado, EstadoLecturaClienteTec esperado)
+    {
+        var mediador = new MediatorFalso
+        {
+            Panorama = new QuienLeeDto(null, [new TenantTceQuienLeeDto(Tce, "X", null, EstadoConfirmacionPar.Confirmado, 0, null, [], estado)]),
+        };
+
+        var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
+
+        panorama!.Clientes.Single().Estado.Should().Be(esperado);
+    }
+
+    [Fact]
+    public async Task El_registro_no_esta_disponible_y_no_se_finge_una_lista_vacia()
+    {
+        var servicio = new QuienLeeTenantTecConBackend(new MediatorFalso(), new TextosFalsos());
+
+        servicio.RegistroDisponible.Should().BeFalse();
+        await FluentActions.Awaiting(() => servicio.RegistroAsync(Tce)).Should().ThrowAsync<NotSupportedException>();
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_negocio_trae_su_motivo_en_el_idioma_de_la_pantalla_y_uno_desconocido_no()
+    {
+        var mediador = new MediatorFalso { Resultado = Result.Fallo(ConsentimientoLecturaErrores.LecturaYaRevocada) };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+
+        var revocar = await servicio.RevocarAsync(Tce);
+        revocar.Resultado.Should().Be(ResultadoAccionTec.Error);
+        revocar.Mensaje.Should().Be("QlErrorYaRevocada");
+
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
+        (await servicio.AutorizarAsync(Tce)).Mensaje.Should().Be("QlErrorSinRevocacion");
+
+        // B9-2: el Administrador que opera la organización desde otra recibe su motivo, no el de «no eres Administrador».
+        mediador.Resultado = Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
+        (await servicio.RevocarAsync(Tce)).Mensaje.Should().Be("QlErrorSinCuentaPropia");
+
+        mediador.Resultado = Result.Fallo(Error.Crear("Otro.Codigo", "texto interno"));
+        (await servicio.RevocarAsync(Tce)).Mensaje.Should().BeNull("un código sin traducir cae al mensaje genérico de la página");
+    }
+
+    [Fact]
+    public async Task Sin_panorama_no_hay_nada_que_mostrar_y_sin_consentimiento_no_hay_fecha_ni_autor()
+    {
+        (await new QuienLeeTenantTecConBackend(new MediatorFalso(), new TextosFalsos()).ObtenerAsync()).Should().BeNull();
+
+        var sinConsentimiento = new MediatorFalso { Panorama = Panorama() with { Consentimiento = null } };
+        (await new QuienLeeTenantTecConBackend(sinConsentimiento, new TextosFalsos()).ObtenerAsync())!.Autorizacion
+            .Should().Be(new AutorizacionUnicaTec(false, null, null));
+    }
+
+    [Fact]
+    public async Task Cada_accion_va_a_su_Command_con_el_Tenant_TCE_y_un_fallo_es_Error()
+    {
+        var mediador = new MediatorFalso();
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+
+        (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
+        (await servicio.AutorizarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
+
+        mediador.Enviados.Should().HaveCount(2);
+        mediador.Enviados[0].Should().Be(new RevocarLecturaTenantTceCommand(Tce));
+        mediador.Enviados[1].Should().Be(new RestablecerLecturaTenantTceCommand(Tce));
+
+        mediador.Resultado = Result.Fallo(Error.Crear("X", "fallo"));
+        (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Error);
+    }
+
+    [Fact]
+    public async Task Conceder_no_envia_ningun_Command_y_responde_no_disponible_hasta_el_texto_aprobado()
+    {
+        var mediador = new MediatorFalso();
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+
+        (await servicio.ConcederAutorizacionUnicaAsync()).Resultado.Should().Be(ResultadoAccionTec.NoDisponible);
+
+        mediador.Enviados.Should().BeEmpty("sin el texto legal aprobado (B-09c) no se crea ningún consentimiento");
+    }
+
+    private sealed class TextosFalsos : IStringLocalizer<TextosInboundTenantTec>
+    {
+        public const string Neutro = "texto neutro";
+
+        public LocalizedString this[string name] => new(name, name == "QlClienteSinNombre" ? Neutro : name);
+
+        public LocalizedString this[string name, params object[] arguments] => this[name];
+
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
+
+    private sealed class MediatorFalso : IMediator
+    {
+        public QuienLeeDto? Panorama { get; init; }
+        public Result Resultado { get; set; } = Result.Exito();
+        public List<object> Enviados { get; } = [];
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is ObtenerQuienLeeQuery)
+                return Task.FromResult((TResponse)(object?)Panorama!);
+            Enviados.Add(request);
+            return Task.FromResult((TResponse)(object)Resultado);
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Task.CompletedTask;
+    }
+}

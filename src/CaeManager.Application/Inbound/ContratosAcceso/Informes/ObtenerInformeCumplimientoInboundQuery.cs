@@ -55,10 +55,17 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
-/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el Centro (plantilla del
-/// Centro y exigencias del Cliente empresarial; los de vehículo o máquina no entran); un opcional nunca cuenta como no al día.
+/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el contrato con sus
+/// valores (plantilla del Centro, exigencias del Cliente empresarial, Actividades y riesgos Validados del contrato, y los niveles
+/// que añade un «Incluir»; un «Modificar» puede hacer que uno bloquee o deje de bloquear; los de vehículo o máquina no entran);
+/// un opcional nunca cuenta como no al día. Se resuelven por capas como en el gate (B-15, <see cref="ResolucionRequisitosPorCapas"/>):
+/// un mismo tipo de documento que piden varias capas cuenta una vez con su peor nivel («Cubre N niveles»), una evidencia de un
+/// tipo equivalente acredita, en la Empresa contratista <c>SePideA</c> se lee con el país del contrato, y un nivel con «No aplica»
+/// vigente no se exige. Un requisito con «No aplica» vigente en todos sus niveles cuenta al día si alguno bloquearía (DECISION_LOG
+/// 2026-11-26, «Como cumplido»); el gate tampoco lo exige.
 /// Al día es Apto o dentro de su tolerancia (como el gate de acceso); un documento sin veredicto del Gestor CAE o rechazado no
-/// está al día. Universo de contratos: Activos, vinculados y vigentes hoy, como el gate.
+/// está al día. Universo de contratos: el del gate, Activos y vigentes hoy con alguna participación vigente y vinculada con
+/// su Tenant TEC (IN-44, parte 2c1).
 ///
 /// <para>
 /// <b>Autorización.</b> Pide <see cref="CapacidadInbound.ValidarInbound"/> (el Gestor CAE: el informe lleva el recuento por
@@ -69,12 +76,20 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// </para>
 ///
 /// <para>
-/// <b>Huecos declarados.</b> (1) Sin «No aplica»: no hay excepción persistida (B-16); cuando exista, un «No aplica» vigente
-/// contará como cumplido. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1 de «Aptos hoy»). (3) Hereda
-/// los huecos del gate: no hay resolución por capas ni se evalúa la máscara de contratación ni <c>SePideA</c>. (4) La unidad es el
+/// <b>Huecos declarados.</b> (1) Un «No aplica» parcial (solo en algunos niveles de un requisito) no cuenta aparte: el requisito
+/// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
+/// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
+/// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir» y la retirada de Actividades. (4) La unidad es el
 /// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
-/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por dos plantillas (Centro y Cliente empresarial) cuenta
-/// una vez, con el peor resultado, como el gate (basta que uno bloquee).
+/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por varias plantillas cuenta
+/// una vez, con el peor nivel, como el gate. (5) Dentro de un contrato que cuenta, el recuento no
+/// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
+/// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
+/// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
+/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones. (6) <c>SePideA</c> en los requisitos
+/// de la Empresa contratista se lee con <c>ContratoAcceso.PaisEmpresaContratista</c>: el país es el del contrato, no el de cada
+/// Empresa contratista participante (hueco 10 de «Aptos hoy»). Hoy no es reproducible, porque solo se copia el vínculo de
+/// <c>ContratoAcceso.EmpresaContratistaId</c>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(
@@ -140,7 +155,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             centros, centros.Aggregate(RecuentoCumplimientoInbound.Cero, (suma, c) => suma.Sumar(c.Total)));
     }
 
-    /// <summary>El recuento por Empresa contratista de los contratos que cuentan en el Centro.</summary>
+    /// <summary>
+    /// El recuento por Empresa contratista de los contratos que cuentan en el Centro y que el actor ve. Qué es al día lo decide el
+    /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
+    /// </summary>
     private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
@@ -150,12 +168,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         foreach (var (contrato, requisitos) in contratos)
         {
             var deEmpresa = requisitos.Where(r => r.TrabajadorOrigenId is null).Select(r => r.Valorado).ToList();
-            var deTrabajador = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
-
-            // shortcut: sin No aplica persistido, sumarlo cuando exista la excepción de B-16
+            var deTrabajadores = requisitos.Where(r => r.TrabajadorOrigenId is not null).Select(r => r.Valorado).ToList();
             var recuento = new RecuentoCumplimientoInbound(
                 deEmpresa.Count(ValoracionCumplimientoInbound.AlDia), deEmpresa.Count(e => !ValoracionCumplimientoInbound.AlDia(e)),
-                deTrabajador.Count(ValoracionCumplimientoInbound.AlDia), deTrabajador.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
+                deTrabajadores.Count(ValoracionCumplimientoInbound.AlDia), deTrabajadores.Count(e => !ValoracionCumplimientoInbound.AlDia(e)));
             porEmpresa[contrato.EmpresaContratistaId] =
                 porEmpresa.TryGetValue(contrato.EmpresaContratistaId, out var previo) ? previo.Sumar(recuento) : recuento;
         }

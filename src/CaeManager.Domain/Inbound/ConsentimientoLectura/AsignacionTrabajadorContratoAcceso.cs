@@ -1,0 +1,97 @@
+using CaeManager.Domain.Common;
+
+namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
+
+/// <summary>
+/// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
+/// B-09a2). La decide el Tenant TEC, su Tenant propietario; el Tenant TCE nunca la ve (RLS). Con el consentimiento vigente
+/// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
+/// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
+/// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato; sin asignación, solo los de la Empresa
+/// propia.
+/// <para>
+/// <see cref="TenantTceId"/>, <see cref="ContratoAccesoId"/> y <see cref="CentroId"/> son de otro Tenant: sin FK posible, y la
+/// asignación no comprueba que existan. Una fila inventada nunca da lectura: las funciones de lectura exigen que el contrato
+/// sea del Tenant TCE que lee y que <see cref="CentroId"/> sea el Centro actual del contrato. <see cref="TrabajadorId"/> sí es
+/// de este Tenant (FK compuesta).
+/// </para>
+/// <para>
+/// Solo añade: la única transición es <see cref="Retirar"/>, una vez; volver a asignar es otra fila. Un índice único filtrado
+/// (una vigente por contrato y Trabajador) y un disparador lo repiten en la base.
+/// </para>
+/// </summary>
+public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
+{
+    /// <summary>El Tenant TCE dueño del contrato de acceso. Nunca el propio Tenant.</summary>
+    public Guid TenantTceId { get; private set; }
+
+    /// <summary>El contrato de acceso, en el Tenant TCE.</summary>
+    public Guid ContratoAccesoId { get; private set; }
+
+    /// <summary>El Centro del contrato en el momento de asignar, en el Tenant TCE. Si el contrato cambia de Centro, deja de valer.</summary>
+    public Guid CentroId { get; private set; }
+
+    /// <summary>El Trabajador asignado, de este Tenant.</summary>
+    public Guid TrabajadorId { get; private set; }
+
+    /// <summary>Quien asignó: el actor real, Guid suelto hacia <c>ApplicationUser</c>.</summary>
+    public Guid AsignadaPorUsuarioId { get; private set; }
+
+    public DateTime AsignadaEnUtc { get; private set; }
+
+    /// <summary>Quien la retiró. Se escribe una sola vez, junto con <see cref="RetiradaEnUtc"/>.</summary>
+    public Guid? RetiradaPorUsuarioId { get; private set; }
+
+    public DateTime? RetiradaEnUtc { get; private set; }
+
+    public bool EstaVigente => RetiradaEnUtc is null;
+
+    private AsignacionTrabajadorContratoAcceso()
+    {
+        // Requerido por EF Core.
+    }
+
+    /// <summary>
+    /// Asigna un Trabajador a un contrato de acceso y a su Centro. Que el Tenant TCE no sea el propio Tenant no se puede
+    /// comprobar aquí (el interceptor sella <see cref="EntidadConTenant.TenantId"/> al guardar): lo repite el CHECK
+    /// <c>CK_AsignacionesTrabajadorContrato_TceAjeno</c>.
+    /// </summary>
+    public static AsignacionTrabajadorContratoAcceso Asignar(
+        Guid tenantTceId, Guid contratoAccesoId, Guid centroId, Guid trabajadorId, Guid asignadaPorUsuarioId, DateTime ahoraUtc)
+    {
+        if (tenantTceId == Guid.Empty)
+            throw new ArgumentException("La asignación debe nombrar al Tenant TCE.", nameof(tenantTceId));
+        if (contratoAccesoId == Guid.Empty)
+            throw new ArgumentException("La asignación debe nombrar el contrato de acceso.", nameof(contratoAccesoId));
+        if (centroId == Guid.Empty)
+            throw new ArgumentException("La asignación debe nombrar el Centro del contrato.", nameof(centroId));
+        if (trabajadorId == Guid.Empty)
+            throw new ArgumentException("La asignación debe nombrar al Trabajador.", nameof(trabajadorId));
+        if (asignadaPorUsuarioId == Guid.Empty)
+            throw new ArgumentException("La asignación debe tener un autor.", nameof(asignadaPorUsuarioId));
+
+        return new AsignacionTrabajadorContratoAcceso
+        {
+            TenantTceId = tenantTceId,
+            ContratoAccesoId = contratoAccesoId,
+            CentroId = centroId,
+            TrabajadorId = trabajadorId,
+            AsignadaPorUsuarioId = asignadaPorUsuarioId,
+            AsignadaEnUtc = ahoraUtc,
+        };
+    }
+
+    /// <summary>Retira la asignación: el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato. Una sola vez.</summary>
+    public void Retirar(Guid retiradaPorUsuarioId, DateTime ahoraUtc)
+    {
+        if (retiradaPorUsuarioId == Guid.Empty)
+            throw new ArgumentException("La retirada debe tener un autor.", nameof(retiradaPorUsuarioId));
+        if (!EstaVigente)
+            throw new InvalidOperationException("La asignación ya estaba retirada.");
+        if (ahoraUtc < AsignadaEnUtc)
+            throw new ArgumentException("La retirada no puede ser anterior a la asignación.", nameof(ahoraUtc));
+
+        RetiradaPorUsuarioId = retiradaPorUsuarioId;
+        RetiradaEnUtc = ahoraUtc;
+    }
+}

@@ -20,7 +20,7 @@ public enum LineaProductoContratado
     /// Inbound «a presupuesto» (D-1): el Tenant beneficiario, el del Cliente empresarial, valida la documentación de
     /// sus Empresas contratistas. Un Producto Contratado de esta línea vigente es condición necesaria, no suficiente, para
     /// que las funciones de lectura entre Tenants <c>app_inbound_*</c> respondan a ese Tenant (DN-7, opción (a)): además
-    /// exigen un contrato de acceso vigente vinculado al Tenant de la Empresa contratista y una autorización de lectura
+    /// exigen un contrato de acceso vigente con una participación vigente del Tenant de la Empresa contratista y una autorización de lectura
     /// concedida por ese Tenant para ese contrato; para listar y abrir Documentos, además vigente y no revocada
     /// (<c>app_inbound_autorizacion_del_contrato</c> devuelve también la última revocada o caducada, marcada). Sin la
     /// línea las tres devuelven 0 filas aunque haya contrato y autorización. El Pagador

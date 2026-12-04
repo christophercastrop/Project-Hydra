@@ -16,6 +16,8 @@ using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Tests;
 
@@ -37,8 +39,23 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class ImportacionEstructuraTests : BunitContext
 {
-    /// <summary>ZonaSoltarArchivo y los módulos de descarga son JS: fuera de lo que se observa salvo donde se prepara el módulo.</summary>
-    public ImportacionEstructuraTests() => JSInterop.Mode = JSRuntimeMode.Loose;
+    /// <summary>
+    /// ZonaSoltarArchivo y los módulos de descarga son JS: fuera de lo que se observa salvo donde se prepara el módulo. El
+    /// presupuesto de memoria del proceso es el real, con el suelo de producción, para observar qué reserva el archivo.
+    /// </summary>
+    public ImportacionEstructuraTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddSingleton<IPresupuestoMemoriaDocumentos>(_presupuesto);
+    }
+
+    private readonly PresupuestoMemoriaDocumentos _presupuesto = new(
+        Options.Create(new OpcionesPresupuestoMemoriaDocumentos
+        {
+            MaximoBytes = OpcionesPresupuestoMemoriaDocumentos.MinimoBytes,
+            EsperaMaxima = TimeSpan.FromMilliseconds(50)
+        }),
+        TimeProvider.System);
 
     private static readonly Guid TenantPrueba = Guid.NewGuid();
 
@@ -66,23 +83,47 @@ public class ImportacionEstructuraTests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    /// <summary>Como el <c>BrowserFile</c> real: abrir con un límite menor que el tamaño declarado lanza.</summary>
-    private sealed class ArchivoDoble(string nombre, long? tamano = null) : IBrowserFile
+    /// <summary>
+    /// Como el <c>BrowserFile</c> real: abrir con un límite menor que el tamaño declarado lanza, y el flujo trae exactamente
+    /// los bytes que declara (la cabecera ZIP y relleno hasta el tamaño pedido).
+    /// </summary>
+    /// <param name="falloAlAbrir">Lo que lanza el navegador al abrir el flujo (p. ej. una JSException).</param>
+    /// <param name="faltan">Bytes que el flujo entrega de menos respecto de lo que declara <see cref="Size"/>.</param>
+    private sealed class ArchivoDoble(string nombre, long? tamano = null, Task? puerta = null, Exception? falloAlAbrir = null, int faltan = 0)
+        : IBrowserFile
     {
-        private static readonly byte[] Contenido = [0x50, 0x4B, 0x03, 0x04];
+        private static readonly byte[] Cabecera = [0x50, 0x4B, 0x03, 0x04];
 
         public string Name => nombre;
         public DateTimeOffset LastModified => new(2026, 11, 11, 0, 0, 0, TimeSpan.Zero);
-        public long Size => tamano ?? Contenido.LongLength;
+        public long Size => tamano ?? Cabecera.LongLength;
         public string ContentType => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        public int Aperturas { get; private set; }
 
         public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
         {
             if (Size > maxAllowedSize)
                 throw new IOException($"Supplied file with size {Size} bytes exceeds the maximum of {maxAllowedSize} bytes.");
             cancellationToken.ThrowIfCancellationRequested();
-            return new MemoryStream(Contenido);
+            Aperturas++;
+            if (falloAlAbrir is not null) throw falloAlAbrir;
+            var contenido = new byte[Size - faltan];
+            Cabecera.AsSpan(0, Math.Min(Cabecera.Length, contenido.Length)).CopyTo(contenido);
+            return puerta is null ? new MemoryStream(contenido) : new FlujoRetenido(contenido, puerta);
         }
+    }
+
+    /// <summary>Un navegador lento: no entrega bytes hasta que el test abre la puerta, y observa la cancelación como el real.</summary>
+    private sealed class FlujoRetenido(byte[] contenido, Task puerta) : MemoryStream(contenido)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await puerta.WaitAsync(cancellationToken);
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     /// <summary>El «servidor» del test: lo que se le pide queda registrado y responde según el plan y el modo recibidos.</summary>
@@ -95,6 +136,8 @@ public class ImportacionEstructuraTests : BunitContext
         /// <summary>Filas que el análisis dio por válidas y que la escritura omitirá (razón social ocupada…).</summary>
         public List<ItemImportacionDto> OmitidosDeEscritura { get; } = [];
         public List<ResultadoImportacionMaestraDto> Previas { get; } = [];
+        /// <summary>Un análisis que no observa la cancelación, como el parseo de ClosedXML.</summary>
+        public Func<Task>? RetenerAnalisis { get; set; }
         public Func<Task>? RetenerPrevia { get; set; }
         public Func<Task>? RetenerEscritura { get; set; }
         /// <summary>Lo que la vista previa, al releer la base, ve distinto del análisis (otra sesión creó o dio de baja algo).</summary>
@@ -112,6 +155,7 @@ public class ImportacionEstructuraTests : BunitContext
             switch (peticion)
             {
                 case AnalizarPlantillaMaestraQuery:
+                    if (RetenerAnalisis is { } esperaAnalisis) await esperaAnalisis();
                     if (FalloDeAnalisis is not null) throw FalloDeAnalisis;
                     return RespuestaAnalisis ?? Result.Exito(Plan);
                 case PrevisualizarImportacionMaestraCommand p:
@@ -204,10 +248,13 @@ public class ImportacionEstructuraTests : BunitContext
 
     private static Task Pulsar(IElement boton) => boton.ClickAsync(new MouseEventArgs());
 
-    private static Task Subir(IRenderedComponent<ImportacionEstructura> cut, string nombre = "maestra.xlsx", long? tamano = null)
+    private static Task Subir(IRenderedComponent<ImportacionEstructura> cut, string nombre = "maestra.xlsx", long? tamano = null) =>
+        Subir(cut, new ArchivoDoble(nombre, tamano));
+
+    private static Task Subir(IRenderedComponent<ImportacionEstructura> cut, ArchivoDoble archivo)
     {
         var entrada = cut.FindComponent<InputFile>();
-        return cut.InvokeAsync(() => entrada.Instance.OnChange.InvokeAsync(new InputFileChangeEventArgs([new ArchivoDoble(nombre, tamano)])));
+        return cut.InvokeAsync(() => entrada.Instance.OnChange.InvokeAsync(new InputFileChangeEventArgs([archivo])));
     }
 
     private async Task<(IRenderedComponent<ImportacionEstructura> Cut, Servidor Servidor)> HastaValidacionAsync(
@@ -300,6 +347,173 @@ public class ImportacionEstructuraTests : BunitContext
 
         cut.Markup.Should().Contain("hasta 10 MB");
     }
+
+    // T8b H3 (OWASP API4:2023, ASVS 4.0.3 V12.1.1): el archivo no se lee sin reservar antes su sitio en el presupuesto de
+    // memoria del proceso, que comparten todos los Tenants, y la reserva dura lo que el circuito retiene el contenido.
+
+    [Fact]
+    public async Task Subida_SinHuecoEnElPresupuestoDeMemoria_NoLeeElArchivoYAvisa()
+    {
+        var (cut, servidor) = Renderizar();
+        using var ocupado = await _presupuesto.ReservarAsync(_presupuesto.Maximo);
+        var archivo = new ArchivoDoble("maestra.xlsx");
+
+        await Subir(cut, archivo);
+
+        archivo.Aperturas.Should().Be(0, "sin reserva no se pide el archivo al navegador");
+        Texto(cut.Find(".alerta-formulario")).Should().Be(Normalizar(PresupuestoMemoriaAgotadoException.MensajeUsuario));
+        cut.FindAll("[data-testid='est-archivo-listo']").Should().BeEmpty();
+        Primario(cut).HasAttribute("disabled").Should().BeTrue();
+        _presupuesto.Reservado.Should().Be(ocupado.Bytes, "el intento rechazado no deja nada reservado");
+        servidor.Recibidas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Subida_ElArchivoRetenidoConservaSuReservaHastaSustituirloODesmontarse_YLaImportacionSigueIgual()
+    {
+        var (cut, servidor) = Renderizar();
+
+        await Subir(cut, tamano: 1000);
+        _presupuesto.Reservado.Should().Be(1000, "el circuito retiene el contenido y, con él, su reserva ajustada al tamaño");
+
+        await Subir(cut, "otra.xlsx", tamano: 300);
+        _presupuesto.Reservado.Should().Be(300, "sustituir el archivo suelta la reserva del anterior");
+        cut.Find("[data-testid='est-archivo-listo']").TextContent.Should().Contain("otra.xlsx");
+
+        await Pulsar(Primario(cut));
+        Fase(cut).Should().Be("Validacion");
+        var analizado = servidor.De<AnalizarPlantillaMaestraQuery>().Should().ContainSingle().Which.ContenidoArchivo;
+        analizado.Should().HaveCount(300, "el análisis recibe exactamente lo que se subió, como antes");
+        analizado.Take(4).Should().Equal(0x50, 0x4B, 0x03, 0x04);
+        _presupuesto.Reservado.Should().Be(0, "con el plan hecho el contenido ya no se usa y deja de ocupar el presupuesto");
+    }
+
+    [Fact]
+    public async Task Subida_AlDesmontarseConElArchivoRetenido_DevuelveSuReserva()
+    {
+        var (cut, _) = Renderizar();
+        await Subir(cut, tamano: 1000);
+        _presupuesto.Reservado.Should().Be(1000);
+
+        await DisposeComponentsAsync();
+
+        _presupuesto.Reservado.Should().Be(0, "un circuito cerrado no ocupa el presupuesto del proceso");
+    }
+
+    [Fact]
+    public async Task Subida_ElAnalisisRechazaElArchivo_SueltaLaReservaDelArchivo()
+    {
+        var (cut, _) = Renderizar(new Servidor { FalloDeAnalisis = new ArchivoRechazadoException("rechazado") });
+        await Subir(cut, tamano: 1000);
+        _presupuesto.Reservado.Should().Be(1000);
+
+        await Pulsar(Primario(cut));
+
+        Fase(cut).Should().Be("Subir");
+        cut.FindAll("[data-testid='est-archivo-listo']").Should().BeEmpty();
+        _presupuesto.Reservado.Should().Be(0, "un archivo que no sirve deja de retenerse");
+    }
+
+    [Fact]
+    public async Task Subida_UnaSeleccionNuevaCancelaLaLecturaEnVuelo_YSoloQuedaReservadoElArchivoVigente()
+    {
+        var (cut, _) = Renderizar();
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var primera = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
+            _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor, "la lectura en vuelo reserva antes de leer");
+
+            await Subir(cut, "segundo.xlsx", tamano: 300);
+            // Con plazo: si la lectura sustituida no se cancelara, esperaría a la puerta para siempre y el test se colgaría.
+            await primera.WaitAsync(TimeSpan.FromSeconds(10));
+
+            _presupuesto.Reservado.Should().Be(300, "la lectura sustituida se cancela y devuelve su reserva sin esperar al navegador");
+            cut.Find("[data-testid='est-archivo-listo']").TextContent.Should().Contain("segundo.xlsx");
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Subida_DesmontarseConLaLecturaEnVuelo_DevuelveSuReserva()
+    {
+        var (cut, _) = Renderizar();
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var lectura = Subir(cut, new ArchivoDoble("primero.xlsx", 1000, puerta.Task));
+            _presupuesto.Reservado.Should().Be(1000 * ArchivoSubidoReservadoFactor);
+
+            await DisposeComponentsAsync();
+            await lectura.WaitAsync(TimeSpan.FromSeconds(10));
+
+            _presupuesto.Reservado.Should().Be(0);
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Subida_ElNavegadorPierdeElArchivo_AvisaDeLecturaSinLanzarYNoDejaReserva()
+    {
+        var (cut, servidor) = Renderizar();
+        var archivo = new ArchivoDoble("maestra.xlsx", 1000, falloAlAbrir: new JSException("El archivo ya no está disponible."));
+
+        await Subir(cut, archivo);
+
+        archivo.Aperturas.Should().Be(1);
+        Texto(cut.Find(".alerta-formulario")).Should().Be(
+            "No pudimos leer este archivo. Comprueba que sea el formato de importación de esta plantilla.");
+        cut.FindAll("[data-testid='est-archivo-listo']").Should().BeEmpty();
+        _presupuesto.Reservado.Should().Be(0);
+        servidor.Recibidas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Subida_ElNavegadorEntregaMenosDeLoDeclarado_EsUnErrorDeLecturaNoDeTamano()
+    {
+        var (cut, _) = Renderizar();
+
+        await Subir(cut, new ArchivoDoble("maestra.xlsx", 1000, faltan: 10));
+
+        Texto(cut.Find(".alerta-formulario")).Should().Be(
+            "No pudimos leer este archivo. Comprueba que sea el formato de importación de esta plantilla.");
+        _presupuesto.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Subida_DesmontarseConElAnalisisEnVuelo_LaReservaDuraLoQueElAnalisisUsaElContenido()
+    {
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (cut, _) = Renderizar(new Servidor { RetenerAnalisis = () => puerta.Task });
+        await Subir(cut, tamano: 1000);
+        try
+        {
+            var analisis = Pulsar(Primario(cut));
+            Fase(cut).Should().Be("Analizando");
+
+            await DisposeComponentsAsync();
+
+            _presupuesto.Reservado.Should().Be(1000,
+                "el parseo no observa la cancelación y sigue usando el contenido: su reserva no se devuelve todavía");
+
+            puerta.TrySetResult();
+            await analisis.WaitAsync(TimeSpan.FromSeconds(10));
+
+            _presupuesto.Reservado.Should().Be(0, "al terminar el análisis la reserva vuelve al presupuesto");
+        }
+        finally
+        {
+            puerta.TrySetResult();
+        }
+    }
+
+    private const int ArchivoSubidoReservadoFactor = CaeManager.Web.Documentos.ArchivoSubidoReservado.FactorMemoriaLectura;
 
     [Fact]
     public async Task Subida_SoltarVariosArchivos_SeRechazaConAvisoSinLanzarNiLlamarAlMediador()

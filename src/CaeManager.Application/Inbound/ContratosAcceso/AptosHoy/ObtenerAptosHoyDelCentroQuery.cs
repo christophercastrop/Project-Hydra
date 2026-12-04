@@ -63,7 +63,7 @@ public enum SujetoDelRequisitoInbound
 /// Nulo en un requisito que revela salud y no se acredita (<see cref="CausaNoAptitudInbound.NoAcreditado"/>).
 /// </param>
 /// <param name="EmpresasContratistaIds">
-/// Todas las Empresas contratistas de los contratos de acceso del Trabajador en el Centro, la de <paramref name="EmpresaContratistaId"/>
+/// Todas las Empresas contratistas de las participaciones vigentes por las que el Trabajador cuenta en el Centro, la de <paramref name="EmpresaContratistaId"/>
 /// incluida: el Trabajador sale en una sola fila, con el estado menos favorable, y el filtro por Empresa contratista lo encuentra
 /// por cualquiera de ellas. Solo ids de Empresa, que la proyección restringida ya muestra.
 /// </param>
@@ -115,10 +115,24 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// alcance o un usuario de portal dan una lista vacía, sin decir cuál de las condiciones falla.
 ///
 /// <para>
-/// <b>Regla.</b> Por cada contrato de acceso Activo, vinculado y vigente hoy en el Centro, y cada requisito activo que bloquea
-/// (plantilla del Centro y exigencias del Cliente empresarial): hay una evidencia Aceptada del mismo tipo de documento y
-/// vigente hoy, Apto; vencida dentro de <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10); si no,
-/// NoApto. Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
+/// <b>Regla.</b> Cuenta el contrato de acceso Activo y vigente hoy en el Centro, y dentro de él cada Tenant TEC por su
+/// participación vigente hoy (IN-44, parte 2c1; DECISION_LOG 2026-12-02, D1 y D3:
+/// <see cref="ContratoAcceso.ParticipacionVigenteDe"/>): empezada y Activa, o Retirada con hoy anterior a su retirada; la
+/// Anulada, nunca. Las evidencias de un Tenant TEC sin participación vigente en el contrato no dan fila ni acreditan nada, aunque
+/// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
+/// La Empresa contratista de la fila es la de esa participación. Por cada uno, y cada requisito activo que bloquea
+/// con los valores de ese contrato (resueltos por <see cref="ResolucionRequisitosPorCapas"/>, B-15: las capas que alcanzan a
+/// ese contrato, que son la plantilla del Centro, las exigencias de su Cliente empresarial, las plantillas de sus Actividades y
+/// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los
+/// ajustes «Modificar», que sustituyen los valores de su nivel y en un N1 solo endurecen, e «Incluir», que añaden un nivel N3;
+/// un requisito por tipo de documento y sujeto, sin los niveles con «No aplica» vigente): hay una evidencia Aceptada del mismo
+/// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de la tolerancia del nivel con R-6 sobre el
+/// tipo de hoy (como <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>), EnTolerancia (Q-10; sin tolerancia si la evidencia es
+/// de un equivalente que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
+/// ningún nivel tiene tolerancia, tampoco con una evidencia del tipo propio que la admitiría (falla cerrado: entre bloquear de
+/// más y sacar la fecha de un requisito de salud en tolerancia, se bloquea). La regla completa vive en
+/// <see cref="ValoradorRequisitoInbound"/>, que comparte con el informe de cumplimiento, de modo que los dos cuentan lo mismo.
+/// Con «Fija N meses» el vencimiento es el más temprano entre la emisión más N meses y la fecha del documento (D4); con
 /// «Sin vencimiento» vale la fecha del documento si la trae y, si no, la evidencia no vence. En un requisito que revela salud
 /// la causa de un NoApto es siempre <see cref="CausaNoAptitudInbound.NoAcreditado"/>, sin fecha (art. 9 RGPD).
 /// Un requisito de la Empresa contratista que bloquea y falla deja NoApto a todos sus Trabajadores (D3). Un Trabajador es Apto
@@ -127,13 +141,16 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia (D2 i): quien no tiene ninguna no sale.
-/// (2) No hay resolución por capas (B-15): solo cuentan las plantillas del Centro y las exigencias de su Cliente empresarial,
-/// no las de Actividad ni de riesgo. (3) Ni la máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: cada
-/// requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
+/// (2) Retirar un ajuste de vigencia futura y quitar una Actividad de un contrato no están fijados (abiertos el 2026-12-03); el
+/// ámbito y el criterio de un «Incluir» no deciden lo que se exige y no se leen aquí. (3) En el Trabajador ni la
+/// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
+/// (abierto el 2026-12-03), así que cada requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
 /// TEC (<c>ObtenerRequerimientosTecQuery</c>, #2342) sí aplica la máscara al Trabajador, donde es el único criterio y
 /// <c>SePideA</c> no se lee; este cálculo todavía no la adopta, y adoptarla cambia quién sale NoApto, así que es otra línea de
-/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo requisito en las dos plantillas,
-/// cada una se evalúa por separado y basta que una bloquee y falle. (6) Un requisito que toma el vencimiento del documento y
+/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
+/// capas del contrato, sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
+/// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito
+/// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
 /// mientras esté Aceptada y vigente (su vencimiento, sin tolerancia; sin fecha que la caduque, se da por vigente), bloquea
 /// siempre, aunque haya otra evidencia mejor del mismo tipo (decisión del 2026-11-17, P3 punto 2); caducada, deja de bloquear,
@@ -141,10 +158,10 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// el emitido el mismo día no revive). Esta última regla, la lectura de los «No apto» de todos los contratos del Centro y la
 /// proyección restringida de abajo son una lectura que falla cerrado de la regla de Chris «un No apto vigente bloquea
 /// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la
-/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si el Centro o el Cliente
-/// empresarial tienen ese tipo como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
+/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si alguna capa del contrato, o
+/// un ajuste suyo, pide ese tipo como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
-/// cuentan y los Suspendido, Finalizado, Cancelado o no vigentes hoy), con el mismo contexto y la misma RLS del Tenant del
+/// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del
 /// Cliente empresarial, y se suma como ajeno a cada contrato para el bloqueo y para el corte de la regla anterior: un «No apto»
 /// de un contrato que cuenta también evalúa a los demás contratos del Trabajador (si no, un apto anterior a ese «No apto»
 /// revivía en otro contrato). De los contratos que no cuentan no sale ninguna fila ni ninguna acreditación positiva, y el
@@ -152,16 +169,21 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// Asignación de Cartera del actor no deja ver no se lee (no se cambia la autorización). (8) Cada evidencia es de un
 /// contrato: un Trabajador en dos contratos se evalúa en cada uno y sale una sola vez, con el estado menos favorable de todos
 /// ellos (decisión del 2026-11-17, P3 punto 4); la fila lleva en <see cref="AptoHoyDto.EmpresasContratistaIds"/> todas sus
-/// Empresas (solo las de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
+/// Empresas (solo las de las participaciones vigentes de los contratos que cuentan). Cita, además, el contrato y la Empresa contratista de donde sale el
 /// estado, con dos propiedades a la vez: (a) con el mismo estado en varios contratos gana la fila cuyo estado procede de las
 /// evidencias propias de su contrato (y no de un «No apto» ajeno) y, si no hay ninguna así o hay varias, la del contrato más
 /// reciente; (b) si el estado de la fila procede de un «No apto» de otro contrato, la proyección completa cita el contrato que
 /// lo tiene (el vigente que bloquea o, si es por el corte, el de emisión más reciente), con su Empresa e identidad, salvo que
-/// ese contrato no cuente (no tiene fila ni Empresa en el listado). En la proyección restringida la fila cita, en cambio, el
+/// ese contrato no cuente o el Tenant TEC del Trabajador no tenga en él participación vigente (no tiene fila ni Empresa en el
+/// listado). En la proyección restringida la fila cita, en cambio, el
 /// contrato, la Empresa y la identidad (nombre y DNI parcial) del contrato más reciente que
 /// cuenta. (9) En una fila Apto de
 /// la proyección completa, el próximo vencimiento puede ser el del certificado de aptitud (una revisión anticipada que fija el médico); solo lo ve quien tiene
-/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias.
+/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias. (10) <c>SePideA</c> en
+/// los requisitos de la Empresa contratista se lee con <see cref="ContratoAcceso.PaisEmpresaContratista"/>: el país es el del
+/// contrato, no el de cada Empresa contratista participante, aunque desde IN-44 un contrato puede tener varias participaciones
+/// y la Empresa se valora por participación. Hoy no es reproducible, porque solo se copia el vínculo de
+/// <see cref="ContratoAcceso.EmpresaContratistaId"/>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerAptosHoyDelCentroQueryHandler(
@@ -190,8 +212,10 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
         // La restricción va antes de ordenar: el orden no puede delatar un «en tolerancia» que la proyección restringida oculta.
         return evaluacion.Trabajadores
             .Select(x => completa
-                ? CitarElContratoDelNoApto(x.Dto, x.ContratoOrigenAjenoId, evaluacion.ContratosPorId, evaluacion.Identidades)
-                : Restringida(x.Dto, x.ContratoMasReciente, x.IdentidadMasReciente))
+                ? CitarElContratoDelNoApto(x.Dto, x.ContratoOrigenAjenoId, evaluacion)
+                : Restringida(
+                    x.Dto, x.ContratoMasReciente, evaluacion.EmpresasContratistas[(x.Dto.TrabajadorId, x.ContratoMasReciente.Id)],
+                    x.IdentidadMasReciente))
             .OrderByDescending(f => f.Estado).ThenBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.TrabajadorId)
             .ToList();
     }
@@ -199,22 +223,23 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// <summary>
     /// Proyección completa: si el estado de la fila depende de un «No apto» de otro contrato (la fila salió de un contrato cuyas
     /// evidencias propias no lo dan), cita el contrato, la Empresa contratista y la identidad del contrato que tiene ese «No apto»,
-    /// no el contrato que solo lo sufre. Si ese contrato no cuenta (Suspendido, Finalizado...) no se cita: no tiene fila ni
-    /// Empresa en el listado, y la fila se queda con el contrato que la produjo.
+    /// no el contrato que solo lo sufre. Si ese contrato no cuenta (Suspendido, Finalizado...), o cuenta pero el Tenant TEC del
+    /// Trabajador no tiene hoy en él una participación vigente (IN-44, parte 2c1), no se cita: no tiene fila ni Empresa en el
+    /// listado, y la fila se queda con el contrato que la produjo.
     /// </summary>
     private static AptoHoyDto CitarElContratoDelNoApto(
-        AptoHoyDto fila, Guid? contratoOrigenId, IReadOnlyDictionary<Guid, ContratoAcceso> contratos,
-        IReadOnlyDictionary<(Guid Trabajador, Guid Contrato), EvidenciaInbound> identidades)
+        AptoHoyDto fila, Guid? contratoOrigenId, EvaluacionAptitudCentro evaluacion)
     {
         if (contratoOrigenId is not { } origen
-            || !contratos.TryGetValue(origen, out var citado)
-            || !identidades.TryGetValue((fila.TrabajadorId, origen), out var identidad))
+            || !evaluacion.ContratosPorId.TryGetValue(origen, out var citado)
+            || !evaluacion.Identidades.TryGetValue((fila.TrabajadorId, origen), out var identidad)
+            || !evaluacion.EmpresasContratistas.TryGetValue((fila.TrabajadorId, origen), out var empresaCitada))
             return fila;
 
         return fila with
         {
             ContratoAccesoId = citado.Id,
-            EmpresaContratistaId = citado.EmpresaContratistaId,
+            EmpresaContratistaId = empresaCitada,
             TipoContrato = citado.Tipo,
             Nombre = identidad.SujetoNombre,
             DocumentoIdentidad = identidad.SujetoDocumentoIdentidad,
@@ -228,10 +253,10 @@ public class ObtenerAptosHoyDelCentroQueryHandler(
     /// estado menos favorable: citar estos delataría en qué contrato está el «en tolerancia» o el motivo (decisión del 2026-11-17,
     /// P3, puntos 5 y revisión de la ronda 6).
     /// </summary>
-    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, EvidenciaInbound identidad) => fila with
+    private static AptoHoyDto Restringida(AptoHoyDto fila, ContratoAcceso masReciente, Guid empresaId, EvidenciaInbound identidad) => fila with
     {
         ContratoAccesoId = masReciente.Id,
-        EmpresaContratistaId = masReciente.EmpresaContratistaId,
+        EmpresaContratistaId = empresaId,
         Nombre = identidad.SujetoNombre,
         DocumentoIdentidad = DniParcialAptosHoy.Enmascarar(identidad.SujetoDocumentoIdentidad),
         TipoContrato = null,

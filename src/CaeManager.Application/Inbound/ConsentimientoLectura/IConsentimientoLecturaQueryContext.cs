@@ -1,0 +1,22 @@
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+
+namespace CaeManager.Application.Inbound.ConsentimientoLectura;
+
+/// <summary>
+/// Lectura de las tablas del Tenant TEC que dicen quién lee sus Documentos (B-09b). Todas viven en el Tenant TEC, su
+/// Tenant propietario: el filtro de Tenant y RLS solo dejan ver las del Tenant activo, y el Tenant TCE nunca las ve.
+/// </summary>
+public interface IConsentimientoLecturaQueryContext
+{
+    IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental { get; }
+
+    IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce { get; }
+
+    IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce { get; }
+
+    IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso { get; }
+
+    /// <summary>La traza de lecturas que la base deja en el Tenant TEC (solo la escribe la base).</summary>
+    IQueryable<AccesoLecturaInbound> AccesosLecturaInbound { get; }
+}

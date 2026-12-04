@@ -38,11 +38,18 @@ public class ActualizarConfiguracionOperativaCommandValidator : AbstractValidato
     }
 }
 
-public class ActualizarConfiguracionOperativaCommandHandler(IParametroSistemaRepository repositorio, IUnitOfWork unitOfWork)
+/// <summary>Solo el Administrador (<see cref="AutoridadAjustesDelTenant"/>): la jornada y la medición valen para todo el Tenant.</summary>
+public class ActualizarConfiguracionOperativaCommandHandler(
+    ICurrentUserService currentUserService,
+    IParametroSistemaRepository repositorio,
+    IUnitOfWork unitOfWork)
     : IRequestHandler<ActualizarConfiguracionOperativaCommand, Result>
 {
     public async Task<Result> Handle(ActualizarConfiguracionOperativaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadAjustesDelTenant.PuedeEditarAsync(currentUserService))
+            return Result.Fallo(AutoridadAjustesDelTenant.SoloAdministrador);
+
         var parametros = await repositorio.ObtenerAsync(cancellationToken);
 
         try

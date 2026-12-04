@@ -26,6 +26,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
     {
         ["AccesoFisico.Bitacora.ObtenerBitacoraIngresosQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Comprobar.ComprobarCredencialQueryHandler"] = CapacidadInbound.ControlarAcceso,
+        ["AccesoFisico.Presentes.ObtenerPresentesAhoraDelCentroQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["AccesoFisico.Presentes.ObtenerPresentesAhoraEnPorteriaQueryHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Informes.ObtenerInformePermanenciaQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Credenciales.EmitirCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["AccesoFisico.Credenciales.RegenerarCredencialCommandHandler"] = CapacidadInbound.GestionarInbound,
@@ -35,6 +37,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQueryHandler"] = CapacidadInbound.LeerInbound,
         ["AccesoFisico.Registrar.RegistrarEntradaCommandHandler"] = CapacidadInbound.ControlarAcceso,
         ["AccesoFisico.Registrar.RegistrarSalidaCommandHandler"] = CapacidadInbound.ControlarAcceso,
+        // Configuración de Inbound del Tenant TCE (IN-40b): gobierno, solo el Administrador en su propio Tenant.
+        ["ConfiguracionTenant.CambiarInterruptorCadenaInboundCommandHandler"] = CapacidadInbound.GobernarInbound,
+        ["ConfiguracionTenant.ObtenerConfiguracionInboundQueryHandler"] = CapacidadInbound.GobernarInbound,
         ["AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion.AsignarTrabajadoresAutorizacionCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Commands.ConcederAutorizacionLectura.ConcederAutorizacionLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Commands.RetirarTrabajadorAutorizacion.RetirarTrabajadorAutorizacionCommandHandler"] = CapacidadInbound.ParticipanteTec,
@@ -43,6 +48,15 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida.TieneAutorizacionLecturaConcedidaQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.DecidirTenantTce.DecidirTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso.RetirarTrabajadorContratoAccesoCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.RestablecerLecturaTenantTce.RestablecerLecturaTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.RevocarConsentimientoLectura.RevocarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Commands.RevocarLecturaTenantTce.RevocarLecturaTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler"] = CapacidadInbound.GestionarInbound,
@@ -57,6 +71,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.DarDeAltaEmpresaContratista.DarDeAltaEmpresaContratistaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.EliminarContratoAcceso.EliminarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.FijarCondicionesContratoAcceso.FijarCondicionesContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["ContratosAcceso.Commands.ImportarEmpresasContratistas.ImportarEmpresasContratistasCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.RenovarContratoAcceso.RenovarContratoAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularTenantContratistaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.EvidenciasInbound.RegistrarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
@@ -64,6 +79,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.EvidenciasInbound.RechazarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciasInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.EvidenciasInbound.ObtenerEvidenciaInboundPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["ContratosAcceso.Queries.CotejarCifEmpresaContratista.CotejarCifEmpresaContratistaQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerColaValidacionInbound.ObtenerColaValidacionInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.Queries.ObtenerContratoAccesoPorId.ObtenerContratoAccesoPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerContratosAcceso.ObtenerContratosAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
@@ -188,6 +204,9 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // El selector de reclamación (IN-52a): sin ninguna Empresa contratista.
         if (respuesta is CaeManager.Application.Inbound.ContratosAcceso.Informes.ReclamacionRequisitosInboundDto reclamacion)
             return reclamacion.EmpresasContratistas.Count == 0;
+        // Los presentes ahora de un Centro: ninguno, con el total a cero y sin recuento por Empresa contratista.
+        if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Presentes.PresentesAhoraDto presentes)
+            return presentes.Total == 0 && presentes.Presentes.Count == 0 && presentes.PorEmpresaContratista.Count == 0;
         // ResultadoPaginado<T>: sin elementos y con total cero.
         var elementos = tipoRespuesta.GetProperty("Elementos")?.GetValue(respuesta) as System.Collections.IEnumerable;
         var total = tipoRespuesta.GetProperty("TotalElementos")?.GetValue(respuesta) as int?;

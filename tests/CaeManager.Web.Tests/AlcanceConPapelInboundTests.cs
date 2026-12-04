@@ -103,14 +103,91 @@ public class AlcanceConPapelInboundTests
         }
     }
 
-    [Fact]
-    public async Task Con_papel_Inbound_el_Coordinador_CAE_por_operacion_alcanza_el_Tenant_entero()
+    /// <summary>
+    /// Q25, opción B (DECISION_LOG Q25; «Solo Inbound», Chris 2026-11-30): con papel Inbound, dentro de una petición de
+    /// Inbound, el Gestor CAE alcanza el Tenant TCE entero por la Asignación de Operación Inbound de su Operador CAE, igual que
+    /// el Coordinador CAE, sin Asignación de Cartera y sin acceso total. El contexto no tiene servidor: si el servicio leyera
+    /// alguna Asignación de Cartera, la consulta fallaría.
+    /// </summary>
+    [Theory]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    public async Task Con_papel_Inbound_el_Gestor_CAE_y_el_Coordinador_CAE_por_operacion_alcanzan_el_Tenant_entero_sin_cartera(string rol)
     {
         await using var contexto = ContextoSinServidor();
-        var alcance = Alcance(contexto, new Usuario("CoordinadorCae", PapelActivo.Inbound));
+        var alcance = Alcance(contexto, new Usuario(rol, PapelActivo.Inbound));
 
         using (AmbitoPeticionInbound.Abrir())
+        {
+            (await alcance.TieneAccesoTotalAsync()).Should().BeFalse("el Tenant entero es autoridad de Operación, no acceso total");
             (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+        }
+    }
+
+    /// <summary>
+    /// Sin la señal de que entra por la Asignación de Operación (la misma clase que resolvió el rol efectivo), el papel
+    /// Inbound no da alcance a ningún perfil de cartera, ni lee cartera para suplirla: fallo cerrado, sin tocar la base.
+    /// </summary>
+    [Theory]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    [InlineData("Cliente")]
+    public async Task Con_papel_Inbound_sin_la_senal_de_operacion_ningun_perfil_de_cartera_tiene_alcance(string rol)
+    {
+        await using var contexto = ContextoSinServidor();
+        var alcance = Alcance(contexto, new Usuario(rol, PapelActivo.Inbound, porOperacion: false));
+
+        using (AmbitoPeticionInbound.Abrir())
+        {
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeFalse();
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// Revocación (Q25, § 3 del diseño): al cerrar la Asignación de Operación Inbound o vencer la línea Inbound, el papel deja
+    /// de ser Inbound (<c>ServicioQueAutorizaLaOperacionAsync</c> ya no la encuentra). La invalidación que
+    /// <c>InvalidacionAlcanceBehavior</c> hace antes de cada Command descarta lo memoizado, así que el Gestor CAE no escribe
+    /// con el Tenant entero de antes; la lectura de otro circuito la acota la caducidad (<see cref="Sin_alcance_memoizado_caduca_con_la_generacion"/>).
+    /// </summary>
+    [Fact]
+    public async Task Al_dejar_de_autorizar_la_operacion_Inbound_el_Gestor_CAE_pierde_el_Tenant_entero_tras_invalidar()
+    {
+        await using var contexto = ContextoSinServidor();
+        var usuario = new UsuarioInboundRevocable("GestorCae");
+        var alcance = Alcance(contexto, usuario);
+
+        using (AmbitoPeticionInbound.Abrir())
+        {
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeTrue("control: con la operación Inbound vigente");
+            usuario.Papel = PapelActivo.OperacionQueYaNoAutoriza;
+            alcance.Invalidar();
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeFalse();
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// Lente de demo Gestor con papel Inbound (Q25, opción B): muestra lo que vería ese Gestor CAE con su cuenta, el Tenant TCE
+    /// entero sin cartera, y solo retira el acceso total de la cuenta de demo. No lee ninguna Asignación de Cartera (el
+    /// contexto no tiene servidor) y nunca amplía: una cuenta sin alcance sigue sin él con la lente.
+    /// </summary>
+    [Fact]
+    public async Task Con_papel_Inbound_la_lente_Gestor_da_el_Tenant_entero_sin_leer_cartera_y_solo_estrecha()
+    {
+        await using var contexto = ContextoSinServidor();
+        var lente = new LenteGestorFija(Guid.NewGuid());
+
+        var administrador = Alcance(contexto, new Usuario("Administrador", PapelActivo.Inbound), lente: lente);
+        using (AmbitoPeticionInbound.Abrir())
+        {
+            (await administrador.TieneAccesoTotalAsync()).Should().BeFalse("la lente Gestor retira el acceso total");
+            (await administrador.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+        }
+
+        var sinAlcance = Alcance(contexto, new Usuario("ControlAcceso", PapelActivo.Inbound), lente: lente);
+        using (AmbitoPeticionInbound.Abrir())
+            (await sinAlcance.AlcanzaElTenantEnteroAsync()).Should().BeFalse("la lente solo estrecha");
     }
 
     [Theory]
@@ -264,9 +341,41 @@ public class AlcanceConPapelInboundTests
     }
 
     private static AlcanceDatosService Alcance(
-        CaeManagerDbContext contexto, ICurrentUserService usuario, ICriterioDeOutbound? criterio = null) =>
+        CaeManagerDbContext contexto, ICurrentUserService usuario, ICriterioDeOutbound? criterio = null,
+        CaeManager.Application.VistaDemo.IVistaDemoActual? lente = null) =>
         new(contexto, usuario, new TenantActualAmbiental { TenantId = TenantTce }, new SinSesionPrivilegiada(),
-            criterioDeOutbound: criterio);
+            vistaDemo: lente, criterioDeOutbound: criterio);
+
+    /// <summary>Lente de demo Gestor fija sobre un Gestor CAE cualquiera.</summary>
+    private sealed class LenteGestorFija(Guid gestorId) : CaeManager.Application.VistaDemo.IVistaDemoActual
+    {
+        public Task<bool> EstaDisponibleAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<CaeManager.Application.VistaDemo.VistaDemoEfectiva?> ObtenerEfectivaAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<CaeManager.Application.VistaDemo.VistaDemoEfectiva?>(
+                new(CaeManager.Application.VistaDemo.VistaDemo.GestorCae, gestorId));
+        public Task<IReadOnlyList<CaeManager.Application.VistaDemo.GestorDeVistaDemo>> ObtenerGestoresElegiblesAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaeManager.Application.VistaDemo.GestorDeVistaDemo>>([]);
+        public Task<IReadOnlyList<Guid>?> ObtenerTenantIdsAcotadosAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>?>(null);
+    }
+
+    /// <summary>Un Gestor CAE que entra por la Asignación de Operación, con el papel mutable (revocación).</summary>
+    private sealed class UsuarioInboundRevocable(string rol) : ICurrentUserService, IEncargoDeAdministracionActual
+    {
+        public PapelActivo Papel { get; set; } = PapelActivo.Inbound;
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(Papel);
+        public Task<bool> OperaPorAsignacionDeOperacionAsync() => Task.FromResult(Papel == PapelActivo.Inbound);
+        public Task<Guid?> EncargoQueElevaAsync() => Task.FromResult<Guid?>(null);
+        public Task<Guid?> EncargoPlenoAsync() => Task.FromResult<Guid?>(null);
+        public Guid? EncargoDeLaUltimaResolucion(Guid asignacionOperacionId) => null;
+        public bool EncargoPlenoDeLaUltimaResolucion(Guid asignacionOperacionId) => false;
+    }
 
     /// <summary>Un contexto que nunca conecta: el puerto 1 de localhost no tiene ningún PostgreSQL.</summary>
     private static CaeManagerDbContext ContextoSinServidor()
@@ -279,7 +388,7 @@ public class AlcanceConPapelInboundTests
     }
 
     /// <summary>Una persona de un Operador CAE externo que entra por la Asignación de Operación de su organización.</summary>
-    private sealed class Usuario(string rol, PapelActivo papel) : ICurrentUserService, IEncargoDeAdministracionActual
+    private sealed class Usuario(string rol, PapelActivo papel, bool porOperacion = true) : ICurrentUserService, IEncargoDeAdministracionActual
     {
         public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
@@ -287,7 +396,7 @@ public class AlcanceConPapelInboundTests
         public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
-        public Task<bool> OperaPorAsignacionDeOperacionAsync() => Task.FromResult(true);
+        public Task<bool> OperaPorAsignacionDeOperacionAsync() => Task.FromResult(porOperacion);
         public Task<Guid?> EncargoQueElevaAsync() => Task.FromResult<Guid?>(null);
         public Task<Guid?> EncargoPlenoAsync() => Task.FromResult<Guid?>(null);
         public Guid? EncargoDeLaUltimaResolucion(Guid asignacionOperacionId) => null;

@@ -57,6 +57,10 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             t.HasCheckConstraint("CK_ContratosAcceso_Tipo", EnValoresDe<TipoContratoAcceso>(nameof(ContratoAcceso.Tipo)));
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_PropiaActividad", EnValoresDe<PropiaActividadContrato>(nameof(ContratoAcceso.PropiaActividad)));
+            // ISO 3166-1 alfa-2 en mayúsculas, como lo normaliza ContratoAcceso.FijarPaisEmpresaContratista; nulo, desconocido.
+            t.HasCheckConstraint(
+                "CK_ContratosAcceso_PaisEmpresaContratista",
+                $"\"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" IS NULL OR \"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" ~ '^[A-Z]{{2}}$'");
         });
         builder.HasKey(c => c.Id);
 
@@ -69,6 +73,7 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
         builder.Property(c => c.Tipo).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.PropiaActividad).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.MotivoCupo).HasMaxLength(CondicionesContratoAcceso.LongitudMaximaMotivoCupo);
+        builder.Property(c => c.PaisEmpresaContratista).HasMaxLength(ContratoAcceso.LongitudPais);
         builder.Ignore(c => c.Condiciones);
 
         // Cascade y no Restrict: la única vía que borra un contrato es la retirada de un Tenant de demostración
@@ -80,6 +85,17 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             .HasPrincipalKey(c => new { c.TenantId, c.Id })
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(c => c.HistorialVigencia).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // IN-44: las Empresas contratistas del contrato. La FK lleva también ClienteEmpresarialId, contra la clave
+        // alternativa (TenantId, Id, ClienteEmpresarialId), para que el CHECK de la participación pueda comparar la
+        // contratista con el Cliente empresarial del contrato sin leer otra tabla. Cascade por la misma razón que el
+        // historial: la retirada de un Tenant de demostración de la ranura anterior solo borra el contrato.
+        builder.HasMany(c => c.Participaciones)
+            .WithOne()
+            .HasForeignKey(p => new { p.TenantId, p.ContratoAccesoId, p.ClienteEmpresarialId })
+            .HasPrincipalKey(c => new { c.TenantId, c.Id, c.ClienteEmpresarialId })
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(c => c.Participaciones).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         // Sin índice único por (Centro, Empresa contratista): los contratos solapados no se prohíben (D-20, DECISION_LOG
         // 2026-11-14). Estos dos índices sirven a las lecturas por Centro y por Empresa contratista.
