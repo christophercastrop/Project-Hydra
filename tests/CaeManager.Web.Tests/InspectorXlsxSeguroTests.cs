@@ -8,7 +8,7 @@ using Xunit;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// S-C-4: el tope de la pantalla de importación (5 / 20 MB) acota el .xlsx
+/// S-C-4: el tope de la pantalla de importación (5 / 10 MB) acota el .xlsx
 /// comprimido, no lo que sale de él. Un .xlsx es un .zip y un paquete diminuto
 /// puede declarar gigabytes de XML; ClosedXML lo cargaría entero en el proceso
 /// web único que atiende a todos los Tenants. Estos casos fijan que

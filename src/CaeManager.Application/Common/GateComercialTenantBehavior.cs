@@ -38,6 +38,9 @@ namespace CaeManager.Application.Common;
 /// Cuando el Tenant de origen del Actor real no es el Tenant actual (Gestor CAE de un Operador CAE
 /// externo, vía heredada, Sesión Privilegiada, extensión), su suspensión bloquea igual: la sesión
 /// aún no revalidada no escribe en un Tenant activo. Solo entonces hay una consulta más.
+///
+/// Las Queries pasan sin mirar nada, salvo las marcadas con <see cref="IConsultaSujetaAlBloqueoDeEscritura"/>: existen
+/// solo para preparar una escritura que aquí se rechazaría, y reciben la misma decisión que un comando.
 /// </summary>
 public class GateComercialTenantBehavior<TRequest, TResponse>(
     ITenantActual tenantActual, ITenantsQueryContext dbContext, ICurrentUserService currentUserService)
@@ -47,7 +50,7 @@ public class GateComercialTenantBehavior<TRequest, TResponse>(
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        if (request is not ICommandBase or IComandoQueReduceExposicion)
+        if (request is not (ICommandBase or IConsultaSujetaAlBloqueoDeEscritura) or IComandoQueReduceExposicion)
             return await next(cancellationToken);
 
         if (tenantActual.TenantId is not { } tenantId)

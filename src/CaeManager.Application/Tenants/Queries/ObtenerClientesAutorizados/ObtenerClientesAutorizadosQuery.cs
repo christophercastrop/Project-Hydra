@@ -48,7 +48,7 @@ public record ObtenerClientesAutorizadosQuery : IRequest<IReadOnlyList<ClienteAu
     /// del 2026-11-17), recibe una entrada por cada par de Tenant beneficiario y servicio
     /// (<see cref="ClienteAutorizadoDto.Servicio"/>), así que un mismo Tenant puede salir dos veces, una con Outbound y
     /// otra con Inbound. Las deciden los mismos predicados y el mismo perfil que el POST <c>/cuenta/cliente-activo</c>.
-    /// Solo lo pide el selector de la cabecera: todos los demás lectores agrupan por Tenant y siguen recibiendo la forma
+    /// Solo lo pide el selector de la cabecera (a través de <c>ContextoMarcoDelAmbito</c>): todos los demás lectores agrupan por Tenant y siguen recibiendo la forma
     /// de siempre, una entrada por Tenant y sin servicio. Sin ninguna Asignación de Operación (el Administrador del Tenant
     /// propio, la vía heredada) la lista es la misma que sin esta opción. No autoriza nada: el POST revalida el servicio pedido.
     /// </summary>
@@ -293,8 +293,9 @@ public class ObtenerClientesAutorizadosQueryHandler(
     /// el predicado que aplica el POST con <c>servicio=Inbound</c>, y existe aunque el Tenant no tenga entrada de Outbound.
     /// Una entrada Inbound es de cartera de Gestor CAE (<see cref="ClienteAutorizadoDto.EsCarteraGestorCae"/>) solo con
     /// ese perfil, como la de Outbound. Cada entrada Inbound lleva su marca <see cref="ClienteAutorizadoDto.EsDeMiCartera"/>,
-    /// que no cambia qué entradas salen. El origen y la vía heredada quedan como estaban, sin servicio. Se lee siempre de
-    /// la base (sin memo): la clave del memo no distingue esta forma.
+    /// que no cambia qué entradas salen. El origen y la vía heredada quedan como estaban, sin servicio. El handler la lee
+    /// siempre de la base (sin memo): la clave del memo no distingue esta forma. La memoiza por ámbito quien la pide para
+    /// el selector (<c>ContextoMarcoDelAmbito.ObtenerListaPorPapelAsync</c>, con la clave del contexto del marco).
     /// </summary>
     private async Task<List<ClienteAutorizadoDto>> PorPapelAsync(
         List<ClienteAutorizadoDto> porTenant, Guid usuarioId, Guid tenantOrigenId, string? rolDeOrigen,

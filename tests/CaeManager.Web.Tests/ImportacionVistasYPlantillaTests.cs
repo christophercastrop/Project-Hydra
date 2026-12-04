@@ -84,6 +84,8 @@ public class ImportacionVistasYPlantillaTests : BunitContext
         Services.AddSingleton<ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddSingleton<IPlantillaCaeCompletaConfigurada>(new PlantillaCaeConfigurada());
+        Services.AddSingleton<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>(new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddLogging();

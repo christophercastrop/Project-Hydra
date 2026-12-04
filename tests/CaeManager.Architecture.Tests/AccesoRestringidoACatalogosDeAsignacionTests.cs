@@ -113,6 +113,11 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // la fila heredada. Autorización en los handlers de Application.
         "src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs",
 
+        // Responsabilidad Inbound (Q25, PR-6): abre y cierra la Asignación de Cartera Inbound de un
+        // Gestor CAE, que no autoriza. Toda consulta va por una operación Inbound del Operador CAE;
+        // la autorización está en los Commands de Application.
+        "src/CaeManager.Infrastructure/Operaciones/ResponsabilidadInbound.cs",
+
         // Regla de emisión de la marca de principal: «¿hay ya una cartera principal viva bajo
         // esta Asignación de Operación?». Acotada por la operación que el escritor ya validó,
         // y leída con el Tenant propietario como Tenant activo. La comparten los dos escritores.

@@ -171,4 +171,10 @@
   <data name="Entidad_ComprobacionCredencialAcceso" xml:space="preserve">
     <value>Comprovació d&apos;una credencial d&apos;accés</value>
   </data>
+  <data name="Accion_ContratoAceptado" xml:space="preserve">
+    <value>Contracte d&apos;accés acceptat</value>
+  </data>
+  <data name="Accion_ContratoRechazado" xml:space="preserve">
+    <value>Contracte d&apos;accés rebutjat</value>
+  </data>
 </root>
