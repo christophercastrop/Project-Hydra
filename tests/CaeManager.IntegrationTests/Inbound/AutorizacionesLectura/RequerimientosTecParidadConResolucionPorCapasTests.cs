@@ -35,7 +35,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// </para>
 /// <para>
 /// Fuera de la comparación, por diseño del primer corte de la función: el ajuste «Incluir» (la función no lo devuelve; divergencia
-/// conocida, ver <see cref="Un_Incluir_vigente_sale_en_la_lectura_del_Tenant_TEC"/>) y los tipos que cubren cada nivel por una
+/// conocida, ver <see cref="Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve"/>) y los tipos que cubren cada nivel por una
 /// equivalencia (la función no tiene columna para ellos). El modelo de contratación del Trabajador tampoco: la función devuelve la
 /// máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
@@ -410,13 +410,15 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Divergencia conocida: la resolución añade un nivel N3 por cada «Incluir» vigente del contrato y la aptitud lo exige; la
-    /// función no lo devuelve (primer corte de <c>AlineaLecturaRequerimientosTecConCapas</c>: el «Incluir» cambia la clave de la
-    /// fila, que es contrato y requisito de plantilla, y queda para el segundo corte). Hoy el Tenant TEC no ve ese requisito.
+    /// Divergencia conocida, fijada en vez de omitida (un <c>Skip</c> nuevo solo cabe por entorno,
+    /// <c>SkipsDeTestsCongeladosTests</c>): la resolución añade un nivel N3 por cada «Incluir» vigente del contrato y la aptitud lo
+    /// exige; la función no lo devuelve (primer corte de <c>AlineaLecturaRequerimientosTecConCapas</c>: el «Incluir» cambia la
+    /// clave de la fila, que es contrato y requisito de plantilla, y queda para el segundo corte). Hoy el Tenant TEC no ve ese
+    /// requisito. Cuando el segundo corte lo devuelva, este test se pone en rojo: se invierte la última aserción y el «Incluir»
+    /// entra en la comparación de <see cref="Resolver"/>.
     /// </summary>
-    [Fact(Skip = "Divergencia conocida X-2: app_inbound_tec_requerimientos() no devuelve el ajuste «Incluir» que "
-                 + "ResolucionRequisitosPorCapas sí exige (segundo corte de AlineaLecturaRequerimientosTecConCapas).")]
-    public async Task Un_Incluir_vigente_sale_en_la_lectura_del_Tenant_TEC()
+    [Fact]
+    public async Task Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve()
     {
         var datos = await CargarComoTceAsync(_tec.Id);
         var espana = datos.Contratos.Single(c => c.Id == _espana);
@@ -425,7 +427,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 "la resolución exige el nivel incluido");
 
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
-        filas.Should().Contain(f => f.ContratoAccesoId == _espana && f.TipoDocumentoId == _tipos["incluido"]);
+        filas.Should().NotContain(f => f.TipoDocumentoId == _tipos["incluido"],
+            "divergencia conocida X-2: el «Incluir» queda para el segundo corte de la función");
     }
 
     /// <summary>Un nivel exigido, como lo deja cada regla, en la forma en que se comparan.</summary>
@@ -470,7 +473,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 
     /// <summary>
     /// Los niveles que la resolución exige en cada contrato y entidad. Sin modelo de contratación, como la aptitud. Los niveles
-    /// de un «Incluir» (sin requisito de plantilla) quedan fuera: la función no los devuelve (divergencia conocida).
+    /// de un «Incluir» (sin requisito de plantilla) quedan fuera: la función no los devuelve (divergencia conocida, fijada en
+    /// <see cref="Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve"/>).
     /// </summary>
     private List<Nivel> Resolver(DatosTce datos, Guid? sujetoId) =>
     [
