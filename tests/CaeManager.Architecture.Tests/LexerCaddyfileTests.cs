@@ -4,7 +4,8 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// Demuestra que <see cref="LexerCaddyfile"/> es fiel al lexer de Caddy 2.11.4: son todos
+/// Demuestra que <see cref="LexerCaddyfile"/> es fiel al lexer de Caddy 2.11.4 y 2.11.7
+/// (lexer_test.go no cambia entre las dos, comprobado el 2026-12-04): son todos
 /// los casos de <c>TestLexer</c> en
 /// https://github.com/caddyserver/caddy/blob/v2.11.4/caddyconfig/caddyfile/lexer_test.go,
 /// en su orden, con su entrada y sus tokens (línea y texto) o su mensaje de error.
@@ -108,6 +109,21 @@ public class LexerCaddyfileTests
         tokens.Select(t => (t.Texto, t.Comillas)).Should().Equal(
             ("a", '\0'), ("b", '"'), ("c", '`'), ("x", '\0'), ("*", '<'), ("y", '\0'));
         (tokens[4].Linea + tokens[4].SaltosDeLinea).Should().Be(tokens[5].Linea);
+    }
+
+    /// <summary>
+    /// Caddy 2.11.7 (#7875): una llave entrecomillada es un argumento literal y no abre ni
+    /// cierra bloque. Hasta 2.11.4 sí lo hacía; el compose de producción fija 2.11.7.
+    /// </summary>
+    [Fact]
+    public void Una_llave_entrecomillada_es_un_argumento_y_no_un_bloque()
+    {
+        var bloques = ArbolCaddyfile.Leer(LexerCaddyfile.Tokenizar("a {\n\tb \"{\"\n\tc `}`\n}\n"));
+
+        bloques.Should().ContainSingle();
+        var segmentos = bloques[0].Cuerpo.Segmentos;
+        segmentos.Select(s => string.Join(" ", s.Tokens.Select(t => t.Texto))).Should().Equal("b {", "c }");
+        segmentos.Should().OnlyContain(s => s.Bloques.Count == 0);
     }
 
     /// <summary>

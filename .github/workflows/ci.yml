@@ -127,8 +127,9 @@ jobs:
   # como en ubuntu-latest: sudo sin contraseña (apt-get de LibreOffice y age,
   # `sudo install` de gitleaks, iptables de ZAP), el Docker del propio runner
   # (servicios, `docker restart`/`logs` del servicio, ZAP con
-  # `--network host`, buildx, y `docker compose` en deploy-script-tests por
-  # deploy/compose-techos-memoria.tests.sh), y los
+  # `--network host`, buildx, `docker compose` en deploy-script-tests por
+  # deploy/compose-techos-memoria.tests.sh, y una red interna con
+  # create/cp/exec en borde-caddy por deploy/caddy-borde.tests.sh), y los
   # puertos 127.0.0.1:5000 (k6), :5080 y :8090 (ZAP) libres: esos siguen
   # fijos, así que dos de esos jobs no pueden coincidir en el mismo runner.
   # Y las herramientas que ubuntu-latest trae preinstaladas y los jobs usan sin
@@ -282,7 +283,7 @@ jobs:
         # exceeded» (runs 46459601332 y 46460518864), igual que el 2026-10-09.
         # El espejo antiguo de la organización (ghcr.io/hydraproyect/postgres) da
         # 401 desde aquí.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -1036,12 +1037,42 @@ jobs:
         working-directory: extension/pruebas
         timeout-minutes: 3
         run: npm run test:chromium
+
+  # Proxy de borde con la imagen de Caddy que fija el compose de producción
+  # (lee el digest del compose; no hay copia a mano): `caddy validate` del
+  # Caddyfile real y una medición de que un X-Forwarded-For o un
+  # X-Forwarded-Proto que pone el cliente no llegan al upstream, con su prueba
+  # de sensibilidad (la mutación trusted_proxies tiene que dejarlo pasar).
+  # Detalle en la cabecera de deploy/caddy-borde.tests.sh. Staging no levanta
+  # su propio Caddy: sin este job, la primera vez que una versión nueva de
+  # Caddy (Dependabot) carga el Caddyfile y atiende peticiones es producción.
+  #
+  # Corre en todo evento, sin `alcance` (dura menos de un minuto y no depende
+  # de compilar nada), y el agregador «Build, format y tests» lo exige en
+  # success como la compilación o el formato (R_BORDE en
+  # scripts/ci-exigir-dependencias.sh): la propiedad que mide es de seguridad
+  # (la IP con la que se limitan el login y /api/v1) y el agregador es el
+  # check que se mira antes de fusionar.
+  borde-caddy:
+    name: Proxy de borde (Caddy de producción)
+    runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: deploy/caddy-borde.tests.sh
+        run: bash deploy/caddy-borde.tests.sh
+
   build-and-test:
     name: Build, format y tests
     runs-on: ${{ fromJSON(vars.RUNNER_LIGERO || '"ubuntu-latest"') }}
     permissions:
       contents: read
-    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses]
+    needs: [alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses, borde-caddy]
     # SIEMPRE se ejecuta, incluso si sus dependencias fallan. No es un detalle:
     # un job que se salta reporta su check como "skipped", y la proteccion de
     # rama trata un check obligatorio omitido como aprobado. Sin esto, un bloque
@@ -1053,8 +1084,8 @@ jobs:
     # silencio, y no depende de como interprete GitHub un check omitido.
     #
     # La regla vive en scripts/ci-exigir-dependencias.sh (tabla de verdad
-    # entera en su .tests.sh). Resumen: compilacion, formato y arneses, siempre
-    # success; integracion y E2E, success — y en `merge_group` nada mas vale.
+    # entera en su .tests.sh). Resumen: compilacion, formato, arneses y proxy
+    # de borde, siempre success; integracion y E2E, success — y en `merge_group` nada mas vale.
     # Fuera del grupo de fusion se admite que integracion o E2E esten
     # «skipped» SOLO si el job `alcance` termino en success con la salida de
     # ese job en `false`, es decir, si lo salto a proposito (ver el bloque
@@ -1121,6 +1152,7 @@ jobs:
           R_COMPILACION: ${{ needs.compilacion-y-unitarios.result }}
           R_FORMATO: ${{ needs.formato.result }}
           R_EXTENSION: ${{ needs.extension-arneses.result }}
+          R_BORDE: ${{ needs.borde-caddy.result }}
           R_INTEGRACION: ${{ needs.tests-integracion.result }}
           R_E2E: ${{ needs.e2e-tests.result }}
           R_ALCANCE: ${{ needs.alcance.result }}
@@ -1798,7 +1830,7 @@ jobs:
       postgres:
         # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -2178,7 +2210,7 @@ jobs:
       postgres:
         # Espejo GHCR del repositorio, mismo digest que producción y credenciales del run:
         # ver el comentario del servicio postgres del job tests-integracion.
-        image: ghcr.io/christophercastrop/postgres:18.6@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: ghcr.io/christophercastrop/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}

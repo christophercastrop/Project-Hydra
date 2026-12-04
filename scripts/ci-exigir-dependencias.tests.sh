@@ -29,8 +29,11 @@ FALLOS=0
 
 # correr EVENTO COMPILACION FORMATO EXTENSION INTEGRACION E2E ALCANCE ALC_INT ALC_E2E
 # deja CODIGO, E_INT y E_E2E (valores de las salidas; vacíos si no las emitió)
+# El proxy de borde (R_BORDE) va en success salvo que se fije R_BORDE_PRUEBA
+# (con `-` y no `:-`: un R_BORDE_PRUEBA vacío prueba el resultado vacío).
 correr() {
   : > "$TMP/out"
+  R_BORDE="${R_BORDE_PRUEBA-success}" \
   EVENTO="$1" R_COMPILACION="$2" R_FORMATO="$3" R_EXTENSION="$4" R_INTEGRACION="$5" R_E2E="$6" \
     R_ALCANCE="$7" ALCANCE_INTEGRACION="$8" ALCANCE_E2E="$9" GITHUB_OUTPUT="$TMP/out" \
     bash "$SCRIPT" > "$TMP/stdout" 2>&1
@@ -115,6 +118,18 @@ for malo in failure cancelled skipped ""; do
   done
 done
 
+echo "=== Barrido 3b: el proxy de borde solo vale en success ==="
+for malo in failure cancelled skipped ""; do
+  for contexto in "merge_group success success success true true" "pull_request skipped skipped success false false" "push success success success true true"; do
+    read -r ev int e2e alc alc_int alc_e2e <<< "$contexto"
+    R_BORDE_PRUEBA="$malo" correr "$ev" success success success "$int" "$e2e" "$alc" "$alc_int" "$alc_e2e"
+    comprobar "proxy de borde en '$malo' ($contexto)" rojo rojo
+  done
+done
+# Y en success no estorba: el mismo contexto de PR ligera sigue en saltada/saltada.
+R_BORDE_PRUEBA=success correr pull_request success success success skipped skipped success false false
+comprobar "proxy de borde en success con pesados saltados por alcance" saltada saltada
+
 echo "=== Barrido 4: modo SOLO_E2E (agregador de los bloques de E2E): evento × bloques × alcance × salida ==="
 # En este modo solo cuenta R_E2E: compilación, formato, arneses e integración
 # van vacíos a propósito, para fijar que no se miran.
@@ -123,7 +138,7 @@ for ev in "${EVENTOS[@]}"; do
     for alc in "${RESULTADOS[@]}"; do
       for sal in "${SALIDAS[@]}"; do
         : > "$TMP/out"
-        SOLO_E2E=1 EVENTO="$ev" R_COMPILACION="" R_FORMATO="" R_EXTENSION="" R_INTEGRACION="" R_E2E="$res"           R_ALCANCE="$alc" ALCANCE_INTEGRACION="" ALCANCE_E2E="$sal" GITHUB_OUTPUT="$TMP/out"           bash "$SCRIPT" > "$TMP/stdout" 2>&1
+        SOLO_E2E=1 EVENTO="$ev" R_COMPILACION="" R_FORMATO="" R_EXTENSION="" R_BORDE="" R_INTEGRACION="" R_E2E="$res"           R_ALCANCE="$alc" ALCANCE_INTEGRACION="" ALCANCE_E2E="$sal" GITHUB_OUTPUT="$TMP/out"           bash "$SCRIPT" > "$TMP/stdout" 2>&1
         CODIGO=$?
         esperado "$ev" "$res" "$alc" "$sal"
         PRUEBAS=$((PRUEBAS + 1))
@@ -195,7 +210,13 @@ done
 # en rojo). Si el id de la descarga desapareciera, la expresión se evaluaría vacía y el paso se saltaría en silencio.
 contrato "la descarga de la cobertura de la Web lleva id: recoger-cobertura-web justo debajo" 1 "$(grep -FA1 -- "      - name: Recoger la cobertura de la Web (bUnit)" <<< "$yml" | grep -cxF "        id: recoger-cobertura-web" || true)"
 contrato "el trinquete de la Web exige «Exigir…» y la descarga de su artefacto" 1 "$(grep -FA1 -- "      - name: Umbral de cobertura de la Web (ratchet)" <<< "$yml" | grep -cxF "        if: always() && steps.exigir.outcome == 'success' && steps.recoger-cobertura-web.outcome == 'success'" || true)"
-contrato "el agregador corre siempre y depende de alcance, integración y E2E" 1 "$(sed -n '/^    needs: \[alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses\]$/,/^    steps:$/p' <<< "$yml" | grep -cE '^    if: always\(\)$' || true)"
+contrato "el agregador corre siempre y depende de alcance, integración, E2E y el proxy de borde" 1 "$(sed -n '/^    needs: \[alcance, compilacion-y-unitarios, formato, tests-integracion, e2e-tests, extension-arneses, borde-caddy\]$/,/^    steps:$/p' <<< "$yml" | grep -cE '^    if: always\(\)$' || true)"
+# El job del proxy de borde corre en todo evento: sin needs ni if (no lo salta `alcance`) ni continue-on-error, y
+# ejecuta la medición. Si se saltara, el agregador lo vería como «skipped» y daría rojo, pero aquí se fija la causa.
+cabecera_borde="$(sed -n '/^  borde-caddy:$/,/^  [a-z]/p' <<< "$yml")"
+contrato "el job del proxy de borde existe y se llama como su check" 1 "$(grep -cxF '    name: Proxy de borde (Caddy de producción)' <<< "$cabecera_borde" || true)"
+contrato "el job del proxy de borde no depende de nadie, no se salta ni se tolera en rojo" 0 "$(grep -cE '^    (needs|if|continue-on-error):|^        continue-on-error:' <<< "$cabecera_borde" || true)"
+contrato "el job del proxy de borde ejecuta la medición" 1 "$(grep -cxF '        run: bash deploy/caddy-borde.tests.sh' <<< "$cabecera_borde" || true)"
 # La guarda de orden de migraciones no tiene otra red: su arnés corre en el mismo job, y si alguien borra los pasos no
 # queda nada que falle. Van en este job porque es el que corre siempre, también cuando `alcance` salta los tests.
 pasos_previos="$(sed -n '/^  build-and-test:$/,/^        id: exigir$/p' <<< "$yml")"
@@ -217,7 +238,7 @@ contrato "el job temprano ejecuta la guarda de orden contra HEAD antes de instal
 contrato "el job temprano ejecuta la guarda del modelo contra HEAD antes de instalar .NET" 1 "$(grep -cF 'python3 scripts/verificar-modelo-migracion.py "$base" HEAD' <<< "$pasos_tempranos" || true)"
 contrato "la guarda temprana corre en la PR y en la cola" 1 "$(grep -FA1 -- "      - name: Comprobar el orden de las migraciones (temprano)" <<< "$pasos_tempranos" | grep -cxF "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'" || true)"
 contrato "en la cola la guarda temprana compara con lo que va delante (base_sha)" 1 "$(grep -cF 'BASE_COLA: ${{ github.event.merge_group.base_sha }}' <<< "$pasos_tempranos" || true)"
-for par in "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
+for par in "R_BORDE: \${{ needs.borde-caddy.result }}" "R_INTEGRACION: \${{ needs.tests-integracion.result }}" "R_E2E: \${{ needs.e2e-tests.result }}" "R_ALCANCE: \${{ needs.alcance.result }}" "ALCANCE_INTEGRACION: \${{ needs.alcance.outputs.integracion }}" "ALCANCE_E2E: \${{ needs.alcance.outputs.e2e }}" "EVENTO: \${{ github.event_name }}"; do
   contrato "el paso recibe $par" 1 "$([[ "$(cuenta "          $par")" -ge 1 ]] && echo 1 || echo 0)"
 done
 for salida in integracion e2e carga; do
