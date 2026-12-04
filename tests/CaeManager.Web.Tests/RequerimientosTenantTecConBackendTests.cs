@@ -111,6 +111,35 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Niveles.Should().ContainSingle().Which.Nivel.Should().Be("Exigencias del Cliente");
     }
 
+    [Theory]
+    [InlineData("es-ES", "PorActividad", "Actividad")]
+    [InlineData("es-ES", "PorRiesgo", "Riesgo")]
+    [InlineData("es-ES", "DeCentro", "Centro")]
+    [InlineData("es-ES", "ExigenciasClienteEmpresarial", "Exigencias del Cliente")]
+    [InlineData("es-ES", "UnaCapaNueva", "Otro nivel")]
+    [InlineData("ca-ES", "PorActividad", "Activitat")]
+    [InlineData("ca-ES", "PorRiesgo", "Risc")]
+    [InlineData("ca-ES", "DeCentro", "Centre")]
+    [InlineData("ca-ES", "ExigenciasClienteEmpresarial", "Exigències del Client")]
+    [InlineData("ca-ES", "UnaCapaNueva", "Un altre nivell")]
+    public async Task Cada_capa_de_la_plantilla_sale_con_su_texto_y_nunca_con_el_valor_interno(string idioma, string capa, string texto)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false, capa: capa);
+
+            var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+            r.Niveles.Should().ContainSingle().Which.Nivel.Should().Be(texto).And.NotBe(capa);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
     [Fact]
     public async Task Esta_disponible_y_un_fallo_de_la_lectura_sube_a_la_pantalla()
     {

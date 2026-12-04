@@ -1607,6 +1607,11 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             return funciones;
         }
 
+        // AlineaLecturaRequerimientosTecConCapas (B-15b) redefine después app_inbound_tec_requerimientos() con más columnas, y
+        // CREATE OR REPLACE no cambia el tipo de retorno: se parte de lo que deja esta migración, que es lo que restaura su Down.
+        foreach (var operacion in new AlineaLecturaRequerimientosTecConCapas().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+
         var vigentes = await Catalogo();
         foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
