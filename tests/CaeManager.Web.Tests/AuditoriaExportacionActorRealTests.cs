@@ -82,8 +82,9 @@ public class AuditoriaExportacionActorRealTests
     {
         var hoja = await ExportarAsync(Fila("Trabajador", "Creado", Real, Real));
 
-        Enumerable.Range(1, 5).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
-            "Fecha (hora peninsular)", "Entidad", "Acción", "Usuario (en una impersonación, el Usuario simulado)", "Actor real");
+        Enumerable.Range(1, 7).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
+            "Fecha (hora peninsular)", "Entidad", "Acción", "Usuario (en una impersonación, el Usuario simulado)", "Actor real",
+            "Tipo registrado", "Identificador del registro");
         hoja.Name.Should().Be("Auditoría");
     }
 
@@ -102,6 +103,70 @@ public class AuditoriaExportacionActorRealTests
     }
 
     [Fact]
+    public async Task Un_tipo_sin_rotulo_conserva_en_el_Excel_el_tipo_registrado_exacto_y_el_identificador_del_registro()
+    {
+        var contrato = Fila("ContratoAcceso", "Modificado", Real, Real);
+        var sistema = Fila("DelegacionTenant", "Creado", null, null);
+
+        var hoja = await ExportarAsync(contrato, sistema);
+
+        (hoja.Cell(2, 2).GetString(), hoja.Cell(2, 6).GetString(), hoja.Cell(2, 7).GetString())
+            .Should().Be(("Otro tipo de registro", "ContratoAcceso", contrato.EntidadId.ToString()),
+                "la copia de auditoría tiene que decir qué registro cambió aunque la pantalla no tenga rótulo para su tipo");
+        (hoja.Cell(3, 6).GetString(), hoja.Cell(3, 7).GetString())
+            .Should().Be(("DelegacionTenant", sistema.EntidadId.ToString()));
+    }
+
+    [Fact]
+    public async Task En_catalan_un_tipo_sin_rotulo_tambien_conserva_el_tipo_registrado_y_el_identificador()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
+        try
+        {
+            var asignacion = Fila("AsignacionCartera", "Creado", Real, Real);
+
+            var hoja = await ExportarAsync(asignacion);
+
+            (hoja.Cell(2, 6).GetString(), hoja.Cell(2, 7).GetString())
+                .Should().Be(("AsignacionCartera", asignacion.EntidadId.ToString()), "el valor técnico no se traduce");
+            hoja.Cell(2, 2).GetString().Should().NotBe("AsignacionCartera", "la columna Entidad sigue llevando el rótulo");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task Un_Usuario_cuya_lectura_privilegiada_no_quedo_registrada_sale_como_nombre_no_disponible_y_no_vacio()
+    {
+        var hoja = await ExportarAsync(
+            Fila("Trabajador", "Creado", SinLecturaRegistrada, null),
+            Fila("CredencialAcceso", "CredencialRevocada", SinLecturaRegistrada, Real));
+
+        hoja.Cell(2, 4).GetString().Should().Be("Nombre no disponible", "la pantalla y la columna Actor real lo rotulan así");
+        (hoja.Cell(3, 4).GetString(), hoja.Cell(3, 5).GetString()).Should().Be(("Nombre no disponible", "Pablo Soto"));
+    }
+
+    [Fact]
+    public async Task En_catalan_el_Usuario_cuyo_nombre_no_se_sirve_sale_con_el_rotulo_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo("ca-ES");
+        try
+        {
+            var hoja = await ExportarAsync(Fila("Trabajador", "Creado", SinLecturaRegistrada, null));
+
+            hoja.Cell(2, 4).GetString().Should().Be("Nom no disponible");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
     public async Task En_catalan_las_cabeceras_y_los_rotulos_salen_en_catalan()
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -110,8 +175,9 @@ public class AuditoriaExportacionActorRealTests
         {
             var hoja = await ExportarAsync(Fila("RegistroAcceso", "SalidaRegistrada", Simulado, Real));
 
-            Enumerable.Range(1, 5).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
-                "Data (hora peninsular)", "Entitat", "Acció", "Usuari (en una impersonació, l'Usuari simulat)", "Actor real");
+            Enumerable.Range(1, 7).Select(c => hoja.Cell(1, c).GetString()).Should().Equal(
+                "Data (hora peninsular)", "Entitat", "Acció", "Usuari (en una impersonació, l'Usuari simulat)", "Actor real",
+                "Tipus registrat", "Identificador del registre");
             hoja.Name.Should().Be("Auditoria");
             (hoja.Cell(2, 2).GetString(), hoja.Cell(2, 3).GetString()).Should().Be(("Registre d'accés", "Sortida registrada"));
         }

@@ -210,4 +210,10 @@
   <data name="ExcelColumnaUsuario" xml:space="preserve">
     <value>Usuari (en una impersonació, l&apos;Usuari simulat)</value>
   </data>
+  <data name="ExcelColumnaTipoRegistrado" xml:space="preserve">
+    <value>Tipus registrat</value>
+  </data>
+  <data name="ExcelColumnaIdentificadorRegistro" xml:space="preserve">
+    <value>Identificador del registre</value>
+  </data>
 </root>

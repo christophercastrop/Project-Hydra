@@ -134,6 +134,10 @@ public static class AuditoriaEndpoints
         // va aparte. Sin impersonación la celda del Actor real queda vacía: el Actor real es el de esta columna.
         hoja.Cell(1, 4).Value = textos["ExcelColumnaUsuario"].Value;
         hoja.Cell(1, 5).Value = textos["ActorReal"].Value;
+        // La columna Entidad lleva el rótulo, y un tipo sin rótulo sale como «Otro tipo de registro». La copia de auditoría no
+        // puede perder qué cambió: el tipo tal como está guardado y el identificador del registro van en sus propias columnas.
+        hoja.Cell(1, 6).Value = textos["ExcelColumnaTipoRegistrado"].Value;
+        hoja.Cell(1, 7).Value = textos["ExcelColumnaIdentificadorRegistro"].Value;
         hoja.Row(1).Style.Font.Bold = true;
 
         // Pagina en lotes en vez de TamanoPagina: int.MaxValue (P2.7): no
@@ -180,11 +184,14 @@ public static class AuditoriaEndpoints
             }
 
             hoja.Cell(fila, 1).Value = registro.FechaUtc.EnHoraPeninsular();
-            // Mismo criterio que la pantalla: sin rótulo, un texto genérico y nunca el nombre interno.
+            // Mismo criterio que la pantalla: sin rótulo, un texto genérico; el valor técnico va en las columnas 6 y 7.
             hoja.Cell(fila, 2).Value = RotulosAuditoria.Entidad(textos, registro.EntidadTipo);
             hoja.Cell(fila, 3).Value = RotulosAuditoria.Accion(textos, registro.Accion);
-            hoja.Cell(fila, 4).Value = nombreUsuario;
+            // Un nombre que no se sirve (lectura privilegiada sin registrar) se rotula como en la pantalla y en el Actor real.
+            hoja.Cell(fila, 4).Value = nombreUsuario is "" ? textos["ActorRealNombreNoDisponible"].Value : nombreUsuario;
             hoja.Cell(fila, 5).Value = actorReal;
+            hoja.Cell(fila, 6).Value = registro.EntidadTipo;
+            hoja.Cell(fila, 7).Value = registro.EntidadId.ToString();
             fila++;
         }
 
@@ -222,8 +229,9 @@ public static class AuditoriaEndpoints
 
     /// <summary>
     /// Nombre para la columna «Usuario» de la exportación. Bajo una Sesión Privilegiada cuya
-    /// lectura no quedó registrada (issue #2001) el nombre no se sirve: la celda queda vacía en vez
-    /// de tumbar la exportación con un 500. Pública para poder probarla (sin InternalsVisibleTo).
+    /// lectura no quedó registrada (issue #2001) el nombre no se sirve: devuelve cadena vacía en vez
+    /// de tumbar la exportación con un 500, y la exportación la rotula «Nombre no disponible», como la
+    /// pantalla. Pública para poder probarla (sin InternalsVisibleTo).
     /// </summary>
     public static async Task<string> NombreDeCuentaAsync(IMediator mediator, Guid usuarioId, CancellationToken cancellationToken)
     {

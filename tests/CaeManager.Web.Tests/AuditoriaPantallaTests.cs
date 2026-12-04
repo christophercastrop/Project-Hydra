@@ -876,6 +876,25 @@ public class AuditoriaPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_nombre_no_servido_no_se_queda_en_la_cache_y_la_carga_siguiente_lo_vuelve_a_pedir()
+    {
+        var cuenta = Guid.NewGuid();
+        _usuarios[cuenta.ToString()] = new ApplicationUser { Id = cuenta, NombreCompleto = "Pablo Soto" };
+        _mediador.SinLecturaRegistrada.Add(cuenta);
+        _mediador.Filas.AddRange([Fila("Trabajador", "Creado", usuarioId: cuenta), Fila("Documento", "Creado")]);
+        var cut = Renderizar();
+        FilaDe(cut, "Trabajador").QuerySelectorAll("td")[3].TextContent.Should().Be("Nombre no disponible");
+
+        // La lectura privilegiada ya queda registrada: la carga siguiente (otro filtro) debe volver a pedir el nombre.
+        _mediador.SinLecturaRegistrada.Remove(cuenta);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = "Trabajador" });
+
+        FilasDeLaTabla(cut).Should().ContainSingle()
+            .Which.QuerySelectorAll("td")[3].TextContent.Should().Be("Pablo Soto",
+                "«Nombre no disponible» no es el nombre de la cuenta y no puede quedarse en la caché de nombres");
+    }
+
+    [Fact]
     public void La_pantalla_sigue_reservada_al_rol_de_Administrador_tambien_para_las_filas_nuevas()
     {
         // Solo fija el atributo de la página: que la consulta no cruce organizaciones es de RLS y de la integración en CI.
