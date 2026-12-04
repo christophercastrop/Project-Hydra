@@ -798,6 +798,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.ICredencialAccesoRepository, CredencialAccesoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IRegistroAccesoRepository, RegistroAccesoRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         // ADR-013, mecanismo 10 (K-17): Inbound aporta sus claves de archivo a los barridos del Núcleo. La declaración de
         // módulos hace que la reparación de adjuntos falle cerrada si a uno le falta su contribución.
         services.AddSingleton(new CaeManager.Infrastructure.FileStorage.ModulosConReferenciasArchivo(

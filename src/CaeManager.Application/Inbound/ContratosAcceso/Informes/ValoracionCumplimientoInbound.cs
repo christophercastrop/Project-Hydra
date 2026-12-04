@@ -13,10 +13,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// <summary>
 /// El valor de un requisito obligatorio para un sujeto de un contrato de acceso: la Empresa contratista
 /// (<see cref="TrabajadorOrigenId"/> nulo) o uno de sus Trabajadores. <see cref="TipoDocumentoId"/> es el tipo por el que el
-/// valorador lo exige (uno por tipo, B-15a).
+/// valorador lo exige (uno por tipo, B-15a); <see cref="TiposQueLoAcreditan"/>, ese tipo y los de sus niveles con sus
+/// equivalencias activas, los mismos con los que el valorador acepta una evidencia.
 /// </summary>
 internal sealed record RequisitoDeSujetoInbound(
-    Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado);
+    Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado,
+    IReadOnlySet<Guid> TiposQueLoAcreditan);
 
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>
 internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
@@ -123,6 +125,8 @@ internal static class ValoracionCumplimientoInbound
         SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null) =>
         exigidos
             .Zip(ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas))
-            .Select(par => new RequisitoDeSujetoInbound(par.First.TipoDocumentoId, trabajadorId, trabajadorNombre, par.Second))
+            .Select(par => new RequisitoDeSujetoInbound(
+                par.First.TipoDocumentoId, trabajadorId, trabajadorNombre, par.Second,
+                par.First.Niveles.SelectMany(n => n.Tipos).Append(par.First.TipoDocumentoId).ToHashSet()))
             .ToList();
 }
