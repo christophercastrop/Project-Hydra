@@ -38,7 +38,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// guarda además <see cref="FechaCierreReal"/>, el cierre real, que puede adelantarse a <see cref="FechaFin"/> (el fin
 /// contratado; null = indefinido). Un contrato Finalizado no se reabre: D-21 (DECISION_LOG 2026-11-14) retira
 /// <c>Reabrir</c>. El criterio de vigencia en un día vive en <see cref="EstaVigenteEn"/>, el mismo que traducen a SQL las
-/// consultas y que repite la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> de la lectura entre Tenants. Las
+/// consultas y que repite la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> de la lectura entre Tenants, que
+/// desde IN-44, parte 2b3, exige además una participación vigente. Las
 /// guardas y lo que se muestra usan <see cref="EstadoEfectivo"/>, que trata como Finalizado el contrato que cerró la
 /// versión anterior durante el relevo. Renovar, Cancelar, Finalizar y Fijar condiciones dejan su acción de negocio en la
 /// fila de auditoría (<see cref="IAccionAuditoriaPropia"/>, plan backend Inbound § 7).
@@ -482,8 +483,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <para>
     /// Desde IN-44, parte 2b1, la base copia este vínculo a las participaciones de <see cref="EmpresaContratistaId"/>
     /// (<see cref="ParticipacionContratoAcceso.TenantContratistaId"/>, disparador
-    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor. Los lectores siguen decidiendo por
-    /// esta columna.
+    /// <c>TR_ContratosAcceso_CopiaTenantContratista</c>), que no admiten otro valor. Los lectores de Application siguen
+    /// decidiendo por esta columna; la lectura entre Tenants de la base (funciones <c>app_inbound_*</c>) decide desde la
+    /// parte 2b3 por la participación vigente, así que retirar o anular la participación cierra esa lectura aunque esta
+    /// columna siga vinculada.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)
