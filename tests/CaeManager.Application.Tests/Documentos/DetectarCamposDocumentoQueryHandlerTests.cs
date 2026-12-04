@@ -4,9 +4,13 @@ using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -36,7 +40,8 @@ public class DetectarCamposDocumentoQueryHandlerTests
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = false }),
             new InstruccionTratamientoIaFalsa(habilitada: true),
             new TenantActualFalso(TenantId),
-            new SesionFalsa());
+            new SesionFalsa(),
+            new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
             new DetectarCamposDocumentoQuery([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
@@ -61,7 +66,8 @@ public class DetectarCamposDocumentoQueryHandlerTests
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
             new InstruccionTratamientoIaFalsa(habilitada: false),
             new TenantActualFalso(TenantId),
-            new SesionFalsa());
+            new SesionFalsa(),
+            new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
             new DetectarCamposDocumentoQuery([1, 2, 3], "reconocimiento-medico.pdf", AmbitoAplicacion.Trabajador),
@@ -124,7 +130,8 @@ public class DetectarCamposDocumentoQueryHandlerTests
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
             new InstruccionTratamientoIaFalsa(habilitada: true),
             new TenantActualFalso(TenantId),
-            new SesionFalsa(activa: true));
+            new SesionFalsa(activa: true),
+            new AlcanceDatosServiceFalso());
 
         var resultado = await handler.Handle(
             new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador),
@@ -133,6 +140,91 @@ public class DetectarCamposDocumentoQueryHandlerTests
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.TipoDocumentoId.Should().BeNull();
         resultado.Valor.TrabajadorId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// ASVS 4.0.3 V4.2.1 / OWASP API1: un Gestor CAE con una Asignación de Cartera acotada sube el documento de un
+    /// Trabajador del mismo Tenant que está fuera de su cartera. El DNI casa, pero la detección no lo propone ni sugiere
+    /// alias: responde igual que ante un DNI desconocido.
+    /// </summary>
+    [Fact]
+    public async Task Un_trabajador_fuera_de_la_cartera_del_gestor_no_se_propone_aunque_su_dni_coincida()
+    {
+        var empresaId = Guid.NewGuid();
+        var dentro = Trabajador.DeEmpresa(empresaId, "Ana", "Dentro", DniDentro);
+        var fuera = Trabajador.DeEmpresa(empresaId, "Luis", "Fuera", DniFuera);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [dentro.Id]);
+
+        var resultado = await DetectarTrabajadorConAsync(DniFuera, "Lucho Fuera", cartera, dentro, fuera);
+
+        resultado.EsExitoso.Should().BeTrue("control: la detección respondió");
+        resultado.Valor.ConfianzaGeneral.Should().Be(90);
+        resultado.Valor.TrabajadorId.Should().BeNull();
+        resultado.Valor.AliasSugerido.Should().BeNull();
+    }
+
+    /// <summary>Control positivo del de arriba: misma cartera, mismo universo; el DNI del de dentro sí se propone.</summary>
+    [Fact]
+    public async Task Un_trabajador_dentro_de_la_cartera_del_gestor_se_propone_con_su_alias()
+    {
+        var empresaId = Guid.NewGuid();
+        var dentro = Trabajador.DeEmpresa(empresaId, "Ana", "Dentro", DniDentro);
+        var fuera = Trabajador.DeEmpresa(empresaId, "Luis", "Fuera", DniFuera);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [dentro.Id]);
+
+        var resultado = await DetectarTrabajadorConAsync(DniDentro, "Anita Dentro", cartera, dentro, fuera);
+
+        resultado.Valor.TrabajadorId.Should().Be(dentro.Id);
+        resultado.Valor.AliasSugerido.Should().Be("Anita Dentro");
+    }
+
+    [Fact]
+    public async Task Con_la_cartera_vacia_no_se_propone_a_nadie()
+    {
+        var dentro = Trabajador.DeEmpresa(Guid.NewGuid(), "Ana", "Dentro", DniDentro);
+        var sinCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []);
+
+        var resultado = await DetectarTrabajadorConAsync(DniDentro, "Ana Dentro", sinCartera, dentro);
+
+        resultado.Valor.TrabajadorId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Sin_restriccion_de_cartera_se_propone_cualquier_trabajador_del_tenant()
+    {
+        var fuera = Trabajador.DeEmpresa(Guid.NewGuid(), "Luis", "Fuera", DniFuera);
+
+        var resultado = await DetectarTrabajadorConAsync(DniFuera, "Luis Fuera", new AlcanceDatosServiceFalso(), fuera);
+
+        resultado.Valor.TrabajadorId.Should().Be(fuera.Id);
+        resultado.Valor.AliasSugerido.Should().BeNull();
+    }
+
+    private const string DniDentro = "77189989B";
+    private const string DniFuera = "12345678Z";
+
+    private static Task<Result<DeteccionCamposDocumentoDto>> DetectarTrabajadorConAsync(
+        string dniLeido, string nombreLeido, IAlcanceDatosService alcance, params Trabajador[] trabajadores)
+    {
+        var campos = new Dictionary<string, string?> { ["documentoIdentidadTrabajador"] = dniLeido, ["nombreTrabajador"] = nombreLeido };
+        var extraccion = new ExtraccionEstructuradaDto(TipoDetectado: null, campos, ConfianzaGeneral: 90, NotasValidacion: null);
+        var handler = new DetectarCamposDocumentoQueryHandler(
+            new RouterQueDevuelve(Result.Exito(extraccion)),
+            tiposDocumentoContext: null!,
+            new TrabajadoresEnMemoria(trabajadores),
+            Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
+            new InstruccionTratamientoIaFalsa(habilitada: true),
+            new TenantActualFalso(TenantId),
+            new SesionFalsa(),
+            alcance);
+
+        return handler.Handle(new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
+    }
+
+    private sealed class TrabajadoresEnMemoria(Trabajador[] trabajadores) : ITrabajadoresQueryContext
+    {
+        public IQueryable<Trabajador> Trabajadores => new TestAsyncQueryable<Trabajador>(trabajadores.AsQueryable());
+        public IQueryable<DeteccionTrabajador> DeteccionesTrabajador => throw new NotSupportedException();
     }
 
     private static Task<Result<DeteccionCamposDocumentoDto>> DetectarConAsync(Dictionary<string, string?> campos, int confianza)
@@ -145,7 +237,8 @@ public class DetectarCamposDocumentoQueryHandlerTests
             Options.Create(new DeteccionPreviaDocumentoOptions { Activa = true }),
             new InstruccionTratamientoIaFalsa(habilitada: true),
             new TenantActualFalso(TenantId),
-            new SesionFalsa());
+            new SesionFalsa(),
+            new AlcanceDatosServiceFalso());
 
         return handler.Handle(new DetectarCamposDocumentoQuery([1, 2, 3], "documento.pdf", AmbitoAplicacion.Trabajador), CancellationToken.None);
     }

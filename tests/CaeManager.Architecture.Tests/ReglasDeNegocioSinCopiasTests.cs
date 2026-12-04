@@ -329,6 +329,10 @@ public class ReglasDeNegocioSinCopiasTests
         // EP-6, opción (d): la misma función reescrita para exigir una sola Empresa propia en la rama de Empresa (Up) y
         // restaurada en su versión de la PR 4 (Down), con la regla operativa idéntica en las dos.
         ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261112170000_LecturaInboundEmpresaPropiaUnica.cs"] = 2,
+        // B-09a2: app_inbound_documentos_del_contrato, la sucesora de app_inbound_documentos_del_alcance con el
+        // consentimiento único. Mismo motivo (SQL de una función que lee los Documentos de otro Tenant sin EF) y la misma
+        // regla, probada por LecturaInboundBajoRuntimeTests contra un sustituido.
+        ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261202195442_AnadeAsignacionYCorteLecturaInbound.cs"] = 1,
         // Gestión automática (segunda ronda de Codex sobre la PR #2072): la cabecera necesita saber si el Documento de la
         // Gestión ya está sustituido para no darla por abierta (GestionAutomatica.ResolverEstado). No filtra Documentos ni
         // pregunta si están en uso: la Gestión se lista igual, y la mitad «no eliminado» no aplica a esta pregunta.

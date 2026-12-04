@@ -36,6 +36,13 @@ namespace CaeManager.Infrastructure.Autenticacion;
 /// </para>
 ///
 /// <para>
+/// <b>Generación de la política (#2294, decisión del 2026-11-16).</b> Lleva además la generación de la política de
+/// la extensión del Tenant propietario de la cuenta vigente al emitir, y solo vale mientras siga siendo la vigente
+/// (<see cref="IGeneracionPoliticaExtension"/>). La generación solo sube, así que el token que deja de valer por ella
+/// no vuelve a valer nunca, cambie como cambie después el ajuste del Tenant. Un token sin ella no se admite.
+/// </para>
+///
+/// <para>
 /// La vigencia es corta a propósito: el token vive en el almacenamiento de
 /// una extensión, en la máquina del gestor, fuera del tarro de cookies del
 /// navegador y de sus protecciones. Ocho horas cubren una jornada completa
@@ -70,9 +77,15 @@ public static class TokenSesionExtension
     /// Las marcas de la sesión de origen <b>vigentes al emitir</b>
     /// (<see cref="ISesionOrigenExtension.MarcasVigentes"/>).
     /// </param>
+    /// <param name="generacionPolitica">
+    /// La generación de la política de la extensión del Tenant propietario de la cuenta <b>vigente al emitir</b>
+    /// (<see cref="IGeneracionPoliticaExtension"/>, #2294). El token solo vale mientras siga siendo la vigente.
+    /// </param>
     public static string Proteger(
-        IDataProtectionProvider dataProtectionProvider, Guid usuarioId, string securityStamp, Guid sid, MarcasSesionOrigen marcas)
+        IDataProtectionProvider dataProtectionProvider, Guid usuarioId, string securityStamp, Guid sid, MarcasSesionOrigen marcas,
+        int generacionPolitica)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(generacionPolitica);
         ArgumentException.ThrowIfNullOrWhiteSpace(securityStamp);
         ArgumentNullException.ThrowIfNull(marcas);
         if (sid == Guid.Empty) throw new ArgumentException("Identificador de sesión vacío.", nameof(sid));
@@ -82,7 +95,7 @@ public static class TokenSesionExtension
             throw new ArgumentException("Plazo de inactividad fuera de rango.", nameof(marcas));
 
         return CrearProtector(dataProtectionProvider).Protect(
-            $"{usuarioId:N}|{securityStamp}|{sid:N}|{Sello(marcas.Inicio)}|{Sello(marcas.UltimaInteraccion)}|{(int)minutos}", Vigencia);
+            $"{usuarioId:N}|{securityStamp}|{sid:N}|{Sello(marcas.Inicio)}|{Sello(marcas.UltimaInteraccion)}|{(int)minutos}|{generacionPolitica.ToString(System.Globalization.CultureInfo.InvariantCulture)}", Vigencia);
     }
 
     /// <summary>
@@ -117,11 +130,12 @@ public static class TokenSesionExtension
     /// </summary>
     public static CargaUtilTokenExtension? ParsearCargaUtil(string cargaUtil)
     {
-        // El security stamp de Identity es Base32 (sin '|'), así que seis
+        // El security stamp de Identity es Base32 (sin '|'), así que siete
         // partes exactas es la única forma válida. La de tres, sin las marcas de
-        // la sesión de origen, es la de antes del issue #1891 y no vale.
+        // la sesión de origen, es la de antes del issue #1891, y la de seis, sin la
+        // generación de la política, la de antes de #2294: ninguna vale.
         var partes = cargaUtil.Split('|');
-        if (partes.Length != 6)
+        if (partes.Length != 7)
             return null;
 
         if (!Guid.TryParseExact(partes[0], "N", out var usuarioId) || usuarioId == Guid.Empty)
@@ -140,8 +154,11 @@ public static class TokenSesionExtension
             || !ParametroSistema.MinutosInactividadSesionValidos(minutos))
             return null;
 
+        if (!int.TryParse(partes[6], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var generacion))
+            return null;
+
         return new CargaUtilTokenExtension(
-            usuarioId, partes[1], sid, new MarcasSesionOrigen(inicio, ultimaInteraccion, TimeSpan.FromMinutes(minutos)));
+            usuarioId, partes[1], sid, new MarcasSesionOrigen(inicio, ultimaInteraccion, TimeSpan.FromMinutes(minutos)), generacion);
     }
 
     private static string Sello(DateTimeOffset momento) =>
@@ -158,4 +175,4 @@ public static class TokenSesionExtension
 }
 
 /// <summary>Contenido verificado de un token de extensión — ver <see cref="TokenSesionExtension"/>.</summary>
-public record CargaUtilTokenExtension(Guid UsuarioId, string SecurityStamp, Guid Sid, MarcasSesionOrigen Marcas);
+public record CargaUtilTokenExtension(Guid UsuarioId, string SecurityStamp, Guid Sid, MarcasSesionOrigen Marcas, int GeneracionPolitica);

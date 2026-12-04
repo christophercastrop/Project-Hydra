@@ -148,7 +148,7 @@ public class LimitadorConexionesBlazorTests
 
         for (var i = 0; i < 3; i++)
         {
-            limitador.AttemptAcquire(Contexto("/_blazor?id=abc")).IsAcquired.Should().BeTrue("el sondeo largo de una conexión ya negociada no es conexión nueva");
+            limitador.AttemptAcquire(Contexto("/_blazor?id=abc")).IsAcquired.Should().BeTrue("el transporte de una conexión ya negociada (WebSocket con id) no es conexión nueva");
             limitador.AttemptAcquire(Contexto("/_blazor/initializers")).IsAcquired.Should().BeTrue();
             limitador.AttemptAcquire(Contexto("/_blazor/disconnect")).IsAcquired.Should().BeTrue("desconectar tiene su propio cupo");
         }

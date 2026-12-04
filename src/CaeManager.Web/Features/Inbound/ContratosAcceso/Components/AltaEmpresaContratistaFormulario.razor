@@ -1,8 +1,16 @@
 @* Alta mínima de una Empresa contratista (B-06): CIF o NIF y razón social, con un único DarDeAltaEmpresaContratistaCommand. Componente
    propio para que lo incruste cualquier pantalla de Inbound (hoy, el paso 1 del alta de un contrato de acceso): devuelve la Empresa
-   que queda elegida, la nueva o la que ya tenía ese CIF, por OnDadaDeAlta. El cotejo con datos registrales y el autorrelleno son
-   B-07. *@
+   que queda elegida, la nueva o la que ya tenía ese CIF, por OnDadaDeAlta.
+   Cotejo de CIF (B-07c, Q-2 y decisión de Chris del 2026-12-02): cuando lo escrito es una identificación fiscal completa y válida
+   se envía CotejarCifEmpresaContratistaQuery, una vez por CIF distinto mientras vive este formulario (cada cotejo cuenta para sus
+   límites; volver al paso o reabrir el cajón lo monta de nuevo y vuelve a preguntar). Si esa Empresa ya usa TALVEG se dice y se
+   rellena su razón social si el campo está vacío, y sigue siendo editable; no se vincula nada: el alta es el mismo Command.
+   Límite conocido: lo tecleado en la razón social que CampoTexto aún no ha notificado (su espera de 300 ms) no cuenta como escrito.
+   «Sin coincidencia» no enseña nada, porque no distingue «no existe» de «no se revela». Un cotejo que falla (límite, denegación,
+   bloqueo de escritura de la cuenta o error) no impide el alta: se avisa de que no se ha podido comprobar, sin decir por qué.
+   El bloqueo de la cuenta lo dice el alta, que pasa por el mismo gate comercial. *@
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using FluentValidation
@@ -14,13 +22,31 @@
     <p><strong>@Textos["AltaEmpresaNuevaTitulo"]</strong></p>
     <p class="inbound-secundario">@Textos["AltaEmpresaNuevaAyuda"]</p>
     <div>
-        <CampoTexto Etiqueta="@Textos["AltaEmpresaCif"]" Valor="@_cif"
-                    ValorChanged="v => { _cif = v; _errores.Remove(CampoCif); _mensajeError = null; }" MensajeError="@ErrorDe(CampoCif)" />
+        <CampoTexto Etiqueta="@Textos["AltaEmpresaCif"]" Valor="@_cif" ValorChanged="CifCambiadoAsync" MensajeError="@ErrorDe(CampoCif)" />
+        <p class="inbound-secundario">@Textos["AltaEmpresaCifAyuda"]</p>
     </div>
+    @if (_coincidencia is { } coincidencia)
+    {
+        <p class="inbound-aviso" role="status" data-pieza="alta-empresa-ya-usa-talveg">
+            <strong>@Textos["AltaEmpresaYaUsaTalveg", coincidencia.RazonSocial]</strong>
+            @if (RazonSocialRellenada)
+            {
+                <span>@Textos["AltaEmpresaRazonSocialRellenada"]</span>
+            }
+        </p>
+    }
+    else if (_cotejoNoDisponible)
+    {
+        <p class="inbound-secundario" role="status" data-pieza="alta-empresa-cotejo-no-disponible">@Textos["AltaEmpresaCotejoNoDisponible"]</p>
+    }
     <div>
         <CampoTexto Etiqueta="@Textos["AltaEmpresaRazonSocial"]" Valor="@_razonSocial"
                     ValorChanged="v => { _razonSocial = v; _errores.Remove(CampoRazonSocial); _mensajeError = null; }"
                     MensajeError="@ErrorDe(CampoRazonSocial)" />
+        @if (RazonSocialRellenada)
+        {
+            <span data-pieza="alta-empresa-rellenado"><Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@Textos["AltaEmpresaRellenadoAutomaticamente"]</Badge></span>
+        }
     </div>
     @if (_mensajeError is not null)
     {
@@ -72,6 +98,95 @@
         _cif = _razonSocial = string.Empty;
         _errores.Clear();
         _mensajeError = null;
+        _razonSocialRellenada = null;
+        QuitarCotejo();
+        _cotejados.Clear();
+    }
+
+    // --- Cotejo de CIF (B-07c) ---
+
+    // Lo que el cotejo respondió a cada CIF ya preguntado en este formulario (null: sin coincidencia). Volver a escribir el
+    // mismo CIF no gasta otro cotejo de los límites por Usuario y por organización. Un cotejo fallido no se guarda.
+    private readonly Dictionary<string, CoincidenciaCifDto?> _cotejados = [];
+    private CoincidenciaCifDto? _coincidencia;
+    private string? _cifCotejado;
+    private string? _razonSocialRellenada;
+    private bool _cotejoNoDisponible;
+    private int _versionCotejo;
+
+    /// <summary>La razón social es la que rellenó el cotejo y nadie la ha cambiado después.</summary>
+    private bool RazonSocialRellenada => _razonSocialRellenada is not null && _razonSocial == _razonSocialRellenada;
+
+    private async Task CifCambiadoAsync(string valor)
+    {
+        _cif = valor;
+        _errores.Remove(CampoCif);
+        _mensajeError = null;
+
+        var cif = ValidadorIdentificacion.Normalizar(valor);
+        if (cif is not null && cif == _cifCotejado)
+            return;
+
+        // Otro CIF: lo que dijo el cotejo del anterior ya no vale, tampoco la razón social que rellenó.
+        if (RazonSocialRellenada)
+            _razonSocial = string.Empty;
+        _razonSocialRellenada = null;
+        QuitarCotejo();
+
+        // Solo con una identificación fiscal completa y válida, la misma regla que el validador de la Query: no en cada tecla.
+        if (cif is null || !ValidadorIdentificacion.EsIdentificacionFiscalValida(cif))
+            return;
+
+        _cifCotejado = cif;
+        if (_cotejados.TryGetValue(cif, out var conocida))
+        {
+            AplicarCoincidencia(conocida);
+            return;
+        }
+
+        var version = _versionCotejo;
+        try
+        {
+            var resultado = await Mediator.Send(new CotejarCifEmpresaContratistaQuery(cif));
+            if (version != _versionCotejo)
+                return;
+
+            if (resultado.EsExitoso)
+            {
+                _cotejados[cif] = resultado.Valor.Coincidencia;
+                AplicarCoincidencia(resultado.Valor.Coincidencia);
+            }
+            else
+            {
+                _cotejoNoDisponible = true;
+            }
+        }
+        catch (Exception)
+        {
+            // El cotejo es una ayuda: si falla, el alta sigue con lo que se escriba.
+            if (version == _versionCotejo)
+                _cotejoNoDisponible = true;
+        }
+    }
+
+    // La respuesta de un cotejo en vuelo deja de aplicarse en cuanto cambia el CIF o se vacía el formulario.
+    private void QuitarCotejo()
+    {
+        _versionCotejo++;
+        _cifCotejado = null;
+        _coincidencia = null;
+        _cotejoNoDisponible = false;
+    }
+
+    // No pisa una razón social que ya haya escrito quien da el alta: se avisa de que la Empresa ya usa TALVEG y nada más.
+    private void AplicarCoincidencia(CoincidenciaCifDto? coincidencia)
+    {
+        _coincidencia = coincidencia;
+        if (coincidencia is null || !string.IsNullOrWhiteSpace(_razonSocial))
+            return;
+
+        _razonSocial = _razonSocialRellenada = coincidencia.RazonSocial;
+        _errores.Remove(CampoRazonSocial);
     }
 
     private async Task DescartarAsync()

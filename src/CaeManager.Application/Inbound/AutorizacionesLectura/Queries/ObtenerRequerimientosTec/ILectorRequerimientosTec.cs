@@ -3,7 +3,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 /// <summary>
 /// Lectura inversa X-2 de la demo Inbound: los requisitos que los Tenants TCE piden al Tenant TEC activo por sus contratos de
 /// acceso. La implementación llama a <c>app_inbound_tec_requerimientos()</c> (migración <c>AnadeLecturaRequerimientosTec</c>),
-/// que toma el Tenant TEC del contexto firmado, nunca de un parámetro, y solo devuelve contratos Activos, vinculados, dentro
+/// que toma el Tenant TEC del contexto firmado, nunca de un parámetro, y solo devuelve contratos Activos, con una participación vigente de ese Tenant TEC (IN-44, parte 2b3), dentro
 /// de sus fechas y con la línea Inbound vigente del Tenant TCE (D10), con las capas del Centro y de las exigencias del
 /// Cliente empresarial (D9). Sin contexto firmado la base lanza 42501: «sin contexto» no es «sin requisitos».
 ///

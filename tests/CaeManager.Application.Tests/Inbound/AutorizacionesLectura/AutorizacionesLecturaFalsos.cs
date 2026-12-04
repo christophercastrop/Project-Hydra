@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 
@@ -45,4 +46,27 @@ public class AutorizacionesLecturaQueryContextFalso(AutorizacionLecturaRepositor
 public sealed class TenantActualFijo(Guid? tenantId) : ITenantActual
 {
     public Guid? TenantId => tenantId;
+}
+
+/// <summary>
+/// La base de cuentas en memoria (B9-2): solo es Administrador del Tenant la cuenta que se registra como tal en ese
+/// Tenant. Cuenta las preguntas, para comprobar que quien ya falla antes no llega a consultarla.
+/// </summary>
+public sealed class AdministradoresDelTenantFalsos : IAdministradorDelTenantPropietario
+{
+    private readonly HashSet<(Guid UsuarioId, Guid TenantId)> _administradores = [];
+
+    public int Consultas { get; private set; }
+
+    public AdministradoresDelTenantFalsos Con(Guid usuarioId, Guid tenantId)
+    {
+        _administradores.Add((usuarioId, tenantId));
+        return this;
+    }
+
+    public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        Consultas++;
+        return Task.FromResult(_administradores.Contains((usuarioId, tenantId)));
+    }
 }

@@ -43,6 +43,20 @@ public class OpcionesCircuitosBlazorTests
     }
 
     [Fact]
+    public void El_hub_de_Blazor_lleva_el_filtro_de_un_circuito_por_conexion()
+    {
+        using var proveedor = Componer(new Dictionary<string, string?>());
+
+        // HubFilters es interno de SignalR; es la lista que HubConnectionHandler<ComponentHub> recorre en cada invocación.
+        var filtros = (IEnumerable<IHubFilter>?)typeof(HubOptions)
+            .GetProperty("HubFilters", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(OpcionesDelComponentHub(proveedor));
+
+        filtros.Should().NotBeNull().And.ContainSingle(f => f is FiltroUnCircuitoPorConexion,
+            "sin él, ConnectCircuit enlaza varios circuitos en una sola conexión de /_blazor");
+    }
+
+    [Fact]
     public void La_configuracion_del_despliegue_sigue_mandando_en_los_circuitos_pero_no_en_el_hub()
     {
         using var proveedor = Componer(new Dictionary<string, string?>

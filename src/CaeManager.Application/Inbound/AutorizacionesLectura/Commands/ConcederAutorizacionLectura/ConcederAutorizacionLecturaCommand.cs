@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
@@ -41,8 +42,9 @@ public class ConcederAutorizacionLecturaCommandValidator : AbstractValidator<Con
 }
 
 /// <summary>
-/// Alta de la autorización. Solo Administrador (<see cref="AutorizacionLecturaAutoridad"/>), y el rol se mira antes de
-/// leer nada, para que quien no puede conceder tampoco pueda sondear qué Trabajadores existen.
+/// Alta de la autorización. Solo una cuenta Administrador del propio Tenant (<see cref="AutorizacionLecturaAutoridad"/>,
+/// B9-2), y la autoridad se mira antes de leer nada, para que quien no puede conceder tampoco pueda sondear qué
+/// Trabajadores existen.
 /// </summary>
 public class ConcederAutorizacionLecturaCommandHandler(
     IAutorizacionLecturaRepository repositorio,
@@ -50,7 +52,8 @@ public class ConcederAutorizacionLecturaCommandHandler(
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
     TimeProvider reloj,
-    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<ConcederAutorizacionLecturaCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(ConcederAutorizacionLecturaCommand request, CancellationToken cancellationToken)
@@ -62,6 +65,10 @@ public class ConcederAutorizacionLecturaCommandHandler(
             || await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId
             || tenantActual.TenantId is not { } tenantId)
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
+
+        if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+                currentUserService, tenantActual, administradorDelTenant, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
 
         // El CHECK CK_AutorizacionesLectura_DestinatarioAjeno lo repite en la base; aquí sale con su mensaje.
         if (request.TenantDestinatarioId == tenantId)

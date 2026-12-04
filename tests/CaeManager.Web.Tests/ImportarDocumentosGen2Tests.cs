@@ -47,6 +47,11 @@ public class ImportarDocumentosGen2Tests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
+    /// <summary>La página lee el archivo con reserva del presupuesto de memoria del proceso (T8b H3); aquí, el real por defecto.</summary>
+    private static CaeManager.Application.Common.IPresupuestoMemoriaDocumentos PresupuestoMemoria() =>
+        new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+
     private IRenderedComponent<PaginaImportacion> RenderizarAsistenteDocumentos(bool entradaDocumental = true)
     {
         Services.AddOptions<CaeManager.Infrastructure.Importacion.OpcionesLimitesImportacion>();
@@ -56,6 +61,7 @@ public class ImportarDocumentosGen2Tests : BunitContext
         Services.AddScoped<IMediator, MediadorHistorialVacio>();
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
+        Services.AddSingleton(PresupuestoMemoria());
         Services.AddLogging();
         JSInterop.Mode = JSRuntimeMode.Loose; // la página monta TituloDePaginaSinPrerender, que importa un módulo JS
         Services.AddLocalization();
@@ -114,6 +120,7 @@ public class ImportarDocumentosGen2Tests : BunitContext
         Services.AddScoped<IMediator, MediadorHistorialVacio>();
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
+        Services.AddSingleton(PresupuestoMemoria());
         Services.AddLogging();
         JSInterop.Mode = JSRuntimeMode.Loose; // la página monta TituloDePaginaSinPrerender, que importa un módulo JS
         Services.AddLocalization();
