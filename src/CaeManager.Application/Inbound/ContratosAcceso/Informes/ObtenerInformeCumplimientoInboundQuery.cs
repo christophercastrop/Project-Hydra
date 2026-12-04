@@ -61,7 +61,8 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el Centro (plantilla del
 /// Centro y exigencias del Cliente empresarial; los de vehículo o máquina no entran); un opcional nunca cuenta como no al día.
 /// Al día es Apto o dentro de su tolerancia (como el gate de acceso); un documento sin veredicto del Gestor CAE o rechazado no
-/// está al día. Universo de contratos: Activos, vinculados y vigentes hoy, como el gate.
+/// está al día. Universo de contratos: el del gate, Activos y vigentes hoy con alguna participación vigente y vinculada con
+/// su Tenant TEC (IN-44, parte 2c1).
 ///
 /// <para>
 /// <b>Autorización.</b> Pide <see cref="CapacidadInbound.ValidarInbound"/> (el Gestor CAE: el informe lleva el recuento por
@@ -77,7 +78,11 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// los huecos del gate: no hay resolución por capas ni se evalúa la máscara de contratación ni <c>SePideA</c>. (4) La unidad es el
 /// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
 /// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por dos plantillas (Centro y Cliente empresarial) cuenta
-/// una vez, con el peor resultado, como el gate (basta que uno bloquee).
+/// una vez, con el peor resultado, como el gate (basta que uno bloquee). (5) Dentro de un contrato que cuenta, el recuento no
+/// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
+/// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
+/// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
+/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones.
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(

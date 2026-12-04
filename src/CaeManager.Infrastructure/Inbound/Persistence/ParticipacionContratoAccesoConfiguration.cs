@@ -1,6 +1,7 @@
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
@@ -43,6 +44,14 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
         // clasificaría como Modified la participación nueva de un contrato ya cargado y DetectChanges lanzaría «is part of
         // a key». Con ValueGeneratedNever entra como Added. Lo vigila ClavesForaneasCompuestasConTenantTests.
         builder.Property(p => p.Id).ValueGeneratedNever();
+
+        // IN-44, parte 2c1: el dominio refleja en memoria el Tenant TEC que la base copia del contrato. EF lo manda al
+        // insertar (el disparador comprueba que coincide) y nunca al actualizar: ahí lo escribe
+        // TR_ContratosAcceso_CopiaTenantContratista, y una orden de EF que llegara antes que la del contrato la rechazaría
+        // el disparador de la participación. El INSERT sí depende del orden: un comando que vincule un contrato ya guardado y
+        // le añada una participación de su Empresa contratista en el mismo SaveChanges tiene que guardar antes el vínculo
+        // (hoy ningún comando añade participaciones).
+        builder.Property(p => p.TenantContratistaId).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
 
         // Texto, como el estado del contrato.
         builder.Property(p => p.Estado).HasConversion<string>().HasMaxLength(30);

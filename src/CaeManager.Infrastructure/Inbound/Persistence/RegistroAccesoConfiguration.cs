@@ -71,9 +71,10 @@ public class RegistroAccesoConfiguration : IEntityTypeConfiguration<RegistroAcce
             .HasPrincipalKey(c => new { c.TenantId, c.Id, c.CentroId })
             .OnDelete(DeleteBehavior.Restrict);
         // IN-44, parte 2b2: la Empresa contratista del registro es la de una participación del contrato, no ya la de la
-        // columna de compatibilidad ContratosAcceso.EmpresaContratistaId. La columna admite nulo en el modelo porque el
-        // dominio aún no la escribe; en la base, TR_RegistrosAcceso_Participacion la rellena en todo INSERT o lo rechaza, así
-        // que ninguna fila nueva queda sin participación.
+        // columna de compatibilidad ContratosAcceso.EmpresaContratistaId. Desde la parte 2c2 la escribe el
+        // dominio (la entrada, la vigente que dio la aptitud; la salida, la de su entrada). La columna sigue admitiendo nulo en
+        // el modelo por la ranura anterior del relevo azul/verde: en la base, TR_RegistrosAcceso_Participacion la rellena en
+        // todo INSERT que llegue sin ella o lo rechaza, así que ninguna fila queda sin participación.
         builder.HasOne<ParticipacionContratoAcceso>().WithMany()
             .HasForeignKey(r => new { r.TenantId, r.ParticipacionContratoAccesoId, r.ContratoAccesoId, r.EmpresaContratistaId })
             .HasPrincipalKey(p => new { p.TenantId, p.Id, p.ContratoAccesoId, p.EmpresaContratistaId })

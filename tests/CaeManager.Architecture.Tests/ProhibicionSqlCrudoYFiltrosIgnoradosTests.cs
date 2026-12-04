@@ -627,6 +627,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // lock de elección de líder se perdía a mitad de un lote.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/TrabajoAnalisisDocumentoRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/Repositories/EventoWebhookRepository.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
+        // Bandeja de salida (IN-41b): el reclamo del lote del despachador, por el mismo motivo (FOR UPDATE SKIP LOCKED),
+        // con el TenantId explícito además de la RLS y dentro de la estrategia de ejecución; compuesto por EF con el
+        // filtro global, sin IgnoreQueryFilters.
+        [("src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs", ".FromSqlInterpolated($\"\"\"")] = 1,
 
         // Una verificación IA que llega tarde no pisa una decisión manual:
         // la comprobación y la escritura van en una transacción que bloquea

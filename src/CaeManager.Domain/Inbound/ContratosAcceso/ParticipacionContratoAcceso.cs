@@ -27,14 +27,20 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// participación que aún no ha empezado (alta posterior al día de negocio de hoy). Solo comprueba el dominio el estado
 /// abierto del contrato, los topes del alta (dentro del periodo contratado), el no solapamiento de las participaciones de
 /// una misma Empresa, los topes de la retirada (no posterior a hoy ni al fin contratado), que solo se retira una
-/// participación ya empezada, la última participación activa y que la retirada no deje ningún día sin Empresa contratista.
+/// participación ya empezada, la última participación activa y que la retirada no deje ningún día sin Empresa contratista
+/// (salvo el propio día de la retirada, que para <see cref="VigenteEn"/> ya no cuenta: residual declarado en
+/// <see cref="ContratoAcceso.RetirarParticipacion"/>).
 /// </para>
 ///
 /// <para>
 /// Desde la parte 2a de IN-44 llegan por ella el alcance de Empresas contratistas del papel Inbound y el listado de
-/// contratos de acceso. La aptitud, el registro de accesos y la lectura entre Tenants siguen leyendo
-/// <see cref="ContratoAcceso.EmpresaContratistaId"/> y <see cref="ContratoAcceso.TenantContratistaId"/>. El vínculo con
-/// el Tenant TEC de cada participación, y lo que la base impone sobre él, están en <see cref="TenantContratistaId"/>.
+/// contratos de acceso, y desde la parte 2b3 la lectura entre Tenants de la base (las funciones <c>app_inbound_*</c>), que
+/// solo cuenta una participación vigente: empezada y Activa, o Retirada con hoy anterior a su retirada. Desde la parte 2c1
+/// deciden con el mismo criterio (<see cref="VigenteEn"/>) la aptitud («Aptos hoy») y la comprobación de credencial en la
+/// portería, que citan la Empresa contratista de la participación, y qué contratos entran en el informe de cumplimiento
+/// (los tres por <c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>; el recuento del informe aún no separa por Tenant
+/// TEC, #116); el registro de accesos sigue escribiendo la que le da esa comprobación. El vínculo con el Tenant TEC de cada participación, y lo que la base impone sobre él, están en
+/// <see cref="TenantContratistaId"/>.
 /// </para>
 /// </summary>
 public class ParticipacionContratoAcceso : EntidadBase
@@ -75,7 +81,9 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// <see cref="ContratoAcceso.TenantContratistaId"/> (disparador <c>TR_ParticipacionesContratoAcceso_TenantContratista</c>).
     ///
     /// <para>
-    /// Todavía no lo escribe el dominio ni lo lee ningún lector: mientras exista la columna de compatibilidad del contrato,
+    /// Lo lee la lectura entre Tenants de la base desde la parte 2b3 (migración <c>LecturaInboundPorParticipacion</c>) y,
+    /// desde la parte 2c1, la aptitud, la comprobación de credencial y el universo de contratos del informe de cumplimiento. Quien lo decide es la base: mientras exista la
+    /// columna de compatibilidad del contrato,
     /// la base lo copia de <see cref="ContratoAcceso.TenantContratistaId"/> a las participaciones de la Empresa contratista
     /// del contrato (<see cref="ContratoAcceso.EmpresaContratistaId"/>), al vincular el contrato
     /// (<c>TR_ContratosAcceso_CopiaTenantContratista</c>) y al dar de alta una participación de esa Empresa, y rechaza
@@ -83,10 +91,37 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// contrato. Las participaciones de otras Empresas contratistas no admiten vínculo hasta que exista su comando, que
     /// traerá su propia migración.
     /// </para>
+    ///
+    /// <para>
+    /// El dominio solo refleja esa misma regla en las participaciones que tiene cargadas
+    /// (<see cref="ContratoAcceso.VincularTenantContratista"/> y <see cref="ContratoAcceso.AnadirParticipacion"/>), para que
+    /// el agregado en memoria diga lo mismo que la fila. EF lo envía al insertar una participación, donde el disparador
+    /// comprueba que coincide, y nunca en una actualización (<c>PropertySaveBehavior.Ignore</c> tras guardar): ahí lo copia
+    /// la base, sin depender del orden en que lleguen la orden del contrato y la de la participación.
+    /// </para>
     /// </summary>
     public Guid? TenantContratistaId { get; private set; }
 
     public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
+
+    /// <summary>
+    /// ¿Cuenta esta participación en <paramref name="dia"/>? (IN-44, DECISION_LOG 2026-12-02, D3). No eliminada, ya
+    /// empezada (<see cref="FechaAlta"/> no posterior al día) y Activa, o Retirada con el día anterior a
+    /// <see cref="FechaRetirada"/>: el día de la retirada ya no cuenta. Una Anulada no cuenta nunca. Es el mismo criterio que
+    /// aplica la base en la lectura entre Tenants (migración <c>LecturaInboundPorParticipacion</c>); no mira el contrato, cuya
+    /// vigencia es <see cref="ContratoAcceso.VigenteEn"/>.
+    /// </summary>
+    public bool VigenteEn(DateOnly dia) =>
+        !EstaEliminado
+        && FechaAlta <= dia
+        && (Estado == EstadoParticipacionContrato.Activa
+            || (Estado == EstadoParticipacionContrato.Retirada && dia < FechaRetirada));
+
+    /// <summary>
+    /// Refleja en memoria el vínculo que la base copia del contrato. Solo lo llama <see cref="ContratoAcceso"/>, para las
+    /// participaciones de su <see cref="ContratoAcceso.EmpresaContratistaId"/>. No cambia un vínculo ya escrito.
+    /// </summary>
+    internal void ReflejarTenantContratista(Guid tenantContratistaId) => TenantContratistaId ??= tenantContratistaId;
 
     private ParticipacionContratoAcceso()
     {

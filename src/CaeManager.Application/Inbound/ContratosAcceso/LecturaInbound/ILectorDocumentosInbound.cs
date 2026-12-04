@@ -7,7 +7,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// Documentos originales del Tenant de la Empresa contratista por un contrato de acceso suyo. La implementación llama a
 /// las funciones <c>SECURITY DEFINER</c> <c>app_inbound_*</c> de la base, que son las que garantizan las dos mitades del
 /// apretón de manos: el contrato es del Tenant lector del contexto firmado, pasa el gate D10 (Activo o Finalizado y vigente
-/// hoy) y está vinculado con el Tenant de la Empresa contratista; y ese Tenant tiene un consentimiento de lectura vigente,
+/// hoy) y tiene una participación vigente vinculada con el Tenant de la Empresa contratista (IN-44, parte 2b3); y ese
+/// Tenant tiene un consentimiento de lectura vigente,
 /// ninguna revocación vigente para este Tenant lector y una confirmación vigente del par en Confirmado (B-09a2). Los
 /// Documentos de la Empresa propia salen con eso; los de un Trabajador, solo si el Tenant de la Empresa contratista lo
 /// asignó a este contrato y a su Centro y la asignación no está retirada. La autorización M1 ya no da lectura. Además, el

@@ -23,21 +23,32 @@ internal sealed record RequisitoValorado(
 /// <summary>
 /// La única definición de «un requisito está al día» de Inbound: qué requisitos bloquean en un Centro, y el valor de cada uno con
 /// las evidencias Aceptadas del sujeto. La comparten <see cref="EvaluadorAptitudInbound"/> («Aptos hoy» y la portería) y el informe
-/// de cumplimiento, de modo que ninguno tiene un segundo criterio. Extraído del Evaluador sin cambiar ninguna regla (IN-53a).
+/// de cumplimiento, de modo que ninguno tiene un segundo criterio. Se extrajo del Evaluador sin cambiar ninguna regla (IN-53a);
+/// después, IN-44 (parte 2c1) le añadió la regla de qué contratos cuentan por participación. El informe todavía no separa el
+/// recuento por Tenant TEC (#116).
 /// No autoriza nada: quien lo usa comprueba antes la capacidad y el alcance.
 /// </summary>
 internal static class ValoradorRequisitoInbound
 {
     /// <summary>
-    /// Los contratos de acceso que cuentan en el Centro hoy: Activos, vinculados y vigentes, del más reciente al más antiguo.
+    /// Los contratos de acceso que cuentan en el Centro hoy, del más reciente al más antiguo, con sus participaciones cargadas:
+    /// Activos y vigentes, con alguna participación vigente y vinculada con su Tenant TEC (IN-44, parte 2c1; DECISION_LOG
+    /// 2026-12-02, D1 y D3). El que no tiene ninguna (retiradas, anuladas, sin empezar o sin vincular) pasa a los que no
+    /// cuentan: de él no sale ninguna fila ni ninguna acreditación positiva.
     /// </summary>
-    public static Task<List<ContratoAcceso>> ContratosQueCuentanAsync(
-        IContratosAccesoQueryContext contratosContext, Guid centroId, DateOnly hoy, CancellationToken cancellationToken) =>
-        contratosContext.ContratosAcceso.AsNoTracking()
-            .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo && c.TenantContratistaId != null)
+    public static async Task<List<ContratoAcceso>> ContratosQueCuentanAsync(
+        IContratosAccesoQueryContext contratosContext, Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        var activosYVigentes = await contratosContext.ContratosAcceso.AsNoTracking()
+            .Include(c => c.Participaciones)
+            .Where(c => c.CentroId == centroId && c.Estado == EstadoContratoAcceso.Activo)
             .Where(ContratoAcceso.EstaVigenteEn(hoy))
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
+        return activosYVigentes
+            .Where(c => c.Participaciones.Any(p => p.TenantContratistaId is not null && p.VigenteEn(hoy)))
+            .ToList();
+    }
 
     /// <summary>
     /// Los «No apto» Aceptados del Centro por Trabajador: los de los contratos que cuentan (<paramref name="evidencias"/>) y los de
