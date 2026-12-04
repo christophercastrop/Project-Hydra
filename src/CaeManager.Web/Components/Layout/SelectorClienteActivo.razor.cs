@@ -509,8 +509,9 @@ public partial class SelectorClienteActivo
             // Selector de papel (D-4; O-2 (b), Chris 2026-11-17): lo tiene quien llega a un Tenant por una Asignación de
             // Operación, sea cual sea su perfil; no se decide aquí por el rol, sino en la consulta, con los mismos
             // predicados que el POST. Sin ninguna (el Administrador del Tenant propio, la vía heredada) la lista vuelve
-            // sin papel y el selector queda como estaba.
-            _entradas = ConPapeles(_clientes, await Mediator.Send(new ObtenerClientesAutorizadosQuery { PorPapel = true }));
+            // sin papel y el selector queda como estaba. Se pide al contexto del ámbito (R-22): una lectura por ámbito y
+            // contexto exacto, y en el circuito la del prerenderizado si viajó.
+            _entradas = ConPapeles(_clientes, await ContextoMarco.ObtenerListaPorPapelAsync());
             papel = await CurrentUserService.ObtenerPapelActivoAsync();
             if (_usuarioId is { } dueno && ProveedorServicios.GetService<ILectorPapelRecordadoSelectorTenant>() is { } lector)
                 _papelesRecordados = lector.Leer(dueno);
@@ -530,9 +531,11 @@ public partial class SelectorClienteActivo
     /// nombre y el logo del marco, y se añaden al final, en orden, los Tenants que solo alcanza la vía Inbound. Un Tenant
     /// del marco sin entradas con papel (vía heredada, o lista por papel vacía tras una desconexión) queda como estaba, y
     /// uno que llega por la vía heredada y además por Inbound conserva su entrada sin papel junto a la de Inbound: la vía
-    /// heredada sigue siendo una opción autorizada y la única desde la que se vuelve a ella.
+    /// heredada sigue siendo una opción autorizada y la única desde la que se vuelve a ella. Cada entrada con papel
+    /// conserva su marca <see cref="ClienteAutorizadoDto.EsDeMiCartera"/> (Q25, opción B). Pública para poder probarla
+    /// (función pura, sin InternalsVisibleTo en CaeManager.Web).
     /// </summary>
-    internal static IReadOnlyList<ClienteAutorizadoDto> ConPapeles(
+    public static IReadOnlyList<ClienteAutorizadoDto> ConPapeles(
         IReadOnlyList<ClienteAutorizadoDto> marco, IReadOnlyList<ClienteAutorizadoDto> porPapel)
     {
         var resultado = new List<ClienteAutorizadoDto>();
@@ -542,7 +545,7 @@ public partial class SelectorClienteActivo
                 ? []
                 : porPapel.Where(p => !p.EsOrigen && p.TenantId == cliente.TenantId).ToList();
             if (!delTenant.Any(p => p.Servicio is not null)) resultado.Add(cliente);
-            else resultado.AddRange(delTenant.Select(p => cliente with { Servicio = p.Servicio }));
+            else resultado.AddRange(delTenant.Select(p => cliente with { Servicio = p.Servicio, EsDeMiCartera = p.EsDeMiCartera }));
         }
 
         var delMarco = marco.Select(c => c.TenantId).ToHashSet();

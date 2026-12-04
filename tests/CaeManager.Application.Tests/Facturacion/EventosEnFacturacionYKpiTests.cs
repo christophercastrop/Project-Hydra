@@ -132,6 +132,21 @@ public class EventosEnFacturacionYKpiTests
         Unidades(noviembre, ConceptoFacturable.AltaCentro).Should().Be(1);
     }
 
+    /// <summary>
+    /// Fija la creación de todos los Documentos a las 23:30 UTC del 31 de octubre de 2026, que en Madrid ya es el
+    /// 1 de noviembre, y devuelve ese día de negocio. Producción corta las gestiones por el día de negocio de
+    /// Madrid (<see cref="Domain.Common.DiaDeNegocio"/>), así que el periodo del test sale de ahí y nunca de la
+    /// fecha UTC. Antes, el test usaba la fecha UTC del reloj real y fallaba cada noche entre las 00:00 y la 01:00
+    /// de Madrid; con el instante fijo, derivarlo en UTC fallaría siempre.
+    /// </summary>
+    private DateOnly GestionesCreadasEnElCambioDeDia()
+    {
+        var instante = new DateTime(2026, 10, 31, 23, 30, 0, DateTimeKind.Utc);
+        var creadoEnUtc = typeof(Domain.Common.EntidadBase).GetProperty(nameof(Documento.CreadoEnUtc))!;
+        foreach (var documento in _contextos.Documentos) creadoEnUtc.SetValue(documento, instante);
+        return Domain.Common.DiaDeNegocio.De(instante);
+    }
+
     private static int Unidades(ResumenFacturacionDto resumen, ConceptoFacturable concepto) =>
         resumen.Lineas.Single(l => l.Concepto == concepto).Unidades;
 
@@ -173,9 +188,9 @@ public class EventosEnFacturacionYKpiTests
         _contextos.Documentos.Add(Documento.DeProyecto(evento.Id, tipo, new DateOnly(2026, 3, 6), VigenciaDocumento.NoCaduca));
         _contextos.Documentos.Add(Documento.DeProyecto(evento.Id, tipo, new DateOnly(2026, 3, 7), VigenciaDocumento.NoCaduca));
         Tarifa(ConceptoFacturable.GestionProyectoRealizada, PrecioGestion);
-        var creados = _contextos.Documentos.Select(d => d.CreadoEnUtc).Max();
+        var dia = GestionesCreadasEnElCambioDeDia();
 
-        var resumen = await ResumenAsync(creados.Year, creados.Month);
+        var resumen = await ResumenAsync(dia.Year, dia.Month);
 
         Unidades(resumen, ConceptoFacturable.GestionProyectoRealizada).Should().Be(1, "solo el documento de la obra");
     }
@@ -214,7 +229,7 @@ public class EventosEnFacturacionYKpiTests
         _contextos.Documentos.Add(Documento.DeProyecto(obra.Id, tipo, new DateOnly(2026, 3, 11), VigenciaDocumento.NoCaduca));
         _contextos.Documentos.Add(Documento.DeProyecto(evento.Id, tipo, new DateOnly(2026, 3, 6), VigenciaDocumento.NoCaduca));
         Tarifa(ConceptoFacturable.GestionProyectoRealizada, PrecioGestion);
-        var dia = DateOnly.FromDateTime(_contextos.Documentos.Select(d => d.CreadoEnUtc).Max());
+        var dia = GestionesCreadasEnElCambioDeDia();
 
         (await EstimacionDeKpiAsync(dia, dia)).Should().Be(PrecioGestion, "solo el documento de la obra");
     }

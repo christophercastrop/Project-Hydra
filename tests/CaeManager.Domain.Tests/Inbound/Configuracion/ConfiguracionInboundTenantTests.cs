@@ -1,0 +1,164 @@
+using CaeManager.Domain.Inbound.Configuracion;
+using FluentAssertions;
+
+namespace CaeManager.Domain.Tests.Inbound.Configuracion;
+
+public class ConfiguracionInboundTenantTests
+{
+    private static readonly Guid Usuario = Guid.NewGuid();
+    private static readonly DateTime Ahora = new(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Por_omision_todas_las_cadenas_estan_apagadas_y_el_alta_por_CIF_pide_aceptacion_con_version_0()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+
+        foreach (var cadena in Enum.GetValues<CadenaInbound>())
+            configuracion.ModoDe(cadena).Should().Be(ModoCadena.Apagada, $"{cadena} no existe aún como reacción en main");
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion, "DECISION_LOG 2026-11-24: desactivado por defecto");
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Las_cadenas_son_las_diez_del_plan_con_su_numero()
+    {
+        Enum.GetValues<CadenaInbound>().Select(c => (int)c).Should().Equal(Enumerable.Range(1, 10));
+        CambioConfiguracionInbound.CodigosDeAjuste.Should().Equal(
+            "C-1", "C-2", "C-3", "C-4", "C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "AltaPorCif");
+        Enum.GetNames<ModoCadena>().Should().Equal("Apagada", "SoloProponer", "Activa");
+    }
+
+    [Theory]
+    [InlineData(CadenaInbound.DocumentoCaducado)]
+    [InlineData(CadenaInbound.ContratoFinalizado)]
+    [InlineData(CadenaInbound.NuevaVersionInformacionCentro)]
+    [InlineData(CadenaInbound.AltaDeSujeto)]
+    [InlineData(CadenaInbound.AccidenteOParalizacion)]
+    [InlineData(CadenaInbound.PermisoDeTrabajoAbierto)]
+    [InlineData(CadenaInbound.CambioDeActividadOCentro)]
+    [InlineData(CadenaInbound.RequisitoQueBloqueaPagoIncumplido)]
+    [InlineData(CadenaInbound.SlaDeValidacionRoto)]
+    [InlineData(CadenaInbound.CierreDelDia)]
+    public void Cambiar_el_modo_de_una_cadena_toca_solo_esa_cadena_sube_la_version_y_deja_historial(CadenaInbound cadena)
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+
+        configuracion.CambiarModo(cadena, ModoCadena.SoloProponer, Usuario, Ahora).Should().BeTrue();
+
+        foreach (var otra in Enum.GetValues<CadenaInbound>())
+            configuracion.ModoDe(otra).Should().Be(otra == cadena ? ModoCadena.SoloProponer : ModoCadena.Apagada, otra.ToString());
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(1);
+        var cambio = configuracion.Historial.Should().ContainSingle().Subject;
+        cambio.ConfiguracionInboundTenantId.Should().Be(configuracion.Id);
+        cambio.VersionAnterior.Should().Be(0);
+        cambio.VersionNueva.Should().Be(1);
+        cambio.Ajuste.Should().Be($"C-{(int)cadena}");
+        cambio.ValorAnterior.Should().Be("Apagada");
+        cambio.ValorNuevo.Should().Be("SoloProponer");
+        cambio.CambiadoPorUsuarioId.Should().Be(Usuario);
+        cambio.CambiadoEnUtc.Should().Be(Ahora);
+    }
+
+    [Fact]
+    public void Cada_cambio_efectivo_sube_una_version_y_deja_una_fila_encadenada()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var otro = Guid.NewGuid();
+
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.SoloProponer, Usuario, Ahora);
+        configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, otro, Ahora.AddMinutes(1));
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Usuario, Ahora.AddMinutes(2));
+
+        configuracion.NumeroVersion.Should().Be(3);
+        configuracion.ModoDocumentoCaducado.Should().Be(ModoCadena.Activa);
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.Automatica);
+        configuracion.Historial.Select(h => (h.VersionAnterior, h.VersionNueva, h.Ajuste, h.ValorAnterior, h.ValorNuevo))
+            .Should().Equal(
+                (0, 1, "C-1", "Apagada", "SoloProponer"),
+                (1, 2, "AltaPorCif", "ConAceptacion", "Automatica"),
+                (2, 3, "C-1", "SoloProponer", "Activa"));
+        configuracion.Historial[1].CambiadoPorUsuarioId.Should().Be(otro);
+    }
+
+    [Fact]
+    public void Poner_el_valor_que_ya_tenia_no_sube_la_version_ni_deja_historial()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+
+        configuracion.CambiarModo(CadenaInbound.CierreDelDia, ModoCadena.Apagada, Usuario, Ahora).Should().BeFalse();
+        configuracion.CambiarAltaPorCif(ModoAltaPorCif.ConAceptacion, Usuario, Ahora).Should().BeFalse();
+
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sin_usuario_no_cambia_nada()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+
+        FluentActions.Invoking(() => configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Guid.Empty, Ahora))
+            .Should().Throw<InvalidOperationException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, Guid.Empty, Ahora))
+            .Should().Throw<InvalidOperationException>();
+
+        configuracion.ModoDocumentoCaducado.Should().Be(ModoCadena.Apagada);
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Cada_cadena_tiene_su_propiedad_Modo_con_su_nombre_que_es_la_columna_de_la_base()
+    {
+        foreach (var cadena in Enum.GetValues<CadenaInbound>())
+        {
+            var propiedad = typeof(ConfiguracionInboundTenant).GetProperty($"Modo{cadena}");
+            propiedad.Should().NotBeNull($"la columna Modo{cadena} de ConfiguracionesInboundTenant");
+            propiedad!.PropertyType.Should().Be<ModoCadena>();
+
+            var configuracion = ConfiguracionInboundTenant.PorOmision();
+            configuracion.CambiarModo(cadena, ModoCadena.Activa, Usuario, Ahora);
+            propiedad.GetValue(configuracion).Should().Be(ModoCadena.Activa, cadena.ToString());
+        }
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Un_instante_que_no_es_UTC_se_rechaza_sin_cambiar_nada(DateTimeKind tipo)
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        var instante = DateTime.SpecifyKind(Ahora, tipo);
+
+        FluentActions.Invoking(() => configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Usuario, instante))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, Usuario, instante))
+            .Should().Throw<ArgumentException>();
+
+        configuracion.ModoDocumentoCaducado.Should().Be(ModoCadena.Apagada);
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Una_cadena_o_un_modo_fuera_de_la_lista_se_rechazan_sin_cambiar_nada()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+
+        FluentActions.Invoking(() => configuracion.CambiarModo((CadenaInbound)11, ModoCadena.Activa, Usuario, Ahora))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => configuracion.CambiarModo((CadenaInbound)0, ModoCadena.Activa, Usuario, Ahora))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, (ModoCadena)3, Usuario, Ahora))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaPorCif((ModoAltaPorCif)2, Usuario, Ahora))
+            .Should().Throw<ArgumentOutOfRangeException>();
+
+        configuracion.NumeroVersion.Should().Be(0);
+        configuracion.Historial.Should().BeEmpty();
+    }
+}

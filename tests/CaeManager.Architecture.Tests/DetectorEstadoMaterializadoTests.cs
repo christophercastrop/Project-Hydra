@@ -41,8 +41,19 @@ public class DetectorEstadoMaterializadoTests
         // reclamaciones, verificaciones, detecciones, vehículos y visitas. Si alguna pasa a leerse, sale de aquí y entra
         // en InventarioDisparadoresEstado.
         "CaeManager.Domain.Auditoria.RegistroAccesoDocumentoSensible",
+        // Equivalencias documentales (IN-07, ola 1): desde B-15a las lee ValoradorRequisitoInbound, que calcula la aptitud y el
+        // informe de cumplimiento al leer y no materializa nada (como las evidencias Inbound de arriba); ningún servicio del cálculo materializado las lee
+        // todavía. La ola que las consuma en la evaluación de cobertura la saca de aquí y la añade a InventarioDisparadoresEstado.
+        "CaeManager.Domain.Inbound.Requisitos.EquivalenciaDocumental",
+        // Ajustes por contrato y requisito (capa 5, B-15-esquema): desde B-15b los lee EvaluadorAptitudInbound, que calcula la
+        // aptitud al leer y no materializa nada (como las equivalencias de arriba); ningún servicio del cálculo materializado los
+        // lee. La ola que los consuma en la evaluación de cobertura los saca de aquí y los añade a InventarioDisparadoresEstado.
+        "CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound",
         "CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador",
+        // B-09a2: qué Trabajadores del Tenant TEC puede leer un Tenant TCE por un contrato de acceso. La lee la lectura
+        // entre Tenants (app_inbound_documentos_del_contrato), no el cálculo del estado documental.
+        "CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso",
         "CaeManager.Domain.Blindaje42.SolicitudCertificacionTgss",
         "CaeManager.Domain.Comunicaciones.AdjuntoMensaje",
         "CaeManager.Domain.Comunicaciones.Conversacion",
@@ -52,6 +63,7 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Contactos.ContactoAgenda",
         "CaeManager.Domain.Contactos.ContactoAgendaTipoDocumento",
         "CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso",
+        "CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso",
         // Centros de portería de una persona con el rol «Control de acceso» (AF-01): apunta al Centro solo para limitar qué
         // Centros abre la persona; el cálculo no la lee y asignar o retirar uno no cambia el estado de ningún Centro.
         "CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro",
@@ -75,6 +87,9 @@ public class DetectorEstadoMaterializadoTests
         "CaeManager.Domain.Empresas.OficioEmpresa",
         "CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial",
         "CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound",
+        // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
+        // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
+        "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",
@@ -152,6 +167,7 @@ public class DetectorEstadoMaterializadoTests
             "TrabajoAnalisisDocumentoRepository.cs",   // reclama un trabajo de IA; no toca entradas
             "GeneradorExportacionCompletaHostedService.cs", // reclama una solicitud de exportación (#2008) y abre la foto de solo lectura del núcleo; no toca entradas
             "EventoWebhookRepository.cs",              // registra un webhook; no toca entradas
+            "DespachadorBandejaSalida.cs",             // reclama un lote de la bandeja de salida (IN-41b); no toca entradas. Cada suscriptor va por ITransaccionDeComando
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
         };
@@ -205,6 +221,7 @@ public class DetectorEstadoMaterializadoTests
             "RetiradaTenantDemoService.cs",  // tarifas, filtros y órdenes de cajas de otro Tenant; el Tenant se retira entero
             "AvatarDeCuentasIdentity.cs",    // avatar de la cuenta de Identity
             "RegistroSesionesUsuario.cs",    // revocación de sesiones de cookie (SesionesUsuario): idempotente con «RevocadaEnUtc IS NULL»; no es entrada del cálculo
+            "ParametroSistemaRepository.cs", // solo GeneracionPoliticaExtension (#2294), que no es entrada del cálculo; los umbrales ámbar y rojo, que sí lo son, siguen por SaveChanges
             "ProductoContratadoRepository.cs", // baja de la línea Inbound (ProductosContratados, plano comercial): el rol elevado no lee la fila entera; no es entrada del cálculo
         };
 

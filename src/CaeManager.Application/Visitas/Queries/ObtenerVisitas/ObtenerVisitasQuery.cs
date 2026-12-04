@@ -119,7 +119,7 @@ public record VisitaListaDto(
 /// (al menos un Documento y todos Vigente/SinCaducidad) porque EsObligatorio
 /// todavía no se aplica a documentos de Trabajador.
 /// </summary>
-public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ITrabajadoresQueryContext trabajadoresContext)
+public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, IConfiguracionQueryContext configuracionContext, IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, ITiposDocumentoQueryContext tiposDocumentoContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos, ITrabajadoresQueryContext trabajadoresContext, MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerVisitasQuery, ResultadoPaginado<VisitaListaDto>>,
       IRequestHandler<ObtenerVisitasUrgentesQuery, IReadOnlyList<VisitaListaDto>>
 {
@@ -169,15 +169,22 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
         return visitas;
     }
 
+    /// <summary>
+    /// <see cref="ResultadoPaginado{T}.TotalElementos"/> del recorrido por clave: no se cuenta, porque
+    /// <see cref="LeerTodasAsync"/> no lo lee. Negativo, para que nadie lo tome por un recuento real.
+    /// </summary>
+    private const int TotalNoCalculado = -1;
+
     /// <param name="despuesDeId">
     /// Con valor, ordena solo por Id y devuelve las filas con un Id mayor (la primera página de
     /// <see cref="LeerTodasAsync"/> parte de <see cref="Guid.Empty"/>); sin él, pagina por desplazamiento.
+    /// En ese recorrido no se cuenta el total (<see cref="TotalNoCalculado"/>).
     /// </param>
     private async Task<ResultadoPaginado<VisitaListaDto>> CalcularAsync(
         ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, Guid? despuesDeId, CancellationToken cancellationToken)
     {
         var hoy = DiaDeNegocio.Hoy();
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
         // F3b — ClienteId ahora repunta contra Empresas (join independiente
         // del de EmpresaId de abajo: son dos roles distintos sobre la misma tabla).
@@ -273,7 +280,9 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
                 (porGestionar && !x.visita.EstaCancelada && x.centro.GestionCae != ModalidadGestionCae.SinGestionCae && x.visita.DocumentacionGestionadaEnUtc == null));
         }
 
-        var total = await consulta.CountAsync(cancellationToken);
+        // El recorrido por clave (despuesDeId con valor) solo lo hace LeerTodasAsync, que se queda con los Elementos y termina
+        // con una página incompleta, no comparando con el total: ahí el count(*) sería una ida por página que nadie lee (R-09).
+        var total = despuesDeId is null ? await consulta.CountAsync(cancellationToken) : TotalNoCalculado;
 
         IReadOnlyDictionary<string, ResumenDeGrupo>? resumenPorGrupo = null;
         if (request.AgruparPorCliente && request.ConRecuentosPorEstado)

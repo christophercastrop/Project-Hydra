@@ -103,6 +103,8 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["AspNetUserLogins.ProviderKey"] = new(Decision.Retirada, "Retirada por la migración 20261101060000_SoporteSinLecturaDeUserLogins."),
         ["AspNetUsers.SecurityStamp"] = new(Decision.ConcedidaPorRevisar, "Identity materializa la cuenta completa; exposición por revisar."),
         ["RegistrosAcceso.ClaveIdempotencia"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) y solo concede SELECT e INSERT al runtime (AF-06); no es un secreto, es el Guid que pone quien origina el evento."),
+        ["EventosBandejaSalida.ClaveIdempotencia"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) y solo concede al runtime y a aprovisionamiento (IN-41); no es un secreto, es la clave determinista del hecho."),
+        ["EventosBandejaSalida.Payload"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) (IN-41); por contrato lleva solo referencias, nunca datos personales."),
         ["RegistrosAcceso.CredencialId"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG: la migración que crea la tabla retira todo privilegio (REVOKE ALL) (AF-06); no es un secreto, es el Id de la credencial de acceso físico leída."),
         ["RespuestasSugeridas.TextoHash"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla."),
         ["SesionesUsuario.Sid"] = new(Decision.Retirada, "Retirada por la migración 20261031000000_SoporteSinSidSesionUsuario."),

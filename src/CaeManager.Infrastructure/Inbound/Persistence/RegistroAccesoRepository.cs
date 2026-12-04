@@ -47,5 +47,16 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             ConcurrenciaContexto.DescartarLoteFallido(dbContext);
             return false;
         }
+        // IN-44, partes 2b2 y 2c2: la base rechaza el registro de una Empresa contratista que no participa en el contrato, o
+        // el que cita una participación anulada (el dominio solo cita la vigente, ya empezada, que no se anula: defensa en
+        // profundidad). Sube como error de dominio y el lote se descarta para que el siguiente guardado no lo reintente.
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ForeignKeyViolation, ConstraintName: RegistroAccesoConfiguration.FkParticipacion
+        })
+        {
+            ConcurrenciaContexto.DescartarLoteFallido(dbContext);
+            throw new RegistroSinParticipacionException(ex);
+        }
     }
 }

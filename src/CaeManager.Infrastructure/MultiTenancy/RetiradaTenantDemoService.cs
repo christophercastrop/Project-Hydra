@@ -132,6 +132,16 @@ public static class RetiradaTenantDemoService
         InboundDemoSeeder.NombreTenantMoncayo,
         InboundDemoSeeder.NombreTenantRibera,
         InboundDemoSeeder.NombreTenantSomontano,
+        // La siembra de volumen Inbound (Development): el Tenant TCE y sus siete Tenants TEC, una constante cada uno por la misma
+        // razón. Con el marcador de datos de demo igual que la anterior (ver ExigenMarcador).
+        InboundVolumenSeeder.NombreTenantTce,
+        InboundVolumenSeeder.NombreTenantTec1,
+        InboundVolumenSeeder.NombreTenantTec2,
+        InboundVolumenSeeder.NombreTenantTec3,
+        InboundVolumenSeeder.NombreTenantTec4,
+        InboundVolumenSeeder.NombreTenantTec5,
+        InboundVolumenSeeder.NombreTenantTec6,
+        InboundVolumenSeeder.NombreTenantTec7,
         // La siembra del piloto Outbound: seis Tenants propietarios y su Operador CAE externo,
         // con nombres limpios. Ver ExigenMarcador.
         ..CatalogoPilotoOutbound.NombresTenants,
@@ -151,7 +161,13 @@ public static class RetiradaTenantDemoService
             // La siembra Inbound pone siempre el marcador al aprovisionar y se niega ante un nombre suyo sin él: la retirada
             // aplica la misma regla, aunque sus nombres lleven sufijo «(Inbound demo)».
             or InboundDemoSeeder.NombreTenantTce or InboundDemoSeeder.NombreTenantMoncayo
-            or InboundDemoSeeder.NombreTenantRibera or InboundDemoSeeder.NombreTenantSomontano;
+            or InboundDemoSeeder.NombreTenantRibera or InboundDemoSeeder.NombreTenantSomontano
+            // La de volumen, igual: pone el marcador al aprovisionar y se niega ante un nombre suyo sin él.
+            or InboundVolumenSeeder.NombreTenantTce
+            or InboundVolumenSeeder.NombreTenantTec1 or InboundVolumenSeeder.NombreTenantTec2
+            or InboundVolumenSeeder.NombreTenantTec3 or InboundVolumenSeeder.NombreTenantTec4
+            or InboundVolumenSeeder.NombreTenantTec5 or InboundVolumenSeeder.NombreTenantTec6
+            or InboundVolumenSeeder.NombreTenantTec7;
 
     private static readonly MethodInfo MetodoCargarFilasDeTenant =
         typeof(RetiradaTenantDemoService).GetMethod(nameof(CargarFilasDeTenantAsync), BindingFlags.NonPublic | BindingFlags.Static)!;

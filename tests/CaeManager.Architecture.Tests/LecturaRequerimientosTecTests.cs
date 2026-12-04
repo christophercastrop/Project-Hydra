@@ -6,16 +6,17 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// La lectura inversa X-2 de la demo Inbound (P0a, <c>app_inbound_tec_requerimientos()</c>) sin base de datos: el texto de la
-/// migración que una revisión podría romper sin ponerla en rojo en local. El comportamiento bajo <c>cae_app_runtime</c> lo
-/// mide <c>RequerimientosTecBajoRuntimeTests</c> en la suite de integración (solo en CI).
+/// La lectura inversa X-2 de la demo Inbound (<c>app_inbound_tec_requerimientos()</c>) sin base de datos: el texto de la
+/// definición vigente (<see cref="AlineaLecturaRequerimientosTecConCapas"/>, B-15b) que una revisión podría romper sin ponerla
+/// en rojo en local. El comportamiento bajo <c>cae_app_runtime</c> lo miden <c>RequerimientosTecBajoRuntimeTests</c> y
+/// <c>RequerimientosTecPorCapasBajoRuntimeTests</c> en la suite de integración (solo en CI).
 /// </summary>
 public class LecturaRequerimientosTecTests
 {
-    private static string Up => new AnadeLecturaRequerimientosTec()
+    private static string Up => new AlineaLecturaRequerimientosTecConCapas()
         .UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
 
-    private static string Down => new AnadeLecturaRequerimientosTec()
+    private static string Down => new AlineaLecturaRequerimientosTecConCapas()
         .DownOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
 
     private static string Cuerpo
@@ -31,11 +32,20 @@ public class LecturaRequerimientosTecTests
     [Fact]
     public void Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
     {
+        Up.Should().StartWith("DROP FUNCTION public.app_inbound_tec_requerimientos();", "la firma de salida cambia y CREATE OR REPLACE no puede");
         Cuerpo.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
         Up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_requerimientos() FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;");
         Regex.Matches(Up, @"GRANT\s").Should().ContainSingle("ningún otro rol recibe nada");
-        Down.Should().Be("DROP FUNCTION IF EXISTS public.app_inbound_tec_requerimientos();");
+    }
+
+    [Fact]
+    public void Down_vuelve_a_la_definicion_por_participacion_anterior_con_sus_permisos()
+    {
+        // La que dejó LecturaInboundPorParticipacion: el texto de AnadeLecturaRequerimientosTec con el filtro por participación.
+        Down.Should().Be("DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec
+            .Replace(LecturaInboundPorParticipacion.FiltroPorContrato, LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, StringComparison.Ordinal));
+        Down.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;");
     }
 
     [Fact]
@@ -58,7 +68,8 @@ public class LecturaRequerimientosTecTests
     public void El_Tenant_TEC_sale_del_contexto_firmado_y_nunca_de_un_parametro_ni_de_la_GUC()
     {
         Cuerpo.Should().Contain("v_tec := public.app_ctx_tenant_id();")
-            .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec")
+            .And.Contain("WHERE " + LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)
+            .And.NotContain(LecturaInboundPorParticipacion.FiltroPorContrato, "el Tenant TEC sale de su participación vigente (IN-44, parte 2b3)")
             .And.NotContain("current_setting(");
     }
 
@@ -84,25 +95,63 @@ public class LecturaRequerimientosTecTests
     }
 
     [Fact]
-    public void Solo_las_capas_del_Centro_y_de_las_exigencias_del_Cliente_empresarial()
+    public void Las_capas_son_las_de_la_aptitud_del_Tenant_TCE_y_solo_las_de_ese_contrato()
     {
+        // B-15b: las de EvaluadorAptitudInbound.CapasPorContratoAsync. Las Actividades y los riesgos son los del propio
+        // contrato, y un riesgo solo suma Validado (CA-4).
         Cuerpo.Should().Contain("(p.\"Tipo\" = 'DeCentro' AND p.\"CentroId\" = c.\"CentroId\")")
             .And.Contain("(p.\"Tipo\" = 'ExigenciasClienteEmpresarial' AND p.\"ClienteEmpresarialId\" = c.\"ClienteEmpresarialId\")")
             .And.Contain("AND p.\"Activa\" AND NOT p.\"EstaEliminado\"")
             .And.Contain("r.\"PlantillaId\" = p.\"Id\" AND r.\"Activo\"")
-            .And.NotContain("PorActividad").And.NotContain("PorRiesgo");
+            .And.Contain("WHERE ac.\"TenantId\" = c.\"TenantId\" AND ac.\"ContratoAccesoId\" = c.\"Id\"")
+            .And.Contain("AND ac.\"ActividadId\" = p.\"ActividadId\" AND NOT ac.\"EstaEliminado\"")
+            .And.Contain("WHERE rc.\"TenantId\" = c.\"TenantId\" AND rc.\"ContratoAccesoId\" = c.\"Id\"")
+            .And.Contain("AND rc.\"RiesgoId\" = p.\"RiesgoId\" AND rc.\"Validado\" AND NOT rc.\"EstaEliminado\"");
     }
 
     [Fact]
-    public void Ninguna_columna_del_resultado_identifica_a_una_persona()
+    public void Los_No_aplica_y_los_ajustes_son_del_contrato_vigentes_hoy_y_el_No_aplica_nunca_quita_un_N1()
+    {
+        Regex.Matches(Cuerpo, Regex.Escape("e.\"ContratoAccesoId\" = c.\"Id\"")).Should().HaveCount(2);
+        Regex.Matches(Cuerpo, Regex.Escape("AND e.\"VigenteDesde\" <= v_hoy AND (e.\"VigenteHasta\" IS NULL OR v_hoy <= e.\"VigenteHasta\")"))
+            .Should().HaveCount(2);
+        Cuerpo.Should().Contain("AND (r.\"NivelOrigen\" = 'N1' OR NOT EXISTS (")
+            .And.Contain("CASE WHEN r.\"Entidad\" = 'Trabajador' AND r.\"NivelOrigen\" <> 'N1' THEN")
+            .And.Contain("JOIN public.\"Trabajadores\" t ON t.\"TenantId\" = v_tec AND t.\"Id\" = e.\"SujetoId\"")
+            .And.Contain("AND a.\"Clase\" = 'Modificar' AND a.\"RequisitoId\" = r.\"Id\" AND NOT a.\"EstaEliminado\"")
+            .And.Contain("AND a.\"VigenteDesde\" <= v_hoy AND (a.\"VigenteHasta\" IS NULL OR v_hoy <= a.\"VigenteHasta\")");
+    }
+
+    [Fact]
+    public void Un_No_aplica_eliminado_no_cuenta_y_solo_el_que_no_nombra_sujeto_quita_la_fila()
+    {
+        // Las dos lecturas de ExcepcionesRequisito (la que quita la fila y la que reúne los Trabajadores con No aplica) leen
+        // solo No aplica sin borrar del propio requisito; solo la que quita la fila exige que no nombre sujeto. Recuento
+        // exacto: si una de las dos pierde la cláusula, el recuento baja y esto se pone en rojo.
+        // \b delante del alias: «ce."TenantId"» (el JOIN de Centros) no es la tabla de No aplica.
+        static int Veces(string texto, string fragmento) => Regex.Matches(texto, @"\b" + Regex.Escape(fragmento)).Count;
+        Veces(Cuerpo, "FROM public.\"ExcepcionesRequisito\" e").Should().Be(2);
+        Veces(Cuerpo, "e.\"TenantId\" = c.\"TenantId\"").Should().Be(2);
+        Veces(Cuerpo, "e.\"RequisitoId\" = r.\"Id\"").Should().Be(2);
+        Veces(Cuerpo, "NOT e.\"EstaEliminado\"").Should().Be(2);
+        Veces(Cuerpo, "e.\"SujetoId\" IS NULL").Should().Be(1);
+        Cuerpo.Should().Contain("AND e.\"RequisitoId\" = r.\"Id\" AND e.\"SujetoId\" IS NULL AND NOT e.\"EstaEliminado\"")
+            .And.Contain("AND e.\"RequisitoId\" = r.\"Id\" AND NOT e.\"EstaEliminado\"");
+        Veces(Cuerpo, "NOT a.\"EstaEliminado\"").Should().Be(1);
+    }
+
+    [Fact]
+    public void Ninguna_columna_del_resultado_identifica_a_una_persona_ni_explica_un_ajuste_o_un_No_aplica()
     {
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
 
         Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value).Should().Equal(
             "ContratoAccesoId", "TenantTceNombre", "CentroId", "CentroNombre", "ClienteEmpresarialNombre", "RequisitoId",
             "TipoDocumentoId", "TipoDocumentoNombre", "Entidad", "Criterio", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
-            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion");
+            "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion", "ModoVigenciaAdicional",
+            "VigenciaMesesAdicional", "NoAplicaSujetoIds");
         Cuerpo.Should().NotContainAny("Usuario", "Gestor", "Email", "Correo", "NombreCompleto", "Ejecutivo", "AspNetUsers",
-            "Equivalencias", "Origen");
+            "Motivo", "AutorizadoPor", "DocumentoRespaldo", "\"ActividadId\" AS", "\"RiesgoId\" AS");
+        columnas.Should().NotContain("Origen").And.NotContain("Equivalencia");
     }
 }

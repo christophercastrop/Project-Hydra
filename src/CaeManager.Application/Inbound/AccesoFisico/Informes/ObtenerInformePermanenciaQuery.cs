@@ -24,7 +24,39 @@ public record ObtenerInformePermanenciaQuery(
 /// laborables del rango, o nulo si el rango no tiene ninguno.
 /// </summary>
 public sealed record ResumenPermanenciaDto(
-    Guid? Id, string? Nombre, int Dias, decimal? Frecuencia, TimeSpan Permanencia, int Ingresos, int IngresosSinSalida);
+    Guid? Id, string? Nombre, int Dias, decimal? Frecuencia, TimeSpan Permanencia, int Ingresos, int IngresosSinSalida)
+{
+    /// <summary>
+    /// Centros distintos con algún ingreso del grupo (AF-11a+). Cuenta también los ingresos sin salida: el Trabajador entró allí,
+    /// aunque ese ingreso no sume días ni horas. Por Centro es siempre 1.
+    /// </summary>
+    public int CentrosVisitados { get; init; }
+
+    /// <summary>
+    /// Trabajadores distintos (Tenant TEC y Trabajador de origen) con algún ingreso del grupo (AF-11a+), también sin salida. Por
+    /// Trabajador es siempre 1; el Id no sale (minimización).
+    /// </summary>
+    public int Trabajadores { get; init; }
+
+    /// <summary>
+    /// Horas medias por jornada (AF-11a+): <see cref="Permanencia"/> entre <see cref="Dias"/>. Solo existe por Trabajador: en una
+    /// Empresa contratista o en un Centro, el cociente sumaría las horas de varios Trabajadores el mismo día y no sería la media
+    /// de nadie (decisión del módulo del 2026-11-23), así que ahí es nulo. Nulo también sin ningún día con salida.
+    /// </summary>
+    public TimeSpan? MediaPorJornada { get; init; }
+}
+
+/// <summary>
+/// Contadores del universo entero del informe (AF-11a+): los distintos de cada eje, que la suma de las filas de un eje no da
+/// (un Trabajador en dos Centros cuenta una vez aquí y dos sumando <see cref="ResumenPermanenciaDto.Trabajadores"/> por Centro).
+/// Trabajadores, Empresas contratistas y Centros cuentan también los ingresos sin salida; <paramref name="Ingresos"/> y
+/// <paramref name="Permanencia"/>, como en las filas, solo los que tienen salida.
+/// </summary>
+public sealed record TotalesPermanenciaDto(
+    int Trabajadores, int EmpresasContratistas, int Centros, int Ingresos, int IngresosSinSalida, TimeSpan Permanencia)
+{
+    public static TotalesPermanenciaDto Cero { get; } = new(0, 0, 0, 0, 0, TimeSpan.Zero);
+}
 
 /// <param name="Desde">Primer día efectivo del informe: el pedido, salvo que el rango pasara de <see cref="ObtenerInformePermanenciaQueryHandler.DiasMaximos"/>.</param>
 /// <param name="Hasta">Último día efectivo del informe.</param>
@@ -35,6 +67,9 @@ public sealed record InformePermanenciaDto(
     IReadOnlyList<ResumenPermanenciaDto> PorEmpresaContratista,
     IReadOnlyList<ResumenPermanenciaDto> PorCentro)
 {
+    /// <summary>Los distintos de cada eje sobre todo el universo del informe (AF-11a+).</summary>
+    public TotalesPermanenciaDto Totales { get; init; } = TotalesPermanenciaDto.Cero;
+
     public static InformePermanenciaDto Vacio(DateOnly desde, DateOnly hasta) => new(desde, hasta, 0, [], [], []);
 }
 
@@ -52,6 +87,12 @@ public sealed record InformePermanenciaDto(
 /// horas. <i>Días</i> son los días distintos con algún ingreso del grupo (no jornadas por Trabajador), y <i>horas</i> la suma de
 /// salida menos entrada de sus ingresos. <i>Frecuencia</i> es días entre los días laborables del rango; un día con presencia en
 /// fin de semana suma a los días pero no a los laborables, así que la frecuencia puede pasar de 1.
+/// </para>
+///
+/// <para>
+/// <b>AF-11a+.</b> Cada fila añade Centros visitados, Trabajadores distintos y, solo por Trabajador, la media por jornada
+/// (permanencia entre días); y el informe, los <see cref="InformePermanenciaDto.Totales"/> de cada eje. Los Centros y los
+/// Trabajadores cuentan también los ingresos sin salida (la presencia ocurrió); los días y las horas, no.
 /// </para>
 /// </summary>
 public class ObtenerInformePermanenciaQueryHandler(
@@ -88,10 +129,28 @@ public class ObtenerInformePermanenciaQueryHandler(
         var laborables = DiasLaborables(desde, hasta);
         return new InformePermanenciaDto(
             desde, hasta, laborables,
-            Resumir(ingresos, i => (i.TenantOrigenId, i.TrabajadorOrigenId), i => (null, i.Trabajador), laborables),
+            Resumir(ingresos, i => (i.TenantOrigenId, i.TrabajadorOrigenId), i => (null, i.Trabajador), laborables, conMedia: true),
             Resumir(ingresos, i => i.EmpresaContratistaId, i => (i.EmpresaContratistaId, i.EmpresaContratista), laborables),
-            Resumir(ingresos, i => i.CentroId, i => (i.CentroId, i.Centro), laborables));
+            Resumir(ingresos, i => i.CentroId, i => (i.CentroId, i.Centro), laborables))
+        {
+            Totales = Totalizar(ingresos),
+        };
     }
+
+    private static TotalesPermanenciaDto Totalizar(List<IngresoBitacoraDto> ingresos)
+    {
+        var conSalida = ingresos.Where(i => i.SalidaUtc is not null).ToList();
+        return new TotalesPermanenciaDto(
+            ingresos.Select(i => (i.TenantOrigenId, i.TrabajadorOrigenId)).Distinct().Count(),
+            ingresos.Select(i => i.EmpresaContratistaId).Distinct().Count(),
+            ingresos.Select(i => i.CentroId).Distinct().Count(),
+            conSalida.Count, ingresos.Count - conSalida.Count,
+            conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)));
+    }
+
+    /// <summary>Horas medias por jornada: permanencia entre días con salida; nula sin ningún día.</summary>
+    internal static TimeSpan? CalcularMediaPorJornada(TimeSpan permanencia, int dias) =>
+        dias > 0 ? permanencia / dias : null;
 
     /// <summary>Lunes a viernes, sin descontar festivos (el criterio de <c>CalculosCuadro.DiasLaborables</c>).</summary>
     internal static int DiasLaborables(DateOnly desde, DateOnly hasta)
@@ -114,20 +173,27 @@ public class ObtenerInformePermanenciaQueryHandler(
     // Orden total: dos filas que empatan en todo son indistinguibles (el Trabajador no lleva Id), así que su orden no se nota.
     private static List<ResumenPermanenciaDto> Resumir<TClave>(
         List<IngresoBitacoraDto> ingresos, Func<IngresoBitacoraDto, TClave> clave,
-        Func<IngresoBitacoraDto, (Guid? Id, string? Nombre)> quien, int laborables) where TClave : notnull =>
+        Func<IngresoBitacoraDto, (Guid? Id, string? Nombre)> quien, int laborables, bool conMedia = false) where TClave : notnull =>
         ingresos.GroupBy(clave)
             .Select(grupo =>
             {
                 var conSalida = grupo.Where(i => i.SalidaUtc is not null).ToList();
                 var dias = conSalida.Select(i => DiaDeNegocio.De(i.EntradaUtc)).Distinct().Count();
+                var permanencia = conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc));
                 var (id, nombre) = quien(grupo.MaxBy(i => i.EntradaUtc)!);
                 return new ResumenPermanenciaDto(
-                    id, nombre, dias, CalcularFrecuencia(dias, laborables),
-                    conSalida.Aggregate(TimeSpan.Zero, (suma, i) => suma + (i.SalidaUtc!.Value - i.EntradaUtc)),
-                    conSalida.Count, grupo.Count() - conSalida.Count);
+                    id, nombre, dias, CalcularFrecuencia(dias, laborables), permanencia,
+                    conSalida.Count, grupo.Count() - conSalida.Count)
+                {
+                    CentrosVisitados = grupo.Select(i => i.CentroId).Distinct().Count(),
+                    Trabajadores = grupo.Select(i => (i.TenantOrigenId, i.TrabajadorOrigenId)).Distinct().Count(),
+                    // Solo por Trabajador (decisión del módulo, 2026-11-23): en un grupo de varios, las horas de un mismo día suman las de todos.
+                    MediaPorJornada = conMedia ? CalcularMediaPorJornada(permanencia, dias) : null,
+                };
             })
             .OrderBy(r => r.Nombre ?? string.Empty, StringComparer.InvariantCultureIgnoreCase).ThenBy(r => r.Id)
             .ThenByDescending(r => r.Dias).ThenByDescending(r => r.Permanencia)
             .ThenByDescending(r => r.Ingresos).ThenByDescending(r => r.IngresosSinSalida)
+            .ThenByDescending(r => r.CentrosVisitados).ThenByDescending(r => r.Trabajadores)
             .ToList();
 }
