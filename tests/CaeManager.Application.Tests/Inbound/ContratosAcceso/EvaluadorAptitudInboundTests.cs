@@ -275,9 +275,9 @@ public class EvaluadorAptitudInboundTests
 
     /// <summary>
     /// Un contrato vigente en el mismo Centro, de otro Cliente empresarial y con otra Empresa contratista. Solo existe en estos
-    /// dobles: la FK (TenantId, CentroId, ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro no deja persistirlo, así
-    /// que los tests de CA-1 que lo usan no tienen hoy efecto observable; protegen el caso de que la decisión D1 (abierta, ver
-    /// <c>ContratoAcceso</c>) lo permita.
+    /// dobles: la FK (TenantId, CentroId, ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro no deja persistirlo y
+    /// la titularidad del Centro es inmutable (cambiar de titular es un Centro nuevo), así que los tests de CA-1 que lo usan no
+    /// tienen hoy efecto observable; protegen el filtro por si ese invariante cambia algún día.
     /// </summary>
     private ContratoAcceso ContratoDeOtroClienteEmpresarial()
     {
