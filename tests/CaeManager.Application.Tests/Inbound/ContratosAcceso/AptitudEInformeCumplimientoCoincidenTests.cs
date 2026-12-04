@@ -240,6 +240,23 @@ public class AptitudEInformeCumplimientoCoincidenTests
             new RecuentoCumplimientoInbound(0, 0, 0, 1));
     }
 
+    [Fact]
+    public async Task Un_Modificar_que_endurece_un_N1_valora_la_evidencia_con_la_vigencia_que_peor_la_deja_en_la_aptitud_y_en_el_informe()
+    {
+        // En un N1 el «Modificar» que acorta la vigencia a 6 meses se suma a los 12 del requisito (decisión 1 del 2026-12-03) y
+        // cada evidencia se valora con la que peor la deja. Emitida el 01/04/2026: con 12 meses vale hasta el 01/04/2027; con 6,
+        // venció el 01/10/2026 y ni con los 15 días de tolerancia llega a hoy (17/11/2026).
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(_formacionDelCentro, NivelExigencia.N1);
+        Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
+        Dar(_formacion, new DateOnly(2026, 4, 1));
+
+        var fila = await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "manda la vigencia de 6 meses, que es la que peor la deja",
+            new RecuentoCumplimientoInbound(0, 0, 0, 1));
+
+        fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido, "con la vigencia de 6 meses la formación está vencida");
+        fila.FechaVencimiento.Should().Be(new DateOnly(2026, 10, 1), "el vencimiento es la emisión más los 6 meses del ajuste");
+    }
+
     [Theory]
     [InlineData(false, EstadoAptitudInbound.Apto)]
     [InlineData(true, EstadoAptitudInbound.NoApto)]
@@ -294,7 +311,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
     /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado y el informe cuenta su único requisito al día
     /// si y solo si la aptitud no lo deja No apto.
     /// </summary>
-    private Task ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue)
+    private Task<AptoHoyDto> ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue)
     {
         var alDia = esperado != EstadoAptitudInbound.NoApto;
         return ComprobarQueCoinciden(esperado, porQue, new RecuentoCumplimientoInbound(0, 0, alDia ? 1 : 0, alDia ? 0 : 1));
@@ -303,8 +320,9 @@ public class AptitudEInformeCumplimientoCoincidenTests
     /// <summary>
     /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado, el informe da el recuento esperado y los dos
     /// coinciden: el Trabajador es No apto si y solo si el informe cuenta algún requisito, suyo o de su Empresa, no al día.
+    /// Devuelve la fila del Trabajador en la aptitud.
     /// </summary>
-    private async Task ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue, RecuentoCumplimientoInbound recuento)
+    private async Task<AptoHoyDto> ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue, RecuentoCumplimientoInbound recuento)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evidencias = new EvidenciasQueryContextFalso(_evidencias);
@@ -315,11 +333,13 @@ public class AptitudEInformeCumplimientoCoincidenTests
                 new AutorizacionInboundQuePermite())
             .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
 
-        var estado = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto.Estado;
+        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;
+        var estado = fila.Estado;
         estado.Should().Be(esperado, porQue);
         informe.Total.Should().Be(recuento, "el informe cuenta los requisitos igual que la aptitud los valora");
         (informe.Total.RequisitosEmpresaNoAlDia + informe.Total.RequisitosTrabajadorNoAlDia > 0)
             .Should().Be(estado == EstadoAptitudInbound.NoApto, "No apto en la aptitud si y solo si algo no está al día en el informe");
+        return fila;
     }
 
     private TipoDocumento Tipo(

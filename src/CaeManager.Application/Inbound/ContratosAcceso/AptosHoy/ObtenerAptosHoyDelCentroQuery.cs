@@ -147,8 +147,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// (abierto el 2026-12-03), así que cada requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
 /// TEC (<c>ObtenerRequerimientosTecQuery</c>, #2342) sí aplica la máscara al Trabajador, donde es el único criterio y
 /// <c>SePideA</c> no se lee; este cálculo todavía no la adopta, y adoptarla cambia quién sale NoApto, así que es otra línea de
-/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en las dos plantillas,
-/// sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
+/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
+/// capas del contrato, sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
 /// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito
 /// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
@@ -179,7 +179,11 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// contrato, la Empresa y la identidad (nombre y DNI parcial) del contrato más reciente que
 /// cuenta. (9) En una fila Apto de
 /// la proyección completa, el próximo vencimiento puede ser el del certificado de aptitud (una revisión anticipada que fija el médico); solo lo ve quien tiene
-/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias.
+/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias. (10) <c>SePideA</c> en
+/// los requisitos de la Empresa contratista se lee con <see cref="ContratoAcceso.PaisEmpresaContratista"/>: el país es el del
+/// contrato, no el de cada Empresa contratista participante, aunque desde IN-44 un contrato puede tener varias participaciones
+/// y la Empresa se valora por participación. Hoy no es reproducible, porque solo se copia el vínculo de
+/// <see cref="ContratoAcceso.EmpresaContratistaId"/>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerAptosHoyDelCentroQueryHandler(

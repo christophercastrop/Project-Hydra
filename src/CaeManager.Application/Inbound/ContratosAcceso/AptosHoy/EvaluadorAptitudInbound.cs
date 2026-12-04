@@ -156,8 +156,10 @@ internal sealed class EvaluadorAptitudInbound(
                 : Task.FromResult(true),
             cancellationToken);
 
-        // B-15a: lo que se exige a cada sujeto sale de las capas que alcanzan al Centro, sus «No aplica» y sus equivalencias,
-        // resueltas por contrato y sujeto en el valorador (la misma resolución que cuenta el informe de cumplimiento).
+        // B-15b: lo que se exige a cada sujeto se resuelve por contrato en el valorador (la misma resolución que cuenta el informe
+        // de cumplimiento): las capas que alcanzan al contrato (plantilla del Centro, exigencias de su Cliente empresarial y
+        // plantillas de sus Actividades y de sus riesgos Validados), el país del contrato para SePideA, los ajustes «Modificar» e
+        // «Incluir», los «No aplica» y las equivalencias.
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
