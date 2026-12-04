@@ -472,14 +472,19 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
             otroCentro.Should().NotBe(centroContrato, "control: el Tenant TCE tiene otro Centro");
 
             // La línea Inbound es del plano comercial: la finaliza la plataforma (DarDeBajaLineaInboundCommand), aquí con el
-            // contexto de bootstrap y la transición del dominio.
+            // contexto de bootstrap y la transición del dominio. El interceptor de sellado rechaza modificar una fila de otro
+            // Tenant que el de ITenantActual, y el contexto de bootstrap no tiene sesión: la escritura va en el ámbito explícito
+            // del Tenant TCE, que es el propietario de la línea (como SembrarLoteInboundAsync al contratarla).
             var escritasTce = pieza != PiezaQueFalta.LineaInboundFinalizada ? 0 : await arnes.ComoBootstrapAsync(async b =>
             {
-                var linea = await b.ProductosContratados.IgnoreQueryFilters().SingleAsync(
-                    p => p.TenantId == tceId && p.Linea == LineaProductoContratado.Inbound && p.Estado == EstadoProductoContratado.Vigente);
-                var ahora = DateTime.UtcNow;
-                linea.Finalizar(ahora, ahora);
-                return await b.SaveChangesAsync();
+                using (AmbitoTenantExplicito.Establecer(tceId))
+                {
+                    var linea = await b.ProductosContratados.IgnoreQueryFilters().SingleAsync(
+                        p => p.TenantId == tceId && p.Linea == LineaProductoContratado.Inbound && p.Estado == EstadoProductoContratado.Vigente);
+                    var ahora = DateTime.UtcNow;
+                    linea.Finalizar(ahora, ahora);
+                    return await b.SaveChangesAsync();
+                }
             });
 
             var escritas = escritasTce + await arnes.EnTenantAsync(tecId, async (db, _) =>

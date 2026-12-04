@@ -117,8 +117,9 @@ public static class AccesoFisicoDemoSeeder
         // ── Tenant TEC: la lectura del Tenant TCE y los Documentos originales ────────────────────────────────────────
         // Antes de crear evidencias, la lectura de B-09a2 que el producto exigiría para leer los originales: el consentimiento
         // único sin revocar, ninguna revocación sin restablecer, la confirmación del Tenant TCE en estado Confirmado y la
-        // asignación vigente del Trabajador al contrato y a su Centro (la misma comprobación que el modo de credenciales de
-        // staging). El amparo de cada evidencia es el id del propio contrato, como en el producto desde B-09a2: la autorización
+        // asignación vigente del Trabajador al contrato y a su Centro. Solo comprueba esas piezas del Tenant TEC: no comprueba
+        // el contrato vigente, la participación vinculada ni la línea Inbound vigente del Tenant TCE, que el modo de credenciales
+        // de staging sí mide (CredencialesDemoInboundAdministrativa). El amparo de cada evidencia es el id del propio contrato, como en el producto desde B-09a2: la autorización
         // M1 ya no da lectura y no ampara ninguna evidencia.
         Guid trabajadorId;
         List<(string Tipo, Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento, bool DeTrabajador)> originales;
