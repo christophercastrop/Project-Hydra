@@ -276,6 +276,20 @@ public class AptitudEInformeCumplimientoCoincidenTests
             new RecuentoCumplimientoInbound(0, 0, conAjuste ? 2 : 1, 0));
     }
 
+    [Fact]
+    public async Task Un_No_aplica_en_el_unico_nivel_que_bloquea_cuenta_al_dia_aunque_quede_otro_nivel_que_no_bloquea()
+    {
+        // El Cliente empresarial pide la misma formación sin bloquear; el «No aplica» quita el nivel del Centro, que bloquea.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _formacion, 6, bloquea: false);
+        _plantillas.Plantillas.Add(exigencias);
+        Dar(_formacion, new DateOnly(2025, 6, 1));
+        NoAplica(_formacionDelCentro, _pilar);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "lo que queda no bloquea y el «No aplica» cuenta como cumplido",
+            new RecuentoCumplimientoInbound(0, 0, 1, 0));
+    }
+
     /// <summary>
     /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado y el informe cuenta su único requisito al día
     /// si y solo si la aptitud no lo deja No apto.
