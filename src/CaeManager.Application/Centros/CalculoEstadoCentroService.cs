@@ -175,7 +175,8 @@ public class CalculoEstadoCentroService(
     IConfiguracionQueryContext configuracionContext,
     IEmpresasQueryContext empresasContext,
     IProyectosQueryContext proyectosContext,
-    IRequisitosEventoQueryContext requisitosEventoContext)
+    IRequisitosEventoQueryContext requisitosEventoContext,
+    MemoParametrosSistema? memoParametros = null)
     : ICalculoEstadoCentroService
 {
     /// <summary>
@@ -194,7 +195,7 @@ public class CalculoEstadoCentroService(
         if (centroIds.Count == 0)
             return new Dictionary<Guid, ResultadoEstadoCentro>();
 
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // P1-X2: un Centro sin gestión CAE no exige documentación, así que no
@@ -877,7 +878,7 @@ public class CalculoEstadoCentroService(
         var clientePorCentro = await ClienteEmpresarialPorCentroAsync(centroIds, cancellationToken);
         var trabajadorIds = requisitos.Select(r => r.TrabajadorId).Distinct().ToList();
         var tipoIds = requisitos.Select(r => r.TipoDocumentoId).Distinct().ToList();
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var documentosExistentes = await documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId != null && trabajadorIds.Contains(d.TrabajadorId!.Value) && tipoIds.Contains(d.TipoDocumentoId))
             .Select(d => new { TrabajadorId = d.TrabajadorId!.Value, d.Id, d.TipoDocumentoId, d.EstadoVigencia, d.FechaVencimiento, d.FechaEmision, d.CreadoEnUtc, d.EsRenuncia })
@@ -970,7 +971,7 @@ public class CalculoEstadoCentroService(
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
 
         var empresaIds = empresasPorCentro.Select(e => e.EmpresaId).Distinct().ToList();
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var documentos = await documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId == null && d.EmpresaId != null
                 && empresaIds.Contains(d.EmpresaId!.Value)
@@ -1047,7 +1048,7 @@ public class CalculoEstadoCentroService(
             .ToDictionary(tc => (tc.TipoDocumentoId, tc.CentroId));
 
         var trabajadorIds = asignacionesActivas.Select(a => a.TrabajadorId).Distinct().ToList();
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
 
         var documentosExistentes = await documentosContext.Documentos.Operativos()
             .Where(d => d.TrabajadorId != null

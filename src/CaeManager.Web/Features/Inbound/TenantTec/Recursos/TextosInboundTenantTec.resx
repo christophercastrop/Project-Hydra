@@ -432,6 +432,15 @@
   <data name="QlConcedidaPor" xml:space="preserve">
     <value>El {0}, por {1}</value>
   </data>
+  <data name="QlConcedidaEl" xml:space="preserve">
+    <value>El {0}</value>
+  </data>
+  <data name="QlClienteSinNombre" xml:space="preserve">
+    <value>Cliente sin nombre disponible</value>
+  </data>
+  <data name="QlAutorizarNoDisponible" xml:space="preserve">
+    <value>Todavía no puedes dar la autorización desde aquí: estará disponible cuando se publique el texto que la acompaña.</value>
+  </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>
   </data>
@@ -452,6 +461,45 @@
   </data>
   <data name="QlLee" xml:space="preserve">
     <value>Lee</value>
+  </data>
+  <data name="QlEstadoSinConfirmar" xml:space="preserve">
+    <value>Sin confirmar</value>
+  </data>
+  <data name="QlEstadoRechazado" xml:space="preserve">
+    <value>Rechazado</value>
+  </data>
+  <data name="QlEstadoSinContrato" xml:space="preserve">
+    <value>Sin contrato en vigor</value>
+  </data>
+  <data name="QlEstadoSinAutorizacion" xml:space="preserve">
+    <value>Pendiente de tu autorización</value>
+  </data>
+  <data name="QlNadaPorAhora" xml:space="preserve">
+    <value>Nada por ahora</value>
+  </data>
+  <data name="QlRegistroNoDisponible" xml:space="preserve">
+    <value>El registro de lecturas todavía no está disponible. Cuando lo esté, verás aquí cada documento leído y cuándo.</value>
+  </data>
+  <data name="QlSinPermisoTitulo" xml:space="preserve">
+    <value>No tienes permiso para ver quién lee tus documentos</value>
+  </data>
+  <data name="QlSinPermisoDescripcion" xml:space="preserve">
+    <value>Tu usuario no puede ver esta página con el acceso con el que has entrado.</value>
+  </data>
+  <data name="QlErrorYaRevocada" xml:space="preserve">
+    <value>Ya habías revocado la lectura a este Cliente.</value>
+  </data>
+  <data name="QlErrorSinRevocacion" xml:space="preserve">
+    <value>La lectura de este Cliente ya no está revocada.</value>
+  </data>
+  <data name="QlErrorSinContrato" xml:space="preserve">
+    <value>No tienes ningún contrato de acceso con este Cliente.</value>
+  </data>
+  <data name="QlErrorSinPermiso" xml:space="preserve">
+    <value>Solo el Administrador de tu organización puede cambiar quién lee tus documentos.</value>
+  </data>
+  <data name="QlErrorSinCuentaPropia" xml:space="preserve">
+    <value>Solo un Administrador con cuenta en esta organización puede autorizar o retirar la lectura de sus documentos.</value>
   </data>
   <data name="QlLeia" xml:space="preserve">
     <value>Leía: {0}</value>

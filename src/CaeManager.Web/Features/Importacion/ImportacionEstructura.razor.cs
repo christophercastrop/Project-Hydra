@@ -6,6 +6,7 @@ using CaeManager.Application.Importacion.Maestra;
 using CaeManager.Application.Importacion.Queries;
 using CaeManager.Infrastructure.Importacion;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Documentos;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -61,10 +62,31 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
     [Inject] private ILogger<ImportacionEstructura> Logger { get; set; } = default!;
     [Inject] private IJSRuntime Js { get; set; } = default!;
 
+    [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
+
     private Fase _fase = Fase.Subir;
     private string? _nombreArchivo;
     private long _tamanoArchivo;
-    private byte[]? _contenido;
+
+    /// <summary>
+    /// El .xlsx elegido, que el circuito retiene entre la subida y el análisis, con su reserva del presupuesto de memoria
+    /// del proceso (T8b H3, OWASP API4:2023, ASVS 4.0.3 V12.1.1): la reserva vive lo que vive el contenido y se suelta en
+    /// <see cref="SoltarContenido"/> en cuanto el análisis termina con plan (lo que sigue trabaja sobre el plan) y en
+    /// <see cref="SoltarArchivo"/> al sustituirlo, rechazarlo, descartarlo o desmontar el componente.
+    /// </summary>
+    private ArchivoSubidoReservado? _archivo;
+
+    /// <summary>Archivo cuyo contenido usa un análisis en vuelo: soltarlo no devuelve su reserva hasta que el análisis acaba.</summary>
+    private ArchivoSubidoReservado? _archivoEnAnalisis;
+    private int _analisisSobreElArchivo;
+
+    /// <summary>
+    /// Token de la lectura en curso, uno por selección y ligado al de la página: una selección nueva, descartar o desmontar
+    /// lo cancela, y la lectura anterior deja de esperar hueco en el presupuesto y de pedir bytes al navegador.
+    /// </summary>
+    private CancellationTokenSource? _cicloLectura;
+
+    private byte[]? ContenidoRetenido => _archivo?.Contenido;
 
     // Motivo por el que el archivo no se acepta (extensión, tamaño, lectura) o por el que el análisis no pudo hacerse.
     private string? _rechazo;
@@ -96,7 +118,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
 
     private static int TamanoMaximoMb => LimitesArchivoSubido.TamanoMaximoMb;
 
-    private bool HayArchivo => _contenido is not null;
+    private bool HayArchivo => ContenidoRetenido is not null;
 
     /// <summary>Hay un archivo analizado o a medio camino cuyo resultado todavía no se ha importado: salir lo tira.</summary>
     private bool HayCambiosSinGuardar => _fase is Fase.Validacion or Fase.VistaPrevia or Fase.Escribiendo;
@@ -132,11 +154,29 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
 
     private void Rechazar(string motivo, bool delArchivo = true)
     {
-        _contenido = null;
-        _nombreArchivo = null;
-        _tamanoArchivo = 0;
+        SoltarArchivo();
         _rechazo = motivo;
         _rechazoEsDelArchivo = delArchivo;
+    }
+
+    /// <summary>Deja de retener el archivo y devuelve su reserva al presupuesto de memoria; es idempotente.</summary>
+    private void SoltarArchivo()
+    {
+        SoltarContenido();
+        _nombreArchivo = null;
+        _tamanoArchivo = 0;
+    }
+
+    /// <summary>
+    /// Suelta el contenido y su reserva pero conserva el nombre y el tamaño, que el historial y el informe nombran. Si un
+    /// análisis en vuelo sigue usando ese contenido (el parseo de ClosedXML no observa la cancelación), la reserva la
+    /// devuelve el propio análisis al terminar: la reserva vive lo que vive el contenido, no lo que la pantalla lo nombra.
+    /// </summary>
+    private void SoltarContenido()
+    {
+        if (!ReferenceEquals(_archivo, _archivoEnAnalisis))
+            _archivo?.Dispose();
+        _archivo = null;
     }
 
     private async Task ManejarArchivoSeleccionadoAsync(InputFileChangeEventArgs e)
@@ -170,21 +210,41 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         }
 
         var version = _versionAnalisis;
+        using var cicloLectura = CancellationTokenSource.CreateLinkedTokenSource(_ciclo.Token);
+        _cicloLectura = cicloLectura;
+        var token = cicloLectura.Token;
         try
         {
-            await using var flujo = archivo.OpenReadStream(TamanoMaximoBytes, _ciclo.Token);
-            using var memoria = new MemoryStream();
-            await flujo.CopyToAsync(memoria, _ciclo.Token);
-            if (_desechada || version != _versionAnalisis) return;
+            // T8b H3: se reserva su sitio en el presupuesto de memoria del proceso ANTES de leer. El archivo anterior ya se
+            // soltó (DescartarAnalisis), así que la lectura no espera a la memoria de esta misma instancia.
+            var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria, token);
+            if (_desechada || version != _versionAnalisis)
+            {
+                // Otra selección o el desmontaje llegaron justo al terminar la lectura: esta no se retiene.
+                lectura.Dispose();
+                return;
+            }
 
-            _contenido = memoria.ToArray();
+            _archivo = lectura;
             _nombreArchivo = archivo.Name;
             _tamanoArchivo = archivo.Size;
             _rechazo = null;
         }
-        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            // Página retirada.
+            // Página retirada, otra selección o análisis descartado: la lectura ya devolvió su reserva.
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            // Saturación transitoria del proceso, no un defecto del archivo: no se leyó nada y se puede volver a elegir.
+            if (version != _versionAnalisis) return;
+            Rechazar(PresupuestoMemoriaAgotadoException.MensajeUsuario, delArchivo: false);
+        }
+        catch (EndOfStreamException)
+        {
+            // El navegador entregó menos de lo declarado: lectura fallida, no un archivo pasado de tamaño.
+            if (version != _versionAnalisis) return;
+            Rechazar(Textos["ErrorLecturaArchivo"].Value);
         }
         catch (IOException)
         {
@@ -196,10 +256,16 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         {
             // El circuito ya no existe: no hay a quién mostrar nada.
         }
-        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or JSException)
         {
+            // JSException: el navegador ya no tiene el archivo (otra selección lo sustituyó en el InputFile).
             if (version != _versionAnalisis) return;
             Rechazar(Textos["ErrorLecturaArchivo"].Value);
+        }
+        finally
+        {
+            if (ReferenceEquals(_cicloLectura, cicloLectura))
+                _cicloLectura = null;
         }
     }
 
@@ -207,9 +273,15 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
 
     private async Task ValidarArchivoAsync()
     {
-        if (_desechada || _contenido is null || _fase != Fase.Subir) return;
+        if (_desechada || _archivo is not { } retenido || _fase != Fase.Subir) return;
+        var contenido = retenido.Contenido;
+        // Cancelar y volver a validar el mismo archivo puede dejar dos análisis vivos sobre él: se cuentan. La cuenta es de un
+        // solo archivo: si validar otro (B) la reemplaza con dos análisis de A vivos, el primero de A que termine suelta A
+        // antes que el segundo. No ocurre mientras el cupo por Tenant (OpcionesLimitesImportacion.AnalisisConcurrentesPorTenant)
+        // sea 1, porque el segundo análisis no obtiene permiso; si el cupo sube, esta cuenta debe pasar a ser por archivo.
+        _analisisSobreElArchivo = ReferenceEquals(_archivoEnAnalisis, retenido) ? _analisisSobreElArchivo + 1 : 1;
+        _archivoEnAnalisis = retenido;
 
-        var contenido = _contenido;
         var version = ++_versionAnalisis;
         _rechazo = null;
         _fase = Fase.Analizando;
@@ -251,6 +323,9 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
             _hojaSeleccionada = (_hojas.FirstOrDefault(h => h.Errores > 0) ?? _hojas.FirstOrDefault(h => h.Avisos > 0) ?? _hojas.FirstOrDefault())?.Nombre;
             _busqueda = string.Empty;
             _fase = Fase.Validacion;
+            // Con el plan hecho el contenido ya no se lee (la vista previa y la escritura trabajan sobre el plan, y cualquier
+            // vuelta a la subida descarta el archivo): retenerlo ocuparía el presupuesto compartido sin uso.
+            SoltarContenido();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -276,6 +351,12 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         {
             if (ReferenceEquals(_cicloAnalisis, cicloAnalisis))
                 _cicloAnalisis = null;
+            // Si mientras tanto la pantalla soltó el archivo (plan hecho, descartar, otra selección, desmontaje), la reserva
+            // se devuelve aquí, cuando el análisis ya no toca el contenido. Dispose es idempotente.
+            if (ReferenceEquals(_archivoEnAnalisis, retenido) && --_analisisSobreElArchivo == 0)
+                _archivoEnAnalisis = null;
+            if (!ReferenceEquals(_archivo, retenido) && !ReferenceEquals(_archivoEnAnalisis, retenido))
+                retenido.Dispose();
         }
     }
 
@@ -287,11 +368,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         _rechazo = motivo;
         _rechazoEsDelArchivo = delArchivo;
         if (delArchivo)
-        {
-            _contenido = null;
-            _nombreArchivo = null;
-            _tamanoArchivo = 0;
-        }
+            SoltarArchivo();
     }
 
     private void CancelarAnalisis()
@@ -304,6 +381,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
     /// <summary>Tira el plan, la vista previa y el resultado y cancela lo que esté en vuelo; deja la subida limpia.</summary>
     private void DescartarAnalisis()
     {
+        _cicloLectura?.Cancel();
         _cicloAnalisis?.Cancel();
         _versionAnalisis++;
         _versionPrevia++;
@@ -319,9 +397,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         _reemplazar = false;
         _mostrarDialogo = false;
         _rechazo = null;
-        _contenido = null;
-        _nombreArchivo = null;
-        _tamanoArchivo = 0;
+        SoltarArchivo();
         _fase = Fase.Subir;
     }
 
@@ -738,5 +814,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         _versionPrevia++;
         _ciclo.Cancel();
         _ciclo.Dispose();
+        // El archivo retenido devuelve su reserva al presupuesto del proceso: un circuito cerrado no la ocupa.
+        SoltarArchivo();
     }
 }

@@ -13,6 +13,8 @@ public class GateComercialTenantBehaviorTests
     private record FalsoCommand : ICommand;
     private record FalsoConValorCommand : ICommand<Guid>;
     private record FalsaQuery : IRequest<string>;
+    private record FalsaQueryConResultado : IRequest<Result<string>>;
+    private record FalsaQueryPreviaAEscritura : IRequest<Result<string>>, IConsultaSujetaAlBloqueoDeEscritura;
     private record ReduceExposicionCommand : ICommand, IComandoQueReduceExposicion;
     private record PortabilidadCommand : ICommand, IComandoDePortabilidadDelTenantPropietario;
     private record DerechosInteresadoCommand : ICommand, IComandoDeDerechosDelInteresado;
@@ -120,6 +122,71 @@ public class GateComercialTenantBehaviorTests
         var resultado = await behavior.Handle(new FalsaQuery(), _ => Task.FromResult("ok"), CancellationToken.None);
 
         resultado.Should().Be("ok");
+    }
+
+    // Control de la marca: una Query sin ella, con la misma forma de respuesta que un comando, sigue pasando.
+    [Fact]
+    public async Task No_bloquea_una_query_con_resultado_sin_la_marca()
+    {
+        var (tenant, dbContext) = CrearTenantConEstado(EstadoComercialTenant.Suspendida);
+        var behavior = new GateComercialTenantBehavior<FalsaQueryConResultado, Result<string>>(
+            new TenantActualFalso(tenant.Id), dbContext, new UsuarioFalso(null));
+
+        var resultado = await behavior.Handle(
+            new FalsaQueryConResultado(), _ => Task.FromResult(Result.Exito("ok")), CancellationToken.None);
+
+        resultado.Valor.Should().Be("ok");
+    }
+
+    // B-07b, decisión de Chris del 2026-12-03: la Query que solo prepara una escritura recibe la decisión del comando.
+    [Theory]
+    [InlineData(EstadoComercialTenant.SoloLectura, "Comercial.SoloLectura")]
+    [InlineData(EstadoComercialTenant.Suspendida, "Comercial.Suspendido")]
+    public async Task Bloquea_la_query_marcada_como_previa_a_una_escritura(EstadoComercialTenant estado, string codigo)
+    {
+        var (tenant, dbContext) = CrearTenantConEstado(estado);
+        var behavior = new GateComercialTenantBehavior<FalsaQueryPreviaAEscritura, Result<string>>(
+            new TenantActualFalso(tenant.Id), dbContext, new UsuarioFalso(null));
+        var siguienteFueLlamado = false;
+
+        var resultado = await behavior.Handle(new FalsaQueryPreviaAEscritura(), _ =>
+        {
+            siguienteFueLlamado = true;
+            return Task.FromResult(Result.Exito("ok"));
+        }, CancellationToken.None);
+
+        resultado.Error!.Codigo.Should().Be(codigo);
+        siguienteFueLlamado.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_Tenant_de_origen_suspendido_bloquea_la_query_marcada()
+    {
+        var (objetivo, dbContext) = CrearTenantConEstado(EstadoComercialTenant.Activa);
+        var origen = AnadirTenantDeOrigen(dbContext);
+        var behavior = new GateComercialTenantBehavior<FalsaQueryPreviaAEscritura, Result<string>>(
+            new TenantActualFalso(objetivo.Id), dbContext, new UsuarioFalso(origen.Id));
+
+        var resultado = await behavior.Handle(
+            new FalsaQueryPreviaAEscritura(), _ => Task.FromResult(Result.Exito("ok")), CancellationToken.None);
+
+        resultado.Error!.Codigo.Should().Be("Tenant.Suspendido");
+    }
+
+    [Theory]
+    [InlineData(EstadoComercialTenant.SinSuscripcion)]
+    [InlineData(EstadoComercialTenant.Activa)]
+    [InlineData(EstadoComercialTenant.AvisoImpago)]
+    public async Task La_query_marcada_pasa_en_las_etapas_que_no_bloquean(EstadoComercialTenant estado)
+    {
+        var (tenant, dbContext) = CrearTenantConEstado(estado);
+        var behavior = new GateComercialTenantBehavior<FalsaQueryPreviaAEscritura, Result<string>>(
+            new TenantActualFalso(tenant.Id), dbContext, new UsuarioFalso(null));
+
+        var resultado = await behavior.Handle(
+            new FalsaQueryPreviaAEscritura(), _ => Task.FromResult(Result.Exito("ok")), CancellationToken.None);
+
+        resultado.Valor.Should().Be("ok");
     }
 
     // Cortar una credencial filtrada no puede depender de que la suscripción esté al día.

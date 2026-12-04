@@ -8,8 +8,17 @@ name: Integraciones con clave de CI (IA y Stripe modo prueba)
 # DÓNDE VIVEN LOS SECRETOS, Y POR QUÉ ASÍ (decisiones P13/P18 del 2026-09-19;
 # la primera versión de este workflow, con secretos de repositorio y disparo
 # por la cola de fusión, fue refutada por la revisión de Codex).
-# Un secreto de Actions se entrega según QUIÉN dispara el workflow, y en un
-# repositorio público el workflow que corre es el de la RAMA que lo dispara:
+#
+# REPOSITORIO PERSONAL (2026-11-30): privado en una cuenta Free. Según la
+# documentación de GitHub, en un repositorio privado los environments, sus
+# secretos y su política de ramas exigen Pro, Team o Enterprise, así que la
+# barrera que describe este bloque NO existe aquí. Mientras siga así, las dos
+# claves NO se cargan (ni en el environment ni como secretos de repositorio): el
+# job termina en verde declarando que no corrió (ver «SIN CLAVE», abajo). Lo que
+# sigue describe la disposición pensada para cuando el environment exista.
+#
+# Un secreto de Actions se entrega según QUIÉN dispara el workflow, y el
+# workflow que corre es el de la RAMA que lo dispara:
 #   - PR de fork y PR de Dependabot: GitHub NO les pasa los secretos del
 #     repositorio (los de Dependabot viven en otro almacén, que aquí no se usa).
 #   - Rama de la propia organización (PR, `push` o `workflow_dispatch --ref`): SÍ
@@ -37,8 +46,8 @@ name: Integraciones con clave de CI (IA y Stripe modo prueba)
 # accidentes; contra un adversario con escritura, la barrera real es la política
 # del environment, que solo el propietario puede tocar.
 #
-# ESTE WORKFLOW NO ES UN CHECK OBLIGATORIO de la protección de `main`: en rojo
-# se ve pero no bloquea la cola. Convertirlo en obligatorio es una decisión del
+# ESTE WORKFLOW NO ES UN CHECK OBLIGATORIO (hoy no hay protección de `main` ni
+# cola de fusión; tampoco lo era en HydraProyect): en rojo se ve pero no bloquea. Convertirlo en obligatorio es una decisión del
 # propietario (un proveedor caído bloquearía todas las fusiones). Como corre
 # una vez al día sobre lo ya fusionado, detecta una regresión de prompts, no la
 # impide.

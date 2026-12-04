@@ -122,7 +122,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
     private static ContratoAccesoDto Contrato() =>
         new(Guid.NewGuid(), ClienteId, CentroId, EmpresaId, new DateOnly(2020, 1, 1), null, null, true, true, null,
-            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado");
+            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado", []);
 
     private sealed class AntiforgeryFalso : AntiforgeryStateProvider
     {

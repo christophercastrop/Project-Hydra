@@ -37,6 +37,63 @@ public class SeguridadAccesoTests
         parametros.ExigeSegundoFactorTodosLosPerfiles.Should().BeTrue();
     }
 
+    /// <summary>
+    /// #2294: la generación de la política de la extensión la sube la base, con el plazo nuevo, antes de leer y guardar
+    /// la fila y dentro de la misma transacción. La entidad no la toca: una suma en memoria perdería subidas concurrentes.
+    /// </summary>
+    [Fact]
+    public async Task La_generacion_sube_en_la_base_antes_de_guardar_y_en_la_misma_transaccion()
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        var repositorio = new RepositorioFalso(parametros);
+        var unidad = new UnitOfWorkFalso();
+        var transaccion = new TransaccionDeComandoFalsa();
+
+        var resultado = await Manejador(tenant.Id, tenant.Id, tenants, repositorio, unidad, transaccion)
+            .Handle(new ActualizarSeguridadAccesoCommand(10, false), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        repositorio.Llamadas.Should().Equal("Subir(10)", "Obtener");
+        transaccion.Confirmadas.Should().Be(1);
+        unidad.VecesGuardado.Should().Be(1);
+        parametros.MinutosInactividadSesion.Should().Be(10);
+        parametros.GeneracionPoliticaExtension.Should().Be(0, "la entidad no suma: la subida es de la base");
+    }
+
+    [Fact]
+    public async Task Sin_fila_de_ajustes_no_se_guarda_nada_y_se_deshace()
+    {
+        var (tenant, tenants) = Tenants();
+        var parametros = new ParametroSistema(30, 15);
+        var repositorio = new RepositorioFalso(parametros, conFila: false);
+        var unidad = new UnitOfWorkFalso();
+        var transaccion = new TransaccionDeComandoFalsa();
+
+        var resultado = await Manejador(tenant.Id, tenant.Id, tenants, repositorio, unidad, transaccion)
+            .Handle(new ActualizarSeguridadAccesoCommand(10, true), default);
+
+        resultado.Error.Should().Be(ActualizarSeguridadAccesoCommandHandler.SinAjustes);
+        repositorio.Llamadas.Should().Equal("Subir(10)");
+        transaccion.Deshechas.Should().Be(1);
+        unidad.VecesGuardado.Should().Be(0);
+        parametros.MinutosInactividadSesion.Should().Be(30);
+    }
+
+    [Fact]
+    public async Task Quien_no_puede_editar_no_sube_la_generacion()
+    {
+        var (tenant, tenants) = Tenants();
+        var repositorio = new RepositorioFalso(new ParametroSistema(30, 15));
+        var transaccion = new TransaccionDeComandoFalsa();
+
+        await Manejador(tenant.Id, OtroTenant, tenants, repositorio, new UnitOfWorkFalso(), transaccion)
+            .Handle(new ActualizarSeguridadAccesoCommand(5, false), default);
+
+        repositorio.Llamadas.Should().BeEmpty("la autoridad se comprueba antes de tocar la base");
+        transaccion.Ejecutadas.Should().Be(0);
+    }
+
     /// <summary>Gestor CAE u Operador CAE externo con otro Tenant seleccionado, o Soporte TALVEG en Sesión Privilegiada.</summary>
     [Fact]
     public async Task Quien_no_es_Administrador_del_Tenant_actual_no_cambia_nada()
@@ -121,8 +178,13 @@ public class SeguridadAccesoTests
 
     private static ActualizarSeguridadAccesoCommandHandler Manejador(
         Guid? tenantActual, Guid administradorDe, TenantsQueryContextFalso tenants, ParametroSistema parametros, UnitOfWorkFalso unidad) =>
+        Manejador(tenantActual, administradorDe, tenants, new RepositorioFalso(parametros), unidad, new TransaccionDeComandoFalsa());
+
+    private static ActualizarSeguridadAccesoCommandHandler Manejador(
+        Guid? tenantActual, Guid administradorDe, TenantsQueryContextFalso tenants, RepositorioFalso repositorio,
+        UnitOfWorkFalso unidad, TransaccionDeComandoFalsa transaccion) =>
         new(new TenantActualFijo(tenantActual), new CurrentUserServiceFalso(Usuario), new AdministradorFalso(administradorDe),
-            tenants, new RepositorioFalso(parametros), unidad);
+            tenants, repositorio, unidad, transaccion);
 
     private sealed class AdministradorFalso(Guid tenantDelAdministrador) : IAdministradorDelTenantPropietario
     {
@@ -135,9 +197,22 @@ public class SeguridadAccesoTests
         public Guid? TenantId => tenantId;
     }
 
-    private sealed class RepositorioFalso(ParametroSistema parametros) : IParametroSistemaRepository
+    private sealed class RepositorioFalso(ParametroSistema parametros, bool conFila = true) : IParametroSistemaRepository
     {
-        public Task<ParametroSistema> ObtenerAsync(CancellationToken cancellationToken = default) => Task.FromResult(parametros);
+        public List<string> Llamadas { get; } = [];
+
+        public Task<ParametroSistema> ObtenerAsync(CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add("Obtener");
+            return Task.FromResult(parametros);
+        }
+
+        public Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(int minutosInactividadSesion, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add($"Subir({minutosInactividadSesion})");
+            return Task.FromResult(conFila);
+        }
+
         public void Agregar(ParametroSistema parametro) { }
     }
 

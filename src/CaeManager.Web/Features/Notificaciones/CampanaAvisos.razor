@@ -1,4 +1,5 @@
 @using CaeManager.Application.Notificaciones.Commands.MarcarNotificacionLeida
+@using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana
 @using CaeManager.Application.Notificaciones.Queries.ObtenerNotificacionesPendientes
 @using CaeManager.Application.Operaciones.ApoyoCartera.Commands
 @using CaeManager.Application.Operaciones.ApoyoCartera.Queries
@@ -30,6 +31,8 @@
 @inject IStringLocalizer<TextosApoyoCartera> TextosApoyo
 @inject IStringLocalizer<TextosNotificaciones> TextosNotificacion
 @inject AntiforgeryStateProvider AntiforgeryStateProvider
+@inject IJSRuntime JS
+@inject IServiceProvider ProveedorDeServicios
 @inherits CaeManager.Web.Components.IsloteInteractivo
 
 @*
@@ -37,7 +40,10 @@
     pendientes de quien mira, visibles desde cualquier pantalla y con contador. Sustituye al modal de
     notificaciones, al botón flotante de avisos normativos y al aviso emergente de solicitudes de
     cartera. Lee cuatro fuentes, cada una con su propia Query y su propio alcance —ninguna se amplía
-    ni se cruza aquí, así que el Tenant y la autorización los sigue decidiendo cada Query—:
+    ni se cruza aquí, así que el Tenant y la autorización los sigue decidiendo cada Query—. Las del Núcleo
+    (1, 3, 4 y la alerta de Asignaciones de Operación sin principal) llegan en un solo despacho, ObtenerAvisosCampanaQuery,
+    que las envía una a una por el mediador y devuelve sus respuestas sin ampliarlas; la 2, de Outbound, va
+    aparte:
 
       1. Notificaciones del usuario (ObtenerNotificacionesPendientesQuery, por usuario). Se marcan
          leídas con su Command al abrirlas, y la acción que traigan navega a su destino.
@@ -55,8 +61,9 @@
          POST revalidado de siempre (PropuestaApoyoAceptada).
 
     El contador es el número de elementos pendientes de las cuatro. Es el único productor de la
-    lectura: se recarga al montarse, al abrir el panel y cada IntervaloRefresco; no mantiene estado
-    propio de «leído», salvo el de las notificaciones, que se marca con su Command.
+    lectura: se recarga al montarse, al abrir el panel y cada IntervaloRefresco —salvo con la pestaña
+    oculta (Page Visibility), donde el tick no lee—; no mantiene estado propio de «leído», salvo el
+    de las notificaciones, que se marca con su Command.
 *@
 <LimiteDeErrores Islote="this">
     <PanelDesplegableCabecera IdPanel="panel-campana-avisos"
@@ -238,6 +245,7 @@
     private Guid? _enCurso;
     private ItemAviso? _aRechazar;
     private CancellationTokenSource? _cancelacion;
+    private IJSObjectReference? _moduloVisibilidad;
 
     private string EtiquetaBoton => _items.Count == 0
         ? Textos["CabeceraAvisos"].Value
@@ -289,7 +297,12 @@
         {
             var items = new List<ItemAviso>();
 
-            foreach (var notificacion in await Mediator.Send(new ObtenerNotificacionesPendientesQuery()))
+            // Las cuatro fuentes del Núcleo en un despacho: la Query las envía una a una por el mediador, cada
+            // una con su propio alcance, y devuelve sus respuestas sin ampliarlas. La normativa es de Outbound y
+            // va aparte (ver ObtenerAvisosCampanaQuery).
+            var avisos = await Mediator.Send(new ObtenerAvisosCampanaQuery());
+
+            foreach (var notificacion in avisos.Notificaciones)
             {
                 items.Add(new ItemAviso(TipoAviso.Notificacion, notificacion.Id, $"notificacion:{notificacion.Id}",
                     notificacion.Titulo, notificacion.Mensaje, notificacion.UrlAccion, notificacion.TextoAccion));
@@ -305,20 +318,17 @@
             // Solo se pregunta si hay algo que marcar: sin avisos normativos pendientes el botón no existe.
             _esActorPlataforma = normativa.Count > 0 && await Mediator.Send(new EsAdministradorPlataformaQuery());
 
-            var solicitudes = await Mediator.Send(new ObtenerSolicitudesIncorporacionCarteraQuery(SoloPendientes: true));
-            if (solicitudes.EsExitoso && solicitudes.Valor.EsCoordinadorCae)
+            // Ya filtradas por la Query agrupada: éxito, Coordinador CAE y PuedeResolver, como antes aquí.
+            foreach (var solicitud in avisos.Solicitudes)
             {
-                foreach (var solicitud in solicitudes.Valor.Pendientes.Where(s => s.PuedeResolver))
-                {
-                    items.Add(new ItemAviso(TipoAviso.Solicitud, solicitud.Id, $"cartera:{solicitud.Id}",
-                        TextosCartera["AvisoPide", solicitud.NombreSolicitante, solicitud.NombreEmpresa],
-                        solicitud.Mensaje, Url: null,
-                        Solicitante: solicitud.NombreSolicitante, Empresa: solicitud.NombreEmpresa));
-                }
+                items.Add(new ItemAviso(TipoAviso.Solicitud, solicitud.Id, $"cartera:{solicitud.Id}",
+                    TextosCartera["AvisoPide", solicitud.NombreSolicitante, solicitud.NombreEmpresa],
+                    solicitud.Mensaje, Url: null,
+                    Solicitante: solicitud.NombreSolicitante, Empresa: solicitud.NombreEmpresa));
             }
 
             // Las ve el destinatario con cualquier Tenant activo: la Query las acota por su Operador CAE.
-            foreach (var propuesta in (await Mediator.Send(new ObtenerPropuestasApoyoPendientesQuery())).Recibidas)
+            foreach (var propuesta in avisos.Propuestas.Recibidas)
             {
                 items.Add(new ItemAviso(TipoAviso.PropuestaApoyo, propuesta.Id, $"apoyo:{propuesta.Id}",
                     TextosApoyo["CampanaTitulo", propuesta.NombreProponente, propuesta.NombreEmpresa],
@@ -334,7 +344,7 @@
             // ni Administrador del Operador CAE. Cuenta solo las que se pueden asumir: una sin
             // principal que D3 no deja asumir (R1) se ve en la lista, pero no es un aviso que se
             // pueda atender desde allí.
-            var sinPrincipal = (await Mediator.Send(new ObtenerOperacionesSinPrincipalQuery())).Asumibles.Count();
+            var sinPrincipal = avisos.SinPrincipal.Asumibles.Count();
             if (sinPrincipal > 0)
             {
                 items.Add(new ItemAviso(TipoAviso.SinPrincipal, Guid.Empty, "cartera-sin-principal",
@@ -352,14 +362,35 @@
         }
     }
 
+    /// <summary>
+    /// ¿Está la pestaña oculta? Con la pestaña oculta nadie ve el contador, y cada refresco son cinco
+    /// consultas que compiten por la puerta de acceso a la base de datos del circuito. Si no se puede
+    /// saber (módulo sin cargar, circuito desconectado) se responde «no»: es el comportamiento de antes.
+    /// </summary>
+    private async Task<bool> PaginaOcultaAsync()
+    {
+        try
+        {
+            _moduloVisibilidad ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/visibilidad-pagina.js");
+            return await _moduloVisibilidad.InvokeAsync<bool>("estaOculta");
+        }
+        catch (Exception)
+        {
+            // Cualquier fallo del interop (circuito en desmontaje, módulo sin cargar, tiempo agotado): el dato
+            // es secundario y un fallo aquí no debe parar el bucle de refresco, que ya vigila sus propias Queries.
+            return false;
+        }
+    }
+
     private void IniciarRefresco()
     {
         _cancelacion = new CancellationTokenSource();
         var token = _cancelacion.Token;
+        var relojDelSistema = ProveedorDeServicios.GetService(typeof(TimeProvider)) as TimeProvider ?? TimeProvider.System;
 
         _ = Task.Run(async () =>
         {
-            using var reloj = new PeriodicTimer(IntervaloRefresco);
+            using var reloj = new PeriodicTimer(IntervaloRefresco, relojDelSistema);
             try
             {
                 while (await reloj.WaitForNextTickAsync(token))
@@ -368,6 +399,11 @@
                     {
                         // No se refresca con una resolución en curso: la recarga posterior a esa resolución ya lo hace.
                         if (_enCurso is not null)
+                            return;
+
+                        // Pestaña oculta: no se lee. Al volver, el primer tick con la pestaña visible recarga,
+                        // así que el contador nunca va más de un intervalo por detrás de lo que se mira.
+                        if (await PaginaOcultaAsync())
                             return;
 
                         await CargarAsync();

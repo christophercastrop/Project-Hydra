@@ -9,10 +9,36 @@ public enum ResultadoAccionTec
     Error,
 }
 
+/// <summary>
+/// Lo que respondió una acción de «Quién lee mis documentos». <paramref name="Mensaje"/> es el motivo, ya en el idioma
+/// de la pantalla, cuando la acción no se hizo por una regla de negocio; null si no hay nada más que decir.
+/// </summary>
+public sealed record RespuestaAccionTec(ResultadoAccionTec Resultado, string? Mensaje = null)
+{
+    public static implicit operator RespuestaAccionTec(ResultadoAccionTec resultado) => new(resultado);
+}
+
 /// <summary>La autorización única de reutilización de la Empresa (consentimiento único, CA-22).</summary>
 public sealed record AutorizacionUnicaTec(bool Concedida, DateOnly? Fecha, string? Por);
 
+/// <summary>
+/// Si un Cliente empresarial lee hoy los documentos y, si no, el primer motivo (el mismo orden que
+/// <c>EstadoLecturaTenantTce</c> de Application). Solo <c>Lee</c> es una lectura efectiva.
+/// </summary>
+public enum EstadoLecturaClienteTec
+{
+    Lee,
+    RevocadaPorTi,
+    SinConfirmar,
+    Rechazado,
+    SinContratoEnVigor,
+    SinAutorizacion,
+}
+
 /// <summary>Un Cliente empresarial que lee, o dejó de leer, los documentos del Tenant TEC.</summary>
+/// <param name="ContratosActivos">Contratos en vigor hoy.</param>
+/// <param name="RevocadoEl">Desde cuándo tiene la lectura revocada, para poder restablecerla; null si no.</param>
+/// <param name="Estado">Si lee hoy y, si no, por qué. La etiqueta «Lee» sale solo de aquí.</param>
 public sealed record LecturaClienteTec(
     Guid ClienteEmpresarialId,
     string Cliente,
@@ -21,7 +47,8 @@ public sealed record LecturaClienteTec(
     int Trabajadores,
     int Vehiculos,
     DateTimeOffset? UltimaLectura,
-    DateOnly? RevocadoEl);
+    DateOnly? RevocadoEl,
+    EstadoLecturaClienteTec Estado);
 
 public sealed record PanoramaLecturaTec(AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes);
 
@@ -33,46 +60,56 @@ public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, 
 /// revocación y registro de lecturas.
 /// </summary>
 /// <remarks>
-/// shortcut: sin backend, cablear cuando entre B-09. <c>ObtenerAutorizacionesLecturaQuery</c> y
-/// <c>RevocarAutorizacionLecturaCommand</c> existen, pero modelan la autorización de lectura entre Tenants
-/// con autoridad de Administrador y no el consentimiento único ni la revocación por Tenant TCE que
-/// reescribe B-09.
+/// Con datos reales en <see cref="QuienLeeTenantTecConBackend"/> (B-09b). Deuda terminológica: <c>clienteEmpresarialId</c>
+/// es el Tenant TCE que lee (<c>TenantTceId</c>), no un Cliente empresarial; renombrarlo es un incremento propio.
 /// </remarks>
 public interface IQuienLeeTenantTec
 {
     bool Disponible { get; }
 
+    /// <summary>
+    /// Si <see cref="RegistroAsync"/> tiene datos reales. Si es false, la pantalla dice que el registro todavía no está
+    /// disponible y no llama a <see cref="RegistroAsync"/>: una lista vacía afirmaría que no hubo ninguna lectura.
+    /// </summary>
+    bool RegistroDisponible { get; }
+
+    /// <summary>El panorama; null si no está disponible o si quien lo pide no puede verlo.</summary>
     Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default);
 
     Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 
     /// <summary>Concede la autorización única de reutilización de la Empresa.</summary>
-    Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default);
+    Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default);
 
     /// <summary>Vuelve a autorizar la lectura de un Cliente empresarial cuya lectura se había revocado.</summary>
-    Task<ResultadoAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+    Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 
-    Task<ResultadoAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+    Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 }
 
-// shortcut: sin backend, cablear cuando entre B-09
+/// <summary>
+/// Sustituto sin datos de antes de B-09b. Ya no se registra (<see cref="QuienLeeTenantTecConBackend"/>); queda para
+/// probar el estado «todavía no se puede consultar» de la pantalla.
+/// </summary>
 public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
 {
     public bool Disponible => false;
 
+    public bool RegistroDisponible => false;
+
     public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default) => Task.FromResult<PanoramaLecturaTec?>(null);
 
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<RegistroLecturaTec>>([]);
+        throw new NotSupportedException("Sin backend no hay registro de lecturas: RegistroDisponible es false.");
 
-    public Task<ResultadoAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
-        Task.FromResult(ResultadoAccionTec.NoDisponible);
+    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
-    public Task<ResultadoAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Task.FromResult(ResultadoAccionTec.NoDisponible);
+    public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
-    public Task<ResultadoAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Task.FromResult(ResultadoAccionTec.NoDisponible);
+    public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 
 public sealed record CentroAvisoTec(string Nombre, string Direccion, int Cupo, int Requisitos, IReadOnlyList<string> Propios);
@@ -127,8 +164,8 @@ public static class InboundTenantTecServiceCollectionExtensions
     /// <summary>
     /// Registra los servicios de las pantallas del Tenant TEC. Los requerimientos ya leen datos reales (demo Inbound, P1,
     /// lectura inversa X-2) y la subida a un requerimiento ya guarda el documento (P2, sin el filtro de contenido de salud de
-    /// B-20) y los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04; el resto sigue sin backend: quien
-    /// cablee B-09 sustituye aquí la implementación.
+    /// B-20), los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04 y «Quién lee mis documentos», del
+    /// consentimiento único (B-09b, PR 1). El aviso de contrato nuevo sigue sin backend: lo cablea la PR 2 de B-09b.
     /// </summary>
     public static IServiceCollection AddInboundTenantTec(this IServiceCollection servicios)
     {
@@ -136,7 +173,7 @@ public static class InboundTenantTecServiceCollectionExtensions
         servicios.AddScoped<ICarnesTenantTec, CarnesTenantTecConBackend>();
         servicios.AddScoped<IIngresosTenantTec, IngresosTenantTecConBackend>();
         servicios.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
-        servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecSinBackend>();
+        servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
         servicios.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
         return servicios;
     }

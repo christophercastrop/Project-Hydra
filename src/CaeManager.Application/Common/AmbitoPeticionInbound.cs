@@ -4,8 +4,9 @@ namespace CaeManager.Application.Common;
 
 /// <summary>
 /// Dice si el flujo actual está dentro de una petición de <c>CaeManager.Application.Inbound</c> (B-03). Con papel
-/// Inbound, <c>AlcanceDatosService</c> solo da alcance dentro de este ámbito: los perfiles de organización y la cartera
-/// Inbound abren los datos del Tenant TCE para lo que hace Inbound, y no para el resto de lectores (Trabajadores,
+/// Inbound, <c>AlcanceDatosService</c> solo da alcance dentro de este ámbito: los perfiles de organización y el Gestor CAE
+/// por la Asignación de Operación Inbound del Tenant entero, sin Asignación de Cartera (Q25, opción B), abren los datos
+/// del Tenant TCE para lo que hace Inbound, y no para el resto de lectores (Trabajadores,
 /// Documentos, Empresas… de Outbound), que con papel Inbound siguen en alcance cero, como dejó B-02b (revisor-puente
 /// Opus, ronda 1 de B-03). Lo fija <see cref="AmbitoInboundBehavior{TRequest,TResponse}"/> en cada petición; no lo decide
 /// el cliente.

@@ -154,8 +154,8 @@ public class SignInManagerCuentaDesactivada(
     }
 
     /// <summary>
-    /// La cookie de dos pasos puede sobrevivir a la suspensión: sin este corte, el alta de TOTP de la primera
-    /// vinculación de Microsoft seguiría cambiando credenciales de una cuenta que ya no puede entrar.
+    /// La cookie de dos pasos puede sobrevivir a la suspensión: sin este corte, el segundo paso (y, tras Microsoft,
+    /// la vinculación que guarda) seguiría adelante con una cuenta que ya no puede entrar.
     /// </summary>
     public override async Task<ApplicationUser?> GetTwoFactorAuthenticationUserAsync()
     {
@@ -193,15 +193,54 @@ public class SignInManagerCuentaDesactivada(
         MarcaEsReciente(principal, ClaimTotpSesion, VentanaTotpReciente, ahora);
 
     /// <summary>
-    /// Instante (segundos Unix, UTC) en que se completó el inicio de sesión de esta cookie: contraseña
-    /// y, si la cuenta lo tiene, segundo factor; o el callback de Microsoft. Lo pone
-    /// <see cref="SignInWithClaimsAsync"/> solo al emitir una sesión nueva, y lo conservan con su valor
-    /// original <see cref="RefreshSignInAsync"/> y la revalidación periódica
-    /// (<see cref="ConservarMarcaAutenticacionAlRevalidar"/>): refrescar la cookie no rejuvenece la
-    /// autenticación. Lo usa el alta del TOTP para no volver a pedir la contraseña a quien acaba de
-    /// introducirla en el login (ASVS 4.0.3 V2.5, V3.7.1).
+    /// Instante (segundos Unix, UTC) en que se completó un inicio de sesión interactivo de esta cookie. Lo
+    /// pone <see cref="SignInWithClaimsAsync"/> solo al emitir una sesión nueva y solo si la persona acaba
+    /// de autenticarse ante TALVEG (<see cref="InicioConcedeMarcaReciente"/>): la contraseña del login o el
+    /// TOTP de TALVEG. Un inicio con Microsoft no la lleva nunca, tampoco el que vuelve de un desafío con
+    /// <c>prompt=login</c>: puede ser un SSO silencioso de un navegador desatendido (#1831, decisión de
+    /// 2026-11-11), y Entra no acredita que una autenticación responda a un desafío concreto, porque su
+    /// <c>auth_time</c> es el de la última autenticación y no el de ese desafío (decisión A de 2026-12-01: fallo
+    /// cerrado hasta que el Acceso Condicional acredite la reautenticación). La conservan con
+    /// su valor original <see cref="RefreshSignInAsync"/> y la revalidación periódica
+    /// (<see cref="ConservarMarcaAutenticacionAlRevalidar"/>), que nunca la crean: refrescar la cookie no
+    /// rejuvenece la autenticación. Ninguno de los dos la conserva en una sesión de Microsoft
+    /// (<see cref="EsSesionDeMicrosoft"/>): no se distingue la que concedió el TOTP de TALVEG de la que llevan
+    /// las cookies de Microsoft emitidas antes de la decisión A, y nada la acepta en una sesión así. Lo usa el
+    /// alta del TOTP para no volver a pedir la contraseña a quien acaba de introducirla en el login (ASVS 4.0.3
+    /// V2.5, V3.7.1); esa alta deniega antes cualquier sesión de Microsoft.
     /// </summary>
     public const string ClaimAutenticacionSesion = "talveg:autenticado_en";
+
+    /// <summary>
+    /// Si la sesión nueva que se emite con <paramref name="claims"/> viene de un inicio interactivo y lleva por
+    /// tanto la marca de autenticación reciente. Un inicio sin Microsoft es el de la contraseña (con o sin
+    /// segundo factor) y lo es siempre. Uno con Microsoft (el proveedor externo, o la marca de inicio con SSO)
+    /// solo lo es si la persona acaba de superar el TOTP de TALVEG en esta misma petición: entonces la marca la
+    /// concede ese TOTP, no Microsoft. Sin él no hay marca, venga o no de un desafío con <c>prompt=login</c>
+    /// (decisión A de 2026-12-01). Solo decide sobre una sesión nueva: un refresco no la crea nunca
+    /// (<see cref="RefreshSignInAsync"/>).
+    /// </summary>
+    public static bool InicioConcedeMarcaReciente(IEnumerable<Claim> claims, bool totpEnEstaPeticion)
+    {
+        ArgumentNullException.ThrowIfNull(claims);
+        return !EsInicioConMicrosoft(claims) || totpEnEstaPeticion;
+    }
+
+    /// <summary>
+    /// Si la sesión de <paramref name="principal"/> entró por Microsoft: lleva el proveedor externo de Microsoft
+    /// como método de autenticación o la marca de inicio con SSO. Una sesión así no conserva nunca la marca de
+    /// autenticación reciente al refrescarse ni al revalidarse, y el alta del TOTP la deniega antes de mirar esa
+    /// marca: una cookie de Microsoft emitida cuando el inicio con Microsoft aún la concedía no se distingue de
+    /// la que concedió el TOTP de TALVEG (decisión A de 2026-12-01).
+    /// </summary>
+    public static bool EsSesionDeMicrosoft(ClaimsPrincipal? principal) =>
+        principal is not null && EsInicioConMicrosoft(principal.Claims);
+
+    private static bool EsInicioConMicrosoft(IEnumerable<Claim> claims) =>
+        claims.Any(c =>
+            (c.Type == ClaimTypes.AuthenticationMethod && c.Value == AzureAdOptions.Esquema)
+            || (c.Type == RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin
+                && c.Value == RestriccionLoginLocalClaimsTransformation.MetodoLoginSso));
 
     /// <summary>Antigüedad máxima del inicio de sesión para tratarlo como una autenticación reciente.</summary>
     public static readonly TimeSpan VentanaAutenticacionReciente = TimeSpan.FromMinutes(10);
@@ -228,6 +267,12 @@ public class SignInManagerCuentaDesactivada(
     private string? _marcaAutenticacionConservada;
 
     /// <summary>
+    /// Mientras <see cref="RefreshSignInAsync"/> reemite: un refresco no crea nunca la marca de autenticación
+    /// reciente, tampoco si su cookie no llevaba un <c>talveg:sid</c> legible y se registra como sesión nueva.
+    /// </summary>
+    private bool _refrescando;
+
+    /// <summary>
     /// <c>RefreshSignInAsync</c> (cambiar la contraseña, activar el segundo factor, generar la clave del
     /// autenticador) reemite la cookie conservando solo <c>amr</c> y el método de autenticación: perdía la marca
     /// <see cref="RestriccionLoginLocalClaimsTransformation.MetodoLoginSso"/> y un Gestor CAE del Tenant
@@ -244,17 +289,23 @@ public class SignInManagerCuentaDesactivada(
         var mismaCuenta = autenticada.Principal is { } principal
             && UserManager.GetUserId(principal) == user.Id.ToString();
         _marcaTotpConservada = mismaCuenta ? autenticada.Principal!.FindFirst(ClaimTotpSesion)?.Value : null;
-        _marcaAutenticacionConservada = mismaCuenta ? autenticada.Principal!.FindFirst(ClaimAutenticacionSesion)?.Value : null;
+        // Una sesión de Microsoft no conserva la marca de autenticación reciente: puede ser la de una cookie
+        // emitida cuando el inicio con Microsoft aún la concedía (decisión A de 2026-12-01).
+        _marcaAutenticacionConservada = mismaCuenta && !EsSesionDeMicrosoft(autenticada.Principal)
+            ? autenticada.Principal!.FindFirst(ClaimAutenticacionSesion)?.Value
+            : null;
         // Refrescar la cookie no abre una sesión nueva: conserva su identificador (y con él su
         // revocación). Sin cookie de la misma cuenta, la emisión registra una sesión nueva.
         _sidConservado = mismaCuenta ? LeerSid(autenticada.Principal) : null;
         _selloDeLaCookie = mismaCuenta ? LeerSello(autenticada.Principal) : null;
+        _refrescando = true;
         try
         {
             await base.RefreshSignInAsync(user);
         }
         finally
         {
+            _refrescando = false;
             _conservarMarcaSso = false;
             _marcaTotpConservada = null;
             _marcaAutenticacionConservada = null;
@@ -316,6 +367,7 @@ public class SignInManagerCuentaDesactivada(
     /// marca de inicio de sesión (<see cref="ClaimAutenticacionSesion"/>), con el mismo criterio que
     /// <see cref="ConservarMarcaTotpAlRevalidar"/>: copia el valor original de la cookie validada, de la
     /// misma cuenta, sin rejuvenecerlo; nunca la crea donde no estaba. Respeta un gancho anterior.
+    /// No la copia a una sesión de Microsoft (<see cref="EsSesionDeMicrosoft"/>), venga la marca de donde venga.
     /// </summary>
     public static void ConservarMarcaAutenticacionAlRevalidar(SecurityStampValidatorOptions opciones)
     {
@@ -323,17 +375,22 @@ public class SignInManagerCuentaDesactivada(
         opciones.OnRefreshingPrincipal = async contexto =>
         {
             if (anterior is not null) await anterior(contexto);
-            CopiarMarca(contexto, ClaimAutenticacionSesion);
+            CopiarMarca(contexto, ClaimAutenticacionSesion, descartarEnSesionDeMicrosoft: true);
         };
     }
 
-    private static void CopiarMarca(SecurityStampRefreshingPrincipalContext contexto, string tipo)
+    private static void CopiarMarca(
+        SecurityStampRefreshingPrincipalContext contexto, string tipo, bool descartarEnSesionDeMicrosoft = false)
     {
         if (contexto.NewPrincipal?.Identity is not ClaimsIdentity nueva) return;
         foreach (var ajena in nueva.FindAll(tipo).ToList())
             nueva.RemoveClaim(ajena);
 
         var actual = contexto.CurrentPrincipal;
+        // La cookie validada o el principal rehecho (con la marca de SSO que copia su propio gancho): basta uno.
+        if (descartarEnSesionDeMicrosoft && (EsSesionDeMicrosoft(actual) || EsSesionDeMicrosoft(contexto.NewPrincipal)))
+            return;
+
         if (actual?.FindFirst(tipo)?.Value is { } marca
             && actual.FindFirst(ClaimTypes.NameIdentifier)?.Value is { } cuentaActual
             && cuentaActual == contexto.NewPrincipal.FindFirst(ClaimTypes.NameIdentifier)?.Value)
@@ -471,10 +528,14 @@ public class SignInManagerCuentaDesactivada(
         // Una sesión nueva (contraseña, segundo factor, callback de Microsoft) se registra antes de
         // emitir la cookie; si el registro falla, no se emite. Un refresco conserva la suya.
         var sid = _sidConservado;
-        // La marca de inicio de sesión acompaña al identificador: una sesión nueva la pone con el
-        // instante de ahora y un refresco conserva la de su cookie, sin rejuvenecerla.
+        // La marca de inicio de sesión acompaña al identificador: una sesión nueva de un inicio interactivo
+        // la pone con el instante de ahora, y un refresco conserva la de su cookie (o su ausencia), sin
+        // rejuvenecerla. Un inicio con Microsoft sin el TOTP de TALVEG no la pone, y un refresco sin sid legible
+        // tampoco (#1831, decisión A de 2026-12-01).
         var marcaAutenticacion = sid is null
-            ? DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)
+            ? !_refrescando && InicioConcedeMarcaReciente(additionalClaims, _verificandoTotp)
+                ? DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)
+                : null
             : _marcaAutenticacionConservada;
         if (sid is { } conservado && !await sesiones.EstaVigenteAsync(user.Id, conservado))
         {

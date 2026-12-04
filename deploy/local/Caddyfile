@@ -68,7 +68,113 @@
 	stream_close_delay 24h
 }
 
+# Compresión de las respuestas (HTML, JSON, CSS, JS) de la aplicación, en
+# producción y en staging, y (con su propio snippet, comprimir_publica, más abajo)
+# de la web pública de talveg.es. Sin ella, el HTML
+# de una página de la aplicación salía en claro (~84 KB); comprimido, ~10 KB.
+# Kestrel no comprime (no hay UseResponseCompression): lo hace este borde.
+#
+# Qué comprime y qué no, según el código de encode de Caddy 2.11.4:
+# - Sin bloque `match`, solo los Content-Type de su lista por defecto (text/*,
+#   application/json*, application/javascript*, xml, svg, algunas fuentes) y
+#   solo a partir de 512 bytes. Fuera de la lista quedan, entre otros,
+#   application/pdf, application/zip, application/octet-stream, el xlsx y las
+#   imágenes rasterizadas (la lista sí trae application/wasm y protobuf), así
+#   que las descargas de documentos, el ZIP de Preparar paquete y las firmas
+#   salen tal cual, con su Content-Length.
+# - Una respuesta que ya trae Content-Encoding no se toca: los estáticos de
+#   MapStaticAssets que Kestrel sirve ya precomprimidos (.br/.gz) pasan sin
+#   recomprimir. Tampoco una con Cache-Control no-transform.
+# - Un handshake de WebSocket (con Sec-WebSocket-Key) solo admite identity: el
+#   upgrade de /_blazor y los marcos del circuito no pasan por aquí. La
+#   compresión de esos marcos (permessage-deflate) la negocian el navegador y
+#   Kestrel, no este bloque, y está ACTIVA: es el valor por defecto de .NET 10
+#   (DisableWebSocketCompression = false) y Program.cs no lo cambia. La
+#   mitigación es la que pide Microsoft para ese caso, que la aplicación no se
+#   pueda incrustar: frame-ancestors 'none' y X-Frame-Options DENY
+#   (CabecerasSeguridadExtensions). El negotiate de SignalR y el long polling
+#   son respuestas HTTP normales: se comprimen si su tipo y su tamaño entran.
+# - Al comprimir, Caddy quita Content-Length y Accept-Ranges de la respuesta.
+#   Ningún código de la aplicación lee el Content-Length de su propia
+#   respuesta; los que lo miran son de PETICIONES (demo, webhooks), y encode
+#   no toca las peticiones.
+# - @comprimible, primera condición: una petición con Range (visor de PDF,
+#   reanudar una descarga) no se comprime. Encode no distingue un 206: comprimiría el trozo, y su
+#   Content-Range, que cuenta bytes sin comprimir, dejaría de cuadrar. Afecta
+#   a los adjuntos y ficheros que se sirven con enableRangeProcessing
+#   (Comunicaciones, requisitos documentales, Subcontratas) cuando su tipo es
+#   text/* o JSON.
+#
+# BREACH y CRIME (OWASP ASVS 4.0.3 V9.1, V14.4; WSTG-CRYP-01). BREACH extrae
+# un secreto ESTABLE de una respuesta comprimida que además refleja entrada
+# del atacante, midiendo su longitud en muchas peticiones. El secreto que
+# lleva el HTML, el token antifalsificación, no es estable: Antiforgery lo
+# serializa con IDataProtector.Protect (DefaultAntiforgeryTokenSerializer) y
+# Data Protection genera un modificador de clave y un IV aleatorios en cada
+# llamada, así que cambia en cada respuesta. Lo mismo vale para los
+# marcadores de componente de Blazor y el estado persistido, y para los retos
+# antiabuso del alta autónoma (Protect con carga aleatoria). El HTML de las
+# páginas autenticadas lleva, en cambio, datos ESTABLES de la persona usuaria
+# (los Id de los Tenants beneficiarios que puede elegir y el nombre del activo,
+# en SelectorClienteActivo, que se prerenderiza) y, cuando está habilitado el
+# catalán, el SelectorIdioma refleja la ruta y la consulta (PathAndQuery) en
+# un campo oculto. No son credenciales, pero sí información de la cartera, y
+# basta con que un día se refleje más entrada o se pinten más datos estables.
+# La cookie de sesión
+# SameSite=Lax no es defensa suficiente: un subrecurso entre sitios (img,
+# script, fetch) no la lleva, pero una navegación de nivel superior sí, y el
+# sitio hermano (staging.talveg.es, talveg.es) es del mismo sitio que la
+# aplicación. Por eso @comprimible, tercera condición, no comprime una petición
+# que el navegador declara cross-site o same-site (Sec-Fetch-Site): la
+# navegación desde otro sitio, la que mediría un atacante, sale sin comprimir.
+# La navegación dentro de la aplicación (same-origin), la barra de direcciones
+# o un marcador (none) y los clientes sin esa cabecera (curl, comprobaciones
+# de salud) siguen comprimiendo. Lo único que se pierde es la compresión del
+# primer HTML cuando se llega desde un enlace de otro sitio.
+#
+# @comprimible, segunda condición: nada bajo /cuenta se comprime. Es donde
+# viven las pantallas de credenciales (clave TOTP del autenticador, códigos de
+# recuperación, restablecer contraseña con su token en la URL), con la consulta
+# (ReturnUrl) reflejada en la misma respuesta. Hoy /cuenta/configurar-2fa solo
+# enseña la clave TOTP en la respuesta a un POST con antiforgery, no en un GET
+# (#2125), pero la exclusión se mantiene como defensa en profundidad: esas
+# pantallas pesan poco y comprimirlas no compensa el riesgo. Las páginas fuera
+# de /cuenta con un secreto (claves de la API pública, credenciales de
+# Inbound, alta de Tenant, conectar extensión) no se prerenderizan: su secreto
+# viaja por el circuito de Blazor, no en una respuesta HTTP comprimible. Si una
+# página nueva fuera de /cuenta pinta un secreto estable en una respuesta HTTP,
+# hay que añadir su ruta a este matcher. El path de Caddy compara sin
+# distinguir mayúsculas, igual que el enrutado de ASP.NET Core, así que
+# /Cuenta/... tampoco se comprime.
+#
+# CRIME, en sentido estricto, ataca la compresión de TLS o de cabeceras, que
+# Caddy no hace; el oráculo de compresión de los marcos del WebSocket
+# (permessage-deflate) es otra superficie, de Kestrel, que este bloque no toca.
+(comprimir) {
+	@comprimible {
+		not header Range *
+		not path /cuenta /cuenta/*
+		not header Sec-Fetch-Site cross-site
+		not header Sec-Fetch-Site same-site
+	}
+	encode @comprimible zstd gzip
+}
+
+# Compresión de la web pública (talveg.es): HTML, CSS y JS estáticos, sin sesión ni
+# secretos, así que BREACH no tiene nada que extraer y no hace falta excluir
+# /cuenta (no existe ahí) ni las peticiones cross-site: la mayoría de sus visitas
+# llegan desde un buscador o un enlace externo, y sin compresión perdería el
+# beneficio justo donde más pesa. Solo conserva la exclusión de Range, por lo
+# mismo que (comprimir): un 206 comprimido no cuadra con su Content-Range.
+(comprimir_publica) {
+	@comprimible_publica {
+		not header Range *
+	}
+	encode @comprimible_publica zstd gzip
+}
+
 {$DOMINIO} {
+	import comprimir
 	reverse_proxy {
 		import /etc/caddy/ranuras/produccion.caddy
 		import relevo_app
@@ -80,6 +186,7 @@ staging.talveg.es {
 	# Caddyfile y su .env son de producción — no tiene sentido acoplar el .env
 	# de producción a una variable que solo staging necesita. Cambiarlo aquí
 	# si el subdominio de staging cambia alguna vez.
+	import comprimir
 	reverse_proxy {
 		import /etc/caddy/ranuras/staging.caddy
 		import relevo_app
@@ -99,9 +206,11 @@ staging.talveg.es {
 # entero (rm -rf + mv) deja al contenedor viendo el viejo hasta recrearlo,
 # igual que pasa con un bind de fichero suelto.
 #
-# Los bloques de la aplicación ({$DOMINIO} y staging.talveg.es) no cambian:
-# estos dos bloques solo añaden nombres de sitio nuevos, con su certificado
-# propio, y no comparten cabeceras ni rutas con ellos.
+# Estos dos bloques solo añaden nombres de sitio nuevos, con su certificado
+# propio, y no comparten cabeceras ni rutas con los de la aplicación
+# ({$DOMINIO} y staging.talveg.es). La web comprime con su propio snippet
+# (comprimir_publica, solo con la excepción de Range): es HTML, CSS y JS estáticos,
+# sin sesión ni secretos, así que BREACH no tiene nada que extraer.
 #
 # Cabeceras de seguridad aquí y no en los HTML, para que valgan también en
 # fuentes, imágenes y la página de error. Sin Content-Security-Policy de
@@ -122,7 +231,7 @@ staging.talveg.es {
 
 talveg.es {
 	root * /srv/talveg-web
-	encode zstd gzip
+	import comprimir_publica
 	import cabeceras_web_publica
 
 	# Caché larga solo para /estatico/ (fuentes, imágenes, JS). Lo demás (el

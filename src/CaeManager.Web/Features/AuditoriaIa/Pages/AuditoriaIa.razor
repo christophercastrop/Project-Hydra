@@ -102,7 +102,7 @@
                         var abierto = _registroAbierto == registro.Id;
                         <tr class="@ClaseFila(registro.Id, abierto)">
                             <td>@FormatearFecha(registro.CreadaEnUtc)</td>
-                            <td>@registro.TipoEsperado</td>
+                            <td>@TipoEsperadoVisible(registro.TipoEsperado)</td>
                             <td>
                                 <Badge Tono="@BadgeParaProveedor(registro.ProveedorCodigo)">@NombreProveedor(registro.ProveedorCodigo)</Badge>
                             </td>
