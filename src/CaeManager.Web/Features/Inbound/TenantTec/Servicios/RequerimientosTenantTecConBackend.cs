@@ -53,8 +53,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     }
 
     /// <summary>
-    /// Nombre visible de la capa de plantilla que pide el requisito. Las cuatro capas que devuelve la lectura X-2 tienen texto
-    /// propio; una capa que no se conozca se enseña con un texto genérico, nunca con el valor interno.
+    /// Nombre visible de la capa que pide el requisito. Las cuatro capas de plantilla que devuelve la lectura X-2 y el requisito
+    /// incluido en el contrato con «Incluir» («Exigencia del contrato», decisión del 2026-12-03) tienen texto propio; una capa
+    /// que no se conozca se enseña con un texto genérico, nunca con el valor interno.
     /// </summary>
     private string NivelDe(string capa) => capa switch
     {
@@ -62,6 +63,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         "PorRiesgo" => textos["NivelRiesgo"].Value,
         "DeCentro" => textos["NivelCentro"].Value,
         "ExigenciasClienteEmpresarial" => textos["NivelClienteEmpresarial"].Value,
+        RequisitoTecDto.CapaExigenciaContrato => textos["NivelExigenciaContrato"].Value,
         _ => textos["NivelOtro"].Value,
     };
 

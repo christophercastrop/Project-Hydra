@@ -17,7 +17,9 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <summary>
 /// El Tenant TEC sube el documento que le pide un Tenant TCE para un requerimiento concreto (demo Inbound, P2). El
 /// requerimiento no se guarda: es el trío (<paramref name="ContratoAccesoId"/>, <paramref name="RequisitoId"/>, sujeto) que
-/// calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícito y se revalida en el servidor. El
+/// calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícito y se revalida en el servidor.
+/// <paramref name="RequisitoId"/> es el nivel de la lectura X-2: el requisito de plantilla o, en un requisito incluido en el
+/// contrato, el ajuste «Incluir» (<see cref="RequisitoTecDto.RequisitoId"/>). El
 /// documento es un Documento propio del Tenant TEC (su Tenant propietario), con el tipo de su catálogo del mismo nombre
 /// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
 /// Tenant TEC tiene consentimiento vigente, confirmó al Tenant TCE y, para un Trabajador, lo asignó al contrato y a su

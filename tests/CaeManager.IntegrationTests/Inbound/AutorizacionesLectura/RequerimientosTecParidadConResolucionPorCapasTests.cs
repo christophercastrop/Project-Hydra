@@ -21,13 +21,14 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// Paridad de la regla de capas entre la base y el dominio (decisión X-2, opción A): la regla vive dos veces, en plpgsql
-/// (<c>app_inbound_tec_requerimientos()</c>, migración <c>AlineaLecturaRequerimientosTecConCapas</c>) y en C#
-/// (<see cref="ResolucionRequisitosPorCapas"/>, la que usa la aptitud del Tenant TCE a través de <c>ValoradorRequisitoInbound</c>),
-/// y esta prueba vigila que no se separen. Sobre una sola siembra, lo que la función devuelve leída con <c>cae_app_runtime</c> y el
-/// contexto firmado del Tenant TEC se compara con lo que resuelve el dominio sobre los mismos datos, cargados con el contexto del
-/// Tenant TCE: por cada contrato de acceso y nivel, la entidad, el tipo de documento, la capa, las vigencias, la tolerancia y el
-/// bloqueo; y, por cada Trabajador del Tenant TEC, los niveles que un «No aplica» le quita.
+/// Paridad de la regla de capas entre la base y el dominio (decisión X-2, opción A; segundo corte del 2026-12-04): la regla vive
+/// dos veces, en plpgsql (<c>app_inbound_tec_requerimientos()</c>, migración
+/// <c>LecturaRequerimientosTecConInclusionesYEquivalencias</c>) y en C# (<see cref="ResolucionRequisitosPorCapas"/>, la que usa
+/// la aptitud del Tenant TCE a través de <c>ValoradorRequisitoInbound</c>), y esta prueba vigila que no se separen. Sobre una
+/// sola siembra, lo que la función devuelve leída con <c>cae_app_runtime</c> y el contexto firmado del Tenant TEC se compara con
+/// lo que resuelve el dominio sobre los mismos datos, cargados con el contexto del Tenant TCE: por cada contrato de acceso y
+/// nivel (de plantilla o de un «Incluir»), la entidad, el tipo de documento, la capa, las vigencias, la tolerancia, el bloqueo y
+/// los nombres de los tipos equivalentes; y, por cada Trabajador del Tenant TEC, los niveles que un «No aplica» le quita.
 /// <para>
 /// Las capas que alcanzan a cada contrato se seleccionan aquí con el mismo criterio que <c>ValoradorRequisitoInbound</c>
 /// (privado en Application): la plantilla activa del Centro, las exigencias de su Cliente empresarial, las de sus Actividades y
@@ -44,10 +45,11 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// tiene fila que la ejerza.
 /// </para>
 /// <para>
-/// Fuera de la comparación, por diseño del primer corte de la función: el ajuste «Incluir» (la función no lo devuelve; divergencia
-/// conocida, ver <see cref="Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve"/>) y los tipos que cubren cada nivel por una
-/// equivalencia (la función no tiene columna para ellos). El modelo de contratación del Trabajador tampoco: la función devuelve la
-/// máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
+/// Un nivel incluido con «Incluir» sale en la función con el id del ajuste en <c>"RequisitoId"</c> y la capa
+/// <c>ExigenciaContrato</c>; en el dominio, sin requisito ni capa. Las dos formas se llevan a la misma (<see cref="Resolver"/>).
+/// Las equivalencias se comparan como texto, los nombres de los tipos que cubren el nivel además del suyo («Solo texto "también
+/// vale"», 2026-12-03): no cambian lo que se pide. Fuera de la comparación, el modelo de contratación del Trabajador: la función
+/// devuelve la máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
 /// </summary>
 public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
@@ -72,6 +74,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         ["pais"] = ["nacional", "extranjero", "empresa todos", "trabajador nacional", "trabajador extranjero"],
         ["ajustes"] = ["centro n1", "n1 relaja", "n1 incomparable", "n1 sin vencimiento", "modificado", "modificado bloquea",
             "modificado futuro", "modificado sin vencimiento", "modificado vencido", "modificado borrado"],
+        ["incluir"] = ["incluido", "incluido fija", "incluido empresa", "incluido futuro", "incluido vencido", "incluido borrado"],
         ["no aplica"] = ["no aplica bloquea", "no aplica no bloquea", "no aplica sujeto", "no aplica futuro", "no aplica vencido",
             "no aplica borrado"],
         ["equivalencias"] = ["equivalencia activa", "equivalencia retirada"],
@@ -153,7 +156,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         // R-6 niega la tolerancia a un tipo que revela salud, y el constructor deja por defecto la categoría especial de salud:
         // los tipos que llevan tolerancia se crean con datos personales sin salud y con grupo.
         // «n1 relaja» lleva la tolerancia que se fuerza en su ajuste.
-        string[] conTolerancia = ["modificado", "centro n1", "modificado sin vencimiento", "n1 relaja"];
+        string[] conTolerancia = ["modificado", "centro n1", "modificado sin vencimiento", "n1 relaja", "incluido fija"];
         void Tipo(string clave, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
         {
             var tipo = conTolerancia.Contains(clave)
@@ -169,9 +172,10 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                      "no aplica futuro", "equivalencia activa", "equivalencia retirada", "equivalente activo", "equivalente retirado",
                      "incluido", "trabajador nacional", "trabajador extranjero", "n1 sin vencimiento", "modificado sin vencimiento",
                      "modificado vencido", "modificado borrado", "no aplica vencido", "no aplica borrado", "plantilla inactiva",
-                     "requisito retirado" })
+                     "requisito retirado", "equivalente activo 2", "incluido fija", "incluido futuro", "incluido vencido",
+                     "incluido borrado" })
             Tipo(clave);
-        foreach (var clave in new[] { "nacional", "extranjero", "empresa todos", "respaldo" })
+        foreach (var clave in new[] { "nacional", "extranjero", "empresa todos", "respaldo", "incluido empresa" })
             Tipo(clave, AmbitoAplicacion.Empresa);
         var baseN2 = new RequisitoBase("x2p-n2", "Base N2 de convenio", "Convenio colectivo del sector", NivelExigencia.N2);
         var basesN1 = new[] { "centro n1", "n1 relaja", "n1 incomparable", "n1 sin vencimiento" }
@@ -306,9 +310,9 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             NoAplica("no aplica borrado", null, _hoy.AddDays(-2)),
             NoAplica("no aplica borrado", _pilar, _hoy.AddDays(-2)));
 
-        // Ajustes del contrato de España: uno que endurece un N1 (vigencia más corta, menos tolerancia y bloqueo), uno que hace
-        // bloquear un nivel que no bloqueaba, uno que sustituye los valores de un N3, uno futuro, uno «Incluir» y dos sobre N1 que
-        // relajarían o no son comparables.
+        // «Modificar» del contrato de España: uno que endurece un N1 (vigencia más corta, menos tolerancia y bloqueo), uno que hace
+        // bloquear un nivel que no bloqueaba, uno que sustituye los valores de un N3, uno futuro y dos sobre N1 que relajarían o
+        // no son comparables.
         AjusteRequisitoContrato Modificar(string clave, ValoresModificadosRequisito valores, int desdeDias = -2) =>
             AjusteRequisitoContrato.Modificar(espana.Id, Requisito(clave), tipos[clave], valores, "Exigencia del contrato", _usuarioTce,
                 _hoy.AddDays(desdeDias), null, _hoy);
@@ -317,6 +321,38 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         var n1SinVencimiento = Modificar("n1 sin vencimiento", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
         var vencido = Modificar("modificado vencido", new ValoresModificadosRequisito(null, null, null, true));
         var borrado = Modificar("modificado borrado", new ValoresModificadosRequisito(null, null, null, true));
+
+        // «Incluir», todos del contrato de España: uno que pide el documento con su fecha, uno de vigencia fija con tolerancia,
+        // uno a la Empresa contratista (no se filtra por país), uno que aún no ha empezado, y uno vencido y otro borrado que se
+        // fuerzan al final. Su nivel sale en la función con el id del ajuste, que se guarda con su clave junto a los requisitos.
+        AjusteRequisitoContrato Incluir(string clave, AtributosInclusionRequisito atributos, int desdeDias = -2)
+        {
+            var inclusion = AjusteRequisitoContrato.Incluir(espana.Id, tipos[clave], atributos, "Exigencia del contrato", _usuarioTce,
+                _hoy.AddDays(desdeDias), null, _hoy);
+            _requisitos[clave] = inclusion.Id;
+            return inclusion;
+        }
+
+        var incluidoVencido = Incluir("incluido vencido", new AtributosInclusionRequisito(
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+            AmbitoDocumentoRequisito.GeneralTec));
+        var incluidoBorrado = Incluir("incluido borrado", new AtributosInclusionRequisito(
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+            AmbitoDocumentoRequisito.GeneralTec));
+        contexto.AjustesRequisitoContrato.AddRange(
+            Incluir("incluido", new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+                AmbitoDocumentoRequisito.GeneralTec)),
+            Incluir("incluido fija", new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.Fija, 6, 5, false, TiposContratacion.CuentaAjena, true, "Firmado por el Trabajador",
+                AmbitoDocumentoRequisito.GeneralTec)),
+            Incluir("incluido empresa", new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.SinVencimiento, null, null, false, TiposContratacion.Todos, false, null,
+                AmbitoDocumentoRequisito.EspecificoTce)),
+            Incluir("incluido futuro", new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+                AmbitoDocumentoRequisito.GeneralTec), desdeDias: 2),
+            incluidoVencido, incluidoBorrado);
         contexto.AjustesRequisitoContrato.AddRange(
             // Un N3 que pasa a no vencer pierde la tolerancia del requisito.
             Modificar("modificado sin vencimiento", new ValoresModificadosRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, null)),
@@ -325,17 +361,14 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             Modificar("modificado", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, false)),
             Modificar("modificado bloquea", new ValoresModificadosRequisito(null, null, null, true)),
             Modificar("modificado futuro", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), desdeDias: 2),
-            AjusteRequisitoContrato.Incluir(espana.Id, tipos["incluido"], new AtributosInclusionRequisito(
-                    ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
-                    AmbitoDocumentoRequisito.GeneralTec),
-                "Exigencia del contrato", _usuarioTce, _hoy.AddDays(-2), null, _hoy),
             relaja, incomparable);
 
-        // Una equivalencia activa y otra retirada.
+        // Dos equivalencias activas del mismo requisito y una retirada.
         var retirada = EquivalenciaDocumental.Crear(tipos["equivalente retirado"], Requisito("equivalencia retirada"));
         retirada.Retirar();
         contexto.EquivalenciasDocumentales.AddRange(
-            EquivalenciaDocumental.Crear(tipos["equivalente activo"], Requisito("equivalencia activa")), retirada);
+            EquivalenciaDocumental.Crear(tipos["equivalente activo"], Requisito("equivalencia activa")),
+            EquivalenciaDocumental.Crear(tipos["equivalente activo 2"], Requisito("equivalencia activa")), retirada);
         await contexto.SaveChangesAsync();
 
         // El dominio rechaza al crear un «Modificar» que relaja un N1 (vigencia más larga o que no vence, más tolerancia, sin
@@ -351,6 +384,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'SinVencimiento', "VigenciaMeses" = NULL WHERE "Id" = @n1SinVencimiento;
             UPDATE "AjustesRequisitoContrato" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido WHERE "Id" = @vencido;
             UPDATE "AjustesRequisitoContrato" SET "EstaEliminado" = true WHERE "Id" = @borrado;
+            UPDATE "AjustesRequisitoContrato" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido WHERE "Id" = @incluidoVencido;
+            UPDATE "AjustesRequisitoContrato" SET "EstaEliminado" = true WHERE "Id" = @incluidoBorrado;
             UPDATE "ExcepcionesRequisito" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido
              WHERE "ContratoAccesoId" = @espana AND "RequisitoId" = @noAplicaVencido;
             UPDATE "ExcepcionesRequisito" SET "EstaEliminado" = true
@@ -361,13 +396,16 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         forzar.Parameters.AddWithValue("n1SinVencimiento", n1SinVencimiento.Id);
         forzar.Parameters.AddWithValue("vencido", vencido.Id);
         forzar.Parameters.AddWithValue("borrado", borrado.Id);
+        forzar.Parameters.AddWithValue("incluidoVencido", incluidoVencido.Id);
+        forzar.Parameters.AddWithValue("incluidoBorrado", incluidoBorrado.Id);
         forzar.Parameters.AddWithValue("espana", espana.Id);
         forzar.Parameters.AddWithValue("noAplicaVencido", _requisitos["no aplica vencido"]);
         forzar.Parameters.AddWithValue("noAplicaBorrado", _requisitos["no aplica borrado"]);
         // Días de margen a los dos lados: el día de la función sale de now() en Madrid.
         forzar.Parameters.AddWithValue("desdeVencido", _hoy.AddDays(-10));
         forzar.Parameters.AddWithValue("hastaVencido", _hoy.AddDays(-5));
-        (await forzar.ExecuteNonQueryAsync()).Should().Be(9, "cinco ajustes y dos «No aplica» por requisito, para todos y para Pilar");
+        (await forzar.ExecuteNonQueryAsync()).Should().Be(11,
+            "cinco «Modificar», dos «Incluir» y dos «No aplica» por requisito, para todos y para Pilar");
 
         (_espana, _francia, _sinPais, _delOtroTec) = (espana.Id, francia.Id, sinPais.Id, delOtroTec.Id);
     }
@@ -388,6 +426,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     [InlineData("capas")]
     [InlineData("pais")]
     [InlineData("ajustes")]
+    [InlineData("incluir")]
     [InlineData("no aplica")]
     [InlineData("equivalencias")]
     public async Task Cada_escenario_coincide_entre_la_funcion_y_la_resolucion_por_capas(string escenario)
@@ -446,19 +485,26 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Una_equivalencia_no_cambia_lo_que_se_pide_y_solo_la_activa_cubre_en_el_dominio()
+    public async Task Una_equivalencia_activa_sale_como_texto_y_no_cambia_lo_que_se_pide()
     {
-        var sql = Niveles(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec));
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
         var datos = await CargarComoTceAsync(_tec.Id);
         var espana = datos.Contratos.Single(c => c.Id == _espana);
 
-        sql.Where(n => n.Contrato == _espana && n.Clave.StartsWith("equivalencia", StringComparison.Ordinal))
-            .Select(n => n.TipoDocumentoId)
-            .Should().BeEquivalentTo(new[] { _tipos["equivalencia activa"], _tipos["equivalencia retirada"] },
-                "la función pide el tipo propio del requisito, con o sin equivalencia");
+        // «Solo texto "también vale"» (2026-12-03): el tipo que se pide es el del requisito, y los equivalentes solo se nombran.
+        var conEquivalencia = filas.Where(f => f.ContratoAccesoId == _espana && Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
+            .ToDictionary(f => Clave(f.RequisitoId));
+        conEquivalencia.Keys.Should().BeEquivalentTo("equivalencia activa", "equivalencia retirada");
+        conEquivalencia["equivalencia activa"].TipoDocumentoId.Should().Be(_tipos["equivalencia activa"]);
+        conEquivalencia["equivalencia activa"].TiposEquivalentesNombres.Should().Equal(
+            ["Tipo equivalente activo", "Tipo equivalente activo 2"], "las activas, ordenadas por nombre");
+        conEquivalencia["equivalencia retirada"].TiposEquivalentesNombres.Should().BeEmpty("una equivalencia retirada no cubre");
+        filas.Where(f => !Clave(f.RequisitoId).StartsWith("equivalencia", StringComparison.Ordinal))
+            .Should().OnlyContain(f => f.TiposEquivalentesNombres.Length == 0, "solo esos dos requisitos tienen equivalencias");
+
         var efectivos = ResolverContrato(datos, espana, EntidadRequisito.Trabajador, sujetoId: null);
         efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia activa"]).Niveles.Single().TiposQueLoCubren
-            .Should().BeEquivalentTo(new[] { _tipos["equivalencia activa"], _tipos["equivalente activo"] });
+            .Should().BeEquivalentTo(new[] { _tipos["equivalencia activa"], _tipos["equivalente activo"], _tipos["equivalente activo 2"] });
         efectivos.Single(e => e.TipoDocumentoId == _tipos["equivalencia retirada"]).Niveles.Single().TiposQueLoCubren
             .Should().BeEquivalentTo(new[] { _tipos["equivalencia retirada"] }, "una equivalencia retirada no cubre");
     }
@@ -513,18 +559,27 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         filas.Where(f => f.ContratoAccesoId == _espana
                          && (f.RequisitoId == _requisitos["no aplica vencido"] || f.RequisitoId == _requisitos["no aplica borrado"]))
             .Should().OnlyContain(f => f.NoAplicaSujetoIds.Length == 0);
+
+        // «Incluir»: solo en su contrato, también a la Empresa sea cual sea el país, y ni futuro, ni vencido, ni borrado.
+        Uno(_espana, "incluido").Should().Match<Nivel>(n => n.Capa == CapaIncluidoEnContrato && n.Vigencias == "LaPoneElDocumento:"
+                                                             && n.ToleranciaDias == 0 && n.BloqueaAcceso);
+        Uno(_espana, "incluido fija").Should().Match<Nivel>(n => n.Vigencias == "Fija:6" && n.ToleranciaDias == 5 && !n.BloqueaAcceso);
+        Uno(_espana, "incluido empresa").Should().Match<Nivel>(n => n.Entidad == nameof(EntidadRequisito.Empresa)
+                                                                     && n.Vigencias == "SinVencimiento:" && n.ToleranciaDias == 0);
+        niveles.Should().NotContain(n => n.Clave.StartsWith("incluido", StringComparison.Ordinal) && n.Contrato != _espana);
+        niveles.Should().NotContain(n => n.Clave == "incluido futuro" || n.Clave == "incluido vencido" || n.Clave == "incluido borrado");
+        var incluidoFija = filas.Single(f => f.RequisitoId == _requisitos["incluido fija"]);
+        incluidoFija.TiposContratacion.Should().Be((int)TiposContratacion.CuentaAjena, "la máscara del «Incluir» viaja como la de un requisito");
+        incluidoFija.NoAplicaSujetoIds.Should().BeEmpty("un «No aplica» nunca quita un nivel incluido");
     }
 
     /// <summary>
-    /// Divergencia conocida, fijada en vez de omitida (un <c>Skip</c> nuevo solo cabe por entorno,
-    /// <c>SkipsDeTestsCongeladosTests</c>): la resolución añade un nivel N3 por cada «Incluir» vigente del contrato y la aptitud lo
-    /// exige; la función no lo devuelve (primer corte de <c>AlineaLecturaRequerimientosTecConCapas</c>: el «Incluir» cambia la
-    /// clave de la fila, que es contrato y requisito de plantilla, y queda para el segundo corte). Hoy el Tenant TEC no ve ese
-    /// requisito. Cuando el segundo corte lo devuelva, este test se pone en rojo: se invierte la última aserción y el «Incluir»
-    /// entra en la comparación de <see cref="Resolver"/>.
+    /// Segundo corte de X-2 (decisión del 2026-12-04): la resolución añade un nivel N3 por cada «Incluir» vigente del contrato y
+    /// la aptitud lo exige; la función lo devuelve también, con el id del ajuste y la capa <see cref="CapaIncluidoEnContrato"/>, y
+    /// el Tenant TEC lo ve pedido.
     /// </summary>
     [Fact]
-    public async Task Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve()
+    public async Task Un_Incluir_lo_exigen_la_resolucion_y_la_funcion()
     {
         var datos = await CargarComoTceAsync(_tec.Id);
         var espana = datos.Contratos.Single(c => c.Id == _espana);
@@ -533,36 +588,42 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 "la resolución exige el nivel incluido");
 
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
-        filas.Should().Contain(f => f.ContratoAccesoId == _espana, "la función lee el contrato del «Incluir»");
-        filas.Should().NotContain(f => f.TipoDocumentoId == _tipos["incluido"],
-            "divergencia conocida X-2: el «Incluir» queda para el segundo corte de la función");
+        filas.Should().ContainSingle(f => f.TipoDocumentoId == _tipos["incluido"]).Which.Should().Match<Leida>(f =>
+            f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos["incluido"] && f.CapaPlantilla == CapaIncluidoEnContrato);
     }
+
+    /// <summary>La capa con que la función marca el nivel de un «Incluir» (la pantalla lo enseña como «Exigencia del contrato»).</summary>
+    private const string CapaIncluidoEnContrato = "ExigenciaContrato";
 
     /// <summary>Un nivel exigido, como lo deja cada regla, en la forma en que se comparan.</summary>
     private sealed record Nivel(
         Guid Contrato, string Clave, string Entidad, Guid TipoDocumentoId, string Capa, string Vigencias, int ToleranciaDias,
-        bool BloqueaAcceso);
+        bool BloqueaAcceso, string Equivalentes);
 
     private sealed record Leida(
         Guid ContratoAccesoId, Guid RequisitoId, Guid TipoDocumentoId, string Entidad, string ModoVigencia, int? VigenciaMeses,
         int? ToleranciaDias, bool BloqueaAcceso, string CapaPlantilla, string? ModoVigenciaAdicional, int? VigenciaMesesAdicional,
-        Guid[] NoAplicaSujetoIds);
+        Guid[] NoAplicaSujetoIds, string[] TiposEquivalentesNombres, int TiposContratacion);
 
     /// <summary>Lo que la resolución lee, cargado con el contexto del Tenant TCE para los contratos en que participa un Tenant TEC.</summary>
     private sealed record DatosTce(
         List<ContratoAcceso> Contratos, Dictionary<Guid, List<RequisitoEnCapa>> CapasPorContrato, List<ExcepcionRequisito> Excepciones,
-        List<EquivalenciaDocumental> Equivalencias, List<AjusteRequisitoContrato> Ajustes);
+        List<EquivalenciaDocumental> Equivalencias, List<AjusteRequisitoContrato> Ajustes, Dictionary<Guid, string> NombresTipo);
 
     private static string Vigencias(IEnumerable<VigenciaNivel> vigencias) =>
         string.Join(" | ", vigencias.Select(v => $"{v.Modo}:{v.Meses}").Distinct().Order(StringComparer.Ordinal));
 
+    /// <summary>Los nombres de los tipos equivalentes, en orden ordinal para que la intercalación de la base no cuente.</summary>
+    private static string Equivalentes(IEnumerable<string> nombres) => string.Join(" | ", nombres.Order(StringComparer.Ordinal));
+
+    /// <summary>La clave con que se sembró un requisito de plantilla o un «Incluir» (por el id del ajuste).</summary>
     private string Clave(Guid requisito) => _requisitos.Single(r => r.Value == requisito).Key;
 
     private List<Nivel> Niveles(List<Leida> filas) =>
     [
         .. filas.Select(f => new Nivel(
             f.ContratoAccesoId, Clave(f.RequisitoId), f.Entidad, f.TipoDocumentoId, f.CapaPlantilla,
-            Vigencias(VigenciasLeidas(f)), f.ToleranciaDias ?? 0, f.BloqueaAcceso)),
+            Vigencias(VigenciasLeidas(f)), f.ToleranciaDias ?? 0, f.BloqueaAcceso, Equivalentes(f.TiposEquivalentesNombres))),
     ];
 
     /// <summary>La vigencia del nivel y, en un N1 con un «Modificar» que endurece o no es comparable, la adicional.</summary>
@@ -579,9 +640,9 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             datos.Ajustes, entidad, entidad == EntidadRequisito.Empresa ? null : sujetoId, tipoContratacion: null, _hoy);
 
     /// <summary>
-    /// Los niveles que la resolución exige en cada contrato y entidad. Sin modelo de contratación, como la aptitud. Los niveles
-    /// de un «Incluir» (sin requisito de plantilla) quedan fuera: la función no los devuelve (divergencia conocida, fijada en
-    /// <see cref="Divergencia_conocida_un_Incluir_lo_exige_la_resolucion_y_la_funcion_aun_no_lo_devuelve"/>).
+    /// Los niveles que la resolución exige en cada contrato y entidad. Sin modelo de contratación, como la aptitud. El nivel de
+    /// un «Incluir» no tiene requisito ni capa: se identifica por el ajuste vigente del contrato con ese tipo (la base admite uno
+    /// solo) y lleva la capa con que lo marca la función. Los equivalentes son los tipos que cubren el nivel además del suyo.
     /// </summary>
     private List<Nivel> Resolver(DatosTce datos, Guid? sujetoId) =>
     [
@@ -589,11 +650,17 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
            from entidad in Enum.GetValues<EntidadRequisito>()
            from efectivo in ResolverContrato(datos, contrato, entidad, sujetoId)
            from nivel in efectivo.Niveles
-           where nivel.Requisito is not null
            select new Nivel(
-               contrato.Id, Clave(nivel.Requisito!.Id), efectivo.Entidad.ToString(), efectivo.TipoDocumentoId, nivel.Capa!.Value.ToString(),
-               Vigencias(nivel.Vigencias), nivel.ToleranciaDias, nivel.BloqueaAcceso),
+               contrato.Id,
+               nivel.Requisito is { } requisito ? Clave(requisito.Id) : Clave(Inclusion(datos, contrato.Id, efectivo.TipoDocumentoId)),
+               efectivo.Entidad.ToString(), efectivo.TipoDocumentoId, nivel.Capa?.ToString() ?? CapaIncluidoEnContrato,
+               Vigencias(nivel.Vigencias), nivel.ToleranciaDias, nivel.BloqueaAcceso,
+               Equivalentes(nivel.TiposQueLoCubren.Where(t => t != efectivo.TipoDocumentoId).Select(t => datos.NombresTipo[t]))),
     ];
+
+    private Guid Inclusion(DatosTce datos, Guid contrato, Guid tipo) =>
+        datos.Ajustes.Single(a => a.ContratoAccesoId == contrato && a.Clase == ClaseAjusteRequisito.Incluir
+                                  && a.TipoDocumentoId == tipo && a.EstaVigente(_hoy)).Id;
 
     private List<(Guid Contrato, string Clave)> Quitados(DatosTce datos, Guid? sujetoId) =>
     [
@@ -647,7 +714,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             contratos, capas,
             await contexto.ExcepcionesRequisito.AsNoTracking().Where(e => contratoIds.Contains(e.ContratoAccesoId)).ToListAsync(),
             await contexto.EquivalenciasDocumentales.AsNoTracking().ToListAsync(),
-            await contexto.AjustesRequisitoContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId)).ToListAsync());
+            await contexto.AjustesRequisitoContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId)).ToListAsync(),
+            await contexto.TiposDocumento.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Nombre));
     }
 
     private async Task<List<Leida>> LeerComoRuntimeAsync(Guid tenant, Guid usuario)
@@ -661,7 +729,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         await using var comando = new NpgsqlCommand(
             """
             SELECT "ContratoAccesoId", "RequisitoId", "TipoDocumentoId", "Entidad", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
-                   "BloqueaAcceso", "CapaPlantilla", "ModoVigenciaAdicional", "VigenciaMesesAdicional", "NoAplicaSujetoIds"
+                   "BloqueaAcceso", "CapaPlantilla", "ModoVigenciaAdicional", "VigenciaMesesAdicional", "NoAplicaSujetoIds",
+                   "TiposEquivalentesNombres", "TiposContratacion"
               FROM public.app_inbound_tec_requerimientos();
             """, conexion, transaccion);
         var filas = new List<Leida>();
@@ -672,7 +741,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                 lector.GetGuid(0), lector.GetGuid(1), lector.GetGuid(2), lector.GetString(3), lector.GetString(4),
                 lector.IsDBNull(5) ? null : lector.GetInt32(5), lector.IsDBNull(6) ? null : lector.GetInt32(6), lector.GetBoolean(7),
                 lector.GetString(8), lector.IsDBNull(9) ? null : lector.GetString(9), lector.IsDBNull(10) ? null : lector.GetInt32(10),
-                lector.GetFieldValue<Guid[]>(11)));
+                lector.GetFieldValue<Guid[]>(11), lector.GetFieldValue<string[]>(12), lector.GetInt32(13)));
         }
 
         return filas;

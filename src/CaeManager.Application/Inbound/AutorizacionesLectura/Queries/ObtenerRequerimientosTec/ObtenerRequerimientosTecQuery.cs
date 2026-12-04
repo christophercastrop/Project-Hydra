@@ -45,6 +45,14 @@ public enum EstadoRequerimientoTecSinVeredicto
 /// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
 /// <param name="DocumentoVencimiento">El vencimiento del documento vigente propio, si vence en una fecha.</param>
 /// <param name="DocumentosVigentes">Cuántos documentos vigentes propios del tipo tiene el sujeto.</param>
+/// <param name="RequisitoId">
+/// El requisito de plantilla o, en un requisito incluido en el contrato (<see cref="RequisitoTecDto.CapaExigenciaContrato"/>),
+/// el ajuste «Incluir»: lo que identifica el nivel en la lectura X-2 (<see cref="RequisitoTecDto.RequisitoId"/>).
+/// </param>
+/// <param name="TiposEquivalentesNombres">
+/// Los tipos que «también valen» (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>): solo texto, no cuentan para
+/// <paramref name="Estado"/> ni para <paramref name="DocumentosVigentes"/>.
+/// </param>
 public sealed record RequerimientoTecDto(
     Guid Id,
     Guid ContratoAccesoId,
@@ -64,7 +72,8 @@ public sealed record RequerimientoTecDto(
     EstadoDocumento? EstadoDocumento,
     DateOnly? DocumentoVencimiento,
     int DocumentosVigentes,
-    bool EsAptitudMedica);
+    bool EsAptitudMedica,
+    IReadOnlyList<string>? TiposEquivalentesNombres = null);
 
 /// <summary>
 /// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: requisito × sujeto asignado × documento vigente
@@ -72,8 +81,9 @@ public sealed record RequerimientoTecDto(
 ///
 /// <para>
 /// <b>Qué requisitos.</b> Los niveles de la lectura inversa X-2 (<see cref="ILectorRequerimientosTec"/>), que ya aplica D10 y
-/// las capas y reglas de la aptitud del Tenant TCE (B-15b): Actividades y riesgos Validados del contrato, país de la Empresa
-/// contratista, «No aplica» para todos y «Modificar». Una fila por nivel: la fusión «Cubre N niveles» aún no se hace aquí.
+/// las capas y reglas de la aptitud del Tenant TCE (B-15b y segundo corte de X-2): Actividades y riesgos Validados del contrato,
+/// país de la Empresa contratista, «No aplica» para todos, «Modificar» e «Incluir» (un requisito incluido en el contrato, que
+/// la pantalla enseña como «Exigencia del contrato»). Una fila por nivel: la fusión «Cubre N niveles» aún no se hace aquí.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
 /// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
 /// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
@@ -88,7 +98,9 @@ public sealed record RequerimientoTecDto(
 /// <b>Con qué documento.</b> El documento vigente propio de un tipo del catálogo del Tenant TEC con el mismo nombre exacto
 /// (D1), no eliminado, no anonimizado, no sustituido, no vencido y que la lectura del Tenant TCE podría ver (fuera de la
 /// categoría especial de salud salvo el tipo de solo conclusión de aptitud). Si el requisito pide un documento específico
-/// del Tenant TCE o del Centro, un documento propio general no lo cubre: todavía no hay cómo marcar uno específico.
+/// del Tenant TCE o del Centro, un documento propio general no lo cubre: todavía no hay cómo marcar uno específico. Un
+/// documento de un tipo equivalente no cuenta: los equivalentes solo se nombran («Solo texto "también vale"», decisión del
+/// 2026-12-03, mientras la lectura X-1 del Tenant TCE no cuente equivalencias).
 /// </para>
 ///
 /// <para>
@@ -243,8 +255,10 @@ public class ObtenerRequerimientosTecQueryHandler(
         bool EsAptitud(string nombre) =>
             tiposPropios.Any(t => string.Equals(t.Nombre, nombre, StringComparison.Ordinal) && t.SoloConclusionAptitud);
 
-        // shortcut: el Tenant TEC no ve los requisitos incluidos en el contrato ni la fusión «cubre N niveles» ni las
-        // equivalencias, segundo corte de X-2 pendiente de decisión sobre la clave del requerimiento.
+        // shortcut: sin la fusión «Cubre N niveles»: el requerimiento sigue siendo el trío (contrato, nivel, sujeto) y no
+        // (contrato, tipo de documento del Tenant TCE, sujeto), la clave que Chris decidió el 2026-12-03; dos niveles que piden
+        // el mismo tipo salen como dos requerimientos. Lo cambia el incremento que mueva la clave en esta Query, la subida y la
+        // pantalla.
         var resultado = new List<RequerimientoTecDto>();
         foreach (var requisito in requisitos)
         {
@@ -296,7 +310,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             requisito.TenantTceNombre, requisito.ClienteEmpresarialNombre, requisito.CentroNombre, requisito.TipoDocumentoNombre,
             requisito.Criterio, requisito.CapaPlantilla, requisito.BloqueaAcceso, empresaNombre, sujetoNombre,
             documento is null ? EstadoRequerimientoTecSinVeredicto.PendienteDeSubir : EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
-            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0, esAptitud);
+            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0, esAptitud, requisito.TiposEquivalentesNombres ?? []);
 
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos);
 }

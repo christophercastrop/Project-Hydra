@@ -7,16 +7,17 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// La lectura inversa X-2 de la demo Inbound (<c>app_inbound_tec_requerimientos()</c>) sin base de datos: el texto de la
-/// definición vigente (<see cref="AlineaLecturaRequerimientosTecConCapas"/>, B-15b) que una revisión podría romper sin ponerla
-/// en rojo en local. El comportamiento bajo <c>cae_app_runtime</c> lo miden <c>RequerimientosTecBajoRuntimeTests</c> y
-/// <c>RequerimientosTecPorCapasBajoRuntimeTests</c> en la suite de integración (solo en CI).
+/// definición vigente (<see cref="LecturaRequerimientosTecConInclusionesYEquivalencias"/>, segundo corte de X-2) que una revisión
+/// podría romper sin ponerla en rojo en local. El comportamiento bajo <c>cae_app_runtime</c> lo miden
+/// <c>RequerimientosTecBajoRuntimeTests</c>, <c>RequerimientosTecPorCapasBajoRuntimeTests</c> y
+/// <c>RequerimientosTecParidadConResolucionPorCapasTests</c> en la suite de integración (solo en CI).
 /// </summary>
 public class LecturaRequerimientosTecTests
 {
-    private static string Up => new AlineaLecturaRequerimientosTecConCapas()
+    private static string Up => new LecturaRequerimientosTecConInclusionesYEquivalencias()
         .UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
 
-    private static string Down => new AlineaLecturaRequerimientosTecConCapas()
+    private static string Down => new LecturaRequerimientosTecConInclusionesYEquivalencias()
         .DownOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
 
     private static string Cuerpo
@@ -40,12 +41,46 @@ public class LecturaRequerimientosTecTests
     }
 
     [Fact]
-    public void Down_vuelve_a_la_definicion_por_participacion_anterior_con_sus_permisos()
+    public void Down_vuelve_a_la_definicion_por_capas_anterior_con_sus_permisos()
     {
-        // La que dejó LecturaInboundPorParticipacion: el texto de AnadeLecturaRequerimientosTec con el filtro por participación.
-        Down.Should().Be("DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec
-            .Replace(LecturaInboundPorParticipacion.FiltroPorContrato, LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, StringComparison.Ordinal));
-        Down.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;");
+        // La que dejó AlineaLecturaRequerimientosTecConCapas (primer corte de B-15b), que ya borra la función y la vuelve a crear.
+        Down.Should().Be(AlineaLecturaRequerimientosTecConCapas.RedefineFuncionRequerimientosTec);
+        Down.Should().StartWith("DROP FUNCTION public.app_inbound_tec_requerimientos();")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime;");
+
+        // Y el de B-15b sigue volviendo a la que dejó LecturaInboundPorParticipacion: el texto de AnadeLecturaRequerimientosTec
+        // con el filtro por participación.
+        new AlineaLecturaRequerimientosTecConCapas().DownOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql
+            .Should().Be("DROP FUNCTION public.app_inbound_tec_requerimientos();\n" + AnadeLecturaRequerimientosTec.CreaFuncionRequerimientosTec
+                .Replace(LecturaInboundPorParticipacion.FiltroPorContrato, LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Un_Incluir_sale_si_es_del_contrato_vigente_hoy_y_sin_borrar_con_la_capa_de_exigencia_del_contrato()
+    {
+        // Las dos ramas (niveles de plantilla e «Incluir») parten de los mismos contratos: el filtro de contratos se escribe una
+        // vez, en el CTE, y ninguna rama vuelve a leer ContratosAcceso.
+        Regex.Matches(Cuerpo, Regex.Escape("FROM public.\"ContratosAcceso\" c")).Should().ContainSingle();
+        Regex.Matches(Cuerpo, @"\bFROM c\b").Should().HaveCount(2);
+        Regex.Matches(Cuerpo, @"\bUNION ALL\b").Should().ContainSingle();
+        Cuerpo.Should().Contain("ON ai.\"TenantId\" = c.\"TenantId\" AND ai.\"ContratoAccesoId\" = c.\"Id\"")
+            .And.Contain("WHERE ai.\"Clase\" = 'Incluir' AND ai.\"TipoDocumentoId\" IS NOT NULL AND ai.\"Entidad\" IS NOT NULL")
+            .And.Contain("AND NOT ai.\"EstaEliminado\"")
+            .And.Contain("AND ai.\"VigenteDesde\" <= v_hoy AND (ai.\"VigenteHasta\" IS NULL OR v_hoy <= ai.\"VigenteHasta\")")
+            .And.Contain("'ExigenciaContrato'::text")
+            // Falla cerrado como NivelIncluido: sin modo, «Lo pone el documento»; sin bloqueo, bloquea.
+            .And.Contain("COALESCE(ai.\"ModoVigencia\"::text, 'LaPoneElDocumento')")
+            .And.Contain("COALESCE(ai.\"BloqueaAcceso\", true)");
+    }
+
+    [Fact]
+    public void Las_equivalencias_salen_como_nombres_y_solo_las_activas_sin_borrar_del_propio_requisito()
+    {
+        Cuerpo.Should().Contain("FROM public.\"EquivalenciasDocumentales\" eq")
+            .And.Contain("JOIN public.\"TiposDocumento\" tq ON tq.\"TenantId\" = eq.\"TenantId\" AND tq.\"Id\" = eq.\"TipoDocumentoId\"")
+            .And.Contain("WHERE eq.\"TenantId\" = r.\"TenantId\" AND eq.\"RequisitoId\" = r.\"Id\" AND eq.\"Activa\" AND NOT eq.\"EstaEliminado\"")
+            .And.Contain("AND eq.\"TipoDocumentoId\" <> r.\"TipoDocumentoId\"");
+        Regex.Matches(Cuerpo, Regex.Escape("\"EquivalenciasDocumentales\"")).Should().ContainSingle("el «Incluir» no tiene equivalencias");
     }
 
     [Fact]
@@ -149,9 +184,10 @@ public class LecturaRequerimientosTecTests
             "ContratoAccesoId", "TenantTceNombre", "CentroId", "CentroNombre", "ClienteEmpresarialNombre", "RequisitoId",
             "TipoDocumentoId", "TipoDocumentoNombre", "Entidad", "Criterio", "ModoVigencia", "VigenciaMeses", "ToleranciaDias",
             "BloqueaAcceso", "AmbitoDocumento", "CapaPlantilla", "SePideA", "TiposContratacion", "ModoVigenciaAdicional",
-            "VigenciaMesesAdicional", "NoAplicaSujetoIds");
+            "VigenciaMesesAdicional", "NoAplicaSujetoIds", "TiposEquivalentesNombres");
         Cuerpo.Should().NotContainAny("Usuario", "Gestor", "Email", "Correo", "NombreCompleto", "Ejecutivo", "AspNetUsers",
-            "Motivo", "AutorizadoPor", "DocumentoRespaldo", "\"ActividadId\" AS", "\"RiesgoId\" AS");
+            "Motivo", "AutorizadoPor", "DocumentoRespaldo", "\"ActividadId\" AS", "\"RiesgoId\" AS", "\"AutorUsuarioId\"");
+        // De una equivalencia solo sale el nombre del tipo: ni su id ni el de la equivalencia.
         columnas.Should().NotContain("Origen").And.NotContain("Equivalencia");
     }
 }
