@@ -415,6 +415,8 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants desde el propio servicio, un CreateScope por Tenant beneficiario, mismo patrón que CierreEventosTerminadosHostedService (2026-10-18: cierre mensual del Cuadro de dirección)"),
         ["src/CaeManager.Infrastructure/EstadoMaterializado/ColaEstadoMaterializadoHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón que CierreEventosTerminadosHostedService (2026-10-24: cola y relleno del estado materializado, PR 4b)"),
+        ["src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs"] =
+            new(Categoria.JobDeFondoSobreEnumeracionPropia, "5 llamadas — tenantId del bucle de DespachadorBandejaSalidaHostedService, que recorre todos los Tenants desde el propio servicio; un ámbito y un CreateScope por fase (reclamo, lectura, cada suscriptor, cierre y anotación del fallo de un evento aislado del lote) del despacho de la bandeja de salida de ese Tenant propietario (IN-41b), nunca de un parámetro de petición"),
         ["src/CaeManager.Infrastructure/EstadoMaterializado/CambioDeDiaEstadoMaterializadoHostedService.cs"] =
             new(Categoria.JobDeFondoSobreEnumeracionPropia, "tenantId del bucle que recorre todos los Tenants desde el propio servicio, un CreateScope por Tenant propietario, mismo patrón y misma identidad que ColaEstadoMaterializadoHostedService (2026-10-24: pasada de medianoche, reposición y cotejo nocturno del estado materializado, PR 5)"),
         ["src/CaeManager.Infrastructure/EstadoMaterializado/EncoladoTrasAmbitoSinRecalculo.cs"] =
@@ -660,6 +662,9 @@ public class LlamadasAAmbitoTenantExplicitoCongeladasTests
         var conteoEsperado = new Dictionary<string, int>
         {
             ["src/CaeManager.Infrastructure/DocumentosIa/ProcesadorAnalisisDocumentoHostedService.cs"] = 3,
+            // Las cinco con el Tenant del bucle del servicio de fondo: reclamo, lectura del evento, cada suscriptor, cierre y
+            // anotación del fallo de un evento cuya lectura o cierre lanzó.
+            ["src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs"] = 5,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Integraciones/IngestaWebhookWhatsAppHostedService.cs"] = 4,
             ["src/CaeManager.Infrastructure/Retencion/RetencionHostedService.cs"] = 3,

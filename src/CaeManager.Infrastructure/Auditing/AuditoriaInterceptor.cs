@@ -529,6 +529,12 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             // acción (una Empresa con 800 Centros) en una tabla que se conserva 5 años.
             if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.EstadoMaterializado.EstadoRequisito).Namespace) continue;
 
+            // Bandeja de salida (IN-41; diseño REC-022, D-4 opción a): por el mismo motivo. El hecho lo produce una acción
+            // que ya se audita en su transacción; auditar además el evento copiaría su payload a una tabla de 5 años, y cada
+            // reclamo, despacho o fallo del servicio de fondo metería filas «Modificado» sin valor. Las marcas de procesado
+            // tampoco: el efecto del suscriptor se audita por sí mismo si es de dominio.
+            if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.BandejaSalida.EventoBandejaSalida).Namespace) continue;
+
             var esDominio = entrada.Entity.GetType().Namespace?.StartsWith("CaeManager.Domain", StringComparison.Ordinal) == true;
             var esIdentidadAuditada = TiposDeIdentidadAuditados.ContainsKey(entrada.Entity.GetType());
             if (!esDominio && !esIdentidadAuditada) continue;

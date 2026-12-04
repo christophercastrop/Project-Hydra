@@ -166,6 +166,7 @@ public class DetectorEstadoMaterializadoTests
             "TrabajoAnalisisDocumentoRepository.cs",   // reclama un trabajo de IA; no toca entradas
             "GeneradorExportacionCompletaHostedService.cs", // reclama una solicitud de exportación (#2008) y abre la foto de solo lectura del núcleo; no toca entradas
             "EventoWebhookRepository.cs",              // registra un webhook; no toca entradas
+            "DespachadorBandejaSalida.cs",             // reclama un lote de la bandeja de salida (IN-41b); no toca entradas. Cada suscriptor va por ITransaccionDeComando
             "TransicionLineaBaseCompactada.cs",        // migraciones, conexión propia
             "ReparacionAdjuntosTemporales.cs",         // modo manual: solo cambia rutas de adjuntos, ninguna entrada del cálculo
         };
