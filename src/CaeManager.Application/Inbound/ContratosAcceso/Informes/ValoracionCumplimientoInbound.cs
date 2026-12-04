@@ -13,12 +13,24 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// <summary>
 /// El valor de un requisito obligatorio para un sujeto de un contrato de acceso: la Empresa contratista
 /// (<see cref="TrabajadorOrigenId"/> nulo) o uno de sus Trabajadores. <see cref="TipoDocumentoId"/> es el tipo por el que el
-/// valorador lo exige (uno por tipo, B-15a); <see cref="TiposQueLoAcreditan"/>, ese tipo y los de sus niveles con sus
-/// equivalencias activas, los mismos con los que el valorador acepta una evidencia.
+/// valorador lo exige (uno por tipo, B-15a); <see cref="TiposPorNivel"/>, por cada nivel que lo exige y en su orden, los tipos con
+/// los que el valorador acepta una evidencia para ese nivel: el del requisito y las equivalencias activas que apuntan a ese nivel
+/// (<see cref="ResolucionRequisitosPorCapas"/>). Los tipos no se juntan entre niveles: el valorador valora cada nivel con los suyos
+/// y se queda con el peor, así que un tipo equivalente de un nivel no acredita otro nivel que no lo admite.
 /// </summary>
 internal sealed record RequisitoDeSujetoInbound(
     Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado,
-    IReadOnlySet<Guid> TiposQueLoAcreditan);
+    IReadOnlyList<IReadOnlySet<Guid>> TiposPorNivel)
+{
+    /// <summary>
+    /// IN-D7: lo subido sin validar cubre el requisito si cada nivel que lo exige tiene algo subido de un tipo de ese nivel
+    /// (<paramref name="subidoDelTipo"/> dice si hay una entrada pendiente de veredicto de ese tipo para este contrato y este
+    /// sujeto). Si un nivel no tiene nada suyo subido, ese nivel seguiría sin acreditar tras el veredicto y el requisito se reclama.
+    /// Sin niveles («No aplica» en todos) no lo cubre nada: el valorador ya lo da por cumplido.
+    /// </summary>
+    public bool LoCubreLoSubidoSinValidar(Func<Guid, bool> subidoDelTipo) =>
+        TiposPorNivel.Count > 0 && TiposPorNivel.All(tipos => tipos.Any(subidoDelTipo));
+}
 
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>
 internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
@@ -117,16 +129,25 @@ internal static class ValoracionCumplimientoInbound
     public static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
 
     /// <summary>
-    /// Evalúa con el valorador y pega a cada resultado su tipo y su sujeto. <see cref="ValoradorRequisitoInbound.Evaluar"/>
-    /// devuelve un resultado por requisito exigido y en su orden.
+    /// Evalúa con el valorador y pega a cada resultado su tipo, su sujeto y los tipos de cada nivel.
+    /// <see cref="ValoradorRequisitoInbound.Evaluar"/> devuelve un resultado por requisito exigido y en su orden; si no devuelve
+    /// tantos como exigidos, se falla en vez de emparejar mal o perder requisitos en silencio.
     /// </summary>
     private static List<RequisitoDeSujetoInbound> Valorar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy,
-        SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null) =>
-        exigidos
-            .Zip(ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas))
-            .Select(par => new RequisitoDeSujetoInbound(
-                par.First.TipoDocumentoId, trabajadorId, trabajadorNombre, par.Second,
-                par.First.Niveles.SelectMany(n => n.Tipos).Append(par.First.TipoDocumentoId).ToHashSet()))
+        SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null)
+    {
+        var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas);
+        if (valorados.Count != exigidos.Count)
+        {
+            throw new InvalidOperationException(
+                $"El valorador devolvió {valorados.Count} resultados para {exigidos.Count} requisitos exigidos.");
+        }
+
+        return exigidos
+            .Select((exigido, i) => new RequisitoDeSujetoInbound(
+                exigido.TipoDocumentoId, trabajadorId, trabajadorNombre, valorados[i],
+                exigido.Niveles.Select(IReadOnlySet<Guid> (n) => n.Tipos).ToList()))
             .ToList();
+    }
 }
