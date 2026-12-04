@@ -2,6 +2,8 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -260,30 +262,79 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         documentos.Should().Be(9);
     }
 
+    /// <summary>
+    /// La lectura de B-09a2 que la cola de validación del Tenant TCE exige y la siembra deja en Montajes Moncayo: su
+    /// consentimiento único sin revocar, la confirmación vigente del Tenant TCE y la asignación de sus Trabajadores al contrato
+    /// y a su Centro (dos vigentes al Activo y una retirada al Finalizado). Concede además, solo para el menú y Requerimientos
+    /// del Tenant TEC hasta B-09b, la autorización M1 de cada contrato (vigente la del Activo, revocada la del Finalizado),
+    /// que ya no da lectura entre Tenants; ningún otro Tenant TEC concede ninguna.
+    /// </summary>
     [Fact]
-    public async Task Montajes_Moncayo_autoriza_la_lectura_del_contrato_activo_y_revoco_la_del_finalizado()
+    public async Task Montajes_Moncayo_consiente_la_lectura_asigna_dos_Trabajadores_al_contrato_activo_y_retiro_el_del_finalizado()
     {
         var tceId = (await IdsAsync(InboundDemoSeeder.NombreTenantTce)).Single();
+        var usuarioId = await UsuarioIdAsync(InboundDemoSeeder.EmailUsuarioMoncayo);
         var contratos = await EnTenantAsync(InboundDemoSeeder.NombreTenantTce, db =>
-            db.ContratosAcceso.ToDictionaryAsync(c => c.Notas!, c => c.Id));
+            db.ContratosAcceso.Where(c => c.Notas != null).Select(c => new { c.Notas, c.Id, c.CentroId })
+                .ToDictionaryAsync(c => c.Notas!, c => (c.Id, c.CentroId)));
+        var activo = contratos[InboundDemoSeeder.Contratos.MoncayoActivo];
+        var finalizado = contratos[InboundDemoSeeder.Contratos.MoncayoFinalizado];
 
         await EnTenantAsync(InboundDemoSeeder.NombreTenantMoncayo, async db =>
         {
+            var consentimiento = await db.ConsentimientosLecturaDocumental.SingleAsync();
+            consentimiento.EstaRevocado.Should().BeFalse();
+            consentimiento.OtorgadoPorUsuarioId.Should().Be(usuarioId, "lo da el Usuario único, el Administrador del Tenant TEC");
+            consentimiento.VersionTexto.Should().Be(InboundDemoSeeder.VersionTextoConsentimiento);
+
+            var confirmacion = await db.ConfirmacionesTenantTce.SingleAsync();
+            confirmacion.TenantTceId.Should().Be(tceId);
+            confirmacion.Estado.Should().Be(EstadoConfirmacionTenantTce.Confirmado);
+            confirmacion.SustituidaEnUtc.Should().BeNull();
+
+            var asignaciones = await db.AsignacionesTrabajadorContratoAcceso.ToListAsync();
+            asignaciones.Should().HaveCount(3).And.OnlyContain(a => a.TenantTceId == tceId && a.AsignadaPorUsuarioId == usuarioId);
+
+            var alActivo = asignaciones.Where(a => a.ContratoAccesoId == activo.Id).ToList();
+            alActivo.Should().HaveCount(2).And.OnlyContain(a => a.EstaVigente && a.CentroId == activo.CentroId);
+            alActivo.Select(a => a.TrabajadorId).Should().OnlyHaveUniqueItems();
+
+            var alFinalizado = asignaciones.Single(a => a.ContratoAccesoId == finalizado.Id);
+            alFinalizado.EstaVigente.Should().BeFalse("la obra del contrato Finalizado terminó");
+            alFinalizado.CentroId.Should().Be(finalizado.CentroId);
+            alActivo.Select(a => a.TrabajadorId).Should().NotContain(alFinalizado.TrabajadorId);
+
+            // La M1 de la presentación del Tenant TEC (shortcut hasta B-09b): la del Activo vigente hoy, con los Documentos de
+            // Empresa y los mismos dos Trabajadores; la del Finalizado revocada, con el Trabajador retirado.
             var autorizaciones = await db.AutorizacionesLecturaDocumental.ToListAsync();
             autorizaciones.Should().HaveCount(2).And.OnlyContain(a => a.TenantDestinatarioId == tceId);
+            var m1Activo = autorizaciones.Single(a => a.ContratoAccesoId == activo.Id);
+            m1Activo.EstaRevocada.Should().BeFalse();
+            m1Activo.IncluyeDocumentosEmpresa.Should().BeTrue();
+            (await db.AutorizacionesLecturaDocumental.Where(a => a.Id == m1Activo.Id)
+                .AnyAsync(AutorizacionLecturaDocumental.EstaVigenteEn(DiaDeNegocio.Hoy())))
+                .Should().BeTrue("el menú «Mis Clientes» y Requerimientos del Tenant TEC la exigen vigente hoy");
+            var m1Finalizado = autorizaciones.Single(a => a.ContratoAccesoId == finalizado.Id);
+            m1Finalizado.EstaRevocada.Should().BeTrue();
 
-            var vigente = autorizaciones.Single(a => a.ContratoAccesoId == contratos[InboundDemoSeeder.Contratos.MoncayoActivo]);
-            vigente.EstaRevocada.Should().BeFalse();
-            vigente.IncluyeDocumentosEmpresa.Should().BeTrue();
-            (await db.AutorizacionesLecturaTrabajadores.CountAsync(t => t.AutorizacionId == vigente.Id)).Should().Be(2);
-
-            autorizaciones.Single(a => a.ContratoAccesoId == contratos[InboundDemoSeeder.Contratos.MoncayoFinalizado])
-                .EstaRevocada.Should().BeTrue();
+            var trabajadoresM1 = await db.AutorizacionesLecturaTrabajadores.ToListAsync();
+            trabajadoresM1.Where(t => t.AutorizacionId == m1Activo.Id).Select(t => t.TrabajadorId)
+                .Should().BeEquivalentTo(alActivo.Select(a => a.TrabajadorId));
+            trabajadoresM1.Where(t => t.AutorizacionId == m1Finalizado.Id).Select(t => t.TrabajadorId)
+                .Should().BeEquivalentTo([alFinalizado.TrabajadorId]);
             return 0;
         });
 
         foreach (var otro in new[] { InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano })
-            (await EnTenantAsync(otro, db => db.AutorizacionesLecturaDocumental.CountAsync())).Should().Be(0, $"{otro} no autoriza ninguna lectura");
+            (await EnTenantAsync(otro, async db => new[]
+            {
+                await db.ConsentimientosLecturaDocumental.CountAsync(),
+                await db.ConfirmacionesTenantTce.CountAsync(),
+                await db.AsignacionesTrabajadorContratoAcceso.CountAsync(),
+                await db.AutorizacionesLecturaDocumental.CountAsync(),
+            })).Should().OnlyContain(n => n == 0, $"{otro} no consiente ninguna lectura ni concede autorizaciones M1");
+        (await EnTenantAsync(InboundDemoSeeder.NombreTenantTce, db => db.AutorizacionesLecturaDocumental.CountAsync()))
+            .Should().Be(0, "el Tenant TCE no concede autorizaciones M1");
     }
 
     [Fact]
@@ -298,8 +349,8 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     }
 
     /// <summary>
-    /// Ni filas nuevas ni UPDATE: además de contar filas, compara los sellos de concurrencia de las cuentas y las versiones de
-    /// las autorizaciones, y cuenta el registro de auditoría de los cuatro Tenants, que recoge cualquier escritura auditada.
+    /// Ni filas nuevas ni UPDATE: además de contar filas, compara los sellos de concurrencia de las cuentas y el estado de
+    /// revocación o retirada del consentimiento, la confirmación y las asignaciones, y cuenta el registro de auditoría de los cuatro Tenants, que recoge cualquier escritura auditada.
     /// </summary>
     [Fact]
     public async Task Una_segunda_siembra_no_escribe_nada()
@@ -385,9 +436,16 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         var tenants = await IdsAsync([.. InboundDemoSeeder.NombresTenants]);
         var cuentas = await bootstrap.Users.IgnoreQueryFilters().Where(u => tenants.Contains(u.TenantId))
             .Select(u => new { u.Id, Sello = u.ConcurrencyStamp + "|" + u.SecurityStamp + "|" + u.TwoFactorEnabled }).ToListAsync();
-        var autorizaciones = await bootstrap.AutorizacionesLecturaDocumental.IgnoreQueryFilters().Where(a => tenants.Contains(a.TenantId))
-            .Select(a => new { a.Id, Sello = a.Version.ToString() + "|" + a.RevocadaEnUtc }).ToListAsync();
-        return cuentas.Select(c => (c.Id, c.Sello)).Concat(autorizaciones.Select(a => (a.Id, a.Sello)))
+        var consentimientos = await bootstrap.ConsentimientosLecturaDocumental.IgnoreQueryFilters().Where(c => tenants.Contains(c.TenantId))
+            .Select(c => new { c.Id, Sello = "consentimiento|" + c.RevocadoEnUtc }).ToListAsync();
+        var asignaciones = await bootstrap.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().Where(a => tenants.Contains(a.TenantId))
+            .Select(a => new { a.Id, Sello = "asignacion|" + a.RetiradaEnUtc }).ToListAsync();
+        var confirmaciones = await bootstrap.ConfirmacionesTenantTce.IgnoreQueryFilters().Where(c => tenants.Contains(c.TenantId))
+            .Select(c => new { c.Id, Sello = "confirmacion|" + c.SustituidaEnUtc }).ToListAsync();
+        return cuentas.Select(c => (c.Id, c.Sello))
+            .Concat(consentimientos.Select(c => (c.Id, c.Sello)))
+            .Concat(confirmaciones.Select(c => (c.Id, c.Sello)))
+            .Concat(asignaciones.Select(a => (a.Id, a.Sello)))
             .ToDictionary(x => x.Id, x => x.Sello!);
     }
 
@@ -413,6 +471,9 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
             ["Plantillas"] = await bootstrap.PlantillasRequisitos.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
             ["Autorizaciones"] = await bootstrap.AutorizacionesLecturaDocumental.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
             ["AutorizacionesTrabajador"] = await bootstrap.AutorizacionesLecturaTrabajadores.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
+            ["ConsentimientosLectura"] = await bootstrap.ConsentimientosLecturaDocumental.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
+            ["ConfirmacionesTenantTce"] = await bootstrap.ConfirmacionesTenantTce.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
+            ["AsignacionesTrabajadorContrato"] = await bootstrap.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.TenantId)),
             ["Carteras"] = await bootstrap.AsignacionesCartera.IgnoreQueryFilters().CountAsync(e => tenants.Contains(e.PropietarioTenantId)),
         };
     }
@@ -437,6 +498,46 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         using (AmbitoTenantExplicito.Establecer(tenantId))
             return await leer(contexto);
+    }
+}
+
+/// <summary>
+/// <b>La retirada del Tenant TEC de la siembra se lleva la lectura de B-09a2</b>, en una base aparte (retira un Tenant, así que
+/// no comparte la del resto de pruebas de la siembra). El consentimiento, la confirmación y las asignaciones son
+/// <c>EntidadConTenant</c>: las alcanza el barrido genérico de <see cref="RetiradaTenantDemoService"/>, y las asignaciones
+/// tienen FK compuesta Restrict hacia los Trabajadores, que caen en el mismo guardado. Ni las tres tablas ni su FK bloquean la
+/// retirada, y los otros Tenants TEC conservan lo suyo.
+/// </summary>
+public class InboundDemoSeederRetiradaTests(InboundDemoSeederFixture fixture) : IClassFixture<InboundDemoSeederFixture>
+{
+    [Fact]
+    public async Task Retirar_el_Tenant_TEC_borra_su_consentimiento_su_confirmacion_y_sus_asignaciones_sin_chocar_con_la_FK()
+    {
+        Guid moncayoId, riberaId;
+        await using (var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear())
+        {
+            moncayoId = await bootstrap.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
+            riberaId = await bootstrap.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantRibera).Select(t => t.Id).SingleAsync();
+
+            (await bootstrap.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().CountAsync(a => a.TenantId == moncayoId))
+                .Should().Be(3, "MEDIDO antes de retirar: la siembra deja sus tres asignaciones");
+        }
+
+        using (var ambito = fixture.Arnes.Servicios.CreateScope())
+        await using (var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear())
+        {
+            var validado = await RetiradaTenantDemoService.ValidarTenantRetirableAsync(
+                ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>(), moncayoId);
+            var retirar = () => RetiradaTenantDemoService.RetirarAsync(bootstrap, validado, NullLogger.Instance);
+            await retirar.Should().NotThrowAsync();
+        }
+
+        await using var lectura = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        (await lectura.ConsentimientosLecturaDocumental.IgnoreQueryFilters().CountAsync(c => c.TenantId == moncayoId)).Should().Be(0);
+        (await lectura.ConfirmacionesTenantTce.IgnoreQueryFilters().CountAsync(c => c.TenantId == moncayoId)).Should().Be(0);
+        (await lectura.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().CountAsync(a => a.TenantId == moncayoId)).Should().Be(0);
+        (await lectura.Trabajadores.IgnoreQueryFilters().CountAsync(t => t.TenantId == moncayoId)).Should().Be(0);
+        (await lectura.Trabajadores.IgnoreQueryFilters().CountAsync(t => t.TenantId == riberaId)).Should().Be(3, "el otro Tenant TEC no se toca");
     }
 }
 
@@ -764,7 +865,9 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
             "la cartera de la Gestora CAE no se vuelve a emitir");
         (await lectura.Trabajadores.IgnoreQueryFilters().CountAsync(t => t.TenantId == moncayoId)).Should().Be(3, "los dados de baja no se reponen");
         (await lectura.Documentos.IgnoreQueryFilters().CountAsync(d => d.TenantId == moncayoId)).Should().Be(9, "los dados de baja no se reponen");
-        (await lectura.AutorizacionesLecturaDocumental.IgnoreQueryFilters().CountAsync(a => a.TenantId == moncayoId)).Should().Be(2);
+        (await lectura.ConsentimientosLecturaDocumental.IgnoreQueryFilters().CountAsync(c => c.TenantId == moncayoId)).Should().Be(1);
+        (await lectura.ConfirmacionesTenantTce.IgnoreQueryFilters().CountAsync(c => c.TenantId == moncayoId)).Should().Be(1);
+        (await lectura.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().CountAsync(a => a.TenantId == moncayoId)).Should().Be(3);
     }
 
     [Fact]
