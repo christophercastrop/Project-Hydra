@@ -6,8 +6,9 @@ name: Desplegar
 # jobs exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`. Sin
 # ella, cada CI verde en main dispara este workflow, que termina con todos sus
 # jobs saltados. El 2026-12-04 Chris decidió volver a desplegar desde GitHub
-# con environments protegidos («Activar GitHub»), lo que revisa la opción A de
-# DECISION_LOG 5a6f320 (producción a mano y sin secretos de producción aquí).
+# con environments protegidos («Activar GitHub», DECISION_LOG eec55d7), lo que
+# revisa la opción A de DECISION_LOG 5a6f320 (producción a mano y sin secretos
+# de producción aquí).
 # Las tres condiciones que lo impedían están resueltas:
 #
 #   1. El environment `produccion` pide aprobación (revisor obligatorio
