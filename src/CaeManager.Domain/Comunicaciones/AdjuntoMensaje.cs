@@ -24,9 +24,13 @@ public class AdjuntoMensaje : EntidadConTenant, IVersionable
     public string ArchivoUrl { get; private set; } = string.Empty;
 
     /// <summary>
-    /// El proveedor de correo lo marcó como imagen en línea del cuerpo (una firma, una captura pegada), no como un
-    /// adjunto que el remitente adjuntó. Se fija al crearlo y no cambia; false en los salientes, en los sembrados y en
-    /// los ingeridos antes de que existiera. Un adjunto en línea se guarda igual que cualquier otro.
+    /// Imagen del cuerpo del correo (una firma, una captura pegada), no un adjunto que el remitente adjuntó. Solo lo es si
+    /// se cumplen las tres a la vez: Graph lo marca con <c>isInline</c>, su tipo es una imagen (<c>image/*</c>) y el HTML
+    /// del cuerpo del mismo mensaje cita su <c>contentId</c> como <c>cid:</c>. Ante la duda, el adjunto se muestra: el
+    /// <c>isInline</c> de Graph por sí solo no basta, porque también marca así un PDF de un correo en RTF o las fotos del
+    /// iPhone que el cuerpo no cita. Quien lo decide es la ingesta, no esta entidad, que solo guarda el resultado. Se fija
+    /// al crearlo y no cambia; false en los salientes, en los sembrados y en los ingeridos antes de que existiera. Un
+    /// adjunto en línea se guarda igual que cualquier otro.
     /// </summary>
     public bool IsInline { get; private set; }
 
