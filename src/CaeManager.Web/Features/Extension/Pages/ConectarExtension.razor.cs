@@ -44,6 +44,7 @@ public partial class ConectarExtension : CaeManager.Web.Components.PaginaInterac
     [Inject] private ISelloSeguridadCuenta Sellos { get; set; } = default!;
     [Inject] private IClienteActivoSeleccionado Seleccion { get; set; } = default!;
     [Inject] private ISesionOrigenExtension SesionOrigen { get; set; } = default!;
+    [Inject] private IGeneracionPoliticaExtension GeneracionesPolitica { get; set; } = default!;
     [Inject] private ILoggerFactory FabricaRegistro { get; set; } = default!;
     [Inject] private IDataProtectionProvider DataProtectionProvider { get; set; } = default!;
     [Inject] private PuertaAccesoDatos PuertaAccesoDatos { get; set; } = default!;
@@ -165,7 +166,7 @@ public partial class ConectarExtension : CaeManager.Web.Components.PaginaInterac
             // instance" que la puerta existe para evitar. Antes era deuda
             // registrada en IdentityEnComponentesPorLaPuertaDeAccesoADatosTests.
             var resultado = await PuertaAccesoDatos.EjecutarAsync(() =>
-                EmisorTokenExtension.EmitirAsync(usuarioId, SignInManagerCuentaDesactivada.LeerSid(estadoAutenticacion.User), estadoAutenticacion.User.FindFirst(UserManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value, UserManager, DataProtectionProvider, Sesiones, Sellos, Seleccion, FabricaRegistro, SesionOrigen.MarcasVigentes(estadoAutenticacion.User)));
+                EmisorTokenExtension.EmitirAsync(usuarioId, SignInManagerCuentaDesactivada.LeerSid(estadoAutenticacion.User), estadoAutenticacion.User.FindFirst(UserManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value, UserManager, DataProtectionProvider, Sesiones, Sellos, Seleccion, FabricaRegistro, SesionOrigen.MarcasVigentes(estadoAutenticacion.User), GeneracionesPolitica));
             if (resultado.EsFallido)
             {
                 _error = resultado.Error.Mensaje;

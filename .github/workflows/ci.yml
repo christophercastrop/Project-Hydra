@@ -64,7 +64,8 @@ jobs:
   # del GITHUB_TOKEN, con algún permiso `write` o en un workflow
   # `pull_request_target` se quedan en `ubuntu-latest` fijo, con un comentario
   # junto a su `runs-on`: todo deploy.yml, carga-staging.yml,
-  # integraciones-con-clave.yml, gobernanza-pr.yml, espejo-postgres.yml, el
+  # integraciones-con-clave.yml, gobernanza-pr.yml (lee la PR con el token;
+  # lo fija GobernanzaPrEjecutaElGuionDeLaBaseTests), espejo-postgres.yml, el
   # `escanear` de vigilancia-imagenes.yml, pr-huerfanas.yml,
   # etiquetar-fallo-cola.yml, vigilancia-avisos.yml y el `codeql` de
   # seguridad-codigo.yml. Los que pasan por RUNNER_LIGERO o RUNNER_PESADO solo
@@ -155,6 +156,12 @@ jobs:
   # Con el repositorio público los minutos alojados no cuentan, pero la cuenta
   # Free tiene un tope de 20 jobs simultáneos: con muchas PR a la vez lo que
   # marca el ritmo son los minutos-job de cada run, no su reloj.
+  #
+  # Los comentarios de este fichero que hablan de «required status checks», de
+  # «checks obligatorios», de la «protección de rama» o de la cola de fusión
+  # describen el diseño medido en HydraProyect, donde las tres existían. En el
+  # repositorio personal no hay ninguna: ese razonamiento solo vale si vuelven,
+  # y un job saltado o en rojo hoy no bloquea nada por sí mismo.
   #
   # Los tests de integración eran el camino crítico del CI: medido el
   # 2026-08-29, 1138 s de los 1354 s que duraba "Build, format y tests" —el
@@ -492,8 +499,10 @@ jobs:
       # ejecutan. Era de 40 min (~2,7× el bloque más lento medido, 14,7). En el
       # runner alojado de 2 núcleos del repositorio personal (2026-11-30, run
       # 46460518864) los bloques tardan 23,4 a 28,7 min, y el bloque 3 se cortó
-      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60:
-      # unas 2 veces el bloque más lento medido aquí. Un cuelgue real lo sigue
+      # a los 40 con 138 de 143 clases terminadas, sin cuelgue. Ahora son 60.
+      # Con el reparto de scripts/integracion-clases-fijadas.txt el bloque más
+      # lento medido aquí tardó 33,6 min (run 46478071298) y 41,8 (46489205667),
+      # así que el margen ronda 1,4 a 1,8 veces. Un cuelgue real lo sigue
       # cortando --blame-hang a los 10 min sin actividad. Con el runner propio
       # (RUNNER_PESADO) habrá que volver a medir y bajarlo.
       - name: Ejecutar el bloque
@@ -895,7 +904,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Node fijado a parche exacto. Sin caché de paquetes: la caché de
       # Actions es compartida entre ramas y aquí no ahorra casi nada.
@@ -948,12 +958,16 @@ jobs:
           EVENTO: ${{ github.event_name }}
           RAMA_BASE: ${{ github.base_ref }}
           SHA_BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
-          if [ "$EVENTO" = "merge_group" ]; then
-            git fetch --no-tags --depth=1 origin "$SHA_BASE_COLA"
-          else
-            git fetch --no-tags --depth=1 origin "$RAMA_BASE"
-          fi
+          set -euo pipefail
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          if [ "$EVENTO" = "merge_group" ]; then base="$SHA_BASE_COLA"; else base="$RAMA_BASE"; fi
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           mkdir -p "$RUNNER_TEMP/base"
           git archive FETCH_HEAD extension | tar -x -C "$RUNNER_TEMP/base"
 
@@ -1055,7 +1069,8 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Va en este job y no en uno propio porque este corre siempre, también
       # cuando `alcance` salta los tests: una PR ligera no se libra de la guarda.
@@ -1073,8 +1088,9 @@ jobs:
       - name: Probar la guarda del modelo de migración
         run: python3 scripts/verificar-modelo-migracion.tests.py
 
-      # Es lo único que sale de ZAP a un repositorio público, y seguridad-codigo.yml
-      # no es obligatorio: aquí un filtro roto sí bloquea la PR.
+      # Es lo único que sale de ZAP a los artefactos y resúmenes, que se escriben
+      # como públicos (ver la cabecera de seguridad-codigo.yml), y el job de ZAP no
+      # bloquea: aquí un filtro roto deja en rojo «Build, format y tests».
       - name: Probar el resumen publicable de ZAP
         run: python3 scripts/resumen-zap.tests.py
 
@@ -1084,11 +1100,17 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE_PR: ${{ github.event.pull_request.base.sha }}
           BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
           test -n "$base"
-          git fetch --no-tags --depth=1 origin "$base"
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 
@@ -1466,7 +1488,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # zizmor: ignore[artipacked] (motivo en .github/zizmor.yml)
+        with:
+          persist-credentials: false
 
       # Copia temprana del paso «Comprobar el orden de las migraciones» de
       # «Build, format y tests», con la misma base: `merge_group.base_sha` en la
@@ -1485,11 +1508,17 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE_PR: ${{ github.event.pull_request.base.sha }}
           BASE_COLA: ${{ github.event.merge_group.base_sha }}
+          TOKEN_FETCH: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENTO" = "merge_group" ]; then base="$BASE_COLA"; else base="$BASE_PR"; fi
           test -n "$base"
-          git fetch --no-tags --depth=1 origin "$base"
+          # Credencial solo para este fetch (el checkout no la persiste): ver
+          # «Credencial del fetch» en .github/zizmor.yml.
+          cabecera="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN_FETCH" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$cabecera" \
+            git fetch --no-tags --depth=1 origin "$base"
+          unset cabecera TOKEN_FETCH
           python3 scripts/verificar-orden-migraciones.py "$base" HEAD
           python3 scripts/verificar-modelo-migracion.py "$base" HEAD
 

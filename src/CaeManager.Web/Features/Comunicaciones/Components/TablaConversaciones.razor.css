@@ -74,6 +74,30 @@
     font: var(--font-caption);
 }
 
+/* Línea de la propuesta de Vega (vista «Propuestas», L-16), la misma que la fila de la lista: distintivo, «Para …» (cede con elipsis)
+   y «Revisar propuesta», que hereda el aspecto de enlace del asunto pero en el peso de etiqueta. */
+.tabla-propuesta {
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.tabla-propuesta-para {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font: var(--font-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tabla-conversaciones-asunto .tabla-propuesta-revisar {
+    flex: none;
+    font: var(--font-label-md);
+}
+
 /* Prioridad = punto de 10 px + texto (maqueta, .prio y .cu): el texto va en el color base y solo el punto lleva el color de la prioridad (gris de control, rojo si es urgente), con 4 px entre ambos. */
 .tabla-prioridad {
     display: inline-flex;

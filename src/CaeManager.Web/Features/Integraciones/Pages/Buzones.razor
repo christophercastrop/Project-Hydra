@@ -232,31 +232,47 @@
     <p class="texto-descriptivo pie-buzones">@Textos["PieBuzones"]</p>
 </div>
 
-<Modal Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarModalAcuse(visible)"
-       Titulo="@Textos["ModalAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
-       CerrarAlHacerClicFuera="!_guardandoAcuse" Bloqueante="_guardandoAcuse">
+@* PR-B2 (L-58): el acuse automático se configura en un cajón, no en un modal. Hoy solo cabe activarlo: el texto es fijo
+   (PlantillaAcuseBuzon) y no hay plantilla editable ni plazo configurable por buzón, así que el cajón enseña las reglas y
+   el texto exacto que saldría, y «Activar acuse» lo activa. Desactivarlo sigue siendo directo desde la fila. Va al ancho de 640 px del kit, a una
+   columna. *@
+@* Es un Drawer del kit y no un DrawerFormulario porque no tiene campos: DrawerFormulario exige HayCambios y la guarda de
+   arquitectura FormulariosEnDrawerUsanElKitTests.Ninguna_pantalla_desactiva_el_guardian_del_kit prohíbe declararlo inerte.
+   El pie y el aviso replican los de DrawerFormulario.razor (Cancelar secundario por SolicitarCierreAsync, como la X; «Activar
+   acuse» como única primaria con Guardando y Fallido; AvisoFormulario en la ranura Aviso; sin cierre por fuera con error) y
+   deben seguirlo si el kit cambia. Un campo nuevo aquí lo hace un formulario en Drawer y pasa a DrawerFormulario. *@
+<Drawer @ref="_drawerAcuse" Ancho="AnchoDrawer.Ancho" Visible="_acuseAActivar is not null" VisibleChanged="(bool visible) => CerrarCajonAcuse(visible)"
+        Titulo="@Textos["CajonAcuseTitulo"]" Subtitulo="@_acuseAActivar?.BuzonEmail"
+        CerrarAlHacerClicFuera="!_guardandoAcuse && _errorAcuse is null"
+        Aviso="@(_errorAcuse is null ? null : AvisoAcuse)">
     <ChildContent>
-        <p>@Textos["ModalAcuseIntro"]</p>
-        <div class="reglas-acuse" role="group" aria-label="@Textos["ModalAcuseReglasTitulo"]">
-            <b>@Textos["ModalAcuseReglasTitulo"]</b>
-            <ul>
-                <li>@Textos["ModalAcuseRegla1"]</li>
-                <li>@Textos["ModalAcuseRegla2"]</li>
-                <li>@Textos["ModalAcuseRegla3"]</li>
-                <li>@Textos["ModalAcuseRegla4"]</li>
-            </ul>
-        </div>
-        @if (TextoDelAcuseEsBorrador)
-        {
-            <p class="texto-aviso-verificacion" data-testid="aviso-acuse-borrador">@Textos["ModalAcuseBorrador"]</p>
-        }
-        <p class="texto-descriptivo" role="status">@Textos["ModalAcuseAviso"]</p>
+    <p class="texto-descriptivo">@Textos["CajonAcuseIntro"]</p>
+    <div class="reglas-acuse" role="group" aria-labelledby="acuse-reglas-titulo">
+        <b id="acuse-reglas-titulo">@Textos["CajonAcuseReglasTitulo"]</b>
+        <ul>
+            <li>@Textos["CajonAcuseRegla1"]</li>
+            <li>@Textos["CajonAcuseRegla2"]</li>
+            <li>@Textos["CajonAcuseRegla3"]</li>
+            <li>@Textos["CajonAcuseRegla4"]</li>
+        </ul>
+    </div>
+    <div class="previa-acuse" role="group" aria-labelledby="acuse-previa-titulo" data-testid="previa-acuse">
+        <b id="acuse-previa-titulo">@Textos["CajonAcusePreviaTitulo"]</b>
+        @* Constante del código (PlantillaAcuseBuzon.CuerpoHtml), sin ningún dato del correo recibido ni de la persona: no hay nada que escapar. *@
+        <div class="previa-acuse-texto">@((MarkupString)CaeManager.Application.Integraciones.PlantillaAcuseBuzon.CuerpoHtml)</div>
+        <p class="texto-descriptivo" data-testid="previa-acuse-fijo">@Textos["CajonAcuseTextoFijo"]</p>
+    </div>
+    @if (TextoDelAcuseEsBorrador)
+    {
+        <p class="texto-aviso-verificacion" data-testid="aviso-acuse-borrador">@Textos["CajonAcuseBorrador"]</p>
+    }
+    <p class="texto-descriptivo">@Textos["CajonAcuseAviso"]</p>
     </ChildContent>
     <Pie>
-        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardandoAcuse" OnClick="() => CerrarModalAcuse(false)">@Textos["ModalAcuseCancelar"]</Boton>
-        <Boton Variante="VarianteBoton.Primario" Cargando="_guardandoAcuse" OnClick="ConfirmarActivacionAcuseAsync" data-testid="guardar-acuse">@Textos["ModalAcuseGuardar"]</Boton>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_guardandoAcuse" OnClick="CancelarCajonAcuseAsync">@Textos["CajonAcuseCancelar"]</Boton>
+        <BotonConEspera Variante="VarianteBoton.Primario" Guardando="_guardandoAcuse" Fallido="_errorAcuse is not null" OnClick="ConfirmarActivacionAcuseAsync">@Textos["CajonAcuseActivar"]</BotonConEspera>
     </Pie>
-</Modal>
+</Drawer>
 
 @* Cajón «Añadir buzón» (E31): los mismos campos y reglas que Conexiones. «Continuar en Microsoft» navega a la URL de conectar
    con página completa; el consentimiento, el nonce y los permisos son del endpoint. El guardián pregunta por una elección

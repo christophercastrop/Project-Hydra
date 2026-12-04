@@ -11,7 +11,7 @@
       3. dotnet format CaeManager.slnx --no-restore --verify-no-changes (mismas banderas del CI).
       4. Tests Domain, Application, Architecture y Web (bUnit). Con -Rapido: Architecture mas los
          proyectos de test tocados (carpeta de tests o su proyecto de src, por git diff
-         origin/main...HEAD y cambios sin commitear); si cambia un fichero de build global
+         <remoto>/main...HEAD y cambios sin commitear; sin base fiable, todos); si cambia un fichero de build global
          (*.props, *.targets, *.slnx, .config) corren todos.
       5. Pista de E2E: clases de tests/CaeManager.E2ETests que mencionan las rutas @page o los
          ficheros tocados. No las ejecuta.
@@ -25,7 +25,8 @@
     PASA/FALLA de cada paso sale del codigo de salida de su proceso, nunca de leer un log.
 
 .PARAMETER Rapido
-    Solo Architecture mas los proyectos de test tocados respecto a origin/main.
+    Solo Architecture mas los proyectos de test tocados respecto al main del remoto vivo
+    (el de Resolve-RemotoDelRepositorio en scripts/preflight-pr.ps1).
 
 .EXAMPLE
     pwsh -File scripts/preflight.ps1 -Rapido
@@ -80,8 +81,35 @@ function Add-Omitido([string]$Nombre, [string]$Motivo) {
     [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = "OMITIDO ($Motivo)"; Segundos = 0 })
 }
 
-# Ficheros tocados: rama respecto a origin/main mas lo aun sin commitear (tambien ficheros nuevos).
-$tocados = @(git diff --name-only origin/main...HEAD) + @(git diff --name-only HEAD) + @(git ls-files --others --exclude-standard) |
+# Ficheros tocados: rama respecto al main del remoto vivo del repositorio mas lo aun sin commitear (tambien
+# ficheros nuevos). El remoto sale de la misma regla que scripts/preflight-pr.ps1 (Resolve-RemotoDelRepositorio):
+# `origin` de los clones de la ROG sigue en HydraProyect, deshabilitado desde 2026-11-30, y su origin/main ya no
+# avanza; medir contra el daba por tocado todo lo fusionado despues, o por no tocado lo que ya no existe alli.
+# Sin base fiable (sin remoto, fetch fallido o diff fallido) no se adivina: -Rapido corre todos los proyectos.
+. (Join-Path $PSScriptRoot 'preflight-pr.ps1')
+$baseDiff = $null
+# Solo -Rapido decide algo con la base (el completo corre todo): solo entonces se sale a la red. La referencia
+# se fija con refspec explicito y nombre completo (refs/remotes/...), para que una rama local llamada
+# <remoto>/main o un remoto sin la refspec por defecto no den un diff vacio.
+$remotoRepo = Resolve-RemotoDelRepositorio @(Get-RemotosGit)
+if (-not $Rapido) { $remotoRepo = $null }   # sin -Rapido no hace falta base: sin fetch
+elseif (-not $remotoRepo) {
+    Write-Host 'AVISO: ningun remoto apunta a christophercastrop/Project-Hydra ni se llama personal.' -ForegroundColor Yellow
+}
+else {
+    git fetch --quiet --no-tags $remotoRepo "+refs/heads/main:refs/remotes/$remotoRepo/main" 2>$null
+    if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: git fetch $remotoRepo main ha fallado." -ForegroundColor Yellow }
+    else { $baseDiff = "refs/remotes/$remotoRepo/main" }
+}
+$tocadosRama = @()
+if ($baseDiff) {
+    # --no-renames: un fichero movido entre proyectos cuenta como tocado en el origen y en el destino.
+    $tocadosRama = @(git diff --name-only --no-renames "$baseDiff...HEAD" 2>$null)
+    if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: git diff $baseDiff...HEAD ha fallado." -ForegroundColor Yellow; $baseDiff = $null }
+}
+$sinBase = -not $baseDiff
+if ($sinBase -and $Rapido) { Write-Host 'AVISO: sin base para el diff, -Rapido corre todos los proyectos de test.' -ForegroundColor Yellow }
+$tocados = $tocadosRama + @(git diff --name-only --no-renames HEAD) + @(git ls-files --others --exclude-standard) |
     Where-Object { $_ } | Sort-Object -Unique
 
 # 1-2. Servidores de compilacion y build de toda la solucion
@@ -98,7 +126,7 @@ $proyectos = [ordered]@{
     'Architecture' = @('tests/CaeManager.Architecture.Tests', $null)
     'Web'          = @('tests/CaeManager.Web.Tests', 'src/CaeManager.Web')
 }
-$globales = [bool]($tocados | Where-Object { $_ -match '(^|/)(Directory\.[^/]+|[^/]+\.(props|targets|slnx))$|^\.config/' })
+$globales = $sinBase -or [bool]($tocados | Where-Object { $_ -match '(^|/)(Directory\.[^/]+|[^/]+\.(props|targets|slnx))$|^\.config/' })
 foreach ($nombre in $proyectos.Keys) {
     $carpeta, $fuente = $proyectos[$nombre]
     $paso = "Tests de $nombre"

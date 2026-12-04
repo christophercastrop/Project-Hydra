@@ -113,6 +113,11 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // la fila heredada. Autorización en los handlers de Application.
         "src/CaeManager.Infrastructure/Operaciones/CatalogoIncorporacionCartera.cs",
 
+        // Responsabilidad Inbound (Q25, PR-6): abre y cierra la Asignación de Cartera Inbound de un
+        // Gestor CAE, que no autoriza. Toda consulta va por una operación Inbound del Operador CAE;
+        // la autorización está en los Commands de Application.
+        "src/CaeManager.Infrastructure/Operaciones/ResponsabilidadInbound.cs",
+
         // Regla de emisión de la marca de principal: «¿hay ya una cartera principal viva bajo
         // esta Asignación de Operación?». Acotada por la operación que el escritor ya validó,
         // y leída con el Tenant propietario como Tenant activo. La comparten los dos escritores.
@@ -200,6 +205,14 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // cuenta, y la ausencia de sus antiguas entradas aquí es lo que impide
         // que una copia vuelva a aparecer en Web.
         "src/CaeManager.Application/Tenants/TenantsBeneficiariosAutorizados.cs",
+
+        // Marca «es de mi cartera» de las entradas Inbound del selector (Q25, opción B, PR-4): no
+        // decide qué entradas salen (las decide TenantsBeneficiariosAutorizados), solo pinta. Lee
+        // las Asignaciones de Cartera de la propia persona (UsuarioId) bajo su Operador CAE de
+        // origen (OperadorTenantId = Tenant de origen), con Servicio Inbound por su Asignación de
+        // Operación y solo bajo las operaciones que ya autorizan la entrada. Fichero propio para
+        // que el handler del selector no quede autorizado entero.
+        "src/CaeManager.Application/Tenants/Queries/ObtenerClientesAutorizados/MarcaDeMiCarteraInbound.cs",
 
         // Tarifas del Operador CAE externo: comprueba que el Operador (Tenant de
         // ORIGEN, OperadorTenantId) opera hoy a la Empresa gestionada antes de

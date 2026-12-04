@@ -13,8 +13,9 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Selector «Vista» y chips de canal de la lista (lienzo «Pulida: bandeja de la cartera», L-6 y L-10): textos, orden, iconos, cifras,
 /// estado activo y filtro que cada elección manda al servidor. Solo se dibujan las vistas que <c>ObtenerConversacionesQuery</c> ya sabe
-/// filtrar: «Abiertas» y «Archivadas» mandan su grupo de estados (DN-O); las que no (Por aprobar, Cubro, Propuestas, Borradores,
-/// Pospuestas, Enviados, No deseado, Resueltas y En espera de tercero) quedan fuera.
+/// filtrar: «Abiertas» y «Archivadas» mandan su grupo de estados (DN-O); las que no (Por aprobar, Cubro, Borradores,
+/// Pospuestas, Enviados, No deseado, Resueltas y En espera de tercero) quedan fuera. «Propuestas» (L-16) ya la sabe filtrar y su
+/// comportamiento vive en <c>ComunicacionesGen2Tests.VistaPropuestas.cs</c>.
 /// </summary>
 public partial class ComunicacionesGen2Tests
 {
@@ -96,7 +97,7 @@ public partial class ComunicacionesGen2Tests
     }
 
     [Fact]
-    public async Task Mas_vistas_se_despliega_con_Sin_asignar_Fuera_de_plazo_y_Todas_y_se_pliega_otra_vez()
+    public async Task Mas_vistas_se_despliega_con_Sin_asignar_Fuera_de_plazo_Propuestas_y_Todas_y_se_pliega_otra_vez()
     {
         var (cut, _) = RenderizarConCanalesYVistas();
         await AbrirPanelDeVistasAsync(cut);
@@ -105,7 +106,7 @@ public partial class ComunicacionesGen2Tests
 
         cut.Find(".bandeja-vista-mas").GetAttribute("aria-expanded").Should().Be("true");
         NombresDeVista(cut).Should().Equal(
-            "Abiertas", "Mías", "Esperando respuesta del Interlocutor", "Archivadas", "Sin asignar", "Fuera de plazo", "Todas");
+            "Abiertas", "Mías", "Esperando respuesta del Interlocutor", "Archivadas", "Sin asignar", "Fuera de plazo", "Propuestas", "Todas");
 
         await cut.Find(".bandeja-vista-mas").ClickAsync(new MouseEventArgs());
 
@@ -172,7 +173,7 @@ public partial class ComunicacionesGen2Tests
         var texto = cut.Find(".bandeja-vista-panel").TextContent;
         foreach (var ausente in new[]
                  {
-                     "Por aprobar", "Cubro", "Propuestas", "Borradores", "Pospuestas", "Enviados",
+                     "Por aprobar", "Cubro", "Borradores", "Pospuestas", "Enviados",
                      "No deseado", "Avisos automáticos", "Resueltas", "En espera de tercero"
                  })
             texto.Should().NotContain(ausente);

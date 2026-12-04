@@ -18,11 +18,21 @@ public class ActualizarEstadoAutomatizacionCommandValidator : AbstractValidator<
     }
 }
 
-public class ActualizarEstadoAutomatizacionCommandHandler(IEstadoAutomatizacionRepository repositorio, IUnitOfWork unitOfWork)
+/// <summary>
+/// Solo el Administrador (<see cref="AutoridadAjustesDelTenant"/>): apagar un trabajo lo apaga para todo el Tenant.
+/// La guarda va antes que el catálogo, para no contestar distinto a quien no puede cambiar nada.
+/// </summary>
+public class ActualizarEstadoAutomatizacionCommandHandler(
+    ICurrentUserService currentUserService,
+    IEstadoAutomatizacionRepository repositorio,
+    IUnitOfWork unitOfWork)
     : IRequestHandler<ActualizarEstadoAutomatizacionCommand, Result>
 {
     public async Task<Result> Handle(ActualizarEstadoAutomatizacionCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadAjustesDelTenant.PuedeEditarAsync(currentUserService))
+            return Result.Fallo(AutoridadAjustesDelTenant.SoloAdministrador);
+
         var definicion = CatalogoAutomatizaciones.Trabajos.FirstOrDefault(t => t.Id == request.TrabajoId);
         if (definicion is null)
             return Result.Fallo(Error.Crear("Automatizacion.NoEncontrada", "No reconocemos este trabajo."));
