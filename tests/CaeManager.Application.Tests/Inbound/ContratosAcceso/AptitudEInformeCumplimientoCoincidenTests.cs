@@ -11,6 +11,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -22,9 +23,10 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
 /// La aptitud (<see cref="EvaluadorAptitudInbound"/>, la de «Aptos hoy» y la portería) y el informe de cumplimiento del Tenant TCE
-/// cuentan lo mismo porque los dos usan <c>ValoradorRequisitoInbound</c>, que resuelve los requisitos por capas (B-15a). Cada caso
-/// monta un escenario con un solo requisito de Trabajador y comprueba, con los mismos datos, que el Trabajador es Apto (o en
-/// tolerancia) si y solo si el informe cuenta ese requisito al día. Los datos son ficticios.
+/// cuentan lo mismo porque los dos usan <c>ValoradorRequisitoInbound</c>, que resuelve los requisitos por capas (B-15a y B-15b:
+/// Actividades y riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). Cada caso
+/// monta un escenario y comprueba, con los mismos datos, el estado del Trabajador, el recuento del informe y que el Trabajador es
+/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Los datos son ficticios.
 /// </summary>
 public class AptitudEInformeCumplimientoCoincidenTests
 {
@@ -123,11 +125,204 @@ public class AptitudEInformeCumplimientoCoincidenTests
         await ComprobarQueCoinciden(esperado, "la equivalencia cuenta igual en los dos");
     }
 
+    // ---------------------------------------------------------------- B-15b: resolución completa por capas
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Una_Actividad_del_contrato_suma_su_requisito_igual_en_la_aptitud_y_en_el_informe(
+        bool conActividad, EstadoAptitudInbound esperado)
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        Requisito(plantilla, Tipo("Carné de montador de andamios", GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales), 12);
+        _plantillas.Plantillas.Add(plantilla);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (conActividad)
+            _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, actividad, _usuario));
+
+        await ComprobarQueCoinciden(esperado, "la Actividad del contrato pide el carné, que no tiene",
+            new RecuentoCumplimientoInbound(0, 0, 1, conActividad ? 1 : 0));
+    }
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Solo_un_riesgo_Validado_suma_su_requisito_igual_en_la_aptitud_y_en_el_informe(
+        bool validado, EstadoAptitudInbound esperado)
+    {
+        var riesgo = RiesgoCatalogo.Nuevo("caida-en-altura", "Caída de personas a distinto nivel");
+        var plantilla = PlantillaRequisitos.ParaRiesgo(riesgo);
+        Requisito(plantilla, Tipo("Formación en uso de arnés", GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales), 12);
+        _plantillas.Plantillas.Add(plantilla);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var delContrato = RiesgoContrato.Proponer(_contrato.Id, riesgo, _usuario);
+        if (validado)
+            delContrato.Validar(_usuario, Ahora.UtcDateTime);
+        _contratos.ListaRiesgos.Add(delContrato);
+
+        await ComprobarQueCoinciden(esperado, "un riesgo propuesto no suma (CA-4) y uno Validado sí",
+            new RecuentoCumplimientoInbound(0, 0, 1, validado ? 1 : 0));
+    }
+
+    [Theory]
+    [InlineData("ES", EstadoAptitudInbound.Apto)]
+    [InlineData("PT", EstadoAptitudInbound.NoApto)]
+    [InlineData(null, EstadoAptitudInbound.NoApto)]
+    public async Task Un_requisito_de_Empresa_para_extranjeras_se_lee_con_el_pais_del_contrato_igual_en_la_aptitud_y_en_el_informe(
+        string? pais, EstadoAptitudInbound esperado)
+    {
+        // El certificado A1 solo se pide a una Empresa contratista extranjera; sin país se pide todo (decisión 3 del 2026-12-03).
+        var a1 = Tipo("Certificado A1", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales,
+            AmbitoAplicacion.Empresa);
+        Requisito(_delCentro, a1, 12, destinatario: DestinatarioRequisito.Extranjeros);
+        _contrato.FijarPaisEmpresaContratista(pais);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+
+        var pide = esperado == EstadoAptitudInbound.NoApto;
+        await ComprobarQueCoinciden(esperado, "el A1 se pide o no con el país, y la Empresa contratista no lo tiene",
+            new RecuentoCumplimientoInbound(0, pide ? 1 : 0, 1, 0));
+    }
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Modificar_que_acorta_la_vigencia_de_su_nivel_da_el_mismo_veredicto_en_la_aptitud_y_en_el_informe(
+        bool conAjuste, EstadoAptitudInbound esperado)
+    {
+        // Emitida el 01/06/2026: con los 12 meses del Centro vale; con 3 meses y sin tolerancia, venció el 01/09/2026.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (conAjuste)
+            Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, 0, null));
+
+        await ComprobarQueCoinciden(esperado, "el «Modificar» sustituye los valores de su nivel (decisión 2)",
+            new RecuentoCumplimientoInbound(0, 0, conAjuste ? 0 : 1, conAjuste ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task Un_Modificar_que_quita_el_bloqueo_saca_el_requisito_de_la_aptitud_y_del_informe()
+    {
+        Dar(_formacion, new DateOnly(2025, 6, 1)); // vencida: sin el ajuste, No apto
+        Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(null, null, null, false));
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "en este contrato la formación ya no bloquea, y lo que no bloquea no cuenta",
+            RecuentoCumplimientoInbound.Cero);
+    }
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Modificar_que_hace_bloquear_un_requisito_opcional_lo_cuenta_en_la_aptitud_y_en_el_informe(
+        bool conAjuste, EstadoAptitudInbound esperado)
+    {
+        var epi = Tipo("Entrega de EPI", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        var opcional = Requisito(_delCentro, epi, 12, bloquea: false);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (conAjuste)
+            Modificar(opcional, epi, new ValoresModificadosRequisito(null, null, null, true));
+
+        await ComprobarQueCoinciden(esperado, "con el ajuste, la entrega de EPI bloquea en este contrato y falta",
+            new RecuentoCumplimientoInbound(0, 0, 1, conAjuste ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task Un_Modificar_sobre_un_N1_no_relaja_ni_en_la_aptitud_ni_en_el_informe()
+    {
+        // El ajuste (24 meses, 30 días, no bloquea) se guardó antes de que el requisito subiera a N1: en un N1 solo endurece
+        // (decisión 1 del 2026-12-03). Emitida el 01/10/2025: con 12 meses y 15 días de tolerancia venció; con 24, valdría.
+        Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, 30, false));
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(_formacionDelCentro, NivelExigencia.N1);
+        Dar(_formacion, new DateOnly(2025, 10, 1));
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "lo que relaja un N1 se ignora en los dos",
+            new RecuentoCumplimientoInbound(0, 0, 0, 1));
+    }
+
+    [Fact]
+    public async Task Un_Modificar_que_endurece_un_N1_valora_la_evidencia_con_la_vigencia_que_peor_la_deja_en_la_aptitud_y_en_el_informe()
+    {
+        // En un N1 el «Modificar» que acorta la vigencia a 6 meses se suma a los 12 del requisito (decisión 1 del 2026-12-03) y
+        // cada evidencia se valora con la que peor la deja. Emitida el 01/04/2026: con 12 meses vale hasta el 01/04/2027; con 6,
+        // venció el 01/10/2026 y ni con los 15 días de tolerancia llega a hoy (17/11/2026).
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(_formacionDelCentro, NivelExigencia.N1);
+        Modificar(_formacionDelCentro, _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
+        Dar(_formacion, new DateOnly(2026, 4, 1));
+
+        var fila = await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "manda la vigencia de 6 meses, que es la que peor la deja",
+            new RecuentoCumplimientoInbound(0, 0, 0, 1));
+
+        fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido, "con la vigencia de 6 meses la formación está vencida");
+        fila.FechaVencimiento.Should().Be(new DateOnly(2026, 10, 1), "el vencimiento es la emisión más los 6 meses del ajuste");
+    }
+
+    [Theory]
+    [InlineData(false, EstadoAptitudInbound.Apto)]
+    [InlineData(true, EstadoAptitudInbound.NoApto)]
+    public async Task Un_Incluir_vigente_suma_su_nivel_igual_en_la_aptitud_y_en_el_informe(bool conInclusion, EstadoAptitudInbound esperado)
+    {
+        var epi = Tipo("Entrega de EPI", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (conInclusion)
+        {
+            _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+                _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec),
+                "Lo pide la dirección de la obra", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
+        }
+
+        await ComprobarQueCoinciden(esperado, "el «Incluir» añade un nivel N3 que falta",
+            new RecuentoCumplimientoInbound(0, 0, 1, conInclusion ? 1 : 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_No_aplica_sobre_un_nivel_que_solo_bloquea_por_su_Modificar_cuenta_al_dia_en_el_informe_y_no_bloquea(bool conAjuste)
+    {
+        // Un requisito opcional no cuenta en el informe; con un «Modificar» que lo hace bloquear, sí, y su «No aplica» lo deja al
+        // día (DECISION_LOG 2026-11-26), como en la aptitud, que no lo exige.
+        var epi = Tipo("Entrega de EPI", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        var opcional = Requisito(_delCentro, epi, 12, bloquea: false);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        if (conAjuste)
+            Modificar(opcional, epi, new ValoresModificadosRequisito(null, null, null, true));
+        NoAplica(opcional, _pilar);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "el «No aplica» quita el nivel aunque tenga un «Modificar»",
+            new RecuentoCumplimientoInbound(0, 0, conAjuste ? 2 : 1, 0));
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_en_el_unico_nivel_que_bloquea_cuenta_al_dia_aunque_quede_otro_nivel_que_no_bloquea()
+    {
+        // El Cliente empresarial pide la misma formación sin bloquear; el «No aplica» quita el nivel del Centro, que bloquea.
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _formacion, 6, bloquea: false);
+        _plantillas.Plantillas.Add(exigencias);
+        Dar(_formacion, new DateOnly(2025, 6, 1));
+        NoAplica(_formacionDelCentro, _pilar);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "lo que queda no bloquea y el «No aplica» cuenta como cumplido",
+            new RecuentoCumplimientoInbound(0, 0, 1, 0));
+    }
+
     /// <summary>
     /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado y el informe cuenta su único requisito al día
     /// si y solo si la aptitud no lo deja No apto.
     /// </summary>
-    private async Task ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue)
+    private Task<AptoHoyDto> ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue)
+    {
+        var alDia = esperado != EstadoAptitudInbound.NoApto;
+        return ComprobarQueCoinciden(esperado, porQue, new RecuentoCumplimientoInbound(0, 0, alDia ? 1 : 0, alDia ? 0 : 1));
+    }
+
+    /// <summary>
+    /// Con los mismos datos, el estado del Trabajador en la aptitud es el esperado, el informe da el recuento esperado y los dos
+    /// coinciden: el Trabajador es No apto si y solo si el informe cuenta algún requisito, suyo o de su Empresa, no al día.
+    /// Devuelve la fila del Trabajador en la aptitud.
+    /// </summary>
+    private async Task<AptoHoyDto> ComprobarQueCoinciden(EstadoAptitudInbound esperado, string porQue, RecuentoCumplimientoInbound recuento)
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var evidencias = new EvidenciasQueryContextFalso(_evidencias);
@@ -138,27 +333,36 @@ public class AptitudEInformeCumplimientoCoincidenTests
                 new AutorizacionInboundQuePermite())
             .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
 
-        var estado = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto.Estado;
+        var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;
+        var estado = fila.Estado;
         estado.Should().Be(esperado, porQue);
-        var alDia = estado != EstadoAptitudInbound.NoApto;
-        informe.Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, alDia ? 1 : 0, alDia ? 0 : 1),
-            "el informe cuenta el requisito igual que la aptitud lo valora");
+        informe.Total.Should().Be(recuento, "el informe cuenta los requisitos igual que la aptitud los valora");
+        (informe.Total.RequisitosEmpresaNoAlDia + informe.Total.RequisitosTrabajadorNoAlDia > 0)
+            .Should().Be(estado == EstadoAptitudInbound.NoApto, "No apto en la aptitud si y solo si algo no está al día en el informe");
+        return fila;
     }
 
-    private TipoDocumento Tipo(string nombre, GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad)
+    private TipoDocumento Tipo(
+        string nombre, GrupoTipoDocumento grupo, SensibilidadDocumental sensibilidad, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
     {
-        var tipo = new TipoDocumento(nombre, 12, aplicaVencimientoAutomatico: true, orden: 1, AmbitoAplicacion.Trabajador,
-            sensibilidad: sensibilidad);
+        var tipo = new TipoDocumento(nombre, 12, aplicaVencimientoAutomatico: true, orden: 1, ambito, sensibilidad: sensibilidad);
         tipo.EstablecerGrupo(grupo);
         _tipos.ListaTiposDocumento.Add(tipo);
         return tipo;
     }
 
-    private static RequisitoPlantilla Requisito(PlantillaRequisitos plantilla, TipoDocumento tipo, int meses, int? tolerancia = null) =>
+    private static RequisitoPlantilla Requisito(
+        PlantillaRequisitos plantilla, TipoDocumento tipo, int meses, int? tolerancia = null, bool bloquea = true,
+        DestinatarioRequisito destinatario = DestinatarioRequisito.Todos) =>
         plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
             plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.PropioTenant,
-            ModoVigenciaRequisito.Fija, meses, tolerancia, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            ModoVigenciaRequisito.Fija, meses, tolerancia, bloquea, null, destinatario, TiposContratacion.Todos, [],
             AmbitoDocumentoRequisito.GeneralTec));
+
+    private void Modificar(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores) =>
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Modificar(
+            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null,
+            new DateOnly(2026, 11, 1)));
 
     private void NoAplica(RequisitoPlantilla requisito, Guid sujeto) =>
         _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(

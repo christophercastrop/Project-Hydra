@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -474,13 +475,52 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_nivel_del_requisito_se_propaga_al_ajuste_y_subir_a_N1_no_se_prohibe_todavia()
+    public async Task Las_plantillas_por_Actividad_y_por_riesgo_de_otro_Tenant_TCE_no_llegan_aunque_compartan_el_catalogo()
+    {
+        // B-15b: ActividadId y RiesgoId son del catálogo base global, el mismo para todos los Tenants TCE. La aptitud Inbound lee
+        // las plantillas por esos ids con IPlantillasRequisitosQueryContext: lo que deja fuera las del Tenant TCE Y es la RLS (y
+        // el filtro global de Tenant), no la consulta. Aquí se quita el filtro para probar la RLS sola bajo cae_app_runtime.
+        Guid deX;
+        Guid[] deY;
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            var porActividad = PlantillaRequisitos.ParaActividad(_actividad);
+            porActividad.AnadirRequisito(_tipoX, null, Basicos);
+            contexto.PlantillasRequisitos.Add(porActividad);
+            await contexto.SaveChangesAsync();
+            deX = porActividad.Id;
+        }
+
+        await using (var contexto = Contexto(_tceY.Id))
+        {
+            var porActividad = PlantillaRequisitos.ParaActividad(_actividad);
+            porActividad.AnadirRequisito(_tipoY, null, Basicos);
+            var porRiesgo = PlantillaRequisitos.ParaRiesgo(_riesgo);
+            porRiesgo.AnadirRequisito(_tipoY, null, Basicos);
+            contexto.PlantillasRequisitos.AddRange(porActividad, porRiesgo);
+            await contexto.SaveChangesAsync();
+            deY = [porActividad.Id, porRiesgo.Id];
+        }
+
+        await using var runtime = Contexto(_tceX.Id, _usuarioX);
+        (await runtime.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var consulta = (IPlantillasRequisitosQueryContext)runtime;
+        (await consulta.PlantillasRequisitos.IgnoreQueryFilters()
+                .Where(p => p.ActividadId == _actividad.Id || p.RiesgoId == _riesgo.Id)
+                .Select(p => p.Id).ToListAsync())
+            .Should().Equal([deX], "la plantilla del Tenant TCE Y para la misma Actividad o el mismo riesgo no llega al Tenant TCE X");
+        (await consulta.RequisitosPlantilla.IgnoreQueryFilters().CountAsync(r => deY.Contains(r.PlantillaId)))
+            .Should().Be(0, "ni sus requisitos");
+    }
+
+    [Fact]
+    public async Task El_nivel_del_requisito_se_propaga_al_ajuste_y_subir_a_N1_no_se_prohibe_en_la_base()
     {
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
 
         (await contexto.Database.ExecuteSqlRawAsync(
                 "UPDATE \"RequisitosPlantilla\" SET \"Origen\" = 'LegalN1', \"NivelOrigen\" = 'N1' WHERE \"Id\" = {0}", _requisitoQueSube.Id))
-            .Should().Be(1, "si un N1 admite ajuste en un contrato no está fijado: la base no lo prohíbe (B-15b)");
+            .Should().Be(1, "la base no lo prohíbe: un ajuste anterior que relajaría el N1 lo ignora la resolución por capas (B-15b)");
 
         (await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == _ajusteDelQueSube))
             .NivelOrigenRequisito.Should().Be(NivelExigencia.N1, "la FK con ON UPDATE CASCADE copia el nivel");

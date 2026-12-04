@@ -121,11 +121,14 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// Anulada, nunca. Las evidencias de un Tenant TEC sin participación vigente en el contrato no dan fila ni acreditan nada, aunque
 /// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
 /// La Empresa contratista de la fila es la de esa participación. Por cada uno, y cada requisito activo que bloquea
-/// (plantilla del Centro y exigencias del Cliente empresarial, resueltas por <see cref="ResolucionRequisitosPorCapas"/>, B-15a:
+/// con los valores de ese contrato (resueltos por <see cref="ResolucionRequisitosPorCapas"/>, B-15: las capas que alcanzan a
+/// ese contrato, que son la plantilla del Centro, las exigencias de su Cliente empresarial, las plantillas de sus Actividades y
+/// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los
+/// ajustes «Modificar», que sustituyen los valores de su nivel y en un N1 solo endurecen, e «Incluir», que añaden un nivel N3;
 /// un requisito por tipo de documento y sujeto, sin los niveles con «No aplica» vigente): hay una evidencia Aceptada del mismo
-/// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de
-/// <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>, EnTolerancia (Q-10; sin tolerancia si la evidencia es de un equivalente
-/// que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
+/// tipo de documento o de uno equivalente (IN-07) y vigente hoy, Apto; vencida dentro de la tolerancia del nivel con R-6 sobre el
+/// tipo de hoy (como <see cref="RequisitoPlantilla.ToleranciaEfectiva"/>), EnTolerancia (Q-10; sin tolerancia si la evidencia es
+/// de un equivalente que no la admite, R-6); si no, NoApto. Si cualquier tipo que cubre un nivel revela salud, el requisito entero es de salud:
 /// ningún nivel tiene tolerancia, tampoco con una evidencia del tipo propio que la admitiría (falla cerrado: entre bloquear de
 /// más y sacar la fecha de un requisito de salud en tolerancia, se bloquea). La regla completa vive en
 /// <see cref="ValoradorRequisitoInbound"/>, que comparte con el informe de cumplimiento, de modo que los dos cuentan lo mismo.
@@ -138,13 +141,14 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia (D2 i): quien no tiene ninguna no sale.
-/// (2) La resolución por capas (B-15a) solo cuenta las plantillas del Centro y las exigencias de su Cliente empresarial, no
-/// las de Actividad ni de riesgo, que esperan al esquema que las une al contrato (B-15b). (3) Ni la máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: cada
-/// requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
+/// (2) Retirar un ajuste de vigencia futura y quitar una Actividad de un contrato no están fijados (abiertos el 2026-12-03); el
+/// ámbito y el criterio de un «Incluir» no deciden lo que se exige y no se leen aquí. (3) En el Trabajador ni la
+/// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
+/// (abierto el 2026-12-03), así que cada requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
 /// TEC (<c>ObtenerRequerimientosTecQuery</c>, #2342) sí aplica la máscara al Trabajador, donde es el único criterio y
 /// <c>SePideA</c> no se lee; este cálculo todavía no la adopta, y adoptarla cambia quién sale NoApto, así que es otra línea de
-/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en las dos plantillas,
-/// sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
+/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
+/// capas del contrato, sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
 /// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito
 /// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y
 /// una evidencia sin fecha no se da por vigente. (7) Una evidencia médica que transcribe «No apto» no acredita el requisito y,
@@ -154,8 +158,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// el emitido el mismo día no revive). Esta última regla, la lectura de los «No apto» de todos los contratos del Centro y la
 /// proyección restringida de abajo son una lectura que falla cerrado de la regla de Chris «un No apto vigente bloquea
 /// siempre, con independencia de otras evidencias», decidida por la subcoordinadora de Inbound el 2026-11-17 tras la
-/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si el Centro o el Cliente
-/// empresarial tienen ese tipo como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
+/// revisión de la PR #2329; si Chris la entiende de otro modo, se corrige aquí. Solo se evalúa si alguna capa del contrato, o
+/// un ajuste suyo, pide ese tipo como requisito que bloquea. (7 bis) El «No apto» se lee de las evidencias del mismo Trabajador
 /// (<c>TrabajadorOrigenId</c>) en todos los contratos de acceso del Centro que el actor ve, sea cual sea su estado (los que
 /// cuentan y los Suspendido, Finalizado, Cancelado, no vigentes hoy o sin participación vigente y vinculada), con el mismo contexto y la misma RLS del Tenant del
 /// Cliente empresarial, y se suma como ajeno a cada contrato para el bloqueo y para el corte de la regla anterior: un «No apto»
@@ -175,7 +179,11 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// contrato, la Empresa y la identidad (nombre y DNI parcial) del contrato más reciente que
 /// cuenta. (9) En una fila Apto de
 /// la proyección completa, el próximo vencimiento puede ser el del certificado de aptitud (una revisión anticipada que fija el médico); solo lo ve quien tiene
-/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias.
+/// <see cref="CapacidadInbound.ValidarInbound"/>, que ya puede leer la conclusión en las evidencias. (10) <c>SePideA</c> en
+/// los requisitos de la Empresa contratista se lee con <see cref="ContratoAcceso.PaisEmpresaContratista"/>: el país es el del
+/// contrato, no el de cada Empresa contratista participante, aunque desde IN-44 un contrato puede tener varias participaciones
+/// y la Empresa se valora por participación. Hoy no es reproducible, porque solo se copia el vínculo de
+/// <see cref="ContratoAcceso.EmpresaContratistaId"/>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerAptosHoyDelCentroQueryHandler(

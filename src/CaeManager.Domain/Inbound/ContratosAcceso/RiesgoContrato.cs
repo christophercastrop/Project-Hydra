@@ -7,7 +7,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// Un riesgo del catálogo cerrado de Plataforma (<see cref="RiesgoCatalogo"/>, CA-4) en un contrato de acceso del Tenant
 /// TCE. Se propone (la IA desde la evaluación de riesgos de la Empresa contratista, o una persona) y el Gestor CAE del
 /// Tenant TCE lo valida o lo descarta (art. 24.2 LPRL; plan backend Inbound: Propuesto → Validado / Descartado). Solo los
-/// validados suman requisitos de sus plantillas por riesgo, y eso lo resuelve B-15b.
+/// validados suman requisitos de sus plantillas por riesgo (B-15b: la aptitud Inbound los pasa a
+/// <see cref="Requisitos.ResolucionRequisitosPorCapas"/>); uno propuesto o descartado no suma.
 ///
 /// <para>
 /// <b>Invariantes.</b> Un riesgo retirado del catálogo no se propone. La opción «otro» del catálogo

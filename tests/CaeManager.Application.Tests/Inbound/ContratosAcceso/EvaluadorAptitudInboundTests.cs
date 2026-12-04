@@ -6,6 +6,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -296,6 +297,206 @@ public class EvaluadorAptitudInboundTests
         Dar(pilar, "Pilar Sanjuán Aznar", equivalente, new DateOnly(2026, 6, 1));
         Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
 
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    // B-15b: capas de Actividad y de riesgos del contrato, país de la Empresa contratista y ajustes por contrato. Pilar tiene
+    // acreditado todo lo del Centro; cada prueba añade una capa o un ajuste.
+
+    private Guid PilarAcreditada()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        return pilar;
+    }
+
+    /// <summary>Otro contrato Activo, vinculado y vigente del mismo Centro y Cliente empresarial, en el que Pilar no tiene evidencias.</summary>
+    private ContratoAcceso OtroContratoDelCentro()
+    {
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        return otro;
+    }
+
+    private RequisitoPlantilla FormacionDelCentro() =>
+        _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro).Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+
+    private AjusteRequisitoContrato Modificar(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores)
+    {
+        var ajuste = AjusteRequisitoContrato.Modificar(
+            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1));
+        _plantillasConsulta.Ajustes.Add(ajuste);
+        return ajuste;
+    }
+
+    [Fact]
+    public async Task Una_Actividad_del_contrato_suma_los_requisitos_de_su_plantilla()
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var carne = Tipo("Carné de montador de andamios", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, carne, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = PilarAcreditada();
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(OtroContratoDelCentro().Id, actividad, _usuario));
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto,
+            "el contrato aún no tiene esa Actividad, y la de otro contrato del mismo Centro no le alcanza");
+
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, actividad, _usuario));
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Requisito.Should().Be(carne.Nombre);
+    }
+
+    [Fact]
+    public async Task Solo_un_riesgo_Validado_del_propio_contrato_suma_los_requisitos_de_su_plantilla()
+    {
+        var riesgo = RiesgoCatalogo.Nuevo("caida-en-altura", "Caída de personas a distinto nivel");
+        var plantilla = PlantillaRequisitos.ParaRiesgo(riesgo);
+        var arnes = Tipo("Formación en uso de arnés", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, arnes, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = PilarAcreditada();
+        var propuesto = RiesgoContrato.Proponer(_contrato.Id, riesgo, _usuario);
+        _contratos.ListaRiesgos.Add(propuesto);
+        var deOtro = RiesgoContrato.Proponer(OtroContratoDelCentro().Id, riesgo, _usuario);
+        deOtro.Validar(_usuario, Ahora.UtcDateTime);
+        _contratos.ListaRiesgos.Add(deOtro);
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado
+            .Should().Be(EstadoAptitudInbound.Apto, "un riesgo propuesto no suma (CA-4), ni uno validado de otro contrato");
+
+        propuesto.Validar(_usuario, Ahora.UtcDateTime);
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Requisito.Should().Be(arnes.Nombre);
+    }
+
+    [Fact]
+    public async Task Las_exigencias_de_otro_Cliente_empresarial_del_mismo_Centro_no_alcanzan_al_contrato()
+    {
+        var otroCliente = Guid.NewGuid();
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(otroCliente);
+        Requisito(exigencias, Tipo("Certificado de su plan de autoprotección", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales), ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(exigencias);
+        var otro = ContratoAcceso.Crear(otroCliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        var pilar = PilarAcreditada();
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_Empresa_solo_para_extranjeras_se_pide_sin_pais_y_no_a_una_Empresa_espanola()
+    {
+        var a1 = Tipo("Certificado A1", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro).AnadirRequisito(a1, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+            DestinatarioRequisito.Extranjeros, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        var pilar = PilarAcreditada();
+
+        var sinPais = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+        sinPais.Estado.Should().Be(EstadoAptitudInbound.NoApto, "sin país se pide todo (decisión 3)");
+        sinPais.SujetoDelRequisito.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+
+        _contrato.FijarPaisEmpresaContratista("ES");
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    [Fact]
+    public async Task Un_Modificar_que_deja_de_bloquear_quita_su_nivel_pero_el_de_otra_capa_sigue_mandando()
+    {
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(null, null, null, false));
+
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado
+            .Should().Be(EstadoAptitudInbound.Apto, "en este contrato la formación del Centro ya no bloquea");
+
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, _formacion, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(exigencias);
+        (await Evaluar(pilar)).Trabajadores.Single().Dto.Requisito
+            .Should().Be(_formacion.Nombre, "el ajuste sustituye solo su nivel (decisión 2)");
+    }
+
+    [Fact]
+    public async Task Un_Modificar_puede_acortar_la_vigencia_de_su_nivel()
+    {
+        var pilar = PilarAcreditada(); // formación emitida el 01/06/2026: con 12 meses vale; con 3, venció el 01/09/2026
+        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, 0, null));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.FechaVencimiento.Should().Be(new DateOnly(2026, 9, 1));
+    }
+
+    /// <summary>Un requisito del Centro de 12 meses que bloquea, que pasa a N1 (como si subiera después de tener un ajuste).</summary>
+    private RequisitoPlantilla RequisitoQueSubeAN1(TipoDocumento tipo)
+    {
+        var requisito = Requisito(_plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro), tipo, ModoVigenciaRequisito.Fija, 12);
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(requisito, NivelExigencia.N1);
+        return requisito;
+    }
+
+    [Fact]
+    public async Task Un_N1_con_la_vigencia_acortada_mantiene_un_No_apto_vigente_con_la_vigencia_del_requisito()
+    {
+        // N1 de 12 meses y un «Modificar» a 6: un «No apto» transcrito, sin fecha de documento y emitido hace 8 meses, sigue
+        // vigente con los 12 meses del requisito y bloquea aunque haya un apto posterior; acortar la vigencia no lo caduca antes.
+        var altura = Tipo("Aptitud para trabajos en altura", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        altura.EstablecerSoloConclusionAptitud(true);
+        Modificar(RequisitoQueSubeAN1(altura), altura, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
+        var pilar = PilarAcreditada();
+        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 3, 17), ConclusionAptitud.NoApto);
+        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2026, 9, 17), ConclusionAptitud.Apto);
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Requisito.Should().Be(altura.Nombre);
+    }
+
+    [Fact]
+    public async Task Un_Modificar_sobre_un_N1_no_relaja_la_vigencia_ni_el_bloqueo()
+    {
+        // El dominio ya no deja crear este ajuste sobre un N1 (opción A): se guarda antes de que el requisito suba a N1.
+        var altura = Tipo("Formación en trabajos en altura", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        var requisito = Requisito(_plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro), altura, ModoVigenciaRequisito.Fija, 12);
+        Modificar(requisito, altura, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 24, 30, false));
+        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(requisito, NivelExigencia.N1);
+        var pilar = PilarAcreditada();
+        Dar(pilar, "Pilar Sanjuán Aznar", altura, new DateOnly(2025, 11, 10)); // con 12 meses venció el 10/11/2026
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, "en un N1 el ajuste solo endurece (decisión 1 del 2026-12-03)");
+        fila.Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        fila.FechaVencimiento.Should().Be(new DateOnly(2026, 11, 10));
+    }
+
+    [Fact]
+    public async Task Un_Incluir_vigente_pide_su_tipo_en_el_contrato()
+    {
+        var epi = Tipo("Entrega de EPI", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        _plantillasConsulta.Ajustes.Add(AjusteRequisitoContrato.Incluir(
+            _contrato.Id, epi, new AtributosInclusionRequisito(ModoVigenciaRequisito.SinVencimiento, null, null, true, TiposContratacion.Todos, false, null, AmbitoDocumentoRequisito.GeneralTec),
+            "Lo pide la dirección de la obra", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
+        var pilar = PilarAcreditada();
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Requisito.Should().Be(epi.Nombre);
+
+        Dar(pilar, "Pilar Sanjuán Aznar", epi, new DateOnly(2026, 11, 2));
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
     }
 

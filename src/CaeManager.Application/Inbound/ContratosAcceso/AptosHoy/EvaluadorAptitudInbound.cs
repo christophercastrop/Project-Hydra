@@ -75,10 +75,11 @@ internal enum AlcanceEvaluacionAptitud
 /// La evaluación de aptitud de los Trabajadores de un Centro hoy, extraída de <see cref="ObtenerAptosHoyDelCentroQueryHandler"/>
 /// (refactor sin cambio de reglas ni de DTO) para que la comprobación de credencial use exactamente el mismo cálculo. La regla, los
 /// huecos declarados y la proyección por rol están documentados en el handler; aquí no se decide nada nuevo. Lo que se exige a
-/// cada sujeto y su valor salen de <see cref="ValoradorRequisitoInbound"/>, que desde B-15a resuelve por capas
-/// (<see cref="ResolucionRequisitosPorCapas"/>: un requisito por tipo de documento aunque lo pidan el Centro y el Cliente
-/// empresarial, «Cubre N niveles» con el peor nivel, sin los niveles con «No aplica» vigente y aceptando las equivalencias) y lo
-/// comparte con el informe de cumplimiento.
+/// cada sujeto y su valor salen de <see cref="ValoradorRequisitoInbound"/>, que desde B-15 resuelve por capas
+/// (<see cref="ResolucionRequisitosPorCapas"/>: las capas que alcanzan a cada contrato, que son Centro, exigencias de su Cliente
+/// empresarial, sus Actividades y sus riesgos Validados; el país de la Empresa contratista y los ajustes del contrato; un
+/// requisito por tipo de documento aunque lo pidan varias capas, «Cubre N niveles» con el peor nivel, sin los niveles con
+/// «No aplica» vigente y aceptando las equivalencias) y lo comparte con el informe de cumplimiento.
 ///
 /// <para>
 /// <b>No autoriza la capacidad.</b> Quien lo llama exige antes su capacidad y decide la proyección: «Aptos hoy» pide
@@ -155,9 +156,12 @@ internal sealed class EvaluadorAptitudInbound(
                 : Task.FromResult(true),
             cancellationToken);
 
-        // B-15a: lo que se exige a cada sujeto sale de las capas que alcanzan al Centro, sus «No aplica» y sus equivalencias,
-        // resueltas por contrato y sujeto en el valorador (la misma resolución que cuenta el informe de cumplimiento).
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
+        // B-15b: lo que se exige a cada sujeto se resuelve por contrato en el valorador (la misma resolución que cuenta el informe
+        // de cumplimiento): las capas que alcanzan al contrato (plantilla del Centro, exigencias de su Cliente empresarial y
+        // plantillas de sus Actividades y de sus riesgos Validados), el país del contrato para SePideA, los ajustes «Modificar» e
+        // «Incluir», los «No aplica» y las equivalencias.
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);

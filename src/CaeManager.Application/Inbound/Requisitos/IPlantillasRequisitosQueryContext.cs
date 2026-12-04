@@ -14,6 +14,6 @@ public interface IPlantillasRequisitosQueryContext
     IQueryable<ExcepcionRequisito> ExcepcionesRequisito { get; }
     IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales { get; }
 
-    /// <summary>Ajustes por contrato y requisito (capa 5, B-15-esquema). Ningún lector de negocio los lee aún: B-15b.</summary>
+    /// <summary>Ajustes por contrato y requisito (capa 5, B-15-esquema). Los lee la resolución por capas de la aptitud Inbound (B-15b).</summary>
     IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato { get; }
 }

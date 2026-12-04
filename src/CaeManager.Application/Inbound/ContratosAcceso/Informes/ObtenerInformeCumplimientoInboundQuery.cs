@@ -58,12 +58,14 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 
 /// <summary>
 /// <b>Qué es «al día».</b> No hay un segundo criterio: usa <see cref="ValoradorRequisitoInbound"/>, el mismo que «Aptos hoy» y
-/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el Centro (plantilla del
-/// Centro y exigencias del Cliente empresarial; los de vehículo o máquina no entran); un opcional nunca cuenta como no al día.
-/// Se resuelven por capas como en el gate (B-15a, <see cref="ResolucionRequisitosPorCapas"/>): un mismo tipo de documento que
-/// piden el Centro y el Cliente empresarial cuenta una vez con su peor nivel («Cubre N niveles»), una evidencia de un tipo
-/// equivalente acredita, y un nivel con «No aplica» vigente no se exige. Un requisito con «No aplica» vigente en todos sus niveles
-/// cuenta al día (DECISION_LOG 2026-11-26, «Como cumplido»); el gate tampoco lo exige.
+/// la portería. Cuentan solo los requisitos obligatorios, que son los activos que bloquean el acceso en el contrato con sus
+/// valores (plantilla del Centro, exigencias del Cliente empresarial, Actividades y riesgos Validados del contrato, y los niveles
+/// que añade un «Incluir»; un «Modificar» puede hacer que uno bloquee o deje de bloquear; los de vehículo o máquina no entran);
+/// un opcional nunca cuenta como no al día. Se resuelven por capas como en el gate (B-15, <see cref="ResolucionRequisitosPorCapas"/>):
+/// un mismo tipo de documento que piden varias capas cuenta una vez con su peor nivel («Cubre N niveles»), una evidencia de un
+/// tipo equivalente acredita, en la Empresa contratista <c>SePideA</c> se lee con el país del contrato, y un nivel con «No aplica»
+/// vigente no se exige. Un requisito con «No aplica» vigente en todos sus niveles cuenta al día si alguno bloquearía (DECISION_LOG
+/// 2026-11-26, «Como cumplido»); el gate tampoco lo exige.
 /// Al día es Apto o dentro de su tolerancia (como el gate de acceso); un documento sin veredicto del Gestor CAE o rechazado no
 /// está al día. Universo de contratos: el del gate, Activos y vigentes hoy con alguna participación vigente y vinculada con
 /// su Tenant TEC (IN-44, parte 2c1).
@@ -79,15 +81,18 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// <para>
 /// <b>Huecos declarados.</b> (1) Un «No aplica» parcial (solo en algunos niveles de un requisito) no cuenta aparte: el requisito
 /// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
-/// de «Aptos hoy»). (3) Hereda los huecos del gate: la resolución por capas solo cuenta las plantillas del Centro y las
-/// exigencias del Cliente empresarial (B-15b), y no se evalúa la máscara de contratación ni <c>SePideA</c>. (4) La unidad es el
+/// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
+/// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir» y la retirada de Actividades. (4) La unidad es el
 /// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
-/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por dos plantillas (Centro y Cliente empresarial) cuenta
+/// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por varias plantillas cuenta
 /// una vez, con el peor nivel, como el gate. (5) Dentro de un contrato que cuenta, el recuento no
 /// separa por Tenant TEC ni pide a cada uno su participación vigente (<c>ContratoAcceso.ParticipacionVigenteDe</c>), como sí
 /// hace el gate: junta las evidencias del contrato y las atribuye a <c>ContratoAcceso.EmpresaContratistaId</c>. Hoy no cambia
 /// nada, porque solo la participación de esa Empresa contratista admite vínculo y solo se registran evidencias del Tenant TEC
-/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones.
+/// del contrato. Se cierra en #116, antes de que otro comando vincule más participaciones. (6) <c>SePideA</c> en los requisitos
+/// de la Empresa contratista se lee con <c>ContratoAcceso.PaisEmpresaContratista</c>: el país es el del contrato, no el de cada
+/// Empresa contratista participante (hueco 10 de «Aptos hoy»). Hoy no es reproducible, porque solo se copia el vínculo de
+/// <c>ContratoAcceso.EmpresaContratistaId</c>; hay que resolverlo antes de abrir la segunda vinculación.
 /// </para>
 /// </summary>
 public class ObtenerInformeCumplimientoInboundQueryHandler(
@@ -185,10 +190,12 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
             contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
             cancellationToken);
-        // Lo mismo que la aptitud: las capas del Centro y de su Cliente empresarial, con sus «No aplica» y sus equivalencias,
-        // resueltas por contrato y sujeto en el valorador (B-15a). Un requisito con «No aplica» vigente en todos sus niveles sale
+        // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
+        // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
+        // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale
         // del valorador Apto y marcado, y aquí cuenta al día (DECISION_LOG 2026-11-26, «Como cumplido»).
-        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
         foreach (var contrato in contratos)

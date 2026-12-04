@@ -17,8 +17,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// <b>Los requisitos no se guardan aquí.</b> Lo que se exige a la Empresa contratista mientras el contrato está
 /// vigente son los requisitos activos de las <see cref="Requisitos.PlantillaRequisitos"/> que le aplican (por Actividad,
 /// por riesgo, del Centro o exigencia del Cliente empresarial: CA-1, capas que se resuelven al leer con
-/// <see cref="Requisitos.ResolucionRequisitosPorCapas"/>, B-15; hoy «Aptos hoy» solo cuenta la del Centro y las exigencias del
-/// Cliente empresarial, con los «No aplica» y las equivalencias): un contrato no copia ni congela requisitos, y cambiar una
+/// <see cref="Requisitos.ResolucionRequisitosPorCapas"/>, B-15: las del Centro, las exigencias de su Cliente
+/// empresarial, las de sus Actividades y las de sus riesgos Validados, con los «No aplica», las equivalencias y los ajustes
+/// del contrato): un contrato no copia ni congela requisitos, y cambiar una
 /// plantilla cambia lo que se pide a todos los contratos vigentes a los que alcanza. Las filas <c>TipoDocumentoCentro</c>
 /// (opción 1 de DI-04) eran el modelo anterior para el contrato de acceso y ningún código de Inbound lee ya sus filas; siguen
 /// vivas como documentación requerida del Centro fuera de Inbound. Por eso el contrato tampoco tiene
@@ -90,7 +91,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <summary>
     /// País de la Empresa contratista en este contrato: código ISO 3166-1 alfa-2 en mayúsculas, o nulo si no se conoce. Es lo
     /// que leerá <c>RequisitoPlantilla.SePideA</c> (Nacionales o Extranjeros) en los requisitos de Empresa contratista
-    /// (decisión del 2026-11-14); con nulo, ese criterio no se puede aplicar, y cómo se resuelve lo decide B-15b. Vive en el
+    /// (decisión del 2026-11-14): España es nacional y cualquier otro, extranjero. Con nulo se pide todo, nacionales y extranjeros
+    /// (falla cerrado, decisión del 2026-12-03; <see cref="Requisitos.ResolucionRequisitosPorCapas"/>). Vive en el
     /// contrato y no en la Empresa contraparte. La base repite el formato con un CHECK. Ver
     /// <see cref="FijarPaisEmpresaContratista"/>.
     /// </summary>
