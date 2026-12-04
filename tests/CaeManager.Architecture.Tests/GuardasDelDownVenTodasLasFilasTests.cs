@@ -29,14 +29,17 @@ public partial class GuardasDelDownVenTodasLasFilasTests
     // que ya no corresponda a una guarda sin (A) ni (B) hace fallar el trinquete.
     private static readonly HashSet<string> GuardasAnteriores = new(StringComparer.Ordinal)
     {
-        "20261101140000_TrazaPropiaDePurgas:TrazasPurga",
-        "20261101163000_AnadeEnviosAvisoIncidenteSeguridad:EnviosAvisoIncidenteSeguridad",
-        "20261112110000_CaducidadYBorradoSolicitudesAlta:TrazasPurga",
         // Entró en main antes que esta regla (auditoría de plataforma, O0-2): misma deuda, no una excepción revisada.
+        // Se arregla en el issue #114. Las de TrazaPropiaDePurgas, AnadeEnviosAvisoIncidenteSeguridad y
+        // CaducidadYBorradoSolicitudesAlta ya quitan FORCE antes de contar y salieron de la lista.
         "20261130210904_AnadeRegistrosAuditoriaPlataforma:RegistrosAuditoriaPlataforma",
     };
 
-    private const int TopeDeGuardasAnteriores = 4;
+    private const int TopeDeGuardasAnteriores = 1;
+
+    // Guarda real que todavía cuenta sin (A) ni (B): sostiene el control del instrumento sobre las migraciones reales.
+    // Quien la arregle (issue #114) tiene que revisar ese control a la vez.
+    private const string GuardaSinFormaConocida = "20261130210904_AnadeRegistrosAuditoriaPlataforma:RegistrosAuditoriaPlataforma";
 
     private const string AsignacionYCorte = "20261202195442_AnadeAsignacionYCorteLecturaInbound";
 
@@ -74,7 +77,7 @@ public partial class GuardasDelDownVenTodasLasFilasTests
         guardas.Should().Contain(g => g.Clave == $"{AsignacionYCorte}:AsignacionesTrabajadorContratoAcceso" && g.ExigeRol);
 
         // Control del instrumento: ve también las que no cumplen. Mata: Valida siempre verdadero.
-        guardas.Should().Contain(g => g.Clave == "20261101140000_TrazaPropiaDePurgas:TrazasPurga" && !g.Valida);
+        guardas.Should().Contain(g => g.Clave == GuardaSinFormaConocida && !g.Valida);
 
         // Mata: una guarda nueva que cuente con FORCE puesto y sin exigir el rol, o quitar (A) o (B) de una existente.
         guardas.Where(g => !g.Valida && !GuardasAnteriores.Contains(g.Clave)).Select(g => g.Clave)
