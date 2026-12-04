@@ -25,7 +25,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <item>Un Usuario del Tenant TCE con el rol «Control de acceso» y el Centro de Zaragoza asignado: la portería.</item>
 /// <item>Las evidencias validadas de los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
 /// Trabajador del Tenant TEC Montajes Moncayo, y el seguro y la Seguridad Social de su Empresa contratista), con la procedencia
-/// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, autorización de lectura, Documento original y sus fechas.
+/// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, amparo del contrato, Documento original y sus fechas.
 /// Dos huecos de demo conocidos: la copia del archivo es una ruta de relleno (no hay binario) y el original de la Seguridad
 /// Social del Tenant TEC se corrige a emisión reciente para que el recorrido parta de verde.</item>
 /// <item>La credencial de ese Trabajador, emitida por la Gestora CAE.</item>
@@ -34,7 +34,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Inerte por defecto.</b> Corre solo con <see cref="ClaveConfiguracion"/> además de <see cref="InboundDemoSeeder.ClaveConfiguracion"/>
 /// y únicamente en Development: comparte la contraseña pública de la demo. Idempotente: si el Tenant TCE ya tiene la credencial
-/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de la autorización y de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
+/// de ese Trabajador, no escribe nada. Cada escritura va en el ámbito del Tenant que la posee: la lectura de los Documentos originales y la corrección de vigencia del original de la Seguridad Social, en el Tenant TEC, y todo lo demás en el Tenant TCE. No toca RLS ni autorización.
 /// </para>
 /// </summary>
 public static class AccesoFisicoDemoSeeder
@@ -111,16 +111,13 @@ public static class AccesoFisicoDemoSeeder
             db.ChangeTracker.Clear();
         }
 
-        // ── Tenant TEC: la autorización de lectura al Tenant TCE y los Documentos originales ─────────────────────────
-        Guid autorizacionId;
+        // ── Tenant TEC: los Documentos originales ────────────────────────────────────────────────────────────────────
+        // El amparo de cada evidencia es el id del propio contrato, como en el producto desde B-09a2 (la autorización M1 ya no
+        // da lectura): el consentimiento del Tenant TEC no sale de la lectura.
         Guid trabajadorId;
         List<(string Tipo, Guid DocumentoId, DateOnly Emision, DateOnly? Vencimiento, bool DeTrabajador)> originales;
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
-            autorizacionId = await db.AutorizacionesLecturaDocumental
-                .Where(a => a.TenantDestinatarioId == tceId && a.ContratoAccesoId == contratoId)
-                .Select(a => a.Id)
-                .SingleAsync(cancellationToken);
             trabajadorId = await db.Trabajadores.Where(t => t.Dni == dni).Select(t => t.Id).SingleAsync(cancellationToken);
             var tiposTec = await db.TiposDocumento.ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken);
             var documentos = await db.Documentos
@@ -168,7 +165,7 @@ public static class AccesoFisicoDemoSeeder
                 db.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(porteria.Id, zaragoza.Id));
 
             var ahora = DateTime.UtcNow;
-            EvidenciaInbound.Procedencia Procedencia(Guid documentoId) => new(contratoId, tecId, documentoId, autorizacionId);
+            EvidenciaInbound.Procedencia Procedencia(Guid documentoId) => new(contratoId, tecId, documentoId, AutorizacionId: contratoId);
             var trabajador = new EvidenciaInbound.Sujeto(trabajadorId, NombreTrabajador, dni);
             var empresa = new EvidenciaInbound.Sujeto(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0));
             var archivo = new EvidenciaInbound.ArchivoCopiado(
