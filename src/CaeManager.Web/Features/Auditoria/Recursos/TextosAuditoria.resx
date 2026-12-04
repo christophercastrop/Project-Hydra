@@ -21,6 +21,24 @@
   <data name="SinFechaInicio" xml:space="preserve">
     <value>Sin fecha de inicio: se consulta todo el historial y puede tardar.</value>
   </data>
+  <data name="GrupoAccesoFisico" xml:space="preserve">
+    <value>Acceso físico</value>
+  </data>
+  <data name="Entidad_CredencialAcceso" xml:space="preserve">
+    <value>Credencial de acceso</value>
+  </data>
+  <data name="Entidad_RegistroAcceso" xml:space="preserve">
+    <value>Registro de acceso</value>
+  </data>
+  <data name="UsuarioSimulado" xml:space="preserve">
+    <value>Usuario simulado</value>
+  </data>
+  <data name="ActorReal" xml:space="preserve">
+    <value>Actor real</value>
+  </data>
+  <data name="ActorRealNombreNoDisponible" xml:space="preserve">
+    <value>Nombre no disponible</value>
+  </data>
   <data name="EntidadOtra" xml:space="preserve">
     <value>Otro tipo de registro</value>
   </data>
@@ -176,5 +194,26 @@
   </data>
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contrato de acceso rechazado</value>
+  </data>
+  <data name="ExcelHoja" xml:space="preserve">
+    <value>Auditoría</value>
+  </data>
+  <data name="ExcelColumnaFecha" xml:space="preserve">
+    <value>Fecha (hora peninsular)</value>
+  </data>
+  <data name="ExcelColumnaEntidad" xml:space="preserve">
+    <value>Entidad</value>
+  </data>
+  <data name="ExcelColumnaAccion" xml:space="preserve">
+    <value>Acción</value>
+  </data>
+  <data name="ExcelColumnaUsuario" xml:space="preserve">
+    <value>Usuario (en una impersonación, el Usuario simulado)</value>
+  </data>
+  <data name="ExcelColumnaTipoRegistrado" xml:space="preserve">
+    <value>Tipo registrado</value>
+  </data>
+  <data name="ExcelColumnaIdentificadorRegistro" xml:space="preserve">
+    <value>Identificador del registro</value>
   </data>
 </root>

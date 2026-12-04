@@ -11,6 +11,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerNombreCuenta;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components;
 using CaeManager.Web.Components.DesignSystem;
@@ -40,6 +41,18 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             "AdjuntoMensaje" },
             .. EntidadTipoAuditoria.TodosLosDeIdentidad];
 
+    /// <summary>
+    /// Las tres entidades de auditoría del control de acceso físico (O0-1): la credencial, el registro de una entrada o
+    /// una salida y la comprobación de una credencial en el Centro. Se ofrecen con su rótulo (<see cref="NombreEntidad"/>)
+    /// y su nombre de tipo como valor: el filtro de servidor compara <c>EntidadTipo</c> tal cual.
+    /// </summary>
+    private static readonly string[] TiposAccesoFisico =
+    [
+        nameof(CredencialAcceso),
+        nameof(RegistroAcceso),
+        RegistroAuditoria.EntidadTipoComprobacionCredencial,
+    ];
+
     [Inject] private IStringLocalizer<TextosAuditoria> Textos { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private RoleManager<IdentityRole<Guid>> RoleManager { get; set; } = default!;
@@ -53,6 +66,12 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     private ResultadoPaginado<RegistroAuditoriaListaDto>? _resultado;
     private Dictionary<Guid, string> _usuariosPorId = new();
     private Dictionary<Guid, string> _rolesPorId = new();
+
+    /// <summary>
+    /// Cuentas cuyo nombre no se sirvió porque la lectura bajo una Sesión Privilegiada no quedó registrada (ver
+    /// <see cref="CargarAsync"/>). Se pintan como «Nombre no disponible», no como «—» ni como «usuario eliminado».
+    /// </summary>
+    private readonly HashSet<Guid> _nombresNoServidos = [];
     private bool _cargando = true;
     private bool _error;
     private string? _filtroEntidadTipo;
@@ -166,8 +185,8 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             // podía responder el caso que la auditoría existe para responder.
             var idsFaltantes = resultado.Elementos
                 .SelectMany(r => EntidadTipoAuditoria.TodosLosDeIdentidad.Contains(r.EntidadTipo)
-                    ? new Guid?[] { r.UsuarioId, r.EntidadId }
-                    : new Guid?[] { r.UsuarioId })
+                    ? new Guid?[] { r.UsuarioId, r.EntidadId, r.ActorRealUsuarioId }
+                    : new Guid?[] { r.UsuarioId, r.ActorRealUsuarioId })
                 .Where(id => id is not null && !_usuariosPorId.ContainsKey(id.Value))
                 .Select(id => id!.Value)
                 .Distinct()
@@ -193,8 +212,20 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
             {
                 foreach (var id in idsFaltantes)
                 {
-                    var usuario = await Mediator.Send(new ObtenerNombreCuentaQuery(id));
-                    _usuariosPorId[id] = usuario?.NombreCompleto ?? usuario?.Email ?? UsuarioNoEncontrado;
+                    try
+                    {
+                        var usuario = await Mediator.Send(new ObtenerNombreCuentaQuery(id));
+                        _usuariosPorId[id] = usuario?.NombreCompleto ?? usuario?.Email ?? UsuarioNoEncontrado;
+                        _nombresNoServidos.Remove(id);
+                    }
+                    catch (LecturaPrivilegiadaNoRegistradaException)
+                    {
+                        // Bajo una Sesión Privilegiada cuya lectura no quedó registrada (issue #2001) el nombre no se
+                        // sirve, igual que en la exportación (AuditoriaEndpoints.NombreDeCuentaAsync): esa cuenta sale
+                        // como «Nombre no disponible» y la página no cae entera. No entra en la caché para que la
+                        // próxima carga lo vuelva a intentar.
+                        _nombresNoServidos.Add(id);
+                    }
                 }
 
                 foreach (var id in rolesFaltantes)
@@ -312,7 +343,7 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     /// diga «Todas» sobre una tabla filtrada.
     /// </summary>
     private bool FiltroFueraDelCatalogo =>
-        _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo);
+        _filtroEntidadTipo is not null && !TiposEntidad.Contains(_filtroEntidadTipo) && !TiposAccesoFisico.Contains(_filtroEntidadTipo);
 
     /// <summary>
     /// Nombre que lee la persona para un <c>EntidadTipo</c> (el nombre simple de la clase del dominio, que es lo que
@@ -320,19 +351,16 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
     /// con la clave <c>Entidad_{tipo}</c>. Un tipo sin texto (el interceptor registra el nombre de CUALQUIER entidad
     /// del dominio) se muestra con un rótulo genérico y nunca con el identificador interno.
     /// </summary>
-    private string NombreEntidad(string entidadTipo) => TextoOGenerico("Entidad_", entidadTipo, "EntidadOtra");
+    private string NombreEntidad(string entidadTipo) => RotulosAuditoria.Entidad(Textos, entidadTipo);
 
     /// <summary>Nombre que lee la persona para una acción registrada; misma regla que <see cref="NombreEntidad"/>, con la clave <c>Accion_{accion}</c>.</summary>
-    private string NombreAccion(string accion) => TextoOGenerico("Accion_", accion, "AccionOtra");
-
-    private string TextoOGenerico(string prefijo, string valor, string claveGenerica)
-    {
-        var texto = Textos[prefijo + valor];
-        return texto.ResourceNotFound ? Textos[claveGenerica].Value : texto.Value;
-    }
+    private string NombreAccion(string accion) => RotulosAuditoria.Accion(Textos, accion);
 
     private string NombreUsuario(Guid? usuarioId) =>
-        usuarioId is null ? "Sistema" : _usuariosPorId.GetValueOrDefault(usuarioId.Value, "—");
+        usuarioId is null ? "Sistema"
+        : _usuariosPorId.TryGetValue(usuarioId.Value, out var nombre) ? nombre
+        : _nombresNoServidos.Contains(usuarioId.Value) ? Textos["ActorRealNombreNoDisponible"].Value
+        : "—";
 
     /// <summary>
     /// Solo para los tipos de Identity: la cuenta afectada (EntidadId es
@@ -363,6 +391,23 @@ public partial class Auditoria : CaeManager.Web.Components.PaginaIntegrableConfi
         usuarioId is not null && _usuariosPorId.GetValueOrDefault(usuarioId.Value) == UsuarioNoEncontrado
             ? "usuario-no-resuelto"
             : null;
+
+    /// <summary>
+    /// El Actor real de una impersonación. «Nombre no disponible» cubre solo una cuenta que no existe o que no se puede
+    /// leer (también cuando la lectura bajo una Sesión Privilegiada no quedó registrada); no se finge un «usuario
+    /// eliminado», que afirmaría una causa sin comprobar. No oculta la identidad del Actor de Plataforma TALVEG: la
+    /// política <c>cuentas_lectura</c> deja al Tenant leer la cuenta que figura como <c>ActorRealUsuarioId</c> en sus
+    /// registros, así que el Administrador ve el nombre de la cuenta de Soporte TALVEG que actuó.
+    /// </summary>
+    private string NombreActorReal(Guid? actorRealId) =>
+        actorRealId is { } id && _usuariosPorId.GetValueOrDefault(id) is { } nombre && nombre != UsuarioNoEncontrado
+            ? nombre
+            : Textos["ActorRealNombreNoDisponible"];
+
+    private static bool EsAccionDeAccesoFisico(string accion) => accion is
+        RegistroAuditoria.AccionCredencialEmitida or RegistroAuditoria.AccionCredencialRegenerada
+        or RegistroAuditoria.AccionCredencialRevocada or RegistroAuditoria.AccionEntradaRegistrada
+        or RegistroAuditoria.AccionSalidaRegistrada or RegistroAuditoria.AccionCredencialComprobada;
 
     private bool EstaRestaurando(RegistroAuditoriaListaDto registro) => _restaurando.Contains(registro.Id);
 

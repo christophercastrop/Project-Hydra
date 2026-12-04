@@ -21,6 +21,24 @@
   <data name="SinFechaInicio" xml:space="preserve">
     <value>Sense data d'inici: es consulta tot l'historial i pot trigar.</value>
   </data>
+  <data name="GrupoAccesoFisico" xml:space="preserve">
+    <value>Accés físic</value>
+  </data>
+  <data name="Entidad_CredencialAcceso" xml:space="preserve">
+    <value>Credencial d'accés</value>
+  </data>
+  <data name="Entidad_RegistroAcceso" xml:space="preserve">
+    <value>Registre d'accés</value>
+  </data>
+  <data name="UsuarioSimulado" xml:space="preserve">
+    <value>Usuari simulat</value>
+  </data>
+  <data name="ActorReal" xml:space="preserve">
+    <value>Actor real</value>
+  </data>
+  <data name="ActorRealNombreNoDisponible" xml:space="preserve">
+    <value>Nom no disponible</value>
+  </data>
   <data name="EntidadOtra" xml:space="preserve">
     <value>Un altre tipus de registre</value>
   </data>
@@ -176,5 +194,26 @@
   </data>
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contracte d&apos;accés rebutjat</value>
+  </data>
+  <data name="ExcelHoja" xml:space="preserve">
+    <value>Auditoria</value>
+  </data>
+  <data name="ExcelColumnaFecha" xml:space="preserve">
+    <value>Data (hora peninsular)</value>
+  </data>
+  <data name="ExcelColumnaEntidad" xml:space="preserve">
+    <value>Entitat</value>
+  </data>
+  <data name="ExcelColumnaAccion" xml:space="preserve">
+    <value>Acció</value>
+  </data>
+  <data name="ExcelColumnaUsuario" xml:space="preserve">
+    <value>Usuari (en una impersonació, l&apos;Usuari simulat)</value>
+  </data>
+  <data name="ExcelColumnaTipoRegistrado" xml:space="preserve">
+    <value>Tipus registrat</value>
+  </data>
+  <data name="ExcelColumnaIdentificadorRegistro" xml:space="preserve">
+    <value>Identificador del registre</value>
   </data>
 </root>
