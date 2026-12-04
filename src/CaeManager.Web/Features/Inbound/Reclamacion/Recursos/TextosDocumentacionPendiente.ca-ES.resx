@@ -133,13 +133,13 @@
     <value>Torna-ho a provar d&apos;aquí a uns segons.</value>
   </data>
   <data name="BotonReintentar" xml:space="preserve">
-    <value>Reintentar</value>
+    <value>Reintentar la càrrega</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
-    <value>No hi ha documentació pendent</value>
+    <value>No hi ha documentació pendent a la teva cartera</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
-    <value>Quan a una Empresa contractista li falti un document obligatori o estigui a punt de vèncer, apareixerà aquí.</value>
+    <value>Aquí només apareixen les Empreses contractistes de la teva cartera a les quals els falta un document obligatori o els en venç algun en els propers 30 dies.</value>
   </data>
   <data name="SinCoincidenciaTitulo" xml:space="preserve">
     <value>Cap Empresa contractista coincideix amb el filtre</value>

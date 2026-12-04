@@ -177,13 +177,16 @@ public class DocumentacionPendientePantallaTests : BunitContext
     }
 
     [Fact]
-    public void Sin_nada_que_reclamar_lo_dice()
+    public void Sin_nada_que_reclamar_lo_dice_sin_afirmar_que_todo_esta_cumplido()
     {
+        // El vacío también llega sin capacidad, sin lado de gestión o con la cartera vacía: no se dice que todo está al día.
         Preparar();
 
         var cut = Cargada();
 
-        cut.Markup.Should().Contain("No hay documentación pendiente");
+        cut.Markup.Should().Contain("No hay documentación pendiente en tu cartera")
+            .And.Contain("Aquí solo aparecen las Empresas contratistas de tu cartera")
+            .And.NotContain("al día").And.NotContain("cumplid");
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         cut.FindComponents<CampoTexto>().Should().BeEmpty();
     }
@@ -319,6 +322,30 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.FindAll("tbody[data-empresa] button").Last().GetAttribute("aria-label").Should().Be("Reclamar documentación a Montajes Moncayo S.L.");
     }
 
+    [Fact]
+    public void La_tabla_nombra_cada_fila_por_su_Empresa_contratista_y_los_botones_dicen_que_controlan_y_por_que_no_se_puede_reclamar()
+    {
+        Preparar(Moncayo());
+
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa] th[scope=row]").TextContent.Should().Contain("Montajes Moncayo S.L.");
+        cut.FindAll("tbody[data-empresa] td").Should().NotContain(td => td.TextContent.Contains("Montajes Moncayo S.L."),
+            "el nombre de la Empresa contratista es la cabecera de su fila");
+        var ver = cut.FindAll("tbody[data-empresa] button").First();
+        var controla = ver.GetAttribute("aria-controls");
+        controla.Should().NotBeNullOrWhiteSpace();
+        ver.Click();
+        cut.Find("tr[data-detalle]").Id.Should().Be(controla, "el botón de desplegar controla la fila de detalle");
+
+        var reclamar = cut.FindAll("tbody[data-empresa] button").Last();
+        var motivo = reclamar.GetAttribute("aria-describedby");
+        motivo.Should().NotBeNullOrWhiteSpace();
+        var descripcion = cut.Find($"#{motivo}");
+        descripcion.GetAttribute("data-pieza").Should().Be("aviso-sin-envio", "el motivo es el texto visible de la banda");
+        descripcion.TextContent.Should().Contain("llegará más adelante");
+    }
+
     // ------------------------------------------------------------ Próximos a vencer (de hoy a 30 días)
 
     [Fact]
@@ -430,7 +457,7 @@ public class DocumentacionPendientePantallaTests : BunitContext
         cut.Markup.Should().Contain("No se pudo cargar la documentación pendiente");
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
         mediador.Falla = false;
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar la carga").Click();
         cut.WaitForAssertion(() => cut.FindAll("tbody[data-empresa]").Should().HaveCount(1), TimeSpan.FromSeconds(5));
         mediador.Enviadas.Should().HaveCount(2);
     }
@@ -463,20 +490,40 @@ public class DocumentacionPendientePantallaTests : BunitContext
         var cut = Cargada();
 
         cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
-        cut.Markup.Should().Contain("No hay documentación pendiente").And.NotContain("Reintentar");
+        cut.Markup.Should().Contain("No hay documentación pendiente en tu cartera").And.NotContain("Reintentar");
     }
 
-    [Fact]
-    public void Ni_el_texto_ni_las_etiquetas_llevan_jerga_ni_valores_en_crudo()
+    [Theory]
+    [InlineData("es-ES")]
+    [InlineData("ca-ES")]
+    public void Ni_el_texto_ni_las_etiquetas_llevan_jerga_ni_valores_en_crudo(string cultura)
     {
-        Preparar(Moncayo());
-        var cut = Cargada();
-        cut.Find("tbody[data-empresa] button").Click();
+        var anterior = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            Preparar(Moncayo());
+            var cut = Cargada();
+            cut.Find("tbody[data-empresa] button").Click();
 
-        var visible = cut.Find(".contenedor-pagina").TextContent;
+            var pagina = cut.Find(".contenedor-pagina");
+            // Lo que se lee: el texto y lo que dicen los lectores de pantalla y las ayudas (aria-label, title y placeholder).
+            var leido = new[] { pagina }.Concat(pagina.QuerySelectorAll("*"))
+                .SelectMany(e => new[] { e.GetAttribute("aria-label"), e.GetAttribute("title"), e.GetAttribute("placeholder") })
+                .Where(v => !string.IsNullOrEmpty(v))
+                .Prepend(pagina.TextContent)
+                .ToList();
 
-        foreach (var prohibido in new[] { "Tenant", "TCE", "TEC", "Inbound", "Outbound", "Dias7", "SinDocumentoValidado", "EmpresaContratista" })
-            visible.Should().NotContain(prohibido);
+            leido.Should().Contain(v => v!.Contains("Montajes Moncayo S.L."), "el escaneo lee de verdad las etiquetas");
+            leido.Should().Contain(v => v!.Contains(cultura == "ca-ES" ? "Empresa contractista" : "Empresa contratista"),
+                "el placeholder del buscador se pinta en la cultura pedida");
+            foreach (var prohibido in new[] { "Tenant", "TCE", "TEC", "Inbound", "Outbound", "Dias7", "SinDocumentoValidado", "EmpresaContratista" })
+                leido.Should().NotContain(v => v!.Contains(prohibido), prohibido);
+        }
+        finally
+        {
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = anterior;
+        }
     }
 
     // ------------------------------------------------------------ Autorización

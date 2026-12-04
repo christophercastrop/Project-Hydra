@@ -76,6 +76,12 @@ public partial class DocumentacionPendiente
 
     private void QuitarFiltro() => _busqueda = string.Empty;
 
+    /// <summary>El motivo visible de la banda: lo describe el botón «Reclamar» deshabilitado (aria-describedby).</summary>
+    private const string IdAvisoSinEnvio = "dpe-aviso-sin-envio";
+
+    /// <summary>La fila de detalle de una Empresa contratista: la controla su botón de desplegar (aria-controls).</summary>
+    private static string IdDetalle(Guid empresaId) => $"dpe-detalle-{empresaId:N}";
+
     private void Alternar(Guid empresaId)
     {
         if (!_abiertas.Remove(empresaId))

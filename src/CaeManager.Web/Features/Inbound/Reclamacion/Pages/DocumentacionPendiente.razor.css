@@ -1,4 +1,6 @@
 .dpe-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Cabecera de fila (th scope="row"): se lee como celda de datos, no con las versalitas de la cabecera de columna. */
+.dpe-cabecera-fila { font: var(--font-body-md); text-transform: none; letter-spacing: normal; color: inherit; background-color: transparent; }
 .dpe-empresa { font-weight: 600; }
 .dpe-urgente { color: var(--color-danger-700); font-weight: 600; }
 .dpe-acciones { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); white-space: nowrap; }

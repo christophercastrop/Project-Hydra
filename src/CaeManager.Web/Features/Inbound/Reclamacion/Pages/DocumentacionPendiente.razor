@@ -22,7 +22,7 @@
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Grupo="@Textos["Grupo"]" Titulo="@Textos["TituloPagina"]" Contador="@(HayDatos ? Visibles.Count : null)" />
     <p class="inbound-secundario" data-pieza="subtitulo">@Textos["Subtitulo"]</p>
-    <BandaAccion Tono="TonoBanda.Neutro"><span data-pieza="aviso-sin-envio">@Textos["AvisoSinEnvio"]</span></BandaAccion>
+    <BandaAccion Tono="TonoBanda.Neutro"><span id="@IdAvisoSinEnvio" data-pieza="aviso-sin-envio">@Textos["AvisoSinEnvio"]</span></BandaAccion>
 
     @if (_cargando)
     {
@@ -68,9 +68,10 @@
                         {
                             var abierta = _abiertas.Contains(empresa.EmpresaContratistaId);
                             var nombre = string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["SujetoEmpresa"].Value : empresa.EmpresaContratista;
+                            var idDetalle = IdDetalle(empresa.EmpresaContratistaId);
                             <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
                                 <tr>
-                                    <td><span class="dpe-empresa">@nombre</span></td>
+                                    <th scope="row" class="dpe-cabecera-fila"><span class="dpe-empresa">@nombre</span></th>
                                     <td data-celda="pendientes">
                                         @if (empresa.Pendientes.Count == 0)
                                         {
@@ -94,16 +95,16 @@
                                     <td>
                                         <div class="dpe-acciones">
                                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" aria-expanded="@(abierta ? "true" : "false")"
-                                                   aria-label="@(abierta ? Textos["OcultarDocumentosDe", nombre].Value : Textos["VerDocumentosDe", nombre].Value)"
+                                                   aria-controls="@idDetalle" aria-label="@(abierta ? Textos["OcultarDocumentosDe", nombre].Value : Textos["VerDocumentosDe", nombre].Value)"
                                                    OnClick="() => Alternar(empresa.EmpresaContratistaId)">@(abierta ? Textos["OcultarDocumentos"] : Textos["VerDocumentos"])</Boton>
                                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="true" title="@Textos["AvisoSinEnvio"]"
-                                                   aria-label="@Textos["ReclamarA", nombre].Value">@Textos["Reclamar"]</Boton>
+                                                   aria-describedby="@IdAvisoSinEnvio" aria-label="@Textos["ReclamarA", nombre].Value">@Textos["Reclamar"]</Boton>
                                         </div>
                                     </td>
                                 </tr>
                                 @if (abierta)
                                 {
-                                    <tr class="dpe-detalle" data-detalle="@empresa.EmpresaContratistaId">
+                                    <tr id="@idDetalle" class="dpe-detalle" data-detalle="@empresa.EmpresaContratistaId">
                                         <td colspan="4">
                                             @if (empresa.Pendientes.Count > 0)
                                             {

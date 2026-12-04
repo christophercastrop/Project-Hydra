@@ -133,13 +133,13 @@
     <value>Inténtalo de nuevo en unos segundos.</value>
   </data>
   <data name="BotonReintentar" xml:space="preserve">
-    <value>Reintentar</value>
+    <value>Reintentar la carga</value>
   </data>
   <data name="VacioTitulo" xml:space="preserve">
-    <value>No hay documentación pendiente</value>
+    <value>No hay documentación pendiente en tu cartera</value>
   </data>
   <data name="VacioDescripcion" xml:space="preserve">
-    <value>Cuando a una Empresa contratista le falte un documento obligatorio o esté a punto de vencer, aparecerá aquí.</value>
+    <value>Aquí solo aparecen las Empresas contratistas de tu cartera a las que les falta un documento obligatorio o se les vence alguno en los próximos 30 días.</value>
   </data>
   <data name="SinCoincidenciaTitulo" xml:space="preserve">
     <value>Ninguna Empresa contratista coincide con el filtro</value>
