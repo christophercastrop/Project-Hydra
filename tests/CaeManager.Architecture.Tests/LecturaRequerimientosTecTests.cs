@@ -128,14 +128,16 @@ public class LecturaRequerimientosTecTests
         // Las dos lecturas de ExcepcionesRequisito (la que quita la fila y la que reúne los Trabajadores con No aplica) leen
         // solo No aplica sin borrar del propio requisito; solo la que quita la fila exige que no nombre sujeto. Recuento
         // exacto: si una de las dos pierde la cláusula, el recuento baja y esto se pone en rojo.
-        Regex.Matches(Cuerpo, Regex.Escape("FROM public.\"ExcepcionesRequisito\" e")).Should().HaveCount(2);
-        Regex.Matches(Cuerpo, Regex.Escape("e.\"TenantId\" = c.\"TenantId\"")).Should().HaveCount(2);
-        Regex.Matches(Cuerpo, Regex.Escape("AND e.\"RequisitoId\" = r.\"Id\"")).Should().HaveCount(2);
-        Regex.Matches(Cuerpo, Regex.Escape("AND NOT e.\"EstaEliminado\"")).Should().HaveCount(2);
-        Regex.Matches(Cuerpo, Regex.Escape("e.\"SujetoId\" IS NULL")).Should().ContainSingle();
+        // \b delante del alias: «ce."TenantId"» (el JOIN de Centros) no es la tabla de No aplica.
+        static int Veces(string texto, string fragmento) => Regex.Matches(texto, @"\b" + Regex.Escape(fragmento)).Count;
+        Veces(Cuerpo, "FROM public.\"ExcepcionesRequisito\" e").Should().Be(2);
+        Veces(Cuerpo, "e.\"TenantId\" = c.\"TenantId\"").Should().Be(2);
+        Veces(Cuerpo, "e.\"RequisitoId\" = r.\"Id\"").Should().Be(2);
+        Veces(Cuerpo, "NOT e.\"EstaEliminado\"").Should().Be(2);
+        Veces(Cuerpo, "e.\"SujetoId\" IS NULL").Should().Be(1);
         Cuerpo.Should().Contain("AND e.\"RequisitoId\" = r.\"Id\" AND e.\"SujetoId\" IS NULL AND NOT e.\"EstaEliminado\"")
             .And.Contain("AND e.\"RequisitoId\" = r.\"Id\" AND NOT e.\"EstaEliminado\"");
-        Regex.Matches(Cuerpo, Regex.Escape("AND NOT a.\"EstaEliminado\"")).Should().ContainSingle();
+        Veces(Cuerpo, "NOT a.\"EstaEliminado\"").Should().Be(1);
     }
 
     [Fact]
