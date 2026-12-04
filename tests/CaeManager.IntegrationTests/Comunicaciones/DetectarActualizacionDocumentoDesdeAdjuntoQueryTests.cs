@@ -76,6 +76,37 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         resultado.Valor.ConfianzaGeneral.Should().Be(0);
     }
 
+    /// <summary>
+    /// Una imagen en línea (IsInline) sale de la lista y del reparto, pero se sigue pudiendo analizar a demanda: un DNI pegado
+    /// en el cuerpo del correo se lee desde el adjunto del mensaje. La consulta por Id no filtra IsInline.
+    /// </summary>
+    [Fact]
+    public async Task Una_imagen_en_linea_se_sigue_pudiendo_analizar_por_su_Id()
+    {
+        await using var contexto = CrearContexto();
+
+        var conversacion = new Conversacion("Sin clasificar");
+        contexto.Conversaciones.Add(conversacion);
+        await contexto.SaveChangesAsync();
+
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente@ejemplo.com", "DNI pegado en el cuerpo");
+        await contexto.SaveChangesAsync();
+
+        var adjunto = new AdjuntoMensaje(mensaje.Id, "image001.png", "image/png", 2048, "adjuntos/image001.png", isInline: true);
+        contexto.AdjuntosMensaje.Add(adjunto);
+        await contexto.SaveChangesAsync();
+
+        var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = false });
+        var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
+            contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
+            new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba());
+
+        var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("una imagen en línea no deja de ser un adjunto del mensaje");
+    }
+
     [Fact]
     public async Task Un_adjunto_de_otro_tenant_no_es_visible()
     {

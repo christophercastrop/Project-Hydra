@@ -94,7 +94,8 @@ public class Microsoft365AdjuntosEnLineaTests
 
         resultado.EsExitoso.Should().BeTrue();
         handler.Urls.Should().HaveCount(3);
-        handler.Urls[2].Should().Contain("$expand=attachments($select=id,name,contentType,size,isInline)");
+        // El último nivel es exactamente el $select de antes de esta PR, sin isInline: sin contentId nada es en línea.
+        handler.Urls[2].Should().Contain("$expand=attachments($select=id,name,contentType,size)");
         resultado.Valor.Adjuntos.Should().ContainSingle().Which.ContentId.Should().BeNull();
     }
 

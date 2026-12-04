@@ -876,14 +876,15 @@ public class Microsoft365GraphClient(
     /// <c>microsoft.graph.attachment</c> sino de <c>fileAttachment</c>, y no se ha podido comprobar contra Graph real si el
     /// <c>$select</c> dentro del <c>$expand</c> lo acepta con el nombre cualificado, sin cualificar o ninguna de las dos formas
     /// (HIPÓTESIS, ver los huecos de la PR). Una lectura que Graph rechaza con 400 se repite con el siguiente nivel: el último
-    /// es el que ya funcionaba antes de pedir <c>contentId</c>, y sin <c>contentId</c> ningún adjunto es en línea (cuenta),
-    /// que es la dirección segura. Así un <c>$select</c> mal formado nunca deja sin ingerir los correos.
+    /// es literalmente el <c>$select</c> que se pedía antes de distinguir las imágenes en línea (sin <c>isInline</c> ni
+    /// <c>contentId</c>), y sin <c>contentId</c> ningún adjunto es en línea (cuenta), que es la dirección segura. Así un
+    /// <c>$select</c> mal formado nunca deja sin ingerir los correos.
     /// </summary>
     private static readonly string[] SelectsAdjuntos =
     [
         "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId",
         "id,name,contentType,size,isInline,contentId",
-        "id,name,contentType,size,isInline",
+        "id,name,contentType,size",
     ];
 
     private async Task<HttpResponseMessage> EnviarLecturaMensajeAsync(

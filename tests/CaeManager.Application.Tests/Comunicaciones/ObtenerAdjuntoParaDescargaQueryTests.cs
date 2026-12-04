@@ -110,6 +110,26 @@ public class ObtenerAdjuntoParaDescargaQueryTests
         resultado.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task Una_imagen_en_linea_se_sigue_descargando_aunque_no_cuente_en_la_lista_ni_en_el_reparto()
+    {
+        // Las imágenes en línea salen del recuento y del reparto, pero el cuerpo del correo las cita y un DNI pegado en
+        // el cuerpo se tiene que poder abrir: la descarga por Id no filtra IsInline.
+        var conversacion = new Conversacion("Sin clasificar");
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "remitente@ejemplo.com", "Firma");
+        var adjunto = new AdjuntoMensaje(mensaje.Id, "image001.png", "image/png", 2048, "adjuntos/image001.png", isInline: true);
+        var contexto = new ComunicacionesQueryContextFalso();
+        contexto.ListaConversaciones.Add(conversacion);
+        contexto.ListaMensajes.Add(mensaje);
+        contexto.ListaAdjuntosMensaje.Add(adjunto);
+        var registro = new RegistroAccesoDatoSensibleFalso();
+
+        var resultado = await Handler(contexto, "GestorCae", registro).Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
+
+        resultado.Should().NotBeNull();
+        registro.Registrados.Should().Equal((nameof(AdjuntoMensaje), adjunto.Id));
+    }
+
     private static ObtenerAdjuntoParaDescargaQueryHandler Handler(
         ComunicacionesQueryContextFalso contexto, string? rol, RegistroAccesoDatoSensibleFalso registro) =>
         new(contexto, new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(rol: rol), registro);
