@@ -13,7 +13,9 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// <b>Procedencia sin FK hacia el otro Tenant.</b> <see cref="TenantOrigenId"/>, <see cref="DocumentoOrigenId"/>,
 /// <see cref="AutorizacionId"/> y <see cref="TrabajadorOrigenId"/> son identificadores del Tenant de la Empresa contratista
 /// copiados de la lectura, no claves foráneas: RLS no deja ver sus filas, y la evidencia tiene que sobrevivir a que el
-/// original cambie, se sustituya o la autorización se revoque. Por lo mismo el sujeto es una instantánea
+/// original cambie, se sustituya o la autorización se revoque. Desde B-09a2 <see cref="AutorizacionId"/> ya no es un
+/// identificador de ese Tenant en las evidencias nuevas: guarda el id del contrato de acceso propio, que es el amparo que
+/// la lectura devuelve (las anteriores conservan el id de la autorización M1). Por lo mismo el sujeto es una instantánea
 /// (<see cref="SujetoNombre"/>, <see cref="SujetoDocumentoIdentidad"/>). Solo <see cref="ContratoAccesoId"/> y
 /// <see cref="TipoDocumentoId"/> (catálogo del Tenant del Cliente empresarial, elegido por el validador) tienen FK, las
 /// dos compuestas con TenantId.

@@ -15,7 +15,8 @@ public sealed record NivelExigido(RequisitoPlantilla Requisito, TipoPlantillaReq
 /// <summary>
 /// Lo que se pide a un sujeto por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N niveles»,
 /// DECISION_LOG 2026-11-13). <see cref="Niveles"/> son los que se exigen; <see cref="NivelesNoAplica"/>, los que un «No aplica»
-/// vigente quita a ese sujeto. Si todos los niveles tienen «No aplica», el requisito no se pide y no sale.
+/// vigente quita a ese sujeto. Si todos los niveles tienen «No aplica», el requisito no se pide: <see cref="ResolucionRequisitosPorCapas.Resolver"/>
+/// no lo devuelve y <see cref="ResolucionRequisitosPorCapas.ResolverConNoAplica"/> lo devuelve sin niveles.
 /// </summary>
 public sealed record RequisitoEfectivo(
     EntidadRequisito Entidad, Guid TipoDocumentoId, IReadOnlyList<NivelExigido> Niveles, IReadOnlyList<RequisitoEnCapa> NivelesNoAplica)
@@ -27,8 +28,13 @@ public sealed record RequisitoEfectivo(
 
     public bool BloqueaPago => Niveles.Any(n => n.Requisito.BloqueaPago);
 
-    /// <summary>El nivel de origen más exigente de los que se exigen (N1 antes que N2 y N3).</summary>
-    public NivelExigencia NivelOrigen => Niveles.Min(n => n.Requisito.NivelOrigen);
+    /// <summary>
+    /// El nivel de origen más exigente de los que se exigen (N1 antes que N2 y N3); sin niveles exigidos, el de los que tienen
+    /// «No aplica».
+    /// </summary>
+    public NivelExigencia NivelOrigen => Niveles.Count > 0
+        ? Niveles.Min(n => n.Requisito.NivelOrigen)
+        : NivelesNoAplica.Min(n => n.Requisito.NivelOrigen);
 }
 
 /// <summary>
@@ -59,6 +65,24 @@ public sealed record RequisitoEfectivo(
 public static class ResolucionRequisitosPorCapas
 {
     public static IReadOnlyList<RequisitoEfectivo> Resolver(
+        IEnumerable<RequisitoEnCapa> capas,
+        Guid contratoAccesoId,
+        IEnumerable<ExcepcionRequisito> excepciones,
+        IEnumerable<EquivalenciaDocumental> equivalencias,
+        EntidadRequisito entidad,
+        Guid? sujetoId,
+        TipoContratacion? tipoContratacion,
+        DateOnly dia) =>
+        ResolverConNoAplica(capas, contratoAccesoId, excepciones, equivalencias, entidad, sujetoId, tipoContratacion, dia)
+            .Where(r => r.Niveles.Count > 0)
+            .ToList();
+
+    /// <summary>
+    /// Como <see cref="Resolver"/>, pero devuelve también los requisitos que un «No aplica» vigente deja sin ningún nivel (con
+    /// <see cref="RequisitoEfectivo.Niveles"/> vacío y todos en <see cref="RequisitoEfectivo.NivelesNoAplica"/>). No se piden ni
+    /// bloquean; el informe de cumplimiento los cuenta como al día (DECISION_LOG 2026-11-26, «Como cumplido»).
+    /// </summary>
+    public static IReadOnlyList<RequisitoEfectivo> ResolverConNoAplica(
         IEnumerable<RequisitoEnCapa> capas,
         Guid contratoAccesoId,
         IEnumerable<ExcepcionRequisito> excepciones,
@@ -105,7 +129,6 @@ public static class ResolucionRequisitosPorCapas
                     .ToList();
                 return new RequisitoEfectivo(entidad, grupo.Key, exigidos, quitados);
             })
-            .Where(r => r.Niveles.Count > 0)
             .OrderBy(r => r.TipoDocumentoId)
             .ToList();
     }

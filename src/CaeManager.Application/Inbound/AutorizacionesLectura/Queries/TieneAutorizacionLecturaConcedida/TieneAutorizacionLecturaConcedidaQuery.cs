@@ -19,7 +19,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.TieneAuto
 /// Presentación y nada más: no concede ni quita ninguna lectura. Las páginas del grupo se autorizan por su cuenta (hoy con
 /// <c>[Authorize(Roles = Administrador)]</c>; la capacidad <see cref="CapacidadInbound.ParticipanteTec"/> la piden las peticiones
 /// del grupo y las páginas la aplicarán al cablear el backend) y el gate de la lectura entre Tenants lo impone la base (<c>app_inbound_*</c>), que exige además el contrato
-/// de acceso vigente y vinculado; por eso el criterio no es el de «ese Cliente empresarial puede leer hoy», sino el más amplio
+/// de acceso vigente y una participación vigente y vinculada de este Tenant; por eso el criterio no es el de «ese Cliente empresarial puede leer hoy», sino el más amplio
 /// de «este Tenant ha autorizado y no ha retirado esa autorización».
 /// </para>
 ///

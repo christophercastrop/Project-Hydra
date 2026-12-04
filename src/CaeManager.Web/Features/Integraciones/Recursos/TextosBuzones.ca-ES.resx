@@ -151,10 +151,10 @@
     <value>Vista prèvia de la confirmació</value>
   </data>
   <data name="CajonAcuseTextoFijo" xml:space="preserve">
-    <value>Text fix, igual per a totes les bústies: no porta dades del correu rebut ni un termini de resposta, i encara no es pot editar.</value>
+    <value>Text fix, igual per a totes les bústies: no porta dades del correu rebut ni un termini de resposta.</value>
   </data>
-  <data name="CajonAcuseGuardar" xml:space="preserve">
-    <value>Desa la confirmació</value>
+  <data name="CajonAcuseActivar" xml:space="preserve">
+    <value>Activa la confirmació</value>
   </data>
   <data name="CajonAcuseCancelar" xml:space="preserve">
     <value>Cancel·la</value>

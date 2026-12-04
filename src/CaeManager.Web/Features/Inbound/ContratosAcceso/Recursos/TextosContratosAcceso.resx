@@ -534,6 +534,21 @@
   <data name="AltaEmpresaRazonSocial" xml:space="preserve">
     <value>Razón social</value>
   </data>
+  <data name="AltaEmpresaCifAyuda" xml:space="preserve">
+    <value>Al escribirlo, TALVEG comprueba si la Empresa ya usa la plataforma.</value>
+  </data>
+  <data name="AltaEmpresaYaUsaTalveg" xml:space="preserve">
+    <value>{0} ya usa TALVEG</value>
+  </data>
+  <data name="AltaEmpresaRazonSocialRellenada" xml:space="preserve">
+    <value>Hemos rellenado su razón social.</value>
+  </data>
+  <data name="AltaEmpresaRellenadoAutomaticamente" xml:space="preserve">
+    <value>Rellenado automáticamente</value>
+  </data>
+  <data name="AltaEmpresaCotejoNoDisponible" xml:space="preserve">
+    <value>No hemos podido comprobar si esta Empresa ya usa TALVEG. Escribe su razón social para seguir.</value>
+  </data>
   <data name="AltaBotonDarDeAltaEmpresa" xml:space="preserve">
     <value>Dar de alta Empresa contratista</value>
   </data>

@@ -35,6 +35,10 @@ public class PlantillasRequisitosQueryContextFalso(PlantillaRequisitosRepositori
 
     public IQueryable<EquivalenciaDocumental> EquivalenciasDocumentales =>
         new TestAsyncQueryable<EquivalenciaDocumental>(Equivalencias.AsQueryable());
+    public List<AjusteRequisitoContrato> Ajustes { get; } = [];
+
+    public IQueryable<AjusteRequisitoContrato> AjustesRequisitoContrato =>
+        new TestAsyncQueryable<AjusteRequisitoContrato>(Ajustes.AsQueryable());
 }
 
 public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext

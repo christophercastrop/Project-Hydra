@@ -99,6 +99,91 @@ public partial class ComprobarCredencialTests
         (salida.ContratoAccesoId, salida.EmpresaContratistaId).Should().Be((_contrato.Id, _contrato.EmpresaContratistaId));
     }
 
+    // ---------------------------------------------------------------- Participación (IN-44, parte 2c2)
+
+    [Fact]
+    public async Task La_entrada_cita_la_participacion_vigente_que_dio_la_aptitud_y_la_salida_la_de_su_entrada_aunque_ya_este_retirada()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        var suya = _contrato.Participaciones.Single(p => p.EmpresaContratistaId == _contrato.EmpresaContratistaId).Id;
+
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.Filas.Single().ParticipacionContratoAccesoId.Should().Be(suya, "no la de la otra Empresa contratista del contrato");
+
+        // Durante la jornada se retira su participación, con efecto hoy: ya no entraría, pero sale (D-4) y la salida no recalcula.
+        _contrato.RetirarParticipacion(
+            _contrato.EmpresaContratistaId, DateOnly.FromDateTime(Ahora.UtcDateTime), Guid.NewGuid(), Ahora.UtcDateTime);
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada, "control: la participación ya no cuenta");
+
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+        var salida = _registros.Filas[^1];
+        (salida.Tipo, salida.ParticipacionContratoAccesoId).Should().Be((TipoRegistroAcceso.Salida, (Guid?)suya));
+    }
+
+    [Fact]
+    public async Task La_salida_con_el_token_caducado_no_tiene_aptitud_y_copia_la_participacion_de_su_entrada()
+    {
+        // DI-4 con la parte 2c2: con el token caducado no se evalúa la aptitud ni hay participación vigente que citar.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var deLaEntrada = _registros.Filas.Single().ParticipacionContratoAccesoId;
+        deLaEntrada.Should().NotBeNull();
+
+        (await Salir(Token(fechaMaxima: DateOnly.FromDateTime(Ahora.UtcDateTime).AddDays(-1)))).EsExitoso.Should().BeTrue();
+
+        _registros.Filas[^1].ParticipacionContratoAccesoId.Should().Be(deLaEntrada);
+    }
+
+    [Fact]
+    public async Task Si_la_base_rechaza_la_participacion_de_la_entrada_es_Entrada_no_autorizada_sin_fila()
+    {
+        // Defensa en profundidad: hoy la base no puede rechazar la participación vigente; si lo hiciera, el repositorio lo sube
+        // como error de dominio y la entrada falla cerrada.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _registros.LaBaseRechazaLaParticipacion = true;
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_base_rechaza_la_participacion_de_una_salida_el_error_se_propaga()
+    {
+        // Sin camino hoy por el dominio (la entrada cita una participación ya empezada, que no se anula): no se disfraza de otro error.
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.LaBaseRechazaLaParticipacion = true;
+
+        await FluentActions.Awaiting(() => Salir(Token())).Should().ThrowAsync<RegistroSinParticipacionException>();
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    // ---------------------------------------------------------------- Auditoría (O0-1)
+
+    [Fact]
+    public async Task La_entrada_y_la_salida_piden_su_accion_de_auditoria_con_quien_registra_y_el_nombre_enmascarado()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+
+        _registros.Filas.Select(f => (AccionAlta(f), f.RegistradoPorUsuarioId)).Should().Equal(
+            (CaeManager.Domain.Auditoria.RegistroAuditoria.AccionEntradaRegistrada, (Guid?)_portero),
+            (CaeManager.Domain.Auditoria.RegistroAuditoria.AccionSalidaRegistrada, (Guid?)_portero));
+        foreach (var fila in _registros.Filas)
+            ((CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria)fila).PropiedadesSensiblesAuditoria.Should().Contain(
+                nameof(RegistroAcceso.SujetoNombre), "el detalle de la fila de auditoría no lleva el nombre del Trabajador en claro");
+    }
+
+    private static string? AccionAlta(RegistroAcceso fila) => ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)fila).AccionAuditoriaAlta;
+
     // La salida con el token caducado (DI-4, opción A) está en ComprobarCredencialTests.SalidaTokenCaducado.cs.
 
     [Fact]
@@ -365,6 +450,7 @@ public partial class ComprobarCredencialTests
 
         public List<RegistroAcceso> Filas { get; } = [];
         public bool GanaOtraLlamada { get; set; }
+        public bool LaBaseRechazaLaParticipacion { get; set; }
 
         public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
             Task.FromResult(Filas.SingleOrDefault(f => f.ClaveIdempotencia == claveIdempotencia));
@@ -381,6 +467,8 @@ public partial class ComprobarCredencialTests
         {
             var pendiente = _pendiente ?? throw new InvalidOperationException("Nada que guardar.");
             _pendiente = null;
+            if (LaBaseRechazaLaParticipacion)
+                throw new RegistroSinParticipacionException(new InvalidOperationException("23503"));
             if (GanaOtraLlamada)
             {
                 // La fila de la otra llamada: misma clave, mismo evento, otro id.
@@ -392,7 +480,8 @@ public partial class ComprobarCredencialTests
                         pendiente.Medio, sujeto, pendiente.VeredictoAlRegistrar, pendiente.OcurridoEnUtc, pendiente.RegistradoEnUtc,
                         pendiente.RegistradoPorUsuarioId, null, pendiente.ClaveIdempotencia)
                     : RegistroAcceso.Registrar(pendiente.Tipo, pendiente.Medio,
-                        new RegistroAcceso.LugarRegistroAcceso(pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.EmpresaContratistaId),
+                        new RegistroAcceso.LugarRegistroAcceso(
+                            pendiente.CentroId, pendiente.ContratoAccesoId, pendiente.EmpresaContratistaId, pendiente.ParticipacionContratoAccesoId),
                         sujeto, pendiente.VeredictoAlRegistrar, pendiente.OcurridoEnUtc, pendiente.RegistradoEnUtc,
                         pendiente.RegistradoPorUsuarioId, null, pendiente.ClaveIdempotencia));
                 return Task.FromResult(false);

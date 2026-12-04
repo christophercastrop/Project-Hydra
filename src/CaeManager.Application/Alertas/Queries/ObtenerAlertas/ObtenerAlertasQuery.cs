@@ -101,7 +101,8 @@ public class ObtenerAlertasQueryHandler(
     IDocumentosFaltantesService documentosFaltantesService,
     IProyectosQueryContext proyectosContext,
     IRequisitosEventoQueryContext requisitosEventoContext,
-    ILectorEstadoRequisitos? lectorRequisitos = null)
+    ILectorEstadoRequisitos? lectorRequisitos = null,
+    MemoParametrosSistema? memoParametros = null)
     : IRequestHandler<ObtenerAlertasQuery, IReadOnlyList<AlertaDto>>
 {
     // Sin lector (quien construye el manejador a mano: el resumen diario por correo, los tests), todo se calcula como siempre.
@@ -130,7 +131,7 @@ public class ObtenerAlertasQueryHandler(
         IReadOnlyList<Guid>? trabajadorIdsVisibles, IReadOnlyList<Guid>? centroIdsVisibles,
         IReadOnlyList<Guid>? empresaIdsVisibles, CancellationToken cancellationToken)
     {
-        var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
+        var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
         // Un documento con vencimiento más allá del umbral ámbar es SIEMPRE

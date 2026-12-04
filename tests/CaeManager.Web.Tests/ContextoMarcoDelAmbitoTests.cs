@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Common;
 using CaeManager.Application.Marco.Queries.ObtenerContextoMarco;
 using CaeManager.Application.Plataforma;
@@ -12,6 +13,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.VistaDemo;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Web.Components.Layout;
 using FluentAssertions;
@@ -40,11 +42,17 @@ public class ContextoMarcoDelAmbitoTests
     {
         public int Lecturas;
         public Func<int, Task<ContextoMarcoDto>> Responder { get; set; } = n => Task.FromResult(Marco($"lectura {n}"));
+        public int LecturasPorPapel;
+        public Func<int, Task<IReadOnlyList<ClienteAutorizadoDto>>> ResponderPorPapel { get; set; } =
+            n => Task.FromResult(ListaPorPapel($"por papel {n}"));
 
-        public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) =>
-            request is ObtenerContextoMarcoQuery
-                ? (T)(object)await Responder(Interlocked.Increment(ref Lecturas))
-                : throw new NotSupportedException(request.GetType().Name);
+        public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default) => request switch
+        {
+            ObtenerContextoMarcoQuery => (T)(object)await Responder(Interlocked.Increment(ref Lecturas)),
+            ObtenerClientesAutorizadosQuery { PorPapel: true, LecturaVigente: false, ParaTenantActivo: false } =>
+                (T)(object)await ResponderPorPapel(Interlocked.Increment(ref LecturasPorPapel)),
+            _ => throw new NotSupportedException(request.GetType().Name),
+        };
 
         public Task Send<T>(T request, CancellationToken cancellationToken = default) where T : IRequest => throw new NotSupportedException();
         public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -63,10 +71,12 @@ public class ContextoMarcoDelAmbitoTests
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private sealed class Tenant(Func<Guid?> id, Func<Guid?> asignacion, Func<Guid?> sesion) : ITenantActual, IClienteActivoSeleccionado
+    private sealed class Tenant(Func<Guid?> id, Func<Guid?> asignacion, Func<Guid?> sesion, Func<Guid?> seleccionado)
+        : ITenantActual, IClienteActivoSeleccionado
     {
         public Guid? TenantId => id();
-        public Guid? TenantIdSeleccionado => id() == Origen ? null : id();
+        // Por defecto el seleccionado es el efectivo; las pruebas pueden separarlos para cambiar una sola coordenada.
+        public Guid? TenantIdSeleccionado => seleccionado() ?? (id() == Origen ? null : id());
         public Guid? AsignacionOperacionIdSeleccionada => asignacion();
         public Guid? SesionPrivilegiadaIdSeleccionada => sesion();
     }
@@ -103,6 +113,7 @@ public class ContextoMarcoDelAmbitoTests
     private bool _sesionPrivilegiada;
     private Guid? _asignacion;
     private Guid? _sesionPrivilegiadaSeleccionada;
+    private Guid? _seleccionadoDistinto;
     private PerfilVocabularioTenant? _vistaPrevia;
     private VistaDemoEfectiva? _lente;
     private readonly Mediador _mediador = new();
@@ -118,7 +129,7 @@ public class ContextoMarcoDelAmbitoTests
         servicios.AddSingleton<IMediator>(_mediador);
         servicios.AddSingleton<TimeProvider>(_reloj);
         servicios.AddSingleton<ICurrentUserService>(new Usuario(() => _usuario, () => _origen));
-        var tenant = new Tenant(() => _tenant, () => _asignacion, () => _sesionPrivilegiadaSeleccionada);
+        var tenant = new Tenant(() => _tenant, () => _asignacion, () => _sesionPrivilegiadaSeleccionada, () => _seleccionadoDistinto);
         servicios.AddSingleton<ITenantActual>(tenant);
         servicios.AddSingleton<IClienteActivoSeleccionado>(tenant);
         servicios.AddSingleton<ICoordenadaSesionPrivilegiada>(new SesionPrivilegiada(() => _sesionPrivilegiada));
@@ -394,8 +405,9 @@ public class ContextoMarcoDelAmbitoTests
     [Fact]
     public async Task Tras_lo_restaurado_el_circuito_solo_persiste_su_propia_lectura()
     {
-        // Sustituye al antiguo flag «Restaurada», que no se podía distinguir: la suscripción al guardado solo nace con
-        // una lectura propia, y esa lectura sustituye a la entrada restaurada.
+        // La lectura propia sustituye a la entrada restaurada y es la que se persiste. Que lo restaurado no se reenvíe
+        // cuando la suscripción nace de la otra lectura (la lista por papel) lo fija la marca Restaurada y
+        // Lo_restaurado_no_se_reenvia_aunque_la_suscripcion_nazca_de_la_otra_lectura.
         var persistido = await PrerenderizarYPersistir(Marco("prerender"));
 
         using var circuito = new BunitContext();
@@ -412,6 +424,228 @@ public class ContextoMarcoDelAmbitoTests
             .Should().BeTrue();
         nuevo!.Marco.ClientesAutorizados[0].Nombre.Should().Be("lectura 2 0");
         nuevo.Contexto.Clave.TenantEfectivo.Should().Be(Beneficiario);
+    }
+
+    // --- La lista por papel del selector (R-22) -----------------------------------------------------------------
+
+    private static IReadOnlyList<ClienteAutorizadoDto> ListaPorPapel(string nombre) =>
+    [
+        new(Origen, $"{nombre} origen", EsOrigen: true),
+        new(Beneficiario, $"{nombre} inbound", EsOrigen: false, EsGestionadoPorOperacion: true) { Servicio = ServicioCae.Inbound },
+    ];
+
+    [Fact]
+    public async Task La_lista_por_papel_se_lee_una_vez_por_ambito_tambien_si_se_pide_a_la_vez()
+    {
+        var pendiente = new TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ResponderPorPapel = _ => pendiente.Task;
+        var ambito = Ambito();
+
+        var peticiones = Enumerable.Range(0, 3).Select(_ => ambito.ObtenerListaPorPapelAsync()).ToList();
+        pendiente.SetResult(ListaPorPapel("lista"));
+        var resultados = await Task.WhenAll(peticiones);
+        (await ambito.ObtenerListaPorPapelAsync()).Should().BeSameAs(resultados[0]);
+
+        _mediador.LecturasPorPapel.Should().Be(1);
+        _mediador.Lecturas.Should().Be(0, "la lista por papel no arrastra el contexto del marco");
+    }
+
+    [Theory]
+    [InlineData("otro-usuario")]
+    [InlineData("otro-origen")]
+    [InlineData("otro-tenant-efectivo")]
+    [InlineData("otra-asignacion")]
+    [InlineData("otro-seleccionado")]
+    [InlineData("otro-efectivo-mismo-seleccionado")]
+    public async Task Un_cambio_de_contexto_vuelve_a_leer_la_lista_por_papel(string cambio)
+    {
+        // Seleccionado fijo y efectivo que cambia: la cookie apunta a un Tenant que deja o empieza a resolverse.
+        if (cambio == "otro-efectivo-mismo-seleccionado") _seleccionadoDistinto = Beneficiario;
+        var ambito = Ambito();
+        await ambito.ObtenerListaPorPapelAsync();
+
+        switch (cambio)
+        {
+            case "otro-usuario": _usuario = Guid.NewGuid(); break;
+            case "otro-origen": _origen = Guid.NewGuid(); break;
+            case "otra-asignacion": _asignacion = Guid.NewGuid(); break;
+            case "otro-seleccionado": _seleccionadoDistinto = Beneficiario; break;
+            default: _tenant = Beneficiario; break;
+        }
+        (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("por papel 2 origen");
+
+        _mediador.LecturasPorPapel.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Un_Command_descarta_la_lista_por_papel_y_una_lectura_fallida_no_se_queda()
+    {
+        _mediador.ResponderPorPapel = n => n == 2
+            ? Task.FromException<IReadOnlyList<ClienteAutorizadoDto>>(new InvalidOperationException("sin conexión"))
+            : Task.FromResult(ListaPorPapel($"por papel {n}"));
+        var ambito = Ambito();
+        await ambito.ObtenerListaPorPapelAsync();
+
+        ambito.Invalidar();
+        var fallida = () => ambito.ObtenerListaPorPapelAsync();
+        await fallida.Should().ThrowAsync<InvalidOperationException>();
+        (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("por papel 3 origen");
+
+        _mediador.LecturasPorPapel.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Una_lista_por_papel_en_vuelo_cuando_llega_un_Command_se_entrega_pero_no_se_guarda()
+    {
+        var pendiente = new TaskCompletionSource<IReadOnlyList<ClienteAutorizadoDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.ResponderPorPapel = n => n == 1 ? pendiente.Task : Task.FromResult(ListaPorPapel("tras el Command"));
+        var ambito = Ambito();
+
+        var enVuelo = ambito.ObtenerListaPorPapelAsync();
+        ambito.Invalidar();
+        pendiente.SetResult(ListaPorPapel("antes del Command"));
+
+        (await enVuelo)[0].Nombre.Should().Be("antes del Command origen");
+        (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("tras el Command origen");
+        _mediador.LecturasPorPapel.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("sesion-privilegiada")]
+    [InlineData("sesion-privilegiada-en-la-seleccion")]
+    [InlineData("vista-previa")]
+    [InlineData("lente")]
+    [InlineData("sin-usuario")]
+    public async Task Sin_clave_segura_cada_peticion_lee_la_lista_por_papel(string escenario)
+    {
+        switch (escenario)
+        {
+            case "sesion-privilegiada": _sesionPrivilegiada = true; break;
+            case "sesion-privilegiada-en-la-seleccion": _sesionPrivilegiadaSeleccionada = Guid.NewGuid(); break;
+            case "vista-previa": _vistaPrevia = PerfilVocabularioTenant.ClienteDirecto; break;
+            case "lente": _lente = new VistaDemoEfectiva(default, null); break;
+            default: _usuario = null; break;
+        }
+        var (marco, lista) = await PrerenderizarAmbos();
+
+        _mediador.LecturasPorPapel.Should().Be(2, "la del prerenderizado y la segunda del mismo ámbito");
+        lista.Should().BeNull("nada de esto viaja al circuito");
+        marco.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task La_lista_por_papel_del_prerenderizado_la_toma_el_circuito_sin_volver_a_leer()
+    {
+        var (_, lista) = await PrerenderizarAmbos();
+        lista.Should().NotBeNull();
+
+        using var circuito = Circuito(null, lista, out _);
+        var leida = await circuito.Services.GetRequiredService<ContextoMarcoDelAmbito>().ObtenerListaPorPapelAsync();
+
+        leida[1].Nombre.Should().Be("por papel 1 inbound");
+        leida[1].Servicio.Should().Be(ServicioCae.Inbound);
+        _mediador.LecturasPorPapel.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("otro-usuario")]
+    [InlineData("otro-tenant-efectivo")]
+    [InlineData("otra-asignacion")]
+    [InlineData("otro-seleccionado")]
+    [InlineData("otro-efectivo-mismo-seleccionado")]
+    [InlineData("caducada")]
+    [InlineData("command")]
+    public async Task El_circuito_descarta_la_lista_por_papel_de_otro_contexto_o_caducada(string escenario)
+    {
+        if (escenario == "otro-efectivo-mismo-seleccionado") _seleccionadoDistinto = Beneficiario;
+        var (_, lista) = await PrerenderizarAmbos();
+        switch (escenario)
+        {
+            case "otro-usuario": _usuario = Guid.NewGuid(); break;
+            case "otro-seleccionado": _seleccionadoDistinto = Beneficiario; break;
+            case "otro-tenant-efectivo" or "otro-efectivo-mismo-seleccionado": _tenant = Beneficiario; break;
+            case "otra-asignacion": _asignacion = Guid.NewGuid(); break;
+            case "caducada": _reloj.Ahora += MemoPorContexto.Caducidad; break;
+        }
+
+        using var circuito = Circuito(null, lista, out _);
+        var ambito = circuito.Services.GetRequiredService<ContextoMarcoDelAmbito>();
+        if (escenario == "command") ((IMemoPorContexto)ambito).Invalidar();
+
+        (await ambito.ObtenerListaPorPapelAsync())[0].Nombre.Should().Be("por papel 2 origen");
+        _mediador.LecturasPorPapel.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Lo_restaurado_no_se_reenvia_aunque_la_suscripcion_nazca_de_la_otra_lectura()
+    {
+        var (marco, lista) = await PrerenderizarAmbos();
+
+        // El circuito toma el contexto del marco y lee la lista por sí mismo, y al revés.
+        using (var circuito = Circuito(marco, null, out var estado))
+        {
+            var ambito = circuito.Services.GetRequiredService<ContextoMarcoDelAmbito>();
+            await ambito.ObtenerAsync();
+            await ambito.ObtenerListaPorPapelAsync();
+            estado.TriggerOnPersisting();
+            estado.TryTake<ContextoMarcoDelAmbito.ContextoPersistido>(ContextoMarcoDelAmbito.ClavePersistencia, out _).Should().BeFalse();
+            estado.TryTake<ContextoMarcoDelAmbito.ListaPorPapelPersistida>(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel, out _)
+                .Should().BeTrue();
+        }
+        using (var circuito = Circuito(null, lista, out var estado))
+        {
+            var ambito = circuito.Services.GetRequiredService<ContextoMarcoDelAmbito>();
+            await ambito.ObtenerListaPorPapelAsync();
+            await ambito.ObtenerAsync();
+            estado.TriggerOnPersisting();
+            estado.TryTake<ContextoMarcoDelAmbito.ListaPorPapelPersistida>(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel, out _)
+                .Should().BeFalse();
+            estado.TryTake<ContextoMarcoDelAmbito.ContextoPersistido>(ContextoMarcoDelAmbito.ClavePersistencia, out _).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task El_contexto_del_marco_y_la_lista_por_papel_juntos_no_pasan_del_tope()
+    {
+        // Un contexto del marco que cabe solo, pero no con la lista: viaja él, y la lista se vuelve a leer en el circuito.
+        var enlaces = new List<string>();
+        var largo = Marco("orden largo");
+        while (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(largo with { OrdenEnlaces = enlaces }).Length
+               < ContextoMarcoDelAmbito.MaximoBytesPersistidos - 500)
+            enlaces.Add($"/enlace-{enlaces.Count}-{new string('x', 50)}");
+        var (marco, lista) = await PrerenderizarAmbos(largo with { OrdenEnlaces = enlaces });
+
+        marco.Should().NotBeNull();
+        lista.Should().BeNull();
+    }
+
+    private async Task<(ContextoMarcoDelAmbito.ContextoPersistido? Marco, ContextoMarcoDelAmbito.ListaPorPapelPersistida? Lista)>
+        PrerenderizarAmbos(ContextoMarcoDto? marco = null)
+    {
+        if (marco is not null) _mediador.Responder = n => Task.FromResult(n == 1 ? marco : Marco($"lectura {n}"));
+        using var prerender = new BunitContext();
+        var estado = prerender.AddBunitPersistentComponentState();
+        Registrar(prerender.Services);
+        var ambito = prerender.Services.GetRequiredService<ContextoMarcoDelAmbito>();
+        await ambito.ObtenerAsync();
+        await ambito.ObtenerListaPorPapelAsync();
+        await ambito.ObtenerListaPorPapelAsync();
+        estado.TriggerOnPersisting();
+        return (
+            estado.TryTake<ContextoMarcoDelAmbito.ContextoPersistido>(ContextoMarcoDelAmbito.ClavePersistencia, out var m) ? m : null,
+            estado.TryTake<ContextoMarcoDelAmbito.ListaPorPapelPersistida>(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel, out var l) ? l : null);
+    }
+
+    private BunitContext Circuito(
+        ContextoMarcoDelAmbito.ContextoPersistido? marco, ContextoMarcoDelAmbito.ListaPorPapelPersistida? lista,
+        out BunitPersistentComponentState estado)
+    {
+        var circuito = new BunitContext();
+        estado = circuito.AddBunitPersistentComponentState();
+        Registrar(circuito.Services);
+        if (marco is not null) estado.Persist(ContextoMarcoDelAmbito.ClavePersistencia, marco);
+        if (lista is not null) estado.Persist(ContextoMarcoDelAmbito.ClavePersistenciaPorPapel, lista);
+        return circuito;
     }
 
     private sealed class Invalidador : IInvalidadorAlcance

@@ -88,7 +88,7 @@ internal sealed class ComprobadorCredencialEnCentro(
         {
             // Sin evaluar la aptitud: con el token caducado la comprobación diría «no válida», y la salida queda No autorizado.
             return admiteTokenCaducado && verificada.CaducadoEn(centroId, hoy, credencial.Serie)
-                ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, TokenCaducado: true)
+                ? new CredencialComprobada(credencial, FechaMaximaEn(verificada, centroId), null, null, TokenCaducado: true)
                 : null;
         }
 
@@ -98,12 +98,21 @@ internal sealed class ComprobadorCredencialEnCentro(
         var evaluacion = await evaluador.EvaluarAsync(
             centroId, credencial.TrabajadorOrigenId, cancellationToken,
             completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
-        // El Trabajador es el de la credencial solo si el contrato que da su estado es con el mismo Tenant TEC.
+        // El Trabajador es el de la credencial solo si el estado lo da la participación vigente de su mismo Tenant TEC en ese
+        // contrato (IN-44, parte 2c1): con la participación retirada, anulada o sin empezar no hay aptitud, aunque el contrato
+        // siga vinculado con ese Tenant y otra de sus participaciones esté activa. El evaluador ya no da fila en ese caso; esta
+        // comprobación, y la de que la Empresa contratista de la fila es la de esa participación, son defensa en profundidad.
         var aptitud = evaluacion.Trabajadores.SingleOrDefault(a => a.Dto.TrabajadorId == credencial.TrabajadorOrigenId
             && evaluacion.ContratosPorId.TryGetValue(a.Dto.ContratoAccesoId, out var contrato)
-            && contrato.TenantContratistaId == credencial.TenantOrigenId);
+            && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
+            && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
 
-        return new CredencialComprobada(credencial, fechaMaxima, aptitud);
+        // La participación que ampara la entrada (parte 2c2): la misma que acaba de dar la aptitud.
+        var participacionId = aptitud is null
+            ? null
+            : evaluacion.ContratosPorId[aptitud.Dto.ContratoAccesoId].ParticipacionVigenteDe(credencial.TenantOrigenId, hoy)?.Id;
+
+        return new CredencialComprobada(credencial, fechaMaxima, aptitud, participacionId);
     }
 
     private static DateOnly FechaMaximaEn(CredencialVerificada verificada, Guid centroId) =>
@@ -122,12 +131,14 @@ internal sealed class ComprobadorCredencialEnCentro(
 }
 
 /// <summary>
-/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí, o
-/// <paramref name="TokenCaducado"/>). Con <paramref name="TokenCaducado"/> solo vale para la salida de DI-4, sobre la entrada
-/// abierta de esa misma credencial; sin aptitud, su resultado es No autorizado.
+/// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
+/// participación vigente de su Tenant TEC, o <paramref name="TokenCaducado"/>) y, con aptitud, la participación vigente que la
+/// da. Con <paramref name="TokenCaducado"/> solo vale para la salida de DI-4, sobre la entrada abierta de esa misma credencial;
+/// sin aptitud, su resultado es No autorizado y no hay participación que citar (la salida copia la de su entrada).
 /// </summary>
 internal sealed record CredencialComprobada(
-    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, bool TokenCaducado = false)
+    CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
+    bool TokenCaducado = false)
 {
     public ResultadoComprobacionCredencial Resultado => Aptitud?.Dto.Estado switch
     {

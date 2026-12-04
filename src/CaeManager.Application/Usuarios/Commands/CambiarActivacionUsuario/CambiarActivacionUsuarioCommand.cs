@@ -77,6 +77,12 @@ namespace CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 /// Tenant como origen; desde fuera no se puede saber si tiene cartera, y se trata como si la tuviera.</item>
 /// <item><b>Cartera interna</b> (la de la operación raíz del propio Tenant): se conserva (decisión de
 /// Chris del 2026-11-16); no es de ningún Tenant beneficiario.</item>
+/// <item><b>Responsabilidad Inbound</b> (Q25, <see cref="IResponsabilidadInbound"/>): las Asignaciones de Cartera Inbound
+/// de la cuenta bajo operaciones de su Operador CAE se cierran todas en la misma transacción, con cualquier rol, y no pasan
+/// al destino: el diálogo que elige el destino solo enseña la cartera Outbound, así que nadie eligió a quién pasan estas
+/// (INFERENCE sobre la decisión del 2026-11-14: sin destino elegido, «Sin Gestor CAE» y aviso). Los Tenants TCE que se
+/// quedan sin ningún Gestor CAE responsable entran en el mismo aviso. No exigen la decisión de cartera: no conceden acceso
+/// y el equipo los sigue operando por la Asignación de Operación Inbound.</item>
 /// </list>
 ///
 /// <para>
@@ -127,6 +133,7 @@ public class CambiarActivacionUsuarioCommandHandler(
     IAdministradoresDelTenant administradores,
     IAvisoDeCarteraSinGestorCae avisoSinGestorCae,
     IOutboundCerradoTenantTec outboundCerrado,
+    IResponsabilidadInbound responsabilidadInbound,
     IEncargoDeAdministracionActual? encargoActual = null)
     : IRequestHandler<CambiarActivacionUsuarioCommand, Result>
 {
@@ -250,9 +257,13 @@ public class CambiarActivacionUsuarioCommandHandler(
                 return Result.Exito();
             operadorDelAviso = operadorTenantId;
 
-            return await RetirarOReasignarCarteraAsync(
+            var outbound = await RetirarOReasignarCarteraAsync(
                 request.UsuarioId, esGestorCaeAhora, request.GestorCaeDestinoId, request.SinDestinoConfirmado,
                 operadorTenantId, sinGestorCae, ct);
+            if (outbound.EsFallido)
+                return outbound;
+
+            return await CerrarResponsabilidadInboundAsync(request.UsuarioId, operadorTenantId, sinGestorCae, ct);
         }, cancellationToken);
 
         if (resultado.EsExitoso)
@@ -479,6 +490,32 @@ public class CambiarActivacionUsuarioCommandHandler(
         {
             var vivas = await catalogo.ObtenerCarterasVivasAsync(operadorTenantId, tenant.PropietarioTenantId, ct);
             if (!vivas.Any(c => c.UsuarioId != usuarioId && c.Rol == RolGestorCae && c.VigenciaHasta is null))
+                sinGestorCae.Add(tenant);
+        }
+        return Result.Exito();
+    }
+
+    /// <summary>
+    /// Cierra la responsabilidad Inbound de la cuenta recién desactivada (ver el resumen de la clase) y anota en
+    /// <paramref name="sinGestorCae"/> los Tenants TCE que se quedan sin ningún Gestor CAE responsable. La lista sale del
+    /// Operador CAE de origen (las carteras de otro no se ven por RLS), y cada Tenant TCE que se abre como ámbito es uno de
+    /// ella. Se llama dentro de la transacción y con el candado exclusivo de la cuenta ya tomado.
+    /// </summary>
+    private async Task<Result> CerrarResponsabilidadInboundAsync(
+        Guid usuarioId, Guid operadorTenantId, List<TenantEnCarteraDeGestor> sinGestorCae, CancellationToken ct)
+    {
+        var lleva = await responsabilidadInbound.ObtenerDelGestorAsync(operadorTenantId, usuarioId, ct);
+        foreach (var tenant in lleva)
+        {
+            using (AmbitoTenantExplicito.Establecer(tenant.PropietarioTenantId))
+            {
+                await responsabilidadInbound.RetirarAsync(tenant.PropietarioTenantId, operadorTenantId, usuarioId, ct);
+                if (!await responsabilidadInbound.GuardarDetectandoCarreraAsync(ct))
+                    return Result.Fallo(PrincipalNoRelevado);
+            }
+
+            if (!sinGestorCae.Any(t => t.PropietarioTenantId == tenant.PropietarioTenantId)
+                && !await responsabilidadInbound.TieneOtroResponsableAsync(operadorTenantId, tenant.PropietarioTenantId, usuarioId, ct))
                 sinGestorCae.Add(tenant);
         }
         return Result.Exito();

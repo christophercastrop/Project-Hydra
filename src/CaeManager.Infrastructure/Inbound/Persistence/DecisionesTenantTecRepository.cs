@@ -1,0 +1,32 @@
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Infrastructure.Inbound.Persistence;
+
+/// <summary>
+/// Sin <c>Eliminar</c>: la confirmación del par se sustituye y la asignación se retira, una vez cada una; el rol de runtime
+/// no tiene DELETE sobre sus tablas y los disparadores de B-09a y B-09a2 impiden reabrir una fila cerrada. Los índices únicos
+/// filtrados (una confirmación vigente por par, una asignación vigente por contrato y Trabajador) cierran la carrera entre
+/// dos altas simultáneas que la comprobación previa de los handlers no ve.
+/// </summary>
+public class DecisionesTenantTecRepository(CaeManagerDbContext dbContext) : IDecisionesTenantTecRepository
+{
+    public Task<ConfirmacionTenantTce?> ObtenerConfirmacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+        dbContext.ConfirmacionesTenantTce.FirstOrDefaultAsync(
+            c => c.TenantTceId == tenantTceId && c.SustituidaEnUtc == null, cancellationToken);
+
+    public void AgregarConfirmacion(ConfirmacionTenantTce confirmacion) => dbContext.ConfirmacionesTenantTce.Add(confirmacion);
+
+    public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
+        Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+        dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(
+            a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.RetiradaEnUtc == null,
+            cancellationToken);
+
+    public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
+        dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(a => a.Id == asignacionId, cancellationToken);
+
+    public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) =>
+        dbContext.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+}

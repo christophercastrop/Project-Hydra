@@ -78,6 +78,21 @@ public class ParametroSistema : EntidadConTenant
     /// </summary>
     public int AniosRetencionDocumentos { get; private set; } = Retencion.PlazoRetencionDocumentos.PorDefecto;
 
+    /// <summary>
+    /// Generación de la política de la extensión de navegador de este Tenant propietario (decisión del 2026-11-16,
+    /// #2294). Cada credencial de la extensión lleva la generación vigente al emitirse y solo vale mientras siga siendo
+    /// la vigente. Solo sube, así que subirla deja vencidas para siempre todas las credenciales emitidas antes: ningún
+    /// cambio posterior del ajuste las revive. Nace en 0.
+    ///
+    /// <para>
+    /// La entidad no la escribe nunca: la sube la base, en una sola sentencia que compara el plazo confirmado y suma
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>), y la persistencia la
+    /// excluye de las actualizaciones de la entidad. Una suma en memoria perdería una subida ante dos acortamientos a la
+    /// vez, y guardar una copia rastreada anterior la bajaría.
+    /// </para>
+    /// </summary>
+    public int GeneracionPoliticaExtension { get; private set; }
+
     private ParametroSistema()
     {
     }
@@ -149,6 +164,11 @@ public class ParametroSistema : EntidadConTenant
     public static bool MinutosInactividadSesionValidos(int minutos) =>
         minutos is >= MinimoMinutosInactividadSesion and <= MaximoMinutosInactividadSesion;
 
+    /// <summary>
+    /// Cambia el plazo de inactividad y la exigencia de segundo factor. No toca
+    /// <see cref="GeneracionPoliticaExtension"/>: quien acorta el plazo la sube antes en la base, en la misma transacción
+    /// (<see cref="IParametroSistemaRepository.SubirGeneracionPoliticaExtensionSiAcortaAsync"/>).
+    /// </summary>
     public void ActualizarSeguridadAcceso(int minutosInactividadSesion, bool exigeSegundoFactorTodosLosPerfiles)
     {
         if (!MinutosInactividadSesionValidos(minutosInactividadSesion))

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
@@ -72,6 +73,56 @@ public class RetiradaTenantDemoServiceTests
                 await db.SaveChangesAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// La configuración de Inbound del Tenant TCE y su historial (IN-40a/b) son dos tablas con FK compuesta en cascada: la
+    /// retirada no pasa por la cascada, carga las dos por el barrido de <c>EntidadConTenant</c> y las borra en un único
+    /// guardado, que tiene que ordenarlas (historial antes que configuración) sin chocar con su propia FK.
+    /// </summary>
+    [Fact]
+    public async Task La_retirada_borra_la_configuracion_de_Inbound_y_su_historial_y_conserva_los_del_otro_Tenant()
+    {
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);
+        var retirado = new Tenant(DelegacionDemoSeeder.NombreTenantClienteDemo);
+        var ajeno = new Tenant("Tenant TCE ajeno");
+        var usuario = Guid.NewGuid();
+        using (var scope = arnes.Servicios.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            foreach (var tenant in new[] { retirado, ajeno })
+            {
+                using var ambito = AmbitoTenantExplicito.Establecer(tenant.Id);
+                db.Tenants.Add(tenant);
+                await db.SaveChangesAsync();
+
+                var configuracion = ConfiguracionInboundTenant.PorOmision();
+                configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.SoloProponer, usuario, DateTime.UtcNow);
+                configuracion.CambiarModo(CadenaInbound.CierreDelDia, ModoCadena.Activa, usuario, DateTime.UtcNow);
+                db.ConfiguracionesInboundTenant.Add(configuracion);
+                await db.SaveChangesAsync();
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        using (var scope = arnes.Servicios.CreateScope())
+        await using (var bootstrap = CrearContextoBootstrap(arnes))
+        {
+            var validado = await RetiradaTenantDemoService.ValidarTenantRetirableAsync(
+                scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>(), retirado.Id);
+            await RetiradaTenantDemoService.RetirarAsync(bootstrap, validado, NullLogger.Instance);
+        }
+
+        // Con la identidad de bootstrap y sin el filtro global: ni la RLS ni el filtro esconden una fila que debía irse.
+        await using var final = CrearContextoBootstrap(arnes);
+        (await final.ConfiguracionesInboundTenant.IgnoreQueryFilters().CountAsync(c => c.TenantId == retirado.Id))
+            .Should().Be(0, "la configuración del Tenant retirado se va con él");
+        (await final.CambiosConfiguracionInbound.IgnoreQueryFilters().CountAsync(c => c.TenantId == retirado.Id))
+            .Should().Be(0, "y su historial también");
+        (await final.ConfiguracionesInboundTenant.IgnoreQueryFilters().CountAsync(c => c.TenantId == ajeno.Id))
+            .Should().Be(1, "la del otro Tenant TCE no se toca");
+        (await final.CambiosConfiguracionInbound.IgnoreQueryFilters().CountAsync(c => c.TenantId == ajeno.Id))
+            .Should().Be(2, "ni su historial");
     }
 
     [Fact]
