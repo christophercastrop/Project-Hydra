@@ -132,9 +132,30 @@ public class LecturaInboundPorParticipacionTests
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
+        // AlineaLecturaRequerimientosTecConCapas (B-15b) es posterior y parte del filtro por participación: lo comprueba la
+        // prueba de abajo.
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
-            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion));
+            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas));
+    }
+
+    [Fact]
+    public void La_lectura_de_requerimientos_por_capas_filtra_por_participacion_y_su_Down_vuelve_a_la_version_por_participacion()
+    {
+        // B-15b redefine app_inbound_tec_requerimientos() después de IN-44, parte 2b3: si partiera del filtro por contrato, el
+        // Tenant TEC volvería a leer contratos en los que ya no participa.
+        var migracion = new AlineaLecturaRequerimientosTecConCapas();
+        var up = SqlDe(migracion.UpOperations).Should().ContainSingle().Subject;
+        var down = SqlDe(migracion.DownOperations).Should().ContainSingle().Subject;
+
+        foreach (var sql in new[] { up, down })
+        {
+            sql.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato);
+            Regex.Matches(sql, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
+            sql.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime",
+                "el DROP borra los privilegios y hay que volver a darlos");
+        }
+        // El texto exacto del Down lo fija LecturaRequerimientosTecTests.
     }
 
     [Fact]
