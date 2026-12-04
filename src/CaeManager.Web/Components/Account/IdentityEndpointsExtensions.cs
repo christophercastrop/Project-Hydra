@@ -256,8 +256,8 @@ public static class IdentityEndpointsExtensions
             // Segundo factor, antes de vincular: una identidad que no lo supera no deja
             // vínculo. La primera vinculación exige siempre el TOTP de TALVEG, también
             // con MFA de Microsoft (decisión de 2026-10-28, ASVS 4.0.3 V2.1); si la cuenta
-            // aún no lo tiene, lo da de alta antes, tras reautenticarse en Microsoft
-            // (V3.7.1), y solo si Microsoft acreditó la MFA. Con la identidad ya vinculada
+            // aún no lo tiene, se rechaza: Microsoft no lo da de alta (decisión A de
+            // 2026-12-01). Con la identidad ya vinculada
             // rige D-2: si Microsoft no acreditó la MFA, el TOTP de TALVEG por el mismo paso
             // que el inicio con contraseña (LoginCon2fa). En ambos casos, sin TOTP ni MFA no
             // se emite sesión. Ver DecidirSegundoFactor.
@@ -276,34 +276,31 @@ public static class IdentityEndpointsExtensions
                 return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=sin-mfa");
             }
 
-            if (segundoFactor is SegundoFactorMicrosoft.PedirTotp or SegundoFactorMicrosoft.DarDeAltaTotp)
+            if (segundoFactor == SegundoFactorMicrosoft.RechazarSinTotpEnPrimeraVinculacion)
             {
-                // Primera vinculación de una cuenta sin TOTP: el alta de un factor pide
-                // autenticación reciente (ASVS 4.0.3 V3.7.1). Si esta vuelta no viene de un
-                // desafío con prompt=login, se repite con él y la persona vuelve a introducir
-                // sus credenciales en Microsoft. La marca viaja protegida en el state y este
-                // callback no la acepta de la URL, pero solo prueba que TALVEG lo pidió:
-                // prompt=login va en una URL que controla el navegador y aquí no se comprueba
-                // auth_time. Quien quite el parámetro sigue necesitando la MFA de Microsoft.
-                var altaTotp = segundoFactor == SegundoFactorMicrosoft.DarDeAltaTotp;
-                if (altaTotp && !InicioSesionMicrosoft.VieneDeReautenticacion(infoExterna.AuthenticationProperties))
-                {
-                    await httpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-                    return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar: true);
-                }
+                // Primera vinculación de una cuenta sin TOTP (decisión A de 2026-12-01, fallo cerrado): Microsoft
+                // no da de alta el TOTP. Ni prompt=login ni la MFA de Microsoft acreditan una autenticación ante
+                // TALVEG, y el factor nuevo se verificaría con un código de la clave recién enseñada. Sin cookie
+                // de dos pasos ni vínculo: la persona ve un aviso y no hay otro camino desde aquí.
+                loggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
+                    .LogWarning("Login de Microsoft rechazado: primera vinculación de una cuenta sin TOTP de TALVEG: {UsuarioId}", usuario.Id);
+                await vigilancia.RegistrarAsync(usuario.Id, usuario.TenantId, MetodoInicioSesion.Microsoft, ResultadoInicioSesion.Rechazado);
+                await signInManager.SignOutAsync();
+                return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=sin-totp");
+            }
 
+            if (segundoFactor == SegundoFactorMicrosoft.PedirTotp)
+            {
                 // Sin vincular todavía: un vínculo nuevo viaja en la cookie de dos
                 // pasos, con el Id de la cuenta, y LoginCon2fa lo guarda solo al
-                // superar el TOTP; con altaTotp, LoginCon2fa activa antes el TOTP. La
-                // sesión la emite Identity al verificar el código, con el proveedor
-                // externo, y SignInManagerCuentaDesactivada le pone la marca de inicio con SSO.
+                // superar el TOTP. La sesión la emite Identity al verificar el código,
+                // con el proveedor externo, y SignInManagerCuentaDesactivada le pone la
+                // marca de inicio con SSO.
                 await httpContext.SignInAsync(IdentityConstants.TwoFactorUserIdScheme,
-                    InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(usuario.Id, vinculoNuevo ? identidad : null, altaTotp));
+                    InicioSesionMicrosoft.PrincipalSegundoFactorPendiente(usuario.Id, vinculoNuevo ? identidad : null));
                 await httpContext.SignOutAsync(IdentityConstants.ExternalScheme);
                 loggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog)
-                    .LogInformation(altaTotp
-                        ? "Primera vinculación de Microsoft sin TOTP de TALVEG, pendiente de su alta: {UsuarioId}"
-                        : "Login SSO correcto, pendiente del TOTP de TALVEG: {UsuarioId}", usuario.Id);
+                    .LogInformation("Login SSO correcto, pendiente del TOTP de TALVEG: {UsuarioId}", usuario.Id);
                 await vigilancia.RegistrarAsync(usuario.Id, usuario.TenantId, MetodoInicioSesion.Microsoft, ResultadoInicioSesion.SegundoFactorRequerido);
 
                 var verificacion = "/cuenta/verificar-2fa";
@@ -320,6 +317,11 @@ public static class IdentityEndpointsExtensions
                 return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=fallo");
             }
 
+            // Esta sesión no lleva nunca la marca de autenticación reciente (talveg:autenticado_en), tampoco si
+            // vuelve de un desafío con prompt=login: Entra no acredita que la autenticación responda a ese desafío
+            // (su auth_time es el de la última autenticación), y un SSO silencioso o un desafío retenido la
+            // concederían (#1831; decisión A de 2026-12-01, fallo cerrado). La deniega
+            // SignInManagerCuentaDesactivada.InicioConcedeMarcaReciente por la marca de inicio con SSO.
             await signInManager.SignInWithClaimsAsync(usuario, isPersistent: false,
                 additionalClaims: [new Claim(RestriccionLoginLocalClaimsTransformation.TipoClaimMetodoLogin, RestriccionLoginLocalClaimsTransformation.MetodoLoginSso)]);
 

@@ -56,13 +56,14 @@ public static class ExtensionTokenEndpoints
             ISelloSeguridadCuenta sellos,
             IClienteActivoSeleccionado seleccion,
             ISesionOrigenExtension sesionOrigen,
+            IGeneracionPoliticaExtension generaciones,
             ILoggerFactory fabricaRegistro) =>
         {
             var valorClaim = usuarioActual.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (!Guid.TryParse(valorClaim, out var usuarioId))
                 return Results.Unauthorized();
 
-            var resultado = await EmisorTokenExtension.EmitirAsync(usuarioId, SignInManagerCuentaDesactivada.LeerSid(usuarioActual), usuarioActual.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value, userManager, dataProtectionProvider, sesiones, sellos, seleccion, fabricaRegistro, sesionOrigen.MarcasVigentes(usuarioActual));
+            var resultado = await EmisorTokenExtension.EmitirAsync(usuarioId, SignInManagerCuentaDesactivada.LeerSid(usuarioActual), usuarioActual.FindFirst(userManager.Options.ClaimsIdentity.SecurityStampClaimType)?.Value, userManager, dataProtectionProvider, sesiones, sellos, seleccion, fabricaRegistro, sesionOrigen.MarcasVigentes(usuarioActual), generaciones);
             if (resultado.EsFallido)
                 return resultado.Error.Codigo == "Extension.UsuarioNoEncontrado"
                     ? Results.Unauthorized()

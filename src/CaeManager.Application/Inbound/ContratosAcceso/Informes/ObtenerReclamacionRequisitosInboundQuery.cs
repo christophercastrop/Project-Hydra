@@ -3,10 +3,12 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -107,11 +109,15 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// vence entre el día pedido y 30 días después, ambos incluidos. Un opcional no sale nunca.
 ///
 /// <para>
-/// <b>IN-D7 sin aplicar todavía.</b> Chris decidió el 2026-11-30 que un documento que la Empresa contratista ya subió y que el
-/// Gestor CAE aún no ha validado no se reclama (uno rechazado, sí). El selector no puede filtrarlo hoy: una evidencia nace
-/// Aceptada (solo se registra lo validado) y el documento sin veredicto vive en el Tenant de la Empresa contratista, legible solo
-/// con <c>ILectorDocumentosInbound</c>, que deja traza en ese Tenant y exige el contexto firmado de un usuario. Hasta que se
-/// decida cómo leerlo, ese requisito sigue saliendo en Pendientes como sin documento validado.
+/// <b>IN-D7: lo subido sin validar no se reclama.</b> Un documento que la Empresa contratista ya subió y que el Gestor CAE aún no
+/// ha validado no se reclama; uno rechazado, sí (Chris, 2026-11-30). La fuente es el índice de documentos por validar del Tenant
+/// TCE (B-21, <see cref="IPendientesValidacionInboundQueryContext"/>): si hay una entrada pendiente de veredicto del mismo contrato
+/// de acceso, el mismo sujeto (la Empresa contratista o el mismo Trabajador) y un tipo que acredita el requisito (el suyo o una
+/// equivalencia activa, los mismos con los que el valorador acepta una evidencia), el requisito no sale ni en Pendientes ni en
+/// Avisos: también un Aviso es una reclamación, y lo que lo renovaría ya está subido. Un veredicto saca la entrada del índice, así
+/// que un rechazo vuelve a reclamarse. Huecos: (a) una entrada sin tipo del catálogo del Tenant TCE (sin correspondencia de
+/// tipos) no se puede cruzar y el requisito se sigue reclamando; (b) el índice lo llena el procesador de B-12b: hasta que exista,
+/// está vacío y el filtro no quita nada.
 /// </para>
 ///
 /// <para>
@@ -135,6 +141,7 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IEvidenciasInboundQueryContext evidenciasContext,
+    IPendientesValidacionInboundQueryContext pendientesValidacionContext,
     IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
@@ -165,10 +172,15 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         {
             var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
                 contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+            var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
             foreach (var (contrato, requisitos) in contratos)
             {
                 foreach (var r in requisitos)
                 {
+                    // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
+                    if (r.TiposQueLoAcreditan.Any(tipo => subidosSinValidar.Contains((contrato.Id, r.TrabajadorOrigenId, tipo))))
+                        continue;
+
                     var resultado = r.Valorado.Resultado;
                     if (resultado.Estado == EstadoAptitudInbound.Apto)
                     {
@@ -215,5 +227,23 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
             .OrderBy(e => e.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.EmpresaContratistaId)
             .ToList();
         return new ReclamacionRequisitosInboundDto(empresas);
+    }
+
+    /// <summary>
+    /// Contrato, sujeto y tipo de lo que la Empresa contratista subió y espera veredicto en esos contratos (índice B-21). Solo las
+    /// entradas pendientes y con tipo del catálogo de este Tenant TCE; los contratos son los visibles que ya recorrió el valorador.
+    /// </summary>
+    private async Task<HashSet<(Guid ContratoAccesoId, Guid? TrabajadorOrigenId, Guid TipoDocumentoId)>> SubidosSinValidarAsync(
+        List<Guid> contratoIds, CancellationToken cancellationToken)
+    {
+        if (contratoIds.Count == 0)
+            return [];
+
+        var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
+            .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
+            .Where(p => contratoIds.Contains(p.ContratoAccesoId))
+            .Select(p => new { p.ContratoAccesoId, p.TrabajadorOrigenId, TipoDocumentoId = p.TipoDocumentoId!.Value })
+            .ToListAsync(cancellationToken);
+        return filas.Select(f => (f.ContratoAccesoId, f.TrabajadorOrigenId, f.TipoDocumentoId)).ToHashSet();
     }
 }

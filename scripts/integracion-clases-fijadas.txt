@@ -15,5 +15,24 @@
 #
 # Antes de añadir una línea: mide. Una clase fijada a un bloque nuevo corre con
 # vecinas con las que nunca había corrido.
+#
+# Medido el 2026-11-30 en el run 46460518864 (runner alojado de 2 núcleos del
+# repositorio personal privado, mucho más lento): el paso tardó 23,4, 27,9 y
+# 28,7 min en los bloques 1, 2 y 4, y el bloque 3 se cortó a los 40 min con
+# 138 de sus 143 clases terminadas, sin cuelgue (ritmo constante). En el
+# bloque 3 se juntaban SeedersBajoRuntimeTests (1.242 s) y
+# PilotoOutboundOtraVersionTests (840 s), que cae ahí por hash. Esta última
+# pasa al bloque 4, el más corto.
+#
+# Medido de nuevo con ella en el bloque 4 (paso «Ejecutar el bloque», por la
+# API de jobs): 30,9 / 29,0 / 33,6 / 22,0 min en el run 46478071298 (PR #5) y
+# 31,1 / 28,1 / 41,8 / 21,4 min en el 46489205667 (main). El bloque 4 sigue
+# siendo el más corto; el más lento es el 3, aun sin PilotoOutboundOtraVersionTests.
+# DatosPruebaSeederUnaEmpresaPropiaTests (696 s de suma en el bloque 3 del run
+# 46460518864, la tercera más pesada tras SeedersBajoRuntimeTests y la propia
+# PilotoOutboundOtraVersionTests) pasa también al bloque 4. El efecto se mide
+# en el CI de la PR que lo introduce (ci/github-personal-r2).
 CaeManager.IntegrationTests.Arranque.SeedersBajoRuntimeTests 3
 CaeManager.IntegrationTests.Arranque.DelegacionDemoSeederSobreBaseConDatosPreviosTests 4
+CaeManager.IntegrationTests.Arranque.PilotoOutboundOtraVersionTests 4
+CaeManager.IntegrationTests.Arranque.DatosPruebaSeederUnaEmpresaPropiaTests 4

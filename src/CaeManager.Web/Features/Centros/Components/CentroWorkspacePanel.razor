@@ -462,14 +462,16 @@ else
                                             <CampoInfo Etiqueta="Notas" Valor="@canal.Notas" />
                                         </div>
                                     }
-                                    <div class="workspace-tarjeta-requisito-acciones">
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditarCanal(canal)">Editar</Boton>
-                                        @if (!canal.EsPrincipal)
-                                        {
-                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
-                                        }
-                                        <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => PedirConfirmacionEliminarCanal(canal)">Eliminar</Boton>
-                                    </div>
+                                    <SoloConEscritura>
+                                        <div class="workspace-tarjeta-requisito-acciones">
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditarCanal(canal)">Editar</Boton>
+                                            @if (!canal.EsPrincipal)
+                                            {
+                                                <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => MarcarCanalPrincipalAsync(canal)">Marcar principal</Boton>
+                                            }
+                                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" OnClick="() => PedirConfirmacionEliminarCanal(canal)">Eliminar</Boton>
+                                        </div>
+                                    </SoloConEscritura>
                                 </li>
                             }
                         </ul>

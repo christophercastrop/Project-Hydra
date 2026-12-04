@@ -571,6 +571,10 @@
                                         @TextosUsuarios["PrincipalDesignar"]
                                     </Boton>
                                 }
+                                else if (responsable.MotivoSinDesignar is not null)
+                                {
+                                    <span data-motivo="outbound-cerrado">@responsable.MotivoSinDesignar</span>
+                                }
                             </p>
                         }
                         <label class="campo-checkbox">

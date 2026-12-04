@@ -92,6 +92,20 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task Emitir_pide_su_accion_de_auditoria_con_quien_emite_y_la_instantanea_enmascarada()
+    {
+        (await Emitir().Handle(ComandoEmitir(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var credencial = _repositorio.Credenciales.Should().ContainSingle().Subject;
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)credencial).AccionAuditoriaAlta
+            .Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida, "O0-1: la emisión no es un «Creado» genérico");
+        credencial.EmitidaPorUsuarioId.Should().Be(_usuario);
+        ((CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria)credencial).PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
+            [nameof(CredencialAcceso.SujetoNombre), nameof(CredencialAcceso.SujetoDocumentoIdentidad)],
+            "el detalle de la fila de auditoría no lleva el nombre ni el documento del Trabajador en claro");
+    }
+
+    [Fact]
     public async Task Un_Trabajador_sin_evidencia_en_un_contrato_del_actor_no_se_encuentra()
     {
         var sinEvidencia = new EmitirCredencialCommand(_tenantContratista, Guid.NewGuid());

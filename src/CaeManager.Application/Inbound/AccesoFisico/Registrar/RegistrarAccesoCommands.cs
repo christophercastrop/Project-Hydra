@@ -51,7 +51,10 @@ public record RegistrarEntradaCommand(
 
 /// <summary>
 /// Se admite aunque el Trabajador ya no esté autorizado (D-4), con el veredicto del momento, pero no sin una entrada abierta
-/// suya en el Centro (<see cref="RegistroAcceso.RegistrarSalida"/>).
+/// suya en el Centro (<see cref="RegistroAcceso.RegistrarSalida"/>). También con el token caducado (DI-4, opción A: fecha
+/// máxima del Centro vencida, con la firma, la serie, el Centro y la credencial Emitida en regla), si la entrada abierta es de
+/// esa misma credencial en este Centro; entonces el veredicto es No autorizado. Sin esa entrada, la respuesta es la de una
+/// credencial que no vale. La entrada con el token caducado se sigue rechazando.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarSalidaCommand(
@@ -176,7 +179,11 @@ internal sealed class RegistradorAcceso(
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
             return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
 
-        if (await comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken) is not { } comprobada)
+        // DI-4 (opción A): solo la salida admite el token caducado, y solo sobre la entrada abierta de esa credencial (abajo).
+        var comprobacion = tipo == TipoRegistroAcceso.Salida
+            ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken)
+            : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken);
+        if (await comprobacion is not { } comprobada)
             return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
 
         var credencial = comprobada.Credencial;
@@ -188,12 +195,14 @@ internal sealed class RegistradorAcceso(
         RegistroAcceso registro;
         if (tipo == TipoRegistroAcceso.Entrada)
         {
-            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud)
+            // Sin participación vigente no hay aptitud (parte 2c1); que falte aquí con aptitud es imposible y falla cerrado.
+            if (veredicto == VeredictoRegistroAcceso.NoAutorizado || comprobada.Aptitud is not { } aptitud
+                || comprobada.ParticipacionContratoAccesoId is not { } participacionId)
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
 
-            // El contrato de acceso que da el estado: el que ampara la entrada.
+            // El contrato de acceso y la participación que dan el estado: los que amparan la entrada (IN-44, parte 2c2).
             var lugar = new RegistroAcceso.LugarRegistroAcceso(
-                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId);
+                solicitud.CentroId, aptitud.Dto.ContratoAccesoId, aptitud.Dto.EmpresaContratistaId, participacionId);
             registro = RegistroAcceso.Registrar(
                 TipoRegistroAcceso.Entrada, solicitud.Medio, lugar, sujeto, veredicto, ahora, ahora, usuarioId, null,
                 solicitud.ClaveIdempotencia, solicitud.FechaDatosInstantaneaUtc);
@@ -202,6 +211,10 @@ internal sealed class RegistradorAcceso(
         {
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 solicitud.CentroId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, cancellationToken);
+            // Con el token caducado, sin la entrada abierta de esta misma credencial en este Centro, la respuesta es la de
+            // cualquier credencial que no vale: «sin entrada abierta» diría que el token caducado es de una credencial vigente.
+            if (comprobada.TokenCaducado && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
+                return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
             if (!RegistroAcceso.EsEntradaAbierta(ultimo))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);
 
@@ -211,8 +224,20 @@ internal sealed class RegistradorAcceso(
         }
 
         registros.Agregar(registro);
-        if (await registros.GuardarAsync(cancellationToken))
-            return Result.Exito(Dto(registro, yaRegistrado: false));
+        try
+        {
+            if (await registros.GuardarAsync(cancellationToken))
+                return Result.Exito(Dto(registro, yaRegistrado: false));
+        }
+        catch (RegistroSinParticipacionException) when (tipo == TipoRegistroAcceso.Entrada)
+        {
+            // Defensa en profundidad (IN-44, parte 2c2): la base no admite la participación citada. Hoy no tiene camino, porque
+            // la participación vigente ya empezó y una empezada no se anula; si lo tuviera, la base no deja fila y la entrada
+            // no está autorizada, que es lo que diría la comprobación siguiente. En una salida solo lo tendría una entrada
+            // amparada por una participación sin empezar que se anulara después (residual 2 de la migración de la parte 2b2:
+            // solo una fila sin participación escrita, de la ranura anterior); no se disfraza de otro error: se propaga.
+            return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.EntradaNoAutorizada);
+        }
 
         // Otro registro con la misma clave se escribió antes (23505): su fila es el resultado.
         var ganador = await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken)

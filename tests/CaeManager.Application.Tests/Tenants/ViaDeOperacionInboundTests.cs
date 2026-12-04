@@ -76,6 +76,7 @@ public class ViaDeOperacionInboundTests
     [InlineData("DireccionCae")]
     [InlineData("CoordinadorCae")]
     [InlineData("Consulta")]
+    [InlineData("GestorCae")]
     public async Task Un_perfil_de_organizacion_abre_con_papel_Inbound_la_operacion_del_Tenant_entero_sin_DelegacionTenant(string rol)
     {
         var operacion = Inbound();
@@ -98,27 +99,170 @@ public class ViaDeOperacionInboundTests
         (await Revalidar(contexto, operacion.Id, "Administrador")).Should().BeNull();
     }
 
+    /// <summary>
+    /// Q25, opción B (DECISION_LOG Q25; «Solo Inbound», Chris 2026-11-30): el Gestor CAE abre con papel Inbound la
+    /// Asignación de Operación Inbound del Tenant entero de su Operador CAE sin Asignación de Cartera. Su cartera, la de otra
+    /// persona o una cerrada no cambian nada: en Inbound la cartera es la cola por defecto, no un límite. Antes de Q25 hacía
+    /// falta su cartera vigente bajo la operación.
+    /// </summary>
     [Fact]
-    public async Task El_Gestor_CAE_necesita_su_Asignacion_de_Cartera_vigente_bajo_la_operacion_Inbound()
+    public async Task El_Gestor_CAE_abre_con_papel_Inbound_la_operacion_del_Tenant_entero_sin_Asignacion_de_Cartera()
     {
         var operacion = Inbound();
         var deOtro = Cartera(operacion, usuario: Guid.NewGuid());
         var cerrada = ConEstado(Cartera(operacion), EstadoAsignacion.Cerrada);
 
-        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce]), "GestorCae")).Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([operacion], [deOtro, cerrada], [TenantTce]), "GestorCae")).Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([operacion], [Cartera(operacion)], [TenantTce]), "GestorCae"))
-            .Should().Be(operacion.Id);
+        foreach (var carteras in new[] { Array.Empty<AsignacionCartera>(), [deOtro, cerrada], [Cartera(operacion)] })
+        {
+            var contexto = new ConLineaInbound([operacion], carteras, [TenantTce]);
+            (await ElegirInbound(contexto, "GestorCae")).Should().Be(operacion.Id);
+            (await Revalidar(contexto, operacion.Id, "GestorCae")).Should().Be(ServicioCae.Inbound);
+            (await TenantsBeneficiariosAutorizados.SigueAutorizadoPorOperacionAsync(
+                contexto, SinDelegaciones, Usuario, OperadorCaeExterno, TenantTce, operacion.Id, "GestorCae", Ahora, default))
+                .Should().BeTrue();
+            (await TenantsBeneficiariosAutorizados.RolEnTenantDelegadoAsync(
+                contexto, SinDelegaciones, Usuario, OperadorCaeExterno, TenantTce, operacion.Id, "GestorCae", "GestorCae", Ahora,
+                default)).Should().Be("GestorCae");
+        }
+    }
+
+    /// <summary>
+    /// La vía Inbound no lee la Asignación de Cartera (Q25, § 4 del diseño): con un catálogo cuyo
+    /// <see cref="IOperacionesQueryContext.AsignacionesCartera"/> falla al leerse, elige y revalida igual para todos los
+    /// perfiles. La vía de Outbound del Gestor CAE sí la lee (control: el mismo catálogo la hace fallar).
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("Consulta")]
+    [InlineData("GestorCae")]
+    public async Task La_via_Inbound_no_lee_ninguna_Asignacion_de_Cartera(string rol)
+    {
+        var operacion = Inbound();
+        var contexto = new SinCarteraLegible(new ConLineaInbound([operacion], [], [TenantTce]));
+
+        (await ElegirInbound(contexto, rol)).Should().Be(operacion.Id);
+        TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan(contexto, Usuario, OperadorCaeExterno, rol, Ahora)
+            .Select(o => o.Id).Should().Equal(operacion.Id);
     }
 
     [Fact]
-    public async Task Una_operacion_Inbound_acotada_no_se_abre_sin_cartera_y_si_con_ella()
+    public async Task Control_la_via_de_Outbound_del_Gestor_CAE_si_lee_la_Asignacion_de_Cartera()
     {
-        var acotada = Inbound(AmbitoAsignacion.DeRelacionCliente(Guid.NewGuid()));
+        var contexto = new SinCarteraLegible(new ConLineaInbound([Inbound()], [], [TenantTce]));
 
-        (await ElegirInbound(new ConLineaInbound([acotada], [], [TenantTce]), "Administrador")).Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([acotada], [Cartera(acotada)], [TenantTce]), "GestorCae"))
-            .Should().Be(acotada.Id);
+        var leer = () => TenantsBeneficiariosAutorizados.OperacionQueAutorizaAsync(
+            contexto, SinDelegaciones, Usuario, OperadorCaeExterno, TenantTce, "GestorCae", Ahora, default);
+
+        await leer.Should().ThrowAsync<InvalidOperationException>("el instrumento ve una lectura de la cartera");
+    }
+
+    /// <summary>
+    /// «Solo Inbound»: en Outbound nada cambia. Un Gestor CAE con papel Outbound no abre la Asignación de Operación Outbound
+    /// del Tenant entero de su Operador CAE sin su Asignación de Cartera, aunque la Inbound del mismo Tenant TCE sí le abra
+    /// el papel Inbound; con su cartera de Outbound, sí la abre (control).
+    /// </summary>
+    [Fact]
+    public async Task Con_papel_Outbound_el_Gestor_CAE_sigue_necesitando_su_Asignacion_de_Cartera()
+    {
+        var inbound = Inbound();
+        var outbound = ConEstado(AsignacionOperacion.Externa(
+            TenantTce, OperadorCaeExterno, ServicioCae.Outbound, AmbitoAsignacion.Universal, Ahora.AddDays(-30), null, Ahora),
+            EstadoAsignacion.Vigente);
+
+        async Task<(Guid? Outbound, Guid? Inbound, ServicioCae? Revalidada)> Elegir(IEnumerable<AsignacionCartera> carteras)
+        {
+            var amparadas = new OperacionesEnMemoria([inbound, outbound], carteras);
+            var contexto = new ConLineaInboundSobre(amparadas, [TenantTce]);
+            var delegaciones = DelegacionesEnMemoria.VigentesDe(amparadas);
+            return (
+                await TenantsBeneficiariosAutorizados.OperacionQueAutorizaAsync(
+                    contexto, delegaciones, Usuario, OperadorCaeExterno, TenantTce, "GestorCae", Ahora, default),
+                await ElegirInbound(contexto, "GestorCae"),
+                await TenantsBeneficiariosAutorizados.ServicioQueAutorizaLaOperacionAsync(
+                    contexto, delegaciones, Usuario, OperadorCaeExterno, TenantTce, outbound.Id, "GestorCae", Ahora, default));
+        }
+
+        var sinCartera = await Elegir([]);
+        sinCartera.Outbound.Should().BeNull("en Outbound el Gestor CAE sigue acotado por su cartera");
+        sinCartera.Revalidada.Should().BeNull();
+        sinCartera.Inbound.Should().Be(inbound.Id, "en Inbound entra por la operación de su Operador CAE");
+
+        var soloCarteraInbound = await Elegir([Cartera(inbound)]);
+        soloCarteraInbound.Outbound.Should().BeNull("una cartera bajo la Inbound no abre la Outbound");
+
+        var conCartera = await Elegir([Cartera(outbound)]);
+        conCartera.Outbound.Should().Be(outbound.Id, "control: con su cartera de Outbound, sí");
+        conCartera.Revalidada.Should().Be(ServicioCae.Outbound);
+    }
+
+    /// <summary>Un catálogo cuya Asignación de Cartera no se puede leer: si alguien la consulta, el test falla.</summary>
+    private sealed class SinCarteraLegible(IOperacionesQueryContext interno) : IOperacionesQueryContext
+    {
+        public IQueryable<AsignacionOperacion> AsignacionesOperacion => interno.AsignacionesOperacion;
+        public IQueryable<AsignacionCartera> AsignacionesCartera =>
+            throw new InvalidOperationException("la vía no debía leer la Asignación de Cartera");
+        public IQueryable<Guid> TenantsSuspendidosIds => interno.TenantsSuspendidosIds;
+        public IQueryable<DelegacionTenant> DelegacionesTenant => interno.DelegacionesTenant;
+        public IQueryable<AsignacionOperacion> OperacionesInboundAmparadas => interno.OperacionesInboundAmparadas;
+    }
+
+    /// <summary>
+    /// Una fila Inbound con una dimensión de ámbito que ya está en la base (escrita por SQL, por la ranura anterior o antes de
+    /// Q25): el dominio no la construye (<c>OperacionInboundExternaUniversalTests</c>), así que se fija aquí la dimensión por
+    /// reflexión, como la materializaría EF.
+    /// </summary>
+    private static AsignacionOperacion InboundConDimension(string dimension)
+    {
+        var operacion = Inbound();
+        typeof(AsignacionResponsabilidad).GetProperty(dimension)!.SetValue(operacion, (Guid?)Guid.NewGuid());
+        operacion.Ambito.EsUniversal.Should().BeFalse();
+        return operacion;
+    }
+
+    public static TheoryData<string, string> PerfilesPorDimension()
+    {
+        var datos = new TheoryData<string, string>();
+        foreach (var dimension in new[] { "AmbitoRelacionClienteId", "AmbitoCentroId", "AmbitoTrabajadorId", "AmbitoProyectoId" })
+            foreach (var rol in new[] { "Administrador", "DireccionCae", "CoordinadorCae", "Consulta", "GestorCae" })
+                datos.Add(dimension, rol);
+        return datos;
+    }
+
+    /// <summary>
+    /// Q25: la vía Inbound exige la operación del Tenant entero a todos los perfiles, también al Gestor CAE con su Asignación
+    /// de Cartera vigente bajo ella. Antes de la PR-1 de Q25 el Gestor CAE sí abría la operación acotada con cartera.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PerfilesPorDimension))]
+    public async Task Una_operacion_Inbound_con_dimension_de_ambito_no_abre_el_Tenant_TCE_a_ningun_perfil(string dimension, string rol)
+    {
+        var acotada = InboundConDimension(dimension);
+        var contexto = new ConLineaInbound([acotada], [Cartera(acotada)], [TenantTce]);
+
+        (await ElegirInbound(contexto, rol)).Should().BeNull();
+        (await Revalidar(contexto, acotada.Id, rol)).Should().BeNull();
+        (await TenantsBeneficiariosAutorizados.SigueAutorizadoPorOperacionAsync(
+            contexto, SinDelegaciones, Usuario, OperadorCaeExterno, TenantTce, acotada.Id, rol, Ahora, default)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Control del anterior: la misma persona, con la misma cartera, abre la operación Inbound del Tenant entero. Si el filtro de
+    /// ámbito cerrara también la universal, el test de arriba pasaría sin probar nada.
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task Con_una_acotada_y_una_del_Tenant_entero_solo_autoriza_la_del_Tenant_entero(string rol)
+    {
+        var acotada = InboundConDimension("AmbitoRelacionClienteId");
+        var entera = Inbound();
+        var contexto = new ConLineaInbound([acotada, entera], [Cartera(acotada), Cartera(entera)], [TenantTce]);
+
+        (await ElegirInbound(contexto, rol)).Should().Be(entera.Id);
+        TenantsBeneficiariosAutorizados.OperacionesInboundQueAutorizan(contexto, Usuario, OperadorCaeExterno, rol, Ahora)
+            .Select(o => o.Id).Should().Equal(entera.Id);
     }
 
     [Theory]
@@ -134,36 +278,55 @@ public class ViaDeOperacionInboundTests
         (await Revalidar(contexto, operacion.Id, rol)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Cerrar_la_operacion_Inbound_la_revoca()
+    /// <summary>
+    /// Revocación: cerrar la Asignación de Operación Inbound, que venza o que venza la línea Inbound del Tenant TCE la quita a
+    /// todo el equipo del Operador CAE a la vez, también al Gestor CAE que conserva su Asignación de Cartera vigente (Q25,
+    /// opción B: la cartera no sostiene nada por sí sola).
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task Cerrar_la_operacion_Inbound_o_vencer_la_linea_la_revoca(string rol)
     {
-        var cerrada = ConEstado(Inbound(), EstadoAsignacion.Cerrada);
+        // La cartera se cuelga antes de cerrar la operación: el dominio no admite colgarla de una cerrada.
+        var abierta = Inbound();
+        var carteraDeLaCerrada = Cartera(abierta);
+        var cerrada = ConEstado(abierta, EstadoAsignacion.Cerrada);
         var caducada = Inbound(hasta: Ahora.AddMinutes(-1));
-        var contexto = new ConLineaInbound([cerrada, caducada], [], [TenantTce]);
+        var contexto = new ConLineaInbound([cerrada, caducada], [carteraDeLaCerrada, Cartera(caducada)], [TenantTce]);
 
-        (await ElegirInbound(contexto, "Administrador")).Should().BeNull();
-        (await Revalidar(contexto, cerrada.Id, "Administrador")).Should().BeNull();
-        (await Revalidar(contexto, caducada.Id, "Administrador")).Should().BeNull();
+        (await ElegirInbound(contexto, rol)).Should().BeNull();
+        (await Revalidar(contexto, cerrada.Id, rol)).Should().BeNull();
+        (await Revalidar(contexto, caducada.Id, rol)).Should().BeNull();
+
+        var vigente = Inbound();
+        var sinLinea = new ConLineaInbound([vigente], [Cartera(vigente)], conLinea: []);
+        (await ElegirInbound(sinLinea, rol)).Should().BeNull();
+        (await Revalidar(sinLinea, vigente.Id, rol)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task La_operacion_Inbound_de_otro_Operador_CAE_no_autoriza_a_esta_organizacion()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task La_operacion_Inbound_de_otro_Operador_CAE_no_autoriza_a_esta_organizacion(string rol)
     {
         var deOtro = Inbound(operador: Guid.NewGuid());
         var contexto = new ConLineaInbound([deOtro], [Cartera(deOtro)], [TenantTce]);
 
-        (await ElegirInbound(contexto, "Administrador")).Should().BeNull();
-        (await Revalidar(contexto, deOtro.Id, "Administrador")).Should().BeNull();
+        (await ElegirInbound(contexto, rol)).Should().BeNull();
+        (await Revalidar(contexto, deOtro.Id, rol)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Ni_el_Tenant_TCE_suspendido_ni_el_Operador_CAE_suspendido_se_abren_con_papel_Inbound()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("GestorCae")]
+    public async Task Ni_el_Tenant_TCE_suspendido_ni_el_Operador_CAE_suspendido_se_abren_con_papel_Inbound(string rol)
     {
         var operacion = Inbound();
 
-        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [TenantTce]), "Administrador"))
+        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [TenantTce]), rol))
             .Should().BeNull();
-        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [OperadorCaeExterno]), "Administrador"))
+        (await ElegirInbound(new ConLineaInbound([operacion], [], [TenantTce], suspendidos: [OperadorCaeExterno]), rol))
             .Should().BeNull();
     }
 

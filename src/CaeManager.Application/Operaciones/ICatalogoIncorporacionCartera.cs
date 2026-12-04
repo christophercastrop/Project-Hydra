@@ -274,8 +274,12 @@ public interface ICatalogoIncorporacionCartera
     ///
     /// <para>
     /// Con <paramref name="exigirProponentePrincipal"/> —la retirada por quien concedió el
-    /// apoyo— comprueba además que quien propuso sigue llevando la marca en una cartera vigente
-    /// de esa operación, y escribe esa cartera (renueva su versión) para que una pérdida
+    /// apoyo— comprueba además que quien propuso sigue llevando la marca en una cartera que
+    /// autoriza: la cartera y su operación Outbound vigentes en estado y en fechas, y la operación
+    /// amparada por su origen, como al proponerlo. Bajo una operación caducada, suspendida,
+    /// programada o cerrada devuelve <see cref="ResultadoRetiradaApoyo.ProponenteYaNoEsPrincipal"/>
+    /// sin tocar nada (falla cerrado). Sin ese parámetro no se exige la operación vigente: quitar
+    /// lo que ya no autoriza no se bloquea. Escribe esa cartera (renueva su versión) para que una pérdida
     /// simultánea de la marca haga perder el guardado, igual que <see cref="IncorporarApoyoAsync"/>.
     /// </para>
     ///

@@ -87,6 +87,42 @@ li.fila-conversacion .fila-linea-derecha {
     gap: var(--space-2);
 }
 
+/* Línea de la propuesta de recordatorio de Vega (vista «Propuestas», lienzo L-16, `.f3` de la fila de propuesta): distintivo, «Para …» y, a la derecha, «Revisar propuesta»
+   como enlace. El «Para» es lo que cede al estrecharse (elipsis); el distintivo y la acción no encogen. */
+li.fila-conversacion .fila-propuesta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin-top: var(--space-1);
+}
+
+li.fila-conversacion .fila-propuesta-para {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+li.fila-conversacion .fila-propuesta-revisar {
+    flex: none;
+    margin-left: auto;
+    min-height: 1.5rem;
+    padding: 0 var(--space-1);
+    border: 0;
+    background: none;
+    color: var(--color-primary-500);
+    font: var(--font-label-md);
+    cursor: pointer;
+}
+
+li.fila-conversacion .fila-propuesta-revisar:hover {
+    text-decoration: underline;
+}
+
 .fila-buzon {
     min-width: 0;
     max-width: var(--space-24);

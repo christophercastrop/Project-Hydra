@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
+using CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.Requisitos;
@@ -14,6 +15,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.PendientesValidacion;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -41,6 +43,7 @@ public class ObtenerReclamacionRequisitosInboundTests
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
+    private readonly List<PendienteValidacionInbound> _subidos = [];
     private readonly Centro _centro;
     private readonly Empresa _montajes = new("Montajes Moncayo S.L.");
     private readonly ContratoAcceso _contrato;
@@ -424,6 +427,75 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Un_requisito_sin_documento_validado_con_un_documento_subido_sin_veredicto_no_se_reclama()
+    {
+        // IN-D7 (Chris, 2026-11-30): la Empresa contratista ya subió el seguro y espera veredicto.
+        Subido(null, _seguro);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
+    public async Task Un_documento_rechazado_y_sin_otro_subido_se_reclama_aunque_el_indice_tenga_su_entrada_con_veredicto()
+    {
+        // IN-D7: un veredicto saca la entrada del índice; lo rechazado vuelve a reclamarse.
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Subido(ivan, _formacion).ResolverConVeredicto(Ahora.UtcDateTime);
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TrabajadorOrigenId.Should().Be(ivan);
+    }
+
+    [Fact]
+    public async Task Lo_subido_sin_validar_solo_quita_el_requisito_de_su_sujeto_y_de_su_contrato()
+    {
+        var ivan = Guid.NewGuid();
+        var pilar = Guid.NewGuid();
+        Dar(ivan, "Iván Bescós Lacasa", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1))
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Subido(pilar, _formacion);
+        // El seguro de la Empresa contratista subido por otro contrato no cuenta para este.
+        var otroCentro = new Centro(_cliente, Guid.NewGuid(), "Planta Delta Sur");
+        _centros.ListaCentros.Add(otroCentro);
+        Subido(null, _seguro, Contrato(otroCentro.Id, _montajes.Id));
+
+        var empresa = (await Consultar()).EmpresasContratistas.Should().ContainSingle().Subject;
+
+        empresa.Pendientes.Should().Contain(p => p.TrabajadorOrigenId == ivan);
+        empresa.Pendientes.Should().NotContain(p => p.TrabajadorOrigenId == pilar);
+        empresa.Pendientes.Should().Contain(p => p.Sujeto == SujetoDelRequisitoInbound.EmpresaContratista && p.ContratoAccesoId == _contrato.Id);
+    }
+
+    [Fact]
+    public async Task Una_entrada_sin_tipo_del_catalogo_no_se_puede_cruzar_y_el_requisito_se_sigue_reclamando()
+    {
+        Subido(null, null);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.Sujeto.Should().Be(SujetoDelRequisitoInbound.EmpresaContratista);
+    }
+
+    [Theory]
+    [InlineData(ModoAvisosVencimientoInbound.OlasDelDia)]
+    [InlineData(ModoAvisosVencimientoInbound.Proximos30Dias)]
+    public async Task Un_requisito_a_punto_de_vencer_cuya_renovacion_ya_esta_subida_no_sale_en_avisos(ModoAvisosVencimientoInbound modo)
+    {
+        Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(30));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Subido(null, _seguro);
+
+        (await Pedir(Dia, modo: modo)).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+    [Fact]
     public async Task Un_contrato_que_no_cuenta_hoy_no_reclama_nada()
     {
         _contrato.Suspender();
@@ -441,7 +513,8 @@ public class ObtenerReclamacionRequisitosInboundTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
-            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
+            _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
             _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
     }
@@ -486,6 +559,22 @@ public class ObtenerReclamacionRequisitosInboundTests
         return evidencia;
     }
 
+    // Un Documento que la Empresa contratista subió y espera veredicto, en el índice B-21 (IN-D7).
+    private PendienteValidacionInbound Subido(Guid? trabajador, TipoDocumento? tipo, ContratoAcceso? contrato = null)
+    {
+        var subido = PendienteValidacionInbound.Indexar(
+            new PendienteValidacionInbound.Procedencia((contrato ?? _contrato).Id, Guid.NewGuid()), trabajador, tipo?.Id,
+            Ahora.UtcDateTime);
+        _subidos.Add(subido);
+        return subido;
+    }
+
+    private sealed class PendientesValidacionQueryContextFalso(List<PendienteValidacionInbound> subidos)
+        : IPendientesValidacionInboundQueryContext
+    {
+        public IQueryable<PendienteValidacionInbound> PendientesValidacionInbound =>
+            new TestAsyncQueryable<PendienteValidacionInbound>(subidos.AsQueryable());
+    }
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {
         public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());

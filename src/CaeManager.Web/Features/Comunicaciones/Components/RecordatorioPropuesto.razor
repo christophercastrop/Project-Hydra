@@ -76,6 +76,12 @@
     /// <summary>La página recarga el hilo al recibirlo: el recordatorio ya es un mensaje enviado.</summary>
     [Parameter] public EventCallback OnEnviado { get; set; }
 
+    /// <summary>
+    /// Se descartó o se deshizo el descarte de la propuesta: la página recarga la lista, porque la vista «Propuestas» (L-16) y su cifra
+    /// salen de la misma definición de propuesta pendiente que esta fila y no pueden seguir diciendo lo contrario.
+    /// </summary>
+    [Parameter] public EventCallback OnDescartadoORestaurado { get; set; }
+
     private RecordatorioPropuestoDto? _propuesta;
     private string _borrador = string.Empty;
     private string _borradorInicial = string.Empty;
@@ -206,6 +212,7 @@
         var conversacionId = ConversacionId;
         var propuestaId = _propuesta.PropuestaId;
         var borrador = _borrador;
+        var alCambiar = OnDescartadoORestaurado;
         _descartando = true;
         _mensajeError = null;
         try
@@ -223,7 +230,8 @@
 
             AplicarPropuesta(null);
             ToastService.Mostrar(Textos["ToastDescartado"], TonoToast.Exito, Textos["ToastDeshacer"],
-                () => DeshacerDescarteAsync(conversacionId, propuestaId, borrador));
+                () => DeshacerDescarteAsync(conversacionId, propuestaId, borrador, alCambiar));
+            await alCambiar.InvokeAsync();
         }
         catch (Exception ex)
         {
@@ -241,7 +249,7 @@
     /// descarte igualmente, pero la fila solo vuelve a pintarse (con el texto que tenía) si este componente sigue mostrando esa
     /// conversación; si no, la verá al volver a ella.
     /// </summary>
-    private async Task DeshacerDescarteAsync(Guid conversacionId, Guid propuestaId, string borrador)
+    private async Task DeshacerDescarteAsync(Guid conversacionId, Guid propuestaId, string borrador, EventCallback alCambiar)
     {
         try
         {
@@ -260,6 +268,9 @@
         }
 
         ToastService.Mostrar(Textos["ToastRestaurado"], TonoToast.Exito);
+        // Antes de la guarda de esta fila, a propósito: la lista es de la página, que puede seguir viva aunque esta fila ya enseñe otra
+        // conversación o se haya retirado. Si la página también se retiró, su callback no hace nada (Bandeja.RecargarListaSiSigueVivaAsync).
+        await alCambiar.InvokeAsync();
         if (_desechado || ConversacionId != conversacionId) return;
         try
         {

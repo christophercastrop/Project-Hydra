@@ -22,5 +22,23 @@ public class ParametroSistemaRepository(CaeManagerDbContext dbContext) : IParame
         return parametros;
     }
 
+    /// <remarks>
+    /// Sin condición en el WHERE más allá del filtro del Tenant actual, para que la sentencia bloquee la fila también
+    /// cuando no acorta: el guardado posterior del plazo no puede cruzarse con otro cambio. La comparación va dentro del
+    /// SET y la evalúa PostgreSQL sobre la versión confirmada tras esperar el bloqueo. No pasa por
+    /// <c>AuditoriaInterceptor</c>: la subida se deduce del registro del acortamiento que deja el guardado del plazo.
+    /// </remarks>
+    public async Task<bool> SubirGeneracionPoliticaExtensionSiAcortaAsync(
+        int minutosInactividadSesion, CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.ParametrosSistema.ExecuteUpdateAsync(s => s.SetProperty(
+            p => p.GeneracionPoliticaExtension,
+            p => p.MinutosInactividadSesion > minutosInactividadSesion
+                ? p.GeneracionPoliticaExtension + 1
+                : p.GeneracionPoliticaExtension), cancellationToken);
+
+        return filas == 1;
+    }
+
     public void Agregar(ParametroSistema parametro) => dbContext.ParametrosSistema.Add(parametro);
 }

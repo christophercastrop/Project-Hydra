@@ -11,20 +11,25 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
 /// <summary>
-/// El valor de un requisito obligatorio, ya resuelto «uno por tipo de documento», para un sujeto de un contrato de acceso: la
-/// Empresa contratista (<see cref="TrabajadorOrigenId"/> nulo) o uno de sus Trabajadores.
+/// El valor de un requisito obligatorio para un sujeto de un contrato de acceso: la Empresa contratista
+/// (<see cref="TrabajadorOrigenId"/> nulo) o uno de sus Trabajadores. <see cref="TipoDocumentoId"/> es el tipo por el que el
+/// valorador lo exige (uno por tipo, B-15a); <see cref="TiposQueLoAcreditan"/>, ese tipo y los de sus niveles con sus
+/// equivalencias activas, los mismos con los que el valorador acepta una evidencia.
 /// </summary>
 internal sealed record RequisitoDeSujetoInbound(
-    Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado);
+    Guid TipoDocumentoId, Guid? TrabajadorOrigenId, string? TrabajadorNombre, RequisitoValorado Valorado,
+    IReadOnlySet<Guid> TiposQueLoAcreditan);
 
 /// <summary>Un contrato de acceso visible que cuenta en el Centro, con el valor de todos sus requisitos obligatorios.</summary>
 internal sealed record ContratoValoradoInbound(ContratoAcceso Contrato, IReadOnlyList<RequisitoDeSujetoInbound> Requisitos);
 
 /// <summary>
-/// Universo de contratos y valoración por Centro que comparten el informe de cumplimiento (IN-53a) y el selector de reclamación
-/// (IN-52a). Extraído del informe sin cambiar ninguna regla: el universo, el recorte por Asignación de Cartera, los «No apto»
-/// ajenos y la deduplicación por tipo (el peor) son los mismos. No autoriza nada: quien lo usa comprueba antes la capacidad y que
-/// el actor opere del lado de gestión.
+/// Recorrido por Centro que comparten el informe de cumplimiento (IN-53a) y el selector de reclamación (IN-52a): el universo de
+/// Centros, el recorte por Asignación de Cartera y, por cada contrato visible, el valor de cada requisito por sujeto. Es una capa
+/// fina sobre <see cref="ValoradorRequisitoInbound"/>: no decide qué se exige ni qué está al día (eso lo hacen
+/// <see cref="ValoradorRequisitoInbound.ExigidosAsync"/>, <see cref="ExigenciasDelCentro.De"/> y
+/// <see cref="ValoradorRequisitoInbound.Evaluar"/>, los mismos que la aptitud), solo lo recorre y conserva el tipo y el sujeto de
+/// cada resultado. No autoriza nada: quien lo usa comprueba antes la capacidad y que el actor opere del lado de gestión.
 /// </summary>
 internal static class ValoracionCumplimientoInbound
 {
@@ -47,8 +52,8 @@ internal static class ValoracionCumplimientoInbound
     }
 
     /// <summary>
-    /// Los contratos del Centro que cuentan hoy y que el actor ve (Cliente empresarial dentro de su cartera), con el valor de sus
-    /// requisitos. Vacío si ninguno es visible.
+    /// Los contratos del Centro que cuentan en <paramref name="hoy"/> y que el actor ve (Cliente empresarial dentro de su cartera),
+    /// con el valor de sus requisitos según el valorador. Vacío si ninguno es visible.
     /// </summary>
     public static async Task<List<ContratoValoradoInbound>> ValorarCentroAsync(
         IContratosAccesoQueryContext contratosContext, IEvidenciasInboundQueryContext evidenciasContext,
@@ -74,26 +79,29 @@ internal static class ValoracionCumplimientoInbound
             contratosContext, evidenciasContext, centroId, candidatos, evidencias, null,
             contrato => ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken),
             cancellationToken);
-        var exigidos = await ValoradorRequisitoInbound.ExigidosAsync(plantillasContext, tiposContext, centroId, contratos, cancellationToken);
-        var deEmpresa = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Empresa).ToList();
-        var deTrabajador = exigidos.Where(x => x.Requisito.Entidad == EntidadRequisito.Trabajador).ToList();
+        // Lo mismo que la aptitud: las capas que alcanzan a cada contrato (Centro, su Cliente empresarial, sus Actividades y sus
+        // riesgos Validados), el país de la Empresa contratista, sus ajustes, sus «No aplica» y sus equivalencias, resueltas por
+        // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale del valorador
+        // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
+        var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
 
         var resultado = new List<ContratoValoradoInbound>();
         foreach (var contrato in contratos)
         {
             var delContrato = evidencias.Where(e => e.ContratoAccesoId == contrato.Id).ToList();
-            var requisitos = EvaluarUnoPorTipo(
-                deEmpresa, delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy, SujetoDelRequisitoInbound.EmpresaContratista,
-                null, null);
+            var requisitos = Valorar(
+                exigencias.De(contrato, EntidadRequisito.Empresa, null), delContrato.Where(e => e.TrabajadorOrigenId is null).ToList(), hoy,
+                SujetoDelRequisitoInbound.EmpresaContratista, null, null);
             foreach (var porTrabajador in delContrato.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
             {
                 // Como el gate: lo propio del contrato más los «No apto» Aceptados de los demás contratos del Centro.
                 var propias = porTrabajador.ToList();
                 var ajenas = noAptosDelCentro[porTrabajador.Key].Where(e => e.ContratoAccesoId != contrato.Id).ToList();
                 var nombre = propias.OrderBy(e => e.Id).First().SujetoNombre;
-                requisitos.AddRange(EvaluarUnoPorTipo(
-                    deTrabajador, propias.Concat(ajenas).ToList(), hoy, SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre,
-                    ajenas.Select(e => e.Id).ToHashSet()));
+                requisitos.AddRange(Valorar(
+                    exigencias.De(contrato, EntidadRequisito.Trabajador, porTrabajador.Key), propias.Concat(ajenas).ToList(), hoy,
+                    SujetoDelRequisitoInbound.Trabajador, porTrabajador.Key, nombre, ajenas.Select(e => e.Id).ToHashSet()));
             }
 
             resultado.Add(new ContratoValoradoInbound(contrato, requisitos));
@@ -102,27 +110,23 @@ internal static class ValoracionCumplimientoInbound
         return resultado;
     }
 
-    /// <summary>Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10).</summary>
+    /// <summary>
+    /// Al día es lo que el gate deja pasar: Apto o dentro de su tolerancia (Q-10). Un requisito con «No aplica» vigente en todos
+    /// sus niveles sale del valorador Apto, así que cuenta al día.
+    /// </summary>
     public static bool AlDia(RequisitoValorado evaluado) => evaluado.Resultado.Estado != EstadoAptitudInbound.NoApto;
 
     /// <summary>
-    /// Un resultado por tipo de documento: si dos plantillas (Centro y Cliente empresarial) piden el mismo tipo, el gate las evalúa
-    /// por separado y basta que una bloquee; aquí cuenta el peor (el que no está al día; entre los que sí, el de vencimiento más
-    /// próximo), para no contar dos veces el mismo documento. Para el recuento del informe solo importa si está al día.
+    /// Evalúa con el valorador y pega a cada resultado su tipo y su sujeto. <see cref="ValoradorRequisitoInbound.Evaluar"/>
+    /// devuelve un resultado por requisito exigido y en su orden.
     /// </summary>
-    private static List<RequisitoDeSujetoInbound> EvaluarUnoPorTipo(
-        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null) =>
+    private static List<RequisitoDeSujetoInbound> Valorar(
+        IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy,
+        SujetoDelRequisitoInbound sujeto, Guid? trabajadorId, string? trabajadorNombre, IReadOnlySet<Guid>? ajenas = null) =>
         exigidos
-            .GroupBy(x => x.Requisito.TipoDocumentoId)
-            .Select(grupo =>
-            {
-                var valorados = ValoradorRequisitoInbound.Evaluar(grupo.ToList(), delSujeto, hoy, sujeto, ajenas);
-                var peor = valorados
-                    .OrderByDescending(v => v.Resultado.Estado)
-                    .ThenBy(v => v.Resultado.Vencimiento ?? DateOnly.MaxValue)
-                    .First();
-                return new RequisitoDeSujetoInbound(grupo.Key, trabajadorId, trabajadorNombre, peor);
-            })
+            .Zip(ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, sujeto, ajenas))
+            .Select(par => new RequisitoDeSujetoInbound(
+                par.First.TipoDocumentoId, trabajadorId, trabajadorNombre, par.Second,
+                par.First.Niveles.SelectMany(n => n.Tipos).Append(par.First.TipoDocumentoId).ToHashSet()))
             .ToList();
 }

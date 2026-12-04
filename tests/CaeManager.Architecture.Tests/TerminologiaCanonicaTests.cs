@@ -543,7 +543,9 @@ public class TerminologiaCanonicaTests
         // su propiedad DelegacionTenantId, el nombre de la entidad legacy que lee, para no presentarla como Asignación de Operación.
         // 410 → 411 (2026-11-23, AF-09, siembra de acceso físico de Development): el alias de DelegacionDemoSeeder en
         // AccesoFisicoDemoSeeder.cs, el mismo que lleva InboundDemoSeeder.cs.
-        ["Delegacion"] = 411,
+        // 411 → 412 (2026-12-03, B-15, siembra de volumen de Inbound): el alias de DelegacionDemoSeeder en
+        // InboundVolumenSeeder.cs, el mismo que lleva InboundDemoSeeder.cs.
+        ["Delegacion"] = 412,
         // 72 (antes 71): el selector de empresa gestionada también se ofrece en el cajón de navegación
         // móvil (NavegacionMovil), que bajo 1024 px es la única forma de alcanzarlo. Es un segundo
         // anfitrión del mismo componente, no un identificador nuevo; el renombrado sigue siendo un

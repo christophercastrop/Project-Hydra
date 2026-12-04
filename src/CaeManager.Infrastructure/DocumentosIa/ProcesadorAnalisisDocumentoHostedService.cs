@@ -46,9 +46,17 @@ public class ProcesadorAnalisisDocumentoHostedService(
     IServiceScopeFactory ambitoFactory,
     IEleccionLiderService eleccionLider,
     IAlertaOperativa alertaOperativa,
+    TimeProvider reloj,
     ILogger<ProcesadorAnalisisDocumentoHostedService> logger) : BackgroundService
 {
-    private static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan IntervaloSondeo = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Tope del retroceso con la cola vacía (<see cref="RetrocesoSondeo"/>, R-16): 5, 10, 20, 20… s. Un documento
+    /// subido con la cola en reposo espera su análisis como mucho 20 s más lo que tarde el ciclo, 15 s más que con el
+    /// sondeo fijo de 5 s; mientras hay trabajo, la cadencia sigue siendo de 5 s.
+    /// </summary>
+    internal static readonly TimeSpan TopeSondeo = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// Máximo de trabajos que se procesan de un mismo tenant antes de pasar
@@ -84,7 +92,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
     private static readonly TimeSpan UmbralColaEstancada = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// Sin esto, cada sondeo (cada 5 s) mientras la cola sigue estancada
+    /// Sin esto, cada sondeo (cada 5 s, hasta 20 s en reposo) mientras la cola sigue estancada
     /// generaría un evento de Sentry nuevo — mismo problema en miniatura que
     /// el propio dead man's switch busca evitar en el sentido contrario:
     /// ruido en vez de silencio. Un aviso cada media hora mientras la
@@ -95,13 +103,14 @@ public class ProcesadorAnalisisDocumentoHostedService(
 
     /// <summary>
     /// Cada cuánto se recalcula <see cref="MedirProfundidadColaAsync"/>, por
-    /// separado del <see cref="IntervaloSondeo"/> de 5 s que sí necesita esa
-    /// cadencia para no dejar trabajo real sin procesar.
+    /// separado del <see cref="IntervaloSondeo"/> de 5 s (hasta
+    /// <see cref="TopeSondeo"/> en reposo) que sí necesita esa cadencia para
+    /// no dejar trabajo real sin procesar.
     ///
     /// La medición no reclama nada — es <see cref="ITrabajoAnalisisDocumentoRepository.ContarActivosAsync"/>
     /// + <see cref="ITrabajoAnalisisDocumentoRepository.ObtenerSiguientePendienteAsync"/>
     /// por cada tenant activo, es decir ~2N consultas puramente de
-    /// observación en cada tick. A 5 s eso crece sin límite con el número de
+    /// observación en cada tick. A 5 s (con trabajo) eso crece sin límite con el número de
     /// tenants activos y compite por conexiones con el reclamo real
     /// (<see cref="ReclamarSiguientePendienteAsync"/>) sin que nadie lo esté
     /// pidiendo: ni el gauge de profundidad ni la alerta de
@@ -130,40 +139,27 @@ public class ProcesadorAnalisisDocumentoHostedService(
         // interno —ni uno añadido después— se queda fuera por olvido.
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
-        using var temporizador = new PeriodicTimer(IntervaloSondeo);
-        do
-        {
-            try
-            {
-                // Elección de líder entre réplicas (P3-30 de Project-Hydra-Negocio/MATURITY_REVIEW.md):
-                // solo la que gana el advisory lock sondea este tick; las
-                // demás lo saltan y lo vuelven a intentar en el siguiente. No
-                // es la única exclusión: ReclamarSiguientePendienteAsync
-                // reclama con FOR UPDATE SKIP LOCKED, así que aunque el
-                // advisory lock se pierda a mitad de un lote (la conexión que
-                // lo sostiene cae) una segunda réplica que gane el liderazgo
-                // no puede reclamar un TrabajoAnalisisDocumento que esta ya
-                // tiene en curso.
-                await eleccionLider.IntentarEjecutarComoLiderAsync(
-                    "procesador-analisis-documento", SondearTodosLosTenantsAsync, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                // Un fallo en el propio sondeo (p. ej. la base de datos
-                // momentáneamente inalcanzable) no puede tumbar el
-                // BackgroundService entero — el siguiente tick lo reintenta.
-                logger.LogError(ex, "Falló un ciclo de sondeo de la cola de análisis IA.");
-            }
-        }
-        while (await temporizador.WaitForNextTickAsync(stoppingToken));
+        // Elección de líder entre réplicas (P3-30 de Project-Hydra-Negocio/MATURITY_REVIEW.md):
+        // solo la que gana el advisory lock sondea este tick; las demás lo
+        // saltan y lo vuelven a intentar en el siguiente. No es la única
+        // exclusión: ReclamarSiguientePendienteAsync reclama con FOR UPDATE
+        // SKIP LOCKED, así que aunque el advisory lock se pierda a mitad de un
+        // lote (la conexión que lo sostiene cae) una segunda réplica que gane
+        // el liderazgo no puede reclamar un TrabajoAnalisisDocumento que esta
+        // ya tiene en curso. Un fallo del sondeo (p. ej. la base de datos
+        // momentáneamente inalcanzable) se registra y el siguiente tick lo
+        // reintenta.
+        await SondeoConRetroceso.EjecutarAsync(
+            eleccionLider, "procesador-analisis-documento", SondearTodosLosTenantsAsync,
+            new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
+            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de análisis IA."),
+            stoppingToken);
     }
 
-    private async Task SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
+    /// <summary>Devuelve si algún Tenant tenía trabajo que reclamar en este tick (ver <see cref="RetrocesoSondeo"/>).</summary>
+    private async Task<bool> SondearTodosLosTenantsAsync(CancellationToken stoppingToken)
     {
+        var huboTrabajo = false;
         List<Guid> tenantsActivos;
         using (var ambito = ambitoFactory.CreateScope())
         {
@@ -201,10 +197,10 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // ExecuteAsync y aborta el tick entero, dejando sin procesar a
             // k+1..N. Como el orden de tenantsActivos es estable, el mismo
             // tenant vuelve a fallar en el mismo punto en cada sondeo (cada 5
-            // s) y bloquea a los mismos siguientes indefinidamente.
+            // s; el fallo cuenta como trabajo y no retrocede) y bloquea a los mismos siguientes indefinidamente.
             try
             {
-                await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
+                huboTrabajo |= await ProcesarPendientesDelTenantAsync(tenantId, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -215,8 +211,13 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 logger.LogError(ex,
                     "Falló el sondeo de la cola de análisis IA del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
                     tenantId);
+
+                // Pudo fallar con un trabajo ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
+                huboTrabajo = true;
             }
         }
+
+        return huboTrabajo;
     }
 
     private async Task MedirProfundidadColaAsync(IReadOnlyList<Guid> tenantsActivos, CancellationToken stoppingToken)
@@ -283,7 +284,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             NivelAlertaOperativa.Critica);
     }
 
-    private async Task ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
+    /// <summary>Devuelve si reclamó al menos un trabajo de este Tenant.</summary>
+    private async Task<bool> ProcesarPendientesDelTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
         await RecuperarEstancadosAsync(tenantId, stoppingToken);
 
@@ -300,7 +302,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
         // indefinidamente. Con el tope, el resto de tenantsActivos se atiende
         // en el mismo tick tras este; lo que quede pendiente de este tenant
         // sigue ahí (ordenado por CreadoEnUtc) para el siguiente tick, 5 s
-        // después — no se pierde nada, solo se reparte.
+        // después (un tick con trabajo no retrocede) — no se pierde nada, solo se reparte.
         var procesadosEnEsteTick = 0;
 
         while (!stoppingToken.IsCancellationRequested && procesadosEnEsteTick < LoteMaximoPorTenant)
@@ -341,7 +343,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
             // una segunda réplica que gane el liderazgo ya no puede reclamar
             // el mismo trabajo que esta tiene en curso.
             var trabajo = await repositorio.ReclamarSiguientePendienteAsync(stoppingToken);
-            if (trabajo is null) return;
+            if (trabajo is null) return procesadosEnEsteTick > 0;
 
             procesadosEnEsteTick++;
             seguimiento.AlEmpezarIntento(trabajo.Id);
@@ -400,6 +402,8 @@ public class ProcesadorAnalisisDocumentoHostedService(
             await AvisarSiCorrespondeAsync(ambito.ServiceProvider, trabajo, stoppingToken);
             await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
         }
+
+        return procesadosEnEsteTick > 0;
     }
 
     private async Task RecuperarEstancadosAsync(Guid tenantId, CancellationToken stoppingToken)

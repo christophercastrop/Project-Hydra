@@ -5,7 +5,7 @@
 {
     <div class="medidor-tiempo" role="status" aria-live="polite">
         <Icono Nombre="reloj" Tamano="TamanoIcono.Pequeno" />
-        <span class="medidor-tiempo-valor">@TextoTiempo</span>
+        <span class="medidor-tiempo-valor" @ref="_valor">@TextoTiempo</span>
         <Badge Tono="@(EnPausa ? TonoBadge.Neutro : TonoBadge.Info)">@TextoEstado</Badge>
         <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario" OnClick="AlternarPausaManualAsync">
             @(_pausaManual ? "Reanudar" : "Pausar / Tarea externa")

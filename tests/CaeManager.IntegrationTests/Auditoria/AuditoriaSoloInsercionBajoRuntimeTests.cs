@@ -134,6 +134,7 @@ public class AuditoriaSoloInsercionBajoRuntimeTests
     [InlineData("AcusesAceptacionContractualTenant")]
     [InlineData("AvisosCambioSubencargado")]
     [InlineData("ObjecionesSubencargado")]
+    [InlineData("RegistrosAuditoriaPlataforma")]
     public async Task Runtime_solo_tiene_insert_y_select_sobre_la_auditoria(string tabla)
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false);

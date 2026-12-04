@@ -1,0 +1,37 @@
+# Configuración de zizmor (análisis estático de los workflows), job «zizmor» de
+# seguridad-codigo.yml. Sustituye al análisis `actions` de CodeQL, que no está
+# disponible en el repositorio personal privado: decisión de Chris del
+# 2026-11-30, «sí, acepto lo de CodeQL con zizmor» (DECISION_LOG de Negocio).
+#
+# El job bloquea con cualquier hallazgo de severidad media o mayor. Cada
+# excepción va aquí, con su motivo; una excepción nueva sin motivo no se acepta
+# en revisión.
+#
+# Credencial del fetch. Todos los checkouts llevan `persist-credentials: false`,
+# sin excepción. Los tres pasos de ci.yml que después hacen `git fetch` de la
+# rama o del SHA base (jobs extension-arneses, build-and-test y
+# migraciones-pendientes) lo necesitan autenticado, porque el repositorio es
+# privado: reciben `github.token` en el `env:` de ese paso y lo pasan al fetch
+# con GIT_CONFIG_COUNT, sin escribirlo en .git/config ni en la línea de órdenes.
+# Así la credencial no queda en disco mientras corren después `npm ci`,
+# Playwright o `dotnet restore` (código de terceros). Hasta 2026-11-30 esos tres
+# checkouts persistían la credencial con `zizmor: ignore[artipacked]`.
+rules:
+  dangerous-triggers:
+    ignore:
+      # workflow_run sobre CI: es el gate «desplegar solo tras CI verde en un
+      # push a main» (ver su cabecera). El job exige además
+      # workflow_run.event == 'push', no hace checkout del código de la PR, y
+      # desde 2026-11-30 está apagado sin DESPLIEGUE_DESDE_GITHUB=true.
+      - deploy.yml
+      # workflow_run sobre CI en merge_group: solo pone una etiqueta a la PR
+      # del grupo fallido. No hace checkout ni ejecuta código del grupo.
+      - etiquetar-fallo-cola.yml
+      # gobernanza-pr.yml ya no está aquí: desde 2026-12-03 usa `pull_request`,
+      # que no es un disparador peligroso.
+  github-env:
+    ignore:
+      # Añade a GITHUB_PATH el directorio de Trivy que el propio paso descarga y
+      # verifica por sha256 fijado (trivy_0.70.0_checksums.txt). Ningún dato del
+      # evento ni de la PR entra en esa ruta.
+      - deploy.yml

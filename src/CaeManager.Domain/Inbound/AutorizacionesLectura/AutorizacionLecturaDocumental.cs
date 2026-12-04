@@ -13,9 +13,11 @@ namespace CaeManager.Domain.Inbound.AutorizacionesLectura;
 ///
 /// <para>
 /// <b>Esta entidad sola no da lectura.</b> Es la mitad del Tenant de la Empresa contratista en un apretón de dos
-/// actos: la otra mitad es <c>ContratoAcceso.TenantContratistaId</c> en el Tenant del Cliente empresarial. La lectura
+/// actos: la otra mitad es el vínculo del contrato de acceso con este Tenant en el Tenant del Cliente empresarial, que
+/// desde IN-44, parte 2b3, se lee en una participación vigente (<c>ParticipacionContratoAcceso.TenantContratistaId</c>) y
+/// no en <c>ContratoAcceso.TenantContratistaId</c>. La lectura
 /// entre Tenants (las funciones <c>app_inbound_*</c> de la migración <c>AnadeLecturaInboundEntreTenants</c>) exige a la
-/// vez esta autorización vigente y el contrato de acceso vigente y vinculado, y deja cada lectura en
+/// vez esta autorización vigente y el contrato de acceso vigente y con esa participación vinculada, y deja cada lectura en
 /// <see cref="AccesoLecturaInbound"/>. Revocar corta esa lectura desde ese instante; las copias que el Tenant del Cliente
 /// empresarial ya guardó se quedan.
 /// </para>
@@ -156,8 +158,9 @@ public class AutorizacionLecturaDocumental : EntidadConTenant, IVersionable
     /// <summary>
     /// Sin revocar y dentro de su vigencia; el primer y el último día cuentan como vigentes. Es la versión en memoria
     /// de <see cref="EstaVigenteEn"/>: un test de dominio comprueba que las dos coinciden en cada borde. Que la lectura
-    /// surta efecto exige además el contrato de acceso vigente y vinculado: lo comprueban, con este mismo criterio escrito
-    /// en SQL, las funciones <c>app_inbound_*</c> de la migración <c>AnadeLecturaInboundEntreTenants</c>.
+    /// surta efecto exige además el contrato de acceso vigente y una participación vigente y vinculada del Tenant que
+    /// autoriza (IN-44, parte 2b3): lo comprueban las funciones <c>app_inbound_*</c>, que escriben en SQL este mismo criterio
+    /// de vigencia de la autorización (migraciones <c>AnadeLecturaInboundEntreTenants</c> y <c>LecturaInboundPorParticipacion</c>).
     /// </summary>
     public bool VigenteEn(DateOnly fecha) =>
         RevocadaEnUtc == null

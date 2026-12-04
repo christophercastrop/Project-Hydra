@@ -153,8 +153,21 @@ public partial class TrazaPropiaDePurgas : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         // No descartar silenciosamente evidencia ya generada al revertir la migración.
+        // La comprobación tiene que ver todas las trazas. Con FORCE y sin políticas, ni el propietario evita la RLS: un
+        // migrador que no sea superusuario ni tenga BYPASSRLS vería cero filas y el Down las borraría. Por eso quita FORCE
+        // antes de contar (precedente: AnadeSenalesInbound): solo puede el propietario de la tabla o un miembro con
+        // INHERIT de su rol, y cualquier otro rol falla aquí, cerrado, como fallaría después en el DROP TABLE. La negativa
+        // por row_security_active es defensa: si la RLS siguiera activa, se niega en vez de contar cero. Todo va en la
+        // transacción de la migración: si la guarda aborta, el ALTER se deshace y la tabla queda con FORCE; si no aborta,
+        // la tabla se borra al final de este mismo Down.
         migrationBuilder.Sql("""
+            LOCK TABLE public."TrazasPurga" IN ACCESS EXCLUSIVE MODE;
+            ALTER TABLE ONLY public."TrazasPurga" NO FORCE ROW LEVEL SECURITY;
             DO $$ BEGIN
+                IF pg_catalog.row_security_active('public."TrazasPurga"'::regclass) THEN
+                    RAISE EXCEPTION 'TrazaPropiaDePurgas no se revierte: el rol % sigue sujeto a la RLS de TrazasPurga y no vería todas las trazas.', current_user
+                        USING ERRCODE = '42501';
+                END IF;
                 IF EXISTS (SELECT 1 FROM public."TrazasPurga") THEN
                     RAISE EXCEPTION 'No se puede eliminar la evidencia de purgas';
                 END IF;

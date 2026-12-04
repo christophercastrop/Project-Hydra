@@ -21,11 +21,18 @@ public class ActualizarParametroSistemaCommandValidator : AbstractValidator<Actu
     }
 }
 
-public class ActualizarParametroSistemaCommandHandler(IParametroSistemaRepository repositorio, IUnitOfWork unitOfWork)
+/// <summary>Solo el Administrador (<see cref="AutoridadAjustesDelTenant"/>): los umbrales valen para todo el Tenant.</summary>
+public class ActualizarParametroSistemaCommandHandler(
+    ICurrentUserService currentUserService,
+    IParametroSistemaRepository repositorio,
+    IUnitOfWork unitOfWork)
     : IRequestHandler<ActualizarParametroSistemaCommand, Result>
 {
     public async Task<Result> Handle(ActualizarParametroSistemaCommand request, CancellationToken cancellationToken)
     {
+        if (!await AutoridadAjustesDelTenant.PuedeEditarAsync(currentUserService))
+            return Result.Fallo(AutoridadAjustesDelTenant.SoloAdministrador);
+
         var parametros = await repositorio.ObtenerAsync(cancellationToken);
 
         try
