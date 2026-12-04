@@ -13,9 +13,11 @@ namespace CaeManager.Architecture.Tests;
 /// supuesto no se erosione en silencio.
 ///
 /// <para>
-/// <b>Medido el 2026-09-18</b> contra <c>caddy:2.11.4-alpine</c> con el digest
-/// que entonces fijaba el compose de producción (hoy fija 2.11.7-alpine y la
-/// medición no se ha repetido con ella): con el Caddyfile tal cual está, una
+/// <b>Medido a mano el 2026-09-18</b> contra <c>caddy:2.11.4-alpine</c>, y desde
+/// la subida a 2.11.7 en cada run de CI con la imagen y el digest que fije el
+/// compose de producción (job <c>borde-caddy</c>, <c>deploy/caddy-borde.tests.sh</c>,
+/// exigido por «Build, format y tests»). Este trinquete lee el texto; aquel mide
+/// el comportamiento. Con el Caddyfile tal cual está, una
 /// petición que llega con <c>X-Forwarded-For: 1.2.3.4</c> alcanza al backend
 /// con la IP real del cliente y sin rastro del valor falsificado —igual con una
 /// cadena de varios saltos y con la cabecera repetida—. La mutación
@@ -122,7 +124,6 @@ public class SupuestosDelProxyDeBordeTests
     [Theory]
     [InlineData("{$DOMINIO} {\n\timport comprimir\n", "{$DOMINIO} {\n\t\"import\"\t`comprimir` # comentario\n")]
     [InlineData("encode @comprimible zstd gzip", "encode @comprimible \\\n\t\tzstd gzip")]
-    [InlineData("@comprimible {", "@comprimible \"{\"")]
     [InlineData("not header Range *\n\t\tnot path", "not header Range <<FIN\n\t\t*\n\t\tFIN\n\t\tnot path")]
     [InlineData("(relevo_app) {", "(vacio) { }\n\n(relevo_app) {")]
     public void Una_grafia_que_Caddy_lee_igual_sigue_en_verde(string original, string equivalente)
@@ -142,6 +143,9 @@ public class SupuestosDelProxyDeBordeTests
     // Llaves dentro de cadenas que sacan de @comprimible una condición.
     [InlineData("no es una llave sola",
         "\t\tnot header Sec-Fetch-Site same-site\n\t}", "\t\theader X-Nada \"a { b\"\n\t}\n\t@otro {\n\t\tnot header Sec-Fetch-Site same-site\n\t\theader X-Nada \"a } b\"\n\t}")]
+    // Una llave entrecomillada: hasta Caddy 2.11.4 abría el bloque de @comprimible igual que sin comillas; desde
+    // 2.11.7 (#7875, la versión del compose) es un argumento literal y deja las condiciones fuera del matcher.
+    [InlineData("no es una llave sola", "@comprimible {", "@comprimible \"{\"")]
     // Llaves escapadas: al importar el snippet, Caddy las convierte en llaves reales (ronda 2, hallazgo 1).
     [InlineData("no es una llave sola", "\t\tnot header Range *\n\t\tnot path", "\t\tnot header Range * \\}\n\t\tnot path")]
     [InlineData("no es una llave sola", "\t\tnot header Sec-Fetch-Site same-site\n", "\t\tnot header Sec-Fetch-Site same-site \\{\n")]
@@ -204,7 +208,10 @@ public class SupuestosDelProxyDeBordeTests
                 "('{$ACME_EMAIL:encode}' sería un encode suelto si falta la variable)");
 
         var tokens = LexerCaddyfile.Tokenizar(caddyfile);
-        tokens.Select(t => t.Texto).Where(t => t is not ("{" or "}") && t.IndexOfAny(['{', '}']) >= 0 && !TokensConLlaves.Contains(t))
+        // Una llave sola cuenta como estructura solo sin comillas (Caddy 2.11.7, #7875): "{" entrecomillada es un
+        // argumento con llaves como cualquier otro, y aquí da rojo.
+        tokens.Where(t => !(t.Comillas == '\0' && t.Texto is "{" or "}")).Select(t => t.Texto)
+            .Where(t => t.IndexOfAny(['{', '}']) >= 0 && !TokensConLlaves.Contains(t))
             .ToList().Should().BeEmpty("un token con llaves que no es una llave sola ni uno de TokensConLlaves es algo que Caddy " +
                 "reinterpreta al importar el snippet (\\{, \\}, {args[…]}, {block}) y este test no imita");
 
