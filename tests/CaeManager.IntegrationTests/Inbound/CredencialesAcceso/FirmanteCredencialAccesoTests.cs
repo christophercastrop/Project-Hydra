@@ -7,7 +7,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 
-namespace CaeManager.Web.Tests.Inbound;
+namespace CaeManager.IntegrationTests.Inbound.CredencialesAcceso;
 
 /// <summary>
 /// AF-03: la firma de la credencial de acceso. Lo que se prueba es la propiedad de seguridad (un token alterado, de otra
@@ -206,7 +206,9 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     {
         // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide CaducadoEn, no la firma.
         var f = Crear();
-        var hoy = DateOnly.FromDateTime(_reloj.GetUtcNow().UtcDateTime);
+        // El reloj del test es fijo (2026-11-18 UTC): el día es esa fecha, no la del reloj real. Se escribe tal cual porque la
+        // regla RelojUtcComoHoyEnTestsCongeladoTests prohíbe sacar «hoy» del reloj UTC en IntegrationTests, también del falso.
+        var hoy = new DateOnly(2026, 11, 18);
         var vencido = f.Firmar(new CredencialParaFirmar(CredencialId, 3, [new CentroConFechaMaxima(Centro1, hoy.AddDays(-1))])).Single();
 
         var verificada = f.Verificar(vencido);
