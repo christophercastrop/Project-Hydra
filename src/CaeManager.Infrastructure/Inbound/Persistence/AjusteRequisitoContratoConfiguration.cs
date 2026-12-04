@@ -11,7 +11,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <summary>
 /// Ajustes por contrato y requisito (capa 5), del Tenant TCE. Los CHECK repiten las invariantes de
 /// <see cref="AjusteRequisitoContrato"/>: qué columnas lleva cada clase, las reglas de vigencia, tolerancia y contratación de
-/// <see cref="RequisitoPlantillaConfiguration"/> y el N3 de lo incluido. Además de estas FK compuestas, la migración
+/// <see cref="RequisitoPlantillaConfiguration"/>, el N3 de lo incluido y los atributos de plantilla que solo lleva una
+/// inclusión (bloqueo de pago, ámbito del documento y criterio). Además de estas FK compuestas, la migración
 /// <c>AnadeEsquemaRequisitosB15</c> añade en SQL lo que EF no modela: la FK (<c>TenantId</c>, <c>RequisitoId</c>,
 /// <c>NivelOrigenRequisito</c>) con <c>ON UPDATE CASCADE</c>, como en <see cref="ExcepcionRequisitoConfiguration"/>, y las dos
 /// restricciones de exclusión que dejan un solo ajuste vigente por clave.
@@ -72,6 +73,17 @@ public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<Aju
                 $"\"{contratacion}\" IS NULL OR (\"{contratacion}\" > 0 AND (\"{contratacion}\" & ~{(int)TiposContratacion.Todos}) = 0 " +
                 $"AND (\"{nameof(AjusteRequisitoContrato.Entidad)}\" = '{nameof(EntidadRequisito.Trabajador)}' " +
                 $"OR \"{contratacion}\" = {(int)TiposContratacion.Todos}))");
+            // «Incluir» como plantilla (B-15b, 2026-12-03): el bloqueo de pago y el ámbito del documento van siempre en una
+            // inclusión y nunca en una modificación; el criterio, opcional, solo en una inclusión. Migración
+            // AnadeAtributosPlantillaAInclusionB15b.
+            var bloqueaPago = nameof(AjusteRequisitoContrato.BloqueaPago);
+            var ambito = nameof(AjusteRequisitoContrato.AmbitoDocumento);
+            t.HasCheckConstraint("CK_AjustesRequisitoContrato_AmbitoDocumento", ContratoAccesoConfiguration.EnValoresDe<AmbitoDocumentoRequisito>(ambito));
+            t.HasCheckConstraint(
+                "CK_AjustesRequisitoContrato_AtributosDeInclusion",
+                $"(\"{clase}\" = '{incluir}') = (\"{bloqueaPago}\" IS NOT NULL) " +
+                $"AND (\"{clase}\" = '{incluir}') = (\"{ambito}\" IS NOT NULL) " +
+                $"AND (\"{clase}\" = '{incluir}' OR \"{nameof(AjusteRequisitoContrato.Criterio)}\" IS NULL)");
             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Motivo", $"btrim(\"{nameof(AjusteRequisitoContrato.Motivo)}\") <> ''");
             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Vigencia", $"\"{hasta}\" IS NULL OR \"{hasta}\" >= \"{desde}\"");
         });
@@ -83,6 +95,9 @@ public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<Aju
         // Máscara de bits, entera como RequisitoPlantilla.TiposContratacion.
         builder.Property(a => a.TiposContratacion).HasConversion<int>();
         builder.Property(a => a.Motivo).HasMaxLength(AjusteRequisitoContrato.LongitudMaximaMotivo).IsRequired();
+        // Como RequisitoPlantillaConfiguration: el ámbito por nombre y el criterio con el mismo tope.
+        builder.Property(a => a.AmbitoDocumento).HasConversion<string>().HasMaxLength(30);
+        builder.Property(a => a.Criterio).HasMaxLength(AtributosRequisito.LongitudMaximaCriterio);
 
         builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.RequisitoId });
         builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.TipoDocumentoId });
