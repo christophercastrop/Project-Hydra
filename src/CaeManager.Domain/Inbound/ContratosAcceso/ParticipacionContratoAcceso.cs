@@ -27,7 +27,9 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// participación que aún no ha empezado (alta posterior al día de negocio de hoy). Solo comprueba el dominio el estado
 /// abierto del contrato, los topes del alta (dentro del periodo contratado), el no solapamiento de las participaciones de
 /// una misma Empresa, los topes de la retirada (no posterior a hoy ni al fin contratado), que solo se retira una
-/// participación ya empezada, la última participación activa y que la retirada no deje ningún día sin Empresa contratista.
+/// participación ya empezada, la última participación activa y que la retirada no deje ningún día sin Empresa contratista
+/// (salvo el propio día de la retirada, que para <see cref="VigenteEn"/> ya no cuenta: residual declarado en
+/// <see cref="ContratoAcceso.RetirarParticipacion"/>).
 /// </para>
 ///
 /// <para>

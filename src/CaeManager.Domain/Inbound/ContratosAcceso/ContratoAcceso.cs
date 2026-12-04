@@ -229,6 +229,14 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// quedaría atrapada (no se anula por ser la última activa, ni se retira por no haber empezado). La anulación sigue
     /// contando cualquier otra activa (<see cref="AnularParticipacion"/>).
     /// </para>
+    ///
+    /// <para>
+    /// Residual declarado (IN-44, partes 2b3 y 2c1): por la decisión D3 del 2026-12-02 la participación Retirada deja de
+    /// contar el mismo día de <paramref name="fechaRetirada"/> (<see cref="ParticipacionContratoAcceso.VigenteEn"/>), para la
+    /// aptitud, la portería y la lectura entre Tenants, aunque aquí esa fecha se llame «último día». Esta guarda solo exige
+    /// otra participación desde el día siguiente, así que ese día el contrato puede quedar sin ninguna participación vigente.
+    /// Ningún comando retira todavía; cuál de las dos lecturas del día de la retirada vale está elevado como decisión.
+    /// </para>
     /// </summary>
     public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
     {
