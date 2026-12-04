@@ -77,7 +77,7 @@ public class LecturaIngresosTecTests
     public void El_gate_D10_es_el_mismo_texto_que_el_de_los_requerimientos()
     {
         var p0a = CuerpoDe(
-            new AlineaLecturaRequerimientosTecConCapas().UpOperations.OfType<SqlOperation>().Single().Sql,
+            new LecturaRequerimientosTecConInclusionesYEquivalencias().UpOperations.OfType<SqlOperation>().Single().Sql,
             "CREATE FUNCTION public.app_inbound_tec_requerimientos()");
 
         GateD10(Cuerpo).Should().Be(GateD10(p0a), "D10 es igual que en P0a: estado, cierre, baja, fechas y línea Inbound del Tenant TCE");

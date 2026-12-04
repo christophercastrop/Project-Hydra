@@ -25,7 +25,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
                 f.ContratoAccesoId, f.TenantTceNombre, f.CentroId, f.CentroNombre, f.ClienteEmpresarialNombre, f.RequisitoId,
                 f.TipoDocumentoId, f.TipoDocumentoNombre, f.Entidad, f.Criterio, f.ModoVigencia, f.VigenciaMeses, f.ToleranciaDias,
                 f.BloqueaAcceso, f.AmbitoDocumento, f.CapaPlantilla, f.SePideA, f.TiposContratacion, f.ModoVigenciaAdicional,
-                f.VigenciaMesesAdicional, f.NoAplicaSujetoIds ?? []))
+                f.VigenciaMesesAdicional, f.NoAplicaSujetoIds ?? [], f.TiposEquivalentesNombres ?? []))
             .ToList();
     }
 
@@ -53,5 +53,6 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
         public string? ModoVigenciaAdicional { get; init; }
         public int? VigenciaMesesAdicional { get; init; }
         public Guid[]? NoAplicaSujetoIds { get; init; }
+        public string[]? TiposEquivalentesNombres { get; init; }
     }
 }

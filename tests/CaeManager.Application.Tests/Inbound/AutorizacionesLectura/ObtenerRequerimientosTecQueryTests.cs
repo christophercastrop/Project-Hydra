@@ -135,6 +135,48 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task Un_requisito_incluido_en_el_contrato_se_pide_como_los_de_plantilla()
+    {
+        // Segundo corte de X-2: el nivel de un «Incluir» llega con el id del ajuste y la capa de exigencia del contrato.
+        var incluido = Requisito("Formación en altura", capa: RequisitoTecDto.CapaExigenciaContrato);
+        _requisitos.Add(incluido);
+        Autorizar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.RequisitoId.Should().Be(incluido.RequisitoId);
+        fila.CapaPlantilla.Should().Be(RequisitoTecDto.CapaExigenciaContrato);
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+        fila.Id.Should().Be(IdRequerimientoTec.De(_contrato, incluido.RequisitoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
+    }
+
+    [Fact]
+    public async Task Los_tipos_equivalentes_se_nombran_y_no_cuentan_para_el_estado()
+    {
+        // «Solo texto "también vale"» (2026-12-03): un documento vigente de un tipo equivalente no mueve el requerimiento.
+        _requisitos.Add(Requisito("Curso de trabajos en altura") with { TiposEquivalentesNombres = ["Formación en altura"] });
+        Autorizar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.TiposEquivalentesNombres.Should().Equal("Formación en altura");
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.EstadoDocumento.Should().BeNull();
+        fila.DocumentosVigentes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_equivalencias_la_fila_lleva_la_lista_vacia()
+    {
+        _requisitos.Add(Requisito("Formación en altura"));
+        Autorizar(trabajadores: [_asignado]);
+
+        (await Leer()).Should().ContainSingle().Which.TiposEquivalentesNombres.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_Trabajador_no_asignado_no_aparece()
     {
         _requisitos.Add(Requisito("Formación en altura"));

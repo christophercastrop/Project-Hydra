@@ -28,7 +28,9 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// distinguen por el país de la Empresa contratista, sus Actividades y riesgos y sus «No aplica» y ajustes: lo que sale en uno
 /// y no en otro lo decide la regla, no el contrato.
 /// <para>
-/// Fuera de este corte: la fusión «Cubre N niveles», el «Incluir» y las equivalencias. «Nunca un No aplica sobre un N1» no se
+/// Fuera de esta prueba: la fusión «Cubre N niveles», que la función no hace; el «Incluir» y las equivalencias, que devuelve desde
+/// el segundo corte de X-2 (<c>LecturaRequerimientosTecConInclusionesYEquivalencias</c>) y prueba
+/// <c>RequerimientosTecParidadConResolucionPorCapasTests</c>. «Nunca un No aplica sobre un N1» no se
 /// siembra: el CHECK y la FK compuesta de <c>ExcepcionesRequisito</c> lo impiden (lo prueba <c>RequisitosOla1BajoRuntimeTests</c>);
 /// la guarda de la función la fija <c>LecturaRequerimientosTecTests</c>.
 /// </para>

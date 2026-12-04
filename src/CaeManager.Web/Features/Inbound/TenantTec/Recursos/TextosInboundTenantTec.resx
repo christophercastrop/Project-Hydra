@@ -390,6 +390,9 @@
   <data name="NivelRiesgo" xml:space="preserve">
     <value>Riesgo</value>
   </data>
+  <data name="NivelExigenciaContrato" xml:space="preserve">
+    <value>Exigencia del contrato</value>
+  </data>
   <data name="NivelOtro" xml:space="preserve">
     <value>Otro nivel</value>
   </data>

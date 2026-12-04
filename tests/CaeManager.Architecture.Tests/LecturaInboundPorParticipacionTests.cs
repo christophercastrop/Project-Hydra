@@ -132,30 +132,37 @@ public class LecturaInboundPorParticipacionTests
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
-        // AlineaLecturaRequerimientosTecConCapas (B-15b) es posterior y parte del filtro por participación: lo comprueba la
-        // prueba de abajo.
+        // AlineaLecturaRequerimientosTecConCapas (B-15b) y LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
+        // X-2) son posteriores y parten del filtro por participación: lo comprueba la prueba de abajo.
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
-            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas));
+            nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
+            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias));
     }
 
     [Fact]
-    public void La_lectura_de_requerimientos_por_capas_filtra_por_participacion_y_su_Down_vuelve_a_la_version_por_participacion()
+    public void Las_redefiniciones_posteriores_de_los_requerimientos_filtran_por_participacion_tambien_en_su_Down()
     {
-        // B-15b redefine app_inbound_tec_requerimientos() después de IN-44, parte 2b3: si partiera del filtro por contrato, el
-        // Tenant TEC volvería a leer contratos en los que ya no participa.
-        var migracion = new AlineaLecturaRequerimientosTecConCapas();
-        var up = SqlDe(migracion.UpOperations).Should().ContainSingle().Subject;
-        var down = SqlDe(migracion.DownOperations).Should().ContainSingle().Subject;
-
-        foreach (var sql in new[] { up, down })
+        // B-15b y el segundo corte de X-2 redefinen app_inbound_tec_requerimientos() después de IN-44, parte 2b3: si partieran
+        // del filtro por contrato, el Tenant TEC volvería a leer contratos en los que ya no participa. En el segundo corte las
+        // dos ramas (plantilla e «Incluir») parten del mismo CTE de contratos, así que el filtro sigue saliendo una vez.
+        foreach (var migracion in new Migration[]
+                 {
+                     new AlineaLecturaRequerimientosTecConCapas(), new LecturaRequerimientosTecConInclusionesYEquivalencias(),
+                 })
         {
-            sql.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato);
-            Regex.Matches(sql, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
-            sql.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime",
-                "el DROP borra los privilegios y hay que volver a darlos");
+            var up = SqlDe(migracion.UpOperations).Should().ContainSingle().Subject;
+            var down = SqlDe(migracion.DownOperations).Should().ContainSingle().Subject;
+
+            foreach (var sql in new[] { up, down })
+            {
+                sql.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato, migracion.GetType().Name);
+                Regex.Matches(sql, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
+                sql.Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_requerimientos() TO cae_app_runtime",
+                    "el DROP borra los privilegios y hay que volver a darlos");
+            }
         }
-        // El texto exacto del Down lo fija LecturaRequerimientosTecTests.
+        // El texto exacto de los Down lo fija LecturaRequerimientosTecTests.
     }
 
     [Fact]
