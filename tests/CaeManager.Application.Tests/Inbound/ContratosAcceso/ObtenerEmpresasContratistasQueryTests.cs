@@ -143,7 +143,7 @@ public class ObtenerEmpresasContratistasQueryTests
     {
         // Como la Empresa contratista de un contrato cerrado: sigue siendo una Empresa contratista conocida del Tenant.
         var contrato = ContratoAcceso.Crear(_clienteA.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null);
-        contrato.AnadirParticipacion(_subcontrataA.Id, Inicio.AddDays(1));
+        contrato.AnadirParticipacion(_subcontrataA.Id, Inicio);
         contrato.RetirarParticipacion(_subcontrataB.Id, Inicio, Guid.NewGuid(), DateTime.UtcNow);
         _contratos.ListaContratos.Add(contrato);
 

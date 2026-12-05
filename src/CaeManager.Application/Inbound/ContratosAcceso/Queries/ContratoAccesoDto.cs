@@ -47,7 +47,7 @@ public record ContratoAccesoDto(
 /// las anuladas, que son su historial; la presencia la da <paramref name="Estado"/>, no la ausencia de
 /// <paramref name="FechaRetirada"/>.
 /// </summary>
-/// <param name="FechaRetirada">El último día en que la Empresa contratista está en el contrato; solo en una Retirada.</param>
+/// <param name="FechaRetirada">El día de la retirada: la Empresa contratista deja de contar ese mismo día; solo en una Retirada.</param>
 public record ParticipacionContratoAccesoDto(
     Guid Id,
     Guid EmpresaContratistaId,
