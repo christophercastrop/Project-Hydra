@@ -24,7 +24,7 @@
     %USERPROFILE%\.claude\scripts\PlazaCompilacion.ps1 (o el que diga HYDRA_PLAZA_COMPILACION) y no hay CI
     (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 se hacen con una de las 4 plazas de la maquina (mutex
     Global\HydraCompilacion-1..4) y con -maxcpucount:4 en restore, build y test; en los tests, ademas,
-    xUnit.MaxParallelThreads = nucleos / 4 plazas (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
+    xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
     que corre en Normal, BelowNormal dejaria sin CPU a quien lo usa; por defecto, Normal). Imprime
     PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, el arbol esta
@@ -253,9 +253,11 @@ function Get-ArgumentosXunitEnPlaza([bool]$ModoPlaza, [int]$Nucleos, [int]$Plaza
     # plazas ocupadas la maquina tiene 4 veces mas hilos de test que nucleos. Los tests con una guarda de tiempo
     # real (WaitFor* de bUnit, WaitAsync) caducaban entonces sin que el codigo fallara. Con plaza, cada preflight
     # usa su parte de los nucleos; sin plaza (CI o sin modulo), nada cambia. Va al final del comando: todo lo
-    # que sigue a `--` son RunSettings (la misma sintaxis que el bloque de integracion de ci.yml).
+    # que sigue a `--` son RunSettings (la misma sintaxis que el bloque de integracion de ci.yml). Suelo de 2
+    # hilos: con 1 solo, un test que bloquee su hilo esperando una continuacion del mismo contexto colgaria la
+    # corrida entera (hipotesis de la revision, no observada; en la ROG, 16 / 4 = 4 y el suelo no actua).
     if (-not $ModoPlaza) { return '' }
-    $hilos = [int][Math]::Max(1, [Math]::Floor($Nucleos / [Math]::Max(1, $Plazas)))
+    $hilos = [int][Math]::Max(2, [Math]::Floor($Nucleos / [Math]::Max(1, $Plazas)))
     return " -- xUnit.MaxParallelThreads=$hilos"
 }
 

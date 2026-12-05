@@ -255,7 +255,9 @@ function Test-ArgumentosXunit([string]$Descripcion, [bool]$ModoPlaza, [int]$Nucl
 Test-ArgumentosXunit 'sin plaza (CI o sin modulo) no se anade nada' $false 16 4 ''
 Test-ArgumentosXunit 'ROG: 16 nucleos entre 4 plazas -> 4 hilos' $true 16 4 ' -- xUnit.MaxParallelThreads=4'
 Test-ArgumentosXunit 'division no exacta: se redondea hacia abajo' $true 10 4 ' -- xUnit.MaxParallelThreads=2'
-Test-ArgumentosXunit 'menos nucleos que plazas: al menos 1 hilo' $true 2 4 ' -- xUnit.MaxParallelThreads=1'
+Test-ArgumentosXunit 'menos nucleos que plazas: suelo de 2 hilos' $true 2 4 ' -- xUnit.MaxParallelThreads=2'
+Test-ArgumentosXunit '7 nucleos entre 4 plazas: suelo de 2, no 1' $true 7 4 ' -- xUnit.MaxParallelThreads=2'
+Test-ArgumentosXunit '12 nucleos entre 4 plazas -> 3 hilos' $true 12 4 ' -- xUnit.MaxParallelThreads=3'
 Test-ArgumentosXunit 'cero plazas no divide por cero' $true 8 0 ' -- xUnit.MaxParallelThreads=8'
 
 # Los proyectos que el script ejecuta existen de verdad, y son solo esos cuatro.
