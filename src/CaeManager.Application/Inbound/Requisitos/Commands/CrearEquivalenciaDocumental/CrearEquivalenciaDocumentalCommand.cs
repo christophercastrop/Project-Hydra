@@ -50,7 +50,8 @@ public class CrearEquivalenciaDocumentalCommandHandler(
         if (!plantilla.Activa)
             return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.PlantillaRetirada);
 
-        var tipo = await tipos.ObtenerPorIdAsync(request.TipoDocumentoId, cancellationToken);
+        // Releído de la base: en Blazor Server un tipo ya rastreado podría seguir sin archivar aunque otro Gestor CAE lo archivara.
+        var tipo = await tipos.ObtenerPorIdActualizadoAsync(request.TipoDocumentoId, cancellationToken);
         if (tipo is null)
             return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.TipoDocumentoNoEncontrado);
 

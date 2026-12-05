@@ -229,6 +229,25 @@ public class EquivalenciaDocumentalCommandsTests
         _equivalencias.Filas.Where(e => e.Activa).Should().ContainSingle(e => e.Id == otraVez.Valor);
     }
 
+    [Theory]
+    [InlineData("plantilla retirada")]
+    [InlineData("requisito retirado")]
+    public async Task Con_la_plantilla_o_el_requisito_ya_retirados_se_sigue_pudiendo_retirar(string caso)
+    {
+        var equivalencia = await EquivalenciaGuardada();
+        if (caso == "plantilla retirada")
+            _plantilla.Retirar();
+        else
+            _plantilla.RetirarRequisito(_requisito.Id);
+
+        var resultado = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        equivalencia.Activa.Should().BeFalse();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     [Fact]
     public async Task Retirar_una_ya_retirada_no_cambia_nada()
     {
