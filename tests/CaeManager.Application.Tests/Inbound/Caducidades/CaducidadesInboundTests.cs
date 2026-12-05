@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
