@@ -150,6 +150,8 @@ namespace CaeManager.Architecture.Tests
             "ObtenerAuditoriaIaQuery",
             "ObtenerAuditoriaQuery",
             "ObtenerAutorizacionesLecturaQuery",
+            // B-09b: el aviso de contrato nuevo responde con DecidirTenantTceCommand y comparte su área.
+            "ObtenerAvisosContratoNuevoQuery",
             // AF-04: el carné del Trabajador del Tenant TEC lee por la lectura entre Tenants de AutorizacionesLectura y queda
             // excluido del encargo no pleno como el resto del área.
             "ObtenerCarnesTecQuery",
