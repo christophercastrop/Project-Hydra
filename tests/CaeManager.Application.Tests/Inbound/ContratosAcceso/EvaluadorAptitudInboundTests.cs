@@ -442,10 +442,12 @@ public class EvaluadorAptitudInboundTests
     private RequisitoPlantilla FormacionDelCentro() =>
         _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro).Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
 
-    private AjusteRequisitoContrato Modificar(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores)
+    private AjusteRequisitoContrato Modificar(
+        RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores, DateOnly? hechoEl = null)
     {
         var ajuste = AjusteRequisitoContrato.Modificar(
-            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1));
+            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null,
+            hechoEl ?? new DateOnly(2026, 11, 1));
         _plantillasConsulta.Ajustes.Add(ajuste);
         return ajuste;
     }
@@ -547,11 +549,12 @@ public class EvaluadorAptitudInboundTests
     [Fact]
     public async Task Un_Modificar_anulado_que_dejaba_de_bloquear_no_quita_el_bloqueo()
     {
-        // B15b-5: se anuló el 31/10/2026, antes de empezar el 01/11/2026; sin anular, hoy quitaría el bloqueo de la formación.
+        // B15b-5: hecho el 30/10/2026 para empezar el 01/11/2026 y anulado el 31/10/2026, antes de empezar; sin anular, hoy
+        // quitaría el bloqueo de la formación.
         var pilar = Guid.NewGuid();
         Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
-        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(null, null, null, false))
-            .Anular("Ya no hace falta", _usuario, new DateTime(2026, 10, 31, 9, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 10, 31));
+        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(null, null, null, false), hechoEl: new DateOnly(2026, 10, 30))
+            .Anular("Ya no hace falta", _usuario, new DateTime(2026, 10, 31, 9, 0, 0, DateTimeKind.Utc));
 
         var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
 

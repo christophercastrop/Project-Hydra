@@ -279,19 +279,21 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     /// Anular un ajuste que aún no ha empezado (B15b-5): no cuenta ningún día y la fila ya no cambia. Se anula una sola vez, con
     /// motivo, quién y cuándo; lo demás no cambia. Uno ya empezado no se anula, porque borraría días vividos (D-1 a): se acaba.
     /// </summary>
-    /// <param name="ahoraUtc">La hora en que se anula; la base exige que sea la hora en que se escribe.</param>
-    /// <param name="hoy">El día de negocio (Europe/Madrid) de <paramref name="ahoraUtc"/>.</param>
-    public void Anular(string motivo, Guid usuarioId, DateTime ahoraUtc, DateOnly hoy)
+    /// <param name="ahoraUtc">
+    /// La hora en que se anula; la base exige que sea la hora en que se escribe. «Hoy» es su día de negocio
+    /// (<see cref="DiaDeNegocio"/>, Europe/Madrid), no su día UTC: no se pasa aparte para que no pueda discrepar de ella.
+    /// </param>
+    public void Anular(string motivo, Guid usuarioId, DateTime ahoraUtc)
     {
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("La hora de la anulación va en UTC.", nameof(ahoraUtc));
         if (AnuladoEnUtc is not null)
             throw new InvalidOperationException("El ajuste ya está anulado: se anula una sola vez.");
-        if (VigenteDesde <= hoy)
+        if (VigenteDesde <= DiaDeNegocio.De(ahoraUtc))
             throw new InvalidOperationException(
                 "Solo se anula un ajuste que empieza después de hoy: uno ya empezado se acaba (D-1 a).");
         if (usuarioId == Guid.Empty)
             throw new ArgumentException("Falta quién anula el ajuste.", nameof(usuarioId));
-        if (ahoraUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("La hora de la anulación va en UTC.", nameof(ahoraUtc));
         if (string.IsNullOrWhiteSpace(motivo))
             throw new ArgumentException("Falta el motivo de la anulación.", nameof(motivo));
         var motivoLimpio = motivo.Trim();
