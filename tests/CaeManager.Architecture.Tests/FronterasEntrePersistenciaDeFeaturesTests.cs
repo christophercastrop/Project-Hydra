@@ -57,6 +57,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // lectura que deja su fila de auditoría, como las de credenciales y exportaciones, por el repositorio de las
         // lecturas auditadas de Domain/Auditoria (guarda solo esa fila y falla cerrado con cambios ajenos pendientes).
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IRegistroAccesoDatoSensibleRepository"),
+        // Rotación de la clave de firma de credenciales (O0-2): la fila de auditoría de plataforma la escribe el plano de
+        // Plataforma, por su escritor propio (IPlataformaWriter), no la feature CredencialesAcceso.
+        ("CredencialesAcceso.RotarClaveFirmaCredencialesCommandHandler", "IPlataformaWriter"),
         // El contacto de seguridad cuelga del Tenant beneficiario (decisión del propietario del 2026-10-26: no
         // existe la entidad Cliente comercial TALVEG), así que su entidad y su repositorio viven en Domain/Tenants;
         // la Feature ContactosSeguridad es solo la superficie de commands y queries sobre ese agregado.
