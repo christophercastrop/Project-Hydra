@@ -54,7 +54,8 @@ public class RetirarConFechaDisparadoresTests
     [Fact]
     public void La_Actividad_no_tiene_regla_de_dia_y_la_anulacion_y_el_cierre_llevan_la_hora_de_la_transaccion()
     {
-        // D-2 (con qué fecha se quita una Actividad) está pendiente: su disparador no compara con ningún día.
+        // D-2 (decisión del 2026-12-05: una Actividad se quita con fecha de hoy o futura, nunca pasada) no vive en la base sino
+        // en el dominio (ActividadContrato.Cerrar y Anular) y en el Command: su disparador no compara con ningún día.
         var actividades = RetirarConFechaAjustesYActividadesContrato.ActividadesRetirarConFecha;
         actividades.Should().NotContain("v_hoy").And.NotContain("Europe/Madrid");
 
