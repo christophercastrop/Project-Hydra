@@ -139,7 +139,7 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
         {
             var credencial = CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso.Emitir(
                 new CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"),
-                usuario, DateTime.UtcNow);
+                usuario, DateTime.UtcNow, serieAnterior: null);
             contexto.CredencialesAcceso.Add(credencial);
             await contexto.SaveChangesAsync();
             credencialId = credencial.Id;
@@ -191,7 +191,7 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
             var credencial = CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Guid.NewGuid(), DateTime.UtcNow);
+                new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Guid.NewGuid(), DateTime.UtcNow, serieAnterior: null);
             contexto.ContratosAcceso.Add(contrato);
             contexto.CredencialesAcceso.Add(credencial);
             await contexto.SaveChangesAsync();
