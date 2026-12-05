@@ -26,14 +26,16 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// <c>cae_app_runtime</c> con contexto firmado del Tenant TCE, o con la identidad propietaria donde el runtime no tiene
 /// privilegio: los dos disparadores valen para cualquier rol. Ajustes: la anulación va completa; nace sin anular; solo se anula
 /// lo que aún no ha empezado; lo anulado no cambia; en lo ya empezado solo se mueve el fin, nunca a antes de hoy, y el de lo ya
-/// acabado no se mueve; lo futuro se edita; la copia del nivel del requisito llega también a lo anulado; las exclusiones no
+/// acabado no se mueve; lo futuro se edita, sin que su inicio llegue a hoy; anulación y cierre llevan la hora en que se
+/// escriben; la copia del nivel del requisito llega también a lo anulado; las exclusiones no
 /// cuentan lo anulado. Actividades: cierre completo, fin con cierre y no anterior al inicio; nace abierta, solo cambia al
-/// cerrarse y el cierre se escribe una sola vez, con cualquier fecha (D-2 no está en la base); la misma Actividad no vale dos
+/// cerrarse y el cierre se escribe una sola vez, con cualquier fin (D-2 no está en la base); la misma Actividad no vale dos
 /// veces el mismo día salvo anulada. Y el UPDATE por columnas del runtime. Lo que la lectura del Tenant TEC hace con todo ello lo
 /// prueba <c>RequerimientosTecPorCapasBajoRuntimeTests</c>.
 /// <para>
 /// Fechas con días de margen: el día de los disparadores sale de <c>now()</c> en Madrid y el de la prueba de
-/// <see cref="CaeManager.Domain.Common.DiaDeNegocio"/>.
+/// <see cref="CaeManager.Domain.Common.DiaDeNegocio"/>, calculado al cargar la clase. El borde exacto (hoy, mañana) no admite
+/// margen: se calcula en la propia sentencia (<see cref="HoyEnLaBase"/>), con el mismo <c>now()</c> que el disparador.
 /// </para>
 /// </summary>
 public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
@@ -56,6 +58,9 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
 
     private const string Cerrar =
         "\"CerradaEnUtc\" = now(), \"CerradaPorUsuarioId\" = gen_random_uuid(), \"MotivoCierre\" = 'Fin de los trabajos'";
+
+    /// <summary>El día de negocio que usan los disparadores, calculado en la propia sentencia: para probar el borde de hoy.</summary>
+    private const string HoyEnLaBase = "(now() AT TIME ZONE 'Europe/Madrid')::date";
 
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Tenant TCE de retirar con fecha");
@@ -161,7 +166,12 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
         (await ComoRuntimeAsync($"UPDATE \"AjustesRequisitoContrato\" SET {Anular}, \"Version\" = gen_random_uuid() WHERE \"Id\" = @id",
             ("id", ajuste))).Should().Be(1, "el runtime tiene UPDATE de las tres columnas de la anulación");
 
-        foreach (var cambio in new[] { "\"VigenteHasta\" = @dia", "\"MotivoAnulacion\" = 'Otro motivo'", "\"Version\" = gen_random_uuid()" })
+        foreach (var cambio in new[]
+                 {
+                     "\"VigenteHasta\" = @dia", "\"MotivoAnulacion\" = 'Otro motivo'", "\"Version\" = gen_random_uuid()",
+                     // Desanular: lo anulado tampoco vuelve a contar.
+                     "\"AnuladoEnUtc\" = NULL, \"AnuladoPorUsuarioId\" = NULL, \"MotivoAnulacion\" = NULL",
+                 })
             (await FallaAsync(() => ComoRuntimeAsync(
                     $"UPDATE \"AjustesRequisitoContrato\" SET {cambio} WHERE \"Id\" = @id", ("id", ajuste), ("dia", Hoy.AddDays(9)))))
                 .Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation && e.MessageText.Contains("está anulado"), cambio);
@@ -198,10 +208,11 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
                     $"UPDATE \"AjustesRequisitoContrato\" SET {cambio} WHERE \"Id\" = @id", ("id", ajuste), ("dia", Hoy.AddDays(3)))))
                 .Should().Match<PostgresException>(e => e.MessageText.Contains("solo se mueve su fin"), cambio);
 
-        // Control: el fin se adelanta a hoy o se alarga, también sin fin.
-        foreach (DateOnly? fin in new DateOnly?[] { Hoy.AddDays(3), Hoy, null })
-            (await ComoRuntimeAsync("UPDATE \"AjustesRequisitoContrato\" SET \"VigenteHasta\" = @dia WHERE \"Id\" = @id",
-                ("id", ajuste), ("dia", (object?)fin ?? DBNull.Value))).Should().Be(1, $"fin {fin}");
+        // Control: el fin se adelanta a hoy o se alarga, también sin fin. Hoy, el de la base: el borde exacto no admite margen, y
+        // el Hoy de la prueba se calcula al cargar la clase.
+        foreach (var fin in new[] { "@dia", "NULL", HoyEnLaBase })
+            (await ComoRuntimeAsync($"UPDATE \"AjustesRequisitoContrato\" SET \"VigenteHasta\" = {fin} WHERE \"Id\" = @id",
+                ("id", ajuste), ("dia", Hoy.AddDays(3)))).Should().Be(1, $"fin {fin}");
     }
 
     [Fact]
@@ -220,6 +231,44 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
                 "UPDATE \"AjustesRequisitoContrato\" SET \"BloqueaAcceso\" = true, \"Motivo\" = 'Otro motivo', \"VigenteDesde\" = @dia WHERE \"Id\" = @id",
                 ("id", futuro), ("dia", Hoy.AddDays(7))))
             .Should().Be(1, "lo que aún no ha empezado no tiene nada vivido");
+    }
+
+    [Fact]
+    public async Task Un_ajuste_futuro_solo_mueve_su_inicio_a_otro_dia_despues_de_hoy()
+    {
+        // Llevar el inicio de un ajuste futuro a hoy o antes reescribiría días ya vividos: el mismo umbral que la anulación.
+        var futuro = await ModificacionAsync(desdeDias: 5);
+        foreach (var inicio in new[] { "@dia", HoyEnLaBase })
+            (await FallaAsync(() => ComoRuntimeAsync(
+                    $"UPDATE \"AjustesRequisitoContrato\" SET \"VigenteDesde\" = {inicio} WHERE \"Id\" = @id", ("id", futuro), ("dia", Hoy.AddDays(-30)))))
+                .Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
+                                                        && e.MessageText.Contains("su inicio solo se mueve a otro día después de hoy"), inicio);
+
+        // Control: a otro día futuro, y al primero que lo es (mañana en la base).
+        foreach (var inicio in new[] { "@dia", HoyEnLaBase + " + 1" })
+            (await ComoRuntimeAsync($"UPDATE \"AjustesRequisitoContrato\" SET \"VigenteDesde\" = {inicio} WHERE \"Id\" = @id",
+                ("id", futuro), ("dia", Hoy.AddDays(9)))).Should().Be(1, inicio);
+    }
+
+    [Theory]
+    [InlineData("AjustesRequisitoContrato")]
+    [InlineData("ActividadesContrato")]
+    public async Task La_anulacion_y_el_cierre_llevan_la_hora_en_que_se_escriben(string tabla)
+    {
+        var (id, hora, resto) = tabla == "AjustesRequisitoContrato"
+            ? (await ModificacionAsync(desdeDias: 5), "AnuladoEnUtc",
+                "\"AnuladoPorUsuarioId\" = gen_random_uuid(), \"MotivoAnulacion\" = 'Ya no hace falta'")
+            : (_soldaduraEnContrato, "CerradaEnUtc", "\"CerradaPorUsuarioId\" = gen_random_uuid(), \"MotivoCierre\" = 'Fin de los trabajos'");
+
+        foreach (var valor in new[] { "'2020-01-01T00:00:00Z'::timestamptz", "now() - interval '1 hour'", "now() + interval '1 hour'" })
+            (await FallaAsync(() => ComoRuntimeAsync(
+                    $"UPDATE \"{tabla}\" SET \"{hora}\" = {valor}, {resto} WHERE \"Id\" = @id", ("id", id))))
+                .Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
+                                                        && e.MessageText.Contains("lleva la hora en que se escribe"), valor);
+
+        // Control: la hora del reloj de la aplicación, que es la que pondrá el Command.
+        (await ComoRuntimeAsync($"UPDATE \"{tabla}\" SET \"{hora}\" = @ahora, {resto} WHERE \"Id\" = @id",
+            ("id", id), ("ahora", DateTime.UtcNow))).Should().Be(1);
     }
 
     [Fact]
@@ -299,7 +348,12 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
         (await ComoRuntimeAsync($"UPDATE \"ActividadesContrato\" SET {Cerrar}, \"VigenteHasta\" = @dia, \"Version\" = gen_random_uuid() WHERE \"Id\" = @id",
             ("id", _soldaduraEnContrato), ("dia", Hoy.AddDays(-30)))).Should().Be(1);
 
-        foreach (var cambio in new[] { "\"MotivoCierre\" = 'Otro motivo'", "\"VigenteHasta\" = @dia", "\"Version\" = gen_random_uuid()" })
+        foreach (var cambio in new[]
+                 {
+                     "\"MotivoCierre\" = 'Otro motivo'", "\"VigenteHasta\" = @dia", "\"Version\" = gen_random_uuid()",
+                     // Reabrir: una Actividad cerrada no vuelve a valer.
+                     "\"VigenteHasta\" = NULL, \"CerradaEnUtc\" = NULL, \"CerradaPorUsuarioId\" = NULL, \"MotivoCierre\" = NULL",
+                 })
             (await FallaAsync(() => ComoRuntimeAsync(
                     $"UPDATE \"ActividadesContrato\" SET {cambio} WHERE \"Id\" = @id", ("id", _soldaduraEnContrato), ("dia", Hoy.AddDays(9)))))
                 .Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation && e.MessageText.Contains("está cerrada"), cambio);

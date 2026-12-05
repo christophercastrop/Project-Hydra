@@ -18,7 +18,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Europe/Madrid como la lectura X-2: el ajuste nace sin anular; solo se anula uno que empieza después de hoy, y anular no
     /// cambia nada más; lo anulado ya no cambia; en uno ya empezado solo se mueve el fin, nunca a antes de hoy, y el de uno ya
     /// acabado tampoco (sus días ya están vividos); valores, motivo e inicio de uno empezado no cambian. Un ajuste futuro se
-    /// edita. La copia del nivel del requisito, que mantiene la FK con <c>ON UPDATE CASCADE</c>, siempre pasa.
+    /// edita, pero su inicio sigue después de hoy (el mismo umbral que la anulación). La anulación lleva la hora en que se
+    /// escribe: <c>AnuladoEnUtc</c> dentro de <c>now()</c> ± 5 minutos. La copia del nivel del requisito, que mantiene la FK con
+    /// <c>ON UPDATE CASCADE</c>, siempre pasa. Con qué inicio se da de alta un ajuste no lo mira la base: lo comprueba el
+    /// Command.
     /// </para>
     /// <para>
     /// <b>Actividades</b> (<c>ActividadesContrato</c>). Periodo <c>[VigenteDesde, VigenteHasta]</c> (inicio nulo: desde el inicio
@@ -28,7 +31,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// las anuladas: relaja una unicidad que hoy nadie escribe, porque una Actividad cerrada se puede volver a añadir con otro
     /// periodo. El runtime recibe UPDATE del fin, del cierre y de <c>Version</c>. El disparador
     /// <c>TR_ActividadesContrato_CierreInmutable</c> (patrón de <c>AnadeAsignacionYCorteLecturaInbound</c>): nace abierta, solo
-    /// cambia al cerrarse y el cierre se escribe una sola vez. Ninguna regla sobre la fecha del cierre: eso es D-2 y va en el
+    /// cambia al cerrarse y el cierre se escribe una sola vez, con la hora en que se escribe (<c>CerradaEnUtc</c> dentro de
+    /// <c>now()</c> ± 5 minutos). Ninguna regla sobre el fin con que se cierra (<c>VigenteHasta</c>): eso es D-2 y va en el
     /// Command.
     /// </para>
     /// <para>
@@ -122,6 +126,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         RAISE EXCEPTION 'El ajuste % ya ha empezado: solo se anula uno que empieza después de hoy; uno empezado se acaba.', OLD."Id"
                             USING ERRCODE = 'check_violation';
                     END IF;
+                    IF NEW."AnuladoEnUtc" NOT BETWEEN pg_catalog.now() - interval '5 minutes' AND pg_catalog.now() + interval '5 minutes' THEN
+                        RAISE EXCEPTION 'La anulación del ajuste % lleva la hora en que se escribe (now() ± 5 minutos), no otra.', OLD."Id"
+                            USING ERRCODE = 'check_violation';
+                    END IF;
                     v_resto."AnuladoEnUtc" := NULL;
                     v_resto."AnuladoPorUsuarioId" := NULL;
                     v_resto."MotivoAnulacion" := NULL;
@@ -132,6 +140,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RETURN NEW;
                 END IF;
                 IF OLD."VigenteDesde" > v_hoy THEN
+                    -- Un ajuste futuro se edita, pero sigue siendo futuro: llevar su inicio a hoy o antes escribiría días ya vividos.
+                    IF NEW."VigenteDesde" <= v_hoy THEN
+                        RAISE EXCEPTION 'El ajuste % aún no ha empezado: su inicio solo se mueve a otro día después de hoy.', OLD."Id"
+                            USING ERRCODE = 'check_violation';
+                    END IF;
                     RETURN NEW;
                 END IF;
                 v_resto."VigenteHasta" := OLD."VigenteHasta";
@@ -198,6 +211,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 v_resto."Version" := OLD."Version";
                 IF v_resto IS DISTINCT FROM v_antes THEN
                     RAISE EXCEPTION 'La Actividad % del contrato solo cambia al cerrarse: lo demás no se reescribe.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF NEW."CerradaEnUtc" NOT BETWEEN pg_catalog.now() - interval '5 minutes' AND pg_catalog.now() + interval '5 minutes' THEN
+                    RAISE EXCEPTION 'El cierre de la Actividad % del contrato lleva la hora en que se escribe (now() ± 5 minutos), no otra.', OLD."Id"
                         USING ERRCODE = 'check_violation';
                 END IF;
                 RETURN NEW;
