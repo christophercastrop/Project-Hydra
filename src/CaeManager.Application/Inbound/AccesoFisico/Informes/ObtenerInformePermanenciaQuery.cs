@@ -75,7 +75,7 @@ public sealed record InformePermanenciaDto(
 
 /// <summary>
 /// Informe de permanencia del Tenant TCE (AF-11, tarjeta 43): por Trabajador, por Empresa contratista y por Centro, días,
-/// frecuencia y horas (DECISION_LOG, «Inferencias pendientes de Chris», tarjeta 43). El universo es exactamente el de la
+/// frecuencia y horas (tarjeta 43, aceptada en DECISION_LOG:3429). El universo es exactamente el de la
 /// bitácora (<see cref="ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync"/>): mismo emparejado de entrada y salida,
 /// mismos filtros y misma Asignación de Cartera, con <see cref="CapacidadInbound.LeerInbound"/> (el rol de control de acceso no
 /// la tiene). Sin la capacidad, el informe sale vacío.
@@ -162,7 +162,7 @@ public class ObtenerInformePermanenciaQueryHandler(
         return total;
     }
 
-    // Interpretación (a) de la tarjeta 43, aceptada por Chris (DECISION_LOG:3429): días laborables, no (b) días naturales ni (c) festivos del Centro
+    // Interpretación (a) de la tarjeta 43, aceptada (DECISION_LOG:3429): días laborables del rango; aquí, de lunes a viernes sin descontar festivos
     /// <summary>
     /// Frecuencia de un grupo: días con presencia entre días laborables del rango; nula si el rango no tiene laborables. Un día
     /// con presencia en fin de semana suma al numerador y no al denominador, así que puede pasar de 1.

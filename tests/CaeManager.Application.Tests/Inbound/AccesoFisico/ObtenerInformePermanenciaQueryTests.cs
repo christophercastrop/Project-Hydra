@@ -144,7 +144,7 @@ public class ObtenerInformePermanenciaQueryTests
     [Fact]
     public async Task Una_semana_entera_con_presencia_son_siete_dias_entre_cinco_laborables_y_la_frecuencia_pasa_de_uno()
     {
-        // Fija la interpretación provisional (a) de la tarjeta 43: con (b) días naturales saldría 1, y este test, en rojo.
+        // Fija la interpretación (a) de la tarjeta 43, aceptada (DECISION_LOG:3429): con (b) días naturales saldría 1, y este test, en rojo.
         for (var dia = Lunes; dia <= Domingo; dia = dia.AddDays(1))
             Ingreso(_contratoA, _ana, A(dia, 8), A(dia, 12));
 
