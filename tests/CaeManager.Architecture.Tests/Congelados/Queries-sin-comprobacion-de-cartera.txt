@@ -22,7 +22,9 @@
 # ObtenerTextoDocumentoContractualQueryHandler, con su comentario encima: 114 entradas. #2124 (opción B) añade
 # PuedeReconocerAvisoHuecoQuery, con su comentario encima: 117 entradas (116 en origin/main 6d0e857ce, contadas el 2026-11-17). La demo P4 (D6) añade
 # TieneAutorizacionLecturaConcedidaQueryHandler, con su comentario encima: una entrada más sobre esa medida (las que hayan
-# entrado en origin/main después van aparte).
+# entrado en origin/main después van aparte). El bloqueo de usabilidad n.º 4 (opción A, 2026-12-05) añade
+# TieneContratoAccesoVinculadoQueryHandler, con su comentario encima, como nuevo gate del grupo «Mis Clientes»: una entrada más;
+# la de TieneAutorizacionLecturaConcedidaQueryHandler se conserva hasta B9-4.
 ApiKeys.Queries.ObtenerClavesApi :: ObtenerClavesApiQueryHandler[ApiKeys.Queries.ObtenerClavesApi.ObtenerClavesApiQuery] = 1
 ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion :: ObtenerClavesApiDeMiOrganizacionQueryHandler[ApiKeys.Queries.ObtenerClavesApiDeMiOrganizacion.ObtenerClavesApiDeMiOrganizacionQuery] = 1
 AsistenteIa.Candidatos :: ComprobarInstruccionIaCarteraQueryHandler[AsistenteIa.Candidatos.ComprobarInstruccionIaCarteraQuery] = 1
@@ -38,9 +40,11 @@ Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries
 # escribirla exige AlcanzaElTenantEnteroAsync (CrearOActualizarPlantillaCredencialCommandHandler).
 Inbound.AccesoFisico.PlantillasCredencial :: ObtenerPlantillaCredencialQueryHandler[Inbound.AccesoFisico.PlantillasCredencial.ObtenerPlantillaCredencialQuery] = 1
 Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura :: ObtenerAutorizacionesLecturaQueryHandler[Inbound.AutorizacionesLectura.Queries.ObtenerAutorizacionesLectura.ObtenerAutorizacionesLecturaQuery] = 1
-# Grupo «Mis Clientes» del menu (Tenant TEC, D6): lee solo si el Tenant activo tiene alguna autorizacion de lectura concedida
-# (vigente y sin revocar) y devuelve un booleano para la interfaz, nunca una fila; la autorizacion no tiene cartera. En lugar de la
-# cartera decide la capacidad ParticipanteTec de IAutorizacionInbound (Administrador del Tenant TEC), que la Query llama primero.
+# Fue el gate del grupo «Mis Clientes» del menu (Tenant TEC, D6) hasta la opcion A del bloqueo de usabilidad n.º 4
+# (2026-12-05), que lo sustituyo por TieneContratoAccesoVinculadoQueryHandler; se conserva sin consumidor en la interfaz hasta
+# B9-4. Lee solo si el Tenant activo tiene alguna autorizacion de lectura concedida (vigente y sin revocar) y devuelve un booleano,
+# nunca una fila; la autorizacion no tiene cartera. En lugar de la cartera decide la capacidad ParticipanteTec de
+# IAutorizacionInbound (Administrador del Tenant TEC), que la Query llama primero.
 Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida :: TieneAutorizacionLecturaConcedidaQueryHandler[Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida.TieneAutorizacionLecturaConcedidaQuery] = 1
 # Requerimientos del Tenant TEC (demo Inbound P1): lee Trabajadores, la Empresa propia y Documentos propios para cruzarlos con lo
 # que piden los Tenant TCE. Solo para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo
@@ -57,6 +61,12 @@ Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.C
 # y de los Trabajadores asignados solo su Id, para no contar eliminados ni anonimizados (C4). Solo para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad),
 # cuyo alcance de datos es el Tenant entero. Si la autoridad se abre a otro rol, esta linea sale.
 Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee :: ObtenerQuienLeeQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQuery] = 1
+# Grupo «Mis Clientes» del menu (Tenant TEC, bloqueo de usabilidad n.º 4, opcion A, que sustituye a la entrada de
+# TieneAutorizacionLecturaConcedidaQueryHandler como gate): solo cuenta los contratos de acceso vinculados que da
+# ILectorContratosVinculadosTec (DEFINER) y devuelve un booleano para la interfaz, nunca una fila; el contrato es del Tenant TCE y
+# no tiene cartera en el Tenant TEC. En lugar de la cartera decide la capacidad ParticipanteTec de IAutorizacionInbound, que la
+# Query llama primero.
+Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado :: TieneContratoAccesoVinculadoQueryHandler[Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQuery] = 1
 # Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,
 # solo origen el Tenant TEC) y el nombre, el puesto y la Empresa de los Trabajadores propios. Como ObtenerRequerimientosTec, solo
 # para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant

@@ -57,6 +57,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ConsentimientoLectura.Commands.RevocarConsentimientoLectura.RevocarConsentimientoLecturaCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Commands.RevocarLecturaTenantTce.RevocarLecturaTenantTceCommandHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler"] = CapacidadInbound.GestionarInbound,
