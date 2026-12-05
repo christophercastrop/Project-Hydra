@@ -204,8 +204,14 @@ public class CaducidadesInboundBajoRuntimeTests
         if (licencia is not null)
             Dar(licencia, Hoy);
 
+        // La fila de configuración solo existe con versión >= 1 (CK_ConfiguracionesInboundTenant_VersionPositiva): un cambio al
+        // mismo modo que el de por omisión (Apagada) no sube la versión, y la fila de versión 0 no se puede guardar. Un Tenant con
+        // la cadena apagada de forma explícita es, como en producción, uno que la encendió y la volvió a apagar (versión 2).
         var configuracion = ConfiguracionInboundTenant.PorOmision();
+        if (modo == ConfiguracionInboundTenant.ModoCadenaPorOmision)
+            configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, _usuario, Ahora.UtcDateTime);
         configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, modo, _usuario, Ahora.UtcDateTime);
+        configuracion.NumeroVersion.Should().BeGreaterThanOrEqualTo(1, "la fila de versión 0 no se puede guardar");
         contexto.ConfiguracionesInboundTenant.Add(configuracion);
         await contexto.SaveChangesAsync();
 
