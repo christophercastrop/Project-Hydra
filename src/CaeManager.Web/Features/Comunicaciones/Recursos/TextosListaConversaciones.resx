@@ -50,6 +50,7 @@
   <data name="BuscarPlaceholder" xml:space="preserve"><value>Buscar en el asunto, el Centro y el texto de los mensajes</value></data>
   <data name="RecuentoConversacion" xml:space="preserve"><value>{0} conversación</value></data>
   <data name="SiguienteConversacion" xml:space="preserve"><value>Siguiente conversación</value></data>
+  <data name="AbrirSiguienteConversacion" xml:space="preserve"><value>Abrir la siguiente conversación</value></data>
   <data name="ResumenCerrada" xml:space="preserve"><value>Cerrada</value></data>
   <data name="ResumenResuelta" xml:space="preserve"><value>Resuelta</value></data>
   <data name="ParaCerrarlaFalta" xml:space="preserve"><value>Para cerrarla falta</value></data>

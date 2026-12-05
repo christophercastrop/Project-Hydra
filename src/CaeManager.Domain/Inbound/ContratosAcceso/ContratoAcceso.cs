@@ -187,8 +187,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// (Pendiente de confirmar, Activo o Suspendido), igual que <see cref="Actualizar"/>. El alta no puede ser anterior al
     /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
     /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
-    /// nueva, desde el día siguiente a su última retirada: dos participaciones de la misma Empresa no se solapan. Una
-    /// anulada no cuenta ningún día y no limita la vuelta.
+    /// nueva, desde el mismo día de su última retirada: ese día la Retirada ya no cuenta (D3), así que dos participaciones de
+    /// la misma Empresa no se solapan. Una anulada no cuenta ningún día y no limita la vuelta.
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
@@ -203,9 +203,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         var suyas = _participaciones.Where(p => p.EmpresaContratistaId == empresaContratistaId).ToList();
         if (suyas.Any(p => p.EstaActiva))
             throw new InvalidOperationException("La Empresa contratista ya participa en este contrato de acceso.");
-        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada >= fechaAlta))
+        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada > fechaAlta))
             throw new ArgumentException(
-                "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
+                "La Empresa contratista no puede volver al contrato antes del día de su última retirada.", nameof(fechaAlta));
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
@@ -217,28 +217,22 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
-    /// Saca una Empresa contratista del contrato con <paramref name="fechaRetirada"/> como último día (IN-44,
-    /// DECISION_LOG 2026-11-25). Solo una participación ya empezada (alta hoy o antes): la que aún no ha empezado se anula
+    /// Saca una Empresa contratista del contrato desde <paramref name="fechaRetirada"/>, el primer día que ya no cuenta: el
+    /// último día que cuenta es el anterior (IN-44, DECISION_LOG 2026-11-25 y D3 del 2026-12-02, ver
+    /// <see cref="ParticipacionContratoAcceso.VigenteEn"/>). Solo una participación ya empezada (alta hoy o antes): la que aún no ha empezado se anula
     /// con <see cref="AnularParticipacion"/>. La participación queda Retirada en el acto, con su historial, así que la
     /// retirada no se programa: su fecha es hoy o anterior, no antes del alta, y no pasa del fin contratado. Solo en un
     /// contrato abierto, como <see cref="AnadirParticipacion"/>. Renueva la Version del contrato, como el alta.
     ///
     /// <para>
     /// Además, la retirada no deja ningún día del contrato sin Empresa contratista: otra participación activa tiene que
-    /// estar ya en el contrato el día siguiente a <paramref name="fechaRetirada"/> (su alta, como muy tarde, ese día). Es la
-    /// interpretación de «no se retira la última participación activa» (DECISION_LOG 2026-11-25) que fijó la subcoordinadora
-    /// de Inbound tras la revisión adversarial de la parte 1 de IN-44: una participación futura no cuenta como otra activa
-    /// para la retirada si entra más tarde, porque retirar la actual dejaría el contrato sin nadie hasta entonces y la futura
-    /// quedaría atrapada (no se anula por ser la última activa, ni se retira por no haber empezado). La anulación sigue
-    /// contando cualquier otra activa (<see cref="AnularParticipacion"/>).
-    /// </para>
-    ///
-    /// <para>
-    /// Residual declarado (IN-44, partes 2b3 y 2c1): por la decisión D3 del 2026-12-02 la participación Retirada deja de
-    /// contar el mismo día de <paramref name="fechaRetirada"/> (<see cref="ParticipacionContratoAcceso.VigenteEn"/>), para la
-    /// aptitud, la portería y la lectura entre Tenants, aunque aquí esa fecha se llame «último día». Esta guarda solo exige
-    /// otra participación desde el día siguiente, así que ese día el contrato puede quedar sin ninguna participación vigente.
-    /// Ningún comando retira todavía; cuál de las dos lecturas del día de la retirada vale está elevado como decisión.
+    /// estar ya en el contrato el propio día de <paramref name="fechaRetirada"/> (su alta, como muy tarde, ese día), porque
+    /// ese día la retirada ya no cuenta (D3: aptitud, portería y lectura entre Tenants). Es la interpretación de «no se
+    /// retira la última participación activa» (DECISION_LOG 2026-11-25) que fijó la subcoordinadora de Inbound tras la
+    /// revisión adversarial de la parte 1 de IN-44: una participación futura no cuenta como otra activa para la retirada si
+    /// entra más tarde, porque retirar la actual dejaría el contrato sin nadie hasta entonces y la futura quedaría atrapada
+    /// (no se anula por ser la última activa, ni se retira por no haber empezado). La anulación sigue contando cualquier otra
+    /// activa (<see cref="AnularParticipacion"/>).
     /// </para>
     /// </summary>
     public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
@@ -252,12 +246,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         if (FechaFin is { } fin && fechaRetirada > fin)
             throw new ArgumentException("La retirada no puede ser posterior al fin contratado.", nameof(fechaRetirada));
         participacion.ExigirRetirable(fechaRetirada, usuarioId);
-        // fechaRetirada no pasa de hoy (arriba), así que AddDays(1) no desborda.
-        var diaSiguiente = fechaRetirada.AddDays(1);
-        if (!_participaciones.Any(p => p != participacion && p.EstaActiva && p.FechaAlta <= diaSiguiente))
+        // D3: el día de fechaRetirada la retirada ya no cuenta, así que otra tiene que estar vigente ese mismo día.
+        if (!_participaciones.Any(p => p != participacion && p.EstaActiva && p.FechaAlta <= fechaRetirada))
             throw new InvalidOperationException(
                 "La retirada dejaría el contrato de acceso sin Empresa contratista algún día: otra tiene que estar en el contrato, "
-                + "como muy tarde, el día siguiente a la retirada.");
+                + "como muy tarde, el propio día de la retirada.");
 
         participacion.Retirar(fechaRetirada, usuarioId, ahoraUtc);
         RenovarVersion();

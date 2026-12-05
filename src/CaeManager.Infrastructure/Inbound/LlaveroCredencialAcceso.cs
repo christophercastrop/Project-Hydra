@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using CaeManager.Application.Inbound.CredencialesAcceso;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
 
@@ -7,9 +8,10 @@ namespace CaeManager.Infrastructure.Inbound;
 
 /// <summary>
 /// Llavero de las claves ECDSA P-256 con las que se firma la credencial de acceso (AF-03). Una activa y, tras una
-/// rotación, las anteriores que aún tienen credenciales vivas: una clave anterior solo verifica y se retira en la
-/// primera rotación posterior a la mayor fecha máxima que firmó (plan AF-03: conviven «hasta la mayor fecha máxima
-/// emitida»). Cada clave lleva su <c>kid</c>.
+/// rotación ordinaria, las retiradas: una clave retirada solo verifica, y solo hasta 30 días después de la mayor fecha
+/// máxima que firmó (<see cref="ConservacionClaveFirmaCredencial"/>, DECISION_LOG 2026-11-25); desde el día siguiente
+/// <see cref="Vigentes"/> ya no la devuelve y la rotación siguiente la borra del fichero. La rotación de emergencia las
+/// retira todas al momento. Cada clave lleva su <c>kid</c>. Rotar lo pide solo <c>RotarClaveFirmaCredencialesCommand</c> (O0-2).
 ///
 /// La clave privada vive fuera del repositorio y de la base de datos: en un fichero JSON dentro del directorio del
 /// llavero de Data Protection, con la privada protegida por Data Protection (que a su vez se cifra en reposo con el
@@ -63,12 +65,18 @@ public sealed class LlaveroCredencialAcceso
 
     internal sealed record FicheroLlavero(int Version, List<ClaveLlavero> Claves, string? Integridad);
 
-    /// <summary>Claves que verifican hoy: la activa y las anteriores con credenciales vivas.</summary>
-    internal IReadOnlyList<ClaveLlavero> Vigentes()
+    /// <summary>
+    /// Claves que verifican <paramref name="hoy"/> (día de negocio de Europe/Madrid): la activa y las retiradas dentro de su
+    /// plazo de <see cref="ConservacionClaveFirmaCredencial"/>. Una retirada vencida deja de verificar aunque nadie rote.
+    /// </summary>
+    internal IReadOnlyList<ClaveLlavero> Vigentes(DateOnly hoy)
     {
         lock (_cerrojo)
-            return [.. Refrescar()];
+            return [.. Refrescar().Where(c => c.Activa || ConservacionClaveFirmaCredencial.SigueVerificando(c.MaxFechaFirmada, hoy))];
     }
+
+    /// <summary>Un <c>kid</c> aleatorio de 16 caracteres hexadecimales en minúscula.</summary>
+    public static string NuevoKid() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
     /// <summary>
     /// La clave activa y su privada en claro (el llamador la desecha), y anota que ha firmado hasta
@@ -114,21 +122,33 @@ public sealed class LlaveroCredencialAcceso
     }
 
     /// <summary>
-    /// Nace una activa nueva; la activa pasa a anterior y se conservan las anteriores que aún firmaron fechas no
-    /// vencidas (<paramref name="hoy"/>, el día de negocio de Europe/Madrid, el mismo con el que se compara la fecha máxima); el resto se retira.
-    /// Retirarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
+    /// Nace una activa nueva (con <paramref name="kidNuevo"/> si se da); la activa pasa a retirada, sin privada en el
+    /// fichero, y se conservan las retiradas que aún verifican <paramref name="hoy"/> (el día de negocio de Europe/Madrid,
+    /// el mismo con el que se compara la fecha máxima) según <see cref="ConservacionClaveFirmaCredencial"/>; el resto se
+    /// borra. Borrarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
     /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.CaducadoEn"/>).
+    /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces. Con ese <c>kid</c> todavía
+    /// en el fichero del llavero pero ya retirado, otra rotación posterior lo relevó: lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Solo si sigue en el fichero: una rotación ordinaria borra la clave
+    /// retirada que nunca firmó, y si el <c>kid</c> ya se borró el reintento no lo reconoce como relevado y vuelve a rotar.
     /// </summary>
-    public void Rotar(DateOnly hoy)
+    // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
+    public void Rotar(DateOnly hoy, string? kidNuevo = null)
     {
+        ExigirKidValido(kidNuevo);
         lock (_cerrojo)
         {
             Mutar(claves =>
             {
+                if (kidNuevo is not null && claves.Any(c => c.Activa && c.Kid == kidNuevo))
+                    return false;
+                if (kidNuevo is not null && claves.Any(c => c.Kid == kidNuevo))
+                    throw new RotacionDeClaveSustituidaException(kidNuevo);
+
                 var conservadas = claves
-                    .Where(c => c.Activa || c.MaxFechaFirmada is { } max && max >= hoy)
+                    .Where(c => ConservacionClaveFirmaCredencial.SigueVerificando(c.MaxFechaFirmada, hoy))
                     .Select(c => c with { Activa = false, PrivadaProtegida = "" });
-                var nuevas = new List<ClaveLlavero> { NuevaClave() };
+                var nuevas = new List<ClaveLlavero> { NuevaClave(kidNuevo) };
                 nuevas.AddRange(conservadas);
                 claves.Clear();
                 claves.AddRange(nuevas);
@@ -137,20 +157,64 @@ public sealed class LlaveroCredencialAcceso
         }
     }
 
-    public void RotarDeEmergencia()
+    /// <summary>
+    /// Sustituye el llavero entero por una sola clave nueva: ninguna anterior vuelve a verificar, tampoco para la salida
+    /// de DI-4 con un token caducado. Con <paramref name="kidNuevo"/> ya como única clave activa no cambia nada
+    /// (reintento); con ese <c>kid</c> todavía en un llavero legible pero ya relevado por otra rotación posterior, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo. Solo si el <c>kid</c> sigue en el
+    /// fichero: una emergencia posterior las borra todas y una ordinaria borra la retirada que nunca firmó, y si el
+    /// <c>kid</c> ya no está el reintento no lo reconoce como relevado y vuelve a vaciar el llavero.
+    /// </summary>
+    // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), hasta que se decida la salida manual de portería sin token
+    public void RotarDeEmergencia(string? kidNuevo = null)
     {
+        ExigirKidValido(kidNuevo);
         lock (_cerrojo)
         {
             // Aunque el fichero actual sea ilegible: la emergencia lo sustituye entero.
             using var candado = TomarCandado();
-            Guardar([NuevaClave()]);
+            if (kidNuevo is not null && YaRotadaDeEmergencia(kidNuevo))
+                return;
+            Guardar([NuevaClave(kidNuevo)]);
         }
     }
 
-    private ClaveLlavero NuevaClave()
+    /// <summary>
+    /// <c>true</c> si <paramref name="kid"/> ya es la única clave (un reintento); <c>false</c> si no está o si el fichero es
+    /// ilegible (la emergencia lo sustituye). Si está pero ya no es la única activa, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Un <paramref name="kid"/> ausente del fichero se trata como «no
+    /// rotado», aunque lo haya borrado una rotación posterior: no se distingue de uno que nunca existió.
+    /// </summary>
+    // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
+    private bool YaRotadaDeEmergencia(string kid)
+    {
+        List<ClaveLlavero> claves;
+        try
+        {
+            claves = LeerDeDisco();
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // ilegible: la emergencia lo sustituye
+        }
+
+        if (claves.Count == 1 && claves[0].Activa && claves[0].Kid == kid)
+            return true;
+        if (claves.Any(c => c.Kid == kid))
+            throw new RotacionDeClaveSustituidaException(kid);
+        return false;
+    }
+
+    private static void ExigirKidValido(string? kid)
+    {
+        if (kid is not null && !FormatoTokenCredencial.EsKidValido(kid))
+            throw new ArgumentException("El kid de la clave nueva no tiene un formato válido.", nameof(kid));
+    }
+
+    private ClaveLlavero NuevaClave(string? kidNuevo = null)
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var kid = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        var kid = kidNuevo ?? NuevoKid();
         return new ClaveLlavero(
             kid, Activa: true, _reloj.GetUtcNow().UtcDateTime,
             Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo()),
