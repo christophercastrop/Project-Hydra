@@ -87,6 +87,21 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_Tenant_TCE_de_la_demo_sin_marcador_tambien_hace_fallar_la_siembra_sin_confirmar_nada()
+    {
+        var ids = await SembrarAsync(riberaSinMarcador: false, tceSinMarcador: true);
+
+        await using (var bootstrap = Bootstrap())
+            await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.SeedAsync(
+                    bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance))
+                .Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage($"*{InboundDemoSeeder.NombreTenantTce}*sin el marcador de datos de demo*");
+
+        (await EstadosAsync())[ids.Sembrada].Should().Be((EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (DateTime?)null),
+            "falla antes de escribir en ningún Tenant: el marcador se exige también al Tenant TCE, no solo a los Tenants TEC");
+    }
+
+    [Fact]
     public async Task Fuera_de_Development_la_siembra_lanza_sin_confirmar_nada()
     {
         var ids = await SembrarAsync(riberaSinMarcador: false);
@@ -104,12 +119,14 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
     /// <summary>
     /// El Tenant TCE y Montajes Moncayo de la demostración con su marcador; un Tenant TCE y un Tenant TEC ajenos a la
     /// demostración, también con marcador (el nombre es lo que los deja fuera); y, si se pide, Electricidad Ribera Baja sin
-    /// marcador. En Moncayo, cinco asignaciones pendientes: la sembrada, la de un Command, una retirada, una de hoy y una a un
+    /// marcador; o, con <c>tceSinMarcador</c>, el Tenant TCE de la demostración sin su marcador. En Moncayo, cinco asignaciones pendientes: la sembrada, la de un Command, una retirada, una de hoy y una a un
     /// contrato del Tenant TCE ajeno; en el Tenant TEC ajeno, una con la forma de la siembra.
     /// </summary>
-    private async Task<Sembradas> SembrarAsync(bool riberaSinMarcador)
+    private async Task<Sembradas> SembrarAsync(bool riberaSinMarcador, bool tceSinMarcador = false)
     {
-        var tce = Marcado(new Tenant(InboundDemoSeeder.NombreTenantTce));
+        var tce = tceSinMarcador
+            ? new Tenant(InboundDemoSeeder.NombreTenantTce)
+            : Marcado(new Tenant(InboundDemoSeeder.NombreTenantTce));
         var moncayo = Marcado(new Tenant(InboundDemoSeeder.NombreTenantMoncayo));
         var tceAjeno = Marcado(new Tenant("Tenant TCE ajeno a la demostración"));
         var tecAjeno = Marcado(new Tenant("Tenant TEC ajeno a la demostración"));

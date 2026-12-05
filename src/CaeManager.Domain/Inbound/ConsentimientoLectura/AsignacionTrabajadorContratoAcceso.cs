@@ -29,7 +29,8 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// <see cref="Estado"/> lo cambia solo el Tenant TCE (PendienteDeConfirmar → Confirmada o Rechazada), nunca de vuelta a
 /// pendiente, y una Rechazada no pasa a Confirmada: para reabrir la lectura hay que asignar otra vez. Un índice único
 /// filtrado (una vigente y no Rechazada por contrato y Trabajador, así que una Rechazada no impide volver a asignar) y un
-/// disparador lo repiten en la base.
+/// disparador lo repiten en la base, salvo el paso Confirmada → Rechazada, que la base deja abierto a propósito hasta que la
+/// PR 2 decida si el Tenant TCE puede rechazar después de confirmar (entonces el disparador se ajusta).
 /// </para>
 /// </summary>
 public class AsignacionTrabajadorContratoAcceso : EntidadConTenant

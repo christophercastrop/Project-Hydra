@@ -185,6 +185,29 @@ public class FronteraDeSeedersDeBootstrapTests
             "sujeta a RLS y la otra mitad no");
     }
 
+    /// <summary>
+    /// <b>La confirmación de las asignaciones va antes de la copia de documentos del control de acceso físico.</b>
+    /// <c>AccesoFisicoDemoSeeder</c> copia los documentos que lee el Tenant TCE y solo lee los de un Trabajador con su
+    /// asignación Confirmada (C4): si corriera antes, copiaría cero documentos y lo haría sin fallar. El orden vive solo en
+    /// <c>Program.cs</c>, así que lo fija este test sobre el orden de las invocaciones.
+    /// </summary>
+    [Fact]
+    public void La_confirmacion_de_asignaciones_se_siembra_antes_que_el_acceso_fisico()
+    {
+        var orden = LlamadasDelArranque().Select(l => l.Seeder).ToList();
+
+        var confirmacion = orden.IndexOf("ConfirmacionAsignacionesDemoSeeder");
+        var accesoFisico = orden.IndexOf("AccesoFisicoDemoSeeder");
+
+        // Guarda del instrumento: un -1 significaría que el patrón ya no ve una de las dos llamadas.
+        confirmacion.Should().BeGreaterThanOrEqualTo(0, "Program.cs tiene que invocar ConfirmacionAsignacionesDemoSeeder");
+        accesoFisico.Should().BeGreaterThanOrEqualTo(0, "Program.cs tiene que invocar AccesoFisicoDemoSeeder");
+
+        confirmacion.Should().BeLessThan(accesoFisico,
+            "AccesoFisicoDemoSeeder solo copia los documentos de un Trabajador con su asignación Confirmada (C4): si corre " +
+            "antes de la confirmación no copia nada y no falla");
+    }
+
     [Fact]
     public void Cada_seeder_administrativo_declara_por_que_lo_es()
     {
