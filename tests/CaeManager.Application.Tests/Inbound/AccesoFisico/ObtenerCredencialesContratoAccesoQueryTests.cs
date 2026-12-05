@@ -8,9 +8,12 @@ using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 
@@ -35,6 +38,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly List<CredencialAcceso> _credenciales = [];
+    private readonly TiposDocumentoQueryContextFalso _tipos = new();
+    private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
     private readonly ContratoAcceso _contrato;
 
     public ObtenerCredencialesContratoAccesoQueryTests()
@@ -46,12 +51,33 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         _evidencias.Add(Evidencia(_contrato.Id, _luis, "Luis Gómez"));
     }
 
-    private EvidenciaInbound Evidencia(Guid contratoId, Guid trabajador, string nombre) =>
+    private EvidenciaInbound Evidencia(
+        Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null) =>
         EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(contratoId, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), Guid.NewGuid(),
-            new EvidenciaInbound.Sujeto(trabajador, nombre, "12345678Z"), new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1),
+            new EvidenciaInbound.Procedencia(contratoId, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), tipoId ?? Guid.NewGuid(),
+            new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"), emision ?? new DateOnly(2026, 3, 1),
+            emision is null ? new DateOnly(2027, 3, 1) : vencimiento,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime);
+
+    /// <summary>
+    /// El Centro pide una formación que bloquea, de 12 meses y con 15 días de tolerancia (como en AptosHoyDelCentroTests). Desde
+    /// aquí, Ana y Luis, sin esa formación, son No aptos.
+    /// </summary>
+    private TipoDocumento ConFormacionQueBloquea()
+    {
+        var formacion = new TipoDocumento(
+            "Carné de operador de plataforma elevadora", 12, aplicaVencimientoAutomatico: true, orden: 1, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        formacion.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        _tipos.ListaTiposDocumento.Add(formacion);
+        var delCentro = PlantillaRequisitos.ParaCentro(_centro);
+        delCentro.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, 15, true, null, DestinatarioRequisito.Todos,
+            TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        _plantillas.Plantillas.Add(delCentro);
+        return formacion;
+    }
 
     private CredencialAcceso Credencial(Guid trabajador, int? serieAnterior = null)
     {
@@ -69,10 +95,21 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
-            _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(new PlantillaRequisitosRepositorioFalso()),
-            new TiposDocumentoQueryContextFalso(), new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new RelojFijo(Ahora),
+            _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas),
+            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
+    }
+
+    /// <summary>«Aptos hoy» del Centro del contrato en el mismo escenario: la referencia con la que se compara AccesoHoy.</summary>
+    private async Task<IReadOnlyDictionary<Guid, EstadoAptitudInbound>> AptosHoy(IAutorizacionInbound autorizacion)
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var handler = new ObtenerAptosHoyDelCentroQueryHandler(
+            _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, EnCartera(),
+            autorizacion);
+        return (await handler.Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None))
+            .ToDictionary(f => f.TrabajadorId, f => f.Estado);
     }
 
     [Fact]
@@ -162,6 +199,56 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         dto!.Trabajadores.Select(t => t.TrabajadorOrigenId).Should().BeEquivalentTo([_ana, _luis]);
         dto.Trabajadores.Should().OnlyContain(t => t.AccesoHoy == EstadoAptitudInbound.Apto,
             "sin ningún requisito que bloquee, quien tiene evidencia en un contrato que cuenta hoy es Apto en «Aptos hoy»");
+    }
+
+    /// <summary>
+    /// AccesoHoy es la fila de «Aptos hoy» del mismo Trabajador con la misma autorización: con ValidarInbound, «en tolerancia» sale
+    /// tal cual; sin ella, como apto (proyección restringida, Q-10). El No apto sale siempre No apto.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AccesoHoy_coincide_con_Aptos_hoy_en_tolerancia_y_No_apto_con_y_sin_ValidarInbound(bool conValidar)
+    {
+        var formacion = ConFormacionQueBloquea();
+        var pilar = Guid.NewGuid();
+        var ivan = Guid.NewGuid();
+        var aldonza = Guid.NewGuid();
+        _evidencias.Add(Evidencia(_contrato.Id, pilar, "Pilar Sanjuán", formacion.Id, new DateOnly(2025, 11, 10))); // venció hace 8 días
+        _evidencias.Add(Evidencia(_contrato.Id, ivan, "Iván Bescós", formacion.Id, new DateOnly(2025, 10, 1))); // hace 48: fuera
+        _evidencias.Add(Evidencia(_contrato.Id, aldonza, "Aldonza Pardo", formacion.Id, new DateOnly(2026, 6, 1)));
+        IAutorizacionInbound Autorizacion() => conValidar
+            ? new AutorizacionSolo(CapacidadInbound.LeerInbound, CapacidadInbound.ValidarInbound)
+            : new AutorizacionSolo(CapacidadInbound.LeerInbound);
+
+        var filas = (await Consultar(autorizacion: Autorizacion()))!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId, t => t.AccesoHoy);
+        var aptosHoy = await AptosHoy(Autorizacion());
+
+        filas.Should().BeEquivalentTo(aptosHoy.ToDictionary(a => a.Key, a => (EstadoAptitudInbound?)a.Value),
+            "la misma evaluación y la misma proyección que «Aptos hoy»");
+        filas[pilar].Should().Be(conValidar ? EstadoAptitudInbound.EnTolerancia : EstadoAptitudInbound.Apto);
+        filas[ivan].Should().Be(EstadoAptitudInbound.NoApto);
+        filas[_ana].Should().Be(EstadoAptitudInbound.NoApto, "sin la formación que bloquea");
+        filas[aldonza].Should().Be(EstadoAptitudInbound.Apto);
+    }
+
+    [Fact]
+    public async Task Una_evidencia_de_la_Empresa_contratista_no_da_fila_y_sin_evidencia_Aceptada_no_tiene_documento_validado()
+    {
+        _evidencias.Add(Evidencia(_contrato.Id, null, "Montajes Moncayo S.L."));
+        var marta = Guid.NewGuid();
+        var rechazada = Evidencia(_contrato.Id, marta, "Marta Ruiz");
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+        _evidencias.Add(rechazada);
+
+        var dto = await Consultar();
+
+        dto!.Trabajadores.Select(t => t.TrabajadorOrigenId).Should().BeEquivalentTo([_ana, _luis, marta],
+            "la evidencia de la Empresa contratista no es de ningún Trabajador");
+        var fila = dto.Trabajadores.Single(t => t.TrabajadorOrigenId == marta);
+        fila.TieneDocumentoValidado.Should().BeFalse("su única evidencia está rechazada");
+        fila.Nombre.Should().Be("Marta Ruiz", "sin evidencia Aceptada, el nombre sale de la más reciente");
+        dto.Trabajadores.Where(t => t.TrabajadorOrigenId != marta).Should().OnlyContain(t => t.TieneDocumentoValidado);
     }
 
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound
