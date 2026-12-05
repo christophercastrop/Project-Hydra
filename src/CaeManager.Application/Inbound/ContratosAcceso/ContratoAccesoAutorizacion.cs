@@ -32,6 +32,17 @@ public static class ContratoAccesoAutorizacion
     }
 
     /// <summary>
+    /// Autoridad para cambiar lo que el contrato pide o en qué se trabaja (sus ajustes de requisito y sus Actividades, B15b-5):
+    /// <see cref="VisibleAsync"/> y, además, operar desde el lado de gestión del Tenant TCE, como las exigencias de un Cliente
+    /// empresarial en <see cref="CaeManager.Application.Inbound.Requisitos.PlantillaRequisitosAutorizacion"/>. Un usuario de portal no cambia los requisitos
+    /// de un contrato aunque lo vea.
+    /// </summary>
+    public static async Task<bool> GestionableAsync(
+        Guid clienteEmpresarialId, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
+        && await VisibleAsync(clienteEmpresarialId, alcanceDatos, cancellationToken);
+
+    /// <summary>
     /// La misma regla que <see cref="VisibleAsync"/> para una lista de contratos, en la consulta y no contrato a contrato
     /// (H-5): con la cartera del actor sin recorte, todos; si no, los de sus Clientes empresariales visibles. Quien cambie una
     /// tiene que cambiar la otra.

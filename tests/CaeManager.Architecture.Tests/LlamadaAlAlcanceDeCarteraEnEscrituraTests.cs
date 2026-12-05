@@ -261,6 +261,14 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.EditarRequisitoPlantillaCommandHandler",
         "Requisitos.RetirarPlantillaRequisitosCommandHandler",
         "Requisitos.RetirarRequisitoPlantillaCommandHandler",
+        // Ajustes de requisito y Actividades del contrato de acceso (B15b-5): ContratoAccesoAutorizacion.GestionableAsync, por
+        // el Cliente empresarial del contrato y desde el lado de gestión; el requisito que se modifica, con su plantilla visible.
+        "Requisitos.AcabarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.AnularAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CambiarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CrearAjusteRequisitoContratoCommandHandler",
+        "ContratosAcceso.AnadirActividadContratoCommandHandler",
+        "ContratosAcceso.QuitarActividadContratoCommandHandler",
 
         // Proyectos
         "Proyectos.ActualizarProyectoCommandHandler",
