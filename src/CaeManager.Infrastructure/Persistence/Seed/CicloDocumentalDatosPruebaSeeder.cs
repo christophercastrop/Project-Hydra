@@ -16,8 +16,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <summary>
 /// Siembra el ciclo documental avanzado sobre los Documentos que
 /// <see cref="DatosPruebaSeeder"/> ya creó (Project-Hydra-Negocio/tecnico/PLAN-DATOS-PRUEBA.md, Tanda 2):
-/// revisiones IA pendientes y resueltas, aprobaciones automáticas y
-/// manuales, trabajos de análisis en sus estados, auditoría de extracción
+/// revisiones IA pendientes y resueltas, aprobaciones manuales (ninguna
+/// automática: la IA solo propone), trabajos de análisis en sus estados, auditoría de extracción
 /// IA, validación oficial (verificación + firmas digitales) y detecciones
 /// de trabajadores — todo lo que antes solo existía como flag de catálogo y
 /// dejaba `/documentos/revision-ia`, `/auditoria-ia` y la detección de
@@ -255,17 +255,18 @@ public static class CicloDocumentalDatosPruebaSeeder
     private static void SembrarAprobaciones(
         CaeManagerDbContext dbContext, ApplicationUser? gestor, List<Documento> documentos)
     {
-        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearAutomatica(documentos[5].Id, 97));
-        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearAutomatica(documentos[6].Id, 93));
-        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearAutomatica(documentos[7].Id, 91));
-        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearAutomatica(documentos[8].Id, 88));
-
-        // Las manuales exigen un usuario que las resolvió — el Gestor CAE que aporta quien llama.
+        // Todas manuales: desde la PR #1817 la IA solo propone y ninguna AprobacionDocumento nace sin una
+        // persona (S-C-1), así que la siembra tampoco crea automáticas. Cada una exige el usuario que la
+        // resolvió — el Gestor CAE que aporta quien llama; sin él no se siembra ninguna.
         if (gestor is null)
             return;
 
         dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[3].Id, 61, gestor.Id));
         dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[4].Id, 70, gestor.Id));
+        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[5].Id, 97, gestor.Id));
+        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[6].Id, 93, gestor.Id));
+        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[7].Id, 91, gestor.Id));
+        dbContext.AprobacionesDocumento.Add(AprobacionDocumento.CrearManual(documentos[8].Id, 88, gestor.Id));
     }
 
     private static void SembrarTrabajosAnalisis(CaeManagerDbContext dbContext, List<Documento> documentos)
