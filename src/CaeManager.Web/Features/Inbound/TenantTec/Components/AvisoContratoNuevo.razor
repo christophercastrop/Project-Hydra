@@ -7,7 +7,7 @@
 @inject ILogger<AvisoContratoNuevo> Registro
 
 @* Aviso de contratos de acceso nuevos desde la última sesión del Tenant TEC. Quien lo engancha decide dónde y cuándo se
-   muestra: hoy, AvisoContratoNuevoAlInicio en Inicio. Confirmar y Rechazar deciden el par con DecidirTenantTceCommand
+   muestra (AvisoContratoNuevoAlInicio, a falta de página que lo pinte). Confirmar y Rechazar deciden el par con DecidirTenantTceCommand
    (B-09b); Rechazar rechaza el par, que se puede revertir, y ningún contrato concreto. *@
 @if (Aviso is { } a)
 {

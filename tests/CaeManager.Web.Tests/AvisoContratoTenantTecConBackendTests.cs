@@ -21,7 +21,7 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// El aviso de contrato nuevo con datos reales (B-09b): el adaptador traduce la Query sin inventar lo que la lectura
 /// vinculada no da, Confirmar y Rechazar van a <see cref="DecidirTenantTceCommand"/> (rechazar el par, nunca un contrato
-/// concreto, cuyo rechazo es final), y el aviso de Inicio enseña uno a uno los pendientes.
+/// concreto, cuyo rechazo es final), y el aviso de la página de entrada enseña uno a uno los pendientes.
 /// </summary>
 public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 {
@@ -130,10 +130,10 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         Botones(dialogo).Should().Contain(["Rechazar", "Más tarde", "Confirmar"]);
     }
 
-    // ---- Aviso al entrar en Inicio ------------------------------------------------------------------------------------
+    // ---- Aviso en la página de entrada --------------------------------------------------------------------------------
 
     [Fact]
-    public void En_Inicio_se_responde_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
+    public void Al_entrar_se_responde_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
     {
         var avisos = new AvisosEnCola(Aviso(Tce, "Logística Delta Sur S.A."), Aviso(OtroTce, "Frío Industrial Cierzo S.L."));
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
@@ -150,7 +150,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public void En_Inicio_un_aviso_que_no_se_pudo_registrar_se_queda_abierto_con_el_error()
+    public void Al_entrar_un_aviso_que_no_se_pudo_registrar_se_queda_abierto_con_el_error()
     {
         var avisos = new AvisosEnCola(Aviso(Tce, "Logística Delta Sur S.A.")) { Respuesta = ResultadoAccionTec.Error };
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
@@ -163,7 +163,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     [Fact]
-    public void En_Inicio_sin_avisos_o_si_la_lectura_falla_no_se_pinta_nada()
+    public void Al_entrar_sin_avisos_o_si_la_lectura_falla_no_se_pinta_nada()
     {
         Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosEnCola { Falla = true });
 

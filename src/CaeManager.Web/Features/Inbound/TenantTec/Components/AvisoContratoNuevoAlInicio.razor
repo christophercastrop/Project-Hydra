@@ -3,14 +3,15 @@
 @inject IAvisoContratoTenantTec Avisos
 @inject ILogger<AvisoContratoNuevoAlInicio> Registro
 
-@* El aviso de contrato nuevo al entrar en Inicio (PLAN-B09 § aviso de contrato nuevo). Enseña uno a uno los Tenants TCE
-   que esperan la confirmación del par; al responder uno pasa al siguiente, y «Más tarde» los deja para la próxima vez que
-   se entre en Inicio. Quién lo recibe no se decide aquí: la Query solo devuelve avisos al Administrador con cuenta del
-   propio Tenant TEC (B9-2), y a cualquier otro una lista vacía, así que no se enseña nada. *@
+@* El aviso de contrato nuevo para la página de entrada (PLAN-B09 § aviso de contrato nuevo). Enseña uno a uno los Tenants
+   TCE que esperan la confirmación del par; al responder uno pasa al siguiente, y «Más tarde» los deja para la próxima vez
+   que se cargue. Quién lo recibe no se decide aquí: la Query solo devuelve avisos al Administrador con cuenta del propio
+   Tenant TEC (B9-2), y a cualquier otro una lista vacía, así que no se enseña nada. Todavía no lo pinta ninguna página:
+   Inicio es del módulo Outbound y la arista Outbound -> Inbound está cerrada (Modulos-Outbound-a-Inbound). Sin @key:
+   tras una respuesta con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo @key="_pendientes[_indice].ClienteEmpresarialId" Aviso="_pendientes[_indice]"
-                        Visible="_visible" VisibleChanged="AlCambiarVisible" OnRespondido="AlResponder" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="_visible" VisibleChanged="AlCambiarVisible" OnRespondido="AlResponder" />
 }
 
 @code {
