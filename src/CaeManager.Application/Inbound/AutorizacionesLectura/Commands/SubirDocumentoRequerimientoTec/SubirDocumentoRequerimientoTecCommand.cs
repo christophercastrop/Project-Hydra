@@ -188,20 +188,22 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             : await mediator.Send(Alta(tipo.Id, request), cancellationToken);
 
         if (resultado.EsExitoso)
-            await SenalarAsync(resultado.Valor, cancellationToken);
+            await SenalarAsync(resultado.Valor);
         return resultado;
     }
 
     /// <summary>
     /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
     /// señal es un aviso idempotente y no el dato, así que un fallo no deshace la subida: se registra con el id del Documento,
-    /// que no es un dato personal, y nada más.
+    /// que no es un dato personal, y nada más. Va sin el token de la petición: la subida ya está confirmada y, si el usuario cierra
+    /// la pestaña, cancelarlo perdería la señal de un Documento que ya existe (mismo criterio que el trabajo posterior de
+    /// <c>DescartarHuerfanoAsync</c>).
     /// </summary>
-    private async Task SenalarAsync(Guid documentoId, CancellationToken cancellationToken)
+    private async Task SenalarAsync(Guid documentoId)
     {
         try
         {
-            await senalizador.SenalarDocumentoSubidoAsync(documentoId, cancellationToken);
+            await senalizador.SenalarDocumentoSubidoAsync(documentoId, CancellationToken.None);
         }
         catch (Exception ex)
         {

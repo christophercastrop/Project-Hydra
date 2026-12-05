@@ -313,6 +313,63 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
         (await SenalesAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dentro_de_una_transaccion_de_EF_la_senal_con_exito_se_confirma_o_se_deshace_con_el_llamante(bool confirma)
+    {
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            await new SenalizadorInboundEnBase(contexto).SenalarDocumentoSubidoAsync(_deEmpresa);
+            if (confirma)
+                await transaccion.CommitAsync();
+            else
+                await transaccion.RollbackAsync();
+        }
+
+        // Mata: devolver antes de la rama del SAVEPOINT o llamar a la función fuera de la transacción del llamante (con el
+        // rollback quedaría la señal), no llamarla en esa rama (tras el commit no habría ninguna) o liberar o deshacer el
+        // SAVEPOINT en la ruta de éxito (RollbackToSavepoint la borraría antes del commit).
+        if (confirma)
+            (await SenalesAsync()).Should().BeEquivalentTo(new[]
+            {
+                new Senal(_tce.Id, _tec.Id, _contrato, DocumentoSubido, _deEmpresa, false),
+                new Senal(_otroTce.Id, _tec.Id, _deOtroTce, DocumentoSubido, _deEmpresa, false),
+            });
+        else
+            (await SenalesAsync()).Should().BeEmpty("el rollback del llamante deshace también la señal");
+    }
+
+    [Fact]
+    public async Task Dentro_de_una_transaccion_ambiental_la_senal_se_rechaza_antes_de_escribir()
+    {
+        // Mata: quitar la guarda de System.Transactions (la llamada no lanzaría y la función se ejecutaría con la transacción
+        // ambiental activa). Sin Complete() el alcance se deshace al salir, así que la ausencia de filas es una poscondición y la
+        // que mata el mutante es la excepción; la lectura va tras salir del alcance para no enlistar su conexión en él.
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            using var alcance = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+
+            System.Transactions.Transaction.Current.Should().NotBeNull("la prueba se ejecuta dentro del alcance ambiental");
+            await FluentActions.Awaiting(() => new SenalizadorInboundEnBase(contexto).SenalarDocumentoSubidoAsync(_deEmpresa))
+                .Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        (await SenalesAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_id_vacio_se_rechaza_antes_de_llamar_a_la_funcion()
+    {
+        // Mata: quitar la guarda de Guid.Empty (la llamada llegaría a la función con el uuid cero y no lanzaría ArgumentException).
+        await using var contexto = Contexto(_tec.Id, _usuarioTec);
+
+        await FluentActions.Awaiting(() => new SenalizadorInboundEnBase(contexto).SenalarDocumentoSubidoAsync(Guid.Empty))
+            .Should().ThrowAsync<ArgumentException>().WithParameterName("documentoId");
+        (await SenalesAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Un_tipo_desconocido_un_id_nulo_o_la_falta_de_contexto_firmado_fallan()
     {
