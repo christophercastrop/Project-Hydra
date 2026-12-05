@@ -52,7 +52,8 @@ public class InboundVolumenGuardasTests
         // Con el contexto, el gestor de usuarios y el almacén de usuarios nulos: cualquier acceso a ellos antes de rechazar el
         // entorno sería una NullReferenceException y no la negativa.
         var siembra = () => InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(true, true), new Entorno(entorno),
+            NullLogger.Instance);
 
         await siembra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
     }
@@ -66,7 +67,7 @@ public class InboundVolumenGuardasTests
     {
         var resultado = default(ResultadoSiembraVolumenInbound);
         var siembra = async () => resultado = await InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
             NullLogger.Instance);
 
         await siembra.Should().NotThrowAsync();
