@@ -28,6 +28,17 @@ public sealed class ActividadContrato : EntidadBase
     {
     }
 
+    /// <summary>
+    /// Si la Actividad admite añadirse a un contrato: solo una activa del catálogo base, una retirada no. La única definición: la
+    /// usan <see cref="Anadir"/> y quien comprueba una Actividad antes de que exista el contrato (el simulador «qué se le pedirá»,
+    /// IN-08).
+    /// </summary>
+    public static bool PuedeAnadirse(ActividadCatalogo actividad)
+    {
+        ArgumentNullException.ThrowIfNull(actividad);
+        return actividad.Activa;
+    }
+
     public static ActividadContrato Anadir(Guid contratoAccesoId, ActividadCatalogo actividad, Guid anadidaPorUsuarioId)
     {
         ArgumentNullException.ThrowIfNull(actividad);
@@ -35,7 +46,7 @@ public sealed class ActividadContrato : EntidadBase
             throw new ArgumentException("La Actividad se añade a un contrato de acceso.", nameof(contratoAccesoId));
         if (anadidaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("Falta quién añade la Actividad.", nameof(anadidaPorUsuarioId));
-        if (!actividad.Activa)
+        if (!PuedeAnadirse(actividad))
             throw new InvalidOperationException("Una Actividad retirada del catálogo base no se añade a un contrato.");
 
         return new ActividadContrato

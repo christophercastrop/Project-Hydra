@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CatalogoBase;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
@@ -18,8 +19,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 /// <summary>
 /// Un nivel de lo que se pide por un tipo de documento (IN-05, IN-06): de qué capa sale, su nivel de origen, su efecto, su base
 /// normativa y los valores que cuentan en ese contrato. <see cref="Capa"/> es nula en un nivel que añade un ajuste «Incluir» del
-/// contrato, que no es de ninguna plantilla (y no tiene base normativa). <see cref="ToleranciaDias"/> es la efectiva del tipo de
-/// documento propio del requisito (R-6).
+/// contrato, que no es de ninguna plantilla (y no tiene base normativa). <see cref="BaseNormativa"/> es la que cita el requisito de la
+/// plantilla y, si no cita ninguna, el fundamento del requisito del catálogo base que adopta (obligatorio en todo N1 y N2).
+/// <see cref="ToleranciaDias"/> es la efectiva del tipo de documento propio del requisito (R-6).
 /// </summary>
 public record NivelQueSePideDto(
     NivelExigencia NivelOrigen, TipoPlantillaRequisitos? Capa, EfectoRequisito Efecto, string? BaseNormativa,
@@ -120,6 +122,7 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
     IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
     ICentrosQueryContext centrosContext,
+    ICatalogoBaseQueryContext catalogoContext,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerQueSeLePediraInboundQuery, Result<QueSeLePediraInboundDto>>
@@ -129,6 +132,10 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
 
     private static readonly Error PaisNoValido = Error.Crear(
         "QueSeLePedira.PaisNoValido", "El país es un código ISO 3166-1 alfa-2: dos letras.");
+
+    // Un único error para una Actividad o un riesgo inexistente y para uno retirado del catálogo base: no distingue entre ambos.
+    private static readonly Error ActividadORiesgoNoValido = Error.Crear(
+        "QueSeLePedira.ActividadORiesgoNoValido", "Alguna Actividad o algún riesgo no está en el catálogo base o está retirado.");
 
     public async Task<Result<QueSeLePediraInboundDto>> Handle(ObtenerQueSeLePediraInboundQuery request, CancellationToken cancellationToken)
     {
@@ -155,8 +162,9 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
 
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
             contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, cancellationToken);
-        return Result.Exito(Componer(
-            exigencias, contrato.CentroId, contrato.ClienteEmpresarialId, contrato.Id, contrato.Id, contrato.PaisEmpresaContratista));
+        return Result.Exito(await ComponerAsync(
+            exigencias, contrato.CentroId, contrato.ClienteEmpresarialId, contrato.Id, contrato.Id, contrato.PaisEmpresaContratista,
+            cancellationToken));
     }
 
     private async Task<Result<QueSeLePediraInboundDto>> DeUnContratoHipoteticoAsync(
@@ -180,21 +188,86 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
 
-        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(
-            Guid.Empty, centro.ClienteId, (request.ActividadIds ?? []).Distinct().ToList(), (request.RiesgoIds ?? []).Distinct().ToList());
+        // Como al añadirlas a un contrato (ActividadContrato.Anadir, RiesgoContrato.Proponer): una Actividad o un riesgo retirado del
+        // catálogo base, o que no existe, no se simula. Un único error, que no distingue entre ambos.
+        var actividadIds = (request.ActividadIds ?? []).Distinct().ToList();
+        var riesgoIds = (request.RiesgoIds ?? []).Distinct().ToList();
+        if (!await SeAdmitenAsync(actividadIds, riesgoIds, cancellationToken))
+            return Result.Fallo<QueSeLePediraInboundDto>(ActividadORiesgoNoValido);
+
+        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteId, actividadIds, riesgoIds);
         var exigencias = await ValoradorRequisitoInbound.ExigidosDeUnContratoHipoteticoAsync(
             plantillasContext, tiposContext, centroId, hipotetico, hoy, cancellationToken);
-        return Result.Exito(Componer(exigencias, centroId, centro.ClienteId, null, hipotetico.Id, pais));
+        return Result.Exito(await ComponerAsync(exigencias, centroId, centro.ClienteId, null, hipotetico.Id, pais, cancellationToken));
     }
 
-    private static QueSeLePediraInboundDto Componer(
-        ExigenciasDelCentro exigencias, Guid centroId, Guid clienteEmpresarialId, Guid? contratoAccesoId, Guid contratoParaResolver,
-        string? pais) =>
-        new(centroId, clienteEmpresarialId, contratoAccesoId, pais,
-            Mapear(exigencias, exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Empresa, null)),
-            Mapear(exigencias, exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Trabajador, null)));
+    /// <summary>
+    /// Si todas las Actividades y todos los riesgos pedidos están en el catálogo base y se admiten en un contrato, con la misma
+    /// definición que <see cref="ActividadContrato.Anadir"/> y <see cref="RiesgoContrato.Proponer"/>.
+    /// </summary>
+    private async Task<bool> SeAdmitenAsync(IReadOnlyList<Guid> actividadIds, IReadOnlyList<Guid> riesgoIds, CancellationToken cancellationToken)
+    {
+        if (actividadIds.Count > 0)
+        {
+            var actividades = await catalogoContext.CatalogoActividades.Where(a => actividadIds.Contains(a.Id)).ToListAsync(cancellationToken);
+            var admitidas = actividades.Where(ActividadContrato.PuedeAnadirse).Select(a => a.Id).ToHashSet();
+            if (!actividadIds.All(admitidas.Contains))
+                return false;
+        }
 
-    private static IReadOnlyList<RequisitoQueSePideDto> Mapear(ExigenciasDelCentro exigencias, IReadOnlyList<RequisitoEfectivo> pedidos) =>
+        if (riesgoIds.Count > 0)
+        {
+            var riesgos = await catalogoContext.CatalogoRiesgos.Where(r => riesgoIds.Contains(r.Id)).ToListAsync(cancellationToken);
+            var admitidos = riesgos.Where(RiesgoContrato.PuedeProponerse).Select(r => r.Id).ToHashSet();
+            if (!riesgoIds.All(admitidos.Contains))
+                return false;
+        }
+
+        return true;
+    }
+
+    private async Task<QueSeLePediraInboundDto> ComponerAsync(
+        ExigenciasDelCentro exigencias, Guid centroId, Guid clienteEmpresarialId, Guid? contratoAccesoId, Guid contratoParaResolver,
+        string? pais, CancellationToken cancellationToken)
+    {
+        var empresa = exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Empresa, null);
+        var trabajadores = exigencias.Pedidos(contratoParaResolver, pais, EntidadRequisito.Trabajador, null);
+        var fundamentos = await FundamentosDeLaBaseAsync(empresa.Concat(trabajadores), cancellationToken);
+        return new QueSeLePediraInboundDto(
+            centroId, clienteEmpresarialId, contratoAccesoId, pais, Mapear(exigencias, empresa, fundamentos),
+            Mapear(exigencias, trabajadores, fundamentos));
+    }
+
+    /// <summary>
+    /// El fundamento de cada requisito del catálogo base que adoptan los niveles pedidos, por la misma vía que el resto del código
+    /// lee el catálogo base. Se lee aunque el requisito de base se haya retirado después: el nivel lo adoptó y su norma sigue
+    /// siendo la que lo funda.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> FundamentosDeLaBaseAsync(
+        IEnumerable<RequisitoEfectivo> pedidos, CancellationToken cancellationToken)
+    {
+        var ids = pedidos.SelectMany(r => r.Niveles).Select(n => n.Requisito?.RequisitoBaseId).OfType<Guid>().Distinct().ToList();
+        if (ids.Count == 0)
+            return new Dictionary<Guid, string>();
+        var filas = await catalogoContext.CatalogoRequisitosBase
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.Fundamento })
+            .ToListAsync(cancellationToken);
+        return filas.ToDictionary(f => f.Id, f => f.Fundamento);
+    }
+
+    /// <summary>
+    /// La base normativa de un nivel: la que cita el requisito de la plantilla, si la informa (texto libre y opcional) y, si no, el
+    /// fundamento del requisito del catálogo base que adopta, que es obligatorio: todo requisito N1 o N2 adopta uno. Nula en un
+    /// nivel que no cita ninguna y no adopta ninguno (un requisito propio o una exigencia del Cliente empresarial) y en el que
+    /// añade un ajuste «Incluir».
+    /// </summary>
+    private static string? BaseNormativaDe(NivelExigido nivel, IReadOnlyDictionary<Guid, string> fundamentos) =>
+        nivel.Requisito?.BaseNormativa
+        ?? (nivel.Requisito?.RequisitoBaseId is { } baseId ? fundamentos.GetValueOrDefault(baseId) : null);
+
+    private static IReadOnlyList<RequisitoQueSePideDto> Mapear(
+        ExigenciasDelCentro exigencias, IReadOnlyList<RequisitoEfectivo> pedidos, IReadOnlyDictionary<Guid, string> fundamentos) =>
         pedidos
             .Select(r =>
             {
@@ -203,7 +276,7 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
                 var admiteTolerancia = tipo is not null && ReglaToleranciaRequisito.AdmiteTolerancia(tipo);
                 var niveles = r.Niveles
                     .Select(n => new NivelQueSePideDto(
-                        n.NivelOrigen, n.Capa, EfectoDe(n.BloqueaAcceso, n.BloqueaPago), n.Requisito?.BaseNormativa,
+                        n.NivelOrigen, n.Capa, EfectoDe(n.BloqueaAcceso, n.BloqueaPago), BaseNormativaDe(n, fundamentos),
                         n.Requisito?.ReferenciaNormativa, n.Vigencias, admiteTolerancia ? n.ToleranciaDias : 0))
                     .OrderBy(n => n.NivelOrigen).ThenBy(n => n.Capa)
                     .ToList();

@@ -37,6 +37,7 @@ public class ObtenerQueSeLePediraInboundTests
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
     private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly CentrosQueryContextFalso _centros = new();
+    private readonly CatalogoBaseQueryContextFalso _catalogo = new();
     private readonly Centro _centro;
     private readonly ContratoAcceso _contrato;
     private readonly ActividadCatalogo _actividad = new("montaje-de-andamios", "Montaje de andamios");
@@ -87,6 +88,8 @@ public class ObtenerQueSeLePediraInboundTests
         Requisito(delRiesgo, _arnes, bloqueaAcceso: false);
         _plantillas.Plantillas.Add(delRiesgo);
 
+        _catalogo.Actividades.Add(_actividad);
+        _catalogo.Riesgos.Add(_riesgo);
         _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, _actividad, _usuario));
         var riesgoDelContrato = RiesgoContrato.Proponer(_contrato.Id, _riesgo, _usuario);
         riesgoDelContrato.Validar(_usuario, Ahora.UtcDateTime);
@@ -145,7 +148,7 @@ public class ObtenerQueSeLePediraInboundTests
 
         hipotetico.ContratoAccesoId.Should().BeNull();
         hipotetico.CentroId.Should().Be(_centro.Id);
-        hipotetico.ClienteEmpresarialId.Should().Be(_cliente, "sale del titular del Centro");
+        hipotetico.ClienteEmpresarialId.Should().Be(_cliente, "sale del Cliente empresarial del Centro");
         hipotetico.Should().BeEquivalentTo(guardado, o => o.Excluding(d => d.ContratoAccesoId));
     }
 
@@ -182,6 +185,7 @@ public class ObtenerQueSeLePediraInboundTests
         var tipo = Tipo("Formación en atrapamientos", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
         Requisito(plantilla, tipo);
         _plantillas.Plantillas.Add(plantilla);
+        _catalogo.Riesgos.Add(otroRiesgo);
         _contratos.ListaRiesgos.Add(RiesgoContrato.Proponer(_contrato.Id, otroRiesgo, _usuario));
 
         var guardado = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
@@ -204,6 +208,68 @@ public class ObtenerQueSeLePediraInboundTests
             (NivelExigencia.N1, TipoPlantillaRequisitos.PorActividad), (NivelExigencia.N3, TipoPlantillaRequisitos.DeCentro));
         formacion.BaseNormativa.Should().Be("Ley 31/1995, art. 19", "la del nivel más exigente que la cita");
         formacion.Niveles.Single(n => n.Capa == TipoPlantillaRequisitos.DeCentro).BaseNormativa.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_N1_sin_base_normativa_propia_devuelve_el_Fundamento_del_requisito_de_base_que_adopta()
+    {
+        var examen = Tipo("Reconocimiento médico específico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(_plantillaCentro, examen, OrigenRequisito.LegalN1, baseNormativa: null);
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        var requisito = dto.Trabajadores.Single(r => r.TipoDocumentoId == examen.Id);
+        requisito.NivelOrigen.Should().Be(NivelExigencia.N1);
+        requisito.BaseNormativa.Should().Be(FundamentoDe(examen), "sin base normativa en la plantilla, la del requisito de base");
+        requisito.Niveles.Should().ContainSingle().Which.BaseNormativa.Should().Be(FundamentoDe(examen));
+        // Y si la plantilla cita la suya, gana ella y no el fundamento: son textos distintos.
+        var carne = dto.Trabajadores.Single(r => r.TipoDocumentoId == _carne.Id);
+        carne.BaseNormativa.Should().Be(BaseDelCarne).And.NotBe(FundamentoDe(_carne));
+    }
+
+    [Fact]
+    public async Task El_Fundamento_se_lee_tambien_del_requisito_de_base_retirado_despues_de_adoptarlo()
+    {
+        var examen = Tipo("Reconocimiento médico específico", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(_plantillaCentro, examen, OrigenRequisito.LegalN1, baseNormativa: null);
+        _catalogo.Requisitos.Single(r => r.Fundamento == FundamentoDe(examen)).Retirar();
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        dto.Trabajadores.Single(r => r.TipoDocumentoId == examen.Id).BaseNormativa.Should().Be(FundamentoDe(examen));
+    }
+
+    [Fact]
+    public async Task Una_Actividad_o_un_riesgo_retirado_o_inexistente_se_rechaza_con_un_unico_error_en_un_contrato_hipotetico()
+    {
+        var actividadRetirada = new ActividadCatalogo("desmontaje-de-andamios", "Desmontaje de andamios");
+        actividadRetirada.Retirar();
+        var riesgoRetirado = RiesgoCatalogo.Nuevo("golpe-por-objeto", "Golpe por objeto");
+        riesgoRetirado.Retirar();
+        _catalogo.Actividades.Add(actividadRetirada);
+        _catalogo.Riesgos.Add(riesgoRetirado);
+
+        var peticiones = new[]
+        {
+            ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id, [_actividad.Id, actividadRetirada.Id]),
+            ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id, [_actividad.Id], [_riesgo.Id, riesgoRetirado.Id]),
+            ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id, [Guid.NewGuid()]),
+            ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id, riesgoIds: [Guid.NewGuid()]),
+        };
+
+        var errores = new List<Error>();
+        foreach (var peticion in peticiones)
+        {
+            var resultado = await Pedir(peticion);
+            resultado.EsFallido.Should().BeTrue();
+            errores.Add(resultado.Error);
+        }
+
+        errores.Select(e => e.Codigo).Distinct().Should().ContainSingle("no distingue retirada de inexistente")
+            .Which.Should().Be("QueSeLePedira.ActividadORiesgoNoValido");
+        errores.Select(e => e.Mensaje).Distinct().Should().ContainSingle();
+        (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro.Id, [_actividad.Id], [_riesgo.Id]))).EsExitoso
+            .Should().BeTrue("las activas siguen admitiéndose");
     }
 
     [Fact]
@@ -420,7 +486,7 @@ public class ObtenerQueSeLePediraInboundTests
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerQueSeLePediraInboundQueryHandler(
-            _contratos, _plantillasConsulta, _tipos, _centros, alcance ?? new AlcanceDatosServiceFalso(),
+            _contratos, _plantillasConsulta, _tipos, _centros, _catalogo, alcance ?? new AlcanceDatosServiceFalso(),
             puerta ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(peticion, CancellationToken.None);
     }
@@ -433,18 +499,27 @@ public class ObtenerQueSeLePediraInboundTests
         return tipo;
     }
 
-    private static RequisitoPlantilla Requisito(
+    private RequisitoPlantilla Requisito(
         PlantillaRequisitos plantilla, TipoDocumento tipo, OrigenRequisito origen = OrigenRequisito.PropioTenant, bool bloqueaAcceso = true,
         bool bloqueaPago = false, string? baseNormativa = null, DestinatarioRequisito sePideA = DestinatarioRequisito.Todos)
     {
-        // Un requisito legal adopta uno del catálogo base de su nivel (CA-3, CA-7); los demás son propios o exigencias del Cliente.
+        // Un requisito legal adopta uno del catálogo base de su nivel (CA-3, CA-7), cuyo fundamento es un texto distinto de la base
+        // normativa de la plantilla; los demás son propios o exigencias del Cliente empresarial.
         var requisitoBase = origen == OrigenRequisito.LegalN1
-            ? new RequisitoBase($"base-{Guid.NewGuid():N}", "Requisito de base", baseNormativa ?? "Norma", NivelExigencia.N1)
+            ? new RequisitoBase($"base-{Guid.NewGuid():N}", "Requisito de base", FundamentoDe(tipo), NivelExigencia.N1)
             : null;
+        if (requisitoBase is not null)
+            _catalogo.Requisitos.Add(requisitoBase);
         return plantilla.AnadirRequisito(tipo, requisitoBase, new AtributosRequisito(
             origen, ModoVigenciaRequisito.LaPoneElDocumento, null, null, bloqueaAcceso, null, sePideA, TiposContratacion.Todos, [],
-            AmbitoDocumentoRequisito.GeneralTec) { BloqueaPago = bloqueaPago, BaseNormativa = baseNormativa });
+            AmbitoDocumentoRequisito.GeneralTec)
+        {
+            BloqueaPago = bloqueaPago,
+            BaseNormativa = baseNormativa,
+        });
     }
+
+    private static string FundamentoDe(TipoDocumento tipo) => $"Fundamento del catálogo base de {tipo.Nombre}";
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
     {
