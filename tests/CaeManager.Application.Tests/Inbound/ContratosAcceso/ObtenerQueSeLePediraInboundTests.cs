@@ -121,7 +121,8 @@ public class ObtenerQueSeLePediraInboundTests
     {
         var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            _contratos, _plantillasConsulta, _tipos, _centro.Id, [_contrato], Dia, CancellationToken.None);
+            _contratos, _plantillasConsulta, _tipos, _centro.Id, [_contrato], Dia, ignorarInicioDelContrato: false,
+            CancellationToken.None);
 
         foreach (var (entidad, devuelto) in new[]
                  { (EntidadRequisito.Empresa, dto.EmpresaContratista), (EntidadRequisito.Trabajador, dto.Trabajadores) })
@@ -150,6 +151,91 @@ public class ObtenerQueSeLePediraInboundTests
         hipotetico.CentroId.Should().Be(_centro.Id);
         hipotetico.ClienteEmpresarialId.Should().Be(_cliente, "sale del Cliente empresarial del Centro");
         hipotetico.Should().BeEquivalentTo(guardado, o => o.Excluding(d => d.ContratoAccesoId));
+    }
+
+    [Fact]
+    public async Task De_un_contrato_guardado_no_cuenta_una_Actividad_cerrada_antes_de_hoy()
+    {
+        // B15b-5 L3, como en la aptitud: la Actividad se cerró ayer, 16/11/2026, con último día ayer.
+        _contratos.ListaActividades.Single()
+            .Cerrar(_contrato, Dia.AddDays(-1), "Fin de los trabajos", _usuario, Ahora.UtcDateTime.AddDays(-1));
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id, "la Actividad ya no vale en el contrato");
+        dto.Trabajadores.Single(r => r.TipoDocumentoId == _formacion.Id).Niveles.Should()
+            .ContainSingle("solo queda el nivel de la capa del Centro");
+    }
+
+    [Fact]
+    public async Task De_un_contrato_guardado_que_aun_no_ha_empezado_pide_lo_de_sus_Actividades_como_si_empezara_hoy()
+    {
+        var futuro = ContratoFuturoConLaActividad();
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
+
+        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _carne.Id,
+            "IN-08 valora el contrato como si empezara hoy: su Actividad sin primer día propio cuenta");
+        dto.Trabajadores.Single(r => r.TipoDocumentoId == _formacion.Id).Niveles.Should()
+            .HaveCount(2, "la formación la piden la capa del Centro y la de la Actividad");
+    }
+
+    [Fact]
+    public async Task La_aptitud_del_mismo_contrato_que_aun_no_ha_empezado_no_cuenta_sus_Actividades()
+    {
+        var futuro = ContratoFuturoConLaActividad();
+
+        var aptitud = (await ValoradorRequisitoInbound.ExigidosAsync(
+                _contratos, _plantillasConsulta, _tipos, _centro.Id, [futuro], Dia, ignorarInicioDelContrato: false,
+                CancellationToken.None))
+            .De(futuro, EntidadRequisito.Trabajador, null);
+
+        aptitud.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
+            "en la aptitud, antes de que empiece el contrato su Actividad no vale en él");
+        aptitud.Should().Contain(r => r.TipoDocumentoId == _formacion.Id, "control: la capa del Centro sí se exige");
+    }
+
+    [Fact]
+    public async Task De_un_contrato_futuro_cuenta_la_Actividad_que_empieza_con_el_contrato_y_en_la_aptitud_no()
+    {
+        // Primer día propio = inicio del contrato (01/12/2026, hoy 17/11/2026): el mismo primer día efectivo que sin fecha propia.
+        var futuro = ContratoFuturoConLaActividad(conPrimerDiaIgualAlInicio: true);
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
+        var aptitud = (await ValoradorRequisitoInbound.ExigidosAsync(
+                _contratos, _plantillasConsulta, _tipos, _centro.Id, [futuro], Dia, ignorarInicioDelContrato: false,
+                CancellationToken.None))
+            .De(futuro, EntidadRequisito.Trabajador, null);
+
+        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _carne.Id,
+            "IN-08 valora las Actividades de un contrato futuro en su inicio, y esta empieza ese día");
+        aptitud.Should().NotContain(r => r.TipoDocumentoId == _carne.Id, "en la aptitud, hoy la Actividad aún no vale");
+    }
+
+    [Fact]
+    public async Task De_un_contrato_ya_empezado_no_cuenta_una_Actividad_que_empieza_manana()
+    {
+        _contratos.ListaActividades.Clear();
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _actividad, _usuario, Dia.AddDays(1), Dia));
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
+            "con el contrato ya empezado, IN-08 valora hoy y la Actividad empieza mañana");
+    }
+
+    /// <summary>
+    /// Un contrato guardado del mismo Centro que empieza dentro de 14 días, con la Actividad sin primer día propio o con primer día
+    /// propio igual al inicio del contrato.
+    /// </summary>
+    private ContratoAcceso ContratoFuturoConLaActividad(bool conPrimerDiaIgualAlInicio = false)
+    {
+        var futuro = ContratoAcceso.Crear(_cliente, _centro.Id, Guid.NewGuid(), Dia.AddDays(14), null, null);
+        _contratos.ListaContratos.Add(futuro);
+        _contratos.ListaActividades.Add(conPrimerDiaIgualAlInicio
+            ? ActividadContrato.Anadir(futuro, _actividad, _usuario, futuro.FechaInicio, Dia)
+            : ActividadContrato.Anadir(futuro.Id, _actividad, _usuario));
+        return futuro;
     }
 
     [Theory]

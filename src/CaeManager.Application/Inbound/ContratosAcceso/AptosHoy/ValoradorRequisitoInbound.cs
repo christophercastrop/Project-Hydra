@@ -188,17 +188,28 @@ internal static class ValoradorRequisitoInbound
     /// exigencias de su Cliente empresarial, las de sus Actividades y las de sus riesgos Validados, B-15b), los «No aplica» y los
     /// ajustes de esos contratos y las equivalencias activas de esos requisitos, con sus tipos de documento. Se leen también los
     /// requisitos que no bloquean: un ajuste «Modificar» puede hacer que bloqueen en un contrato; <see cref="ExigenciasDelCentro.De"/>
-    /// se queda con los niveles que bloquean con los valores del contrato.
+    /// se queda con los niveles que bloquean con los valores del contrato. Todo se valora en <paramref name="hoy"/>, la fecha de
+    /// valoración: las Actividades que cuentan en el contrato ese día (<see cref="ActividadCuentaEn"/>, B15b-5) y los ajustes y
+    /// «No aplica» vigentes ese día (<see cref="ResolucionRequisitosPorCapas"/>).
     /// </summary>
+    /// <param name="ignorarInicioDelContrato">
+    /// Falso en la aptitud, la portería, el informe de cumplimiento, la reclamación de requisitos (IN-52a) y las caducidades
+    /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound.ValorarCentroAsync</c>: no cuenta una Actividad que aún no vale en
+    /// el día valorado (<paramref name="hoy"/>; anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
+    /// empezado), igual que un ajuste que aún no ha empezado; con un día futuro cuentan las Actividades vigentes ese día. Cierto
+    /// solo en el simulador «qué se le pedirá» (IN-08): las Actividades de un contrato que aún no ha empezado se valoran en su
+    /// inicio (<see cref="ActividadCuentaEn"/>).
+    /// </param>
     public static async Task<ExigenciasDelCentro> ExigidosAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid centroId, IReadOnlyList<ContratoAcceso> contratos, DateOnly hoy,
-        CancellationToken cancellationToken)
+        bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         if (contratos.Count == 0)
             return ExigenciasDelCentro.Ninguna(hoy);
 
-        var capasPorContrato = await CapasPorContratoAsync(contratosContext, plantillasContext, centroId, contratos, cancellationToken);
+        var capasPorContrato = await CapasPorContratoAsync(
+            contratosContext, plantillasContext, centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken);
         return await LeerExigenciasAsync(
             plantillasContext, tiposContext, capasPorContrato, contratos.Select(c => c.Id).ToList(), hoy, cancellationToken);
     }
@@ -259,17 +270,22 @@ internal static class ValoradorRequisitoInbound
     /// empresariales con contratos en el mismo Centro es un caso irrepresentable, porque la FK (TenantId, CentroId,
     /// ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro lo impide y la titularidad del Centro es inmutable
     /// (cambiar de titular es un Centro nuevo). El filtro se mantiene, con sus tests, por si ese invariante cambia algún día.
-    /// Los requisitos de vehículo o máquina no entran.
+    /// Los requisitos de vehículo o máquina no entran. De las Actividades del contrato solo alcanzan las que cuentan en él en
+    /// <paramref name="fecha"/> (<see cref="ActividadCuentaEn"/>, B15b-5): una anulada, una cerrada antes de esa fecha, una que
+    /// empieza después no suman requisitos, ni una de un contrato que aún no ha empezado salvo con
+    /// <paramref name="ignorarInicioDelContrato"/> (IN-08).
     /// </summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasPorContratoAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext, Guid centroId,
-        IReadOnlyList<ContratoAcceso> contratos, CancellationToken cancellationToken)
+        IReadOnlyList<ContratoAcceso> contratos, DateOnly fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         var contratoIds = contratos.Select(c => c.Id).ToList();
+        var contratoPorId = contratos.ToDictionary(c => c.Id);
+        // Se leen enteras y se filtran en memoria con el dominio: la regla de vigencia tiene una sola definición.
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => contratoIds.Contains(a.ContratoAccesoId))
-                .Select(a => new { a.ContratoAccesoId, a.ActividadId })
                 .ToListAsync(cancellationToken))
+            .Where(a => ActividadCuentaEn(a, contratoPorId[a.ContratoAccesoId], fecha, ignorarInicioDelContrato))
             .ToLookup(a => a.ContratoAccesoId, a => a.ActividadId);
         var riesgos = (await contratosContext.RiesgosContrato.AsNoTracking()
                 .Where(r => contratoIds.Contains(r.ContratoAccesoId) && r.Validado)
@@ -284,8 +300,28 @@ internal static class ValoradorRequisitoInbound
     }
 
     /// <summary>
-    /// Lo que decide a qué capas alcanza un contrato, sea guardado o hipotético (IN-08): su Cliente empresarial, sus Actividades y sus
-    /// riesgos Validados.
+    /// Si una Actividad del contrato cuenta en él en <paramref name="fecha"/> (B15b-5): su ventana propia cubre ese día
+    /// (<see cref="ActividadContrato.EstaVigenteEn"/>: no anulada, ya empezada y sin acabar) y el contrato ya había empezado
+    /// (<see cref="ActividadContrato.PrimerDiaEfectivo"/>), porque antes de que empiece el contrato no vale nada en él. El fin y el
+    /// estado del contrato no se miran aquí: los decide quien elige los contratos (<see cref="ContratosQueCuentanAsync"/> en la
+    /// aptitud). Con un contrato ya empezado es la regla de la lectura del Tenant TEC (<c>app_inbound_tec_requerimientos</c>), que
+    /// solo lee contratos vigentes hoy; el test de paridad de integración la usa para cargar las capas del Tenant TCE.
+    /// Con <paramref name="ignorarInicioDelContrato"/> (solo el simulador «qué se le pedirá», IN-08) no se exige que el contrato haya
+    /// empezado: las Actividades de un contrato que aún no ha empezado se valoran en su <see cref="ContratoAcceso.FechaInicio"/>
+    /// (el más tardío entre <paramref name="fecha"/> y el inicio del contrato: lo que se le pedirá cuando empiece), así que una sin
+    /// primer día propio y una con primer día propio igual al inicio cuentan las dos. Con un contrato ya empezado, los dos modos dan
+    /// lo mismo y la fecha sigue siendo <paramref name="fecha"/>.
+    /// </summary>
+    internal static bool ActividadCuentaEn(
+        ActividadContrato actividad, ContratoAcceso contrato, DateOnly fecha, bool ignorarInicioDelContrato)
+    {
+        var dia = ignorarInicioDelContrato && contrato.FechaInicio > fecha ? contrato.FechaInicio : fecha;
+        return actividad.EstaVigenteEn(dia) && actividad.PrimerDiaEfectivo(contrato) <= dia;
+    }
+
+    /// <summary>
+    /// Lo que decide a qué capas alcanza un contrato, sea guardado o hipotético (IN-08): su Cliente empresarial, sus Actividades
+    /// (de uno guardado, las que cuentan en la fecha de valoración) y sus riesgos Validados.
     /// </summary>
     public sealed record ContratoParaCapas(
         Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados);
