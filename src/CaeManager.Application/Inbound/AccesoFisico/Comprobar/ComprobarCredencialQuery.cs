@@ -102,7 +102,8 @@ public record ComprobacionCredencialDto(
 /// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza de la
 /// comprobación (O0-1, decisión del 2026-11-25, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una
 /// fila de auditoría por comprobación admitida (con capacidad y en un Centro que se puede operar), sea cual sea su resultado,
-/// con el Centro, el resultado, la hora y quién comprobó, sin el token ni ningún dato del Trabajador.
+/// con el Centro, el resultado (y la marca de solo salida cuando la ofrece), la hora y quién comprobó, sin el token ni ningún
+/// dato del Trabajador.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<Result<ComprobacionCredencialDto>>;
@@ -173,26 +174,33 @@ public class ComprobarCredencialQueryHandler(
         var resultado = await ComprobarAsync(request, cancellationToken);
         // Sin capacidad, con un Centro fuera de alcance o no asignado, no hay traza: la denegación no escribe nada.
         if (resultado.EsExitoso)
-            await DejarTrazaAsync(request.CentroId, resultado.Valor.Resultado, cancellationToken);
+            await DejarTrazaAsync(request.CentroId, resultado.Valor, cancellationToken);
         return resultado;
     }
 
     /// <summary>
     /// La fila de esta comprobación (O0-1: una por comprobación): el Centro, el resultado, la hora y quién comprobó (Actor real
-    /// y Usuario simulado, como cualquier fila de auditoría). Ni el token, ni la credencial, ni el Trabajador: la fila sola no
+    /// y Usuario simulado, como cualquier fila de auditoría). Con <see cref="ComprobacionCredencialDto.SoloSalida"/>, además la
+    /// marca <c>"SoloSalida":true</c>: esa comprobación mostró el nombre y ofreció la salida, y sin la marca la fila sería igual
+    /// que la de una credencial que no vale y no mostró nada. Ni el token, ni la credencial, ni el Trabajador: la fila sola no
     /// nombra a la persona comprobada, aunque por el Centro y la hora se pueda cruzar con la entrada que se registre después
     /// (aviso al DPD de la decisión). La guarda el repositorio de las lecturas auditadas, que falla cerrado si el contexto
     /// tiene cambios ajenos pendientes.
     /// </summary>
-    private async Task DejarTrazaAsync(Guid centroId, ResultadoComprobacionCredencial resultado, CancellationToken cancellationToken)
+    private async Task DejarTrazaAsync(Guid centroId, ComprobacionCredencialDto comprobacion, CancellationToken cancellationToken)
     {
         var actor = await actorAuditoria.ObtenerAsync();
+        var resultado = comprobacion.Resultado.ToString();
+        // La marca solo aparece cuando es cierta: las demás filas siguen siendo {"Resultado":"..."}, como antes de O0-3b.
+        var datosDespues = comprobacion.SoloSalida
+            ? JsonSerializer.Serialize(new { Resultado = resultado, SoloSalida = true })
+            : JsonSerializer.Serialize(new { Resultado = resultado });
         var traza = new RegistroAuditoria(
             RegistroAuditoria.EntidadTipoComprobacionCredencial,
             centroId,
             RegistroAuditoria.AccionCredencialComprobada,
             datosAntes: null,
-            datosDespues: JsonSerializer.Serialize(new { Resultado = resultado.ToString() }),
+            datosDespues: datosDespues,
             usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
             tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),
             actorRealUsuarioId: actor.ActorRealUsuarioId,

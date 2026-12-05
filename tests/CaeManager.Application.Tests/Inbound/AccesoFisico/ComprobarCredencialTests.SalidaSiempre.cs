@@ -164,9 +164,10 @@ public partial class ComprobarCredencialTests
             .Should().Be(((string?)null, (Guid?)null, (string?)null, (DateOnly?)null, (Guid?)null, (Guid?)null), "ningún otro dato");
         dto.RequisitosPendientes.Should().BeEmpty();
         _registros.Filas.Should().ContainSingle("comprobar no escribe nada en la bitácora");
-        // Su fila de auditoría (O0-1) dice «credencial no válida», como cualquier otra que no vale, y nada del Trabajador.
+        // Su fila de auditoría (O0-1) dice «credencial no válida» con la marca de solo salida, que la separa de una comprobación
+        // que no mostró nada (esta mostró el nombre), y nada del Trabajador.
         var traza = _trazas.Filas.Should().ContainSingle().Subject;
-        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
         SinDatosDelTrabajador(traza, token);
     }
 
@@ -284,6 +285,8 @@ public partial class ComprobarCredencialTests
         Invalidar(caso);
 
         (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        // Sin la marca de solo salida: esta comprobación no mostró nada.
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
     }
 
     [Theory]
@@ -323,6 +326,8 @@ public partial class ComprobarCredencialTests
 
         (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
         (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        // Con la entrada abierta, la fila de la comprobación tampoco lleva la marca de solo salida.
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
     }
 
     [Fact]
