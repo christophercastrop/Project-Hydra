@@ -904,6 +904,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegenerarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
+        // Las credenciales de un contrato de acceso (pantallas del Gestor CAE): solo lectura. Los Trabajadores salen de las
+        // evidencias del contrato (H5) y su acceso hoy del mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos,
+        // evidencias, plantillas y tipos).
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         // Comprobar la credencial en el Centro (AF-05b): solo lectura. El Centro asignado a la portería (ControlAcceso), el
         // mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos, evidencias, plantillas y tipos) y la razón social
         // de la Empresa contratista del contrato que la proyección cita.
@@ -972,6 +979,14 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICatalogoBaseQueryContext"),
+        // «No aplica» de un requisito en un contrato (B-16): escribe la excepción (Requisitos), lee el requisito de una plantilla
+        // visible al que apunta y los «No aplica» vigentes del contrato (Q12), y comprueba que el documento de respaldo es un
+        // Documento operativo del Cliente empresarial del contrato (D-23). Todo es del Tenant TCE; no lee nada de otro Tenant.
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
+        ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
+        ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),

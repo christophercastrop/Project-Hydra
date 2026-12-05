@@ -10,10 +10,10 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.TieneAuto
 
 /// <summary>
 /// ¿Ha concedido el Tenant activo, como Tenant propietario que concede la autorización, alguna autorización de lectura documental que siga concedida
-/// (<see cref="AutorizacionLecturaDocumental.EstaVigenteEn"/>: sin revocar y dentro de su vigencia hoy)? Es la señal con la que la
-/// interfaz decide si el menú lateral enseña el grupo «Mis Clientes» (decisión D6 de la demo de Inbound,
-/// 2026-11-17: un Tenant ve el menú del Tenant TEC si tiene al menos una autorización concedida como Tenant propietario). Una
-/// autorización revocada, caducada o que todavía no ha empezado no cuenta.
+/// (<see cref="AutorizacionLecturaDocumental.EstaVigenteEn"/>: sin revocar y dentro de su vigencia hoy)? Fue la señal del grupo
+/// «Mis Clientes» del menú lateral (decisión D6 de la demo de Inbound, 2026-11-17) hasta que el bloqueo de usabilidad n.º 4
+/// (opción A, 2026-12-05) la sustituyó por <c>TieneContratoAccesoVinculadoQuery</c>; hoy no la despacha la interfaz y su retirada
+/// es B9-4. Una autorización revocada, caducada o que todavía no ha empezado no cuenta.
 ///
 /// <para>
 /// Presentación y nada más: no concede ni quita ninguna lectura. Las páginas del grupo se autorizan por su cuenta (hoy con

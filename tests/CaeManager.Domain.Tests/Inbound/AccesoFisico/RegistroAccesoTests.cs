@@ -177,7 +177,7 @@ public class RegistroAccesoTests
     public void Revocar_caducar_o_regenerar_conservan_el_Id_y_la_entrada_abierta_sigue_siendo_de_esa_credencial(string caso)
     {
         var credencial = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Usuario, Ocurrido.AddDays(-1));
+            new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"), Usuario, Ocurrido.AddDays(-1), serieAnterior: null);
         var sujeto = new RegistroAcceso.Sujeto(credencial.Id, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, credencial.SujetoNombre);
         var entrada = Registrar(sujeto: sujeto);
         switch (caso)
@@ -194,7 +194,7 @@ public class RegistroAccesoTests
         RegistroAcceso.EsEntradaAbiertaDeLaCredencial(salida, credencial.Id).Should().BeFalse("sin entrada abierta no hay salida");
 
         var reemitida = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(credencial.TenantOrigenId, credencial.TrabajadorOrigenId, "Ana Pérez", "12345678Z"), Usuario, Ocurrido);
+            new CredencialAcceso.Sujeto(credencial.TenantOrigenId, credencial.TrabajadorOrigenId, "Ana Pérez", "12345678Z"), Usuario, Ocurrido, serieAnterior: null);
         RegistroAcceso.EsEntradaAbiertaDeLaCredencial(entrada, reemitida.Id).Should().BeFalse("la reemitida es otra credencial");
     }
 
