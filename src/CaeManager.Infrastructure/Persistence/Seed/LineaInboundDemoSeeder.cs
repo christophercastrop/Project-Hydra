@@ -9,8 +9,9 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Infrastructure.Persistence.Seed;
 
 /// <summary>
-/// La línea Inbound del Producto Contratado del Tenant TCE de <see cref="InboundDemoSeeder"/>, la única fila de esa siembra
-/// que se escribe con el contexto de <b>bootstrap</b> (rol propietario) y no con el de tráfico.
+/// La línea Inbound del Producto Contratado de dos Tenants TCE de demostración, el de <see cref="InboundDemoSeeder"/> y el de
+/// <c>InboundVolumenSeeder</c>: la única fila de cada una de esas siembras que se escribe con el contexto de <b>bootstrap</b>
+/// (rol propietario) y no con el de tráfico.
 ///
 /// <para>
 /// <b>Por qué con bootstrap</b> (decisión de Chris, DECISION_LOG 2026-11-16, «identidad de la siembra de la línea Inbound»):
@@ -22,11 +23,17 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </para>
 ///
 /// <para>
-/// <b>Lo que acota la salida de RLS.</b> En el arranque, solo en Development y con las mismas claves que
-/// <see cref="InboundDemoSeeder"/>; en staging, solo por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/>,
-/// que pide el entorno confirmado a mano y se lanza con el servicio <c>migrador</c> (<see cref="ContratarLineaAsync"/>). En los dos casos,
-/// solo sobre el Tenant que esa siembra aprovisiona, localizado por su nombre y con el marcador de datos de demo (un Tenant
-/// real que se llamara igual no se toca); una sola fila, la línea Inbound vigente, dentro del
+/// <b>Lo que acota la salida de RLS.</b> Cada Tenant tiene sus claves y sus caminos:
+/// <list type="bullet">
+/// <item>El Tenant TCE de la siembra Inbound (<see cref="SeedAsync"/> y <see cref="ContratarLineaAsync"/>): en el arranque,
+/// solo en Development y con <c>DatosPrueba:Activo</c> y <see cref="InboundDemoSeeder.ClaveConfiguracion"/>; en staging, solo
+/// por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/>, que pide el entorno confirmado a mano y se
+/// lanza con el servicio <c>migrador</c>, sin <c>DatosPrueba:Activo</c>.</item>
+/// <item>El Tenant TCE de la siembra de volumen (<see cref="SeedVolumenAsync"/>): solo el arranque de Development, con
+/// <c>DatosPrueba:Activo</c> y <c>InboundVolumenSeeder.ClaveConfiguracion</c>; no tiene vía de staging.</item>
+/// </list>
+/// En todos los caminos, solo sobre el Tenant que esa siembra aprovisiona, localizado por su nombre y con el marcador de
+/// datos de demo (un Tenant real que se llamara igual no se toca); una sola fila, la línea Inbound vigente, dentro del
 /// <see cref="AmbitoTenantExplicito"/> de ese Tenant, que la sella; e idempotente: si el Tenant ya tiene una línea Inbound
 /// vigente o dada de baja no escribe nada. Aparte de localizar el Tenant, no lee ni escribe ninguna otra tabla (salvo el
 /// registro de auditoría que el interceptor añade a toda escritura) ni ningún otro Tenant.

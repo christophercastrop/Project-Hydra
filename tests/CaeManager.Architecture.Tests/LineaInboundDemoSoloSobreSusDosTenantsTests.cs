@@ -22,7 +22,8 @@ namespace CaeManager.Architecture.Tests;
 public class LineaInboundDemoSoloSobreSusDosTenantsTests
 {
     private const string Fichero = "LineaInboundDemoSeeder.cs";
-    private const string Nucleo = "ContratarLineaDeTenantAsync(";
+    private const string NombreNucleo = "ContratarLineaDeTenantAsync";
+    private const string Nucleo = NombreNucleo + "(";
 
     [Fact]
     public void El_nucleo_es_privado_y_solo_lo_llaman_las_dos_lineas_cada_una_con_la_constante_de_su_Tenant_TCE()
@@ -41,10 +42,13 @@ public class LineaInboundDemoSoloSobreSusDosTenantsTests
             ["InboundDemoSeeder.NombreTenantTce", "InboundVolumenSeeder.NombreTenantTce"],
             "la excepción de bootstrap cubre el Tenant TCE de la siembra Inbound y el de la de volumen: un tercer Tenant, o un " +
             "nombre que no sea su constante, es una ampliación que necesita su propia decisión");
-        Regex.Count(codigo, Regex.Escape(Nucleo)).Should().Be(3, "la declaración y las dos llamadas; ninguna más");
+        // Sin el paréntesis: una aparición cuenta aunque no sea una llamada, y un grupo de métodos
+        // (Func<...> n = ContratarLineaDeTenantAsync;) o un delegado dejaría pasar cualquier nombre de Tenant.
+        Regex.Count(codigo, @"\b" + NombreNucleo + @"\b")
+            .Should().Be(3, "la declaración y las dos llamadas, sin ninguna otra aparición del nombre (ni un grupo de métodos)");
 
         FicherosDeCodigo()
-            .Where(f => Path.GetFileName(f) != Fichero && Texto(f).Contains(Nucleo, StringComparison.Ordinal))
+            .Where(f => Path.GetFileName(f) != Fichero && Regex.IsMatch(Texto(f), @"\b" + NombreNucleo + @"\b"))
             .Select(Relativa)
             .Should().BeEmpty("el núcleo no se alcanza desde fuera de su fichero");
     }
@@ -62,6 +66,14 @@ public class LineaInboundDemoSoloSobreSusDosTenantsTests
 
         conjuntos.Should().Equal(["ProductosContratados", "SaveChangesAsync", "Tenants"],
             "lee el Tenant y escribe su línea Inbound; cualquier otra tabla con el rol propietario queda fuera de la excepción");
+        // La regex de arriba solo ve «dbContextBootstrap.X»: un alias (var c = dbContextBootstrap;) o un grupo de métodos de su
+        // contexto escribiría sin pasar por ella. Solo se admite como parámetro, seguido de un punto o como primer argumento
+        // de las dos funciones del propio fichero que lo reenvían; con eso quitado, no puede quedar ninguna aparición.
+        var residuo = Regex.Replace(codigo,
+            @"\bCaeManagerDbContext\s+dbContextBootstrap\b|\bdbContextBootstrap\s*\.|\bContratarLinea(?:DeTenant)?Async\(\s*dbContextBootstrap\s*,",
+            string.Empty);
+        residuo.Should().NotContain("dbContextBootstrap",
+            "el contexto de bootstrap solo aparece como parámetro, con un punto detrás o reenviado a las funciones del fichero: sin alias");
         Regex.Count(codigo, Regex.Escape("ProductosContratados.Add(")).Should().Be(1, "una sola escritura, en el núcleo");
         Regex.Count(codigo, Regex.Escape("AmbitoTenantExplicito.Establecer(")).Should().Be(1, "un solo ámbito, en el núcleo");
         codigo.Should().NotContain("IgnoreQueryFilters", "no sale del ámbito del Tenant que sella la fila");
