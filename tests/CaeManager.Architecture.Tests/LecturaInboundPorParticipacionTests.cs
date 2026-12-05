@@ -132,12 +132,13 @@ public class LecturaInboundPorParticipacionTests
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
-        // AlineaLecturaRequerimientosTecConCapas (B-15b) y LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
-        // X-2) son posteriores y parten del filtro por participación: lo comprueba la prueba de abajo.
+        // AlineaLecturaRequerimientosTecConCapas (B-15b), LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
+        // X-2) y RetirarConFechaAjustesYActividadesContrato (B15b-5) son posteriores y parten del filtro por participación: lo
+        // comprueba la prueba de abajo.
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
-            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias));
+            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato));
     }
 
     [Fact]
@@ -149,10 +150,14 @@ public class LecturaInboundPorParticipacionTests
         foreach (var migracion in new Migration[]
                  {
                      new AlineaLecturaRequerimientosTecConCapas(), new LecturaRequerimientosTecConInclusionesYEquivalencias(),
+                     new RetirarConFechaAjustesYActividadesContrato(),
                  })
         {
-            var up = SqlDe(migracion.UpOperations).Should().ContainSingle().Subject;
-            var down = SqlDe(migracion.DownOperations).Should().ContainSingle().Subject;
+            // B15b-5 trae además las sentencias de sus dos tablas: cuenta la única que toca la función.
+            static string DeLaFuncion(List<string> sql) =>
+                sql.Where(s => s.Contains("app_inbound_tec_requerimientos", StringComparison.Ordinal)).Should().ContainSingle().Subject;
+            var up = DeLaFuncion(SqlDe(migracion.UpOperations));
+            var down = DeLaFuncion(SqlDe(migracion.DownOperations));
 
             foreach (var sql in new[] { up, down })
             {

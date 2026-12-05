@@ -15,7 +15,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// inclusión (bloqueo de pago, ámbito del documento y criterio). Además de estas FK compuestas, la migración
 /// <c>AnadeEsquemaRequisitosB15</c> añade en SQL lo que EF no modela: la FK (<c>TenantId</c>, <c>RequisitoId</c>,
 /// <c>NivelOrigenRequisito</c>) con <c>ON UPDATE CASCADE</c>, como en <see cref="ExcepcionRequisitoConfiguration"/>, y las dos
-/// restricciones de exclusión que dejan un solo ajuste vigente por clave.
+/// restricciones de exclusión que dejan un solo ajuste vigente por clave; <c>RetirarConFechaAjustesYActividadesContrato</c>
+/// (B15b-5) las rehace sin contar los anulados y añade el disparador de retirar con fecha.
 /// </summary>
 public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<AjusteRequisitoContrato>
 {
@@ -86,6 +87,15 @@ public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<Aju
                 $"AND (\"{clase}\" = '{incluir}' OR \"{nameof(AjusteRequisitoContrato.Criterio)}\" IS NULL)");
             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Motivo", $"btrim(\"{nameof(AjusteRequisitoContrato.Motivo)}\") <> ''");
             t.HasCheckConstraint("CK_AjustesRequisitoContrato_Vigencia", $"\"{hasta}\" IS NULL OR \"{hasta}\" >= \"{desde}\"");
+            // B15b-5: la anulación va completa, con un motivo que no está en blanco. Qué se anula y que lo anulado no cambia lo
+            // impone el disparador de la migración RetirarConFechaAjustesYActividadesContrato.
+            var anulado = nameof(AjusteRequisitoContrato.AnuladoEnUtc);
+            var motivoAnulacion = nameof(AjusteRequisitoContrato.MotivoAnulacion);
+            t.HasCheckConstraint(
+                "CK_AjustesRequisitoContrato_AnulacionCompleta",
+                $"(\"{anulado}\" IS NULL) = (\"{nameof(AjusteRequisitoContrato.AnuladoPorUsuarioId)}\" IS NULL) " +
+                $"AND (\"{anulado}\" IS NULL) = (\"{motivoAnulacion}\" IS NULL) " +
+                $"AND (\"{motivoAnulacion}\" IS NULL OR btrim(\"{motivoAnulacion}\") <> '')");
         });
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Clase).HasConversion<string>().HasMaxLength(20);
@@ -98,6 +108,7 @@ public class AjusteRequisitoContratoConfiguration : IEntityTypeConfiguration<Aju
         // Como RequisitoPlantillaConfiguration: el ámbito por nombre y el criterio con el mismo tope.
         builder.Property(a => a.AmbitoDocumento).HasConversion<string>().HasMaxLength(30);
         builder.Property(a => a.Criterio).HasMaxLength(AtributosRequisito.LongitudMaximaCriterio);
+        builder.Property(a => a.MotivoAnulacion).HasMaxLength(AjusteRequisitoContrato.LongitudMaximaMotivoAnulacion);
 
         builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.RequisitoId });
         builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.TipoDocumentoId });

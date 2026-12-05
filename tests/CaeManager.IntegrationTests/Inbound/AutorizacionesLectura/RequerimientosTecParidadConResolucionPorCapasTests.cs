@@ -51,6 +51,12 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// vale"», 2026-12-03): no cambian lo que se pide. Fuera de la comparación, el modelo de contratación del Trabajador: la función
 /// devuelve la máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
+/// <para>
+/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): una Actividad cerrada es divergencia conocida, fijada en
+/// <see cref="Divergencia_conocida_una_Actividad_cerrada_la_exige_la_resolucion_y_la_funcion_ya_no"/>. Un ajuste anulado no se
+/// siembra aquí: la resolución en C# tampoco mira la anulación todavía (L1 y L3) y nadie anula hoy; lo que hace la función con
+/// él lo prueba <c>RequerimientosTecPorCapasBajoRuntimeTests</c>.
+/// </para>
 /// </summary>
 public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 {
@@ -147,9 +153,10 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         var soldadura = new ActividadCatalogo("x2p-soldadura", "Soldadura");
         var pintura = new ActividadCatalogo("x2p-pintura", "Pintura");
         var montaje = new ActividadCatalogo("x2p-montaje", "Montaje");
+        var demolicion = new ActividadCatalogo("x2p-demolicion", "Demolición");
         var altura = RiesgoCatalogo.Nuevo("x2p-caida-altura", "Caída en altura");
         var electrico = RiesgoCatalogo.Nuevo("x2p-electrico", "Riesgo eléctrico");
-        contexto.CatalogoActividades.AddRange(soldadura, pintura, montaje);
+        contexto.CatalogoActividades.AddRange(soldadura, pintura, montaje, demolicion);
         contexto.CatalogoRiesgos.AddRange(altura, electrico);
 
         var tipos = new Dictionary<string, TipoDocumento>();
@@ -173,7 +180,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
                      "incluido", "trabajador nacional", "trabajador extranjero", "n1 sin vencimiento", "modificado sin vencimiento",
                      "modificado vencido", "modificado borrado", "no aplica vencido", "no aplica borrado", "plantilla inactiva",
                      "requisito retirado", "equivalente activo 2", "incluido fija", "incluido futuro", "incluido vencido",
-                     "incluido borrado" })
+                     "incluido borrado", ActividadCerrada })
             Tipo(clave);
         foreach (var clave in new[] { "nacional", "extranjero", "empresa todos", "respaldo", "incluido empresa" })
             Tipo(clave, AmbitoAplicacion.Empresa);
@@ -251,8 +258,11 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         var deMontaje = PlantillaRequisitos.ParaActividad(montaje);
         Pedir(deMontaje, "plantilla inactiva", Basicos);
         deMontaje.Retirar();
+        // La Demolición del contrato de España se cierra al final de la siembra (B15b-5): divergencia conocida.
+        var deDemolicion = PlantillaRequisitos.ParaActividad(demolicion);
+        Pedir(deDemolicion, ActividadCerrada, Basicos);
         contexto.PlantillasRequisitos.AddRange(deCentro, deCliente, deOtroCliente, deSoldadura, dePintura, deAltura, deElectrico,
-            deMontaje);
+            deMontaje, deDemolicion);
 
         ContratoAcceso Contrato(Guid empresaContratista, string? pais, Guid tenantContratista)
         {
@@ -281,11 +291,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         alturaEspana.Validar(_usuarioTce, DateTime.UtcNow);
         var alturaOtroTec = RiesgoContrato.Proponer(delOtroTec.Id, altura, _usuarioTce);
         alturaOtroTec.Validar(_usuarioTce, DateTime.UtcNow);
+        var actividadCerrada = ActividadContrato.Anadir(espana.Id, demolicion, _usuarioTce);
         contexto.ActividadesContrato.AddRange(
             ActividadContrato.Anadir(espana.Id, soldadura, _usuarioTce),
             ActividadContrato.Anadir(espana.Id, montaje, _usuarioTce),
             ActividadContrato.Anadir(francia.Id, pintura, _usuarioTce),
-            ActividadContrato.Anadir(delOtroTec.Id, soldadura, _usuarioTce));
+            ActividadContrato.Anadir(delOtroTec.Id, soldadura, _usuarioTce),
+            actividadCerrada);
         contexto.RiesgosContrato.AddRange(alturaEspana, alturaOtroTec, RiesgoContrato.Proponer(espana.Id, electrico, _usuarioTce));
 
         var requisitos = await contexto.RequisitosPlantilla.ToDictionaryAsync(r => r.Id);
@@ -377,8 +389,11 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         // fuerza con la identidad propietaria, que no pasa por el dominio; los borrados no llegan al dominio por el filtro global.
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
+        // Desde B15b-5 la base tampoco deja cambiar los valores ni las fechas de un ajuste ya empezado (D-1 a): se quita su
+        // disparador solo para forzarlos. La Actividad cerrada usa la transición normal, que su disparador sí admite.
         await using var forzar = new NpgsqlCommand(
             """
+            ALTER TABLE "AjustesRequisitoContrato" DISABLE TRIGGER "TR_AjustesRequisitoContrato_RetirarConFecha";
             UPDATE "AjustesRequisitoContrato" SET "VigenciaMeses" = 24, "ToleranciaDias" = 30, "BloqueaAcceso" = false WHERE "Id" = @relaja;
             UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'LaPoneElDocumento', "VigenciaMeses" = NULL WHERE "Id" = @incomparable;
             UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'SinVencimiento', "VigenciaMeses" = NULL WHERE "Id" = @n1SinVencimiento;
@@ -386,6 +401,11 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             UPDATE "AjustesRequisitoContrato" SET "EstaEliminado" = true WHERE "Id" = @borrado;
             UPDATE "AjustesRequisitoContrato" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido WHERE "Id" = @incluidoVencido;
             UPDATE "AjustesRequisitoContrato" SET "EstaEliminado" = true WHERE "Id" = @incluidoBorrado;
+            ALTER TABLE "AjustesRequisitoContrato" ENABLE TRIGGER "TR_AjustesRequisitoContrato_RetirarConFecha";
+            UPDATE "ActividadesContrato"
+               SET "CerradaEnUtc" = now(), "CerradaPorUsuarioId" = @usuario, "MotivoCierre" = 'Fin de los trabajos',
+                   "VigenteHasta" = @hastaVencido
+             WHERE "Id" = @actividadCerrada;
             UPDATE "ExcepcionesRequisito" SET "VigenteDesde" = @desdeVencido, "VigenteHasta" = @hastaVencido
              WHERE "ContratoAccesoId" = @espana AND "RequisitoId" = @noAplicaVencido;
             UPDATE "ExcepcionesRequisito" SET "EstaEliminado" = true
@@ -401,11 +421,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         forzar.Parameters.AddWithValue("espana", espana.Id);
         forzar.Parameters.AddWithValue("noAplicaVencido", _requisitos["no aplica vencido"]);
         forzar.Parameters.AddWithValue("noAplicaBorrado", _requisitos["no aplica borrado"]);
+        forzar.Parameters.AddWithValue("usuario", _usuarioTce);
+        forzar.Parameters.AddWithValue("actividadCerrada", actividadCerrada.Id);
         // Días de margen a los dos lados: el día de la función sale de now() en Madrid.
         forzar.Parameters.AddWithValue("desdeVencido", _hoy.AddDays(-10));
         forzar.Parameters.AddWithValue("hastaVencido", _hoy.AddDays(-5));
-        (await forzar.ExecuteNonQueryAsync()).Should().Be(11,
-            "cinco «Modificar», dos «Incluir» y dos «No aplica» por requisito, para todos y para Pilar");
+        (await forzar.ExecuteNonQueryAsync()).Should().Be(12,
+            "cinco «Modificar», dos «Incluir», una Actividad cerrada y dos «No aplica» por requisito, para todos y para Pilar");
 
         (_espana, _francia, _sinPais, _delOtroTec) = (espana.Id, francia.Id, sinPais.Id, delOtroTec.Id);
     }
@@ -592,6 +614,33 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
             f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos["incluido"] && f.CapaPlantilla == CapaIncluidoEnContrato);
     }
 
+    /// <summary>
+    /// Divergencia conocida, fijada en vez de omitida (un <c>Skip</c> nuevo solo cabe por entorno,
+    /// <c>SkipsDeTestsCongeladosTests</c>): desde B15b-5 la función solo cuenta las Actividades del contrato vigentes hoy y sin
+    /// anular, y la Demolición del contrato de España se cerró hace cinco días; la resolución en C# todavía no mira el periodo
+    /// ni el cierre de una Actividad (su selección de capas, copia de <c>ValoradorRequisitoInbound</c>, lee todas), así que sigue
+    /// exigiendo su nivel. Hoy la aptitud del Tenant TCE pide lo que el Tenant TEC ya no ve, en el sentido que falla cerrado.
+    /// Cuando la aptitud filtre por vigencia de la Actividad (L3), este test se pone en rojo: se invierte la primera aserción y
+    /// se quita el filtro de <see cref="Resolver"/>.
+    /// </summary>
+    [Fact]
+    public async Task Divergencia_conocida_una_Actividad_cerrada_la_exige_la_resolucion_y_la_funcion_ya_no()
+    {
+        var datos = await CargarComoTceAsync(_tec.Id);
+        var espana = datos.Contratos.Single(c => c.Id == _espana);
+        ResolverContrato(datos, espana, EntidadRequisito.Trabajador, sujetoId: null)
+            .Should().Contain(e => e.TipoDocumentoId == _tipos[ActividadCerrada],
+                "divergencia conocida B15b-5: la resolución aún no filtra por el periodo ni el cierre de la Actividad (L3)");
+
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        filas.Should().NotContain(f => f.TipoDocumentoId == _tipos[ActividadCerrada], "la Actividad se cerró y su fin ya pasó");
+        filas.Should().Contain(f => f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos["actividad"],
+            "control: una Actividad abierta del mismo contrato sigue contando");
+    }
+
+    /// <summary>La clave del requisito de la plantilla de la Actividad que se cierra en el contrato de España.</summary>
+    private const string ActividadCerrada = "actividad cerrada";
+
     /// <summary>La capa con que la función marca el nivel de un «Incluir» (la pantalla lo enseña como «Exigencia del contrato»).</summary>
     private const string CapaIncluidoEnContrato = "ExigenciaContrato";
 
@@ -643,6 +692,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     /// Los niveles que la resolución exige en cada contrato y entidad. Sin modelo de contratación, como la aptitud. El nivel de
     /// un «Incluir» no tiene requisito ni capa: se identifica por el ajuste vigente del contrato con ese tipo (la base admite uno
     /// solo) y lleva la capa con que lo marca la función. Los equivalentes son los tipos que cubren el nivel además del suyo.
+    /// Fuera, el nivel de la Actividad cerrada: divergencia conocida, fijada en
+    /// <see cref="Divergencia_conocida_una_Actividad_cerrada_la_exige_la_resolucion_y_la_funcion_ya_no"/>.
     /// </summary>
     private List<Nivel> Resolver(DatosTce datos, Guid? sujetoId) =>
     [
@@ -650,6 +701,7 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
            from entidad in Enum.GetValues<EntidadRequisito>()
            from efectivo in ResolverContrato(datos, contrato, entidad, sujetoId)
            from nivel in efectivo.Niveles
+           where nivel.Requisito?.Id != _requisitos[ActividadCerrada]
            select new Nivel(
                contrato.Id,
                nivel.Requisito is { } requisito ? Clave(requisito.Id) : Clave(Inclusion(datos, contrato.Id, efectivo.TipoDocumentoId)),

@@ -95,10 +95,23 @@ public sealed record AtributosInclusionRequisito(
 /// capas (<see cref="ResolucionRequisitosPorCapas"/>) cuentan los del contrato vigentes ese día; una modificación sobre un
 /// requisito que no alcanza al contrato no lo añade.
 /// </para>
+///
+/// <para>
+/// <b>Retirar con fecha, sin borrado (B15b-5, decisión del 2026-12-05; D-1 a: lo ya vivido es inmutable).</b> La migración
+/// <c>RetirarConFechaAjustesYActividadesContrato</c> lo impone ya en la base, por delante del dominio: un ajuste que aún no ha
+/// empezado se anula (<see cref="AnuladoEnUtc"/>, <see cref="AnuladoPorUsuarioId"/> y <see cref="MotivoAnulacion"/>, siempre
+/// juntos) y lo anulado no cambia ni cuenta, tampoco en las restricciones de exclusión; en uno ya empezado solo se mueve el fin,
+/// nunca a antes de hoy, y sus valores, su motivo y su inicio no cambian, así que cambiar uno vigente es acabarlo hoy y hacer otro
+/// desde mañana. Lo que dicen arriba <see cref="EditarModificacion"/>, <see cref="EditarInclusion"/> y <see cref="Retirar"/> sobre
+/// editar un ajuste vigente y sobre un ajuste futuro es anterior a esa decisión: el dominio todavía no anula ni rechaza esas
+/// ediciones, y la base sí.
+/// </para>
 /// </summary>
 public sealed class AjusteRequisitoContrato : EntidadBase
 {
     public const int LongitudMaximaMotivo = 500;
+
+    public const int LongitudMaximaMotivoAnulacion = 500;
 
     public Guid ContratoAccesoId { get; private set; }
 
@@ -156,6 +169,15 @@ public sealed class AjusteRequisitoContrato : EntidadBase
 
     /// <summary>Último día en que vale, o nulo si no tiene fin.</summary>
     public DateOnly? VigenteHasta { get; private set; }
+
+    /// <summary>Cuándo se anuló un ajuste que aún no había empezado; nulo si no está anulado.</summary>
+    public DateTime? AnuladoEnUtc { get; private set; }
+
+    /// <summary>Quién lo anuló; nulo si no está anulado.</summary>
+    public Guid? AnuladoPorUsuarioId { get; private set; }
+
+    /// <summary>Por qué se anuló; nulo si no está anulado.</summary>
+    public string? MotivoAnulacion { get; private set; }
 
     private AjusteRequisitoContrato()
     {
