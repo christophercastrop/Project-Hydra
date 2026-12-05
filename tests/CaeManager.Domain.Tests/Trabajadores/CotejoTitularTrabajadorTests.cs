@@ -191,6 +191,51 @@ public class CotejoTitularTrabajadorTests
     }
 
     [Fact]
+    public void Un_segundo_nombre_de_pila_en_un_solo_campo_no_coincide_si_el_Trabajador_tiene_dos_apellidos()
+    {
+        // Mismos gemelos, con todo el nombre en un solo campo: la palabra de más no se puede tomar por el segundo
+        // apellido, porque el Trabajador ya tiene los dos guardados.
+        var trabajador = Trabajador("José", "Martínez Ruiz", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar("JOSE LUIS MARTINEZ RUIZ", null, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+        CotejoTitularTrabajador.Cotejar("MARTINEZ RUIZ JOSE LUIS", null, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+        CotejoTitularTrabajador.Cotejar("JOSE", "MARTINEZ RUIZ SOTO", Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+    }
+
+    [Fact]
+    public void Una_palabra_de_mas_en_un_solo_campo_solo_vale_como_segundo_apellido_del_Trabajador_con_uno()
+    {
+        var trabajador = Trabajador("Juan", "García", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar("JUAN GARCIA LOPEZ", null, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.Coincide);
+    }
+
+    [Theory]
+    [InlineData("GARCIA LOPEZ", "JUAN")]
+    [InlineData("GARCIA", "JUAN")]
+    public void Nombre_y_apellidos_cambiados_de_campo_casan(string nombreLeido, string apellidosLeidos)
+    {
+        // Hay documentos que traen los dos campos al revés.
+        var trabajador = Trabajador("Juan", "García López", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar(nombreLeido, apellidosLeidos, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.Coincide);
+    }
+
+    [Fact]
+    public void Nombre_y_apellidos_cambiados_de_campo_no_casan_con_otra_persona()
+    {
+        var trabajador = Trabajador("Juan", "García López", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar("GARCIA LOPEZ", "PEDRO", Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+    }
+
+    [Fact]
     public void Mas_de_una_palabra_de_mas_no_coincide()
     {
         var trabajador = Trabajador("Juan", "García", Nacimiento);

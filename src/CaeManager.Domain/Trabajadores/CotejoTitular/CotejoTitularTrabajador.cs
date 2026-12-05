@@ -23,14 +23,14 @@ namespace CaeManager.Domain.Trabajadores.CotejoTitular;
 /// <list type="bullet">
 /// <item>Con nombre y apellidos leídos por separado, el nombre de pila leído tiene exactamente las palabras del
 /// Trabajador, y los apellidos leídos o están todos entre los del Trabajador (orden distinto, o uno solo de los dos)
-/// o contienen todos los del Trabajador con una sola palabra de más (el segundo apellido que no tiene guardado). Se
-/// prueba también con los dos campos cambiados, porque hay documentos que los traen al revés.</item>
+/// o, si el Trabajador tiene guardado un solo apellido, lo contienen con una sola palabra de más (el segundo apellido
+/// que no tiene guardado). Se prueba también con los dos campos cambiados, porque hay documentos que los traen al revés.</item>
 /// <item>Con todo en un solo campo, están todas las palabras del nombre de pila del Trabajador y, con las que quedan,
 /// la misma regla de apellidos.</item>
 /// </list>
 /// Hace falta al menos un apellido leído que case: el nombre de pila solo no basta. Un segundo nombre de pila leído
-/// que el Trabajador no tiene da «no coincide» si los campos vienen separados; en un solo campo no se distingue de un
-/// segundo apellido y se admite (una palabra de más como mucho).
+/// que el Trabajador no tiene da «no coincide», con los campos separados o en un solo campo, salvo que el Trabajador
+/// tenga un único apellido guardado: entonces una palabra de más se toma por el segundo apellido.
 /// </para>
 ///
 /// <para>
@@ -94,11 +94,15 @@ public static class CotejoTitularTrabajador
 
     /// <summary>
     /// Los apellidos leídos están todos entre los del Trabajador (orden distinto, o uno solo de los dos), o los del
-    /// Trabajador están todos entre los leídos con una sola palabra de más (el segundo apellido que no tiene guardado).
+    /// Trabajador están todos entre los leídos con una sola palabra de más, y solo si el Trabajador tiene guardado un
+    /// único apellido (la palabra de más es entonces el segundo apellido que no tiene guardado). Con dos o más
+    /// apellidos guardados no se admite ninguna palabra de más: no se puede distinguir de un segundo nombre de pila
+    /// (gemelos con la misma fecha), y dar por coincidente a otra persona es peor que pedir revisión.
     /// </summary>
     private static bool CasanApellidos(IReadOnlyList<PalabraNombre> leidos, IReadOnlyList<PalabraNombre> apellidos) =>
         leidos.Count > 0
-        && (QuitarContenidas(leidos, apellidos) is not null || QuitarContenidas(apellidos, leidos) is { Count: <= 1 });
+        && (QuitarContenidas(leidos, apellidos) is not null
+            || (apellidos.Count == 1 && QuitarContenidas(apellidos, leidos) is { Count: <= 1 }));
 
     /// <summary>
     /// Si cada palabra de <paramref name="buscadas"/> casa con una palabra distinta de <paramref name="en"/>, devuelve
