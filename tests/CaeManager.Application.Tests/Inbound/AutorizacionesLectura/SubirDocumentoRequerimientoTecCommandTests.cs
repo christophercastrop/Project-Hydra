@@ -18,7 +18,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
@@ -155,12 +155,28 @@ public class SubirDocumentoRequerimientoTecCommandTests
             _configuracion, usuario, new AutorizacionInboundQuePermite());
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
-            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
-            NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
+            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador, _registro);
         return (handler, mediador, lector);
     }
 
     private readonly SenalizadorFalso _senalizador = new();
+    private readonly RegistroQueAnota _registro = new();
+
+    /// <summary>Anota nivel, mensaje ya formateado y valores de cada entrada del log.</summary>
+    private sealed class RegistroQueAnota : ILogger<SubirDocumentoRequerimientoTecCommandHandler>
+    {
+        public List<(LogLevel Nivel, string Mensaje, IReadOnlyList<object?> Valores)> Entradas { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entradas.Add((logLevel, formatter(state, exception),
+                state is IReadOnlyList<KeyValuePair<string, object?>> pares
+                    ? pares.Where(p => p.Key != "{OriginalFormat}").Select(p => p.Value).ToList()
+                    : []));
+    }
 
     /// <summary>Anota las señales pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
     private sealed class SenalizadorFalso : ISenalizadorInbound
@@ -403,6 +419,24 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _senalizador.Senaladas.Should().ContainSingle("control: la señal se intentó");
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
+
+        // Mata: un catch vacío (el fallo no quedaría en ningún sitio) o meter en el mensaje algo más que el id del Documento.
+        var aviso = _registro.Entradas.Should().ContainSingle().Subject;
+        aviso.Nivel.Should().Be(LogLevel.Warning);
+        aviso.Valores.Should().Equal([mediador.IdDevuelto], "el único valor del mensaje es el id del Documento, que no es un dato personal");
+        aviso.Mensaje.Should().NotContain("Gómez Ara").And.NotContain("12345678Z").And.NotContain("clave-del-pdf");
+    }
+
+    [Fact]
+    public async Task Una_subida_con_senal_correcta_no_deja_avisos_en_el_log()
+    {
+        var requisito = Requisito("Formación en altura");
+        Autorizar(trabajadores: _asignado);
+        var (handler, _, _) = Montar();
+
+        (await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _registro.Entradas.Should().BeEmpty();
     }
 
     [Fact]

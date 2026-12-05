@@ -187,8 +187,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
             : await mediator.Send(Alta(tipo.Id, request), cancellationToken);
 
+        // Sin cancelación: el Documento ya está guardado, y cerrar la pestaña en este instante no debe perder el aviso.
         if (resultado.EsExitoso)
-            await SenalarAsync(resultado.Valor, cancellationToken);
+            await SenalarAsync(resultado.Valor, CancellationToken.None);
         return resultado;
     }
 
@@ -205,8 +206,8 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         }
         catch (Exception ex)
         {
-            // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta la siguiente subida de ese Documento;
-            // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
+            // shortcut: una señal fallida no se reemite nunca (la siguiente subida crea otro Documento con otro id), así que
+            // el Tenant TCE solo se entera al releer por X-1; mejorarlo con el barrido que reemita las que falten (#184).
             logger.LogWarning(ex, "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha.", documentoId);
         }
     }

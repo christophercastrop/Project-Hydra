@@ -42,18 +42,19 @@ public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenaliza
             return;
         }
 
-        await transaccion.CreateSavepointAsync(PuntoDeLaSenal, cancellationToken);
+        // Crear y liberar el punto, sin cancelación (como RecalculoEstadoEnLinea): una cancelación a mitad de esas sentencias
+        // abortaría la transacción del llamante sin punto al que volver, o dejaría el punto abierto.
+        await transaccion.CreateSavepointAsync(PuntoDeLaSenal, CancellationToken.None);
         try
         {
             await SenalarAsync(documentoId, cancellationToken);
+            await transaccion.ReleaseSavepointAsync(PuntoDeLaSenal, CancellationToken.None);
         }
         catch
         {
             await transaccion.RollbackToSavepointAsync(PuntoDeLaSenal, CancellationToken.None);
             throw;
         }
-
-        await transaccion.ReleaseSavepointAsync(PuntoDeLaSenal, cancellationToken);
     }
 
     private Task SenalarAsync(Guid documentoId, CancellationToken cancellationToken) =>
