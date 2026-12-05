@@ -195,12 +195,46 @@ public class ObtenerQueSeLePediraInboundTests
         aptitud.Should().Contain(r => r.TipoDocumentoId == _formacion.Id, "control: la capa del Centro sí se exige");
     }
 
-    /// <summary>Un contrato guardado del mismo Centro que empieza dentro de 14 días, con la Actividad sin primer día propio.</summary>
-    private ContratoAcceso ContratoFuturoConLaActividad()
+    [Fact]
+    public async Task De_un_contrato_futuro_cuenta_la_Actividad_que_empieza_con_el_contrato_y_en_la_aptitud_no()
+    {
+        // Primer día propio = inicio del contrato (01/12/2026, hoy 17/11/2026): el mismo primer día efectivo que sin fecha propia.
+        var futuro = ContratoFuturoConLaActividad(conPrimerDiaIgualAlInicio: true);
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
+        var aptitud = (await ValoradorRequisitoInbound.ExigidosAsync(
+                _contratos, _plantillasConsulta, _tipos, _centro.Id, [futuro], Dia, ignorarInicioDelContrato: false,
+                CancellationToken.None))
+            .De(futuro, EntidadRequisito.Trabajador, null);
+
+        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _carne.Id,
+            "IN-08 valora las Actividades de un contrato futuro en su inicio, y esta empieza ese día");
+        aptitud.Should().NotContain(r => r.TipoDocumentoId == _carne.Id, "en la aptitud, hoy la Actividad aún no vale");
+    }
+
+    [Fact]
+    public async Task De_un_contrato_ya_empezado_no_cuenta_una_Actividad_que_empieza_manana()
+    {
+        _contratos.ListaActividades.Clear();
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _actividad, _usuario, Dia.AddDays(1), Dia));
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
+            "con el contrato ya empezado, IN-08 valora hoy y la Actividad empieza mañana");
+    }
+
+    /// <summary>
+    /// Un contrato guardado del mismo Centro que empieza dentro de 14 días, con la Actividad sin primer día propio o con primer día
+    /// propio igual al inicio del contrato.
+    /// </summary>
+    private ContratoAcceso ContratoFuturoConLaActividad(bool conPrimerDiaIgualAlInicio = false)
     {
         var futuro = ContratoAcceso.Crear(_cliente, _centro.Id, Guid.NewGuid(), Dia.AddDays(14), null, null);
         _contratos.ListaContratos.Add(futuro);
-        _contratos.ListaActividades.Add(ActividadContrato.Anadir(futuro.Id, _actividad, _usuario));
+        _contratos.ListaActividades.Add(conPrimerDiaIgualAlInicio
+            ? ActividadContrato.Anadir(futuro, _actividad, _usuario, futuro.FechaInicio, Dia)
+            : ActividadContrato.Anadir(futuro.Id, _actividad, _usuario));
         return futuro;
     }
 

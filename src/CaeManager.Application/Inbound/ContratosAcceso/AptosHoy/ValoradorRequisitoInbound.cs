@@ -193,9 +193,12 @@ internal static class ValoradorRequisitoInbound
     /// «No aplica» vigentes ese día (<see cref="ResolucionRequisitosPorCapas"/>).
     /// </summary>
     /// <param name="ignorarInicioDelContrato">
-    /// Falso en la aptitud, la portería y el informe de cumplimiento: una Actividad de un contrato que aún no ha empezado no
-    /// cuenta. Cierto solo en el simulador «qué se le pedirá» (IN-08), que valora un contrato guardado como si empezara hoy
-    /// (<see cref="ActividadCuentaEn"/>).
+    /// Falso en la aptitud, la portería, el informe de cumplimiento, la reclamación de requisitos (IN-52a) y las caducidades
+    /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound.ValorarCentroAsync</c>: no cuenta una Actividad que aún no vale en
+    /// el día valorado (<paramref name="hoy"/>; anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
+    /// empezado), igual que un ajuste que aún no ha empezado; con un día futuro cuentan las Actividades vigentes ese día. Cierto
+    /// solo en el simulador «qué se le pedirá» (IN-08): las Actividades de un contrato que aún no ha empezado se valoran en su
+    /// inicio (<see cref="ActividadCuentaEn"/>).
     /// </param>
     public static async Task<ExigenciasDelCentro> ExigidosAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
@@ -303,13 +306,18 @@ internal static class ValoradorRequisitoInbound
     /// estado del contrato no se miran aquí: los decide quien elige los contratos (<see cref="ContratosQueCuentanAsync"/> en la
     /// aptitud). Con un contrato ya empezado es la regla de la lectura del Tenant TEC (<c>app_inbound_tec_requerimientos</c>), que
     /// solo lee contratos vigentes hoy; el test de paridad de integración la usa para cargar las capas del Tenant TCE.
-    /// Con <paramref name="ignorarInicioDelContrato"/> (solo el simulador «qué se le pedirá», IN-08, que valora un contrato como si
-    /// empezara hoy) no se mira si el contrato ya había empezado: cuenta la Actividad no anulada cuya ventana propia cubre ese día.
-    /// Con un contrato ya empezado, los dos modos dan lo mismo.
+    /// Con <paramref name="ignorarInicioDelContrato"/> (solo el simulador «qué se le pedirá», IN-08) no se exige que el contrato haya
+    /// empezado: las Actividades de un contrato que aún no ha empezado se valoran en su <see cref="ContratoAcceso.FechaInicio"/>
+    /// (el más tardío entre <paramref name="fecha"/> y el inicio del contrato: lo que se le pedirá cuando empiece), así que una sin
+    /// primer día propio y una con primer día propio igual al inicio cuentan las dos. Con un contrato ya empezado, los dos modos dan
+    /// lo mismo y la fecha sigue siendo <paramref name="fecha"/>.
     /// </summary>
     internal static bool ActividadCuentaEn(
-        ActividadContrato actividad, ContratoAcceso contrato, DateOnly fecha, bool ignorarInicioDelContrato) =>
-        actividad.EstaVigenteEn(fecha) && (ignorarInicioDelContrato || actividad.PrimerDiaEfectivo(contrato) <= fecha);
+        ActividadContrato actividad, ContratoAcceso contrato, DateOnly fecha, bool ignorarInicioDelContrato)
+    {
+        var dia = ignorarInicioDelContrato && contrato.FechaInicio > fecha ? contrato.FechaInicio : fecha;
+        return actividad.EstaVigenteEn(dia) && actividad.PrimerDiaEfectivo(contrato) <= dia;
+    }
 
     /// <summary>
     /// Lo que decide a qué capas alcanza un contrato, sea guardado o hipotético (IN-08): su Cliente empresarial, sus Actividades

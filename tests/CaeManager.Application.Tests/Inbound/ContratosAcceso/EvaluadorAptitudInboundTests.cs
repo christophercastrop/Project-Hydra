@@ -515,7 +515,17 @@ public class EvaluadorAptitudInboundTests
         ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, new DateOnly(2026, 12, 1), ignorarInicioDelContrato: false)
             .Should().BeTrue("desde el día en que empieza el contrato");
         ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: true).Should()
-            .BeTrue("el simulador «qué se le pedirá» valora el contrato como si empezara hoy");
+            .BeTrue("el simulador «qué se le pedirá» valora las Actividades de un contrato futuro en su inicio");
+        var conPrimerDiaAlInicio = ActividadContrato.Anadir(
+            futuro, new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios"), _usuario, futuro.FechaInicio, hoy);
+        ValoradorRequisitoInbound.ActividadCuentaEn(conPrimerDiaAlInicio, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeTrue("tiene el mismo primer día efectivo que la que no tiene primer día propio");
+        ValoradorRequisitoInbound.ActividadCuentaEn(conPrimerDiaAlInicio, futuro, hoy, ignorarInicioDelContrato: false).Should()
+            .BeFalse();
+        var despuesDelInicio = ActividadContrato.Anadir(
+            futuro, new ActividadCatalogo("izado-tardio", "Izado tardío"), _usuario, futuro.FechaInicio.AddDays(3), hoy);
+        ValoradorRequisitoInbound.ActividadCuentaEn(despuesDelInicio, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeFalse("IN-08 no enseña Actividades que empiezan después de la fecha de valoración");
     }
 
     private ActividadContrato ActividadDelContrato(ActividadCatalogo actividad, string caso)
