@@ -56,7 +56,8 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
 
         var siembra = () => InboundVolumenSeeder.SeedAsync(
             sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(), _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+            sp.GetRequiredService<IUserStore<ApplicationUser>>(), new AlmacenDeSiembraInboundEnMemoria(), _configuracion,
+            EntornoDePrueba.Desarrollo, NullLogger.Instance);
         await siembra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*sin el marcador de datos de demo*");
 
         await using var lectura = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();

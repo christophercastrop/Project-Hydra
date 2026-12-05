@@ -52,7 +52,8 @@ public class InboundVolumenGuardasTests
         // Con el contexto, el gestor de usuarios y el almacén de usuarios nulos: cualquier acceso a ellos antes de rechazar el
         // entorno sería una NullReferenceException y no la negativa.
         var siembra = () => InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(true, true), new Entorno(entorno),
+            NullLogger.Instance);
 
         await siembra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
     }
@@ -66,11 +67,36 @@ public class InboundVolumenGuardasTests
     {
         var resultado = default(ResultadoSiembraVolumenInbound);
         var siembra = async () => resultado = await InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
             NullLogger.Instance);
 
         await siembra.Should().NotThrowAsync();
         resultado.Should().BeNull("inerte: no devuelve nada ni toca la base");
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task Fuera_de_Development_la_linea_Inbound_de_volumen_lanza_antes_de_tocar_la_base(string entorno)
+    {
+        // Con el contexto de bootstrap nulo: cualquier acceso a él antes de rechazar el entorno sería una NullReferenceException.
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+
+        await linea.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
+    }
+
+    [Theory]
+    [InlineData("Production", false, true)]
+    [InlineData("Production", true, false)]
+    [InlineData("Development", false, true)]
+    [InlineData("Development", true, false)]
+    public async Task Sin_las_dos_claves_la_linea_Inbound_de_volumen_es_inerte_en_cualquier_entorno(string entorno, bool datosPrueba, bool volumen)
+    {
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno), NullLogger.Instance);
+
+        await linea.Should().NotThrowAsync("inerte: no toca la base, que aquí es nula");
     }
 
     [Fact]
