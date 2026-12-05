@@ -6,15 +6,15 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AvisoContratoNuevo> Registro
 
-@* Aviso de contratos de acceso nuevos desde la última sesión del Tenant TEC. Es un componente suelto: no está enganchado al
-   flujo de inicio de sesión (quien lo engancha decide dónde y cuándo se muestra). Confirmar y Rechazar son de B-09
-   (confirmación por Tenant TCE nuevo). *@
+@* Aviso de contratos de acceso nuevos desde la última sesión del Tenant TEC. Quien lo engancha decide dónde y cuándo se
+   muestra: hoy, AvisoContratoNuevoAlInicio en Inicio. Confirmar y Rechazar deciden el par con DecidirTenantTceCommand
+   (B-09b); Rechazar rechaza el par, que se puede revertir, y ningún contrato concreto. *@
 @if (Aviso is { } a)
 {
     <Modal Visible="Visible" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
            Sobretitulo="@Textos["AvSobretitulo"]"
            Titulo="@(a.Contratos == 1 ? Textos["AvTituloUno", a.Cliente] : Textos["AvTitulo", a.Cliente, a.Contratos])"
-           Subtitulo="@Textos["AvFechaPor", PresentacionTenantTec.Fecha(a.Fecha), a.Por]"
+           Subtitulo="@(a is { Fecha: { } fecha, Por: { } por } ? Textos["AvFechaPor", PresentacionTenantTec.Fecha(fecha), por].Value : null)"
            Aviso="@(_error is null ? null : AvisoDeError)">
         <ChildContent>
             <div class="av-cuerpo">
@@ -30,12 +30,28 @@
                     </div>
                 }
 
-                <dl class="av-resumen">
-                    <div><dt>@Textos["AvTipo"]</dt><dd>@a.Tipo</dd></div>
-                    <div><dt>@Textos["AvVigencia"]</dt><dd>@a.Vigencia</dd></div>
-                    <div><dt>@Textos["AvActividades"]</dt><dd>@a.Actividades</dd></div>
-                    <div><dt>@Textos["AvEntran"]</dt><dd>@a.Entran</dd></div>
-                </dl>
+                @* Lo que la lectura vinculada no da (null) no se enseña: una fila vacía o un cero afirmarían algo falso. *@
+                @if (a.Tipo is not null || a.Vigencia is not null || a.Actividades is not null || a.Entran is not null)
+                {
+                    <dl class="av-resumen">
+                        @if (a.Tipo is not null)
+                        {
+                            <div><dt>@Textos["AvTipo"]</dt><dd>@a.Tipo</dd></div>
+                        }
+                        @if (a.Vigencia is not null)
+                        {
+                            <div><dt>@Textos["AvVigencia"]</dt><dd>@a.Vigencia</dd></div>
+                        }
+                        @if (a.Actividades is not null)
+                        {
+                            <div><dt>@Textos["AvActividades"]</dt><dd>@a.Actividades</dd></div>
+                        }
+                        @if (a.Entran is not null)
+                        {
+                            <div><dt>@Textos["AvEntran"]</dt><dd>@a.Entran</dd></div>
+                        }
+                    </dl>
+                }
 
                 <div class="av-centros">
                     @foreach (var centro in a.Centros)
@@ -43,9 +59,15 @@
                         <section class="av-centro">
                             <div class="av-centro-cabecera">
                                 <h3 class="det-titulo">@centro.Nombre</h3>
-                                <span class="det-sub">@Textos["AvRequisitos", centro.Requisitos]</span>
+                                @if (centro.Requisitos is { } requisitos)
+                                {
+                                    <span class="det-sub">@Textos["AvRequisitos", requisitos]</span>
+                                }
                             </div>
-                            <span class="det-sub">@Textos["AvCentroLinea", centro.Direccion, centro.Cupo]</span>
+                            @if (centro is { Direccion: { } direccion, Cupo: { } cupo })
+                            {
+                                <span class="det-sub">@Textos["AvCentroLinea", direccion, cupo]</span>
+                            }
                             <div class="av-propios">
                                 @foreach (var propio in centro.Propios)
                                 {
@@ -57,7 +79,10 @@
                 </div>
 
                 <ul class="av-mensajes">
-                    <li>@TextoDocumentos(a)</li>
+                    @if (TextoDocumentos(a) is { } documentos)
+                    {
+                        <li>@documentos</li>
+                    }
                     <li>@Textos["AvAsignaA"]<strong>@Textos["AvAsignaB"]</strong>@Textos["AvAsignaC"]</li>
                     <li>@Textos["AvSubeA"]<strong>@Textos["AvSubeB"]</strong>@Textos["AvSubeC"]</li>
                 </ul>
@@ -94,10 +119,11 @@
 
     private RenderFragment AvisoDeError => @<span role="alert">@_error</span>;
 
-    private string TextoDocumentos(AvisoContratoTec a) =>
-        a.EsClienteNuevo
-            ? Textos["AvDocsNuevo", a.DocumentosAportados, a.DocumentosPedidos, a.Cliente]
-            : Textos["AvDocsConocido", a.DocumentosAportados, a.DocumentosPedidos, a.Cliente];
+    private string? TextoDocumentos(AvisoContratoTec a) =>
+        a is not { DocumentosAportados: { } aportados, DocumentosPedidos: { } pedidos } ? null
+        : a.EsClienteNuevo
+            ? Textos["AvDocsNuevo", aportados, pedidos, a.Cliente].Value
+            : Textos["AvDocsConocido", aportados, pedidos, a.Cliente].Value;
 
     private async Task ResponderAsync(AvisoContratoTec aviso, bool confirmar)
     {

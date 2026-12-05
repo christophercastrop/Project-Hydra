@@ -10,6 +10,7 @@
 @using CaeManager.Web.Features.Dashboard.Recursos
 @using Microsoft.Extensions.Localization
 @using CaeManager.Web.Features.IncorporacionCartera.Components
+@using CaeManager.Web.Features.Inbound.TenantTec.Components
 @inject IStringLocalizer<TextosInicio> Textos
 
 <LimiteDeErrores Pagina="this">
@@ -388,5 +389,9 @@
             </div>
         }
     }
+
+    @* El aviso de contrato nuevo de la Empresa contratista (PLAN-B09). Solo lo recibe el Administrador con cuenta del
+       propio Tenant TEC (B9-2); para cualquier otro la lectura es vacía y no se pinta nada. *@
+    <AvisoContratoNuevoAlInicio />
 </div>
 </LimiteDeErrores>

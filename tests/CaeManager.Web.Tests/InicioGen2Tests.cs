@@ -22,6 +22,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Bandeja.Components;
 using CaeManager.Web.Features.Dashboard.Pages;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Services;
 using FluentAssertions;
 using MediatR;
@@ -1338,11 +1339,49 @@ public class InicioGen2Tests : BunitContext
         Renderer.UnhandledException.IsCompleted.Should().BeFalse();
     }
 
+    /// <summary>
+    /// PLAN-B09: el aviso de contrato nuevo se pinta en Inicio con lo que devuelva el servicio, que en ejecución solo
+    /// tiene avisos para el Administrador con cuenta del propio Tenant TEC (lo prueba la Query en Application).
+    /// </summary>
+    [Fact]
+    public void Inicio_pinta_el_aviso_de_contrato_nuevo_pendiente()
+    {
+        var aviso = new AvisoContratoTec(Guid.NewGuid(), "Logística Delta Sur S.A.", "LD", null, null, true, 1, null,
+            "Desde el 01/12/2026", null, null, [new CentroAvisoTec("Planta Norte", null, null, null, [])], null, null);
+
+        var cut = Renderizar(new MediadorDeInicio(), avisos: new AvisosFijos([aviso]));
+
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent
+            .Should().Contain("Logística Delta Sur S.A. te ha dado de alta 1 contrato de acceso"));
+    }
+
+    [Fact]
+    public void Inicio_sin_avisos_de_contrato_nuevo_no_pinta_ningun_dialogo()
+    {
+        var cut = Renderizar(new MediadorDeInicio());
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Buen"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    private sealed class AvisosFijos(IReadOnlyList<AvisoContratoTec> avisos) : IAvisoContratoTenantTec
+    {
+        public bool Disponible => true;
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) => Task.FromResult(avisos);
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult(ResultadoAccionTec.Hecho);
+
+        public Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult(ResultadoAccionTec.Hecho);
+    }
+
     // ---------------------------------------------------------------- ayudas
 
     private IRenderedComponent<Inicio> Renderizar(MediadorDeInicio mediador, ActividadUsuarioService? actividad = null,
         AuthenticationStateProvider? autenticacion = null, Guid? tenantActivo = null, string rol = Roles.GestorCae,
-        string? ruta = null)
+        string? ruta = null, IAvisoContratoTenantTec? avisos = null)
     {
         // La aplicación fija es-ES en Program.cs; aquí se fija en el flujo del
         // propio test, que es donde renderiza bUnit.
@@ -1358,6 +1397,9 @@ public class InicioGen2Tests : BunitContext
         Services.AddScoped(_ => actividad ?? new ActividadSinAusencia());
         // Los estados vacíos de cartera salen de IStringLocalizer<TextosInicio>.
         Services.AddLocalization();
+        Services.AddLogging();
+        // El aviso de contrato nuevo del Tenant TEC: sin avisos salvo que el caso los pida.
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos ?? new AvisoContratoTenantTecSinBackend());
         // Por defecto, el Context Workspace activo es el Tenant de origen del
         // Operador CAE de estos casos.
         Services.AddScoped<ITenantActual>(_ => new TenantActivoFijo(tenantActivo ?? OrigenOperador));
