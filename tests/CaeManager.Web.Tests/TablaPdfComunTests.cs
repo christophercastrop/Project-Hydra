@@ -11,7 +11,8 @@ namespace CaeManager.Web.Tests;
 /// Fija la estructura de la tabla que dibujan <see cref="GeneradorPdfInforme"/> (informes de Reportes) y
 /// <see cref="GeneradorPdfResumenPermanencia"/> (resumen de permanencia): número de páginas, título y subtítulo solo en la
 /// primera, cabecera repetida en cada página, filas en orden y la posición de cada texto. Los valores se midieron sobre los
-/// dos generadores antes de que compartieran el dibujo de tabla, así que cualquier cambio de aspecto en uno de ellos rompe aquí.
+/// dos generadores antes de que compartieran el dibujo de tabla, así que mover, quitar o reordenar un texto o cambiar la
+/// paginación rompe aquí. Solo mide textos y posiciones: la fuente, el tamaño, el color y la raya bajo la cabecera no los fija.
 /// </summary>
 public class TablaPdfComunTests
 {
