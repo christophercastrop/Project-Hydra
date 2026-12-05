@@ -21,9 +21,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplica
 /// Devuelve el id del «No aplica» creado.
 ///
 /// <para>
-/// El sujeto concreto no se valida contra el contrato: puede ser un Trabajador o un vehículo del Tenant TEC, que este Tenant
-/// no lee. Uno que no es del contrato no tiene efecto, porque la resolución por capas solo lo aplica a ese sujeto en ese
-/// contrato. Tampoco se comprueba que el requisito sea de una capa del contrato: uno ajeno no quita nivel a nada.
+/// El sujeto concreto no se valida contra el contrato: la asignación del Trabajador o del vehículo vive en el Tenant TEC, que
+/// este Tenant no lee. Uno que no es del contrato no tiene efecto, porque la resolución por capas solo lo aplica a ese sujeto
+/// en ese contrato. El documento de respaldo tiene que ser un Documento operativo del Tenant
+/// (<see cref="RespaldoNoAplica"/>).
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -74,7 +75,7 @@ public class MarcarNoAplicaRequisitoCommandHandler(
             .FirstOrDefaultAsync(r => r.Id == request.RequisitoId, cancellationToken);
         if (requisito is null)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.RequisitoNoEncontrado);
-        if (!await documentosContext.Documentos.AsNoTracking().AnyAsync(d => d.Id == request.DocumentoRespaldoId, cancellationToken))
+        if (!await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, documentosContext, cancellationToken))
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

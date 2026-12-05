@@ -45,6 +45,7 @@ public class NoAplicaRequisitoCommandsTests
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
+    private readonly TipoDocumento _prevencion;
     private readonly RequisitoPlantilla _convenio;
     private readonly RequisitoPlantilla _legal;
     private readonly Documento _respaldo;
@@ -61,11 +62,9 @@ public class NoAplicaRequisitoCommandsTests
         _formacion = Tipo("Carné de operador de plataforma elevadora");
         var plantilla = PlantillaRequisitos.ParaCentro(_centro);
         _convenio = Requisito(plantilla, _formacion, OrigenRequisito.Convenio);
+        _prevencion = Tipo("Formación en prevención del puesto");
+        _legal = Requisito(plantilla, _prevencion, OrigenRequisito.LegalN1);
         _plantillas.Plantillas.Add(plantilla);
-        // En la plantilla de otro Centro, para que no pese en la aptitud de este contrato: Marcar no mira las capas.
-        var deOtroCentro = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
-        _legal = Requisito(deOtroCentro, Tipo("Formación en prevención del puesto"), OrigenRequisito.LegalN1);
-        _plantillas.Plantillas.Add(deOtroCentro);
 
         _respaldo = Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca);
         _documentos.ListaDocumentos.Add(_respaldo);
@@ -142,6 +141,18 @@ public class NoAplicaRequisitoCommandsTests
 
         resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo);
         NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Editar_con_un_respaldo_nuevo_que_no_existe_falla_sin_cambiar_nada()
+    {
+        var excepcion = Existente(Hoy);
+
+        var resultado = await Editar().Handle(Edicion(excepcion, Hoy) with { DocumentoRespaldoId = Guid.NewGuid() }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo);
+        excepcion.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -248,10 +259,11 @@ public class NoAplicaRequisitoCommandsTests
     [Fact]
     public async Task Un_requisito_obligatorio_con_No_aplica_vigente_para_todo_el_contrato_deja_de_bloquear()
     {
+        // Pilar acredita el requisito legal y no el de convenio.
         var pilar = Guid.NewGuid();
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _contrato.TenantContratistaId!.Value, Guid.NewGuid(), Guid.NewGuid()),
-            Tipo("Ficha de entrega de EPI").Id, new EvidenciaInbound.Sujeto(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
+            _prevencion.Id, new EvidenciaInbound.Sujeto(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             new DateOnly(2026, 6, 1), null, soloConclusionAptitud: false, null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime));
 

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Domain.Centros;
@@ -34,7 +35,9 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// </summary>
 public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
 {
-    private static readonly DateOnly Hoy = DiaDeNegocio.Hoy();
+    // Un solo reloj para la siembra y los handlers: una ejecución que cruce la medianoche de Madrid no cambia de «hoy».
+    private static readonly TimeProvider Reloj = new RelojFijo(DateTimeOffset.UtcNow);
+    private static readonly DateOnly Hoy = DiaDeNegocio.Hoy(Reloj);
 
     private static readonly AtributosRequisito Basicos = new(
         OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
@@ -133,17 +136,21 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             retirado.EsExitoso.Should().BeTrue(retirado.Error.Mensaje);
         }
 
+        Guid versionReal;
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
-            (await contexto.ExcepcionesRequisito.AsNoTracking().SingleAsync(e => e.Id == excepcionId))
-                .VigenteHasta.Should().Be(Hoy, "retirar es editar con fin hoy (D-23)");
+        {
+            var retirada = await contexto.ExcepcionesRequisito.AsNoTracking().SingleAsync(e => e.Id == excepcionId);
+            retirada.VigenteHasta.Should().Be(Hoy, "retirar es editar con fin hoy (D-23)");
+            versionReal = retirada.Version;
+        }
 
         await using (var contexto = Contexto(_tceY.Id, _usuarioY))
         {
             (await contexto.ExcepcionesRequisito.IgnoreQueryFilters().CountAsync()).Should().Be(0, "RLS, sin el filtro de EF");
             var ajeno = await Editar(contexto).Handle(
-                new EditarNoAplicaRequisitoCommand(excepcionId, Guid.Empty, "Intento", "Otro", "Otro", _respaldo, Hoy),
+                new EditarNoAplicaRequisitoCommand(excepcionId, versionReal, "Intento", "Otro", "Otro", _respaldo, Hoy),
                 CancellationToken.None);
-            ajeno.EsFallido.Should().BeTrue("el Tenant Y no ve el «No aplica» del X");
+            ajeno.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.NoEncontrado.Codigo, "el Tenant Y no ve el «No aplica» del X");
         }
     }
 
@@ -174,11 +181,11 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     private MarcarNoAplicaRequisitoCommandHandler Marcar(CaeManagerDbContext contexto) =>
         new(new ContratoAccesoRepository(contexto), new ExcepcionRequisitoRepository(contexto), contexto, contexto,
             new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, tenantOrigenId: _tceX.Id),
-            TimeProvider.System, new AutorizacionQuePermite());
+            Reloj, new AutorizacionQuePermite());
 
     private static EditarNoAplicaRequisitoCommandHandler Editar(CaeManagerDbContext contexto) =>
         new(new ExcepcionRequisitoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(),
-            contexto, TimeProvider.System, new AutorizacionQuePermite());
+            contexto, Reloj, new AutorizacionQuePermite());
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {
@@ -212,6 +219,11 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
     }
 
     private sealed class AutorizacionQuePermite : IAutorizacionInbound

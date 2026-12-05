@@ -970,8 +970,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICatalogoBaseQueryContext"),
         // «No aplica» de un requisito en un contrato (B-16): escribe la excepción (Requisitos), lee el requisito de la plantilla al
-        // que apunta y los «No aplica» vigentes del contrato (Q12), y comprueba que el documento de respaldo existe en el Tenant
-        // (D-23). Todo es del Tenant TCE; no lee nada de otro Tenant.
+        // que apunta y los «No aplica» vigentes del contrato (Q12), y comprueba que el documento de respaldo es un Documento operativo
+        // del Tenant (D-23). Todo es del Tenant TCE; no lee
+        // nada de otro Tenant.
         ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
         ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),

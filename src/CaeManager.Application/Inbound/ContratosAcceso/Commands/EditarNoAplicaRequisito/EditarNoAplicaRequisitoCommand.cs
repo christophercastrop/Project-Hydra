@@ -7,7 +7,6 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using FluentValidation;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 
@@ -60,8 +59,9 @@ public class EditarNoAplicaRequisitoCommandHandler(
         if (ConcurrenciaOptimista.Verificar(excepcion, request.Version, "este «No aplica»") is { } conflicto)
             return Result.Fallo(conflicto);
 
+        // El respaldo que ya tenía se conserva aunque luego se haya sustituido; uno nuevo pasa el mismo criterio que al marcar.
         if (request.DocumentoRespaldoId != excepcion.DocumentoRespaldoId
-            && !await documentosContext.Documentos.AsNoTracking().AnyAsync(d => d.Id == request.DocumentoRespaldoId, cancellationToken))
+            && !await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, documentosContext, cancellationToken))
             return Result.Fallo(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
 
         var antes = (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta);
