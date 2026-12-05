@@ -66,7 +66,8 @@ public class NoAplicaRequisitoCommandsTests
         _legal = Requisito(plantilla, _prevencion, OrigenRequisito.LegalN1);
         _plantillas.Plantillas.Add(plantilla);
 
-        _respaldo = Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca);
+        // El respaldo es un Documento del Cliente empresarial del contrato, que es quien autoriza la excepción.
+        _respaldo = Documento.DeEmpresa(_cliente, Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "respaldo.pdf");
         _documentos.ListaDocumentos.Add(_respaldo);
     }
 
@@ -143,6 +144,34 @@ public class NoAplicaRequisitoCommandsTests
         NadaGuardado();
     }
 
+    [Theory]
+    [InlineData("de un Trabajador")]
+    [InlineData("de otra Empresa")]
+    public async Task Marcar_con_un_respaldo_que_no_es_del_Cliente_empresarial_del_contrato_responde_como_si_no_existiera(string caso)
+    {
+        // Un Documento del mismo Tenant fuera de lo que autoriza el contrato (p. ej. un certificado de aptitud de un Trabajador).
+        var ajeno = caso == "de un Trabajador"
+            ? Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca)
+            : Documento.DeEmpresa(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "otro.pdf");
+        _documentos.ListaDocumentos.Add(ajeno);
+
+        var resultado = await Marcar().Handle(Peticion(_convenio, null) with { DocumentoRespaldoId = ajeno.Id }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Editar_en_un_contrato_cancelado_falla_sin_cambiar_nada()
+    {
+        var excepcion = Existente(Hoy);
+        _contrato.Cancelar(new DateOnly(2025, 12, 1), tieneActividad: false);
+
+        var resultado = await Editar().Handle(Edicion(excepcion, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.ContratoCerrado.Codigo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
     [Fact]
     public async Task Editar_con_un_respaldo_nuevo_que_no_existe_falla_sin_cambiar_nada()
     {

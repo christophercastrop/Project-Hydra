@@ -23,7 +23,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplica
 /// <para>
 /// El sujeto concreto no se valida contra el contrato: la asignación del Trabajador o del vehículo vive en el Tenant TEC, que
 /// este Tenant no lee. Uno que no es del contrato no tiene efecto, porque la resolución por capas solo lo aplica a ese sujeto
-/// en ese contrato. El documento de respaldo tiene que ser un Documento operativo del Tenant
+/// en ese contrato. El documento de respaldo tiene que ser un Documento operativo del Cliente empresarial del contrato
 /// (<see cref="RespaldoNoAplica"/>).
 /// </para>
 /// </summary>
@@ -67,7 +67,7 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
-        if (contrato.Estado is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
+        if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.ContratoCerrado);
 
         // El filtro global de Tenant y la RLS acotan las dos lecturas al Tenant actual.
@@ -75,7 +75,7 @@ public class MarcarNoAplicaRequisitoCommandHandler(
             .FirstOrDefaultAsync(r => r.Id == request.RequisitoId, cancellationToken);
         if (requisito is null)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.RequisitoNoEncontrado);
-        if (!await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, documentosContext, cancellationToken))
+        if (!await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, contrato.ClienteEmpresarialId, documentosContext, cancellationToken))
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

@@ -19,9 +19,9 @@ public static class NoAplicaRequisitoErrores
     public static Error Duplicado =>
         Error.Crear("NoAplicaRequisito.Duplicado", "Ya hay un «No aplica» vigente sobre este requisito para el mismo destinatario.");
 
-    /// <summary>Un contrato Finalizado, Cancelado o Rechazado ya no admite un «No aplica» nuevo.</summary>
+    /// <summary>En un contrato Finalizado, Cancelado o Rechazado (estado efectivo) no se marca ni se edita un «No aplica».</summary>
     public static Error ContratoCerrado =>
-        Error.Crear("NoAplicaRequisito.ContratoCerrado", "El contrato de acceso está cerrado y no admite un «No aplica» nuevo.");
+        Error.Crear("NoAplicaRequisito.ContratoCerrado", "El contrato de acceso está cerrado y sus «No aplica» ya no se cambian.");
 
     public static Error SinUsuario =>
         Error.Crear("NoAplicaRequisito.SinUsuario", "No se puede identificar al usuario que marca el «No aplica».");

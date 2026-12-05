@@ -15,7 +15,7 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// </summary>
 // shortcut: B-16 la consume en MarcarNoAplicaRequisitoCommand (Q11 y Q12 sobre los vigentes del contrato), pero la base no impide dos
 // vigentes creados a la vez; se cierra con una exclusión por periodo en una PR de esquema
-// La clave (requisito + sujeto) no lleva el contrato: B-16 la aplica por contrato de acceso, como fija la tarjeta 19 (DECISION_LOG 2026-11-13,
+// La clave (requisito + sujeto) no lleva el contrato: B-16 la aplica por contrato de acceso, como fijan la tarjeta 19 y la entrada del mismo día que lleva el «No aplica» a la fila del requisito (DECISION_LOG 2026-11-13,
 // «desde los requerimientos del contrato de acceso»), con el contrato como sujeto cuando no hay uno concreto. Un «No aplica» para todo el
 // Tenant TCE o para una Empresa contratista concreta dentro de un contrato con varias no está decidido y B-16 no lo ofrece.
 public static class ReglaNoAplicaRequisito
