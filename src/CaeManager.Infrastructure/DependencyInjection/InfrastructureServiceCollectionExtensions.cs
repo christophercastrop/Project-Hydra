@@ -792,6 +792,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
+        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, fuera de transacción.
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Lectura inversa X-2 (demo Inbound, P1): los requisitos que los Tenants TCE piden al Tenant TEC del contexto firmado.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();

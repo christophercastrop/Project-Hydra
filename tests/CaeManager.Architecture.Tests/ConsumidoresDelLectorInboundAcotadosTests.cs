@@ -182,6 +182,24 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "otro consumidor cotejaría CIF sin la capacidad del alta de la Empresa contratista");
     }
 
+    /// <summary>
+    /// El vínculo por CIF (DN-1 (b), <c>app_inbound_vincular_contrato_por_cif</c>) escribe el Tenant TEC de un contrato. La
+    /// función comprueba el Tenant del contexto y la línea Inbound; la capacidad <c>GestionarInbound</c>, el lado de gestión y la
+    /// cartera del Cliente empresarial los comprueba el único handler que la pide. Otro consumidor vincularía contratos fuera de cartera.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_del_vinculo_pide_el_vinculo_por_CIF()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.VincularTenantContratistaCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.VinculoContratoPorCifEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor vincularía contratos sin la capacidad ni la cartera del Gestor CAE");
+    }
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

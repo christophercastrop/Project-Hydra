@@ -6,6 +6,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
 /// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo.</param>
 /// <param name="CupoTrabajadores">Null = sin límite; igual en <paramref name="CupoSubcontratas"/>.</param>
+/// <param name="Vinculado">Si el contrato ya está vinculado con el Tenant TEC (DN-1): solo el sí o el no, nunca el identificador del Tenant TEC.</param>
 /// <param name="EmpresaContratistaId">La de la primera participación (columna de compatibilidad de IN-44): no cambia aunque se
 /// retire. Las Empresas contratistas del contrato están en <paramref name="Participaciones"/>.</param>
 public record ContratoAccesoDto(
@@ -27,7 +28,8 @@ public record ContratoAccesoDto(
     int? CupoTrabajadores,
     int? CupoSubcontratas,
     string? MotivoCupo,
-    IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones)
+    IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones,
+    bool Vinculado)
 {
     /// <summary>
     /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
@@ -41,7 +43,8 @@ public record ContratoAccesoDto(
                 // Empate de FechaAlta (el relevo del mismo día: la Retirada y la nueva empiezan el mismo día): primero la que
                 // sale, la que termina antes, y la que sigue (sin FechaRetirada) después; el Id solo desempata lo que queda.
                 .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
-                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))]);
+                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
+            c.TenantContratistaId is not null);
 }
 
 /// <summary>
