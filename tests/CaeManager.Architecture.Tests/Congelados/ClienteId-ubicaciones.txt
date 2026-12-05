@@ -635,6 +635,9 @@ src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresos
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CrearContratoAcceso/CrearContratoAccesoCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: clienteIdsVisibles = 3
+# La Query «qué se le pedirá» (IN-08, 2026-12-05) lee Centro.ClienteId (la Empresa titular del Centro, en posición de Cliente
+# empresarial) para su alcance y para el contrato hipotético; la proyección ya lo renombra a ClienteEmpresarialId.
+src/CaeManager.Application/Inbound/ContratosAcceso/QueSeLePedira/ObtenerQueSeLePediraInboundQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: clienteIdsVisibles = 3
 src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs :: ClienteId = 1
