@@ -348,7 +348,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Tras_crear_el_documento_emite_una_senal_con_el_id_creado()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -362,7 +362,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Tras_renovar_el_documento_emite_la_senal_con_el_id_que_devuelve_la_renovacion_y_no_con_el_sustituido()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
@@ -379,7 +379,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Si_el_comando_de_Documentos_falla_no_emite_ninguna_senal()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
         mediador.ComandoFalla = true;
 
@@ -395,7 +395,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Una_subida_rechazada_antes_de_escribir_no_emite_ninguna_senal()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, _, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _noAsignado.Id), CancellationToken.None);
@@ -408,7 +408,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Si_la_senal_falla_la_subida_sigue_siendo_un_exito_con_el_id_del_documento()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
         _senalizador.Falla = true;
 
@@ -430,7 +430,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Una_subida_con_senal_correcta_no_deja_avisos_en_el_log()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, _, _) = Montar();
 
         (await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
