@@ -227,6 +227,27 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("ExigenciasClienteEmpresarial")]
+    [InlineData("ExigenciaContrato")]
+    public async Task Un_nivel_especifico_que_se_ordena_despues_del_general_tambien_rechaza_la_subida(string capaDelEspecifico)
+    {
+        // El nivel general (DeCentro) va primero en la fusión y el específico, en una capa que se ordena al final: mirar solo el
+        // primer nivel dejaría pasar una subida que no mueve el requerimiento.
+        var general = Requisito("Formación en altura");
+        _requisitos.Add(general with { RequisitoId = Guid.NewGuid(), AmbitoDocumento = "EspecificoTce", CapaPlantilla = capaDelEspecifico });
+        Autorizar(trabajadores: _asignado);
+        var (handler, mediador, _) = Montar();
+
+        var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        fusionado.Niveles.Select(n => n.AmbitoDocumento).Should().Equal(["GeneralTec", "EspecificoTce"], "el general va primero");
+
+        var resultado = await handler.Handle(Subida(general, _asignado.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico.Codigo);
+        mediador.Enviados.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Un_trio_valido_sin_documento_vigente_crea_el_documento_con_el_tipo_propio_del_mismo_nombre()
     {

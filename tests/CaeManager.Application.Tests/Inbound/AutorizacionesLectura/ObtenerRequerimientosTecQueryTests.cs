@@ -9,6 +9,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
@@ -158,17 +159,25 @@ public class ObtenerRequerimientosTecQueryTests
         // Tenant TCE, son un requerimiento que bloquea, con los dos criterios y solo el equivalente común a los dos.
         var centro = Requisito("Formación en altura", capa: "DeCentro") with
         {
-            BloqueaAcceso = false, Criterio = "Curso de 8 horas", TiposEquivalentesNombres = ["Curso de altura", "Formación PRL"],
+            BloqueaAcceso = false,
+            Criterio = "Curso de 8 horas",
+            TiposEquivalentesNombres = ["Curso de altura", "Formación PRL"],
         };
         var actividad = centro with
         {
-            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorActividad", BloqueaAcceso = true, Criterio = "Con prácticas",
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorActividad",
+            BloqueaAcceso = true,
+            Criterio = "Con prácticas",
             TiposEquivalentesNombres = ["Formación PRL"],
         };
         var incluido = centro with
         {
-            RequisitoId = Guid.NewGuid(), CapaPlantilla = RequisitoTecDto.CapaExigenciaContrato, BloqueaAcceso = false,
-            Criterio = "Curso de 8 horas", TiposEquivalentesNombres = ["Formación PRL"],
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = RequisitoTecDto.CapaExigenciaContrato,
+            BloqueaAcceso = false,
+            Criterio = "Curso de 8 horas",
+            TiposEquivalentesNombres = ["Formación PRL"],
         };
         _requisitos.AddRange([incluido, centro, actividad]);
         Autorizar(trabajadores: [_asignado]);
@@ -203,6 +212,92 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task La_fusion_coincide_con_la_resolucion_por_capas_en_clave_orden_de_niveles_y_bloqueo()
+    {
+        // La Query vuelve a calcular en C# lo que ya decide ResolucionRequisitosPorCapas (clave contrato de acceso y tipo, orden
+        // de los niveles por capa y después por id, bloqueo si bloquea alguno). Aquí la misma entrada pasa por las dos rutas y se
+        // comparan; las filas de la Query entran en el orden inverso al esperado para que no valga el orden de llegada.
+        var otroContrato = Guid.NewGuid();
+        var otroTipo = new TipoDocumento("Prevención de riesgos", null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        var atributos = new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.SinVencimiento, VigenciaMeses: null, ToleranciaDias: null,
+            BloqueaAcceso: false, Criterio: null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            AmbitoDocumentoRequisito.GeneralTec);
+        var capas = new List<RequisitoEnCapa>();
+        var niveles = new List<(TipoDocumento Tipo, Guid RequisitoId, string Capa, bool Bloquea)>();
+
+        void Nivel(TipoPlantillaRequisitos capa, TipoDocumento tipo, bool bloquea)
+        {
+            var requisito = PlantillaRequisitos.ParaCentro(Guid.NewGuid())
+                .AnadirRequisito(tipo, null, atributos with { BloqueaAcceso = bloquea });
+            capas.Add(new RequisitoEnCapa(requisito, capa));
+            niveles.Add((tipo, requisito.Id, capa.ToString(), bloquea));
+        }
+
+        // Cinco niveles de un tipo (dos de la misma capa, para el desempate por id; solo bloquea el último de la ordenación) y dos
+        // de otro tipo que no bloquea.
+        Nivel(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, _formacion, bloquea: true);
+        Nivel(TipoPlantillaRequisitos.DeCentro, _formacion, bloquea: false);
+        Nivel(TipoPlantillaRequisitos.DeCentro, _formacion, bloquea: false);
+        Nivel(TipoPlantillaRequisitos.PorActividad, _formacion, bloquea: false);
+        Nivel(TipoPlantillaRequisitos.PorRiesgo, _formacion, bloquea: false);
+        Nivel(TipoPlantillaRequisitos.DeCentro, otroTipo, bloquea: false);
+        Nivel(TipoPlantillaRequisitos.PorActividad, otroTipo, bloquea: false);
+        // Un «Incluir» solo del primer contrato de acceso: su nivel va el último.
+        var incluir = AjusteRequisitoContrato.Incluir(
+            _contrato, _formacion,
+            new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.SinVencimiento, null, null, false, TiposContratacion.Todos, false, null,
+                AmbitoDocumentoRequisito.GeneralTec),
+            "Lo pide la dirección de la obra", Guid.NewGuid(), _hoy, null, _hoy);
+
+        IReadOnlyList<RequisitoEfectivo> Dominio(Guid contrato) =>
+            ResolucionRequisitosPorCapas.Resolver(
+                capas, contrato, null, [], [], [incluir], EntidadRequisito.Trabajador, _asignado.Id, null, _hoy);
+
+        static Guid IdDe(NivelExigido nivel, AjusteRequisitoContrato ajuste) => nivel.Requisito?.Id ?? ajuste.Id;
+
+        RequisitoTecDto Fila(Guid contrato, TipoDocumento tipo, Guid requisitoId, string capa, bool bloquea) =>
+            Requisito(tipo.Nombre, contrato: contrato, capa: capa) with
+            {
+                TipoDocumentoId = tipo.Id,
+                RequisitoId = requisitoId,
+                BloqueaAcceso = bloquea,
+            };
+
+        var contratos = new[] { _contrato, otroContrato };
+        var posicion = contratos.SelectMany(c => Dominio(c).SelectMany(e =>
+                e.Niveles.Select((n, i) => (Clave: (c, IdDe(n, incluir)), Posicion: i))))
+            .ToDictionary(p => p.Clave, p => p.Posicion);
+        var entrada = contratos
+            .SelectMany(c => niveles.Select(n => Fila(c, n.Tipo, n.RequisitoId, n.Capa, n.Bloquea)))
+            .Append(Fila(_contrato, _formacion, incluir.Id, RequisitoTecDto.CapaExigenciaContrato, bloquea: false))
+            .OrderByDescending(r => posicion[(r.ContratoAccesoId, r.RequisitoId)]);
+        _requisitos.AddRange(entrada);
+        Autorizar(contrato: otroContrato, trabajadores: [_asignado]);
+        Autorizar(trabajadores: [_asignado]);
+
+        var filas = await Leer();
+
+        foreach (var contrato in contratos)
+        {
+            var efectivos = Dominio(contrato);
+            var delContrato = filas.Where(f => f.ContratoAccesoId == contrato).ToList();
+            efectivos.Should().HaveCount(2);
+            efectivos.Single(e => e.TipoDocumentoId == _formacion.Id).BloqueaAcceso.Should().BeTrue("la resolución por capas bloquea");
+            delContrato.Select(f => f.TipoDocumentoId).Should().BeEquivalentTo(efectivos.Select(e => e.TipoDocumentoId), "misma clave");
+            foreach (var efectivo in efectivos)
+            {
+                var fila = delContrato.Single(f => f.TipoDocumentoId == efectivo.TipoDocumentoId);
+                fila.Niveles.Select(n => n.RequisitoId).Should().Equal(
+                    efectivo.Niveles.Select(n => IdDe(n, incluir)), "mismo orden de niveles que la resolución por capas");
+                fila.BloqueaAcceso.Should().Be(efectivo.BloqueaAcceso, "bloquea si bloquea alguno, como la resolución por capas");
+            }
+        }
+    }
+
+    [Fact]
     public async Task Un_No_aplica_quita_su_nivel_a_ese_Trabajador_antes_de_fusionar()
     {
         // El nivel que bloquea tiene «No aplica» para _asignado: a él solo le queda el otro, que no bloquea. Al otro Trabajador
@@ -212,7 +307,10 @@ public class ObtenerRequerimientosTecQueryTests
         var centro = Requisito("Formación en altura") with { BloqueaAcceso = false };
         var actividad = centro with
         {
-            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorActividad", BloqueaAcceso = true, Criterio = "Con prácticas",
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorActividad",
+            BloqueaAcceso = true,
+            Criterio = "Con prácticas",
             NoAplicaSujetoIds = [_asignado.Id],
         };
         _requisitos.AddRange([centro, actividad]);
@@ -237,7 +335,10 @@ public class ObtenerRequerimientosTecQueryTests
         var centro = Requisito("Formación en altura") with { BloqueaAcceso = false };
         var extranjero = centro with
         {
-            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorRiesgo", BloqueaAcceso = true, AmbitoDocumento = "EspecificoTce",
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorRiesgo",
+            BloqueaAcceso = true,
+            AmbitoDocumento = "EspecificoTce",
             TiposContratacion = (int)TiposContratacion.Extranjero,
         };
         _requisitos.AddRange([centro, extranjero]);
