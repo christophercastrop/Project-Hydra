@@ -1014,6 +1014,12 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
         services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
 
+        // Servicio diario de caducidades de Inbound (IN-42): emite DocumentoCaducado y DocumentoPorVencer en la bandeja de cada
+        // Tenant con C-1 encendida, una vez por día de negocio y por elección de líder.
+        services.AddScoped<CaeManager.Application.BandejaSalida.IClavesDeBandejaSalida, CaeManager.Infrastructure.BandejaSalida.ClavesDeBandejaSalida>();
+        services.AddScoped<CaeManager.Application.Inbound.Caducidades.EmisorCaducidadesInbound>();
+        services.AddHostedService<CaeManager.Infrastructure.Inbound.Caducidades.CaducidadesInboundHostedService>();
+
         // Cola y relleno del estado materializado (PR 4b del plan): una sola ranura la procesa, por elección de líder.
         services.AddHostedService<CaeManager.Infrastructure.EstadoMaterializado.ColaEstadoMaterializadoHostedService>();
         // Pasada de medianoche de Madrid, reposición al arrancar y cotejo nocturno (PR 5 del plan), también por líder.

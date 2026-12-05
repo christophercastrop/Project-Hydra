@@ -1,0 +1,192 @@
+using System.Linq.Expressions;
+using System.Reflection;
+using CaeManager.Application.Tenants;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Inbound.Caducidades;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+namespace CaeManager.Web.Tests.Inbound.Caducidades;
+
+/// <summary>
+/// Servicio de fondo diario de caducidades de Inbound (IN-42): la espera hasta el ciclo siguiente cae en el primer segundo del
+/// día de Madrid (también los días del cambio de hora) y un Tenant que falla espera 5, 10, 20… minutos antes del reintento. El
+/// día de negocio que usa para emitir, y que no es el de UTC, se prueba de punta a punta en la suite de integración
+/// (<c>CaducidadesInboundBajoRuntimeTests</c>), porque necesita el emisor real.
+/// </summary>
+public class CaducidadesInboundHostedServiceTests
+{
+    private static DateTimeOffset Utc(int anio, int mes, int dia, int hora, int minuto, int segundo = 0) =>
+        new(anio, mes, dia, hora, minuto, segundo, TimeSpan.Zero);
+
+    public static TheoryData<DateTimeOffset, DateTimeOffset> AntesDeMedianoche => new()
+    {
+        // Ahora (23:58 en Madrid) y la medianoche de Madrid siguiente, en UTC.
+        { Utc(2026, 7, 14, 21, 58), Utc(2026, 7, 14, 22, 0) },
+        { Utc(2026, 12, 14, 22, 58), Utc(2026, 12, 14, 23, 0) },
+        // Octubre: el 25 empieza en verano (22:00 UTC del 24) y acaba en invierno (23:00 UTC del 25): dura 25 horas.
+        { Utc(2026, 10, 24, 21, 58), Utc(2026, 10, 24, 22, 0) },
+        { Utc(2026, 10, 25, 22, 58), Utc(2026, 10, 25, 23, 0) },
+        // Marzo: el 29 empieza en invierno (23:00 UTC del 28) y acaba en verano (22:00 UTC del 29): dura 23 horas.
+        { Utc(2026, 3, 28, 22, 58), Utc(2026, 3, 28, 23, 0) },
+        { Utc(2026, 3, 29, 21, 58), Utc(2026, 3, 29, 22, 0) },
+    };
+
+    [Theory]
+    [MemberData(nameof(AntesDeMedianoche))]
+    public void La_espera_acaba_en_el_primer_segundo_del_dia_nuevo_de_Madrid_tambien_con_cambio_de_hora(
+        DateTimeOffset ahora, DateTimeOffset medianoche)
+    {
+        var espera = CaducidadesInboundHostedService.EsperaHastaLaSiguienteComprobacion(ahora);
+
+        espera.Should().Be(medianoche - ahora + CaducidadesInboundHostedService.MargenTrasMedianoche);
+        DiaDeNegocio.De(ahora + espera).Should().Be(DiaDeNegocio.De(ahora).AddDays(1));
+    }
+
+    [Theory]
+    [InlineData(2026, 7, 14, 10, 0)]
+    [InlineData(2026, 10, 25, 1, 30)]   // en plena hora repetida del cambio de octubre
+    [InlineData(2026, 3, 29, 1, 30)]    // justo después del salto de marzo
+    [InlineData(2026, 10, 24, 22, 0)]   // la propia medianoche: el día siguiente queda a 25 horas
+    public void Lejos_de_medianoche_se_comprueba_cada_quince_minutos(int anio, int mes, int dia, int hora, int minuto) =>
+        CaducidadesInboundHostedService.EsperaHastaLaSiguienteComprobacion(Utc(anio, mes, dia, hora, minuto))
+            .Should().Be(CaducidadesInboundHostedService.IntervaloMaximo);
+
+    [Fact]
+    public void A_medio_segundo_de_medianoche_la_espera_no_baja_del_margen_y_cae_en_el_dia_nuevo()
+    {
+        var ahora = Utc(2026, 10, 25, 23, 0) - TimeSpan.FromMilliseconds(500);
+
+        var espera = CaducidadesInboundHostedService.EsperaHastaLaSiguienteComprobacion(ahora);
+
+        espera.Should().BeGreaterThanOrEqualTo(CaducidadesInboundHostedService.MargenTrasMedianoche);
+        DiaDeNegocio.De(ahora + espera).Should().Be(new DateOnly(2026, 10, 26));
+    }
+
+    [Theory]
+    [InlineData(1, 5)]
+    [InlineData(2, 10)]
+    [InlineData(3, 20)]
+    [InlineData(4, 40)]
+    [InlineData(5, 60)]
+    [InlineData(50, 60)]
+    public void Tras_fallos_seguidos_la_espera_se_dobla_hasta_una_hora(int fallos, int minutos) =>
+        CaducidadesInboundHostedService.EsperaTrasFallos(fallos).Should().Be(TimeSpan.FromMinutes(minutos));
+
+    [Fact]
+    public async Task Un_Tenant_que_falla_espera_5_10_y_20_minutos_antes_de_reintentarse()
+    {
+        // El emisor no está registrado en este proveedor: resolverlo falla, que es el fallo del Tenant que se quiere observar.
+        var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
+        var registro = new RegistroDeErrores();
+        var servicio = Servicio(reloj, registro, [new Tenant("Tenant TCE de prueba")]);
+
+        async Task<int> PasadaAsync(TimeSpan despues)
+        {
+            reloj.Avanzar(despues);
+            await servicio.ProcesarAsync(CancellationToken.None);
+            return registro.Errores;
+        }
+
+        (await PasadaAsync(TimeSpan.Zero)).Should().Be(1, "primer fallo");
+        (await PasadaAsync(TimeSpan.FromMinutes(4))).Should().Be(1, "a los 4 minutos aún espera");
+        (await PasadaAsync(TimeSpan.FromMinutes(1))).Should().Be(2, "a los 5 se reintenta y vuelve a fallar");
+        (await PasadaAsync(TimeSpan.FromMinutes(9))).Should().Be(2, "ahora espera 10");
+        (await PasadaAsync(TimeSpan.FromMinutes(1))).Should().Be(3);
+        (await PasadaAsync(TimeSpan.FromMinutes(19))).Should().Be(3, "ahora espera 20");
+        (await PasadaAsync(TimeSpan.FromMinutes(1))).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task La_espera_de_un_Tenant_que_falla_no_frena_a_los_demas()
+    {
+        var reloj = new RelojManual(Utc(2026, 12, 5, 10, 0));
+        var registro = new RegistroDeErrores();
+        var servicio = Servicio(reloj, registro, [new Tenant("Tenant TCE A"), new Tenant("Tenant TCE B")]);
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+        registro.Errores.Should().Be(2, "cada Tenant falla por su cuenta y el segundo se intenta aunque el primero fallara");
+    }
+
+    private static CaducidadesInboundHostedService Servicio(RelojManual reloj, RegistroDeErrores registro, List<Tenant> tenants)
+    {
+        var contexto = DispatchProxy.Create<ITenantsQueryContext, ContextoDeTenantsFalso>();
+        ((ContextoDeTenantsFalso)(object)contexto).Lista = tenants;
+        var proveedor = new ServiceCollection().AddSingleton(contexto).BuildServiceProvider();
+        return new CaducidadesInboundHostedService(
+            proveedor.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, reloj, registro);
+    }
+
+    // ── Dobles ──────────────────────────────────────────────────────────────────
+
+    private sealed class RelojManual(DateTimeOffset inicio) : TimeProvider
+    {
+        private DateTimeOffset _ahora = inicio;
+
+        public void Avanzar(TimeSpan intervalo) => _ahora += intervalo;
+
+        public override DateTimeOffset GetUtcNow() => _ahora;
+    }
+
+    private sealed class RegistroDeErrores : ILogger<CaducidadesInboundHostedService>
+    {
+        public int Errores { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+                Errores++;
+        }
+    }
+
+    /// <summary>Un <see cref="ITenantsQueryContext"/> que solo contesta a <c>Tenants</c>; lo demás no se debe pedir.</summary>
+    public class ContextoDeTenantsFalso : DispatchProxy
+    {
+        public List<Tenant> Lista { get; set; } = [];
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == "get_Tenants"
+                ? new ConsultaAsincrona<Tenant>(Lista.AsQueryable())
+                : throw new NotSupportedException($"El servicio de caducidades no debería pedir {targetMethod?.Name}.");
+    }
+
+    private sealed class ConsultaAsincrona<T>(IQueryable<T> interna) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    {
+        public Type ElementType => interna.ElementType;
+        public Expression Expression => interna.Expression;
+        public IQueryProvider Provider { get; } = new ProveedorAsincrono(interna.Provider);
+
+        public IEnumerator<T> GetEnumerator() => interna.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => interna.GetEnumerator();
+
+        public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            foreach (var elemento in interna)
+                yield return elemento;
+            await Task.CompletedTask;
+        }
+
+        private sealed class ProveedorAsincrono(IQueryProvider interno) : IAsyncQueryProvider
+        {
+            public IQueryable CreateQuery(Expression expression) => interno.CreateQuery(expression);
+
+            public IQueryable<TElement> CreateQuery<TElement>(Expression expression) =>
+                new ConsultaAsincrona<TElement>(interno.CreateQuery<TElement>(expression));
+
+            public object? Execute(Expression expression) => interno.Execute(expression);
+
+            public TResult Execute<TResult>(Expression expression) => interno.Execute<TResult>(expression);
+
+            public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException("Estos tests solo enumeran.");
+        }
+    }
+}
