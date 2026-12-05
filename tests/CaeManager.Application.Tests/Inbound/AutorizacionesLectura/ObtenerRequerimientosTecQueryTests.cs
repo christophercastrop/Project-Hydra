@@ -601,7 +601,7 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Sin_requisitos_de_X2_no_hay_filas_aunque_haya_autorizaciones()
+    public async Task Sin_requisitos_de_X2_no_hay_filas_aunque_haya_asignaciones()
     {
         Asignar(trabajadores: [_asignado]);
 
