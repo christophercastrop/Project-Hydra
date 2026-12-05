@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -63,17 +64,31 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public Guid? Confirmado { get; private set; }
         public Guid? Aceptado { get; private set; }
         public RespuestaDecisionTec Respuesta { get; set; } = new(ResultadoAccionTec.Hecho, ContratosAceptados: 2);
+        public int VecesConfirmado { get; private set; }
+
+        /// <summary>Si se da, la carga no termina hasta que se complete: deja la página en el estado de carga.</summary>
+        public Task<IReadOnlyList<ClienteContratosTec>?>? CargaRetenida { get; set; }
+
+        /// <summary>Si se da, confirmar no responde hasta que se complete: la decisión queda en vuelo.</summary>
+        public Task<RespuestaDecisionTec>? ConfirmacionRetenida { get; set; }
+
+        public bool FallaAlConfirmar { get; set; }
 
         public Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default)
         {
             VecesObtenido++;
+            if (CargaRetenida is { } retenida)
+                return retenida;
             return FallaAlCargar ? throw new InvalidOperationException("caída") : Task.FromResult(datos);
         }
 
         public Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default)
         {
             Confirmado = tenantTceId;
-            return Task.FromResult(Respuesta);
+            VecesConfirmado++;
+            if (FallaAlConfirmar)
+                throw new InvalidOperationException("caída al confirmar");
+            return ConfirmacionRetenida ?? Task.FromResult(Respuesta);
         }
 
         public Task<RespuestaDecisionTec> AceptarContratoAsync(Guid contratoAccesoId, CancellationToken ct = default)
@@ -274,6 +289,69 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
             .Which.ImplementationType.Should().Be(typeof(ContratosAccesoTenantTecConBackend));
     }
 
+    [Fact]
+    public void Mientras_carga_enseña_el_esqueleto_y_ninguna_lista()
+    {
+        var carga = new TaskCompletionSource<IReadOnlyList<ClienteContratosTec>?>();
+        var cut = Pintar(new ContratosDoble(Datos()) { CargaRetenida = carga.Task });
+
+        cut.Find("[aria-busy=true]").Should().NotBeNull();
+        cut.FindAll("table").Should().BeEmpty();
+
+        carga.SetResult(Datos());
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7));
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoTec.Suspendido, "Suspendido")]
+    [InlineData(EstadoContratoTec.Cancelado, "Cancelado")]
+    public void Suspendido_y_Cancelado_tienen_su_rotulo_neutro_y_ninguna_accion(EstadoContratoTec estado, string rotulo)
+    {
+        var cut = Pintar(new ContratosDoble(
+            [new(DeltaId, "Logística Delta Sur S.A.", ConfirmacionClienteTec.Confirmado, [Contrato(AlcalaId, "Centro Logístico Alcalá", estado)])]));
+
+        var fila = Fila(cut, "Centro Logístico Alcalá");
+        fila.QuerySelector(".badge")!.TextContent.Trim().Should().Be(rotulo);
+        fila.QuerySelector(".badge")!.ClassList.Should().Contain("badge-neutro");
+        Botones(fila).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_la_decision_lanza_conserva_la_lista_y_avisa_con_el_error_generico()
+    {
+        var doble = new ContratosDoble(Datos()) { FallaAlConfirmar = true };
+        var cut = Pintar(doble);
+
+        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+
+        _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Error && m.Mensaje == "No se ha podido confirmar al Cliente. Inténtalo de nuevo.");
+        cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7);
+        Botones(Grupo(cut, ConservasId)).Should().Equal("Confirmar Cliente");
+    }
+
+    [Fact]
+    public void Con_una_decision_en_vuelo_no_sale_una_segunda()
+    {
+        var respuesta = new TaskCompletionSource<RespuestaDecisionTec>();
+        var doble = new ContratosDoble(Datos()) { ConfirmacionRetenida = respuesta.Task };
+        var cut = Pintar(doble);
+
+        Grupo(cut, ConservasId).QuerySelector("button")!.Click();
+        var otro = Grupo(cut, QuimicaId).QuerySelector("button")!;
+        otro.HasAttribute("disabled").Should().BeTrue();
+        try
+        {
+            otro.Click();
+        }
+        catch (Exception excepcion) when (excepcion is not Xunit.Sdk.XunitException)
+        {
+            // bUnit puede negarse a pulsar un botón deshabilitado; lo que importa es que no sale una segunda decisión.
+        }
+
+        doble.VecesConfirmado.Should().Be(1);
+        respuesta.SetResult(new RespuestaDecisionTec(ResultadoAccionTec.Hecho));
+        cut.WaitForAssertion(() => Grupo(cut, QuimicaId).QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse());
+    }
     // ---- Adaptador con backend -------------------------------------------------------------------------------------------
 
     [Theory]
@@ -297,13 +375,15 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
     [Theory]
     [MemberData(nameof(ErroresSinPermiso))]
-    public async Task El_adaptador_marca_sin_permiso_a_quien_no_puede_decidir(string codigo)
+    public async Task El_adaptador_marca_sin_permiso_a_la_cuenta_que_no_puede_decidir_con_un_texto_breve_propio(string codigo)
     {
-        var error = new[] { AutorizacionLecturaAutoridad.SoloAdministrador, DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia,
-            DecisionesTenantTecErrores.SinActuarEnNombreDeOtro }.Single(e => e.Codigo == codigo);
+        var error = new[] { AutorizacionLecturaAutoridad.SoloAdministrador, DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia }
+            .Single(e => e.Codigo == codigo);
         var adaptador = Adaptador(new MediadorFijo(Result.Fallo<DecisionTenantTceDto>(error), Result.Fallo<ResultadoDecisionContratoTec>(error)));
 
-        (await adaptador.ConfirmarClienteAsync(ConservasId)).SinPermisoParaDecidir.Should().BeTrue();
+        var confirmar = await adaptador.ConfirmarClienteAsync(ConservasId);
+        confirmar.SinPermisoParaDecidir.Should().BeTrue();
+        confirmar.Mensaje.Should().Be("No puedes decidir sobre estos contratos de acceso.", "el toast no repite el aviso de solo lectura");
         (await adaptador.AceptarContratoAsync(VigoId)).SinPermisoParaDecidir.Should().BeTrue();
     }
 
@@ -311,8 +391,31 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
         DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
-        DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
     };
+
+    [Fact]
+    public async Task El_adaptador_dice_que_no_se_decide_en_nombre_de_otro_sin_hablar_de_otra_organizacion_ni_dejar_la_lista_en_solo_lectura()
+    {
+        var error = DecisionesTenantTecErrores.SinActuarEnNombreDeOtro;
+        var adaptador = Adaptador(new MediadorFijo(Result.Fallo<DecisionTenantTceDto>(error), Result.Fallo<ResultadoDecisionContratoTec>(error)));
+
+        var respuesta = await adaptador.AceptarContratoAsync(VigoId);
+
+        respuesta.SinPermisoParaDecidir.Should().BeFalse();
+        respuesta.Mensaje.Should().Be("Esta decisión solo se toma con tu propia cuenta, no en nombre de otra persona ni desde un acceso de soporte.");
+        respuesta.Mensaje.Should().NotContain("organización");
+    }
+
+    [Fact]
+    public async Task El_adaptador_dice_que_el_Cliente_ya_no_tiene_contratos_cuando_confirmar_no_encuentra_ninguno()
+    {
+        var adaptador = Adaptador(new MediadorFijo(
+            Result.Fallo<DecisionTenantTceDto>(ConsentimientoLecturaErrores.SinContratoVinculado),
+            Result.Fallo<ResultadoDecisionContratoTec>(DecisionesTenantTecErrores.ContratoNoEncontrado)));
+
+        (await adaptador.ConfirmarClienteAsync(ConservasId)).Mensaje
+            .Should().Be("Este Cliente ya no tiene contratos de acceso contigo. Vuelve a cargar la página.");
+    }
 
     [Fact]
     public async Task El_adaptador_confirma_con_Confirmar_true_y_acepta_con_la_decision_Aceptar()
@@ -343,24 +446,86 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         (await adaptador.ConfirmarClienteAsync(ConservasId)).Mensaje.Should().Be("Ya habías confirmado a este Cliente.");
     }
 
+    private static TenantTceQuienLeeDto Par(Guid id, string? nombre, EstadoConfirmacionPar confirmacion, params ContratoQuienLeeDto[] contratos) =>
+        new(id, nombre, null, confirmacion, 0, null, contratos, EstadoLecturaTenantTce.SinConfirmar);
+
+    private static ContratoQuienLeeDto ContratoLeido(Guid id, string? centro, string estado) =>
+        new(id, Guid.NewGuid(), centro, estado, new DateOnly(2026, 12, 1), new DateOnly(2027, 11, 30), false);
+
+    /// <summary>El panorama de «Quién lee» con un par rechazado sin nombre, uno sin contratos (solo revocación) y uno confirmado.</summary>
+    private static QuienLeeDto Panorama() => new(null,
+    [
+        Par(QuimicaId, null, EstadoConfirmacionPar.Rechazado, ContratoLeido(VigoId, null, nameof(EstadoContratoAcceso.PendienteDeConfirmar))),
+        Par(Guid.NewGuid(), "Sin contratos S.L.", EstadoConfirmacionPar.Confirmado),
+        Par(DeltaId, "Logística Delta Sur S.A.", EstadoConfirmacionPar.Confirmado,
+            ContratoLeido(AlcalaId, "Centro Logístico Alcalá", nameof(EstadoContratoAcceso.Activo))),
+    ]);
+
+    [Fact]
+    public async Task El_adaptador_lee_los_Clientes_con_contratos_traduce_el_rechazo_del_par_a_Declinado_y_pone_textos_de_respaldo()
+    {
+        var adaptador = Adaptador(new MediadorFijo(panorama: Panorama()));
+
+        var clientes = await adaptador.ObtenerAsync();
+
+        clientes.Should().HaveCount(2, "un Cliente sin contratos (solo con una revocación) no sale en la lista");
+        var declinado = clientes!.Single(c => c.TenantTceId == QuimicaId);
+        declinado.Confirmacion.Should().Be(ConfirmacionClienteTec.Declinado);
+        declinado.Cliente.Should().Be("Cliente sin nombre disponible");
+        declinado.Contratos.Should().ContainSingle().Which.Should().Be(new ContratoAccesoTec(
+            VigoId, "Centro sin nombre disponible", EstadoContratoTec.PendienteDeAceptar, new DateOnly(2026, 12, 1), new DateOnly(2027, 11, 30)));
+        clientes.Single(c => c.TenantTceId == DeltaId).Confirmacion.Should().Be(ConfirmacionClienteTec.Confirmado);
+    }
+
+    [Fact]
+    public async Task El_adaptador_devuelve_null_si_la_Query_no_deja_ver_nada()
+    {
+        (await Adaptador(new MediadorFijo(panorama: null)).ObtenerAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public void Con_el_adaptador_real_el_Cliente_declinado_no_deja_aceptar()
+    {
+        Services.AddScoped<IMediator>(_ => new MediadorFijo(panorama: Panorama()));
+        Services.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
+        var cut = Render<MisContratosAcceso>();
+
+        Grupo(cut, QuimicaId).TextContent.Should().Contain("Declinado");
+        var fila = Fila(cut, "Centro sin nombre disponible");
+        fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        fila.TextContent.Should().Contain("Confirma antes al Cliente");
+    }
+
+    [Fact]
+    public void Con_el_adaptador_real_sin_panorama_sale_sin_permiso()
+    {
+        Services.AddScoped<IMediator>(_ => new MediadorFijo(panorama: null));
+        Services.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
+        var cut = Render<MisContratosAcceso>();
+
+        cut.Markup.Should().Contain("No tienes permiso para ver los contratos de acceso");
+        cut.FindAll("table").Should().BeEmpty();
+    }
     private ContratosAccesoTenantTecConBackend Adaptador(IMediator mediador) =>
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
     /// <summary>Responde a cada Command con lo que se le dio y guarda lo que recibió. Ninguna otra petición se espera.</summary>
-    private sealed class MediadorFijo(Result<DecisionTenantTceDto> alConfirmar, Result<ResultadoDecisionContratoTec> alDecidir) : IMediator
+    private sealed class MediadorFijo(
+        Result<DecisionTenantTceDto>? alConfirmar = null, Result<ResultadoDecisionContratoTec>? alDecidir = null, QuienLeeDto? panorama = null) : IMediator
     {
         public List<object> Recibidos { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Recibidos.Add(request);
-            object respuesta = request switch
+            object? respuesta = request switch
             {
                 DecidirTenantTceCommand => alConfirmar,
                 DecidirContratoAccesoTecCommand => alDecidir,
+                ObtenerQuienLeeQuery => panorama,
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };
-            return Task.FromResult((TResponse)respuesta);
+            return Task.FromResult((TResponse)respuesta!);
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>

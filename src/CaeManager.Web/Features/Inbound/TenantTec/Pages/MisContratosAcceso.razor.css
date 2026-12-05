@@ -49,7 +49,7 @@
     white-space: nowrap;
 }
 
-.mc-acciones .celda-secundaria {
+.mc-acciones .mc-celda-secundaria {
     margin-left: 8px;
 }
 
@@ -72,4 +72,31 @@
 
 .mc-datos dd {
     margin: 0;
+}
+
+/* Subtextos y celdas de la lista (tablero 1.3): las clases del DS de otras pantallas son CSS aislado suyo. */
+.mc-sub {
+    color: var(--color-text-muted);
+    font: var(--font-caption);
+}
+
+.mc-celda-principal {
+    font-weight: 500;
+}
+
+.mc-celda-secundaria {
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
+/* Aviso informativo de solo lectura (tablero 1.5, «Sin permiso»): azul de información, no el ámbar de advertencia. */
+.mc-aviso-info {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-info-500);
+    border-radius: var(--radius-md);
+    background: var(--color-info-50);
+    color: var(--color-text);
 }

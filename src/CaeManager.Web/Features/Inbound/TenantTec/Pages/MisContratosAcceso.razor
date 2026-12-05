@@ -30,10 +30,7 @@
     else if (_errorCarga)
     {
         <div class="mc-error">
-            <div class="alerta-formulario-panel" role="alert">
-                <Icono Nombre="error-circulo" Tamano="TamanoIcono.Pequeno" />
-                <div><span class="alerta-formulario-titulo">@Textos["McErrorCargaTitulo"]</span><span>@Textos["McErrorCargaTexto"]</span></div>
-            </div>
+            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
             <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
         </div>
     }
@@ -50,7 +47,7 @@
     {
         @if (_soloLectura)
         {
-            <div class="dc-aviso-info" role="note" data-sin-permiso>
+            <div class="mc-aviso-info" role="note" data-sin-permiso>
                 <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["McSinPermisoAviso"]</span>
             </div>
         }
@@ -60,7 +57,7 @@
                           TextoTodos="@Textos["McFranjaTodos"]" EtiquetaAccesible="@Textos["McFranjaEtiqueta"]" />
             @if (Visibles.Count == 0)
             {
-                <p class="det-sub">@Textos["McSinResultados"]</p>
+                <p class="mc-sub">@Textos["McSinResultados"]</p>
             }
             else
             {
@@ -84,7 +81,7 @@
                                     <div class="mc-grupo-fila">
                                         <strong>@cliente.Cliente</strong>
                                         <Badge Tono="TonoBadge.Neutro">@TextoConfirmacion(cliente.Confirmacion)</Badge>
-                                        <span class="det-sub">@TextoNumContratos(cliente)</span>
+                                        <span class="mc-sub">@TextoNumContratos(cliente)</span>
                                         <span class="mc-der">
                                             @if (!_soloLectura && cliente.Confirmacion != ConfirmacionClienteTec.Confirmado)
                                             {
@@ -99,7 +96,7 @@
                             @foreach (var c in contratos)
                             {
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado">
-                                    <td class="celda-principal">@c.Centro</td>
+                                    <td class="mc-celda-principal">@c.Centro</td>
                                     <td class="mc-cifras">@Vigencia(c)</td>
                                     <td><Badge Tono="TonoBadge.Neutro">@TextoEstado(c.Estado)</Badge></td>
                                     @if (!_soloLectura)
@@ -114,7 +111,7 @@
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                                 @if (declinado)
                                                 {
-                                                    <span class="celda-secundaria">@Textos["McConfirmaAntes"]</span>
+                                                    <span class="mc-celda-secundaria">@Textos["McConfirmaAntes"]</span>
                                                 }
                                             }
                                         </td>

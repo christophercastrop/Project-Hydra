@@ -892,7 +892,7 @@
     <value>Encara no tens contractes d&apos;accés</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Quan un Client et doni d&apos;alta en un Centre, el seu contracte apareixerà aquí i t&apos;avisarem en iniciar la sessió.</value>
+    <value>Quan un Client et doni d&apos;alta en un contracte d&apos;accés, apareixerà aquí.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No s&apos;han pogut carregar els contractes d&apos;accés</value>
@@ -907,7 +907,7 @@
     <value>No tens permís per veure els contractes d&apos;accés</value>
   </data>
   <data name="McSinPermisoTexto" xml:space="preserve">
-    <value>Només un Administrador de la teva Empresa contractista els pot veure i decidir-hi.</value>
+    <value>El teu usuari no pot veure aquesta pàgina amb l&apos;accés amb què has entrat.</value>
   </data>
   <data name="McSinPermisoAviso" xml:space="preserve">
     <value>Només un Administrador amb compte en aquesta Empresa contractista pot confirmar Clients i acceptar contractes d&apos;accés. Qui la gestiona des d&apos;una altra organització veu la llista sense poder decidir.</value>
@@ -962,5 +962,14 @@
   </data>
   <data name="McEnlace" xml:space="preserve">
     <value>Obrir contractes d&apos;accés</value>
+  </data>
+  <data name="McErrorSinPermiso" xml:space="preserve">
+    <value>No pots decidir sobre aquests contractes d&apos;accés.</value>
+  </data>
+  <data name="McErrorEnNombreDeOtro" xml:space="preserve">
+    <value>Aquesta decisió només es pren amb el teu propi compte, no en nom d&apos;una altra persona ni des d&apos;un accés de suport.</value>
+  </data>
+  <data name="McErrorClienteSinContrato" xml:space="preserve">
+    <value>Aquest Client ja no té contractes d&apos;accés amb tu. Torna a carregar la pàgina.</value>
   </data>
 </root>

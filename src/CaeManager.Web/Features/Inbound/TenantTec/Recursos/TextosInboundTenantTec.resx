@@ -892,7 +892,7 @@
     <value>Todavía no tienes contratos de acceso</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Cuando un Cliente te dé de alta en un Centro, su contrato aparecerá aquí y te avisaremos al iniciar sesión.</value>
+    <value>Cuando un Cliente te dé de alta en un contrato de acceso, aparecerá aquí.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>
@@ -907,7 +907,7 @@
     <value>No tienes permiso para ver los contratos de acceso</value>
   </data>
   <data name="McSinPermisoTexto" xml:space="preserve">
-    <value>Solo un Administrador de tu Empresa contratista puede verlos y decidir sobre ellos.</value>
+    <value>Tu usuario no puede ver esta página con el acceso con el que has entrado.</value>
   </data>
   <data name="McSinPermisoAviso" xml:space="preserve">
     <value>Solo un Administrador con cuenta en esta Empresa contratista puede confirmar Clientes y aceptar contratos de acceso. Quien la gestiona desde otra organización ve la lista sin poder decidir.</value>
@@ -962,5 +962,14 @@
   </data>
   <data name="McEnlace" xml:space="preserve">
     <value>Abrir contratos de acceso</value>
+  </data>
+  <data name="McErrorSinPermiso" xml:space="preserve">
+    <value>No puedes decidir sobre estos contratos de acceso.</value>
+  </data>
+  <data name="McErrorEnNombreDeOtro" xml:space="preserve">
+    <value>Esta decisión solo se toma con tu propia cuenta, no en nombre de otra persona ni desde un acceso de soporte.</value>
+  </data>
+  <data name="McErrorClienteSinContrato" xml:space="preserve">
+    <value>Este Cliente ya no tiene contratos de acceso contigo. Vuelve a cargar la página.</value>
   </data>
 </root>

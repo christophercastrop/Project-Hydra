@@ -27,15 +27,21 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
         [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
         [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
         [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",
-        [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorNoEncontrado",
+        // Solo lo devuelve confirmar al Cliente: habla del Cliente, no de un contrato.
+        [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorClienteSinContrato",
+        // Sesión Privilegiada o impersonación: no se decide en nombre de otro. No es «otra organización» ni deja la lista en
+        // solo lectura: depende de la sesión, no de la cuenta.
+        [DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo] = "McErrorEnNombreDeOtro",
     };
 
-    /// <summary>Fallos que dicen que quien mira no puede decidir: la pantalla pasa a solo lectura con el aviso de 1.5.</summary>
+    /// <summary>
+    /// Fallos que dicen que la cuenta de quien mira no puede decidir (no es Administrador con cuenta propia de la Empresa
+    /// contratista): la pantalla pasa a solo lectura con el aviso de 1.5 y el toast lleva un texto breve propio.
+    /// </summary>
     private static readonly HashSet<string> CodigosSinPermiso =
     [
         AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
         DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
-        DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
     ];
 
     public async Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default)
@@ -74,7 +80,7 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
     }
 
     private RespuestaDecisionTec Fallo(Error error) => CodigosSinPermiso.Contains(error.Codigo)
-        ? new RespuestaDecisionTec(ResultadoAccionTec.Error, textos["McSinPermisoAviso"].Value, SinPermisoParaDecidir: true)
+        ? new RespuestaDecisionTec(ResultadoAccionTec.Error, textos["McErrorSinPermiso"].Value, SinPermisoParaDecidir: true)
         : new RespuestaDecisionTec(
             ResultadoAccionTec.Error, ClavePorCodigo.TryGetValue(error.Codigo, out var clave) ? textos[clave].Value : null);
 
