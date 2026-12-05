@@ -19,12 +19,18 @@ namespace CaeManager.Domain.Trabajadores.CotejoTitular;
 /// </list>
 ///
 /// <para>
-/// Cómo casa el nombre (<see cref="NormalizadorNombrePersona"/> para cada palabra): se juntan las palabras del nombre y
-/// de los apellidos leídos, sin importar el orden ni en qué campo vinieran. Todas las palabras del nombre de pila del
-/// Trabajador deben estar entre las leídas; con las que quedan, o todas están en los apellidos del Trabajador o todos
-/// los apellidos del Trabajador están entre ellas. Así casan el orden de apellidos distinto y el documento que trae un
-/// solo apellido de los dos (o dos cuando el Trabajador tiene guardado uno). Hace falta al menos un apellido leído
-/// que case: el nombre de pila solo no basta.
+/// Cómo casa el nombre (<see cref="NormalizadorNombrePersona"/> para cada palabra, sin importar el orden):
+/// <list type="bullet">
+/// <item>Con nombre y apellidos leídos por separado, el nombre de pila leído tiene exactamente las palabras del
+/// Trabajador, y los apellidos leídos o están todos entre los del Trabajador (orden distinto, o uno solo de los dos)
+/// o contienen todos los del Trabajador con una sola palabra de más (el segundo apellido que no tiene guardado). Se
+/// prueba también con los dos campos cambiados, porque hay documentos que los traen al revés.</item>
+/// <item>Con todo en un solo campo, están todas las palabras del nombre de pila del Trabajador y, con las que quedan,
+/// la misma regla de apellidos.</item>
+/// </list>
+/// Hace falta al menos un apellido leído que case: el nombre de pila solo no basta. Un segundo nombre de pila leído
+/// que el Trabajador no tiene da «no coincide» si los campos vienen separados; en un solo campo no se distingue de un
+/// segundo apellido y se admite (una palabra de más como mucho).
 /// </para>
 ///
 /// <para>
@@ -62,24 +68,37 @@ public static class CotejoTitularTrabajador
         if (!nombreTrabajador.EsCotejable || !apellidosTrabajador.EsCotejable)
             return ResultadoCotejoTitular.NoCotejable(MotivoNoCotejable.TrabajadorSinDatosDeCotejo);
 
-        var palabrasLeidas = leido.Palabras.Concat(apellidos.Palabras).ToList();
-        return CasaNombre(palabrasLeidas, nombreTrabajador.Palabras, apellidosTrabajador.Palabras)
-            ? ResultadoCotejoTitular.Coincide
-            : ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre);
+        var n = nombreTrabajador.Palabras;
+        var a = apellidosTrabajador.Palabras;
+        var casa = apellidos.EsCotejable
+            ? CasaPorCampos(leido.Palabras, apellidos.Palabras, n, a) || CasaPorCampos(apellidos.Palabras, leido.Palabras, n, a)
+            : CasaEnUnCampo(leido.Palabras, n, a);
+
+        return casa ? ResultadoCotejoTitular.Coincide : ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre);
     }
 
-    private static bool CasaNombre(
-        List<PalabraNombre> leidas,
+    /// <summary>Nombre y apellidos leídos por separado: el nombre de pila, exacto; los apellidos, por inclusión.</summary>
+    private static bool CasaPorCampos(
+        IReadOnlyList<PalabraNombre> nombreLeido,
+        IReadOnlyList<PalabraNombre> apellidosLeidos,
         IReadOnlyList<PalabraNombre> nombrePila,
-        IReadOnlyList<PalabraNombre> apellidos)
-    {
-        var restantes = QuitarContenidas(nombrePila, leidas);
-        if (restantes is null)
-            return false;
+        IReadOnlyList<PalabraNombre> apellidos) =>
+        QuitarContenidas(nombrePila, nombreLeido) is { Count: 0 } && CasanApellidos(apellidosLeidos, apellidos);
 
-        return restantes.Count > 0
-            && (QuitarContenidas(restantes, apellidos) is not null || QuitarContenidas(apellidos, restantes) is not null);
-    }
+    /// <summary>Nombre completo en un solo campo: todo el nombre de pila y, con lo que queda, los apellidos.</summary>
+    private static bool CasaEnUnCampo(
+        IReadOnlyList<PalabraNombre> leidas,
+        IReadOnlyList<PalabraNombre> nombrePila,
+        IReadOnlyList<PalabraNombre> apellidos) =>
+        QuitarContenidas(nombrePila, leidas) is { Count: > 0 } restantes && CasanApellidos(restantes, apellidos);
+
+    /// <summary>
+    /// Los apellidos leídos están todos entre los del Trabajador (orden distinto, o uno solo de los dos), o los del
+    /// Trabajador están todos entre los leídos con una sola palabra de más (el segundo apellido que no tiene guardado).
+    /// </summary>
+    private static bool CasanApellidos(IReadOnlyList<PalabraNombre> leidos, IReadOnlyList<PalabraNombre> apellidos) =>
+        leidos.Count > 0
+        && (QuitarContenidas(leidos, apellidos) is not null || QuitarContenidas(apellidos, leidos) is { Count: <= 1 });
 
     /// <summary>
     /// Si cada palabra de <paramref name="buscadas"/> casa con una palabra distinta de <paramref name="en"/>, devuelve

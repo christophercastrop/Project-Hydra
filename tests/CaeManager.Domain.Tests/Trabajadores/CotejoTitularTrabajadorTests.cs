@@ -155,8 +155,51 @@ public class CotejoTitularTrabajadorTests
     [InlineData("  maría-josé   ÑÚÑEZ ", "MARIA JOSE NUNEZ")]
     [InlineData("O'Brien", "OBRIEN")]
     [InlineData("Gruß de la Peña", "GRUSS PENA")]
+    [InlineData("GRUẞ", "GRUSS")]                        // eszett mayúscula
+    [InlineData("Müller", "MUELLER")]              // entrada ya descompuesta (NFD)
+    [InlineData("Noël Zoë", "NOEL ZOE")]                 // la diéresis sobre otra letra que A, O o U se quita
+    [InlineData("Łukasz Ćwik", "LUKASZ CWIK")]
+    [InlineData("Søren Ærø Œuvre", "SOEREN AEROE OEUVRE")]
+    [InlineData("Åsa", "AASA")]
+    [InlineData("Oʼbrien", "OBRIEN")]                    // apóstrofo modificador U+02BC
+    [InlineData("María de los Ángeles", "MARIA ANGELES")]
     public void El_normalizador_deja_mayusculas_sin_tildes_ni_particulas(string texto, string esperado) =>
         NormalizadorNombrePersona.Normalizar(texto).ToString().Should().Be(esperado);
+
+    [Theory]
+    [InlineData("Łukasz", "Nowak", "LUKASZ", "NOWAK")]
+    [InlineData("Åsa", "Berg", "AASA", "BERG")]
+    [InlineData("Åsa", "Berg", "ASA", "BERG")]
+    [InlineData("Søren", "Ørsted", "SOEREN", "ORSTED")]
+    public void Las_letras_que_FormD_no_descompone_casan_con_su_transliteracion(
+        string nombre, string apellidos, string nombreLeido, string apellidosLeidos)
+    {
+        var trabajador = Trabajador(nombre, apellidos, Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar(nombreLeido, apellidosLeidos, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.Coincide);
+    }
+
+    [Fact]
+    public void Un_segundo_nombre_de_pila_leido_que_el_Trabajador_no_tiene_no_coincide()
+    {
+        // Gemelos con la misma fecha: José y José Luis.
+        var trabajador = Trabajador("José", "Martínez Ruiz", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar("JOSE LUIS", "MARTINEZ RUIZ", Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+    }
+
+    [Fact]
+    public void Mas_de_una_palabra_de_mas_no_coincide()
+    {
+        var trabajador = Trabajador("Juan", "García", Nacimiento);
+
+        CotejoTitularTrabajador.Cotejar("JUAN", "PEREZ GARCIA SOTO", Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+        CotejoTitularTrabajador.Cotejar("JUAN ANTONIO PEREZ GARCIA", null, Nacimiento, trabajador)
+            .Should().Be(ResultadoCotejoTitular.NoCoincide(CampoCotejoTitular.Nombre));
+    }
 
     // --- Casos alemanes ---
 

@@ -13,9 +13,12 @@ namespace CaeManager.Domain.Trabajadores.CotejoTitular;
 /// <item>Mayúsculas y sin tildes ni otros diacríticos (Á→A, Ñ→N, Ç→C).</item>
 /// <item>ß→SS. Ä, Ö y Ü tienen dos formas que casan: la transliterada (AE, OE, UE, la de la zona legible por máquina)
 /// y la que solo quita la diéresis (A, O, U). «Müller» casa con «MUELLER» y con «MULLER»; en cambio, «MUELLER» y
-/// «MULLER» escritos los dos sin diéresis no casan entre sí, porque ninguno de los dos dice cuál era la letra.</item>
-/// <item>Partículas «von», «van», «de», «del» y «de la»: se quitan siempre, en los dos lados, para que «Hans von
-/// Weizsäcker» case con «WEIZSAECKER HANS» y «María del Carmen» con «MARIA CARMEN».</item>
+/// «MULLER» escritos los dos sin diéresis no casan entre sí, porque ninguno de los dos dice cuál era la letra. Ø y Å
+/// siguen la misma regla (OE u O; AA o A), y las letras que no llevan diacrítico separable se pliegan como en la zona
+/// legible por máquina (ICAO 9303): Ł→L, Đ→D, Æ→AE, Œ→OE.</item>
+/// <item>Partículas «von», «van», «de», «del», «de la», «de los» y «de las»: se quitan siempre, en los dos lados,
+/// para que «Hans von Weizsäcker» case con «WEIZSAECKER HANS» y «María del Carmen» con «MARIA CARMEN». Otras
+/// («der», «da», «dos», «zu») hoy cuentan como palabra.</item>
 /// <item>Guiones, comas, puntos y espacios (también los múltiples) separan palabras; el apóstrofo se quita y une
 /// («O'Brien» → «OBRIEN»).</item>
 /// <item>Un nombre con dígitos, sin ninguna palabra útil o con iniciales (una palabra de una sola letra, «J.») no es
@@ -35,7 +38,7 @@ public static class NormalizadorNombrePersona
         for (var i = 0; i < palabras.Count; i++)
         {
             var palabra = palabras[i];
-            if (palabra == "DE" && i + 1 < palabras.Count && palabras[i + 1] == "LA")
+            if (palabra == "DE" && i + 1 < palabras.Count && palabras[i + 1] is "LA" or "LOS" or "LAS")
             {
                 i++;
                 continue;
@@ -59,7 +62,7 @@ public static class NormalizadorNombrePersona
         var actual = new StringBuilder();
         foreach (var caracter in texto)
         {
-            if (caracter is '\'' or '’' or '´' or '`')
+            if (caracter is '\'' or '’' or '´' or '`' or 'ʼ')
                 continue;
 
             if (char.IsLetter(caracter))
@@ -100,6 +103,8 @@ public static class NormalizadorNombrePersona
                 case 'Ä': transliterada.Append("AE"); sinDieresis.Append('A'); break;
                 case 'Ö': transliterada.Append("OE"); sinDieresis.Append('O'); break;
                 case 'Ü': transliterada.Append("UE"); sinDieresis.Append('U'); break;
+                case 'Ø': transliterada.Append("OE"); sinDieresis.Append('O'); break;
+                case 'Å': transliterada.Append("AA"); sinDieresis.Append('A'); break;
                 default: transliterada.Append(caracter); sinDieresis.Append(caracter); break;
             }
         }
@@ -109,17 +114,25 @@ public static class NormalizadorNombrePersona
 
     private static string QuitarDiacriticosSalvoDieresisAlemana(string palabra)
     {
-        // ß (y su mayúscula ẞ) pasa a SS antes de descomponer; ToUpperInvariant deja la ß minúscula tal cual.
-        var conEszett = palabra.Replace("ß", "SS", StringComparison.Ordinal).Replace("ẞ", "SS", StringComparison.Ordinal);
-        var resultado = new StringBuilder(conEszett.Length);
-        foreach (var caracter in conEszett.Normalize(NormalizationForm.FormD))
+        // ß (y su mayúscula ẞ) pasa a SS antes de descomponer; ToUpperInvariant deja la ß minúscula tal cual. Las
+        // letras que FormD no descompone se pliegan como en la zona legible por máquina (ICAO 9303): Ł→L, Đ→D, Æ→AE,
+        // Œ→OE; Ø queda para Transcribir, que la trata como Ö.
+        var plegada = new StringBuilder(palabra)
+            .Replace("ß", "SS").Replace("ẞ", "SS")
+            .Replace('Ł', 'L').Replace('Đ', 'D')
+            .Replace("Æ", "AE").Replace("Œ", "OE")
+            .ToString();
+        var resultado = new StringBuilder(plegada.Length);
+        foreach (var caracter in plegada.Normalize(NormalizationForm.FormD))
         {
             if (char.GetUnicodeCategory(caracter) is UnicodeCategory.NonSpacingMark)
             {
-                // U+0308 (diéresis combinante) tras A, O o U se recompone en Ä, Ö o Ü; tras cualquier otra letra
-                // (Ï, Ë, Ÿ) se quita como cualquier tilde.
+                // U+0308 (diéresis combinante) tras A, O o U se recompone en Ä, Ö o Ü, y U+030A (anillo) tras A en Å;
+                // tras cualquier otra letra (Ï, Ë, Ÿ, Ů) se quitan como cualquier tilde.
                 if (caracter == '̈' && resultado.Length > 0 && resultado[^1] is 'A' or 'O' or 'U')
                     resultado[^1] = resultado[^1] switch { 'A' => 'Ä', 'O' => 'Ö', _ => 'Ü' };
+                else if (caracter == '̊' && resultado.Length > 0 && resultado[^1] == 'A')
+                    resultado[^1] = 'Å';
                 continue;
             }
 
@@ -137,10 +150,7 @@ public static class NormalizadorNombrePersona
 public sealed record PalabraNombre(string Transliterada, string SinDieresis)
 {
     public bool Casa(PalabraNombre otra) =>
-        Transliterada == otra.Transliterada
-        || SinDieresis == otra.SinDieresis
-        || Transliterada == otra.SinDieresis
-        || SinDieresis == otra.Transliterada;
+        Transliterada == otra.Transliterada || SinDieresis == otra.SinDieresis;
 
     public override string ToString() => Transliterada;
 }
