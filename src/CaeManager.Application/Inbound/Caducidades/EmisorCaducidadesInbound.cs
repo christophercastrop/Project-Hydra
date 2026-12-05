@@ -43,7 +43,17 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 /// <b>Alcance de datos.</b> El proceso es de la plataforma y no tiene actor con Asignación de Cartera: lee el Tenant propietario
 /// entero (la RLS y el filtro de EF siguen acotando al Tenant del ámbito), como el resumen diario de alertas de vencimiento
 /// (<c>null</c> en las listas de cartera). Lo hace con <see cref="AlcanceTenantEnteroDeProceso"/>, que solo contesta «sin
-/// recorte» a las dos preguntas que hace la valoración y falla en cualquier otra.
+/// recorte» a las dos preguntas que hace la valoración y falla en cualquier otra. Por eso solo puede resolverlo o instanciarlo
+/// <c>CaducidadesInboundHostedService</c> (guarda de arquitectura <c>AlcanceDeTenantEnteroSoloEnTrabajosDeFondoTests</c>): es
+/// pública, y no <c>internal</c>, para no abrir <c>InternalsVisibleTo</c> de Application hacia Infrastructure por una sola clase.
+/// </para>
+///
+/// <para>
+/// <b>Tipos que revelan salud: sin hecho, pendiente de decisión de producto (hecho neutro).</b> Para un requisito cuyo tipo
+/// revela salud (art. 9 RGPD) no se emite ningún hecho, ni <see cref="DocumentoCaducado"/> ni <see cref="DocumentoPorVencer"/>:
+/// que exista el hecho ya diría que ese certificado venció o está a punto, y qué se puede decir sin delatar la conclusión
+/// médica es decisión de producto. Falla cerrado, como las demás superficies, que ocultan la causa
+/// (<c>EvaluadorAptitudInbound</c> y el selector de reclamación IN-52a).
 /// </para>
 ///
 /// <para>
@@ -51,8 +61,9 @@ public readonly record struct ResultadoEmisionCaducidades(bool CadenaApagada, in
 /// devuelve el vencimiento del documento que fija el resultado, no su identificador. Un documento nuevo con otro vencimiento da
 /// otra clave. (2) No aplica el filtro IN-D7 del selector (lo subido sin validar no se reclama): el hecho es que vence, y qué
 /// hacer si ya hay una renovación subida es de la reacción. (3) Al activar C-1 en un Tenant con documentos vencidos de antes,
-/// la primera pasada emite un <see cref="DocumentoCaducado"/> por cada uno (no hay ventana hacia atrás decidida). (4) Sin
-/// «No aplica» persistido todavía (B-16), el valorador no marca ninguno; cuando exista, la regla ya lo excluye.
+/// la primera pasada emite un <see cref="DocumentoCaducado"/> por cada uno (no hay ventana hacia atrás decidida). (4) El
+/// «No aplica» persistido (<c>ExcepcionRequisito</c>, B-16) ya lo aplica el valorador: un requisito marcado no caduca ni avisa
+/// desde que se marca (Q11), y los hechos que ya se emitieron antes de marcarlo no se retiran.
 /// </para>
 /// </summary>
 public sealed class EmisorCaducidadesInbound(
@@ -114,6 +125,10 @@ public sealed class EmisorCaducidadesInbound(
             {
                 foreach (var r in requisitos)
                 {
+                    // Art. 9 RGPD: un tipo que revela salud no emite nada (ver el resumen de la clase).
+                    if (r.Valorado.RevelaSalud)
+                        continue;
+
                     var resultado = r.Valorado.Resultado;
                     if (ReglaCaducidadInbound.Clasificar(
                             resultado.Estado, resultado.Causa, resultado.Vencimiento, r.Valorado.NoAplica,
@@ -121,16 +136,14 @@ public sealed class EmisorCaducidadesInbound(
                         || resultado.Vencimiento is not { } vence)
                         continue;
 
-                    var salud = r.Valorado.RevelaSalud;
-                    var clave = ClavesDeCaducidadInbound.De(
-                        contrato.Id, r.TrabajadorOrigenId, r.TipoDocumentoId, vence, caducidad.Ola, salud);
+                    var clave = ClavesDeCaducidadInbound.De(contrato.Id, r.TrabajadorOrigenId, r.TipoDocumentoId, vence, caducidad);
                     eventos.Add(caducidad.Tipo == TipoCaducidadInbound.Caducado
                         ? new DocumentoCaducado(
                             contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Sujeto,
-                            r.TrabajadorOrigenId, salud ? null : vence, caducidad.EnTolerancia, clave)
+                            r.TrabajadorOrigenId, vence, caducidad.EnTolerancia, clave)
                         : new DocumentoPorVencer(
                             contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Sujeto,
-                            r.TrabajadorOrigenId, salud ? null : caducidad.Ola, salud ? null : vence, clave));
+                            r.TrabajadorOrigenId, caducidad.Ola!.Value, vence, clave));
                 }
             }
         }

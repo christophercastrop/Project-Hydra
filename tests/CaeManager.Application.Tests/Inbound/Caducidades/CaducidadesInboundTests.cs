@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -41,6 +40,7 @@ public class CaducidadesInboundTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly List<ConfiguracionInboundTenant> _configuraciones = [];
     private readonly BandejaSalidaFalsa _bandeja = new();
@@ -51,6 +51,7 @@ public class CaducidadesInboundTests
 
     public CaducidadesInboundTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         var cliente = Guid.NewGuid();
         var centro = Guid.NewGuid();
         _contrato = ContratoAcceso.Crear(cliente, centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
@@ -66,9 +67,16 @@ public class CaducidadesInboundTests
 
     [Theory]
     [InlineData(30, OlaAvisoVencimientoInbound.Dias30)]
+    [InlineData(29, OlaAvisoVencimientoInbound.Dias30)]
+    [InlineData(16, OlaAvisoVencimientoInbound.Dias30)]
     [InlineData(15, OlaAvisoVencimientoInbound.Dias15)]
+    [InlineData(14, OlaAvisoVencimientoInbound.Dias15)]
+    [InlineData(8, OlaAvisoVencimientoInbound.Dias15)]
     [InlineData(7, OlaAvisoVencimientoInbound.Dias7)]
-    public void Al_dia_y_con_el_vencimiento_a_30_15_o_7_dias_toca_por_vencer_con_su_ola(int dias, OlaAvisoVencimientoInbound ola)
+    [InlineData(6, OlaAvisoVencimientoInbound.Dias7)]
+    [InlineData(1, OlaAvisoVencimientoInbound.Dias7)]
+    public void Al_dia_y_con_el_vencimiento_a_30_dias_o_menos_toca_por_vencer_con_la_ola_mas_pequena_que_lo_cubre(
+        int dias, OlaAvisoVencimientoInbound ola)
     {
         var caducidad = ReglaCaducidadInbound.Clasificar(
             EstadoAptitudInbound.Apto, null, Hoy.AddDays(dias), noAplica: false, loFijaOtroContrato: false, Hoy);
@@ -77,15 +85,11 @@ public class CaducidadesInboundTests
     }
 
     [Theory]
+    [InlineData(100)]
+    [InlineData(45)]
     [InlineData(31)]
-    [InlineData(29)]
-    [InlineData(16)]
-    [InlineData(14)]
-    [InlineData(8)]
-    [InlineData(6)]
-    [InlineData(1)]
     [InlineData(0)]
-    public void Al_dia_y_fuera_de_las_olas_no_toca_nada_y_el_dia_del_vencimiento_todavia_vale(int dias)
+    public void Al_dia_a_mas_de_30_dias_no_toca_nada_y_el_dia_del_vencimiento_todavia_vale(int dias)
     {
         ReglaCaducidadInbound.Clasificar(
             EstadoAptitudInbound.Apto, null, Hoy.AddDays(dias), noAplica: false, loFijaOtroContrato: false, Hoy).Should().BeNull();
@@ -154,24 +158,31 @@ public class CaducidadesInboundTests
         var tipo = Guid.NewGuid();
         var vence = new DateOnly(2027, 1, 4);
 
-        var a = ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, OlaAvisoVencimientoInbound.Dias30, revelaSalud: false);
+        var porVencer30 = new CaducidadInbound(TipoCaducidadInbound.PorVencer, OlaAvisoVencimientoInbound.Dias30, false);
+        var porVencer15 = new CaducidadInbound(TipoCaducidadInbound.PorVencer, OlaAvisoVencimientoInbound.Dias15, false);
+        var a = ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, porVencer30);
 
-        a.Should().Be(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, OlaAvisoVencimientoInbound.Dias30, false));
-        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, OlaAvisoVencimientoInbound.Dias15, false));
-        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence.AddDays(1), OlaAvisoVencimientoInbound.Dias30, false));
-        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, Guid.NewGuid(), tipo, vence, OlaAvisoVencimientoInbound.Dias30, false));
+        a.Should().Be(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, porVencer30));
+        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence, porVencer15));
+        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, null, tipo, vence.AddDays(1), porVencer30));
+        a.Should().NotBe(ClavesDeCaducidadInbound.De(contrato, Guid.NewGuid(), tipo, vence, porVencer30));
         a.Length.Should().BeLessThan(200);
     }
 
     [Fact]
-    public void La_clave_de_un_tipo_que_revela_salud_no_lleva_la_fecha_en_claro()
+    public void La_clave_de_un_caducado_distingue_la_fase_de_tolerancia_de_la_de_fuera()
     {
+        var contrato = Guid.NewGuid();
+        var tipo = Guid.NewGuid();
         var vence = new DateOnly(2027, 1, 4);
 
-        var clave = ClavesDeCaducidadInbound.De(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), vence, null, revelaSalud: true);
+        var enTolerancia = ClavesDeCaducidadInbound.De(
+            contrato, null, tipo, vence, new CaducidadInbound(TipoCaducidadInbound.Caducado, null, EnTolerancia: true));
+        var fuera = ClavesDeCaducidadInbound.De(
+            contrato, null, tipo, vence, new CaducidadInbound(TipoCaducidadInbound.Caducado, null, EnTolerancia: false));
 
-        clave.Should().StartWith("S:").And.NotContain("20270104");
-        clave.Length.Should().BeLessThan(200);
+        enTolerancia.Should().NotBe(fuera);
+        fuera.Length.Should().BeLessThan(200);
     }
 
     // ── Emisión ─────────────────────────────────────────────────────────────────
@@ -266,25 +277,153 @@ public class CaducidadesInboundTests
             new[] { typeof(DocumentoCaducado), typeof(DocumentoPorVencer) });
     }
 
-    [Fact]
-    public async Task Un_tipo_que_revela_salud_emite_sin_fecha_ni_ola_y_con_la_clave_con_huella()
+    [Theory]
+    [InlineData(-3)]   // caducó hace 3 días: sin salud sería un DocumentoCaducado
+    [InlineData(10)]   // vence dentro de 10 días: sin salud sería un DocumentoPorVencer de la ola de 15
+    [InlineData(30)]
+    public async Task Un_tipo_que_revela_salud_no_emite_ningun_hecho_ni_caducado_ni_por_vencer(int diasHastaElVencimiento)
     {
+        // Art. 9 RGPD, falla cerrado: que el hecho exista ya delataría la conclusión médica. Pendiente de decisión de producto
+        // (hecho neutro).
         Encender(ModoCadena.Activa);
-        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Empresa, GrupoTipoDocumento.VigilanciaDeLaSalud,
+        var pilar = Guid.NewGuid();
+        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
             SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
         Requisito(aptitud, ModoVigenciaRequisito.Fija, 12);
+        // Control positivo: un tipo sin salud, en el mismo contrato y de otro Trabajador, caducado, sí emite.
+        var formacion = Tipo("Carné de operador", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(formacion, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Dar(_seguro, venc: Hoy.AddDays(100));
-        Dar(aptitud, emision: Hoy.AddMonths(-12).AddDays(-3), conclusion: ConclusionAptitud.Apto);
+        Dar(formacion, venc: Hoy.AddDays(-2), trabajador: pilar);
+        // Fija 12 meses: vence emision + 12 meses.
+        Dar(aptitud, emision: Hoy.AddMonths(-12).AddDays(diasHastaElVencimiento), conclusion: ConclusionAptitud.Apto, trabajador: pilar);
 
-        await Emitir();
+        var resultado = await Emitir();
 
-        var caducado = _bandeja.Registrados.Select(r => r.Evento).OfType<DocumentoCaducado>().Should().ContainSingle().Subject;
-        caducado.Vencimiento.Should().BeNull();
-        caducado.ClaveIdempotencia.Should().StartWith("S:");
-        JsonSerializer.Serialize(caducado, caducado.GetType()).Should()
-            .Contain("\"Vencimiento\":null", "el payload no lleva la fecha de un tipo que revela salud");
-        JsonSerializer.Serialize(caducado, caducado.GetType()).Should().NotContain("Clave");
+        resultado.Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 0), "solo el carné sin salud caducó");
+        var emitido = _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoCaducado>().Subject;
+        emitido.TipoDocumentoId.Should().Be(formacion.Id, "ninguno de los hechos es del certificado de aptitud");
+    }
+
+    // ── Olas recuperables ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Un_dia_saltado_emite_la_ola_que_lo_cubre_una_sola_vez_y_el_dia_siguiente_no_la_repite()
+    {
+        Encender(ModoCadena.Activa);
+        Dar(_seguro, venc: Hoy.AddDays(6)); // el servicio no corrió el día en que faltaban 7
+
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 1, 0));
+        (await Emitir(Hoy.AddDays(1))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1), "faltan 5: la misma ola de 7");
+
+        var evento = _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoPorVencer>().Subject;
+        evento.Ola.Should().Be(OlaAvisoVencimientoInbound.Dias7);
+        evento.Vencimiento.Should().Be(Hoy.AddDays(6));
+    }
+
+    [Fact]
+    public async Task Un_documento_validado_despues_de_la_pasada_emite_su_ola_y_las_siguientes_olas_siguen_emitiendo()
+    {
+        Encender(ModoCadena.Activa);
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0), "todavía no hay documento validado");
+        Dar(_seguro, venc: Hoy.AddDays(28)); // se valida cuando ya pasó el día de la ola de 30
+
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 1, 0));
+        (await Emitir(Hoy.AddDays(1))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1), "faltan 27: la misma ola de 30");
+        (await Emitir(Hoy.AddDays(13))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 1, 0), "faltan 15: ola nueva");
+        (await Emitir(Hoy.AddDays(14))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1));
+
+        _bandeja.Registrados.Select(r => ((DocumentoPorVencer)r.Evento).Ola).Should().BeEquivalentTo(
+            new[] { OlaAvisoVencimientoInbound.Dias30, OlaAvisoVencimientoInbound.Dias15 });
+    }
+
+    [Fact]
+    public async Task A_mas_de_30_dias_no_emite_nada()
+    {
+        Encender(ModoCadena.Activa);
+        Dar(_seguro, venc: Hoy.AddDays(31));
+
+        (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0));
+    }
+
+    // ── Fin de la tolerancia ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Con_tolerancia_emite_un_caducado_al_vencer_y_otro_fuera_de_tolerancia_al_acabar_esta()
+    {
+        Encender(ModoCadena.Activa);
+        var carne = Tipo("Carné de operador", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(carne, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 5);
+        Dar(carne, venc: Hoy);
+
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0), "el día del vencimiento todavía vale");
+        (await Emitir(Hoy.AddDays(1))).Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 0));
+        (await Emitir(Hoy.AddDays(5))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1), "último día de tolerancia: nada nuevo");
+        (await Emitir(Hoy.AddDays(6))).Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 0), "acabó la tolerancia");
+        (await Emitir(Hoy.AddDays(7))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1));
+
+        var caducados = _bandeja.Registrados.Select(r => r.Evento).OfType<DocumentoCaducado>().ToList();
+        caducados.Select(c => c.EnTolerancia).Should().Equal(true, false);
+        caducados.Select(c => c.ClaveIdempotencia).Distinct().Should().HaveCount(2, "cada fase tiene su propia clave");
+        caducados.Should().OnlyContain(c => c.Vencimiento == Hoy);
+    }
+
+    [Fact]
+    public async Task Pasar_directamente_a_fuera_de_tolerancia_emite_solo_el_de_fuera()
+    {
+        Encender(ModoCadena.Activa);
+        var carne = Tipo("Carné de operador", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(carne, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 5);
+        Dar(carne, venc: Hoy);
+
+        // El servicio estuvo parado durante toda la tolerancia.
+        (await Emitir(Hoy.AddDays(9))).Should().Be(new ResultadoEmisionCaducidades(false, 1, 0, 0));
+
+        _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoCaducado>()
+            .Which.EnTolerancia.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Sin_tolerancia_un_unico_caducado_fuera_de_tolerancia()
+    {
+        Encender(ModoCadena.Activa);
+        Dar(_seguro, venc: Hoy.AddDays(-1));
+
+        await Emitir(Hoy);
+        await Emitir(Hoy.AddDays(1));
+
+        _bandeja.Registrados.Should().ContainSingle().Subject.Evento.Should().BeOfType<DocumentoCaducado>()
+            .Which.EnTolerancia.Should().BeFalse();
+    }
+
+    // ── «No aplica» persistido (ExcepcionRequisito) ─────────────────────────────
+
+    [Fact]
+    public async Task Un_No_aplica_persistido_vale_solo_desde_que_se_marca_y_no_retira_lo_ya_emitido()
+    {
+        // DECISION_LOG Q11: el «No aplica» vale desde que se marca; un requisito marcado no caduca ni avisa.
+        Encender(ModoCadena.Activa);
+        var carne = Tipo("Carné de operador", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        var requisito = Requisito(carne, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(carne, venc: Hoy.AddDays(10));
+        Dar(_seguro, venc: Hoy.AddDays(100));
+
+        // Antes de marcarlo avisa (vence dentro de 10 días: ola de 15).
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 1, 0));
+
+        var marcadoEl = Hoy.AddDays(1);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, requisito, sujetoId: null, "Lo cubre la obra principal", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, vigenteDesde: marcadoEl, vigenteHasta: null, hoy: marcadoEl));
+
+        // El día antes de que valga no cambia nada (ya estaba emitido); desde que se marca, ni caduca ni avisa.
+        (await Emitir(Hoy)).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 1));
+        (await Emitir(Hoy.AddDays(8))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0), "faltan 2 días: avisaría la ola de 7");
+        (await Emitir(Hoy.AddDays(11))).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0), "vencido: caducaría");
+
+        _bandeja.Registrados.Should().ContainSingle("lo emitido antes de marcarlo no se retira");
     }
 
     [Fact]
@@ -302,7 +441,7 @@ public class CaducidadesInboundTests
     private Task<ResultadoEmisionCaducidades> Emitir(DateOnly? dia = null) =>
         new EmisorCaducidadesInbound(
             new ConfiguracionQueryContextFalso(_configuraciones), _contratos, new EvidenciasQueryContextFalso(_evidencias),
-            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, new ClavesDeBandejaFalsas(_bandeja), _bandeja, _unidad)
+            _plantillasConsulta, _tipos, new ClavesDeBandejaFalsas(_bandeja), _bandeja, _unidad)
             .EmitirAsync(dia ?? Hoy, CancellationToken.None);
 
     private void Encender(ModoCadena modo)
@@ -322,15 +461,18 @@ public class CaducidadesInboundTests
         return tipo;
     }
 
-    private void Requisito(TipoDocumento tipo, ModoVigenciaRequisito modo, int? meses) =>
+    private RequisitoPlantilla Requisito(TipoDocumento tipo, ModoVigenciaRequisito modo, int? meses, int? tolerancia = null) =>
         _plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
-            OrigenRequisito.PropioTenant, modo, meses, null, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            OrigenRequisito.PropioTenant, modo, meses, tolerancia, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
             AmbitoDocumentoRequisito.GeneralTec));
 
-    private void Dar(TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null) =>
+    private void Dar(
+        TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
+        Guid? trabajador = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
-            tipo.Id, new EvidenciaInbound.Sujeto(null, "Montajes Moncayo S.L.", null),
+            tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
+                trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, AhoraUtc));

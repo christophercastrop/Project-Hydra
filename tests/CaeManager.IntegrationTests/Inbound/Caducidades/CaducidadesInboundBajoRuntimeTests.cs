@@ -83,11 +83,26 @@ public class CaducidadesInboundBajoRuntimeTests
         await Servicio(arnes).ProcesarAsync(CancellationToken.None);
         (await ContarAsync(arnes, null, null)).Should().Be(tras1, "las claves ya registradas no se vuelven a registrar");
 
-        // Al día siguiente el caducado no se repite; el por vencer de 30 días ya no toca (ahora vence dentro de 29).
+        // Al día siguiente el caducado no se repite, y el por vencer de 30 días tampoco (ahora vence dentro de 29: la misma ola).
         _reloj.Avanzar(TimeSpan.FromDays(1));
         await Servicio(arnes).ProcesarAsync(CancellationToken.None);
         (await ContarAsync(arnes, null, DocumentoCaducado.TipoEstable)).Should().Be(2);
         (await ContarAsync(arnes, null, DocumentoPorVencer.TipoEstable)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task El_dia_de_negocio_es_el_de_Madrid_y_no_el_de_UTC()
+    {
+        // A las 23:30 UTC del 05/12 ya es 06/12 en Madrid (UTC+1). Un tercer documento vence el 05/12: con el día de negocio
+        // ya caducó (hoy es 06/12); con el día de UTC todavía valdría (es el día del vencimiento) y no se emitiría.
+        await using var arnes = await CrearArnesAsync(conDocumentoQueVenceHoy: true);
+        _reloj.Avanzar(TimeSpan.FromHours(13.5));
+        _reloj.GetUtcNow().Should().Be(new DateTimeOffset(2026, 12, 5, 23, 30, 0, TimeSpan.Zero));
+
+        await Servicio(arnes).ProcesarAsync(CancellationToken.None);
+
+        foreach (var tenant in new[] { _tenantX, _tenantY })
+            (await ContarAsync(arnes, tenant.Id, DocumentoCaducado.TipoEstable)).Should().Be(2, "el seguro y el documento que vencía el 05/12");
     }
 
     [Fact]
@@ -106,7 +121,7 @@ public class CaducidadesInboundBajoRuntimeTests
         new(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, _reloj,
             NullLogger<CaducidadesInboundHostedService>.Instance);
 
-    private async Task<ArnesDeArranqueRuntime> CrearArnesAsync()
+    private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false)
     {
         var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {
@@ -131,9 +146,9 @@ public class CaducidadesInboundBajoRuntimeTests
             await propietario.SaveChangesAsync();
         }
 
-        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa);
-        await SembrarAsync(arnes, _tenantY.Id, ModoCadena.SoloProponer);
-        await SembrarAsync(arnes, _tenantZ.Id, ModoCadena.Apagada);
+        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy);
+        await SembrarAsync(arnes, _tenantY.Id, ModoCadena.SoloProponer, conDocumentoQueVenceHoy);
+        await SembrarAsync(arnes, _tenantZ.Id, ModoCadena.Apagada, conDocumentoQueVenceHoy);
         return arnes;
     }
 
@@ -141,7 +156,7 @@ public class CaducidadesInboundBajoRuntimeTests
     /// Un Tenant TCE con un Centro, un contrato de acceso vinculado y dos requisitos de la Empresa contratista: un seguro ya
     /// caducado y una póliza que vence dentro de 30 días. Se siembra como lo haría el Tenant, bajo su RLS.
     /// </summary>
-    private async Task SembrarAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, ModoCadena modo)
+    private async Task SembrarAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, ModoCadena modo, bool conDocumentoQueVenceHoy)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         using var ambito = arnes.Servicios.CreateScope();
@@ -163,6 +178,15 @@ public class CaducidadesInboundBajoRuntimeTests
         var plantilla = PlantillaRequisitos.ParaCentro(centro.Id);
         plantilla.AnadirRequisito(seguro, null, atributos);
         plantilla.AnadirRequisito(poliza, null, atributos);
+        TipoDocumento? licencia = null;
+        if (conDocumentoQueVenceHoy)
+        {
+            licencia = new TipoDocumento("Licencia de actividad", null, false, 2, AmbitoAplicacion.Empresa);
+            contexto.TiposDocumento.Add(licencia);
+            await contexto.SaveChangesAsync();
+            plantilla.AnadirRequisito(licencia, null, atributos);
+        }
+
         contexto.PlantillasRequisitos.Add(plantilla);
 
         var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
@@ -177,6 +201,8 @@ public class CaducidadesInboundBajoRuntimeTests
             _usuario, Ahora.UtcDateTime));
         Dar(seguro, Hoy.AddDays(-3));
         Dar(poliza, Hoy.AddDays(30));
+        if (licencia is not null)
+            Dar(licencia, Hoy);
 
         var configuracion = ConfiguracionInboundTenant.PorOmision();
         configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, modo, _usuario, Ahora.UtcDateTime);

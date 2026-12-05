@@ -30,7 +30,8 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 ///
 /// <para>
 /// <b>Una pasada por Tenant y día.</b> Tras una pasada correcta el servicio apunta, en memoria, el día en que la hizo y no la
-/// repite hasta el día siguiente; un fallo la deja para el ciclo siguiente (cada <see cref="IntervaloMaximo"/>). Si cambia el
+/// repite hasta el día siguiente; un fallo la deja para el primer ciclo (cada <see cref="IntervaloMaximo"/>) que caiga pasada
+/// la espera progresiva de ese Tenant (<see cref="EsperaTrasFallos"/>: 5, 10, 20… minutos, como mucho una hora). Si cambia el
 /// líder o se reinicia el proceso, la pasada de ese día se repite entera, y es inocua: los hechos llevan clave determinista y
 /// no se registran dos veces.
 /// </para>
@@ -50,8 +51,24 @@ public sealed class CaducidadesInboundHostedService(
     /// <summary>Margen tras la medianoche de Madrid, para que el ciclo caiga ya en el día nuevo.</summary>
     public static readonly TimeSpan MargenTrasMedianoche = TimeSpan.FromSeconds(1);
 
+    /// <summary>Espera tras el primer fallo de un Tenant; se dobla con cada fallo seguido.</summary>
+    public static readonly TimeSpan EsperaTrasPrimerFallo = TimeSpan.FromMinutes(5);
+
+    /// <summary>Espera máxima tras fallos seguidos de un Tenant.</summary>
+    public static readonly TimeSpan EsperaMaximaTrasFallo = TimeSpan.FromHours(1);
+
     // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
+
+    // Fallos seguidos por Tenant y antes de cuándo no se reintenta (misma memoria de ranura que arriba).
+    private readonly Dictionary<Guid, (int Fallos, DateTimeOffset NoAntesDe)> _fallos = [];
+
+    /// <summary>5 minutos tras el primer fallo, el doble tras cada uno más, como mucho <see cref="EsperaMaximaTrasFallo"/>.</summary>
+    public static TimeSpan EsperaTrasFallos(int fallos)
+    {
+        var minutos = EsperaTrasPrimerFallo.TotalMinutes * Math.Pow(2, Math.Clamp(fallos - 1, 0, 10));
+        return TimeSpan.FromMinutes(Math.Min(minutos, EsperaMaximaTrasFallo.TotalMinutes));
+    }
 
     /// <summary>Cuánto esperar desde <paramref name="ahora"/> hasta el ciclo siguiente: hasta el primer segundo del día de Madrid siguiente, o <see cref="IntervaloMaximo"/> si llega antes.</summary>
     public static TimeSpan EsperaHastaLaSiguienteComprobacion(DateTimeOffset ahora)
@@ -118,6 +135,11 @@ public sealed class CaducidadesInboundHostedService(
             if (_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy)
                 continue;
 
+            // Tras un fallo, el Tenant espera 5, 10, 20… minutos (como mucho una hora) antes del reintento: un fallo que se
+            // repite no recorre el Tenant entero en cada ciclo.
+            if (_fallos.TryGetValue(tenantId, out var fallo) && reloj.GetUtcNow() < fallo.NoAntesDe)
+                continue;
+
             try
             {
                 using var _ = AmbitoTenantExplicito.Establecer(tenantId);
@@ -126,6 +148,7 @@ public sealed class CaducidadesInboundHostedService(
                     .EmitirAsync(hoy, stoppingToken);
                 resultados[tenantId] = resultado;
                 _ultimoDiaHecho[tenantId] = hoy;
+                _fallos.Remove(tenantId);
                 if (resultado.Caducados + resultado.PorVencer > 0)
                 {
                     logger.LogInformation(
@@ -139,9 +162,11 @@ public sealed class CaducidadesInboundHostedService(
             }
             catch (Exception ex)
             {
+                var fallos = (_fallos.TryGetValue(tenantId, out var previo) ? previo.Fallos : 0) + 1;
+                _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
                 logger.LogError(ex,
-                    "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId}; se continúa con el resto y se reintenta en el ciclo siguiente.",
-                    tenantId);
+                    "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto y se reintenta pasada la espera.",
+                    tenantId, fallos);
             }
         }
 

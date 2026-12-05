@@ -12,15 +12,15 @@ namespace CaeManager.Application.Inbound.Caducidades;
 ///
 /// <para>
 /// Payload v1, solo referencias: el contrato, el Centro, el tipo de documento (el del requisito), el sujeto, el vencimiento y si
-/// sigue dentro de su tolerancia. Nunca nombres. Si el tipo revela salud (art. 9 RGPD), <see cref="Vencimiento"/> va vacío, como
-/// en el selector de reclamación (IN-52a, Chris 2026-12-02, «Ocultarla en ambos»); y como la clave lo contiene, se guarda con
-/// huella (ver <see cref="ClavesDeCaducidadInbound"/>).
+/// sigue dentro de su tolerancia. Nunca nombres. Un tipo que revela salud (art. 9 RGPD) no emite este hecho: ver
+/// <see cref="EmisorCaducidadesInbound"/>.
 /// </para>
 ///
 /// <para>
-/// Clave de idempotencia: contrato, sujeto, tipo y vencimiento. Un documento caduca una sola vez: el hecho se emite la primera
-/// vez que el servicio lo ve vencido (también si estuvo parado, porque no depende de qué día corre) y no se repite cada día. Un
-/// documento renovado que vuelve a vencer trae otro vencimiento, y con él otra clave.
+/// Clave de idempotencia: contrato, sujeto, tipo, vencimiento y fase. Cada fase se emite una sola vez, la primera vez que el
+/// servicio la ve (también si estuvo parado, porque no depende de qué día corre): con tolerancia, primero el caducado
+/// <see cref="EnTolerancia"/> y, al acabar ésta, otro fuera de tolerancia; sin tolerancia, solo el segundo. Un documento renovado
+/// que vuelve a vencer trae otro vencimiento, y con él otras claves.
 /// </para>
 /// </summary>
 public sealed record DocumentoCaducado(
@@ -29,7 +29,7 @@ public sealed record DocumentoCaducado(
     Guid TipoDocumentoId,
     SujetoDelRequisitoInbound Sujeto,
     Guid? TrabajadorOrigenId,
-    DateOnly? Vencimiento,
+    DateOnly Vencimiento,
     bool EnTolerancia,
     [property: JsonIgnore] string Clave) : IEventoDominio
 {
@@ -49,13 +49,13 @@ public sealed record DocumentoCaducado(
 }
 
 /// <summary>
-/// <c>Inbound.DocumentoPorVencer</c> v1 (IN-42): el documento de un requisito obligatorio vence exactamente dentro de 30, 15 o 7
-/// días (<see cref="OlaAvisoVencimientoInbound"/>, los plazos del selector de reclamación IN-52a), contados en el día de negocio
-/// en que corrió el servicio. Un requisito emite como mucho un hecho por ola.
+/// <c>Inbound.DocumentoPorVencer</c> v1 (IN-42): el documento de un requisito obligatorio vence dentro de 30 días o menos y se
+/// avisa por la ola más pequeña que lo cubre (30, 15 o 7: <see cref="OlaAvisoVencimientoInbound"/>, los plazos del selector de
+/// reclamación IN-52a), contados en el día de negocio en que corrió el servicio. Un requisito emite como mucho un hecho por ola,
+/// aunque se haya saltado el día exacto.
 ///
 /// <para>
-/// Payload v1, solo referencias, igual que <see cref="DocumentoCaducado"/>. Si el tipo revela salud, ni <see cref="Vencimiento"/>
-/// ni <see cref="Ola"/> (que con el día daría la fecha) salen en el payload. Clave de idempotencia: contrato, sujeto, tipo,
+/// Payload v1, solo referencias, igual que <see cref="DocumentoCaducado"/>. Clave de idempotencia: contrato, sujeto, tipo,
 /// vencimiento y ola.
 /// </para>
 /// </summary>
@@ -65,8 +65,8 @@ public sealed record DocumentoPorVencer(
     Guid TipoDocumentoId,
     SujetoDelRequisitoInbound Sujeto,
     Guid? TrabajadorOrigenId,
-    OlaAvisoVencimientoInbound? Ola,
-    DateOnly? Vencimiento,
+    OlaAvisoVencimientoInbound Ola,
+    DateOnly Vencimiento,
     [property: JsonIgnore] string Clave) : IEventoDominio
 {
     public const string TipoEstable = "Inbound.DocumentoPorVencer";

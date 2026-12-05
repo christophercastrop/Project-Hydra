@@ -34,9 +34,17 @@ internal static class OlasAvisoVencimientoInbound
 {
     public static readonly IReadOnlyList<int> Dias = Enum.GetValues<OlaAvisoVencimientoInbound>().Select(o => (int)o).ToArray();
 
-    /// <summary>La ola a la que corresponde vencer exactamente dentro de <paramref name="diasHastaElVencimiento"/> días, o <c>null</c>.</summary>
-    public static OlaAvisoVencimientoInbound? De(int diasHastaElVencimiento) =>
-        Dias.Contains(diasHastaElVencimiento) ? (OlaAvisoVencimientoInbound)diasHastaElVencimiento : null;
+    /// <summary>
+    /// La ola más pequeña que cubre vencer dentro de <paramref name="diasHastaElVencimiento"/> días (<c>ola &gt;= días</c>: a 29 la
+    /// de 30, a 6 la de 7), o <c>null</c> si faltan más que la mayor o ya no falta ninguno (<c>días &lt; 1</c>).
+    /// </summary>
+    public static OlaAvisoVencimientoInbound? LaMasPequenaQueCubre(int diasHastaElVencimiento)
+    {
+        if (diasHastaElVencimiento < 1)
+            return null;
+        var cubren = Dias.Where(d => d >= diasHastaElVencimiento).ToList();
+        return cubren.Count == 0 ? null : (OlaAvisoVencimientoInbound)cubren.Min();
+    }
 }
 
 /// <summary>
