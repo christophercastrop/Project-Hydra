@@ -25,7 +25,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 /// las participaciones, deja la traza del cotejo y cuenta para sus límites; nunca devuelve el Tenant TEC, y un contrato de otro
 /// Tenant es «sin coincidencia».
 /// </summary>
-public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
+public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
 {
     private const string CifTec = "B10380194";
     private const string CifSinTenant = "B10380251";
@@ -261,8 +261,69 @@ public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         (await ElegibleComoRuntimeAsync(_otroTce.Id, _contratoAjeno)).Valor.Should().Be(true);
     }
 
+    [Fact]
+    public async Task El_predicado_del_atajo_sin_contexto_firmado_o_sin_linea_Inbound_recibe_42501()
+    {
+        await VincularComoPropietarioAsync(_contrato);
+        await VincularComoPropietarioAsync(_contratoSinLinea);
+        var sinContexto = () => ComoRuntimeAsync(
+            "SELECT * FROM public.app_inbound_tenant_tec_elegible_para_contrato(@referencia);", null,
+            System.Data.IsolationLevel.ReadCommitted, ("referencia", _contrato));
+        var sinLinea = () => ElegibleComoRuntimeAsync(_tceSinLinea.Id, _contratoSinLinea);
+
+        (await sinContexto.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+        (await sinLinea.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501",
+            "la referencia es de su Tenant y está vinculada a un Tenant TEC elegible: solo la línea Inbound lo niega");
+        // Control positivo: con contexto y línea, la misma comprobación responde.
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(true);
+    }
+
+    [Fact]
+    public async Task El_predicado_del_atajo_con_una_referencia_sin_vincular_o_eliminada_da_false()
+    {
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(false, "sin vincular no hay Tenant TEC que copiar");
+
+        await VincularComoPropietarioAsync(_contrato);
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(true, "control: vinculada y elegible");
+
+        await EjecutarComoPropietarioAsync($"""
+            UPDATE "ContratosAcceso" SET "EstaEliminado" = true, "EliminadoEnUtc" = now(), "EliminadoPorUsuarioId" = '{_gestora}'
+             WHERE "Id" = '{_contrato}'
+            """);
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(false, "una referencia eliminada no cuenta");
+    }
+
+    /// <summary>
+    /// Paridad entre la regla auxiliar del vínculo y del atajo (<c>app_inbound_tenant_tec_elegible</c>) y la copia del mismo
+    /// criterio en el cotejo de CIF (<c>app_inbound_empresa_por_cif</c>, migración 20261202202323), que no la usa: para el
+    /// mismo Tenant TEC, en cada estado, las dos vías dicen lo mismo, y lo que se espera. Si una de las dos copias cambia sola,
+    /// esto se pone en rojo. No cubre el Tenant que pregunta ni el DNI o NIE, que el cotejo excluye fuera de la regla.
+    /// </summary>
+    [Theory]
+    [InlineData("elegible", true)]
+    [InlineData("no participante", false)]
+    [InlineData("no activo", false)]
+    [InlineData("suspendido", false)]
+    [InlineData("de plataforma", false)]
+    [InlineData("sin Empresa propia", false)]
+    [InlineData("dos Empresas propias", false)]
+    public async Task La_regla_auxiliar_y_el_cotejo_de_CIF_dan_lo_mismo_para_el_mismo_Tenant_TEC(string caso, bool elegible)
+    {
+        await RomperElegibilidadAsync(caso);
+
+        var auxiliar = await EscalarAsync($"SELECT public.app_inbound_tenant_tec_elegible('{_tec.Id}', '{_tce.Id}')::text");
+        var (_, filas) = await ComoRuntimeAsync(
+            $"SELECT count(*) FROM public.app_inbound_empresa_por_cif('{CifTec}');", _tce.Id, System.Data.IsolationLevel.ReadCommitted);
+
+        auxiliar.Should().Be(elegible ? "true" : "false", caso);
+        ((long)filas! > 0).Should().Be(elegible, $"{caso}: el cotejo de CIF aplica el mismo criterio que la regla auxiliar");
+    }
+
     private async Task RomperElegibilidadAsync(string caso)
     {
+        if (caso == "elegible")
+            return;
+
         if (caso == "dos Empresas propias")
         {
             await using var contexto = Contexto(_tec.Id);

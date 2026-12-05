@@ -15,7 +15,8 @@ public interface ITenantTecDeReferenciaElegible
 {
     /// <returns>
     /// <c>false</c> también si el contrato de referencia no es del Tenant del contexto, está eliminado o no está vinculado, y si
-    /// la función lo niega (42501: sin contexto firmado o sin la línea Inbound vigente): en ningún caso se vincula.
+    /// la función lo niega (42501: sin contexto firmado o sin la línea Inbound vigente): en ningún caso se vincula. Si al
+    /// runtime le falta el permiso de ejecutar la función, no es <c>false</c>: el error se propaga.
     /// </returns>
     Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default);
 }
