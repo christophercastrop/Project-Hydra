@@ -11,6 +11,7 @@ using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -34,29 +35,46 @@ public enum EstadoRequerimientoTecSinVeredicto
 }
 
 /// <summary>
-/// Un requerimiento: el trío (contrato de acceso, requisito, sujeto asignado), que se calcula al leer y no se guarda.
-/// <see cref="Id"/> es un UUID v5 del trío (<see cref="IdRequerimientoTec"/>), estable entre lecturas. La subida (P2)
-/// recibirá el trío explícito y lo revalidará en el servidor; el <see cref="Id"/> solo sirve a la pantalla.
-/// Ningún campo identifica a un Gestor CAE (P-4): del Tenant TCE solo salen su nombre visible, el Centro, la razón social
-/// del Cliente empresarial y el requisito.
+/// Un nivel que cubre un requerimiento: una fila de la lectura X-2 que pide ese tipo de documento a ese sujeto.
 /// </summary>
-/// <param name="TipoDocumentoNombre">El nombre exacto del tipo en el catálogo del Tenant TCE (D1).</param>
-/// <param name="EmpresaNombre">La Empresa del Tenant TEC a la que toca: la Empresa propia o la del Trabajador.</param>
-/// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
-/// <param name="DocumentoVencimiento">El vencimiento del documento vigente propio, si vence en una fecha.</param>
-/// <param name="DocumentosVigentes">Cuántos documentos vigentes propios del tipo tiene el sujeto.</param>
 /// <param name="RequisitoId">
 /// El requisito de plantilla o, en un requisito incluido en el contrato (<see cref="RequisitoTecDto.CapaExigenciaContrato"/>),
 /// el ajuste «Incluir»: lo que identifica el nivel en la lectura X-2 (<see cref="RequisitoTecDto.RequisitoId"/>).
 /// </param>
+/// <param name="CapaPlantilla">La capa del nivel, como la devuelve la lectura X-2 (<see cref="RequisitoTecDto.CapaPlantilla"/>).</param>
+/// <param name="AmbitoDocumento">GeneralTec, EspecificoTce o EspecificoCentro (<see cref="RequisitoTecDto.AmbitoDocumento"/>).</param>
+public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlantilla, string AmbitoDocumento);
+
+/// <summary>
+/// Un requerimiento: la clave (contrato de acceso, tipo de documento del Tenant TCE, sujeto asignado), que se calcula al leer
+/// y no se guarda (decisión del 2026-12-03, «Por tipo de documento»). Agrupa en <see cref="Niveles"/> todos los niveles de la
+/// lectura X-2 que piden ese tipo a ese sujeto («Cubre N niveles»): un documento se pide una sola vez.
+/// <see cref="Id"/> es un UUID v5 de la clave (<see cref="IdRequerimientoTec"/>), estable entre lecturas. La subida (P2)
+/// recibe la clave explícita y la revalida en el servidor; el <see cref="Id"/> solo sirve a la pantalla.
+/// Ningún campo identifica a un Gestor CAE (P-4): del Tenant TCE solo salen su nombre visible, el Centro, la razón social
+/// del Cliente empresarial y los niveles.
+/// </summary>
+/// <param name="TipoDocumentoId">El tipo de documento del catálogo del Tenant TCE (<see cref="RequisitoTecDto.TipoDocumentoId"/>).</param>
+/// <param name="TipoDocumentoNombre">El nombre exacto del tipo en el catálogo del Tenant TCE (D1).</param>
+/// <param name="Criterio">Los criterios distintos de los niveles, en el orden de <see cref="Niveles"/>: el documento cumple todos.</param>
+/// <param name="Niveles">
+/// Los niveles que cubre, ya sin los que la máscara de contratación o un «No aplica» quitan a ese sujeto, ordenados como la
+/// resolución por capas (<c>ResolucionRequisitosPorCapas</c>): por capa y, al final, los incluidos en el contrato.
+/// </param>
+/// <param name="BloqueaAcceso">Si lo bloquea cualquiera de los niveles: manda el más exigente (Q13 y R-2).</param>
+/// <param name="EmpresaNombre">La Empresa del Tenant TEC a la que toca: la Empresa propia o la del Trabajador.</param>
+/// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
+/// <param name="DocumentoVencimiento">El vencimiento del documento vigente propio, si vence en una fecha.</param>
+/// <param name="DocumentosVigentes">Cuántos documentos vigentes propios del tipo tiene el sujeto.</param>
 /// <param name="TiposEquivalentesNombres">
-/// Los tipos que «también valen» (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>): solo texto, no cuentan para
-/// <paramref name="Estado"/> ni para <paramref name="DocumentosVigentes"/>.
+/// Los tipos que «también valen» para todos los niveles a la vez (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>): una
+/// equivalencia solo cubre el nivel al que apunta, así que un tipo que no vale para todos no cubre el requerimiento. Solo
+/// texto, no cuentan para <paramref name="Estado"/> ni para <paramref name="DocumentosVigentes"/>.
 /// </param>
 public sealed record RequerimientoTecDto(
     Guid Id,
     Guid ContratoAccesoId,
-    Guid RequisitoId,
+    Guid TipoDocumentoId,
     SujetoRequerimientoTec Sujeto,
     Guid SujetoId,
     string TenantTceNombre,
@@ -64,7 +82,7 @@ public sealed record RequerimientoTecDto(
     string CentroNombre,
     string TipoDocumentoNombre,
     string? Criterio,
-    string CapaPlantilla,
+    IReadOnlyList<NivelRequerimientoTecDto> Niveles,
     bool BloqueaAcceso,
     string EmpresaNombre,
     string SujetoNombre,
@@ -76,14 +94,20 @@ public sealed record RequerimientoTecDto(
     IReadOnlyList<string>? TiposEquivalentesNombres = null);
 
 /// <summary>
-/// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: requisito × sujeto asignado × documento vigente
-/// propio (demo Inbound, P1).
+/// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: tipo de documento × sujeto asignado × documento
+/// vigente propio (demo Inbound, P1).
 ///
 /// <para>
 /// <b>Qué requisitos.</b> Los niveles de la lectura inversa X-2 (<see cref="ILectorRequerimientosTec"/>), que ya aplica D10 y
 /// las capas y reglas de la aptitud del Tenant TCE (B-15b y segundo corte de X-2): Actividades y riesgos Validados del contrato,
 /// país de la Empresa contratista, «No aplica» para todos, «Modificar» e «Incluir» (un requisito incluido en el contrato, que
-/// la pantalla enseña como «Exigencia del contrato»). Una fila por nivel: la fusión «Cubre N niveles» aún no se hace aquí.
+/// la pantalla enseña como «Exigencia del contrato»).
+/// <b>Una fila por tipo («Cubre N niveles»).</b> Los niveles que piden el mismo tipo de documento del Tenant TCE al mismo sujeto
+/// en el mismo contrato de acceso forman un solo requerimiento (clave por tipo, decisión del 2026-12-03), con la clave de
+/// agrupación y el orden de <c>ResolucionRequisitosPorCapas</c>. La máscara de contratación y el «No aplica» se aplican a cada
+/// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
+/// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
+/// en todos los niveles. La vigencia de cada nivel no entra aquí: el estado solo dice si hay un documento vigente hoy.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
 /// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
 /// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
@@ -225,12 +249,14 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
-        Documental? Evaluar(RequisitoTecDto requisito, Guid? trabajadorId, Guid? empresaId)
+        Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {
-            if (!string.Equals(requisito.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal))
+            // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
+            if (!niveles.All(n => string.Equals(n.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal)))
                 return null;
 
-            var delTipo = tiposPropios.Where(t => string.Equals(t.Nombre, requisito.TipoDocumentoNombre, StringComparison.Ordinal)
+            var nombreTipo = niveles[0].TipoDocumentoNombre;
+            var delTipo = tiposPropios.Where(t => string.Equals(t.Nombre, nombreTipo, StringComparison.Ordinal)
                                                   && tiposLegibles.Contains(t.Id))
                 .Select(t => t.Id).ToHashSet();
             // Vale hoy: no vencido y no en renuncia (la definición única de DocumentoEfectivo.ValidoHoy).
@@ -255,45 +281,46 @@ public class ObtenerRequerimientosTecQueryHandler(
         bool EsAptitud(string nombre) =>
             tiposPropios.Any(t => string.Equals(t.Nombre, nombre, StringComparison.Ordinal) && t.SoloConclusionAptitud);
 
-        // shortcut: sin la fusión «Cubre N niveles»: el requerimiento sigue siendo el trío (contrato, nivel, sujeto) y no
-        // (contrato, tipo de documento del Tenant TCE, sujeto), la clave que Chris decidió el 2026-12-03; dos niveles que piden
-        // el mismo tipo salen como dos requerimientos. Lo cambia el incremento que mueva la clave en esta Query, la subida y la
-        // pantalla.
+        // «Cubre N niveles»: un requerimiento por (contrato de acceso, tipo de documento del Tenant TCE, sujeto). Cada nivel
+        // se filtra por sujeto antes de fusionar, para que un nivel que no se le pide no endurezca ni quite nada.
         var resultado = new List<RequerimientoTecDto>();
-        foreach (var requisito in requisitos)
+        foreach (var porTipo in requisitos.GroupBy(r => (r.ContratoAccesoId, r.TipoDocumentoId)))
         {
-            if (string.Equals(requisito.Entidad, EntidadEmpresa, StringComparison.Ordinal))
+            var contrato = porTipo.Key.ContratoAccesoId;
+            var esAptitud = EsAptitud(porTipo.First().TipoDocumentoNombre);
+
+            // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo),
+            // y el «No aplica» de la Empresa solo puede ser para todos, que la base ya quitó.
+            var deEmpresa = porTipo.Where(r => string.Equals(r.Entidad, EntidadEmpresa, StringComparison.Ordinal)).ToList();
+            if (deEmpresa.Count > 0 && empresaPropia is not null && contratosConEmpresa.Contains(contrato))
             {
-                // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo).
-                if (empresaPropia is null || !contratosConEmpresa.Contains(requisito.ContratoAccesoId))
+                resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), esAptitud));
+            }
+
+            var deTrabajador = porTipo.Where(r => string.Equals(r.Entidad, EntidadTrabajador, StringComparison.Ordinal)).ToList();
+            if (deTrabajador.Count == 0)
+                continue;
+
+            foreach (var trabajadorId in trabajadoresPorContrato.GetValueOrDefault(contrato) ?? [])
+            {
+                var trabajador = trabajadoresPorId[trabajadorId];
+                // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
+                // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
+                // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
+                // y le exige todo (ExigenciasDelCentro.De, en ValoradorRequisitoInbound, pasa nulo): un requisito que bloquea
+                // y cuya máscara no lo incluye lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
+                // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
+                // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige ese nivel.
+                var niveles = deTrabajador
+                    .Where(r => ((TiposContratacion)r.TiposContratacion).Incluye(trabajador.TipoContratacion) && !r.NoAplicaA(trabajadorId))
+                    .ToList();
+                if (niveles.Count == 0)
                     continue;
 
-                resultado.Add(Fila(requisito, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(requisito, null, empresaPropia.Id), EsAptitud(requisito.TipoDocumentoNombre)));
-            }
-            else if (string.Equals(requisito.Entidad, EntidadTrabajador, StringComparison.Ordinal))
-            {
-                var contrataciones = (TiposContratacion)requisito.TiposContratacion;
-                foreach (var trabajadorId in trabajadoresPorContrato.GetValueOrDefault(requisito.ContratoAccesoId) ?? [])
-                {
-                    var trabajador = trabajadoresPorId[trabajadorId];
-                    // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
-                    // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
-                    // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
-                    // y le exige todo (ExigenciasDelCentro.De, en ValoradorRequisitoInbound, pasa nulo): un requisito que bloquea
-                    // y cuya máscara no lo incluye lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
-                    // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
-                    if (!contrataciones.Incluye(trabajador.TipoContratacion))
-                        continue;
-                    // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige este nivel.
-                    if (requisito.NoAplicaA(trabajadorId))
-                        continue;
-
-                    var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
-                    resultado.Add(Fila(requisito, SujetoRequerimientoTec.Trabajador, trabajadorId,
-                        $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa,
-                        Evaluar(requisito, trabajadorId, null), EsAptitud(requisito.TipoDocumentoNombre)));
-                }
+                var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
+                resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
+                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), esAptitud));
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
         }
@@ -301,31 +328,54 @@ public class ObtenerRequerimientosTecQueryHandler(
         return resultado;
     }
 
+    /// <summary>
+    /// El requerimiento que fusiona los niveles de un tipo para un sujeto, sin rebajar nada (R-2): bloquea si bloquea uno
+    /// (como <c>RequisitoEfectivo.BloqueaAcceso</c>), lleva todos los criterios y solo los equivalentes comunes a todos.
+    /// </summary>
     private static RequerimientoTecDto Fila(
-        RequisitoTecDto requisito, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
-        Documental? documento, bool esAptitud) =>
-        new(
-            IdRequerimientoTec.De(requisito.ContratoAccesoId, requisito.RequisitoId, sujeto, sujetoId),
-            requisito.ContratoAccesoId, requisito.RequisitoId, sujeto, sujetoId,
-            requisito.TenantTceNombre, requisito.ClienteEmpresarialNombre, requisito.CentroNombre, requisito.TipoDocumentoNombre,
-            requisito.Criterio, requisito.CapaPlantilla, requisito.BloqueaAcceso, empresaNombre, sujetoNombre,
+        IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
+        Documental? documento, bool esAptitud)
+    {
+        var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
+        var primero = ordenados[0];
+        var criterios = ordenados.Select(n => n.Criterio).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).ToList();
+        var equivalentes = ordenados.Skip(1).Aggregate(
+            (IEnumerable<string>)(primero.TiposEquivalentesNombres ?? []),
+            (comunes, n) => comunes.Intersect(n.TiposEquivalentesNombres ?? [], StringComparer.Ordinal)).ToList();
+
+        return new(
+            IdRequerimientoTec.De(primero.ContratoAccesoId, primero.TipoDocumentoId, sujeto, sujetoId),
+            primero.ContratoAccesoId, primero.TipoDocumentoId, sujeto, sujetoId,
+            primero.TenantTceNombre, primero.ClienteEmpresarialNombre, primero.CentroNombre, primero.TipoDocumentoNombre,
+            criterios.Count == 0 ? null : string.Join(" · ", criterios),
+            ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)).ToList(),
+            ordenados.Any(n => n.BloqueaAcceso), empresaNombre, sujetoNombre,
             documento is null ? EstadoRequerimientoTecSinVeredicto.PendienteDeSubir : EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
-            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0, esAptitud, requisito.TiposEquivalentesNombres ?? []);
+            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0, esAptitud, equivalentes);
+    }
+
+    /// <summary>
+    /// El orden de <c>ResolucionRequisitosPorCapas</c>: las capas de plantilla por <see cref="TipoPlantillaRequisitos"/> y, después,
+    /// los niveles incluidos en el contrato y cualquier capa que no se conozca.
+    /// </summary>
+    private static int OrdenDeCapa(string capa) =>
+        Enum.TryParse<TipoPlantillaRequisitos>(capa, ignoreCase: false, out var tipo) && Enum.IsDefined(tipo) ? (int)tipo : int.MaxValue;
 
     private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos);
 }
 
 /// <summary>
-/// El identificador de un requerimiento: UUID v5 (RFC 9562, SHA-1 con espacio de nombres) del trío contrato de acceso,
-/// requisito y sujeto. Determinista para que la pantalla pueda volver a encontrar la fila (la ruta de subida lo lleva),
-/// sin guardar nada. No es secreto ni autoridad: quien suba un documento recibirá el trío y lo revalidará en el servidor.
+/// El identificador de un requerimiento: UUID v5 (RFC 9562, SHA-1 con espacio de nombres) de la clave contrato de acceso,
+/// tipo de documento del Tenant TCE y sujeto. Determinista para que la pantalla pueda volver a encontrar la fila (la ruta de
+/// subida lo lleva), sin guardar nada. No es secreto ni autoridad: la subida recibe la clave y la revalida en el servidor.
+/// El nombre lleva la marca <c>tipo</c> para que nunca coincida con el de un requerimiento de la clave anterior por nivel.
 /// </summary>
 public static class IdRequerimientoTec
 {
     private static readonly Guid EspacioDeNombres = Guid.Parse("3f6b1d0e-8c2a-4e57-9b41-5a7c2e9d8f13");
 
-    public static Guid De(Guid contratoAccesoId, Guid requisitoId, SujetoRequerimientoTec sujeto, Guid sujetoId) =>
-        V5(EspacioDeNombres, $"{contratoAccesoId:D}/{requisitoId:D}/{sujeto}/{sujetoId:D}");
+    public static Guid De(Guid contratoAccesoId, Guid tipoDocumentoId, SujetoRequerimientoTec sujeto, Guid sujetoId) =>
+        V5(EspacioDeNombres, $"{contratoAccesoId:D}/tipo/{tipoDocumentoId:D}/{sujeto}/{sujetoId:D}");
 
     /// <summary>UUID v5 de <paramref name="nombre"/> (UTF-8) en <paramref name="espacio"/>, con los bytes en orden de red.</summary>
     public static Guid V5(Guid espacio, string nombre)
