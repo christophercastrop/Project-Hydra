@@ -238,6 +238,25 @@ Test-GuardaComando 'dotnet restore CaeManager.slnx -maxcpucount:4' $false
 Test-GuardaComando 'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeReuse:false -maxcpucount:4' $false
 Test-GuardaComando 'dotnet test tests/CaeManager.Domain.Tests --no-restore -nodeReuse:false -maxcpucount:4' $false
 Test-GuardaComando 'dotnet test tests/CaeManager.IntegrationTests --no-restore -nodeReuse:false -maxcpucount:4' $true
+# Y en los tests, con plaza, los RunSettings de xUnit al final, tras `--`.
+Test-GuardaComando 'dotnet test tests/CaeManager.Web.Tests --no-restore -nodeReuse:false -maxcpucount:4 -- xUnit.MaxParallelThreads=4' $false
+Test-GuardaComando 'dotnet test tests/CaeManager.E2ETests --no-restore -nodeReuse:false -maxcpucount:4 -- xUnit.MaxParallelThreads=4' $true
+
+Write-Host '=== Hilos de xUnit con plaza de compilacion ==='
+function Test-ArgumentosXunit([string]$Descripcion, [bool]$ModoPlaza, [int]$Nucleos, [int]$Plazas, [string]$Esperado) {
+    $script:pruebas++
+    $r = Get-ArgumentosXunitEnPlaza $ModoPlaza $Nucleos $Plazas
+    if ($r -cne $Esperado) {
+        Write-Host "FALLO: $Descripcion -> '$r' (se esperaba '$Esperado')" -ForegroundColor Red
+        $script:fallos++
+    }
+    else { Write-Host "OK: $Descripcion" }
+}
+Test-ArgumentosXunit 'sin plaza (CI o sin modulo) no se anade nada' $false 16 4 ''
+Test-ArgumentosXunit 'ROG: 16 nucleos entre 4 plazas -> 4 hilos' $true 16 4 ' -- xUnit.MaxParallelThreads=4'
+Test-ArgumentosXunit 'division no exacta: se redondea hacia abajo' $true 10 4 ' -- xUnit.MaxParallelThreads=2'
+Test-ArgumentosXunit 'menos nucleos que plazas: al menos 1 hilo' $true 2 4 ' -- xUnit.MaxParallelThreads=1'
+Test-ArgumentosXunit 'cero plazas no divide por cero' $true 8 0 ' -- xUnit.MaxParallelThreads=8'
 
 # Los proyectos que el script ejecuta existen de verdad, y son solo esos cuatro.
 $pruebas++
@@ -250,6 +269,15 @@ if (($proyectosEjecutados -join ',') -ne ($esperados -join ',') -or $faltan.Coun
     $fallos++
 }
 else { Write-Host 'OK: el script ejecuta exactamente Domain, Application, Architecture y Web, y existen' }
+
+# El paso de tests del script usa de verdad Get-ArgumentosXunitEnPlaza, y los RunSettings van tras -maxcpucount.
+$pruebas++
+if ($fuente -notmatch '(?m)^\s*Invoke-Paso \$par\[0\] .*\+ \$mcpu \+ \$argsXunit\) -EsTest\s*$' -or
+    $fuente -notmatch '(?m)^\$argsXunit = Get-ArgumentosXunitEnPlaza \$modoPlaza \(\[Environment\]::ProcessorCount\)\s*$') {
+    Write-Host 'FALLO: el paso de tests no anade $argsXunit (Get-ArgumentosXunitEnPlaza) tras $mcpu' -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: el paso de tests anade los hilos de xUnit tras -maxcpucount' }
 
 # Remoto del repositorio: el de la URL viva gana a `origin` de HydraProyect; sin ninguno, `personal`; sin ambos, nada.
 function Test-Remoto([string]$Descripcion, [object[]]$Remotos, $Esperado) {
