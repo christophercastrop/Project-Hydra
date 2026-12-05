@@ -26,4 +26,10 @@ public class PlataformaWriter(CaeManagerDbContext dbContext) : IPlataformaWriter
         // que no puede quedar una concesión sin alcance ni al revés.
         dbContext.ConcesionesPrivilegio.Add(concesion);
     }
+
+    public void AnadirRegistroAuditoria(RegistroAuditoriaPlataforma registro)
+    {
+        ArgumentNullException.ThrowIfNull(registro);
+        dbContext.RegistrosAuditoriaPlataforma.Add(registro);
+    }
 }

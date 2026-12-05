@@ -15,6 +15,9 @@ public class PlataformaWriterFalso : IPlataformaWriter
 
     public void AnadirSesion(SesionPrivilegiada sesion) => SesionAnadida = sesion;
     public void AnadirConcesion(ConcesionPrivilegio concesion) => ConcesionAnadida = concesion;
+
+    public List<RegistroAuditoriaPlataforma> RegistrosAnadidos { get; } = [];
+    public void AnadirRegistroAuditoria(RegistroAuditoriaPlataforma registro) => RegistrosAnadidos.Add(registro);
 }
 
 /// <summary>Directorio que solo sabe el Tenant de cada cuenta; null si no la ve.</summary>
