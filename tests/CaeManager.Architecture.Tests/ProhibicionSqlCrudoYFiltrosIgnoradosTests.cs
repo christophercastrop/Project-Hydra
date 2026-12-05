@@ -227,6 +227,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/CotejoCifInboundEnBase.cs",
             """filas = await dbContext.Database.SqlQuery<FilaCotejo>($"SELECT * FROM app_inbound_empresa_por_cif({cifNormalizado})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif de la migración
+        // AnadeVinculoContratoPorCifInbound. El CIF de otro Tenant está en CifsPropietarioTenant, cerrada a la aplicación; la función toma
+        // el Tenant TCE, el Usuario y el CIF de la base, y solo devuelve un texto enumerado. El contrato y su Version van parametrizados por EF.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/VinculoContratoPorCifEnBase.cs",
+            """.SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")""")] = 1,
+
         // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
         // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de

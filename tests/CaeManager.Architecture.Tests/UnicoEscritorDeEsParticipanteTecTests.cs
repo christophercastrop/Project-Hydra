@@ -58,6 +58,9 @@ public class UnicoEscritorDeEsParticipanteTecTests
         // en el diseño de D3 (DECISION_LOG, «B-07: cotejo del CIF del Tenant TEC»): app_inbound_empresa_por_cif solo cuenta
         // como coincidencia un Tenant marcado. Aquí solo se lee, en un WHERE, y no se escribe.
         "src/CaeManager.Migrations.PostgreSQL/Migrations/20261202202323_AnadeCotejoCifInbound.cs",
+        // Lector de Inbound (DN-1 (b), vínculo por CIF, decisión de Chris del 2026-12-05): app_inbound_vincular_contrato_por_cif
+        // aplica el criterio del cotejo; solo lee el marcador en un WHERE.
+        "src/CaeManager.Migrations.PostgreSQL/Migrations/20261205184143_AnadeVinculoContratoPorCifInbound.cs",
     ];
 
     [Fact]
