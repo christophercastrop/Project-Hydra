@@ -188,6 +188,38 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue("control: el par confirmado acepta el contrato");
+        var primera = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+        primera.EsExitoso.Should().BeTrue();
+
+        // Hasta la función del Tenant TCE (PR 2), el rechazo lo escribe la identidad propietaria, como el disparador admite.
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var rechazar = new NpgsqlCommand(
+                """UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Rechazada', "DecididaEnUtc" = now() WHERE "Id" = @id""",
+                conexion);
+            rechazar.Parameters.AddWithValue("id", primera.Valor);
+            (await rechazar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        var segunda = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+        segunda.EsExitoso.Should().BeTrue(
+            "una Rechazada no ocupa el hueco: ni el repositorio la toma por vigente ni el índice UnaVigente la cuenta");
+        segunda.Valor.Should().NotBe(primera.Valor, "volver a asignar es otra fila, que nace pendiente");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
+    }
+
+    [Fact]
     public async Task Decidir_un_contrato_acepta_un_Pendiente_y_su_rechazo_es_final()
     {
         var aceptado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(

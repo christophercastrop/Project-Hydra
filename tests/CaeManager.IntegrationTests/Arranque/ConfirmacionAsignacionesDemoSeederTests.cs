@@ -1,0 +1,189 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Arranque;
+
+/// <summary>
+/// El acotamiento de <see cref="ConfirmacionAsignacionesDemoSeeder"/>, que escribe con la identidad de bootstrap el estado que
+/// solo decide el Tenant TCE. Sobre PostgreSQL real y con el contexto de bootstrap, como en Program.cs. Solo confirma las
+/// asignaciones que llevan la marca de la siembra (vigentes, pendientes y fechadas a la medianoche UTC de un día anterior a
+/// hoy) de un Tenant TEC de la demostración con su marcador, y solo hacia un Tenant TCE de la demostración con su marcador.
+/// Un Tenant que se llame como uno de la demostración y no tenga el marcador hace fallar la siembra sin confirmar nada.
+/// </summary>
+public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
+{
+    private ArnesDeArranqueRuntime _arnes = null!;
+    private IConfiguration _configuracion = null!;
+    private readonly DateTime _hoyUtc = DiaDeNegocio.Hoy().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+    private sealed record Sembradas(
+        Guid Sembrada, Guid PorCommand, Guid Retirada, Guid DeHoy, Guid AOtroTce, Guid DeTecAjeno);
+
+    public async Task InitializeAsync()
+    {
+        _arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
+        _configuracion = new ConfigurationBuilder()
+            .AddConfiguration(_arnes.Servicios.GetRequiredService<IConfiguration>())
+            .AddInMemoryCollection(new Dictionary<string, string?> { [InboundDemoSeeder.ClaveConfiguracion] = "true" })
+            .Build();
+    }
+
+    public Task DisposeAsync() => _arnes.DisposeAsync().AsTask();
+
+    [Fact]
+    public async Task Solo_confirma_las_sembradas_vigentes_de_dias_anteriores_de_un_Tenant_TEC_de_la_demo_hacia_su_Tenant_TCE()
+    {
+        var ids = await SembrarAsync(riberaSinMarcador: false);
+
+        await using (var bootstrap = Bootstrap())
+            await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+
+        var estados = await EstadosAsync();
+        estados[ids.Sembrada].Should().Be((EstadoAsignacionTrabajadorContrato.Confirmada, (DateTime?)_hoyUtc.AddDays(-10)),
+            "la sembrada vigente de un día anterior queda Confirmada, decidida en la fecha de la asignación");
+        estados[ids.PorCommand].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "la de un Command lleva el instante real, no la medianoche de la siembra");
+        estados[ids.Retirada].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, "una retirada no se confirma");
+        estados[ids.DeHoy].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "una de hoy a medianoche no se distingue de un alta del día: no se confirma");
+        estados[ids.AOtroTce].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "un contrato de un Tenant TCE que no es de la demostración no lo confirma la siembra");
+        estados[ids.DeTecAjeno].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "un Tenant TEC que no es de la demostración no se toca");
+        estados.Values.Where(e => e.Estado != EstadoAsignacionTrabajadorContrato.Confirmada)
+            .Should().OnlyContain(e => e.DecididaEnUtc == null);
+
+        await using (var bootstrap = Bootstrap())
+            (await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(bootstrap, NullLogger.Instance, CancellationToken.None))
+                .Should().Be(0, "idempotente: la segunda pasada no confirma nada");
+        (await EstadosAsync()).Should().BeEquivalentTo(estados);
+    }
+
+    [Fact]
+    public async Task Un_Tenant_con_el_nombre_de_la_demo_y_sin_marcador_hace_fallar_la_siembra_sin_confirmar_nada()
+    {
+        var ids = await SembrarAsync(riberaSinMarcador: true);
+
+        await using (var bootstrap = Bootstrap())
+            await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.SeedAsync(
+                    bootstrap, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance))
+                .Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage($"*{InboundDemoSeeder.NombreTenantRibera}*sin el marcador de datos de demo*");
+
+        (await EstadosAsync())[ids.Sembrada].Should().Be((EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (DateTime?)null),
+            "falla antes de escribir en ningún Tenant");
+    }
+
+    [Fact]
+    public async Task Fuera_de_Development_la_siembra_lanza_sin_confirmar_nada()
+    {
+        var ids = await SembrarAsync(riberaSinMarcador: false);
+
+        await using (var bootstrap = Bootstrap())
+            await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.SeedAsync(
+                    bootstrap, _configuracion, new EntornoDePrueba("Production"), NullLogger.Instance))
+                .Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
+
+        (await EstadosAsync())[ids.Sembrada].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+    }
+
+    private CaeManagerDbContext Bootstrap() => _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+
+    /// <summary>
+    /// El Tenant TCE y Montajes Moncayo de la demostración con su marcador; un Tenant TCE y un Tenant TEC ajenos a la
+    /// demostración, también con marcador (el nombre es lo que los deja fuera); y, si se pide, Electricidad Ribera Baja sin
+    /// marcador. En Moncayo, cinco asignaciones pendientes: la sembrada, la de un Command, una retirada, una de hoy y una a un
+    /// contrato del Tenant TCE ajeno; en el Tenant TEC ajeno, una con la forma de la siembra.
+    /// </summary>
+    private async Task<Sembradas> SembrarAsync(bool riberaSinMarcador)
+    {
+        var tce = Marcado(new Tenant(InboundDemoSeeder.NombreTenantTce));
+        var moncayo = Marcado(new Tenant(InboundDemoSeeder.NombreTenantMoncayo));
+        var tceAjeno = Marcado(new Tenant("Tenant TCE ajeno a la demostración"));
+        var tecAjeno = Marcado(new Tenant("Tenant TEC ajeno a la demostración"));
+
+        await using var bootstrap = Bootstrap();
+        bootstrap.Tenants.AddRange(tce, moncayo, tceAjeno, tecAjeno);
+        if (riberaSinMarcador)
+            bootstrap.Tenants.Add(new Tenant(InboundDemoSeeder.NombreTenantRibera));
+        await bootstrap.SaveChangesAsync();
+
+        var usuario = Guid.NewGuid();
+        var sembradaEn = _hoyUtc.AddDays(-10);
+
+        Guid[] trabajadores;
+        Sembradas ids;
+        using (AmbitoTenantExplicito.Establecer(moncayo.Id))
+        {
+            trabajadores = await TrabajadoresAsync(bootstrap, "B10380194", "12345678Z", "00000000T", "00000001R", "00000002W", "00000003A");
+            var contrato = Guid.NewGuid();
+            var centro = Guid.NewGuid();
+            var sembrada = AsignacionTrabajadorContratoAcceso.Asignar(tce.Id, contrato, centro, trabajadores[0], usuario, sembradaEn);
+            var porCommand = AsignacionTrabajadorContratoAcceso.Asignar(
+                tce.Id, contrato, centro, trabajadores[1], usuario, sembradaEn.AddHours(10).AddMinutes(37).AddSeconds(12));
+            var retirada = AsignacionTrabajadorContratoAcceso.Asignar(tce.Id, contrato, centro, trabajadores[2], usuario, sembradaEn);
+            var deHoy = AsignacionTrabajadorContratoAcceso.Asignar(tce.Id, contrato, centro, trabajadores[3], usuario, _hoyUtc);
+            var aOtroTce = AsignacionTrabajadorContratoAcceso.Asignar(
+                tceAjeno.Id, Guid.NewGuid(), Guid.NewGuid(), trabajadores[4], usuario, sembradaEn);
+            bootstrap.AsignacionesTrabajadorContratoAcceso.AddRange(sembrada, porCommand, retirada, deHoy, aOtroTce);
+            await bootstrap.SaveChangesAsync();
+            retirada.Retirar(usuario, sembradaEn.AddDays(5));
+            await bootstrap.SaveChangesAsync();
+            ids = new Sembradas(sembrada.Id, porCommand.Id, retirada.Id, deHoy.Id, aOtroTce.Id, Guid.Empty);
+        }
+
+        using (AmbitoTenantExplicito.Establecer(tecAjeno.Id))
+        {
+            var deTecAjeno = await TrabajadoresAsync(bootstrap, "B10380236", "00000004G");
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(tce.Id, Guid.NewGuid(), Guid.NewGuid(), deTecAjeno[0], usuario, sembradaEn);
+            bootstrap.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+            await bootstrap.SaveChangesAsync();
+            ids = ids with { DeTecAjeno = asignacion.Id };
+        }
+
+        var estados = await EstadosAsync();
+        estados.Should().HaveCount(6, "control: las seis asignaciones existen");
+        estados.Values.Should().OnlyContain(e => e.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "control: todas nacen pendientes");
+        return ids;
+    }
+
+    private static Tenant Marcado(Tenant tenant)
+    {
+        tenant.MarcarDatosDemoCompletados();
+        return tenant;
+    }
+
+    private static async Task<Guid[]> TrabajadoresAsync(CaeManagerDbContext bootstrap, string cif, params string[] dnis)
+    {
+        var propia = new Empresa("Empresa contratista", cif);
+        bootstrap.Empresas.Add(propia);
+        await bootstrap.SaveChangesAsync();
+        var trabajadores = dnis.Select((dni, i) => Trabajador.DeEmpresa(propia.Id, $"Trabajador {i}", "De prueba", dni)).ToArray();
+        bootstrap.Trabajadores.AddRange(trabajadores);
+        await bootstrap.SaveChangesAsync();
+        return trabajadores.Select(t => t.Id).ToArray();
+    }
+
+    /// <summary>El estado de todas las asignaciones, leído con la identidad de bootstrap sin filtros de Tenant.</summary>
+    private async Task<Dictionary<Guid, (EstadoAsignacionTrabajadorContrato Estado, DateTime? DecididaEnUtc)>> EstadosAsync()
+    {
+        await using var bootstrap = Bootstrap();
+        return (await bootstrap.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters()
+                .Select(a => new { a.Id, a.Estado, a.DecididaEnUtc })
+                .ToListAsync())
+            .ToDictionary(a => a.Id, a => (a.Estado, a.DecididaEnUtc));
+    }
+}

@@ -4,6 +4,7 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -275,12 +276,12 @@ public static class InboundDemoAdministrativa
         // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario. Y la confirmación,
         // en nombre del Tenant TCE, de las asignaciones que el lote acaba de sembrar: nacen pendientes y cae_app_runtime no
         // tiene UPDATE sobre su estado.
-        int tenantsTecMarcados;
+        int tenantsTecMarcados, asignacionesConfirmadas;
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
         {
             await LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap, logger, cancellationToken);
             tenantsTecMarcados = await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
-            await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
+            asignacionesConfirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
         }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
@@ -295,7 +296,7 @@ public static class InboundDemoAdministrativa
             entorno.EnvironmentName, tenants.Count, cuentasSembradas.Count, cuentasSembradas.Count(c => c.ContrasenaEntregada), discrepancias.Count);
 
         return new Resultado(
-            pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0,
+            pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0 || asignacionesConfirmadas > 0,
             tenants, cuentasSembradas, rutaFichero, medido, discrepancias);
     }
 
@@ -554,6 +555,9 @@ public static class InboundDemoAdministrativa
                     Esperar(nombre, "confirmaciones del Tenant TCE", confirmaciones, esMoncayo ? 1 : 0);
                     Esperar(nombre, "asignaciones de Trabajadores", asignaciones.Count, esMoncayo ? 3 : 0);
                     Esperar(nombre, "asignaciones de Trabajadores retiradas", asignaciones.Count(a => !a.EstaVigente), esMoncayo ? 1 : 0);
+                    // Las dos vigentes de Montajes Moncayo, confirmadas en nombre del Tenant TCE (ConfirmacionAsignacionesDemoSeeder):
+                    // sin ellas el Tenant TCE no leería ningún Documento de Trabajador (C4). La retirada se queda pendiente.
+                    Esperar(nombre, "asignaciones de Trabajadores Confirmadas", asignaciones.Count(a => a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada), esMoncayo ? 2 : 0);
                     Esperar(nombre, "autorizaciones de lectura M1", autorizacionesM1.Count, esMoncayo ? 2 : 0);
                     Esperar(nombre, "autorizaciones de lectura M1 revocadas", autorizacionesM1.Count(a => a.EstaRevocada), esMoncayo ? 1 : 0);
                     if (esMoncayo)
@@ -561,7 +565,8 @@ public static class InboundDemoAdministrativa
 
                     medido.Add($"  Tenant TEC «{nombre}»: Trabajadores {trabajadores}, Documentos {documentos} (sin PDF {sinArchivo}), " +
                                $"consentimientos de lectura {consentimientos.Count}, confirmaciones {confirmaciones}, " +
-                               $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}), " +
+                               $"asignaciones {asignaciones.Count} (retiradas {asignaciones.Count(a => !a.EstaVigente)}, " +
+                               $"Confirmadas {asignaciones.Count(a => a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)}), " +
                                $"autorizaciones M1 {autorizacionesM1.Count} (revocadas {autorizacionesM1.Count(a => a.EstaRevocada)}), tipos de salud {tiposDeSalud}.");
                 }
             }

@@ -25,7 +25,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <b>Lo que acota la excepción.</b> En el arranque, solo en Development y con la clave de una de las dos siembras; en staging,
 /// solo por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/> (<see cref="ConfirmarAsignacionesSembradasAsync"/>). Solo los
 /// Tenants TEC de esas dos siembras, localizados por su nombre y con el marcador de datos de demo, dentro del
-/// <see cref="AmbitoTenantExplicito"/> de cada uno. Solo las asignaciones sin retirar y pendientes que llevan la marca de la
+/// <see cref="AmbitoTenantExplicito"/> de cada uno; si uno de esos nombres existe sin el marcador, falla sin escribir nada.
+/// Solo las asignaciones a un contrato del Tenant TCE de una de las dos siembras, localizado igual. Solo las asignaciones sin
+/// retirar y pendientes que llevan la marca de la
 /// siembra: fechadas a la medianoche UTC de un día anterior a hoy, que es como las fechan las dos siembras y nunca un Command
 /// (usa el instante real). Así una asignación pendiente que se cree a mano en la demo sigue pendiente para el Tenant TCE. Dos
 /// columnas, <c>Estado</c> a Confirmada y <c>DecididaEnUtc</c> con la fecha de la asignación; idempotente.
@@ -40,6 +42,8 @@ public static class ConfirmacionAsignacionesDemoSeeder
         InboundVolumenSeeder.NombreTenantTec4, InboundVolumenSeeder.NombreTenantTec5, InboundVolumenSeeder.NombreTenantTec6,
         InboundVolumenSeeder.NombreTenantTec7,
     ];
+
+    private static readonly string[] NombresTenantsTce = [InboundDemoSeeder.NombreTenantTce, InboundVolumenSeeder.NombreTenantTce];
 
     public static async Task SeedAsync(
         CaeManagerDbContext dbContextBootstrap,
@@ -64,25 +68,38 @@ public static class ConfirmacionAsignacionesDemoSeeder
     /// La confirmación, SIN la guarda de Development: la llaman <see cref="SeedAsync"/>, después de su guarda, y la vía
     /// administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el contexto de
     /// bootstrap del servicio <c>migrador</c>. Un Tenant de la lista que no exista se salta (la siembra de volumen puede no estar
-    /// activa); uno sin el marcador de datos de demo no se toca. Devuelve cuántas asignaciones ha confirmado esta ejecución.
+    /// activa); uno que exista sin el marcador de datos de demo no es de la siembra (podría ser real) y hace fallar la llamada
+    /// antes de escribir nada, como en <see cref="ParticipanteTecDemoSeeder"/>. Solo se confirman las asignaciones a un contrato
+    /// cuyo Tenant TCE es el de una de las dos siembras, localizado igual. Devuelve cuántas asignaciones ha confirmado esta
+    /// ejecución, para que la vía administrativa lo cuente como escritura.
     /// </summary>
     internal static async Task<int> ConfirmarAsignacionesSembradasAsync(
         CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
     {
-        var tenants = await dbContextBootstrap.Tenants
-            .Where(t => NombresTenantsTec.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc != null)
-            .Select(t => t.Id)
+        var existentes = await dbContextBootstrap.Tenants
+            .Where(t => NombresTenantsTec.Contains(t.Nombre) || NombresTenantsTce.Contains(t.Nombre))
+            .Select(t => new { t.Id, t.Nombre, t.DatosDemoCompletadosEnUtc })
             .ToListAsync(cancellationToken);
+
+        var sinMarcador = existentes.Where(t => t.DatosDemoCompletadosEnUtc is null).Select(t => t.Nombre).ToList();
+        if (sinMarcador.Count > 0)
+            throw new InvalidOperationException(
+                $"La confirmación de las asignaciones de la demostración Inbound no escribe en {string.Join(", ", sinMarcador)}: " +
+                "ya existen sin el marcador de datos de demo, así que no son de la siembra.");
+
+        var tenantsTec = existentes.Where(t => NombresTenantsTec.Contains(t.Nombre)).Select(t => t.Id).ToList();
+        var tenantsTce = existentes.Where(t => NombresTenantsTce.Contains(t.Nombre)).Select(t => t.Id).ToList();
         var hoy = DiaDeNegocio.Hoy().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
         var confirmadas = 0;
-        foreach (var tenantId in tenants)
+        foreach (var tenantId in tenantsTec)
         {
             using (AmbitoTenantExplicito.Establecer(tenantId))
             {
                 var candidatas = await dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
                     .Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
-                                && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy)
+                                && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy
+                                && tenantsTce.Contains(a.TenantTceId))
                     .Select(a => new { a.Id, a.AsignadaEnUtc })
                     .ToListAsync(cancellationToken);
                 var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).Select(a => a.Id).ToList();

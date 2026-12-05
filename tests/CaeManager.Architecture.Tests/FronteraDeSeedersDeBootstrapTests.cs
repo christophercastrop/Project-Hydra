@@ -79,8 +79,9 @@ public class FronteraDeSeedersDeBootstrapTests
             "pone Estado a Confirmada y DecididaEnUtc en las asignaciones de Trabajadores a contratos de acceso que sembraron " +
             "InboundDemoSeeder e InboundVolumenSeeder: cae_app_runtime no tiene UPDATE sobre esas dos columnas, para que el Tenant " +
             "TEC no se confirme a sí mismo, y la función de confirmación del Tenant TCE aún no existe. Solo en Development, solo " +
-            "sobre los Tenants TEC de esas dos siembras con su marcador de demo, solo las pendientes sin retirar fechadas como las " +
-            "fecha la siembra, dentro de su ámbito explícito e idempotente",
+            "sobre los Tenants TEC de esas dos siembras con su marcador de demo (falla si uno de esos nombres existe sin él), solo " +
+            "las asignaciones a contratos de los Tenants TCE de esas dos siembras, solo las pendientes sin retirar fechadas como " +
+            "las fecha la siembra, dentro de su ámbito explícito e idempotente",
     };
 
     /// <summary>

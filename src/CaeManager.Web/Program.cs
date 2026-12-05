@@ -1488,11 +1488,6 @@ using (var scope = app.Services.CreateScope())
         // ParticipanteTecDemoSeeder y FronteraDeSeedersDeBootstrapTests). Mismas claves y misma guarda de Development.
         await ParticipanteTecDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
-        // El control de acceso físico de esa siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
-        // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
-        // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder).
-        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
-
         // Siembra de volumen de Inbound (V10, línea base de B-15): un Tenant TCE con 300 Centros, siete Tenants TEC aportantes y
         // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
         // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
@@ -1507,6 +1502,12 @@ using (var scope = app.Services.CreateScope())
         // no puede confirmarlas (es el Tenant TCE quien decide): se confirman con el rol propietario, solo las de la siembra, solo
         // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
         await ConfirmacionAsignacionesDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
+        // El control de acceso físico de la siembra Inbound, para el recorrido E2E (AF-09): la portería, las evidencias y la
+        // credencial del primer Trabajador de Montajes Moncayo — inerte salvo DatosPrueba:Inbound:AccesoFisico (con la
+        // siembra Inbound), y lanza fuera de Development (ver AccesoFisicoDemoSeeder). Después de la confirmación: copia los
+        // documentos que el Tenant TCE lee, y solo lee los de un Trabajador con su asignación Confirmada (C4).
+        await AccesoFisicoDemoSeeder.SeedAsync(dbContext, userManager, app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en

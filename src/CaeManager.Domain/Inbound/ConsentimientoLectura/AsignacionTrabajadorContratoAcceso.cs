@@ -14,8 +14,10 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// B-09a2). La decide el Tenant TEC, su Tenant propietario; el Tenant TCE nunca la ve (RLS). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
-/// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato; sin asignación, solo los de la Empresa
-/// propia.
+/// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
+/// <see cref="EstadoAsignacionTrabajadorContrato.Confirmada"/> (C4); pendiente o rechazada, no le da lectura. Sin asignación
+/// Confirmada, solo los de la Empresa propia. Estando pendiente, el Tenant TEC sí ve los requerimientos del contrato y sube
+/// (D5).
 /// <para>
 /// <see cref="TenantTceId"/>, <see cref="ContratoAccesoId"/> y <see cref="CentroId"/> son de otro Tenant: sin FK posible, y la
 /// asignación no comprueba que existan. Una fila inventada nunca da lectura: las funciones de lectura exigen que el contrato
@@ -23,8 +25,11 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// de este Tenant (FK compuesta).
 /// </para>
 /// <para>
-/// Solo añade: la única transición es <see cref="Retirar"/>, una vez; volver a asignar es otra fila. Un índice único filtrado
-/// (una vigente por contrato y Trabajador) y un disparador lo repiten en la base.
+/// Solo añade. El Tenant TEC tiene una única transición, <see cref="Retirar"/>, una vez; volver a asignar es otra fila. El
+/// <see cref="Estado"/> lo cambia solo el Tenant TCE (PendienteDeConfirmar → Confirmada o Rechazada), nunca de vuelta a
+/// pendiente, y una Rechazada no pasa a Confirmada: para reabrir la lectura hay que asignar otra vez. Un índice único
+/// filtrado (una vigente y no Rechazada por contrato y Trabajador, así que una Rechazada no impide volver a asignar) y un
+/// disparador lo repiten en la base.
 /// </para>
 /// </summary>
 public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
@@ -98,7 +103,7 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
         };
     }
 
-    /// <summary>Retira la asignación: el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato. Una sola vez.</summary>
+    /// <summary>Retira la asignación: si estaba Confirmada, el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato. Una sola vez.</summary>
     public void Retirar(Guid retiradaPorUsuarioId, DateTime ahoraUtc)
     {
         if (retiradaPorUsuarioId == Guid.Empty)

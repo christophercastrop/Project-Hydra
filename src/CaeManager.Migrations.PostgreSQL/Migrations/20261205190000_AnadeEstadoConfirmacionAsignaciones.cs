@@ -18,8 +18,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Nadie del Tenant TEC se confirma.</b> El runtime conserva su INSERT de tabla y su UPDATE de solo las dos columnas de
     /// la retirada: no recibe UPDATE sobre <c>Estado</c> ni sobre <c>DecididaEnUtc</c>. El disparador rechaza, para cualquier
-    /// rol, un alta que no nazca PendienteDeConfirmar y sin fecha de decisión, y que una asignación ya decidida vuelva a
-    /// pendiente. La transición la escribirá la función del Tenant TCE (PR 2), que corre como propietario.
+    /// rol, un alta que no nazca PendienteDeConfirmar y sin fecha de decisión, que una asignación ya decidida vuelva a
+    /// pendiente y que una Rechazada pase a Confirmada: el rechazo no se deshace, la lectura solo se reabre con una asignación
+    /// nueva. Confirmada → Rechazada queda permitida a propósito: si el Tenant TCE puede rechazar después de confirmar lo
+    /// decide la PR 2, y entonces este disparador se ajusta. La transición la escribirá la función del Tenant TCE (PR 2), que
+    /// corre como propietario.
     /// </para>
     /// <para>
     /// <b>C4.</b> <c>app_inbound_documentos_del_contrato</c> y el recuento de <c>app_inbound_autorizacion_del_contrato</c> exigen
@@ -69,7 +72,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             (Disparador(conEstado: false) + DocumentosDelContrato(soloConfirmadas: false) + AutorizacionDelContrato(soloConfirmadas: false))
             .ReplaceLineEndings("\n");
 
-        // El disparador de AnadeAsignacionYCorteLecturaInbound, con las dos reglas del estado cuando conEstado.
+        // El disparador de AnadeAsignacionYCorteLecturaInbound, con las reglas del estado cuando conEstado: nace pendiente, no
+        // vuelve a pendiente y una Rechazada no pasa a Confirmada. Confirmada → Rechazada queda abierta hasta la PR 2.
         private static string Disparador(bool conEstado) =>
             $$"""
             CREATE OR REPLACE FUNCTION public.asignacion_trabajador_contrato_inmutable() RETURNS trigger
@@ -109,6 +113,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                 IF OLD."Estado" <> 'PendienteDeConfirmar' AND NEW."Estado" = 'PendienteDeConfirmar' THEN
                     RAISE EXCEPTION 'La asignación % ya está decidida por el Tenant TCE: no vuelve a pendiente.', OLD."Id"
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                IF OLD."Estado" = 'Rechazada' AND NEW."Estado" = 'Confirmada' THEN
+                    RAISE EXCEPTION 'La asignación % está rechazada por el Tenant TCE: no se reabre la lectura, se asigna otra vez.', OLD."Id"
                         USING ERRCODE = 'check_violation';
                 END IF;
 """ : "")}}

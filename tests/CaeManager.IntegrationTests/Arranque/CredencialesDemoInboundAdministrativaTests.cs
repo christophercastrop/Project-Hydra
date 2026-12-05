@@ -436,6 +436,7 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
         ConfirmacionSustituidaPorRechazo,
         TrabajadorSinAsignacionVigente,
         AsignacionAOtroCentro,
+        AsignacionPendiente,
         LineaInboundFinalizada,
     }
 
@@ -443,8 +444,9 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
     [InlineData(PiezaQueFalta.ConsentimientoRevocado, "*único consentimiento de lectura sin revocar (medido: 0)*")]
     [InlineData(PiezaQueFalta.RevocacionSinRestablecer, "*revocada, sin restablecer, la lectura del Tenant TCE*")]
     [InlineData(PiezaQueFalta.ConfirmacionSustituidaPorRechazo, "*confirmación vigente del Tenant TCE en estado Confirmado*")]
-    [InlineData(PiezaQueFalta.TrabajadorSinAsignacionVigente, "*no tiene una asignación vigente al contrato*")]
-    [InlineData(PiezaQueFalta.AsignacionAOtroCentro, "*no tiene una asignación vigente al contrato y a su Centro*")]
+    [InlineData(PiezaQueFalta.TrabajadorSinAsignacionVigente, "*no tiene una asignación vigente y Confirmada al contrato*")]
+    [InlineData(PiezaQueFalta.AsignacionAOtroCentro, "*no tiene una asignación vigente y Confirmada al contrato y a su Centro*")]
+    [InlineData(PiezaQueFalta.AsignacionPendiente, "*no tiene una asignación vigente y Confirmada al contrato y a su Centro*")]
     [InlineData(PiezaQueFalta.LineaInboundFinalizada, "*no tiene la línea Inbound vigente*")]
     public async Task Sin_una_pieza_de_la_lectura_del_producto_se_niega_antes_de_escribir(PiezaQueFalta pieza, string mensaje)
     {
@@ -521,6 +523,18 @@ public class CredencialesDemoInboundAdministrativaSinLecturaTests
                         await db.SaveChangesAsync();
                         db.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
                             tceId, contratoId, otroCentro, lauraOtroCentro, usuarioTec, ahora));
+                        break;
+                    case PiezaQueFalta.AsignacionPendiente:
+                        // Laura vuelve a quedar asignada al contrato y a su Centro actual, pero la asignación nueva nace
+                        // pendiente de confirmar por el Tenant TCE (D3): sin Confirmada, el producto no deja leer sus
+                        // documentos (C4), y el modo no puede copiarlos.
+                        var lauraPendiente = await db.Trabajadores.Where(t => t.Nombre == "Laura" && t.Apellidos == "Gimeno Royo").Select(t => t.Id).SingleAsync();
+                        var confirmada = await db.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == lauraPendiente && a.RetiradaEnUtc == null);
+                        confirmada.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Confirmada, "control positivo: la siembra la dejó Confirmada");
+                        confirmada.Retirar(usuarioTec, ahora);
+                        await db.SaveChangesAsync();
+                        db.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                            tceId, contratoId, centroContrato, lauraPendiente, usuarioTec, ahora));
                         break;
                 }
                 return await db.SaveChangesAsync();

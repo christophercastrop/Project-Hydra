@@ -12,26 +12,45 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 public class EstadoConfirmacionAsignacionesEsquemaTests
 {
-    private static string Normalizar(string sql) => Regex.Replace(sql, @"\s+", " ");
+    private static string Normalizar(string sql) =>
+        Regex.Replace(Regex.Replace(sql, @"\s+", " "), @"\bCREATE OR REPLACE FUNCTION\b", "CREATE FUNCTION");
 
+    // Desde el CREATE de la función hasta el cierre de su cuerpo, normalizado: CREATE y CREATE OR REPLACE cuentan igual.
     private static string Cuerpo(string sql, string funcion)
     {
-        var inicio = sql.IndexOf($"FUNCTION public.{funcion}(", StringComparison.Ordinal);
+        var normalizado = Normalizar(sql);
+        var inicio = normalizado.IndexOf($"CREATE FUNCTION public.{funcion}(", StringComparison.Ordinal);
         inicio.Should().BeGreaterThan(-1, $"la migración define {funcion}");
-        return sql[inicio..sql.IndexOf("$$;", inicio, StringComparison.Ordinal)];
+        return normalizado[inicio..normalizado.IndexOf("$$;", inicio, StringComparison.Ordinal)];
     }
 
     [Theory]
     [InlineData("app_inbound_documentos_del_contrato")]
     [InlineData("app_inbound_autorizacion_del_contrato")]
-    public void La_C4_exige_la_asignacion_Confirmada_y_el_Down_restaura_el_cuerpo_sin_estado(string funcion)
+    public void La_C4_exige_la_asignacion_Confirmada_y_el_Down_restaura_el_cuerpo_vigente(string funcion)
     {
-        var up = Normalizar(Cuerpo(AnadeEstadoConfirmacionAsignaciones.FiltroC4, funcion));
-        var down = Normalizar(Cuerpo(AnadeEstadoConfirmacionAsignaciones.RestauraSinEstado, funcion));
+        var up = Cuerpo(AnadeEstadoConfirmacionAsignaciones.FiltroC4, funcion);
+        var down = Cuerpo(AnadeEstadoConfirmacionAsignaciones.RestauraSinEstado, funcion);
+        var vigente = Cuerpo(AnadeAsignacionYCorteLecturaInbound.CorteLectura, funcion);
 
+        down.Should().Be(vigente, "el Down deja la función como la dejó AnadeAsignacionYCorteLecturaInbound, la última que la definió");
         up.Should().Contain("AND a.\"RetiradaEnUtc\" IS NULL AND a.\"Estado\" = 'Confirmada' AND ");
-        down.Should().NotContain("Estado").And.Contain("AND a.\"RetiradaEnUtc\" IS NULL AND ");
-        up.Replace(" AND a.\"Estado\" = 'Confirmada'", "").Should().Be(down, "el filtro es el único cambio del cuerpo");
+        up.Replace(" AND a.\"Estado\" = 'Confirmada'", "").Should().Be(vigente, "el filtro es el único cambio del cuerpo vigente");
+    }
+
+    [Fact]
+    public void El_Down_restaura_el_disparador_vigente_y_el_Up_solo_le_anade_las_reglas_del_estado()
+    {
+        const string funcion = "asignacion_trabajador_contrato_inmutable";
+        var vigente = Cuerpo(AnadeAsignacionYCorteLecturaInbound.TablaAsignaciones, funcion);
+        var down = Cuerpo(AnadeEstadoConfirmacionAsignaciones.RestauraSinEstado, funcion);
+        var up = Cuerpo(AnadeEstadoConfirmacionAsignaciones.DefaultYDisparador, funcion);
+
+        down.Should().Be(vigente, "el Down deja el disparador como lo dejó AnadeAsignacionYCorteLecturaInbound");
+        up.Should().NotBe(vigente);
+        var sinReglasDeEstado = Regex.Replace(
+            up, @" IF (NEW|OLD)\.""Estado"" .*? END IF;", "", RegexOptions.None, TimeSpan.FromSeconds(1));
+        sinReglasDeEstado.Should().Be(vigente, "las reglas del estado son el único cambio del disparador");
     }
 
     [Fact]
@@ -52,6 +71,9 @@ public class EstadoConfirmacionAsignacionesEsquemaTests
         sql.Should().Contain("ALTER COLUMN \"Estado\" SET DEFAULT 'PendienteDeConfirmar'")
             .And.Contain("IF NEW.\"Estado\" IS DISTINCT FROM 'PendienteDeConfirmar' OR NEW.\"DecididaEnUtc\" IS NOT NULL THEN")
             .And.Contain("IF OLD.\"Estado\" <> 'PendienteDeConfirmar' AND NEW.\"Estado\" = 'PendienteDeConfirmar' THEN")
+            .And.Contain("IF OLD.\"Estado\" = 'Rechazada' AND NEW.\"Estado\" = 'Confirmada' THEN")
+            .And.NotContain("IF OLD.\"Estado\" = 'Confirmada' AND NEW.\"Estado\" = 'Rechazada'",
+                "Confirmada → Rechazada queda abierta hasta que la PR 2 decida")
             .And.NotContain("GRANT", "el UPDATE del runtime sigue siendo solo de las dos columnas de la retirada")
             .And.NotContain("SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $$ BEGIN IF TG_OP");
         Normalizar(AnadeEstadoConfirmacionAsignaciones.RestauraSinEstado).Should().NotContain("PendienteDeConfirmar");
@@ -64,7 +86,8 @@ public class EstadoConfirmacionAsignacionesEsquemaTests
 
         up.OfType<AddColumnOperation>().Single(c => c.Name == "Estado").DefaultValue.Should().Be("Confirmada", "D1");
         up.OfType<AddColumnOperation>().Single(c => c.Name == "DecididaEnUtc").DefaultValueSql.Should().Be("now()");
-        up.OfType<SqlOperation>().Should().NotContain(o => o.Sql.Contains("UPDATE public.\"AsignacionesTrabajadorContratoAcceso\""));
+        var update = new Regex(@"\bUPDATE\s+(ONLY\s+)?(public\s*\.\s*)?""?AsignacionesTrabajadorContratoAcceso""?", RegexOptions.IgnoreCase);
+        up.OfType<SqlOperation>().Should().NotContain(o => update.IsMatch(o.Sql), "D1 rellena con el DEFAULT del ADD COLUMN, sin UPDATE");
         up.OfType<CreateIndexOperation>().Single(i => i.Name == "IX_AsignacionesTrabajadorContrato_UnaVigente")
             .Should().Match<CreateIndexOperation>(i => i.IsUnique && i.Filter == "\"RetiradaEnUtc\" IS NULL AND \"Estado\" <> 'Rechazada'");
     }
