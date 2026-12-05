@@ -1,0 +1,55 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Logging
+@inject IAvisoContratoTenantTec Avisos
+@inject ILogger<AvisoContratoNuevoAlInicio> Registro
+
+@* El aviso de contrato nuevo para la página de entrada (PLAN-B09 § aviso de contrato nuevo). Enseña uno a uno los Tenants
+   TCE que esperan la confirmación del par; al responder uno pasa al siguiente, y «Más tarde» los deja para la próxima vez
+   que se cargue. Quién lo recibe no se decide aquí: la Query solo devuelve avisos al Administrador con cuenta del propio
+   Tenant TEC (B9-2), y a cualquier otro una lista vacía, así que no se enseña nada. Todavía no lo pinta ninguna página:
+   Inicio es del módulo Outbound y la arista Outbound -> Inbound está cerrada (Modulos-Outbound-a-Inbound). Sin @key:
+   tras una respuesta con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
+@if (_indice < _pendientes.Count)
+{
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="_visible" VisibleChanged="AlCambiarVisible" OnRespondido="AlResponder" />
+}
+
+@code {
+    private IReadOnlyList<AvisoContratoTec> _pendientes = [];
+    private int _indice;
+    private bool _visible;
+    private bool _respondido;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Avisos.Disponible)
+        {
+            return;
+        }
+
+        try
+        {
+            _pendientes = await Avisos.PendientesAsync();
+            _visible = _pendientes.Count > 0;
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            // El aviso no debe tumbar Inicio: sin lectura no se enseña, y se vuelve a pedir en la próxima visita.
+            Registro.LogError(excepcion, "No se han podido leer los avisos de contrato nuevo.");
+            _pendientes = [];
+        }
+    }
+
+    /// <summary>El aviso respondido cede el sitio al siguiente: el cierre que lo sigue no cierra los demás.</summary>
+    private void AlResponder(bool _)
+    {
+        _indice++;
+        _respondido = true;
+    }
+
+    private void AlCambiarVisible(bool visible)
+    {
+        _visible = visible || (_respondido && _indice < _pendientes.Count);
+        _respondido = false;
+    }
+}

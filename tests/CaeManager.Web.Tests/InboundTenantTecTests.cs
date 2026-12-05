@@ -494,20 +494,19 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void AddInboundTenantTec_registra_requerimientos_subida_y_quien_lee_con_backend_y_el_aviso_sin_backend()
+    public void AddInboundTenantTec_registra_requerimientos_subida_quien_lee_y_el_aviso_con_backend()
     {
         var servicios = InboundTenantTecServiceCollectionExtensions.AddInboundTenantTec(new ServiceCollection());
-        // Requerimientos (demo P1), la subida (P2) y quién lee (B-09b) ya usan datos reales; sus adaptadores necesitan el
-        // mediador y el almacenamiento, que aquí no se registran.
+        // Requerimientos (demo P1), la subida (P2), quién lee y el aviso de contrato nuevo (B-09b) ya usan datos reales; sus
+        // adaptadores necesitan el mediador y el almacenamiento, que aquí no se registran.
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(IRequerimientosTenantTec))
             .Which.ImplementationType.Should().Be(typeof(RequerimientosTenantTecConBackend));
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(ISubidaDocumentoTenantTec))
             .Which.ImplementationType.Should().Be(typeof(SubidaDocumentoTenantTecConBackend));
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(IQuienLeeTenantTec))
             .Which.ImplementationType.Should().Be(typeof(QuienLeeTenantTecConBackend));
-        var proveedor = servicios.BuildServiceProvider();
-
-        proveedor.GetRequiredService<IAvisoContratoTenantTec>().Should().NotBeNull();
+        servicios.Should().ContainSingle(d => d.ServiceType == typeof(IAvisoContratoTenantTec))
+            .Which.ImplementationType.Should().Be(typeof(AvisoContratoTenantTecConBackend));
     }
 
     [Fact]

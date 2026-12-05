@@ -112,27 +112,29 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 }
 
-public sealed record CentroAvisoTec(string Nombre, string Direccion, int Cupo, int Requisitos, IReadOnlyList<string> Propios);
+/// <summary>Un Centro del aviso. Lo que es null no lo da la lectura vinculada y el aviso no lo enseña.</summary>
+public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios);
 
 /// <summary>Contratos de acceso nuevos que un Cliente empresarial ha dado de alta desde la última sesión.</summary>
+/// <remarks>Los campos que admiten null no los da todavía la lectura vinculada (<see cref="AvisoContratoTenantTecConBackend"/>): el aviso omite su fila en vez de inventarla.</remarks>
 public sealed record AvisoContratoTec(
     Guid ClienteEmpresarialId,
     string Cliente,
     string Iniciales,
-    DateOnly Fecha,
-    string Por,
+    DateOnly? Fecha,
+    string? Por,
     bool EsClienteNuevo,
     int Contratos,
-    string Tipo,
-    string Vigencia,
-    string Actividades,
-    string Entran,
+    string? Tipo,
+    string? Vigencia,
+    string? Actividades,
+    string? Entran,
     IReadOnlyList<CentroAvisoTec> Centros,
-    int DocumentosAportados,
-    int DocumentosPedidos);
+    int? DocumentosAportados,
+    int? DocumentosPedidos);
 
 /// <summary>Confirmación o rechazo del primer contrato de un Cliente empresarial nuevo.</summary>
-/// <remarks>shortcut: sin backend, cablear cuando entre B-09 (confirmación por Tenant TCE nuevo).</remarks>
+/// <remarks>Con datos reales en <see cref="AvisoContratoTenantTecConBackend"/> (B-09b).</remarks>
 public interface IAvisoContratoTenantTec
 {
     bool Disponible { get; }
@@ -144,7 +146,7 @@ public interface IAvisoContratoTenantTec
     Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 }
 
-// shortcut: sin backend, cablear cuando entre B-09
+/// <summary>Sustituto sin datos de antes de B-09b. Ya no se registra; queda para probar el estado sin backend del aviso.</summary>
 public sealed class AvisoContratoTenantTecSinBackend : IAvisoContratoTenantTec
 {
     public bool Disponible => false;
@@ -165,7 +167,7 @@ public static class InboundTenantTecServiceCollectionExtensions
     /// Registra los servicios de las pantallas del Tenant TEC. Los requerimientos ya leen datos reales (demo Inbound, P1,
     /// lectura inversa X-2) y la subida a un requerimiento ya guarda el documento (P2, sin el filtro de contenido de salud de
     /// B-20), los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04 y «Quién lee mis documentos», del
-    /// consentimiento único (B-09b, PR 1). El aviso de contrato nuevo sigue sin backend: lo cablea la PR 2 de B-09b.
+    /// consentimiento único (B-09b, PR 1), y el aviso de contrato nuevo, de la confirmación del par (B-09b).
     /// </summary>
     public static IServiceCollection AddInboundTenantTec(this IServiceCollection servicios)
     {
@@ -174,7 +176,7 @@ public static class InboundTenantTecServiceCollectionExtensions
         servicios.AddScoped<IIngresosTenantTec, IngresosTenantTecConBackend>();
         servicios.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
         servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
-        servicios.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
+        servicios.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecConBackend>();
         return servicios;
     }
 }

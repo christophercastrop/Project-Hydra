@@ -786,4 +786,10 @@
   <data name="VigVigente" xml:space="preserve">
     <value>Vigent</value>
   </data>
+  <data name="AvVigenciaRango" xml:space="preserve">
+    <value>{0} – {1}</value>
+  </data>
+  <data name="AvVigenciaDesde" xml:space="preserve">
+    <value>Des del {0}</value>
+  </data>
 </root>
