@@ -494,6 +494,9 @@ public class AnularAjusteRequisitoContratoCommandHandler(
         }
 
         // Anular saca el ajuste de la exclusión por periodo: este guardado no puede chocar con ella (23P01).
+        // Residual declarado: el dominio decide con el día de Madrid de este reloj y el disparador con el now() del guardado,
+        // posterior. Una anulación de un ajuste que empieza mañana, pedida segundos antes de la medianoche de Madrid y guardada
+        // después, la rechaza la base (23514, sin traducir): falla cerrado, nunca anula lo que el dominio no anularía.
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }
