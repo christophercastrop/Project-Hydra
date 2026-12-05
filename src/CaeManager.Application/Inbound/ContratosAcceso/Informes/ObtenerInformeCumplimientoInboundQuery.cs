@@ -80,7 +80,7 @@ public record ObtenerInformeCumplimientoInboundQuery : IRequest<InformeCumplimie
 /// <b>Huecos declarados.</b> (1) Un «No aplica» parcial (solo en algunos niveles de un requisito) no cuenta aparte: el requisito
 /// cuenta una vez, con los niveles que siguen exigidos. (2) Un Trabajador sin ninguna evidencia en un contrato no cuenta (hueco 1
 /// de «Aptos hoy»). (3) Hereda los huecos del gate: en el Trabajador no se evalúa la máscara de contratación ni <c>SePideA</c>
-/// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir» y la retirada de Actividades. (4) La unidad es el
+/// (el Tenant TCE no conoce su modelo de contratación), y los del ajuste «Incluir». Como el gate, no cuenta una Actividad que no vale hoy en el contrato (B15b-5). (4) La unidad es el
 /// requisito por sujeto y por contrato de acceso: dos contratos de la misma Empresa contratista en un Centro cuentan dos veces el
 /// mismo requisito. Dentro de un contrato, un mismo tipo de documento exigido por varias plantillas cuenta
 /// una vez, con el peor nivel, como el gate. (5) Dentro de un contrato que cuenta, el recuento no

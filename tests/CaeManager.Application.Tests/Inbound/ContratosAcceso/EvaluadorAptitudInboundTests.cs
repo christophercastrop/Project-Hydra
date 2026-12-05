@@ -473,6 +473,73 @@ public class EvaluadorAptitudInboundTests
         fila.Requisito.Should().Be(carne.Nombre);
     }
 
+    /// <summary>
+    /// B15b-5 L3: la aptitud del Tenant TCE solo cuenta una Actividad del contrato que vale en él el día que se valora (hoy,
+    /// 17/11/2026; el contrato empezó el 01/01/2026), como la lectura del Tenant TEC. Los dos bordes son inclusivos.
+    /// </summary>
+    [Theory]
+    [InlineData("anulada", false)]
+    [InlineData("cerrada ayer", false)]
+    [InlineData("empieza mañana", false)]
+    [InlineData("cerrada hoy", true)]
+    [InlineData("empieza hoy", true)]
+    public async Task Solo_cuenta_una_Actividad_del_contrato_que_vale_el_dia_que_se_valora(string caso, bool cuenta)
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var carne = Tipo("Carné de montador de andamios", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, carne, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = PilarAcreditada();
+        _contratos.ListaActividades.Add(ActividadDelContrato(actividad, caso));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(cuenta ? EstadoAptitudInbound.NoApto : EstadoAptitudInbound.Apto,
+            cuenta ? "la Actividad vale hoy y pide un carné que Pilar no tiene" : "la Actividad no vale hoy en el contrato");
+        if (cuenta)
+            fila.Requisito.Should().Be(carne.Nombre);
+    }
+
+    [Fact]
+    public void Una_Actividad_no_cuenta_en_un_contrato_que_aun_no_ha_empezado()
+    {
+        var hoy = new DateOnly(2026, 11, 17);
+        var futuro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 12, 1), null, null);
+        var sinPrimerDia = ActividadContrato.Anadir(futuro.Id, new ActividadCatalogo("izado-de-cargas", "Izado de cargas"), _usuario);
+
+        sinPrimerDia.EstaVigenteEn(hoy).Should().BeTrue("su ventana propia no tiene límites");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: false).Should()
+            .BeFalse("antes de que empiece el contrato no vale nada en él");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, new DateOnly(2026, 12, 1), ignorarInicioDelContrato: false)
+            .Should().BeTrue("desde el día en que empieza el contrato");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeTrue("el simulador «qué se le pedirá» valora el contrato como si empezara hoy");
+    }
+
+    private ActividadContrato ActividadDelContrato(ActividadCatalogo actividad, string caso)
+    {
+        static DateTime A(int dia) => new(2026, 11, dia, 9, 0, 0, DateTimeKind.Utc);
+        switch (caso)
+        {
+            case "anulada":
+                // Hecha el 10/11 para empezar el 15/11 y anulada el mismo 10/11, antes de empezar; sin anular, hoy valdría.
+                var anulada = ActividadContrato.Anadir(_contrato, actividad, _usuario, new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 10));
+                anulada.Anular(_contrato, "Ya no se hará", _usuario, A(10));
+                return anulada;
+            case "cerrada ayer":
+            case "cerrada hoy":
+                var dia = caso == "cerrada hoy" ? 17 : 16;
+                var cerrada = ActividadContrato.Anadir(_contrato.Id, actividad, _usuario);
+                cerrada.Cerrar(_contrato, new DateOnly(2026, 11, dia), "Fin de los trabajos", _usuario, A(dia));
+                return cerrada;
+            default:
+                var desde = new DateOnly(2026, 11, caso == "empieza hoy" ? 17 : 18);
+                return ActividadContrato.Anadir(_contrato, actividad, _usuario, desde, new DateOnly(2026, 11, 17));
+        }
+    }
+
     [Fact]
     public async Task Solo_un_riesgo_Validado_del_propio_contrato_suma_los_requisitos_de_su_plantilla()
     {
