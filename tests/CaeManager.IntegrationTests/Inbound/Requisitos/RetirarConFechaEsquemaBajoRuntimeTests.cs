@@ -9,6 +9,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -418,6 +419,43 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
             })
             .Should().ThrowAsync<DbUpdateException>();
         CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape(ajuste.Which).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Cambiar un ajuste en vigor contra la exclusión real (no diferible): el fin de hoy se escribe antes de que entre el
+    /// sustituto desde mañana, así que los dos conviven sin choque.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_un_ajuste_en_vigor_bajo_el_runtime_lo_acaba_hoy_y_abre_el_sustituto_desde_manana()
+    {
+        var id = await ModificacionAsync(-5);
+        Guid version;
+        await using (var lectura = Contexto(_usuario))
+            version = (await lectura.Set<AjusteRequisitoContrato>().AsNoTracking().SingleAsync(a => a.Id == id)).Version;
+
+        Guid sustitutoId;
+        await using (var contexto = Contexto(_usuario))
+        {
+            var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler(
+                new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
+                new CaeManager.Infrastructure.Persistence.Repositories.TipoDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
+                new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto), contexto,
+                TimeProvider.System, new AutorizacionInboundQuePermite());
+
+            var resultado = await handler.Handle(
+                new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
+                    id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia", null, null, version),
+                CancellationToken.None);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+            sustitutoId = resultado.Valor;
+        }
+
+        await using var comprobacion = Contexto(_usuario);
+        var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking()
+            .Where(a => a.Id == id || a.Id == sustitutoId).ToListAsync();
+        ajustes.Single(a => a.Id == id).VigenteHasta.Should().Be(Hoy);
+        ajustes.Single(a => a.Id == sustitutoId).VigenteDesde.Should().Be(Hoy.AddDays(1));
     }
 
     private Task<Guid> ModificacionAsync(int desdeDias, RequisitoPlantilla? requisito = null) =>

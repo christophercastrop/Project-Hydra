@@ -34,17 +34,20 @@ public static class AjusteRequisitoContratoErrores
     public static Error Invalido(string mensaje) => Error.Crear("AjusteRequisitoContrato.Invalido", mensaje);
 }
 
+/// <summary>Un ajuste con el contrato que ajusta.</summary>
+internal sealed record AjusteYContrato(AjusteRequisitoContrato Ajuste, ContratoAcceso Contrato);
+
 /// <summary>
-/// Lo que comparten los Commands de ajustes: la autoridad sobre el contrato, el requisito visible que se modifica y el día de
-/// alta permitido.
+/// Lo que comparten los Commands de ajustes: la autoridad sobre el contrato, el requisito visible que le alcanza, las fechas
+/// que admite el contrato y el día de alta permitido.
 /// </summary>
 internal static class AjustesContrato
 {
     /// <summary>
-    /// El ajuste, si quien escribe puede gestionar su contrato (<see cref="ContratoAccesoAutorizacion.GestionableAsync"/>);
+    /// El ajuste y su contrato, si quien escribe puede gestionar el contrato (<see cref="ContratoAccesoAutorizacion.GestionableAsync"/>);
     /// si no, nulo, igual que si no existiera.
     /// </summary>
-    public static async Task<AjusteRequisitoContrato?> GestionableAsync(
+    public static async Task<AjusteYContrato?> GestionableAsync(
         IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IAlcanceDatosService alcance, Guid ajusteId,
         CancellationToken cancellationToken)
     {
@@ -54,31 +57,68 @@ internal static class AjustesContrato
         var contrato = await contratos.ObtenerPorIdAsync(ajuste.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcance, cancellationToken))
             return null;
-        return ajuste;
+        return new AjusteYContrato(ajuste, contrato);
+    }
+
+    /// <summary>
+    /// Lo que pide el contrato para dar de alta o cambiar un ajuste con esas fechas (<see cref="ContratoAcceso.ExigirAjustable"/>):
+    /// abierto y sin pasar de su fin contratado.
+    /// </summary>
+    public static Error? ExigirAjustable(ContratoAcceso contrato, DateOnly primerDia, DateOnly? ultimoDia)
+    {
+        try
+        {
+            contrato.ExigirAjustable(primerDia, ultimoDia);
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ContratoAccesoErrores.TransicionNoPermitida(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return AjusteRequisitoContratoErrores.Invalido(ex.Message);
+        }
     }
 
     /// <summary>
     /// El requisito que se modifica y su tipo de documento, solo si su plantilla es visible para quien escribe
-    /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>): lo que no se ve tampoco se ajusta.
+    /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>: lo que no se ve tampoco se ajusta) y alcanza al
+    /// contrato con el criterio de la resolución por capas (<c>ValoradorRequisitoInbound.CapasDeAsync</c>): la de su Centro, la
+    /// de exigencias de su Cliente empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Una Actividad
+    /// anulada no cuenta, porque no vale ningún día. Modificar un requisito que no le alcanza no cambiaría nada.
     /// </summary>
     public static async Task<(RequisitoPlantilla? Requisito, TipoDocumento? Tipo, Error? Error)> RequisitoVisibleAsync(
-        IPlantillasRequisitosQueryContext plantillas, ITipoDocumentoRepository tipos, IAlcanceDatosService alcance, Guid requisitoId,
-        CancellationToken cancellationToken)
+        IPlantillasRequisitosQueryContext plantillas, IContratosAccesoQueryContext contratosContext, ITipoDocumentoRepository tipos,
+        IAlcanceDatosService alcance, ContratoAcceso contrato, Guid requisitoId, CancellationToken cancellationToken)
     {
         if (await PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync(alcance, cancellationToken) is not { } filtro)
             return (null, null, AjusteRequisitoContratoErrores.RequisitoNoEncontrado);
-        var visibles = PlantillaRequisitosAutorizacion.AplicarA(plantillas.PlantillasRequisitos, filtro);
+
+        var actividadIds = await contratosContext.ActividadesContrato
+            .Where(a => a.ContratoAccesoId == contrato.Id && !(a.CerradaEnUtc != null && a.VigenteHasta == null))
+            .Select(a => a.ActividadId)
+            .ToListAsync(cancellationToken);
+        var riesgoIds = await contratosContext.RiesgosContrato
+            .Where(r => r.ContratoAccesoId == contrato.Id && r.Validado)
+            .Select(r => r.RiesgoId)
+            .ToListAsync(cancellationToken);
+        var (centroId, clienteEmpresarialId) = (contrato.CentroId, contrato.ClienteEmpresarialId);
+        var alcanzan = PlantillaRequisitosAutorizacion.AplicarA(plantillas.PlantillasRequisitos, filtro)
+            .Where(p => p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
+                || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial && p.ClienteEmpresarialId == clienteEmpresarialId
+                || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
+                || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value));
         var requisito = await plantillas.RequisitosPlantilla
-            .Where(r => r.Id == requisitoId && visibles.Any(p => p.Id == r.PlantillaId))
+            .Where(r => r.Id == requisitoId && alcanzan.Any(p => p.Id == r.PlantillaId))
             .FirstOrDefaultAsync(cancellationToken);
         if (requisito is null)
             return (null, null, AjusteRequisitoContratoErrores.RequisitoNoEncontrado);
         var tipo = await tipos.ObtenerPorIdAsync(requisito.TipoDocumentoId, cancellationToken);
         return tipo is null ? (null, null, PlantillaRequisitosErrores.TipoDocumentoNoEncontrado) : (requisito, tipo, null);
     }
-
     /// <summary>
-    /// El primer día con que se da de alta un ajuste nuevo (P-11): mañana como pronto, igual que la apertura que sustituye a uno
+    /// El primer día con que se da de alta un ajuste nuevo (P-12): mañana como pronto, igual que la apertura que sustituye a uno
     /// en vigor (D-1 a) y que el inicio de uno que aún no ha empezado (<c>ExigirEditableAntesDeEmpezar</c>). Ni el dominio ni la
     /// base lo miran: este es el único punto.
     /// </summary>
@@ -107,8 +147,9 @@ internal static class AjustesContrato
 
 /// <summary>
 /// Da de alta un ajuste en un contrato de acceso (contrato de acceso § 4.1, capa 5): con <c>RequisitoId</c> y <c>Valores</c>
-/// modifica un requisito de plantilla visible; con <c>TipoDocumentoId</c> y <c>Atributos</c> incluye uno que ninguna capa pide.
-/// Empieza mañana como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>). Responde el Id del ajuste.
+/// modifica un requisito de plantilla visible que alcanza al contrato; con <c>TipoDocumentoId</c> y <c>Atributos</c> incluye uno que ninguna capa pide.
+/// Empieza mañana como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>), en un contrato abierto y sin pasar de su fin
+/// contratado (<see cref="ContratoAcceso.ExigirAjustable"/>). Responde el Id del ajuste.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record CrearAjusteRequisitoContratoCommand(
@@ -131,7 +172,7 @@ public class CrearAjusteRequisitoContratoCommandValidator : AbstractValidator<Cr
 
 public class CrearAjusteRequisitoContratoCommandHandler(
     IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IPlantillasRequisitosQueryContext plantillas,
-    ITipoDocumentoRepository tipos, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
+    IContratosAccesoQueryContext contratosContext, ITipoDocumentoRepository tipos, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
     ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<CrearAjusteRequisitoContratoCommand, Result<Guid>>
 {
@@ -153,11 +194,14 @@ public class CrearAjusteRequisitoContratoCommandHandler(
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
             if (AjustesContrato.ExigirInicioDeAlta(request.VigenteDesde, hoy) is { } inicioNoPermitido)
                 return Result.Fallo(inicioNoPermitido);
+            if (AjustesContrato.ExigirAjustable(contrato, request.VigenteDesde, request.VigenteHasta) is { } noAjustable)
+                return Result.Fallo(noAjustable);
 
             AjusteRequisitoContrato ajuste;
             if (request.RequisitoId is { } requisitoId)
             {
-                var (requisito, tipo, error) = await AjustesContrato.RequisitoVisibleAsync(plantillas, tipos, alcanceDatos, requisitoId, ct);
+                var (requisito, tipo, error) = await AjustesContrato.RequisitoVisibleAsync(
+                    plantillas, contratosContext, tipos, alcanceDatos, contrato, requisitoId, ct);
                 if (error is not null)
                     return Result.Fallo(error);
                 try
@@ -199,15 +243,17 @@ public class CrearAjusteRequisitoContratoCommandHandler(
 
 /// <summary>
 /// Cambia los valores de un ajuste (D-1 a, decisión del 2026-12-05). Uno que aún no ha empezado se edita: sus valores, el
-/// motivo y la vigencia, con un inicio que sigue después de hoy (<c>VigenteDesde</c> nulo conserva el suyo). Uno en vigor no
-/// se edita: se acaba hoy y se abre otro desde mañana con los valores nuevos, en una sola transacción; <c>VigenteDesde</c> va
-/// nulo o es mañana. <c>Valores</c> si el ajuste modifica, <c>Atributos</c> si incluye. Responde el Id del ajuste que lleva los
-/// valores nuevos: el mismo si se editó, el nuevo si se sustituyó.
+/// motivo y la vigencia, con un inicio que sigue después de hoy. Uno en vigor no se edita: se acaba hoy y se abre otro desde
+/// mañana con los valores nuevos, en una sola transacción; <c>VigenteDesde</c> va nulo o es mañana. Las fechas nulas conservan
+/// las del ajuste: <c>VigenteDesde</c> nulo, su inicio; <c>VigenteHasta</c> nulo, su fin, también en el sustituto de uno en
+/// vigor. Dejarlo sin fin se pide aparte, con <c>QuitarFin</c> y sin <c>VigenteHasta</c>. <c>Valores</c> si el ajuste
+/// modifica, <c>Atributos</c> si incluye. Como el alta, solo en un contrato abierto y sin pasar de su fin contratado. Responde
+/// el Id del ajuste que lleva los valores nuevos: el mismo si se editó, el nuevo si se sustituyó.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record CambiarAjusteRequisitoContratoCommand(
     Guid AjusteId, ValoresModificadosRequisito? Valores, AtributosInclusionRequisito? Atributos, string Motivo,
-    DateOnly? VigenteDesde, DateOnly? VigenteHasta, Guid Version = default)
+    DateOnly? VigenteDesde, DateOnly? VigenteHasta, Guid Version = default, bool QuitarFin = false)
     : ICommand<Guid>, IComandoInbound;
 
 public class CambiarAjusteRequisitoContratoCommandValidator : AbstractValidator<CambiarAjusteRequisitoContratoCommand>
@@ -220,13 +266,16 @@ public class CambiarAjusteRequisitoContratoCommandValidator : AbstractValidator<
         RuleFor(c => c)
             .Must(c => (c.Valores is null) != (c.Atributos is null))
             .WithMessage("Indica los valores de la modificación o los atributos de la inclusión, no las dos cosas.");
+        RuleFor(c => c.VigenteHasta).Null().When(c => c.QuitarFin)
+            .WithMessage("Para dejar el ajuste sin fin no se indica último día.");
     }
 }
 
 public class CambiarAjusteRequisitoContratoCommandHandler(
     IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IPlantillasRequisitosQueryContext plantillas,
-    ITipoDocumentoRepository tipos, IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService,
-    ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    IContratosAccesoQueryContext contratosContext, ITipoDocumentoRepository tipos, IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUserService, ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj,
+    IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<CambiarAjusteRequisitoContratoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(CambiarAjusteRequisitoContratoCommand request, CancellationToken cancellationToken)
@@ -237,7 +286,8 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
         var id = Guid.Empty;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct) is not { } ajuste)
+            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct)
+                is not { Ajuste: var ajuste, Contrato: var contrato })
                 return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
             if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
                 return Result.Fallo(conflicto);
@@ -253,7 +303,8 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             TipoDocumento? tipo;
             if (modifica)
             {
-                (requisito, tipo, var error) = await AjustesContrato.RequisitoVisibleAsync(plantillas, tipos, alcanceDatos, ajuste.RequisitoId!.Value, ct);
+                (requisito, tipo, var error) = await AjustesContrato.RequisitoVisibleAsync(
+                    plantillas, contratosContext, tipos, alcanceDatos, contrato, ajuste.RequisitoId!.Value, ct);
                 if (error is not null)
                     return Result.Fallo(error);
             }
@@ -265,15 +316,19 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             }
 
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
+            // El nulo conserva el fin, como conserva el inicio; «sin fin» se pide con QuitarFin. Se lee antes de acabar el ajuste.
+            var hasta = request.QuitarFin ? null : request.VigenteHasta ?? ajuste.VigenteHasta;
             if (ajuste.VigenteDesde > hoy)
             {
+                var desde = request.VigenteDesde ?? ajuste.VigenteDesde;
+                if (AjustesContrato.ExigirAjustable(contrato, desde, hasta) is { } noAjustable)
+                    return Result.Fallo(noAjustable);
                 try
                 {
-                    var desde = request.VigenteDesde ?? ajuste.VigenteDesde;
                     if (modifica)
-                        ajuste.EditarModificacion(requisito!, tipo!, request.Valores!, request.Motivo, desde, request.VigenteHasta, hoy);
+                        ajuste.EditarModificacion(requisito!, tipo!, request.Valores!, request.Motivo, desde, hasta, hoy);
                     else
-                        ajuste.EditarInclusion(tipo!, request.Atributos!, request.Motivo, desde, request.VigenteHasta, hoy);
+                        ajuste.EditarInclusion(tipo!, request.Atributos!, request.Motivo, desde, hasta, hoy);
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
                 {
@@ -291,6 +346,12 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             if (request.VigenteDesde is { } pedido && pedido != manana)
                 return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(
                     "Un ajuste en vigor no se edita: se acaba hoy y el cambio vale desde mañana."));
+            // Uno que acaba hoy (o ya acabó) no tiene días a partir de mañana: cambiarlo lo reabriría.
+            if (hasta < manana)
+                return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(
+                    "Este ajuste no tiene días a partir de mañana: lo ya vivido no cambia; para pedir algo nuevo, crea otro ajuste."));
+            if (AjustesContrato.ExigirAjustable(contrato, manana, hasta) is { } noAjustableDesdeManana)
+                return Result.Fallo(noAjustableDesdeManana);
 
             AjusteRequisitoContrato sustituto;
             try
@@ -298,9 +359,9 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
                 ajuste.Retirar(hoy);
                 sustituto = modifica
                     ? AjusteRequisitoContrato.Modificar(
-                        ajuste.ContratoAccesoId, requisito!, tipo!, request.Valores!, request.Motivo, usuarioId, manana, request.VigenteHasta, hoy)
+                        ajuste.ContratoAccesoId, requisito!, tipo!, request.Valores!, request.Motivo, usuarioId, manana, hasta, hoy)
                     : AjusteRequisitoContrato.Incluir(
-                        ajuste.ContratoAccesoId, tipo!, request.Atributos!, request.Motivo, usuarioId, manana, request.VigenteHasta, hoy);
+                        ajuste.ContratoAccesoId, tipo!, request.Atributos!, request.Motivo, usuarioId, manana, hasta, hoy);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
@@ -321,7 +382,6 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
         return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : Result.Exito(id);
     }
 }
-
 /// <summary>
 /// Mueve el último día de un ajuste (<see cref="AjusteRequisitoContrato.Acabar"/>): hoy o después, nunca antes de su inicio;
 /// nulo lo deja sin fin. Es lo único que cambia en un ajuste en vigor (D-1 a). Alargarlo sobre otro ajuste de la misma clave
@@ -353,7 +413,7 @@ public class AcabarAjusteRequisitoContratoCommandHandler(
         // En una transacción: alargar el fin puede chocar con la exclusión por periodo (23P01), y el fallo deshace y vacía el contexto.
         return await transaccion.EjecutarAsync(async ct =>
         {
-            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct) is not { } ajuste)
+            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct) is not { Ajuste: var ajuste })
                 return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
             if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
                 return Result.Fallo(conflicto);
@@ -402,7 +462,7 @@ public class AnularAjusteRequisitoContratoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, cancellationToken) is not { } ajuste)
+        if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, cancellationToken) is not { Ajuste: var ajuste })
             return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
         if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
             return Result.Fallo(conflicto);

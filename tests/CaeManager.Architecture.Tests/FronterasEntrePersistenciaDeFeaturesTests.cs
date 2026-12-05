@@ -994,8 +994,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.AcabarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
         ("Requisitos.AnularAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
         ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
         ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
         ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
         ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
         // Actividades del contrato de acceso (B15b-5): la Actividad que se añade es del catálogo base, solo por su Id.
         ("ContratosAcceso.AnadirActividadContratoCommandHandler", "ICatalogoBaseQueryContext"),

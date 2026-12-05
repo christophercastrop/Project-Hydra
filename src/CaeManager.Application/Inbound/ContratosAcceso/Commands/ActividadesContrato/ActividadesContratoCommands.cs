@@ -31,8 +31,9 @@ public static class ActividadContratoErrores
 /// <summary>
 /// Añade una Actividad del catálogo base a un contrato de acceso (B15b-5): sin primer día vale desde el inicio del contrato,
 /// solo si el contrato aún no ha empezado; con primer día, hoy como pronto y no antes del inicio del contrato
-/// (<see cref="ActividadContrato.Anadir(ContratoAcceso, ActividadCatalogo, Guid, DateOnly, DateOnly)"/>). Responde el Id de
-/// la Actividad del contrato.
+/// (<see cref="ActividadContrato.Anadir(ContratoAcceso, ActividadCatalogo, Guid, DateOnly, DateOnly)"/>). Solo en un contrato
+/// abierto y sin pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustable"/>). Responde el Id de la Actividad del
+/// contrato.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record AnadirActividadContratoCommand(Guid ContratoAccesoId, Guid ActividadId, DateOnly? VigenteDesde = null)
@@ -73,6 +74,20 @@ public class AnadirActividadContratoCommandHandler(
             if (actividad is null)
                 return Result.Fallo(ActividadContratoErrores.ActividadNoEncontrada);
 
+            try
+            {
+                // Contrato abierto y primer día sin pasar de su fin contratado; sin primer día, vale desde su inicio.
+                contrato.ExigirAjustable(request.VigenteDesde ?? contrato.FechaInicio, null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
+            }
+            catch (ArgumentException ex)
+            {
+                return Result.Fallo(ActividadContratoErrores.Invalida(ex.Message));
+            }
+
             ActividadContrato enContrato;
             try
             {
@@ -101,7 +116,7 @@ public class AnadirActividadContratoCommandHandler(
     }
 
     /// <summary>
-    /// Desde qué día vale una Actividad añadida (P-12). Con primer día, el dominio exige hoy o después y no antes del inicio del
+    /// Desde qué día vale una Actividad añadida (P-11). Con primer día, el dominio exige hoy o después y no antes del inicio del
     /// contrato. Sin primer día valdría desde el inicio del contrato, así que solo se admite si el contrato aún no ha empezado:
     /// en uno ya empezado reescribiría días vividos.
     /// </summary>

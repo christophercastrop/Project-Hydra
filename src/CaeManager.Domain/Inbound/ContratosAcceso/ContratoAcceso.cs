@@ -562,6 +562,20 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
+    /// Guarda de lo que cambia lo que el contrato pide o en qué se trabaja en él (B15b-5): dar de alta o cambiar un ajuste de
+    /// requisito y añadir una Actividad. Solo en un contrato abierto, como su edición (Pendiente de confirmar, Activo o
+    /// Suspendido, sin cierre real: <see cref="ExigirEstado"/>), y con días dentro del contrato: ni el primer día ni, si lo hay,
+    /// el último pasan de su fin contratado. Acabar o anular un ajuste y quitar una Actividad solo reducen, y no la piden.
+    /// </summary>
+    public void ExigirAjustable(DateOnly primerDia, DateOnly? ultimoDia)
+    {
+        ExigirEstado("cambiar en sus requisitos ni en sus Actividades",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        if (FechaFin is { } fin && (primerDia > fin || ultimoDia > fin))
+            throw new ArgumentException("Las fechas no pasan del fin del contrato de acceso.", nameof(primerDia));
+    }
+
+    /// <summary>
     /// Ninguna transición sale de un estado final, y un contrato con cierre real lo está aunque la columna diga otra cosa
     /// (<see cref="EstadoEfectivo"/>): por eso la guarda exige también que no haya cierre real.
     /// </summary>

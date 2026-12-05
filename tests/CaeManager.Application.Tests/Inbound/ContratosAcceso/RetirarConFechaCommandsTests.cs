@@ -32,6 +32,9 @@ public class RetirarConFechaCommandsTests
     private static readonly DateOnly Manana = Hoy.AddDays(1);
     private static readonly TimeProvider Reloj = new RelojFijo(new DateTimeOffset(2026, 6, 10, 8, 0, 0, TimeSpan.Zero));
 
+    /// <summary>22:30 UTC del 10/6: en Madrid ya es el 11.</summary>
+    private static readonly TimeProvider NocheUtc = new RelojFijo(new DateTimeOffset(2026, 6, 10, 22, 30, 0, TimeSpan.Zero));
+
     private static readonly AtributosRequisito Basicos = new(
         OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
         BloqueaAcceso: true, Criterio: null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
@@ -49,6 +52,7 @@ public class RetirarConFechaCommandsTests
     private readonly Guid _centroAjeno = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly ContratoAccesoRepositorioFalso _contratos = new();
+    private readonly ContratosAccesoQueryContextFalso _contratosContext = new();
     private readonly AjustesFalsos _ajustes = new();
     private readonly ActividadesFalsas _actividades = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
@@ -67,21 +71,21 @@ public class RetirarConFechaCommandsTests
     private AlcanceDatosServiceFalso Portal() =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro], ladoDeGestion: false);
 
-    private ContratoAcceso Contrato(DateOnly inicio, Guid? cliente = null)
+    private ContratoAcceso Contrato(DateOnly inicio, Guid? cliente = null, DateOnly? fin = null, bool pendienteDeConfirmar = false)
     {
-        var contrato = ContratoAcceso.Crear(cliente ?? _cliente, _centro, Guid.NewGuid(), inicio, null, null);
+        var contrato = ContratoAcceso.Crear(cliente ?? _cliente, _centro, Guid.NewGuid(), inicio, fin, null, pendienteDeConfirmar: pendienteDeConfirmar);
         _contratos.Agregar(contrato);
         return contrato;
     }
 
-    private ContratoAcceso Empezado(Guid? cliente = null) => Contrato(new DateOnly(2026, 3, 1), cliente);
+    private ContratoAcceso Empezado(Guid? cliente = null, DateOnly? fin = null) => Contrato(new DateOnly(2026, 3, 1), cliente, fin);
 
     private ContratoAcceso SinEmpezar() => Contrato(new DateOnly(2026, 7, 1));
 
-    private (RequisitoPlantilla Requisito, TipoDocumentoDominio Tipo) Requisito(Guid? centro = null)
+    private (RequisitoPlantilla Requisito, TipoDocumentoDominio Tipo) Requisito(PlantillaRequisitos? plantilla = null)
     {
         var tipo = Tipo();
-        var plantilla = PlantillaRequisitos.ParaCentro(centro ?? _centro);
+        plantilla ??= PlantillaRequisitos.ParaCentro(_centro);
         _plantillas.Agregar(plantilla);
         return (plantilla.AnadirRequisito(tipo, null, Basicos), tipo);
     }
@@ -107,22 +111,22 @@ public class RetirarConFechaCommandsTests
 
     // ── Handlers ─────────────────────────────────────────────────────────────────────
 
-    private CrearAjusteRequisitoContratoCommandHandler Crear(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
-        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance,
-            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj, puerta ?? new AutorizacionInboundQuePermite());
+    private CrearAjusteRequisitoContratoCommandHandler Crear(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null, TimeProvider? reloj = null) =>
+        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _contratosContext, _tipos, alcance,
+            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj, puerta ?? new AutorizacionInboundQuePermite());
 
-    private CambiarAjusteRequisitoContratoCommandHandler Cambiar(IAlcanceDatosService alcance) =>
-        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance,
-            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+    private CambiarAjusteRequisitoContratoCommandHandler Cambiar(IAlcanceDatosService alcance, TimeProvider? reloj = null) =>
+        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _contratosContext, _tipos, alcance,
+            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj, new AutorizacionInboundQuePermite());
 
-    private AcabarAjusteRequisitoContratoCommandHandler Acabar(IAlcanceDatosService alcance) =>
-        new(_ajustes, _contratos, alcance, _transaccion, _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+    private AcabarAjusteRequisitoContratoCommandHandler Acabar(IAlcanceDatosService alcance, TimeProvider? reloj = null) =>
+        new(_ajustes, _contratos, alcance, _transaccion, _unitOfWork, reloj ?? Reloj, new AutorizacionInboundQuePermite());
 
     private AnularAjusteRequisitoContratoCommandHandler Anular(IAlcanceDatosService alcance) =>
         new(_ajustes, _contratos, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
 
-    private AnadirActividadContratoCommandHandler Anadir(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
-        new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj,
+    private AnadirActividadContratoCommandHandler Anadir(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null, TimeProvider? reloj = null) =>
+        new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj,
             puerta ?? new AutorizacionInboundQuePermite());
 
     private QuitarActividadContratoCommandHandler Quitar(IAlcanceDatosService alcance) =>
@@ -163,7 +167,7 @@ public class RetirarConFechaCommandsTests
         _ajustes.Lista.Should().ContainSingle(a => a.Clase == ClaseAjusteRequisito.Incluir && a.TipoDocumentoId == tipo.Id);
     }
 
-    /// <summary>P-11 sin responder: un ajuste nuevo no empieza hoy ni antes (shortcut que falla cerrado).</summary>
+    /// <summary>P-12 sin responder: un ajuste nuevo no empieza hoy ni antes (shortcut que falla cerrado).</summary>
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
@@ -208,9 +212,10 @@ public class RetirarConFechaCommandsTests
     public async Task Modificar_un_requisito_de_una_plantilla_que_no_ve_responde_requisito_no_encontrado()
     {
         var contrato = Empezado();
-        var (requisito, _) = Requisito(_centroAjeno);
+        var (requisito, _) = Requisito();
+        var sinSuCentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centroAjeno]);
 
-        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+        var resultado = await Crear(sinSuCentro).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -281,12 +286,15 @@ public class RetirarConFechaCommandsTests
     {
         var contrato = Empezado();
         var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        (DateOnly? FinDelOriginal, int Ajustes)? alPrimerGuardado = null;
+        _unitOfWork.AlGuardar = () => alPrimerGuardado ??= (vigente.VigenteHasta, _ajustes.Lista.Count);
 
         var resultado = await Cambiar(Acotado()).Handle(
             new CambiarAjusteRequisitoContratoCommand(vigente.Id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia",
                 null, null, vigente.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        alPrimerGuardado.Should().Be(((DateOnly?)Hoy, 1), "el primer guardado escribe el fin de hoy antes de que entre el sustituto");
         resultado.Valor.Should().NotBe(vigente.Id);
         vigente.VigenteHasta.Should().Be(Hoy);
         vigente.BloqueaAcceso.Should().BeFalse("lo ya vivido no cambia: sus valores siguen");
@@ -354,6 +362,254 @@ public class RetirarConFechaCommandsTests
 
         resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_con_fin_sin_decir_fin_lo_conserva_en_el_sustituto()
+    {
+        var contrato = Empezado();
+        var finDeJunio = new DateOnly(2026, 6, 30);
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), finDeJunio);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        var sustituto = _ajustes.Lista.Single(a => a.Id == resultado.Valor);
+        (sustituto.VigenteDesde, sustituto.VigenteHasta).Should().Be((Manana, (DateOnly?)finDeJunio));
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_pidiendo_quitar_el_fin_abre_el_sustituto_sin_fin()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), new DateOnly(2026, 6, 30));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version, QuitarFin: true),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteHasta.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_que_acaba_hoy_no_lo_reabre_y_falla_sin_guardar()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _ajustes.Lista.Should().ContainSingle();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_que_aun_no_ha_empezado_sin_decir_fin_lo_conserva()
+    {
+        var contrato = Empezado();
+        var finDeJunio = new DateOnly(2026, 6, 30);
+        var futuro = Ajuste(contrato, Hoy.AddDays(5), finDeJunio);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Motivo", null, null, futuro.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        futuro.VigenteHasta.Should().Be(finDeJunio);
+    }
+
+    [Fact]
+    public void Cambiar_no_admite_quitar_el_fin_y_poner_otro_a_la_vez()
+    {
+        var validador = new CambiarAjusteRequisitoContratoCommandValidator();
+        var id = Guid.NewGuid();
+
+        validador.Validate(new CambiarAjusteRequisitoContratoCommand(id, NoBloquea, null, "Motivo", null, Manana, id, QuitarFin: true))
+            .IsValid.Should().BeFalse();
+        validador.Validate(new CambiarAjusteRequisitoContratoCommand(id, NoBloquea, null, "Motivo", null, null, id, QuitarFin: true))
+            .IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_de_un_contrato_que_acaba_hoy_falla_sin_guardar()
+    {
+        var contrato = Empezado(fin: Hoy);
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido", "el sustituto empezaría después del fin del contrato");
+        vigente.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Cambiar_desde_el_portal_responde_no_encontrado_sin_guardar()
+    {
+        var futuro = Ajuste(Empezado(), Hoy.AddDays(5));
+
+        var resultado = await Cambiar(Portal()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Motivo", null, null, futuro.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.NoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>22:30 UTC del 10/6 ya es el 11 en Madrid: hoy es el 11 y el cambio vale desde el 12.</summary>
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_a_las_22_30_UTC_cuenta_el_dia_de_Madrid()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Cambiar(Acotado(), NocheUtc).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(new DateOnly(2026, 6, 11));
+        _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(new DateOnly(2026, 6, 12));
+    }
+
+    // ── Estado y fin del contrato ────────────────────────────────────────────────────
+
+    private ContratoAcceso Cancelado()
+    {
+        var contrato = SinEmpezar();
+        contrato.Cancelar(Hoy, tieneActividad: false);
+        return contrato;
+    }
+
+    private ContratoAcceso Rechazado()
+    {
+        var contrato = Contrato(new DateOnly(2026, 7, 1), pendienteDeConfirmar: true);
+        contrato.RechazarPorTenantContratista();
+        return contrato;
+    }
+
+    private ContratoAcceso Finalizado()
+    {
+        var contrato = Empezado();
+        contrato.Finalizar(Hoy);
+        return contrato;
+    }
+
+    public static TheoryData<string> Cerrados => new() { "Cancelado", "Rechazado", "Finalizado" };
+
+    private ContratoAcceso Cerrado(string estado) => estado switch
+    {
+        "Cancelado" => Cancelado(),
+        "Rechazado" => Rechazado(),
+        _ => Finalizado(),
+    };
+
+    [Theory]
+    [MemberData(nameof(Cerrados))]
+    public async Task Crear_cambiar_y_anadir_en_un_contrato_cerrado_fallan_sin_guardar(string estado)
+    {
+        var contrato = Cerrado(estado);
+        var (requisito, _) = Requisito();
+        var futuro = Ajuste(contrato, Hoy.AddDays(25));
+        _ajustes.Lista.Should().ContainSingle();
+
+        var crear = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy.AddDays(25)), CancellationToken.None);
+        var cambiar = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Motivo", null, null, futuro.Version), CancellationToken.None);
+        var anadir = await Anadir(Acotado()).Handle(
+            new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, Hoy.AddDays(25)), CancellationToken.None);
+
+        new[] { crear.Error.Codigo, cambiar.Error.Codigo, anadir.Error.Codigo }
+            .Should().AllSatisfy(c => c.Should().Be("ContratoAcceso.TransicionNoPermitida"));
+        _ajustes.Lista.Should().ContainSingle();
+        _actividades.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Acabar_anular_y_quitar_en_un_contrato_finalizado_siguen_permitidos()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+        var enContrato = EnContrato(contrato);
+        contrato.Finalizar(Hoy);
+
+        var acabar = await Acabar(Acotado()).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy, vigente.Version), CancellationToken.None);
+        var anular = await Anular(Acotado()).Handle(new AnularAjusteRequisitoContratoCommand(futuro.Id, "Motivo", futuro.Version), CancellationToken.None);
+        var quitar = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(enContrato.Id, Hoy, "Motivo", enContrato.Version), CancellationToken.None);
+
+        new[] { acabar, anular, quitar }.Should().AllSatisfy(r => r.EsExitoso.Should().BeTrue(r.Error.Mensaje));
+    }
+
+    [Fact]
+    public async Task Crear_con_fechas_que_pasan_del_fin_del_contrato_falla_sin_guardar()
+    {
+        var fin = Hoy.AddDays(20);
+        var contrato = Empezado(fin: fin);
+        var (requisito, _) = Requisito();
+
+        var empiezaDespues = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, fin.AddDays(1)), CancellationToken.None);
+        var acabaDespues = await Crear(Acotado()).Handle(
+            new CrearAjusteRequisitoContratoCommand(contrato.Id, requisito.Id, NoBloquea, null, null, "Motivo", Manana, fin.AddDays(1)),
+            CancellationToken.None);
+        var dentro = await Crear(Acotado()).Handle(
+            new CrearAjusteRequisitoContratoCommand(contrato.Id, requisito.Id, NoBloquea, null, null, "Motivo", Manana, fin),
+            CancellationToken.None);
+
+        empiezaDespues.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        acabaDespues.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        dentro.EsExitoso.Should().BeTrue(dentro.Error.Mensaje);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Anadir_desde_despues_del_fin_del_contrato_falla_sin_guardar()
+    {
+        var fin = Hoy.AddDays(20);
+        var contrato = Empezado(fin: fin);
+
+        var resultado = await Anadir(Acotado()).Handle(
+            new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, fin.AddDays(1)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ActividadContrato.Invalida");
+        _actividades.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Alcance de la plantilla sobre el contrato ────────────────────────────────────
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_las_exigencias_de_otro_Cliente_empresarial_de_la_cartera_responde_requisito_no_encontrado()
+    {
+        var dosClientes = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente, _otroCliente], centroIdsVisibles: [_centro]);
+        var contrato = Empezado();
+        var (deOtro, _) = Requisito(PlantillaRequisitos.ParaExigenciasDe(_otroCliente));
+        var (delSuyo, _) = Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente));
+
+        var ajeno = await Crear(dosClientes).Handle(Modificacion(contrato, deOtro.Id, Manana), CancellationToken.None);
+        var propio = await Crear(dosClientes).Handle(Modificacion(contrato, delSuyo.Id, Manana), CancellationToken.None);
+
+        ajeno.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        propio.EsExitoso.Should().BeTrue(propio.Error.Mensaje);
+        _ajustes.Lista.Should().ContainSingle(a => a.RequisitoId == delSuyo.Id);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_una_Actividad_solo_vale_si_el_contrato_la_tiene()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito(PlantillaRequisitos.ParaActividad(_actividad));
+
+        var sinActividad = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+        sinActividad.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+
+        _contratosContext.ListaActividades.Add(ActividadContrato.Anadir(contrato.Id, _actividad, _usuario));
+        var conActividad = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+        conActividad.EsExitoso.Should().BeTrue(conActividad.Error.Mensaje);
     }
 
     // ── Acabar y anular ajuste ───────────────────────────────────────────────────────
@@ -452,7 +708,7 @@ public class RetirarConFechaCommandsTests
             .Should().Be((resultado.Valor, contrato.Id, (DateOnly?)null, _usuario));
     }
 
-    /// <summary>P-12 sin responder: en un contrato ya empezado, sin primer día valdría desde su inicio (shortcut que falla cerrado).</summary>
+    /// <summary>P-11 sin responder: en un contrato ya empezado, sin primer día valdría desde su inicio (shortcut que falla cerrado).</summary>
     [Fact]
     public async Task Anadir_sin_primer_dia_a_un_contrato_ya_empezado_falla_sin_guardar()
     {
@@ -558,6 +814,48 @@ public class RetirarConFechaCommandsTests
         portal.Error.Codigo.Should().Be("ActividadContrato.NoEncontrada");
         ajeno.CerradaEnUtc.Should().BeNull();
         propio.CerradaEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Portal y frontera de medianoche ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task Acabar_anular_y_anadir_desde_el_portal_responden_no_encontrado_sin_guardar()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+
+        var acabar = await Acabar(Portal()).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy, vigente.Version), CancellationToken.None);
+        var anular = await Anular(Portal()).Handle(new AnularAjusteRequisitoContratoCommand(futuro.Id, "Motivo", futuro.Version), CancellationToken.None);
+        var anadir = await Anadir(Portal()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, Hoy), CancellationToken.None);
+
+        acabar.Error.Codigo.Should().Be("AjusteRequisitoContrato.NoEncontrado");
+        anular.Error.Codigo.Should().Be("AjusteRequisitoContrato.NoEncontrado");
+        anadir.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        (vigente.VigenteHasta, futuro.AnuladoEnUtc).Should().Be(((DateOnly?)null, (DateTime?)null));
+        _actividades.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>A las 22:30 UTC del 10/6 hoy es el 11 en Madrid: el 11 ya no es «desde mañana» y el 10 ya es pasado.</summary>
+    [Fact]
+    public async Task Crear_acabar_y_anadir_a_las_22_30_UTC_cuentan_el_dia_de_Madrid()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        var diez = new DateOnly(2026, 6, 10);
+        var once = new DateOnly(2026, 6, 11);
+
+        var crear = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, once), CancellationToken.None);
+        var acabar = await Acabar(Acotado(), NocheUtc).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, diez, vigente.Version), CancellationToken.None);
+        var anadir = await Anadir(Acotado(), reloj: NocheUtc).Handle(
+            new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, diez), CancellationToken.None);
+
+        crear.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        acabar.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        anadir.Error.Codigo.Should().Be("ActividadContrato.Invalida");
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
