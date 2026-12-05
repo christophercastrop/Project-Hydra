@@ -38,16 +38,18 @@ public record ContratoAccesoDto(
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
             [.. c.Participaciones
-                .OrderBy(p => p.FechaAlta).ThenBy(p => p.Id)
+                // Empate de FechaAlta (el relevo del mismo día: la Retirada y la nueva empiezan el mismo día): primero la que
+                // sale, la que termina antes, y la que sigue (sin FechaRetirada) después; el Id solo desempata lo que queda.
+                .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
                 .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))]);
 }
 
 /// <summary>
-/// La participación de una Empresa contratista en un contrato de acceso (IN-44), en el orden de alta. Incluye las retiradas y
+/// La participación de una Empresa contratista en un contrato de acceso (IN-44), en el orden de alta (a igual alta, la que termina antes). Incluye las retiradas y
 /// las anuladas, que son su historial; la presencia la da <paramref name="Estado"/>, no la ausencia de
 /// <paramref name="FechaRetirada"/>.
 /// </summary>
-/// <param name="FechaRetirada">El último día en que la Empresa contratista está en el contrato; solo en una Retirada.</param>
+/// <param name="FechaRetirada">El día de la retirada: la Empresa contratista deja de contar ese mismo día; solo en una Retirada.</param>
 public record ParticipacionContratoAccesoDto(
     Guid Id,
     Guid EmpresaContratistaId,
