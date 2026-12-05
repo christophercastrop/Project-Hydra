@@ -204,8 +204,9 @@ public class Tenant : Entity
     /// <summary>
     /// Declara el tipo de Tenant. Solo una vez: cambiar el tipo de un Tenant propietario ya declarado no
     /// tiene regla de producto todavía. El CIF del Tenant propietario no vive aquí sino en
-    /// <see cref="CifPropietarioTenant"/>, en una tabla cerrada a los roles de la aplicación, porque el
-    /// NIF de una persona física es un dato personal y la tabla <c>Tenants</c> la leen todos (DA-11).
+    /// <see cref="CifPropietarioTenant"/>, en una tabla que ningún rol de la aplicación lee (solo
+    /// <c>cae_app_aprovisionamiento</c> inserta la fila de su Tenant), porque el NIF de una persona física
+    /// es un dato personal y la tabla <c>Tenants</c> la leen todos (DA-11).
     /// </summary>
     public void DeclararTipo(TipoTenant tipo)
     {

@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -28,8 +29,9 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// esa siembra, localizados por su nombre y con el marcador de datos de demo (un Tenant real que se llamara igual no se
 /// toca); una sola columna, <c>EsParticipanteTec</c>, por <see cref="Domain.Tenants.Tenant.MarcarComoParticipanteTec"/>,
 /// dentro del <see cref="AmbitoTenantExplicito"/> de cada Tenant (el registro de auditoría que el interceptor añade queda en
-/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. No escribe ninguna otra
-/// tabla ni ningún otro Tenant. La única lectura más es <see cref="NombresMarcadosAsync"/>: la columna de los cuatro Tenants
+/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. La otra escritura, solo
+/// en Development, es el CIF del Tenant propietario de esos tres Tenants (<see cref="DeclararCifsTenantsTecAsync"/>, DN-1);
+/// no escribe ninguna otra tabla ni ningún otro Tenant. La única lectura más es <see cref="NombresMarcadosAsync"/>: la columna de los cuatro Tenants
 /// del lote, Tenant TCE incluido, para la autoverificación de la vía administrativa, con el contexto de tráfico.
 /// </para>
 ///
@@ -67,6 +69,66 @@ public static class ParticipanteTecDemoSeeder
                 "el marcador de Tenant TEC participante de la demostración se escribe con el rol propietario.");
 
         await MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+        await DeclararCifsTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// DN-1 (decisión de Chris del 2026-12-05, opción 1, punto 2): el CIF del Tenant propietario de los tres Tenants TEC de la
+    /// demostración, en <c>CifsPropietarioTenant</c>, para que un contrato de acceso se pueda vincular a ellos por su CIF. En
+    /// producción lo declara el Actor de Plataforma TALVEG con <c>MarcarTenantComoParticipanteTecCommand</c>, que exige una
+    /// Sesión Privilegiada de Aprovisionamiento que el arranque no tiene; aquí se escribe con la identidad de bootstrap, por
+    /// la misma razón que el marcador.
+    ///
+    /// <para>
+    /// <b>Solo en Development</b>: lo llama únicamente <see cref="SeedAsync"/>, después de su guarda, y no la vía
+    /// administrativa de staging. Mismo acotamiento que el marcador: solo los tres Tenants TEC de la siembra, por su nombre y
+    /// con el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), dentro del <see cref="AmbitoTenantExplicito"/> de
+    /// cada uno (el registro de auditoría del CIF queda en ese Tenant). El CIF es el de la Empresa propia que
+    /// <see cref="InboundDemoSeeder"/> siembra en ese Tenant: el mismo con el que hoy se le reconoce, y sin depender del cálculo
+    /// de la siembra. Idempotente: un Tenant que ya tiene CIF no se vuelve a escribir, y nada lo cambia ni lo borra.
+    /// </para>
+    /// </summary>
+    internal static async Task<int> DeclararCifsTenantsTecAsync(
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
+    {
+        var tenants = await dbContextBootstrap.Tenants
+            .Where(t => NombresTenantsTec.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc != null)
+            .Select(t => new { t.Id, t.Nombre })
+            .ToListAsync(cancellationToken);
+        if (tenants.Count != NombresTenantsTec.Count)
+            throw new InvalidOperationException(
+                "El CIF de los Tenants TEC de la demostración necesita los tres Tenants TEC de InboundDemoSeeder con su marcador de datos de demo.");
+
+        var ids = tenants.Select(t => t.Id).ToList();
+        var conCif = await dbContextBootstrap.CifsPropietarioTenant
+            .Where(c => ids.Contains(c.TenantId))
+            .Select(c => c.TenantId)
+            .ToListAsync(cancellationToken);
+
+        var declarados = 0;
+        foreach (var tenant in tenants.Where(t => !conCif.Contains(t.Id)))
+        {
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                // El filtro global de Empresa acota la lectura al Tenant del ámbito.
+                var cifEmpresaPropia = await dbContextBootstrap.Empresas
+                    .Where(e => e.EsPropia)
+                    .Select(e => e.Cif)
+                    .SingleOrDefaultAsync(cancellationToken)
+                    ?? throw new InvalidOperationException(
+                        $"El Tenant «{tenant.Nombre}» no tiene Empresa propia: no se le declara el CIF de la demostración.");
+
+                dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, cifEmpresaPropia));
+                await dbContextBootstrap.SaveChangesAsync(cancellationToken);
+            }
+
+            declarados++;
+        }
+
+        if (declarados > 0)
+            logger.LogInformation("CIF del Tenant propietario declarado en {Declarados} Tenants TEC de la demostración.", declarados);
+
+        return declarados;
     }
 
     /// <summary>

@@ -16,11 +16,14 @@ namespace CaeManager.IntegrationTests.AltaAutonoma;
 /// <item>DM-5 en la base: el índice único de <c>CifsPropietarioTenant.Cif</c> rechaza un segundo Tenant
 /// propietario con el mismo CIF. El CIF no está en <c>Tenants</c>, que leen los tres roles de la aplicación
 /// sin restricción por Tenant (DA-11: el NIF de una persona física es un dato personal).</item>
-/// <item><c>SolicitudesAlta</c>, <c>AceptacionesSolicitudAlta</c> y <c>CifsPropietarioTenant</c> están
-/// cerradas: RLS con FORCE, sin políticas y sin ningún privilegio para los roles de la aplicación. Cada rol
-/// intenta de verdad SELECT, INSERT, UPDATE y DELETE y la base se lo niega. Solo una identidad que evita la
-/// RLS las lee y escribe: aquí la conexión de pruebas, que es superusuario (con FORCE, un propietario
-/// ordinario sin BYPASSRLS tampoco vería filas).</item>
+/// <item><c>SolicitudesAlta</c> y <c>AceptacionesSolicitudAlta</c> están cerradas: RLS con FORCE, sin
+/// políticas y sin ningún privilegio para los roles de la aplicación. Cada rol intenta de verdad SELECT,
+/// INSERT, UPDATE y DELETE y la base se lo niega. Solo una identidad que evita la RLS las lee y escribe:
+/// aquí la conexión de pruebas, que es superusuario (con FORCE, un propietario ordinario sin BYPASSRLS
+/// tampoco vería filas).</item>
+/// <item><c>CifsPropietarioTenant</c> tiene RLS con FORCE y una sola vía (DN-1, decisión de Chris del
+/// 2026-12-05, opción 1): <c>cae_app_aprovisionamiento</c> inserta la fila del Tenant del contexto firmado y
+/// ninguna otra, y ni él ni los otros dos roles la leen, la actualizan ni la borran.</item>
 /// </list>
 /// </summary>
 public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
@@ -113,7 +116,6 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
     [Theory]
     [InlineData("SolicitudesAlta")]
     [InlineData("AceptacionesSolicitudAlta")]
-    [InlineData("CifsPropietarioTenant")]
     public async Task Las_tablas_tienen_RLS_forzada_sin_politicas(string tabla)
     {
         await using var conexion = await AbrirAsync();
@@ -132,12 +134,50 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
         lector.GetInt64(1).Should().Be(0, "ninguna política: nadie sometido a RLS ve ni escribe una fila");
     }
 
+    /// <summary>
+    /// La única política de <c>CifsPropietarioTenant</c>: permisiva, solo de INSERT, solo para
+    /// <c>cae_app_aprovisionamiento</c> y con el WITH CHECK atado al Tenant del contexto firmado.
+    /// </summary>
+    [Fact]
+    public async Task CifsPropietarioTenant_tiene_RLS_forzada_y_solo_la_politica_de_INSERT_de_aprovisionamiento()
+    {
+        await using var conexion = await AbrirAsync();
+        await using var comando = conexion.CreateCommand();
+        comando.CommandText = """
+            SELECT c.relrowsecurity AND c.relforcerowsecurity,
+                   (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid),
+                   p.polname::text, p.polpermissive, p.polcmd::text,
+                   (SELECT array_agg(r.rolname::text) FROM pg_roles r WHERE r.oid = ANY (p.polroles)),
+                   p.polqual IS NULL, pg_get_expr(p.polwithcheck, p.polrelid)
+            FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+            WHERE c.oid = 'public."CifsPropietarioTenant"'::regclass;
+            """;
+        await using var lector = await comando.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue("la tabla tiene una política");
+
+        lector.GetBoolean(0).Should().BeTrue("ENABLE y FORCE ROW LEVEL SECURITY");
+        lector.GetInt64(1).Should().Be(1, "ninguna otra política: ni lectura, ni actualización, ni borrado, ni otro rol");
+        lector.GetString(2).Should().Be("aprovisionamiento_declara_cif_del_tenant");
+        lector.GetBoolean(3).Should().BeTrue("permisiva: es la única vía, no una restricción sobre otra");
+        lector.GetString(4).Should().Be("a", "solo INSERT");
+        lector.GetFieldValue<string[]>(5).Should().Equal("cae_app_aprovisionamiento");
+        lector.GetBoolean(6).Should().BeTrue("una política de INSERT no lleva USING");
+        lector.GetString(7).Should().Contain("\"TenantId\"").And.Contain("app_ctx_tenant_id()").And.NotContain("current_setting(");
+        InspeccionTextoPoliticaRls.TieneDisyuncion(lector.GetString(7)).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("SolicitudesAlta")]
     [InlineData("AceptacionesSolicitudAlta")]
     [InlineData("CifsPropietarioTenant")]
     public async Task Ningun_rol_de_la_aplicacion_tiene_privilegio_sobre_las_tablas(string tabla)
     {
+        // DN-1 (2026-12-05, opción 1): el único privilegio es el INSERT de cae_app_aprovisionamiento sobre
+        // CifsPropietarioTenant, que a nivel de tabla también concede el INSERT de cada columna.
+        string[] esperados = tabla == "CifsPropietarioTenant"
+            ? ["cae_app_aprovisionamiento INSERT", "cae_app_aprovisionamiento INSERT de columnas"]
+            : [];
+
         await using var conexion = await AbrirAsync();
         var concedidos = new List<string>();
 
@@ -154,19 +194,23 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
                     concedidos.Add($"{rol} {privilegio}");
             }
 
-            await using var columnas = conexion.CreateCommand();
-            columnas.CommandText = """
-                SELECT count(*) FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = @tabla
-                  AND has_column_privilege(@rol, format('public.%I', @tabla::text), column_name, 'SELECT,INSERT,UPDATE');
-                """;
-            columnas.Parameters.AddWithValue("rol", rol);
-            columnas.Parameters.AddWithValue("tabla", tabla);
-            if ((long)(await columnas.ExecuteScalarAsync())! > 0)
-                concedidos.Add($"{rol} privilegio de columnas");
+            foreach (var (privilegioColumna, etiqueta) in new[] { ("SELECT,UPDATE", "privilegio de columnas"), ("INSERT", "INSERT de columnas") })
+            {
+                await using var columnas = conexion.CreateCommand();
+                columnas.CommandText = """
+                    SELECT count(*) FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = @tabla
+                      AND has_column_privilege(@rol, format('public.%I', @tabla::text), column_name, @privilegio);
+                    """;
+                columnas.Parameters.AddWithValue("rol", rol);
+                columnas.Parameters.AddWithValue("tabla", tabla);
+                columnas.Parameters.AddWithValue("privilegio", privilegioColumna);
+                if ((long)(await columnas.ExecuteScalarAsync())! > 0)
+                    concedidos.Add($"{rol} {etiqueta}");
+            }
         }
 
-        concedidos.Should().BeEmpty();
+        concedidos.Should().BeEquivalentTo(esperados);
     }
 
     /// <summary>
@@ -183,7 +227,7 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
     [InlineData("cae_app_soporte", "CifsPropietarioTenant")]
     [InlineData("cae_app_aprovisionamiento", "SolicitudesAlta")]
     [InlineData("cae_app_aprovisionamiento", "AceptacionesSolicitudAlta")]
-    [InlineData("cae_app_aprovisionamiento", "CifsPropietarioTenant")]
+    // cae_app_aprovisionamiento sobre CifsPropietarioTenant tiene su propio test: inserta la fila de su Tenant.
     public async Task Ningun_rol_de_la_aplicacion_lee_ni_escribe_las_tablas_cerradas(string rol, string tabla)
     {
         await GuardarPendientePagoAsync($"{rol}.{tabla}@ejemplo.es", "cs_test_" + Guid.NewGuid().ToString("N"));
@@ -237,6 +281,86 @@ public class SolicitudesAltaYCifPropietarioBajoRolesTests : IAsyncLifetime
         await using var propietario = CrearContexto();
         (await propietario.CifsPropietarioTenant.CountAsync(c => c.TenantId == tenant.Id)).Should().Be(1,
             "guarda del instrumento: la fila seguía ahí y la conexión de pruebas, que evita la RLS, sí la ve");
+    }
+
+    /// <summary>
+    /// DN-1 (2026-12-05, opción 1): <c>cae_app_aprovisionamiento</c>, con el contexto firmado de un Tenant, inserta el CIF
+    /// de ese Tenant y la base le rechaza el de otro Tenant (aunque exista y no tenga CIF), un INSERT sin contexto firmado,
+    /// y leer, actualizar o borrar, también la fila que acaba de insertar. Cada intento va en su propia transacción, porque
+    /// el error aborta la que lo contiene.
+    /// </summary>
+    [Fact]
+    public async Task Aprovisionamiento_solo_inserta_el_CIF_del_Tenant_del_contexto_y_no_lee_actualiza_ni_borra()
+    {
+        var propio = new Tenant("Propio " + Guid.NewGuid());
+        var ajeno = new Tenant("Ajeno " + Guid.NewGuid());
+        var conCif = new Tenant("Con CIF " + Guid.NewGuid());
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Tenants.AddRange(propio, ajeno, conCif);
+            contexto.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(conCif.Id, "12345678Z"));
+            await contexto.SaveChangesAsync();
+        }
+
+        static string Insertar(Guid tenantId, string cif) =>
+            $"""INSERT INTO public."CifsPropietarioTenant" ("TenantId", "Cif") VALUES ('{tenantId}', '{cif}');""";
+
+        // El control positivo primero: sin él, todos los rechazos de abajo podrían venir de que el rol no inserta nada.
+        (await IntentarComoAprovisionamientoAsync(propio.Id, Insertar(propio.Id, "B12345674"))).Should().BeNull(
+            "la fila del Tenant del contexto firmado entra");
+
+        var rechazos = new Dictionary<string, string?>
+        {
+            ["INSERT de otro Tenant"] = await IntentarComoAprovisionamientoAsync(propio.Id, Insertar(ajeno.Id, "B12345674")),
+            ["INSERT sin contexto firmado"] = await IntentarComoAprovisionamientoAsync(null, Insertar(ajeno.Id, "B12345674")),
+            ["SELECT"] = await IntentarComoAprovisionamientoAsync(conCif.Id, """SELECT count(*) FROM public."CifsPropietarioTenant";"""),
+            ["UPDATE"] = await IntentarComoAprovisionamientoAsync(conCif.Id, """UPDATE public."CifsPropietarioTenant" SET "Cif" = "Cif";"""),
+            ["DELETE"] = await IntentarComoAprovisionamientoAsync(conCif.Id, """DELETE FROM public."CifsPropietarioTenant";"""),
+        };
+
+        rechazos.Where(r => r.Value != PostgresErrorCodes.InsufficientPrivilege).Select(r => $"{r.Key}: {r.Value ?? "permitido"}")
+            .Should().BeEmpty("cae_app_aprovisionamiento solo inserta la fila de su Tenant (42501 por política o por privilegio)");
+
+        await using var propietario = CrearContexto();
+        (await propietario.CifsPropietarioTenant.Where(c => c.TenantId == ajeno.Id || c.TenantId == propio.Id).CountAsync())
+            .Should().Be(0, "los intentos se deshicieron, también el permitido");
+        (await propietario.CifsPropietarioTenant.SingleAsync(c => c.TenantId == conCif.Id)).Cif.Should().Be("12345678Z",
+            "guarda del instrumento: la fila sobre la que se intentó leer, actualizar y borrar seguía ahí");
+    }
+
+    /// <summary>
+    /// Ejecuta <paramref name="sql"/> como <c>cae_app_aprovisionamiento</c>, con el contexto firmado de
+    /// <paramref name="tenantContexto"/> (o sin contexto si es null), y lo deshace. Devuelve el SQLSTATE del error, o null.
+    /// </summary>
+    private async Task<string?> IntentarComoAprovisionamientoAsync(Guid? tenantContexto, string sql)
+    {
+        await using var conexion = await AbrirAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        if (tenantContexto is { } tenantId)
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantId, local: true, transaccion: transaccion);
+        await using (var cambiarRol = conexion.CreateCommand())
+        {
+            cambiarRol.Transaction = transaccion;
+            cambiarRol.CommandText = "SET LOCAL ROLE cae_app_aprovisionamiento;";
+            await cambiarRol.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await using var intento = conexion.CreateCommand();
+            intento.Transaction = transaccion;
+            intento.CommandText = sql;
+            await intento.ExecuteNonQueryAsync();
+            return null;
+        }
+        catch (PostgresException ex)
+        {
+            return ex.SqlState;
+        }
+        finally
+        {
+            await transaccion.RollbackAsync();
+        }
     }
 
     /// <summary>

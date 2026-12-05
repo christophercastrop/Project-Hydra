@@ -162,20 +162,67 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse("control");
 
         await using var proveedor = ConstruirProveedor(_sinMarcar.Id, _sesionDeAprovisionamiento, rol: null, _plataforma.Id);
-        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand());
+        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand(" b-1234567-4 "));
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeTrue();
+        (await CifComoPropietarioAsync(_sinMarcar.Id)).Should().Be("B12345674", "el CIF declarado se guarda normalizado");
+
+        // La verificación queda auditada en el Tenant marcado: quién (el Actor real de la Sesión Privilegiada), cuándo y el
+        // CIF declarado.
+        var (actor, datos) = await AuditoriaDelCifComoPropietarioAsync(_sinMarcar.Id);
+        actor.Should().Be(_actorPlataforma);
+        datos.Should().Contain("B12345674");
+    }
+
+    [Fact]
+    public async Task Un_CIF_ya_declarado_por_otro_Tenant_no_marca_ni_guarda_nada()
+    {
+        await EjecutarComoPropietarioAsync(
+            $"""INSERT INTO "CifsPropietarioTenant" ("TenantId", "Cif") VALUES ('{_otro.Id}', 'B12345674');""");
+
+        await using var proveedor = ConstruirProveedor(_sinMarcar.Id, _sesionDeAprovisionamiento, rol: null, _plataforma.Id);
+        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
+
+        resultado.Error!.Codigo.Should().Be(ErroresMarcarParticipanteTec.CifYaDeclarado.Codigo);
+        (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse("la marca y el CIF van en la misma transacción");
+        (await CifComoPropietarioAsync(_sinMarcar.Id)).Should().BeNull();
+
+        // El contexto del circuito queda vacío: un guardado posterior no escribe la marca rechazada.
+        await proveedor.GetRequiredService<CaeManagerDbContext>().SaveChangesAsync();
+        (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_Tenant_ya_marcado_sin_CIF_lo_recibe_y_con_CIF_no_lo_cambia()
+    {
+        await using (var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
+        {
+            var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("12345678Z"));
+            resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
+        }
+
+        (await CifComoPropietarioAsync(_tec.Id)).Should().Be("12345678Z");
+
+        await using (var proveedor = ConstruirProveedor(_tec.Id, _sesionSobreTec, rol: null, _plataforma.Id))
+        {
+            var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
+            resultado.Error!.Codigo.Should().Be(ErroresMarcarParticipanteTec.CifYaDeclaradoEnLaOrganizacion.Codigo);
+        }
+
+        (await CifComoPropietarioAsync(_tec.Id)).Should().Be("12345678Z");
+        (await MarcadorComoPropietarioAsync(_tec.Id)).Should().BeTrue();
     }
 
     [Fact]
     public async Task El_Administrador_sin_Sesion_Privilegiada_no_se_marca()
     {
         await using var proveedor = ConstruirProveedor(_sinMarcar.Id, sesion: null, rol: "Administrador", _sinMarcar.Id);
-        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand());
+        var resultado = await proveedor.GetRequiredService<IMediator>().Send(new MarcarTenantComoParticipanteTecCommand("B12345674"));
 
         resultado.EsExitoso.Should().BeFalse();
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeFalse();
+        (await CifComoPropietarioAsync(_sinMarcar.Id)).Should().BeNull();
     }
 
     [Fact]
@@ -252,6 +299,7 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         servicios.AddSingleton<ILineaOutboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         servicios.AddSingleton<IDelegacionTenantRepository>(sp => new DelegacionTenantRepository(sp.GetRequiredService<CaeManagerDbContext>()));
         servicios.AddSingleton<ITenantRepository>(sp => new TenantRepository(sp.GetRequiredService<CaeManagerDbContext>()));
+        servicios.AddSingleton<ICifPropietarioTenantRepository>(sp => new CifPropietarioTenantRepository(sp.GetRequiredService<CaeManagerDbContext>()));
         servicios.AddSingleton<ITransaccionDeComando>(sp => new TransaccionDeComando(sp.GetRequiredService<CaeManagerDbContext>()));
         servicios.AddSingleton<IActorAuditoria>(actorAuditoria);
 
@@ -287,6 +335,32 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         await using var comando = new NpgsqlCommand(
             $"""SELECT "EsParticipanteTec" FROM "Tenants" WHERE "Id" = '{tenantId}';""", conexion);
         return (bool)(await comando.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>El CIF declarado del Tenant, o null; la conexión de pruebas evita la RLS de CifsPropietarioTenant.</summary>
+    private async Task<string?> CifComoPropietarioAsync(Guid tenantId)
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            $"""SELECT "Cif" FROM "CifsPropietarioTenant" WHERE "TenantId" = '{tenantId}';""", conexion);
+        return await comando.ExecuteScalarAsync() as string;
+    }
+
+    private async Task<(Guid? ActorReal, string Datos)> AuditoriaDelCifComoPropietarioAsync(Guid tenantId)
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            $"""
+            SELECT "ActorRealUsuarioId", "DatosDespues" FROM "RegistrosAuditoria"
+            WHERE "EntidadTipo" = 'CifPropietarioTenant' AND "EntidadId" = '{tenantId}' AND "Accion" = 'Creado';
+            """, conexion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue("la declaración del CIF deja su registro de auditoría");
+        var resultado = (lector.IsDBNull(0) ? (Guid?)null : lector.GetGuid(0), lector.GetString(1));
+        (await lector.ReadAsync()).Should().BeFalse("un solo registro por declaración");
+        return resultado;
     }
 
     private async Task EjecutarComoPropietarioAsync(string sql)

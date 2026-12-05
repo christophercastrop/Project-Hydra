@@ -227,6 +227,29 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         (await MarcadosAsync()).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
     }
 
+    /// <summary>
+    /// DN-1 en la demo (2026-12-05, opción 1, punto 2): los tres Tenants TEC tienen declarado el CIF del Tenant propietario,
+    /// que es el de su Empresa propia, y ningún otro Tenant de la siembra lo tiene, tampoco el Tenant TCE.
+    /// </summary>
+    [Fact]
+    public async Task Solo_los_tres_Tenants_TEC_tienen_CIF_del_Tenant_propietario_y_es_el_de_su_Empresa_propia()
+    {
+        await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        var declarados = await bootstrap.CifsPropietarioTenant
+            .Join(bootstrap.Tenants.IgnoreQueryFilters(), c => c.TenantId, t => t.Id, (c, t) => new { t.Nombre, c.TenantId, c.Cif })
+            .ToListAsync();
+
+        declarados.Select(d => d.Nombre).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        foreach (var declarado in declarados)
+        {
+            var cifEmpresaPropia = await bootstrap.Empresas.IgnoreQueryFilters()
+                .Where(e => e.TenantId == declarado.TenantId && e.EsPropia && !e.EstaEliminado)
+                .Select(e => e.Cif)
+                .SingleAsync();
+            declarado.Cif.Should().Be(CaeManager.Domain.Common.ValidadorIdentificacion.Normalizar(cifEmpresaPropia), declarado.Nombre);
+        }
+    }
+
     private async Task<List<string>> MarcadosAsync()
     {
         await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();

@@ -55,6 +55,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("InboundDemoSeeder.cs", "public static async Task SeedAsync(", "RechazarFueraDeDevelopment(configuration, entorno);", "SembrarLoteInboundAsync(")]
     [InlineData("LineaInboundDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "ContratarLineaAsync(")]
     [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "MarcarTenantsTecAsync(")]
+    [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "DeclararCifsTenantsTecAsync(")]
     public void La_siembra_local_sigue_llamando_al_nucleo_despues_de_su_guarda_de_Development(
         string fichero, string metodo, string guarda, string nucleo)
     {

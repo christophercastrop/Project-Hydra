@@ -7,9 +7,13 @@ namespace CaeManager.Domain.Tenants;
 /// <para>
 /// Vive en su propia tabla y no en <c>Tenants</c>: el NIF de una persona física es un dato personal
 /// (DA-11) y <c>Tenants</c> la leen sin restricción por Tenant los tres roles de la aplicación. La tabla
-/// está cerrada (RLS con FORCE, sin políticas y sin ningún privilegio para los roles de la aplicación):
-/// solo una identidad que evite la RLS (superusuario o <c>BYPASSRLS</c>) la lee o la escribe hasta que el
-/// alta autónoma abra su vía de acceso. Con FORCE, el rol propietario sin esa marca tampoco ve ninguna fila.
+/// tiene RLS con FORCE y una sola vía de escritura para los roles de la aplicación: el INSERT de
+/// <c>cae_app_aprovisionamiento</c>, solo de la fila del Tenant del contexto firmado
+/// (<c>aprovisionamiento_declara_cif_del_tenant</c>, decisión de Chris del 2026-12-05, opción 1). Lo usa
+/// <c>MarcarTenantComoParticipanteTecCommand</c>, donde el Actor de Plataforma TALVEG declara el CIF. Ningún rol
+/// de la aplicación la lee, la actualiza ni la borra: la leen funciones SECURITY DEFINER (el cotejo de CIF
+/// Inbound y la comprobación de CIF ocupado del alta) y las identidades que evitan la RLS (con FORCE, el rol
+/// propietario sin <c>BYPASSRLS</c> tampoco ve ninguna fila).
 /// </para>
 /// <para>
 /// Una fila por Tenant (<see cref="TenantId"/> es la clave) y un CIF por Tenant entre todos los Tenants
@@ -44,10 +48,23 @@ public sealed class CifPropietarioTenant
         if (tenantId == Guid.Empty)
             throw new ArgumentException("El Tenant propietario es obligatorio.", nameof(tenantId));
 
-        var normalizado = ValidadorIdentificacion.Normalizar(cif);
-        if (normalizado is null || normalizado.Length > LongitudMaxima || !ValidadorIdentificacion.EsIdentificacionFiscalValida(normalizado))
-            throw new ArgumentException("El CIF o NIF del Tenant propietario no es válido.", nameof(cif));
+        var normalizado = Normalizado(cif)
+            ?? throw new ArgumentException("El CIF o NIF del Tenant propietario no es válido.", nameof(cif));
 
         return new CifPropietarioTenant { TenantId = tenantId, Cif = normalizado };
+    }
+
+    /// <summary>
+    /// Si <paramref name="cif"/> se puede declarar como CIF o NIF del Tenant propietario: el mismo criterio que
+    /// <see cref="Declarar"/>, para que el validador del comando no lo repita.
+    /// </summary>
+    public static bool EsValido(string? cif) => Normalizado(cif) is not null;
+
+    private static string? Normalizado(string? cif)
+    {
+        var normalizado = ValidadorIdentificacion.Normalizar(cif);
+        return normalizado is null || normalizado.Length > LongitudMaxima || !ValidadorIdentificacion.EsIdentificacionFiscalValida(normalizado)
+            ? null
+            : normalizado;
     }
 }

@@ -637,7 +637,10 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         IdentityUserRole<Guid> rol => (EntidadTipoAuditoria.RolDeUsuario, rol.UserId),
         IdentityUserLogin<Guid> login => (EntidadTipoAuditoria.LoginExterno, login.UserId),
         IdentityUserToken<Guid> token => (EntidadTipoAuditoria.TokenDeUsuario, token.UserId),
-        _ => (entrada.Entity.GetType().Name, entrada.Property("Id").CurrentValue as Guid? ?? Guid.Empty)
+        // Su clave es el Tenant propietario (una fila por Tenant), sin propiedad «Id»: el registro de la declaración del
+        // CIF queda a nombre de ese Tenant, con el CIF declarado en DatosDespues.
+        CaeManager.Domain.Tenants.CifPropietarioTenant cif => (nameof(CaeManager.Domain.Tenants.CifPropietarioTenant), cif.TenantId),
+        _ =>(entrada.Entity.GetType().Name, entrada.Property("Id").CurrentValue as Guid? ?? Guid.Empty)
     };
 
     // DEUDA CONOCIDA, no olvido: los actos sobre los catálogos globales de
