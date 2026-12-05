@@ -102,7 +102,13 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
 /// uno guardado. No tiene resolución propia: la aptitud solo conserva lo que bloquea el acceso y esta devuelve también lo que
 /// bloquea el pago y lo que solo avisa. Un requisito con «No aplica» vigente en todos sus niveles no se pide y no sale. Con un
 /// contrato hipotético no hay «No aplica» ni ajustes: no existen todavía. Solo se calcula para hoy: es lo que se le pedirá si el
-/// contrato empezara hoy.
+/// contrato empezara hoy. De las Actividades de un contrato guardado (B15b-5) cuentan las no anuladas que valen el día de
+/// valoración de Actividades: hoy si el contrato ya ha empezado y, si no, su fecha de inicio (lo que se le pedirá cuando empiece;
+/// <c>ignorarInicioDelContrato</c>). Así, de un contrato futuro cuentan tanto la Actividad sin primer día propio como la que
+/// empieza el mismo día que el contrato. No cuentan la cerrada antes de ese día ni la que empieza después: IN-08 no enseña
+/// Actividades que empiezan después de la fecha de valoración. Es la diferencia con la aptitud, la portería, el informe y la
+/// reclamación, que no cuentan ninguna Actividad de un contrato que aún no ha empezado. Los «No aplica» y los ajustes se valoran
+/// siempre en hoy.
 ///
 /// <para>
 /// <b>Autorización.</b> Como la lectura de contratos: <see cref="CapacidadInbound.LeerInbound"/>, actor del lado de gestión y
@@ -161,7 +167,8 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
             return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
 
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, cancellationToken);
+            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, ignorarInicioDelContrato: true,
+            cancellationToken);
         return Result.Exito(await ComponerAsync(
             exigencias, contrato.CentroId, contrato.ClienteEmpresarialId, contrato.Id, contrato.Id, contrato.PaisEmpresaContratista,
             cancellationToken));
