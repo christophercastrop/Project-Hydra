@@ -27,10 +27,22 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// global a nombre de la identidad del contexto RLS firmado; solo si la acepta se rota el llavero, y si la rotación falla
 /// la fila se deshace. Así, sin autoridad completa no se rota nada ni se escribe nada. El <c>kid</c> nuevo se fija antes,
 /// para que la fila lo nombre y para que un reintento de la transacción no rote dos veces: si el <c>kid</c> ya es el activo,
-/// el reintento es un éxito idempotente y escribe la fila; si otra rotación posterior ya lo relevó, devuelve
-/// <see cref="ErroresRotacionClaveFirma.RotacionYaSustituida"/> sin volver a rotar. Límite: si la transacción falla después
-/// de rotar, la rotación queda sin su fila (el llavero es un fichero, no entra en la transacción); entonces se emite un
-/// registro crítico con el actor, la acción, el <c>kid</c> y el motivo, sin material de clave.
+/// el reintento es un éxito idempotente y escribe la fila; si otra rotación posterior ya lo relevó <b>y el <c>kid</c>
+/// relevado sigue en el fichero del llavero</b>, devuelve <see cref="ErroresRotacionClaveFirma.RotacionYaSustituida"/> sin
+/// volver a rotar. Límite: si la transacción falla después de rotar, la rotación queda sin su fila (el llavero es un fichero,
+/// no entra en la transacción); entonces se emite un registro crítico con el actor, la acción, el <c>kid</c> y el motivo,
+/// sin material de clave.
+/// </para>
+///
+/// <para>
+/// <b>Límites aceptados del reintento.</b> (1) Una rotación ordinaria borra del fichero la clave retirada que nunca firmó, y
+/// una de emergencia las borra todas: si el <c>kid</c> del reintento ya se borró, el llavero no lo reconoce como relevado y
+/// vuelve a rotar. Una emergencia repetida puede, por tanto, vaciar de nuevo el llavero, y la fila de auditoría lleva el
+/// detalle calculado antes del primer intento. Solo se cierra con un almacén transaccional del llavero, que es un incremento
+/// propio. (2) Si el COMMIT llega a la base y la conexión cae antes de la respuesta, la estrategia de reintentos vuelve a
+/// ejecutar el cuerpo; como el <c>kid</c> ya es el activo, ese reintento cuenta como éxito idempotente y guarda una segunda
+/// fila idéntica en <c>RegistrosAuditoriaPlataforma</c> (mismo Actor, <c>kid</c> y motivo), que no se puede borrar. Se acepta,
+/// igual que en <c>CotejoCifInboundEnBase</c> (líneas 22-24), porque solo sobra una fila y no falta ninguna.
 /// </para>
 ///
 /// <para>

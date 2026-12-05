@@ -179,6 +179,7 @@ public sealed class LlaveroCredencialAcceso
     /// ilegible (la emergencia lo sustituye). Si está pero ya no es la única activa, lanza
     /// <see cref="RotacionDeClaveSustituidaException"/>.
     /// </summary>
+    // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
     private bool YaRotadaDeEmergencia(string kid)
     {
         List<ClaveLlavero> claves;

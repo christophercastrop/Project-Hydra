@@ -48,8 +48,10 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// <see cref="ConservacionClaveFirmaCredencial.VerificaHasta"/> (30 días después de la última fecha máxima que firmó)
     /// y desde el día siguiente deja de verificar; la rotación siguiente la borra del llavero. Con <paramref name="kidNuevo"/>
     /// ya activo no hace nada (idempotente); si ese <c>kid</c> sigue en el llavero pero ya no es el activo, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/>. Un llavero ilegible lanza <see cref="InvalidOperationException"/>:
-    /// la ordinaria no lo regenera.
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Límite aceptado: esto solo ocurre mientras el <c>kid</c> relevado siga
+    /// en el fichero; una rotación ordinaria posterior borra la clave retirada que nunca firmó, y entonces el reintento no lo
+    /// encuentra y vuelve a rotar (cierre: almacén transaccional del llavero, incremento propio). Un llavero ilegible lanza
+    /// <see cref="InvalidOperationException"/>: la ordinaria no lo regenera.
     /// </summary>
     void Rotar(string? kidNuevo = null);
 
@@ -57,7 +59,9 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// Retira todas las claves y crea una nueva: ningún token emitido hasta ahora vuelve a verificar, tampoco para la
     /// salida de DI-4. Sustituye el llavero aunque sea ilegible. Con <paramref name="kidNuevo"/> ya como única clave no hace
     /// nada; si ese <c>kid</c> sigue en un llavero legible pero ya no es la única clave activa, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo.
+    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo. Límite aceptado: solo mientras el
+    /// <c>kid</c> siga en el fichero; una emergencia posterior las borra todas, y entonces el reintento no lo encuentra y
+    /// vuelve a vaciar el llavero (cierre: almacén transaccional del llavero, incremento propio).
     /// </summary>
     void RotarDeEmergencia(string? kidNuevo = null);
 }
