@@ -29,7 +29,7 @@ public record ContratoAccesoDto(
     int? CupoSubcontratas,
     string? MotivoCupo,
     IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones,
-    bool Vinculado)
+    bool Vinculado = false)
 {
     /// <summary>
     /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
