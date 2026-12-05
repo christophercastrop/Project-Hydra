@@ -13,7 +13,8 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// (N1) y que los preventivos lo admiten. El front, que hoy lo bloquea también en «Preventivo»
 /// (ModeloConfiguracionInbound.AdmiteNoAplica), se alinea con esta regla cuando se descongele.
 /// </summary>
-// shortcut: sin consumidor hasta que B-16 añada la entidad (necesita esquema); la guarda de duplicados exige además un índice único parcial
+// shortcut: B-16 la consume en MarcarNoAplicaRequisitoCommand (Q11 y Q12 sobre los vigentes del contrato), pero la base no impide dos
+// vigentes creados a la vez; se cierra con una exclusión por periodo en una PR de esquema
 // shortcut: la clave (requisito + sujeto) no lleva el contrato de acceso; si el «No aplica» de un Trabajador, una Empresa contratista o un
 // vehículo vale por contrato o para todo el Tenant TCE no está decidido (Q-9 tampoco nombra a la Empresa contratista): DECISIÓN NECESARIA antes de B-16
 public static class ReglaNoAplicaRequisito

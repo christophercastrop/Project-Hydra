@@ -406,6 +406,10 @@ public class ReglasDeNegocioSinCopiasTests
         // Resolución por Id: comprueba si hay fila con el Id reservado para decidir sobre la copia del fichero. Cuenta aunque
         // esté sustituida o eliminada; no decide estado.
         ["src/CaeManager.Application/Comunicaciones/Commands/ActualizarDocumentoDesdeAdjunto/ActualizarDocumentoDesdeAdjuntoCommand.cs"] = 1,
+        // B-16: resolución por Id del documento de respaldo de un «No aplica» (D-23): solo comprueba que existe en el Tenant, como
+        // la FK compuesta; una versión sustituida sigue respaldando lo que se autorizó con ella. No decide estado.
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Commands/EditarNoAplicaRequisito/EditarNoAplicaRequisitoCommand.cs"] = 1,
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Commands/MarcarNoAplicaRequisito/MarcarNoAplicaRequisitoCommand.cs"] = 1,
         // Vista rápida, sección «Plataformas CAE» (D-23): resolución por Id del Documento abierto, que puede ser una versión
         // sustituida; sus acreditaciones son las de esa versión y el estado documental se calcula sobre ella, como en la cabecera.
         ["src/CaeManager.Application/Documentos/Queries/ObtenerAcreditacionesDelDocumento/ObtenerAcreditacionesDelDocumentoQuery.cs"] = 1,

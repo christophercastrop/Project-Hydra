@@ -1,0 +1,31 @@
+using CaeManager.Domain.Common;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso;
+
+/// <summary>Errores de marcar y editar un «No aplica» sobre un requisito de un contrato de acceso (B-16).</summary>
+public static class NoAplicaRequisitoErrores
+{
+    /// <summary>Un único error para «no existe» y «no lo ves», como <see cref="ContratoAccesoErrores.NoEncontrado"/>.</summary>
+    public static Error NoEncontrado =>
+        Error.Crear("NoAplicaRequisito.NoEncontrado", "El «No aplica» no existe o no tienes acceso.");
+
+    public static Error RequisitoNoEncontrado =>
+        Error.Crear("NoAplicaRequisito.RequisitoNoEncontrado", "El requisito no existe.");
+
+    public static Error RespaldoNoEncontrado =>
+        Error.Crear("NoAplicaRequisito.RespaldoNoEncontrado", "El documento de respaldo no existe.");
+
+    /// <summary>Q12: ya hay un «No aplica» vigente sobre ese requisito y ese sujeto en el contrato.</summary>
+    public static Error Duplicado =>
+        Error.Crear("NoAplicaRequisito.Duplicado", "Ya hay un «No aplica» vigente sobre este requisito para el mismo destinatario.");
+
+    /// <summary>Un contrato Finalizado, Cancelado o Rechazado ya no admite un «No aplica» nuevo.</summary>
+    public static Error ContratoCerrado =>
+        Error.Crear("NoAplicaRequisito.ContratoCerrado", "El contrato de acceso está cerrado y no admite un «No aplica» nuevo.");
+
+    public static Error SinUsuario =>
+        Error.Crear("NoAplicaRequisito.SinUsuario", "No se puede identificar al usuario que marca el «No aplica».");
+
+    /// <summary>La regla de dominio lo rechaza (N1, requisito retirado, sujeto en un requisito de Empresa, vencido, vigencia).</summary>
+    public static Error NoPermitido(string mensaje) => Error.Crear("NoAplicaRequisito.NoPermitido", mensaje);
+}
