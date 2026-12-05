@@ -180,6 +180,44 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(1);
     }
 
+    // Decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir. Con la credencial revocada (leída de la base
+    // bajo RLS, sin seguimiento), la salida se registra bajo el runtime sobre la entrada abierta de esa credencial, como No
+    // autorizado; sin ella, «credencial no válida» sin fila.
+    [Fact]
+    public async Task La_portería_registra_la_salida_con_la_credencial_revocada_solo_sobre_la_entrada_abierta_de_esa_credencial()
+    {
+        await using (var contexto = Contexto(_tceX.Id))
+        {
+            var credencial = await contexto.CredencialesAcceso.SingleAsync(c => c.Id == _credencial.Id);
+            credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _gestor, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        Result<RegistroAccesoDto> sinEntrada;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            sinEntrada = await Salida(contexto, _asignado.CentroId, Guid.NewGuid());
+        sinEntrada.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            contexto.RegistrosAcceso.Add(Entrada(_asignado, Guid.NewGuid()));
+            await contexto.SaveChangesAsync();
+        }
+
+        var clave = Guid.NewGuid();
+        Result<RegistroAccesoDto> resultado;
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            resultado = await Salida(contexto, _asignado.CentroId, clave);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
+        (resultado.Valor.Tipo, resultado.Valor.Veredicto).Should().Be((TipoRegistroAcceso.Salida, VeredictoRegistroAcceso.NoAutorizado));
+        await using var control = Contexto(_tceX.Id);
+        var fila = await control.RegistrosAcceso.AsNoTracking().SingleAsync(r => r.ClaveIdempotencia == clave);
+        (fila.CentroId, fila.CredencialId).Should().Be((_asignado.CentroId, _credencial.Id));
+        (await control.CredencialesAcceso.AsNoTracking().SingleAsync(c => c.Id == _credencial.Id)).Estado
+            .Should().Be(EstadoCredencialAcceso.Revocada, "registrar la salida no toca la credencial");
+    }
+
     private async Task<Result<RegistroAccesoDto>> Salida(CaeManagerDbContext contexto, Guid centroId, Guid clave, int diasFechaMaxima = 30)
     {
         var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);

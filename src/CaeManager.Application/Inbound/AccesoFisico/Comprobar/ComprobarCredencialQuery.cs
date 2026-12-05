@@ -24,7 +24,8 @@ public enum ResultadoComprobacionCredencial
     /// <summary>
     /// Firma alterada, <c>kid</c> desconocido, serie antigua, fecha máxima vencida, Centro que el token no cubre, credencial
     /// revocada o caducada, o de otro Tenant TCE: todo responde igual y sin ningún dato, para no revelar si la credencial existe
-    /// ni por qué no vale.
+    /// ni por qué no vale. Una sola excepción, <see cref="ComprobacionCredencialDto.SoloSalida"/>: la credencial que no vale para
+    /// entrar, pero con la que el Trabajador tiene una entrada abierta en el Centro.
     /// </summary>
     CredencialNoValida = 0,
 
@@ -65,12 +66,18 @@ public record RequisitoPendienteDto(
 
 /// <summary>
 /// La respuesta de <see cref="ComprobarCredencialQuery"/>. Con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/>, siempre
-/// <see cref="NoValida"/>: ningún campo distingue un caso de otro.
+/// <see cref="NoValida"/> (ningún campo distingue un caso de otro), salvo la de <see cref="SoloSalidaDe"/>.
 /// </summary>
 /// <param name="DocumentoIdentidad">En la proyección de portería, el DNI parcial (<see cref="DniParcialAptosHoy"/>).</param>
 /// <param name="FechaMaxima">La fecha máxima que el token firmado da a este Centro.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
+/// <param name="SoloSalida">La credencial no vale para entrar (revocada, en estado Caducada, serie antigua o token caducado),
+/// pero el Trabajador tiene abierta en este Centro una entrada registrada con ella: solo se puede registrar su salida, que
+/// quedará No autorizado (decisión del 2026-11-25). Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
+/// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
+/// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
+/// ningún otro dato.</param>
 public record ComprobacionCredencialDto(
     ResultadoComprobacionCredencial Resultado,
     bool ProyeccionCompleta,
@@ -81,10 +88,19 @@ public record ComprobacionCredencialDto(
     DateOnly? FechaMaxima,
     IReadOnlyList<RequisitoPendienteDto> RequisitosPendientes,
     Guid? TrabajadorId = null,
-    Guid? ContratoAccesoId = null)
+    Guid? ContratoAccesoId = null,
+    bool SoloSalida = false)
 {
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
+
+    /// <summary>
+    /// La credencial que no vale para entrar, con una entrada abierta suya en el Centro (<see cref="SoloSalida"/>). El documento
+    /// sale siempre enmascarado con <see cref="DniParcialAptosHoy"/>, el mismo DNI parcial que la proyección de portería.
+    /// </summary>
+    public static ComprobacionCredencialDto SoloSalidaDe(string nombre, string? documentoIdentidad) =>
+        new(ResultadoComprobacionCredencial.CredencialNoValida, false, nombre, DniParcialAptosHoy.Enmascarar(documentoIdentidad),
+            null, null, null, [], SoloSalida: true);
 }
 
 /// <summary>
@@ -92,7 +108,8 @@ public record ComprobacionCredencialDto(
 /// registrar (O6): no escribe en la bitácora ni cambia la credencial; registrar la entrada es AF-06. Solo deja la traza de la
 /// comprobación (O0-1, decisión del 2026-11-25, <see cref="Domain.Auditoria.RegistroAuditoria.AccionCredencialComprobada"/>): una
 /// fila de auditoría por comprobación admitida (con capacidad y en un Centro que se puede operar), sea cual sea su resultado,
-/// con el Centro, el resultado, la hora y quién comprobó, sin el token ni ningún dato del Trabajador.
+/// con el Centro, el resultado (y la marca de solo salida cuando la ofrece), la hora y quién comprobó, sin el token ni ningún
+/// dato del Trabajador.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<Result<ComprobacionCredencialDto>>;
@@ -109,7 +126,11 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// Tenant TCE activo, de la base y sin seguimiento (RLS y filtro de Tenant: la de otro Tenant TCE no se encuentra; una revocada
 /// desde otra sesión se ve revocada aunque el contexto del circuito ya la tuviera) y vale solo Emitida, con la serie vigente y
 /// con este Centro en el token y su fecha máxima sin vencer (<see cref="CredencialVerificada.Admite"/>). Si no,
-/// <see cref="ComprobacionCredencialDto.NoValida"/>.
+/// <see cref="ComprobacionCredencialDto.NoValida"/>, salvo que el token cubra este Centro y el Trabajador tenga abierta aquí una
+/// entrada registrada con esa misma credencial (revocada, en estado Caducada, de serie antigua o con el token caducado): entonces
+/// <see cref="ComprobacionCredencialDto.SoloSalidaDe"/>, para que la portería pueda registrar la salida (decisión del 2026-11-25).
+/// La firma alterada, el <c>kid</c> desconocido y la credencial de otro Tenant TCE siguen dando
+/// <see cref="ComprobacionCredencialDto.NoValida"/>, haya o no entrada abierta.
 /// </para>
 /// <para>
 /// <b>Veredicto.</b> El de <see cref="EvaluadorAptitudInbound"/>, el mismo cálculo que «Aptos hoy», recalculado en cada lectura
@@ -150,7 +171,8 @@ public class ComprobarCredencialQueryHandler(
     ICurrentUserService currentUser,
     IAutorizacionInbound autorizacionInbound,
     IActorAuditoria actorAuditoria,
-    IRegistroAccesoDatoSensibleRepository trazas)
+    IRegistroAccesoDatoSensibleRepository trazas,
+    ILectorUltimoRegistroAcceso registros)
     : IRequestHandler<ComprobarCredencialQuery, Result<ComprobacionCredencialDto>>
 {
     public async Task<Result<ComprobacionCredencialDto>> Handle(ComprobarCredencialQuery request, CancellationToken cancellationToken)
@@ -158,26 +180,34 @@ public class ComprobarCredencialQueryHandler(
         var resultado = await ComprobarAsync(request, cancellationToken);
         // Sin capacidad, con un Centro fuera de alcance o no asignado, no hay traza: la denegación no escribe nada.
         if (resultado.EsExitoso)
-            await DejarTrazaAsync(request.CentroId, resultado.Valor.Resultado, cancellationToken);
+            await DejarTrazaAsync(request.CentroId, resultado.Valor, cancellationToken);
         return resultado;
     }
 
     /// <summary>
     /// La fila de esta comprobación (O0-1: una por comprobación): el Centro, el resultado, la hora y quién comprobó (Actor real
-    /// y Usuario simulado, como cualquier fila de auditoría). Ni el token, ni la credencial, ni el Trabajador: la fila sola no
+    /// y Usuario simulado, como cualquier fila de auditoría). Con <see cref="ComprobacionCredencialDto.SoloSalida"/>, además la
+    /// marca <c>"SoloSalida":true</c>: esa comprobación mostró el nombre y el DNI parcial y ofreció la salida, y sin la marca
+    /// la fila sería igual que la de una credencial que no vale y no mostró nada. Ni el token, ni la credencial, ni el
+    /// Trabajador (tampoco su DNI parcial): la fila sola no
     /// nombra a la persona comprobada, aunque por el Centro y la hora se pueda cruzar con la entrada que se registre después
     /// (aviso al DPD de la decisión). La guarda el repositorio de las lecturas auditadas, que falla cerrado si el contexto
     /// tiene cambios ajenos pendientes.
     /// </summary>
-    private async Task DejarTrazaAsync(Guid centroId, ResultadoComprobacionCredencial resultado, CancellationToken cancellationToken)
+    private async Task DejarTrazaAsync(Guid centroId, ComprobacionCredencialDto comprobacion, CancellationToken cancellationToken)
     {
         var actor = await actorAuditoria.ObtenerAsync();
+        var resultado = comprobacion.Resultado.ToString();
+        // La marca solo aparece cuando es cierta: las demás filas siguen siendo {"Resultado":"..."}, como antes de O0-3b.
+        var datosDespues = comprobacion.SoloSalida
+            ? JsonSerializer.Serialize(new { Resultado = resultado, SoloSalida = true })
+            : JsonSerializer.Serialize(new { Resultado = resultado });
         var traza = new RegistroAuditoria(
             RegistroAuditoria.EntidadTipoComprobacionCredencial,
             centroId,
             RegistroAuditoria.AccionCredencialComprobada,
             datosAntes: null,
-            datosDespues: JsonSerializer.Serialize(new { Resultado = resultado.ToString() }),
+            datosDespues: datosDespues,
             usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
             tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),
             actorRealUsuarioId: actor.ActorRealUsuarioId,
@@ -188,15 +218,26 @@ public class ComprobarCredencialQueryHandler(
 
     private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        // El mismo cálculo con el que registran entrada y salida (AF-06b); la salida admite además el token caducado (DI-4).
+        // El mismo cálculo con el que registran entrada y salida (AF-06b). Con la vía de la salida: si la credencial no vale para
+        // entrar, la comprobación solo dice si se puede registrar su salida, con la misma regla que RegistrarSalidaCommand.
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
             alcanceDatos, currentUser, autorizacionInbound);
         if (await comprobador.PuedeOperarAsync(request.CentroId, cancellationToken) is not { } completa)
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await comprobador.ComprobarAsync(request.Token, request.CentroId, completa, cancellationToken) is not { } comprobada)
+        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, cancellationToken) is not { } comprobada)
             return Result.Exito(ComprobacionCredencialDto.NoValida);
+
+        if (comprobada.SoloSalida)
+        {
+            var c = comprobada.Credencial;
+            var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
+                request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
+            return Result.Exito(RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
+                ? ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad)
+                : ComprobacionCredencialDto.NoValida);
+        }
 
         var (credencial, fechaMaxima, aptitud) = (comprobada.Credencial, comprobada.FechaMaxima, comprobada.Aptitud);
         var documento = completa ? credencial.SujetoDocumentoIdentidad : DniParcialAptosHoy.Enmascarar(credencial.SujetoDocumentoIdentidad);
