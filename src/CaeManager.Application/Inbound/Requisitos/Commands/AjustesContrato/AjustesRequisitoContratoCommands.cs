@@ -388,8 +388,9 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
 }
 /// <summary>
 /// Mueve el último día de un ajuste (<see cref="AjusteRequisitoContrato.Acabar"/>): hoy o después, nunca antes de su inicio;
-/// nulo lo deja sin fin. Es lo único que cambia en un ajuste en vigor (D-1 a). Acortarlo se permite siempre; alargarlo (a un día
-/// posterior o sin fin) pide un contrato abierto y no pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustable"/>).
+/// nulo lo deja sin fin, es decir, hasta el fin del contrato. Es lo único que cambia en un ajuste en vigor (D-1 a). Acortarlo se
+/// permite siempre; alargarlo, medido contra el fin efectivo (el propio o, si no tiene, el del contrato), pide un contrato
+/// abierto y no pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustable"/>).
 /// Alargarlo sobre otro ajuste de la misma clave responde <see cref="AjusteRequisitoContratoErrores.Solapado"/>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -426,13 +427,12 @@ public class AcabarAjusteRequisitoContratoCommandHandler(
             if (ajuste.VigenteHasta == request.UltimoDia)
                 return Result.Fallo(AjusteRequisitoContratoErrores.SinCambios);
 
-            // Acortar se permite siempre. Alargar (a un día posterior o sin fin) pide un contrato abierto y no pasar de su fin
-            // contratado; «sin fin» pasa de cualquier fin contratado.
-            var alarga = request.UltimoDia is { } nuevoFin
-                ? ajuste.VigenteHasta is { } finActual && nuevoFin > finActual
-                : ajuste.VigenteHasta is not null;
-            if (alarga && AjustesContrato.ExigirAjustable(contrato, ajuste.VigenteDesde, request.UltimoDia ?? DateOnly.MaxValue)
-                is { } noAjustable)
+            // Acortar se permite siempre. Alargar pide un contrato abierto y no pasar de su fin contratado. Se mide contra el fin
+            // efectivo: sin fin es «hasta el fin del contrato» y, si el contrato tampoco tiene fin, sin límite.
+            var finActual = ajuste.VigenteHasta ?? contrato.FechaFin;
+            var finNuevo = request.UltimoDia ?? contrato.FechaFin;
+            var alarga = finNuevo is { } nuevo ? finActual is { } actual && nuevo > actual : finActual is not null;
+            if (alarga && AjustesContrato.ExigirAjustable(contrato, ajuste.VigenteDesde, request.UltimoDia) is { } noAjustable)
                 return Result.Fallo(noAjustable);
 
             try

@@ -754,8 +754,9 @@ public class RetirarConFechaCommandsTests
         vigente.VigenteHasta.Should().Be(fin);
     }
 
+    /// <summary>Sin fin es «hasta el fin del contrato»: en un contrato con fin no pasa de él.</summary>
     [Fact]
-    public async Task Acabar_dejando_sin_fin_en_un_contrato_con_fin_falla_sin_guardar()
+    public async Task Acabar_dejando_sin_fin_en_un_contrato_con_fin_se_permite()
     {
         var contrato = Empezado(fin: Hoy.AddDays(20));
         var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
@@ -763,9 +764,39 @@ public class RetirarConFechaCommandsTests
         var resultado = await Acabar(Acotado()).Handle(
             new AcabarAjusteRequisitoContratoCommand(vigente.Id, null, vigente.Version), CancellationToken.None);
 
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        vigente.VigenteHasta.Should().BeNull();
+    }
+
+    /// <summary>Uno sin fin acaba de hecho con el contrato: ponerle un día posterior al fin del contrato lo alarga.</summary>
+    [Fact]
+    public async Task Acabar_uno_sin_fin_en_un_dia_posterior_al_fin_del_contrato_falla_sin_guardar()
+    {
+        var fin = Hoy.AddDays(20);
+        var contrato = Empezado(fin: fin);
+        var sinFin = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(sinFin.Id, Hoy.AddDays(365), sinFin.Version), CancellationToken.None);
+
         resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
-        vigente.VigenteHasta.Should().Be(Hoy.AddDays(10));
+        sinFin.VigenteHasta.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(20)]
+    public async Task Acabar_uno_sin_fin_en_un_dia_hasta_el_fin_del_contrato_se_permite(int dias)
+    {
+        var contrato = Empezado(fin: Hoy.AddDays(20));
+        var sinFin = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(sinFin.Id, Hoy.AddDays(dias), sinFin.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        sinFin.VigenteHasta.Should().Be(Hoy.AddDays(dias));
     }
 
     // ── Acabar y anular ajuste ───────────────────────────────────────────────────────
