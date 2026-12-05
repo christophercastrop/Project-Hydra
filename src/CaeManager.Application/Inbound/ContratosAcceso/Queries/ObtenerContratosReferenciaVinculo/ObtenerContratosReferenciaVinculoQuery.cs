@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Tenants.Encargo;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -7,31 +8,31 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 
 /// <summary>
-/// Los contratos que valen como referencia del atajo «vincular como en el contrato X» (DN-1 (a)) para un contrato aún sin
-/// vincular: del mismo Tenant TCE (la RLS), en la cartera de quien pregunta, ya vinculados y con la misma Empresa
-/// contratista. Lista vacía si el contrato no existe, está fuera de cartera o ya está vinculado. Nunca lleva el Tenant TEC.
+/// El contrato que usaría el atajo «vincular como en otro contrato» (DN-1 (a)) para un contrato aún sin vincular: el más
+/// reciente de los vinculados con la misma Empresa contratista en la cartera de quien pregunta (<see cref="ReferenciaVinculo"/>,
+/// la misma regla que <see cref="VincularComoEnContratoCommand"/>). Null si no hay, si el contrato no existe, está fuera de
+/// cartera o ya está vinculado. Nunca lleva el Tenant TEC.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerContratosReferenciaVinculoQuery(Guid ContratoAccesoId) : IRequest<IReadOnlyList<ContratoReferenciaVinculoDto>>;
+public record ObtenerContratosReferenciaVinculoQuery(Guid ContratoAccesoId) : IRequest<ContratoReferenciaVinculoDto?>;
 
-/// <summary>Un contrato de referencia del atajo, con lo justo para reconocerlo.</summary>
+/// <summary>El contrato de referencia del atajo, con lo justo para reconocerlo.</summary>
 public record ContratoReferenciaVinculoDto(Guid Id, Guid CentroId, DateOnly FechaInicio, DateOnly? FechaFin);
 
 /// <summary>
-/// La autoridad del atajo (<c>VincularComoEnContratoCommand</c>): <see cref="CapacidadInbound.GestionarInbound"/>, lado de
-/// gestión y la cartera del Cliente empresarial de cada contrato (<see cref="ContratoAccesoAutorizacion"/>).
+/// La autoridad del atajo: <see cref="CapacidadInbound.GestionarInbound"/>, lado de gestión y la cartera del Cliente
+/// empresarial de cada contrato (<see cref="ContratoAccesoAutorizacion"/>).
 /// </summary>
 public class ObtenerContratosReferenciaVinculoQueryHandler(
     IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
-    : IRequestHandler<ObtenerContratosReferenciaVinculoQuery, IReadOnlyList<ContratoReferenciaVinculoDto>>
+    : IRequestHandler<ObtenerContratosReferenciaVinculoQuery, ContratoReferenciaVinculoDto?>
 {
-    public async Task<IReadOnlyList<ContratoReferenciaVinculoDto>> Handle(
-        ObtenerContratosReferenciaVinculoQuery request, CancellationToken cancellationToken)
+    public async Task<ContratoReferenciaVinculoDto?> Handle(ObtenerContratosReferenciaVinculoQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
-            return [];
+            return null;
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
-            return [];
+            return null;
 
         var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, cancellationToken);
         var contrato = await visibles
@@ -39,12 +40,10 @@ public class ObtenerContratosReferenciaVinculoQueryHandler(
             .Select(c => new { c.Id, c.EmpresaContratistaId })
             .FirstOrDefaultAsync(cancellationToken);
         if (contrato is null)
-            return [];
+            return null;
 
-        return await visibles
-            .Where(c => c.Id != contrato.Id && c.EmpresaContratistaId == contrato.EmpresaContratistaId && c.TenantContratistaId != null)
-            .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
-            .Select(c => new ContratoReferenciaVinculoDto(c.Id, c.CentroId, c.FechaInicio, c.FechaFin))
-            .ToListAsync(cancellationToken);
+        var referencia = await ReferenciaVinculo.MasRecienteAsync(
+            contratosContext.ContratosAcceso, contrato.Id, contrato.EmpresaContratistaId, alcanceDatos, cancellationToken);
+        return referencia is null ? null : new ContratoReferenciaVinculoDto(referencia.Id, referencia.CentroId, referencia.FechaInicio, referencia.FechaFin);
     }
 }
