@@ -398,6 +398,28 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
         await AnadirActividadAsync(_pintura, desde: null);
     }
 
+    /// <summary>
+    /// El choque con las exclusiones, tal como lo lanza EF bajo el runtime, es lo que los Commands de B15b-5 traducen a un error
+    /// de negocio (<see cref="CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape"/>), no un 500. La
+    /// Soldadura ya vale todos los días en el contrato; dos modificaciones abiertas del mismo requisito desde el mismo día se
+    /// solapan seguro, haya o no otra antes.
+    /// </summary>
+    [Fact]
+    public async Task El_choque_con_la_exclusion_bajo_el_runtime_es_el_solape_que_traducen_los_Commands()
+    {
+        var actividad = await FluentActions.Awaiting(() => AnadirActividadAsync(_soldadura, Hoy.AddDays(10)))
+            .Should().ThrowAsync<DbUpdateException>();
+        CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape(actividad.Which).Should().BeTrue();
+
+        var ajuste = await FluentActions.Awaiting(async () =>
+            {
+                await ModificacionAsync(40);
+                await ModificacionAsync(40);
+            })
+            .Should().ThrowAsync<DbUpdateException>();
+        CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape(ajuste.Which).Should().BeTrue();
+    }
+
     private Task<Guid> ModificacionAsync(int desdeDias, RequisitoPlantilla? requisito = null) =>
         GuardarAsync(AjusteRequisitoContrato.Modificar(
             _contrato, requisito ?? _requisito, requisito == _queSube ? _tipoQueSube : _tipo, SinBloqueo, "Visita puntual", _usuario,

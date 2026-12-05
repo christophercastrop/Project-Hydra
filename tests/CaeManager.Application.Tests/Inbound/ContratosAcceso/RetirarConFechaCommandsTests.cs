@@ -1,0 +1,598 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
+using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Inbound.Requisitos;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using TipoDocumentoDominio = CaeManager.Domain.Documentos.TipoDocumento;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// Commands de B15b-5 sobre el contrato de acceso: ajustes de requisito (crear, cambiar, acabar, anular) y Actividades (añadir,
+/// quitar), con «retirar con fecha, sin borrado». Lo ya vivido no cambia (D-1 a, D-2); un contrato fuera de la cartera del
+/// Gestor CAE responde como si no existiera y no guarda nada; un choque con la exclusión por periodo (23P01) es un error de
+/// negocio, no un 500.
+/// </summary>
+public class RetirarConFechaCommandsTests
+{
+    /// <summary>Hoy, a media mañana en Madrid.</summary>
+    private static readonly DateOnly Hoy = new(2026, 6, 10);
+    private static readonly DateOnly Manana = Hoy.AddDays(1);
+    private static readonly TimeProvider Reloj = new RelojFijo(new DateTimeOffset(2026, 6, 10, 8, 0, 0, TimeSpan.Zero));
+
+    private static readonly AtributosRequisito Basicos = new(
+        OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses: null, ToleranciaDias: null,
+        BloqueaAcceso: true, Criterio: null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+        AmbitoDocumentoRequisito.GeneralTec);
+
+    private static readonly ValoresModificadosRequisito NoBloquea = new(null, null, null, BloqueaAcceso: false);
+
+    private static readonly AtributosInclusionRequisito Inclusion = new(
+        ModoVigenciaRequisito.LaPoneElDocumento, null, null, BloqueaAcceso: true, TiposContratacion.Todos, BloqueaPago: false,
+        Criterio: null, AmbitoDocumentoRequisito.GeneralTec);
+
+    private readonly Guid _cliente = Guid.NewGuid();
+    private readonly Guid _otroCliente = Guid.NewGuid();
+    private readonly Guid _centro = Guid.NewGuid();
+    private readonly Guid _centroAjeno = Guid.NewGuid();
+    private readonly Guid _usuario = Guid.NewGuid();
+    private readonly ContratoAccesoRepositorioFalso _contratos = new();
+    private readonly AjustesFalsos _ajustes = new();
+    private readonly ActividadesFalsas _actividades = new();
+    private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly TipoDocumentoRepositorioFalso _tipos = new();
+    private readonly CatalogoBaseQueryContextFalso _catalogo = new();
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
+    private readonly ActividadCatalogo _actividad = new("actividad-prueba", "Actividad de prueba");
+
+    public RetirarConFechaCommandsTests() => _catalogo.Actividades.Add(_actividad);
+
+    /// <summary>Un Gestor CAE con cartera acotada a un Cliente empresarial y su Centro.</summary>
+    private AlcanceDatosServiceFalso Acotado() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+
+    private AlcanceDatosServiceFalso Portal() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro], ladoDeGestion: false);
+
+    private ContratoAcceso Contrato(DateOnly inicio, Guid? cliente = null)
+    {
+        var contrato = ContratoAcceso.Crear(cliente ?? _cliente, _centro, Guid.NewGuid(), inicio, null, null);
+        _contratos.Agregar(contrato);
+        return contrato;
+    }
+
+    private ContratoAcceso Empezado(Guid? cliente = null) => Contrato(new DateOnly(2026, 3, 1), cliente);
+
+    private ContratoAcceso SinEmpezar() => Contrato(new DateOnly(2026, 7, 1));
+
+    private (RequisitoPlantilla Requisito, TipoDocumentoDominio Tipo) Requisito(Guid? centro = null)
+    {
+        var tipo = Tipo();
+        var plantilla = PlantillaRequisitos.ParaCentro(centro ?? _centro);
+        _plantillas.Agregar(plantilla);
+        return (plantilla.AnadirRequisito(tipo, null, Basicos), tipo);
+    }
+
+    private TipoDocumentoDominio Tipo()
+    {
+        var tipo = new TipoDocumentoDominio("Tipo " + Guid.NewGuid().ToString("N")[..6], null, false, 0,
+            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
+        _tipos.Agregar(tipo);
+        return tipo;
+    }
+
+    private AjusteRequisitoContrato Ajuste(ContratoAcceso contrato, DateOnly desde, DateOnly? hasta = null)
+    {
+        var (requisito, tipo) = Requisito();
+        var ajuste = AjusteRequisitoContrato.Modificar(contrato.Id, requisito, tipo, NoBloquea, "Motivo", _usuario, desde, hasta, desde);
+        _ajustes.Agregar(ajuste);
+        return ajuste;
+    }
+
+    private static DbUpdateException Solape() => new("exclusión", new ExcepcionPostgres("23P01"));
+
+    // ── Handlers ─────────────────────────────────────────────────────────────────────
+
+    private CrearAjusteRequisitoContratoCommandHandler Crear(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
+        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance,
+            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj, puerta ?? new AutorizacionInboundQuePermite());
+
+    private CambiarAjusteRequisitoContratoCommandHandler Cambiar(IAlcanceDatosService alcance) =>
+        new(_ajustes, _contratos, new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, alcance,
+            new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+
+    private AcabarAjusteRequisitoContratoCommandHandler Acabar(IAlcanceDatosService alcance) =>
+        new(_ajustes, _contratos, alcance, _transaccion, _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+
+    private AnularAjusteRequisitoContratoCommandHandler Anular(IAlcanceDatosService alcance) =>
+        new(_ajustes, _contratos, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+
+    private AnadirActividadContratoCommandHandler Anadir(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null) =>
+        new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, Reloj,
+            puerta ?? new AutorizacionInboundQuePermite());
+
+    private QuitarActividadContratoCommandHandler Quitar(IAlcanceDatosService alcance) =>
+        new(_contratos, _actividades, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+
+    private CrearAjusteRequisitoContratoCommand Modificacion(ContratoAcceso contrato, Guid requisitoId, DateOnly desde) =>
+        new(contrato.Id, requisitoId, NoBloquea, null, null, "Exigencia del contrato", desde, null);
+
+    // ── Crear ajuste ─────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Crear_una_modificacion_desde_manana_la_guarda()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        var ajuste = _ajustes.Lista.Should().ContainSingle().Subject;
+        ajuste.Id.Should().Be(resultado.Valor);
+        (ajuste.ContratoAccesoId, ajuste.RequisitoId, ajuste.VigenteDesde, ajuste.AutorUsuarioId)
+            .Should().Be((contrato.Id, (Guid?)requisito.Id, Manana, _usuario));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Crear_una_inclusion_desde_manana_la_guarda()
+    {
+        var contrato = Empezado();
+        var tipo = Tipo();
+
+        var resultado = await Crear(Acotado()).Handle(
+            new CrearAjusteRequisitoContratoCommand(contrato.Id, null, null, tipo.Id, Inclusion, "Exigencia del contrato", Manana, null),
+            CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _ajustes.Lista.Should().ContainSingle(a => a.Clase == ClaseAjusteRequisito.Incluir && a.TipoDocumentoId == tipo.Id);
+    }
+
+    /// <summary>P-11 sin responder: un ajuste nuevo no empieza hoy ni antes (shortcut que falla cerrado).</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Crear_un_ajuste_que_empieza_hoy_o_antes_falla_sin_guardar(int dias)
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy.AddDays(dias)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _ajustes.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_en_un_contrato_fuera_de_la_cartera_responde_no_encontrado_sin_guardar()
+    {
+        var contrato = Empezado(_otroCliente);
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        _ajustes.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_desde_el_portal_responde_no_encontrado_aunque_vea_el_contrato()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Portal()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_una_plantilla_que_no_ve_responde_requisito_no_encontrado()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito(_centroAjeno);
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_un_ajuste_que_se_solapa_con_otro_responde_solapado_y_deshace()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+        _unitOfWork.ExcepcionAlGuardar = Solape();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Solapado");
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Otro_error_del_guardado_no_se_disfraza_de_solape()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("único", new ExcepcionPostgres("23505"));
+
+        var crear = () => Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        await crear.Should().ThrowAsync<DbUpdateException>();
+    }
+
+    [Fact]
+    public void Crear_pide_modificar_o_incluir_pero_no_las_dos_cosas()
+    {
+        var validador = new CrearAjusteRequisitoContratoCommandValidator();
+        var id = Guid.NewGuid();
+
+        validador.Validate(new CrearAjusteRequisitoContratoCommand(id, id, NoBloquea, id, Inclusion, "Motivo", Manana, null)).IsValid.Should().BeFalse();
+        validador.Validate(new CrearAjusteRequisitoContratoCommand(id, null, null, null, null, "Motivo", Manana, null)).IsValid.Should().BeFalse();
+        validador.Validate(new CrearAjusteRequisitoContratoCommand(id, id, null, null, null, "Motivo", Manana, null)).IsValid.Should().BeFalse();
+        validador.Validate(new CrearAjusteRequisitoContratoCommand(id, id, NoBloquea, null, null, "Motivo", Manana, null)).IsValid.Should().BeTrue();
+    }
+
+    /// <summary>Cada capacidad de Inbound que no es la de gestión no basta para escribir.</summary>
+    [Theory]
+    [InlineData(CapacidadInbound.LeerInbound)]
+    [InlineData(CapacidadInbound.ValidarInbound)]
+    [InlineData(CapacidadInbound.ControlarAcceso)]
+    [InlineData(CapacidadInbound.ParticipanteTec)]
+    [InlineData(CapacidadInbound.GobernarInbound)]
+    public async Task Una_capacidad_que_no_es_la_de_gestion_no_basta(CapacidadInbound concedida)
+    {
+        var contrato = SinEmpezar();
+        var (requisito, _) = Requisito();
+        var puerta = new PuertaConUna(concedida);
+
+        var ajuste = await Crear(Acotado(), puerta).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+        var actividad = await Anadir(Acotado(), puerta).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        ajuste.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        actividad.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Cambiar ajuste ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_lo_acaba_hoy_y_abre_otro_desde_manana_en_una_transaccion()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia",
+                null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        resultado.Valor.Should().NotBe(vigente.Id);
+        vigente.VigenteHasta.Should().Be(Hoy);
+        vigente.BloqueaAcceso.Should().BeFalse("lo ya vivido no cambia: sus valores siguen");
+        var sustituto = _ajustes.Lista.Single(a => a.Id == resultado.Valor);
+        (sustituto.RequisitoId, sustituto.VigenteDesde, sustituto.ToleranciaDias, sustituto.Motivo)
+            .Should().Be((vigente.RequisitoId, Manana, (int?)0, "Sin tolerancia"));
+        _unitOfWork.VecesGuardado.Should().Be(2, "el fin de hoy se escribe antes de que entre el sustituto");
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_con_otro_inicio_que_manana_falla_sin_guardar()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", Hoy, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        vigente.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_que_choca_al_abrir_el_sustituto_responde_solapado_y_deshace_todo()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        _unitOfWork.AlGuardar = () => { if (_unitOfWork.VecesGuardado == 1) throw Solape(); };
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Solapado");
+        _transaccion.Deshechas.Should().Be(1, "el fin de hoy ya guardado se deshace con la transacción");
+    }
+
+    [Fact]
+    public async Task Cambiar_uno_que_aun_no_ha_empezado_lo_edita_sin_abrir_otro()
+    {
+        var contrato = Empezado();
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+        var nuevoInicio = Hoy.AddDays(7);
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, new ValoresModificadosRequisito(null, null, 0, null), null, "Otro motivo",
+                nuevoInicio, null, futuro.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        resultado.Valor.Should().Be(futuro.Id);
+        _ajustes.Lista.Should().ContainSingle();
+        (futuro.VigenteDesde, futuro.ToleranciaDias, futuro.Motivo).Should().Be((nuevoInicio, (int?)0, "Otro motivo"));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cambiar_con_valores_de_otra_clase_falla_sin_guardar()
+    {
+        var contrato = Empezado();
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, null, Inclusion, "Motivo", null, null, futuro.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Acabar y anular ajuste ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Acabar_mueve_el_fin_a_hoy_o_despues_y_nunca_a_antes()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var antes = await Acabar(Acotado()).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy.AddDays(-1), vigente.Version), CancellationToken.None);
+        antes.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        var luego = await Acabar(Acotado()).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy.AddDays(30), vigente.Version), CancellationToken.None);
+        luego.EsExitoso.Should().BeTrue(luego.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(Hoy.AddDays(30));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Acabar_en_el_dia_que_ya_tiene_responde_sin_cambios()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(30));
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy.AddDays(30), vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.SinCambios");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Alargar_sobre_otro_ajuste_responde_solapado()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy);
+        _unitOfWork.ExcepcionAlGuardar = Solape();
+
+        var resultado = await Acabar(Acotado()).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Solapado");
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Anular_solo_vale_para_uno_que_aun_no_ha_empezado()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        var futuro = Ajuste(contrato, Manana);
+
+        var enVigor = await Anular(Acotado()).Handle(new AnularAjusteRequisitoContratoCommand(vigente.Id, "Error", vigente.Version), CancellationToken.None);
+        enVigor.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        vigente.AnuladoEnUtc.Should().BeNull();
+
+        var aunNo = await Anular(Acotado()).Handle(new AnularAjusteRequisitoContratoCommand(futuro.Id, "Error de alta", futuro.Version), CancellationToken.None);
+        aunNo.EsExitoso.Should().BeTrue(aunNo.Error.Mensaje);
+        (futuro.AnuladoPorUsuarioId, futuro.MotivoAnulacion).Should().Be(((Guid?)_usuario, "Error de alta"));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cambiar_acabar_y_anular_un_ajuste_de_un_contrato_fuera_de_la_cartera_responden_no_encontrado_sin_guardar()
+    {
+        var contrato = Empezado(_otroCliente);
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+
+        var resultados = new Result[]
+        {
+            await Cambiar(Acotado()).Handle(
+                new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Motivo", null, null, futuro.Version), CancellationToken.None),
+            await Acabar(Acotado()).Handle(new AcabarAjusteRequisitoContratoCommand(futuro.Id, Hoy.AddDays(9), futuro.Version), CancellationToken.None),
+            await Anular(Acotado()).Handle(new AnularAjusteRequisitoContratoCommand(futuro.Id, "Motivo", futuro.Version), CancellationToken.None),
+        };
+
+        resultados.Should().AllSatisfy(r => r.Error.Codigo.Should().Be("AjusteRequisitoContrato.NoEncontrado"));
+        futuro.VigenteHasta.Should().BeNull();
+        futuro.AnuladoEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Añadir Actividad ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Anadir_sin_primer_dia_a_un_contrato_que_aun_no_ha_empezado_vale_desde_su_inicio()
+    {
+        var contrato = SinEmpezar();
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        var enContrato = _actividades.Lista.Should().ContainSingle().Subject;
+        (enContrato.Id, enContrato.ContratoAccesoId, enContrato.VigenteDesde, enContrato.AnadidaPorUsuarioId)
+            .Should().Be((resultado.Valor, contrato.Id, (DateOnly?)null, _usuario));
+    }
+
+    /// <summary>P-12 sin responder: en un contrato ya empezado, sin primer día valdría desde su inicio (shortcut que falla cerrado).</summary>
+    [Fact]
+    public async Task Anadir_sin_primer_dia_a_un_contrato_ya_empezado_falla_sin_guardar()
+    {
+        var contrato = Empezado();
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ActividadContrato.Invalida");
+        _actividades.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Anadir_a_un_contrato_ya_empezado_vale_desde_hoy_pero_no_desde_ayer()
+    {
+        var contrato = Empezado();
+
+        var ayer = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, Hoy.AddDays(-1)), CancellationToken.None);
+        ayer.Error.Codigo.Should().Be("ActividadContrato.Invalida");
+
+        var hoy = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, Hoy), CancellationToken.None);
+        hoy.EsExitoso.Should().BeTrue(hoy.Error.Mensaje);
+        _actividades.Lista.Should().ContainSingle(a => a.VigenteDesde == Hoy);
+    }
+
+    [Fact]
+    public async Task Anadir_a_un_contrato_fuera_de_la_cartera_responde_no_encontrado_sin_guardar()
+    {
+        var contrato = Contrato(new DateOnly(2026, 7, 1), _otroCliente);
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        _actividades.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Anadir_una_Actividad_que_ya_esta_en_esas_fechas_responde_solapada_y_deshace()
+    {
+        var contrato = SinEmpezar();
+        _unitOfWork.ExcepcionAlGuardar = Solape();
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ActividadContrato.Solapada");
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    // ── Quitar Actividad ─────────────────────────────────────────────────────────────
+
+    private ActividadContrato EnContrato(ContratoAcceso contrato)
+    {
+        var enContrato = ActividadContrato.Anadir(contrato.Id, _actividad, _usuario);
+        _actividades.Agregar(enContrato);
+        return enContrato;
+    }
+
+    [Fact]
+    public async Task Quitar_una_empezada_la_cierra_con_ultimo_dia_de_hoy_o_futuro_y_nunca_pasado()
+    {
+        var contrato = Empezado();
+        var enContrato = EnContrato(contrato);
+
+        var ayer = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(enContrato.Id, Hoy.AddDays(-1), "Ya no se hace", enContrato.Version), CancellationToken.None);
+        ayer.Error.Codigo.Should().Be("ActividadContrato.Invalida");
+        var sinDia = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(enContrato.Id, null, "Ya no se hace", enContrato.Version), CancellationToken.None);
+        sinDia.Error.Codigo.Should().Be("ActividadContrato.Invalida", "una empezada no se anula: borraría días vividos");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        var hoy = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(enContrato.Id, Hoy, "Ya no se hace", enContrato.Version), CancellationToken.None);
+        hoy.EsExitoso.Should().BeTrue(hoy.Error.Mensaje);
+        (enContrato.VigenteHasta, enContrato.CerradaPorUsuarioId, enContrato.MotivoCierre).Should().Be(((DateOnly?)Hoy, (Guid?)_usuario, "Ya no se hace"));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Quitar_sin_ultimo_dia_una_que_aun_no_ha_empezado_la_anula()
+    {
+        var contrato = SinEmpezar();
+        var enContrato = EnContrato(contrato);
+
+        var resultado = await Quitar(Acotado()).Handle(
+            new QuitarActividadContratoCommand(enContrato.Id, null, "Error de alta", enContrato.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        enContrato.EstaAnulada.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Quitar_una_Actividad_de_un_contrato_fuera_de_la_cartera_o_desde_el_portal_responde_no_encontrada()
+    {
+        var ajeno = EnContrato(Empezado(_otroCliente));
+        var propio = EnContrato(Empezado());
+
+        var fuera = await Quitar(Acotado()).Handle(new QuitarActividadContratoCommand(ajeno.Id, Hoy, "Motivo", ajeno.Version), CancellationToken.None);
+        var portal = await Quitar(Portal()).Handle(new QuitarActividadContratoCommand(propio.Id, Hoy, "Motivo", propio.Version), CancellationToken.None);
+
+        fuera.Error.Codigo.Should().Be("ActividadContrato.NoEncontrada");
+        portal.Error.Codigo.Should().Be("ActividadContrato.NoEncontrada");
+        ajeno.CerradaEnUtc.Should().BeNull();
+        propio.CerradaEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Dobles ───────────────────────────────────────────────────────────────────────
+
+    private sealed class AjustesFalsos : IAjusteRequisitoContratoRepository
+    {
+        public List<AjusteRequisitoContrato> Lista { get; } = [];
+        public Task<AjusteRequisitoContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Lista.FirstOrDefault(a => a.Id == id));
+        public void Agregar(AjusteRequisitoContrato ajuste) => Lista.Add(ajuste);
+    }
+
+    private sealed class ActividadesFalsas : IActividadContratoRepository
+    {
+        public List<ActividadContrato> Lista { get; } = [];
+        public Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Lista.FirstOrDefault(a => a.Id == id));
+        public void Agregar(ActividadContrato actividad) => Lista.Add(actividad);
+    }
+
+    /// <summary>Concede una sola capacidad de Inbound.</summary>
+    private sealed class PuertaConUna(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == concedida);
+    }
+
+    private sealed class ExcepcionPostgres(string sqlState) : DbException
+    {
+        public override string? SqlState { get; } = sqlState;
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+}
