@@ -90,7 +90,7 @@
         </ChildContent>
         <Pie>
             @{
-                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI; reponer cuando exista la reversión
+                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
             }
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enviando" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["MasTarde"]</Boton>
             <Boton Variante="VarianteBoton.Primario" Cargando="_enviando" OnClick="() => ConfirmarAsync(a)">@Textos["Confirmar"]</Boton>
