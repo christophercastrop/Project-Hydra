@@ -4,6 +4,7 @@ using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -11,6 +12,7 @@ using CaeManager.Domain.Documentos;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 
@@ -42,6 +44,12 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// (<see cref="RenovarDocumentoCommand"/>, que lo sustituye y lo saca del alcance); si no, se crea
 /// (<see cref="CrearDocumentoCommand"/>). Los dos pasan por su propio pipeline: alcance, firma del archivo, acreditaciones
 /// y Gestión automática son los del alta normal. <paramref name="ArchivoUrl"/> es la clave de un PDF ya almacenado.
+/// </para>
+///
+/// <para>
+/// <b>Señal (B-12).</b> Solo si la creación o la renovación tienen éxito, se emite la señal sin datos
+/// <c>DocumentoSubido</c> con el id resultante (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que pueden leer
+/// ese Documento por X-1, que calcula la función, y nunca al Tenant TEC. Si la señal falla, la subida no se deshace.
 /// </para>
 ///
 /// <para>
@@ -119,7 +127,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     ILectorRequerimientosTec lector,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IDocumentosQueryContext documentosContext,
-    ISender mediator)
+    ISender mediator,
+    ISenalizadorInbound senalizador,
+    ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
 {
     private const string AmbitoGeneralTec = "GeneralTec";
@@ -173,9 +183,34 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible);
 
         var vigente = await DocumentoVigenteAsync(tipo.Id, request, cancellationToken);
-        return vigente is { } anterior
+        var resultado = vigente is { } anterior
             ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
             : await mediator.Send(Alta(tipo.Id, request), cancellationToken);
+
+        if (resultado.EsExitoso)
+            await SenalarAsync(resultado.Valor);
+        return resultado;
+    }
+
+    /// <summary>
+    /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
+    /// señal es un aviso idempotente y no el dato, así que un fallo no deshace la subida: se registra con el id del Documento,
+    /// que no es un dato personal, y nada más. Va sin el token de la petición: la subida ya está confirmada y, si el usuario cierra
+    /// la pestaña, cancelarlo perdería la señal de un Documento que ya existe (mismo criterio que el trabajo posterior de
+    /// <c>DescartarHuerfanoAsync</c>).
+    /// </summary>
+    private async Task SenalarAsync(Guid documentoId)
+    {
+        try
+        {
+            await senalizador.SenalarDocumentoSubidoAsync(documentoId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta la siguiente subida de ese Documento;
+            // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
+            logger.LogWarning(ex, "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha.", documentoId);
+        }
     }
 
     /// <summary>
