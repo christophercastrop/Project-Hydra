@@ -146,6 +146,13 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// </para>
 ///
 /// <para>
+/// <b>Actividades del contrato con fecha (B15b-5).</b> Todo se valora en el día pedido, con la regla de la aptitud: no se reclama
+/// lo de una Actividad que aún no vale ese día (anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
+/// empezado), igual que lo de un ajuste que aún no ha empezado. Con un <c>Dia</c> futuro cuentan las Actividades vigentes ese
+/// día. Lo mismo vale para las caducidades (<c>EmisorCaducidadesInbound</c>), que pasan por el mismo recorrido.
+/// </para>
+///
+/// <para>
 /// <b>Autorización.</b> Como el informe: <see cref="CapacidadInbound.ValidarInbound"/>, actor del lado de gestión y recorte por
 /// Asignación de Cartera (Centros y Clientes empresariales que ve), y el Tenant del contexto con su RLS. Sin ellas, vacío.
 /// </para>
