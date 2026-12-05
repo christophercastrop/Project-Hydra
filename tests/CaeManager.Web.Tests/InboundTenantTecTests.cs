@@ -749,4 +749,18 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("tbody tr").Should().HaveCount(3, "control positivo: la página se pintó");
         DialogosDelAviso(cut).Should().BeEmpty();
     }
+
+    [Fact]
+    public void Requerimientos_en_la_ruta_de_subir_no_pinta_el_aviso_encima_del_drawer()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var avisos = new AvisosDoble([Aviso()]);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle(d => d.TextContent.Contains("Subir documento"), "control positivo: el drawer de subida está abierto");
+        DialogosDelAviso(cut).Should().BeEmpty("el aviso abriría su Modal a la vez que el drawer de subida");
+    }
 }

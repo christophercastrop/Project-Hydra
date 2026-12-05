@@ -28,8 +28,11 @@ public sealed record AvisoContratoNuevoDto(Guid TenantTceId, string? Nombre, IRe
 /// <para>
 /// Misma autoridad que <c>DecidirTenantTceCommand</c> (<see cref="AutoridadDecisionTenantTec"/>, B9-2): solo un
 /// Administrador con cuenta del propio Tenant TEC, sin Sesión Privilegiada ni impersonación. El Administrador de un
-/// Operador CAE externo, ni con encargo pleno, no recibe el aviso porque no puede responderlo. Para cualquier otro, el
-/// fallo de esa autoridad, sin leer los contratos vinculados.
+/// Operador CAE externo, ni con encargo pleno, no recibe el aviso porque no puede responderlo. Para cualquier otro, una
+/// lista vacía sin leer los contratos vinculados: no poder decidir el par no es un fallo, sino que no hay nada que
+/// preguntarle, y un fallo en cada carga de Requerimientos acabaría en LoggingBehavior y en la ventana de salud.
+/// Solo la puerta de capacidad (sin <c>ParticipanteTec</c>) responde su fallo <c>SinCapacidad</c>, como todo handler
+/// de Inbound (<c>HandlersInboundDeniegaSinCapacidadTests</c>).
 /// </para>
 /// <para>
 /// Responde un <see cref="Result{T}"/> para que <see cref="ExclusionesDelEncargoBehavior{TRequest,TResponse}"/> (área
@@ -59,7 +62,9 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
             autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
         if (autoridad.EsFallido)
-            return Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(autoridad.Error);
+            return autoridad.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
+                ? Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(autoridad.Error)
+                : Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
         if (tenantActual.TenantId is not { } tenantPropio)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 

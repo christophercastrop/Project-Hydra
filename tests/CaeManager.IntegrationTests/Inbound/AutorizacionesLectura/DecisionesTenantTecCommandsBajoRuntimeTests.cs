@@ -256,11 +256,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         deOtro.Valor.Should().ContainSingle().Which.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([_conOtroTec]);
 
         (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default), Roles.GestorCae))
-            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo, "un Gestor CAE del Tenant TEC no decide el par");
+            .Valor.Should().BeEmpty("un Gestor CAE del Tenant TEC no decide el par");
         (await EjecutarAsync(_tec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default),
                 tenantDeLaSesion: _otroTec.Id))
-            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
-                "quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
+            .Valor.Should().BeEmpty("quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
             .EsExitoso.Should().BeTrue();

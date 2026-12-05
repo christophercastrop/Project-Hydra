@@ -106,7 +106,7 @@
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
-    /// <summary>La persona ha confirmado al Cliente empresarial nuevo.</summary>
+    /// <summary>La persona ha confirmado el par con el Tenant TCE del aviso.</summary>
     [Parameter] public EventCallback OnConfirmado { get; set; }
 
     private RenderFragment AvisoDeError => @<span role="alert">@_error</span>;

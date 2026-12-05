@@ -483,7 +483,7 @@ public class DecisionesTenantTecHandlersTests
         _cuentas.Con(id, tenantDelOperador);
         var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, tenantDelOperador);
 
-        (await Avisos(operador).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
+        SinAvisos(await Avisos(operador).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
 
         _cuentas.Consultas.Should().Be(0, "la sesión de otro Tenant se niega antes de consultar la cuenta");
         _lector.Llamadas.Should().Be(0);
@@ -497,22 +497,33 @@ public class DecisionesTenantTecHandlersTests
     {
         var usuario = new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen, _tenantPropio);
 
-        (await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
+        SinAvisos(await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
         _lector.Llamadas.Should().Be(0);
     }
 
     [Fact]
     public async Task Sin_ParticipanteTec_con_Sesion_Privilegiada_o_bajo_impersonacion_no_hay_aviso()
     {
+        // La puerta de capacidad es la única denegación que sale como fallo (HandlersInboundDeniegaSinCapacidadTests).
         (await Avisos(puerta: new PuertaQueNiega()).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
 
         var actor = new ActorFijo(new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.Normal, null));
-        (await Avisos(actor: actor).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
+        SinAvisos(await Avisos(actor: actor).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
 
         _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
+        SinAvisos(await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
 
         _lector.Llamadas.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Quien no decide el par no tiene nada que confirmar: lista vacía con éxito, no un fallo que LoggingBehavior registraría
+    /// en cada carga de Requerimientos.
+    /// </summary>
+    private static void SinAvisos(Result<IReadOnlyList<AvisoContratoNuevoDto>> resultado)
+    {
+        resultado.EsExitoso.Should().BeTrue("una denegación de la autoridad no es un fallo de la lectura");
+        resultado.Valor.Should().BeEmpty();
     }
 
     /// <summary>

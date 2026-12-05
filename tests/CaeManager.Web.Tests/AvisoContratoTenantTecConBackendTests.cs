@@ -1,6 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
-using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
@@ -90,11 +90,10 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
     public static TheoryData<string> LecturasDenegadas() => new()
     {
-        // B9-2: quien opera el Tenant TEC desde otro Tenant, con encargo pleno incluido.
-        DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
-        // Un Gestor CAE del propio Tenant TEC.
-        AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
-        // El encargo no pleno, que ExclusionesDelEncargoBehavior corta antes del handler.
+        // Las dos denegaciones que la Query responde como fallo (las de la autoridad del par son una lista vacía):
+        // un Tenant sin ParticipanteTec…
+        AutorizacionInboundErrores.SinCapacidad.Codigo,
+        // …y el encargo no pleno, que ExclusionesDelEncargoBehavior corta antes del handler.
         ErroresEncargoAdministracion.ActoExcluido.Codigo,
     };
 

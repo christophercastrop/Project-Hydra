@@ -10,8 +10,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// El aviso de contrato nuevo con datos reales (B-09b, PLAN-B09 § aviso de contrato nuevo): lee los Tenants TCE que esperan
 /// la confirmación del par por <see cref="ObtenerAvisosContratoNuevoQuery"/> y confirma con <see cref="DecidirTenantTceCommand"/>.
 /// La autoridad la deciden los handlers (solo un Administrador con cuenta del propio Tenant TEC, B9-2); aquí solo se traduce.
-/// Una lectura denegada (quien no es ese Administrador, o el encargo no pleno) se trata como «sin avisos»: no es un error
-/// que registrar, es que esa persona no decide el par.
+/// Quien no es ese Administrador recibe una lista vacía; el fallo que aún puede llegar (sin ParticipanteTec, o el encargo no
+/// pleno) se trata también como «sin avisos»: no es un error que registrar, es que esa persona no decide el par.
 /// </summary>
 /// <remarks>
 /// La lectura vinculada de los contratos (<c>app_inbound_tec_contratos_vinculados</c>) da el Tenant TCE, el Centro y las
