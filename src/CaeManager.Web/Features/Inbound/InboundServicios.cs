@@ -19,7 +19,7 @@ public static class InboundServicios
     public static IServiceCollection Registrar(IServiceCollection servicios)
     {
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
-        servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorAutorizacionConcedida>();
+        servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroNoDisponible>();
