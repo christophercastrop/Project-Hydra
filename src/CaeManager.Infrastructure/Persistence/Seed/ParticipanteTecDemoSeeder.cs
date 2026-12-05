@@ -96,7 +96,8 @@ public static class ParticipanteTecDemoSeeder
     /// está repetido o uno no lleva el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), no declara nada. Antes de
     /// escribir comprueba también, con la misma identidad, que ninguno de los tres CIF deterministas está ya declarado como el
     /// de otro Tenant (índice único de <c>Cif</c>): si lo está, se niega con un mensaje que dice qué Tenant de la demo choca y
-    /// qué hacer, sin el valor del CIF. Las altas van en una sola transacción, para que no quede un lote a medias. Cada fila va
+    /// qué hacer, sin el valor del CIF. Las altas van en una sola transacción, dentro de la estrategia de reintento del contexto,
+    /// para que no quede un lote a medias. Cada fila va
     /// dentro del <see cref="AmbitoTenantExplicito"/> de su Tenant (el registro de auditoría del CIF queda en ese Tenant, con el
     /// CIF enmascarado). El CIF es el determinista de la siembra, <see cref="CifDeclaradoDe"/>, no el que tenga hoy la Empresa
     /// propia: el Tenant TEC puede reescribir el CIF de su Empresa propia (B-07) y el CIF del Tenant propietario no debe
@@ -112,13 +113,22 @@ public static class ParticipanteTecDemoSeeder
             .ToListAsync(cancellationToken);
 
         // Tenant a Tenant, como MarcarTenantsTecAsync: contar tres filas con nombre de la demo y marcador no prueba que sean
-        // los tres Tenants TEC de la demo, porque Tenants.Nombre no es único (SingleOrDefault se niega ante un nombre repetido).
+        // los tres Tenants TEC de la demo, porque Tenants.Nombre no es único: un nombre repetido se niega con su propio motivo.
         var delLote = new List<(Guid Id, string Nombre, string Cif)>();
         foreach (var nombre in NombresTenantsTec)
         {
-            var tenant = tenants.SingleOrDefault(t => t.Nombre == nombre)
-                ?? throw new InvalidOperationException(
+            var conEseNombre = tenants.Where(t => t.Nombre == nombre).ToList();
+            if (conEseNombre.Count == 0)
+                throw new InvalidOperationException(
                     $"El CIF del Tenant propietario de la demostración necesita el Tenant «{nombre}», que siembra InboundDemoSeeder antes.");
+
+            if (conEseNombre.Count > 1)
+                throw new InvalidOperationException(
+                    $"Hay {conEseNombre.Count} Tenants con el nombre «{nombre}»: el CIF del Tenant propietario de la demostración " +
+                    "solo se declara si cada Tenant TEC de la siembra es único por su nombre, así que no se declara el de ninguno. " +
+                    "Antes de repetir la orden, averigua cuál es el de la demostración y que el Actor de Plataforma TALVEG renombre o retire el otro.");
+
+            var tenant = conEseNombre[0];
 
             if (tenant.DatosDemoCompletadosEnUtc is null)
                 throw new InvalidOperationException(
@@ -152,25 +162,53 @@ public static class ParticipanteTecDemoSeeder
         if (pendientes.Count == 0)
             return 0;
 
-        // Una sola transacción para las tres altas. La identidad de bootstrap no reintenta (NonRetryingExecutionStrategy), así
-        // que la transacción se abre aquí; dentro, TenantSelladoInterceptor mueve el Tenant de sesión de cada lote con su punto
-        // de guardado.
-        await using (var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(cancellationToken))
+        // Una sola transacción para las tres altas, dentro de la estrategia de reintento como PilotoOutboundSeeder y
+        // TransaccionDeComando: FabricaContextoDeBootstrap.Crear() deja EnableRetryOnFailure en el arranque, en la vía
+        // administrativa y en el arnés, y NpgsqlRetryingExecutionStrategy no admite una transacción abierta fuera de ella.
+        // Dentro, TenantSelladoInterceptor mueve el Tenant de sesión de cada guardado con su punto de guardado. Cada intento
+        // empieza sin lo que dejó el anterior: un guardado ya aceptado de un intento deshecho no se volvería a insertar, y un
+        // registro de auditoría añadido en un guardado fallido se insertaría dos veces.
+        await dbContextBootstrap.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
-            foreach (var (id, nombre, _) in pendientes)
+            DescartarIntentoAnterior(dbContextBootstrap);
+            await using var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(ct);
+            try
             {
-                using (AmbitoTenantExplicito.Establecer(id))
+                foreach (var (id, nombre, _) in pendientes)
                 {
-                    dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, CifDeclaradoDe(nombre)));
-                    await dbContextBootstrap.SaveChangesAsync(cancellationToken);
+                    using (AmbitoTenantExplicito.Establecer(id))
+                    {
+                        dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, CifDeclaradoDe(nombre)));
+                        await dbContextBootstrap.SaveChangesAsync(ct);
+                    }
                 }
-            }
 
-            await transaccion.CommitAsync(cancellationToken);
-        }
+                await transaccion.CommitAsync(ct);
+            }
+            catch
+            {
+                // Sin RollbackAsync explícito, como TransaccionDeComando: el DisposeAsync de la transacción ya la deshace.
+                DescartarIntentoAnterior(dbContextBootstrap);
+                throw;
+            }
+        }, cancellationToken);
 
         logger.LogInformation("CIF del Tenant propietario declarado en {Declarados} Tenants TEC de la demostración.", pendientes.Count);
         return pendientes.Count;
+    }
+
+    /// <summary>
+    /// Suelta del contexto lo que un intento de <see cref="DeclararCifsTenantsTecAsync"/> dejó: las filas del CIF, en cualquier
+    /// estado (una ya guardada en un intento deshecho quedó como Unchanged y no se volvería a insertar), y todo lo añadido sin
+    /// guardar (el registro de auditoría de un guardado fallido). Lo demás del contexto de bootstrap, ya guardado por los
+    /// núcleos anteriores, se queda.
+    /// </summary>
+    private static void DescartarIntentoAnterior(CaeManagerDbContext dbContextBootstrap)
+    {
+        foreach (var entrada in dbContextBootstrap.ChangeTracker.Entries()
+                     .Where(e => e.Entity is CifPropietarioTenant || e.State == EntityState.Added)
+                     .ToList())
+            entrada.State = EntityState.Detached;
     }
 
     /// <summary>

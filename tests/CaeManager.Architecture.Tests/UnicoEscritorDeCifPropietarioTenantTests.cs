@@ -19,6 +19,16 @@ namespace CaeManager.Architecture.Tests;
 /// preparan estados con el contexto, quedan fuera), con los snapshots de EF excluidos por sufijo y nunca por carpeta. La
 /// sensibilidad de cada patrón no depende de que exista código real que lo cumpla: la fijan las muestras literales de
 /// <see cref="Cada_patron_detecta_su_forma_de_escritura"/>.
+///
+/// <para>
+/// <b>Límite del instrumento.</b> Es un barrido de texto, no un análisis semántico: ve la escritura en cadena dentro de la
+/// misma sentencia y la del contexto en los ficheros que nombran la entidad. No ve el DbSet guardado en un alias y escrito
+/// en otra sentencia, un <c>Entry(...).State</c> o un <c>Remove</c> en un fichero que no nombra la entidad, el nombre de
+/// la tabla interpolado o compuesto en el SQL, ni guiones fuera de <c>src</c>. La barrera real está en la base: los GRANT
+/// de la tabla (ningún rol de la aplicación la lee, la cambia ni la borra, y <c>cae_app_aprovisionamiento</c> solo
+/// inserta la fila de su Tenant, con RLS y FORCE), que prueba la integración. Este test congela el código para que un
+/// escritor nuevo se vea en la revisión, no sustituye a esa barrera.
+/// </para>
 /// </summary>
 public class UnicoEscritorDeCifPropietarioTenantTests
 {
@@ -44,10 +54,12 @@ public class UnicoEscritorDeCifPropietarioTenantTests
 
     /// <summary>
     /// Quitar, cambiar o adjuntar por el contexto una fila leída (<c>contexto.Remove(fila)</c>, <c>contexto.Update(fila)</c>,
-    /// <c>contexto.Attach(fila)</c>, con o sin argumento de tipo): el barrido del DbSet no lo ve, porque no nombra el DbSet.
+    /// <c>contexto.Attach(fila)</c>, <c>contexto.Entry(fila)</c>, con o sin argumento de tipo): el barrido del DbSet no lo
+    /// ve, porque no nombra el DbSet. Ningún fichero de <c>src</c> que nombra la entidad usa hoy <c>Entry(</c>; un
+    /// <c>ChangeTracker.Entries()</c> no cuenta.
     /// </summary>
     private static readonly Regex EscrituraPorElContexto = new(
-        @"\.\s*(Remove|RemoveRange|Update|UpdateRange|Attach|AttachRange)\s*(<[^>;]*>)?\s*\(", RegexOptions.Compiled);
+        @"\.\s*(Remove|RemoveRange|Update|UpdateRange|Attach|AttachRange|Entry)\s*(<[^>;]*>)?\s*\(", RegexOptions.Compiled);
 
     /// <summary>
     /// SQL a mano que escribe en la tabla: con o sin esquema; sin comillas, con comillas, con comillas escapadas
@@ -183,6 +195,7 @@ public class UnicoEscritorDeCifPropietarioTenantTests
     [InlineData("Contexto", "contexto.Attach(fila);")]
     [InlineData("Contexto", "contexto.RemoveRange(filas);")]
     [InlineData("Contexto", "contexto.Remove<CifPropietarioTenant>(fila);")]
+    [InlineData("Contexto", "contexto.Entry(fila).State = EntityState.Deleted;")]
     [InlineData("Sql", "INSERT INTO \"CifsPropietarioTenant\" VALUES (@t, @c)")]
     [InlineData("Sql", "INSERT INTO public.\"CifsPropietarioTenant\" VALUES (@t, @c)")]
     [InlineData("Sql", "INSERT INTO \"public\".\"CifsPropietarioTenant\" VALUES (@t, @c)")]
@@ -205,6 +218,7 @@ public class UnicoEscritorDeCifPropietarioTenantTests
     /// <summary>Control de especificidad: lo que el código de hoy hace con la tabla sin escribirla no cuenta como escritura.</summary>
     [Theory]
     [InlineData("DbSet", "var cifs = await db.CifsPropietarioTenant.Where(c => ids.Contains(c.TenantId)).ToListAsync(ct);")]
+    [InlineData("Contexto", "foreach (var entrada in contexto.ChangeTracker.Entries().ToList()) entrada.State = EntityState.Detached;")]
     [InlineData("Sql", "ALTER TABLE ONLY public.\"CifsPropietarioTenant\" FORCE ROW LEVEL SECURITY;")]
     [InlineData("Sql", "GRANT INSERT ON TABLE public.\"CifsPropietarioTenant\" TO cae_app_aprovisionamiento;")]
     [InlineData("Sql", "IF EXISTS (SELECT 1 FROM public.\"CifsPropietarioTenant\" c WHERE c.\"Cif\" = p_cif_nif)")]

@@ -587,9 +587,10 @@ public class InboundDemoAdministrativaNegativasTests
     }
 
     /// <summary>
-    /// Hallazgo 3 de la ronda 2: <c>Tenants.Nombre</c> no es único. Tres filas con nombre de Tenant TEC y marcador (una de
-    /// ellas, un nombre repetido) no son los tres Tenants TEC de la demo: contar filas lo daría por bueno; comprobar nombre
-    /// a nombre se niega y no escribe ninguna fila.
+    /// Hallazgo 3 de la ronda 2 (y 2 de la ronda 3): <c>Tenants.Nombre</c> no es único. Con los tres Tenants TEC de la demo,
+    /// todos con marcador, y uno de ellos repetido, el núcleo se niega con el motivo del nombre repetido, que nombra el Tenant
+    /// y cuántos hay, sin el valor del CIF, y no escribe ninguna fila. Tomar el primero con ese nombre, o contar filas,
+    /// declararía el CIF en uno de los dos sin decir nada.
     /// </summary>
     [Fact]
     public async Task Un_nombre_de_Tenant_TEC_repetido_no_deja_declarar_ningun_CIF()
@@ -598,15 +599,17 @@ public class InboundDemoAdministrativaNegativasTests
         await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
         await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
         await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
-        (await arnes.ComoBootstrapAsync(b => b.Tenants.CountAsync(t => ParticipanteTecDemoSeeder.NombresTenantsTec.Contains(t.Nombre)
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        (await arnes.ComoBootstrapAsync(b => b.Tenants.CountAsync(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo
                 && t.DatosDemoCompletadosEnUtc != null)))
-            .Should().Be(ParticipanteTecDemoSeeder.NombresTenantsTec.Count,
-                "control: hay tantas filas con nombre de Tenant TEC y marcador como Tenants TEC tiene la demo");
+            .Should().Be(2, "control: el Tenant TEC repetido está dos veces, las dos con marcador; los otros dos, una");
 
         var declarar = () => arnes.ComoBootstrapAsync(b =>
             ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(b, NullLogger.Instance, CancellationToken.None));
 
-        await declarar.Should().ThrowAsync<InvalidOperationException>();
+        var negativa = (await declarar.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"Hay 2 Tenants con el nombre «{InboundDemoSeeder.NombreTenantMoncayo}»*")).Which;
+        NoContieneNingunCif([negativa.Message]);
         (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("la negativa va antes de escribir en ninguno de los tres");
     }
 
@@ -641,6 +644,36 @@ public class InboundDemoAdministrativaNegativasTests
         NoContieneNingunCif([negativa.Message]);
         (await CifsDeclaradosAsync(arnes)).Should().BeEquivalentTo(["Tenant ajeno con el CIF de la demo (prueba)"],
             "la negativa va antes de escribir: ninguno de los tres Tenants TEC tiene CIF, y el ajeno conserva el suyo");
+    }
+
+    /// <summary>
+    /// Ronda 3, hallazgo ALTA: con CIF pendientes, el núcleo escribe sobre el contexto de bootstrap real
+    /// (<see cref="FabricaContextoDeBootstrap.Crear"/>, con <c>EnableRetryOnFailure</c>, el mismo del arranque de Development,
+    /// de la vía administrativa y del arnés). Una transacción abierta fuera de la estrategia de ejecución lanzaría «does not
+    /// support user-initiated transactions»; dentro, como en <c>PilotoOutboundSeeder</c>, declara los tres CIF de una vez.
+    /// </summary>
+    [Fact]
+    public async Task Con_CIF_pendientes_el_nucleo_los_declara_sobre_el_contexto_de_bootstrap_con_reintentos()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("control: los tres CIF están pendientes");
+
+        int declarados;
+        using (var ambito = arnes.Servicios.CreateScope())
+        await using (var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear())
+        {
+            bootstrap.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeTrue(
+                "control del instrumento: el contexto de bootstrap real reintenta, que es lo que rechaza una transacción abierta fuera de la estrategia");
+            declarados = await ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(bootstrap, NullLogger.Instance, CancellationToken.None);
+        }
+
+        declarados.Should().Be(3);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
+        cifsDelLote.Should().HaveCount(3).And.OnlyContain(c => c.Value, "cada Tenant TEC tiene el CIF determinista de la siembra");
     }
 
     /// <summary>La autoverificación sobre la base de <paramref name="arnes"/>, con el CIF leído con la identidad de bootstrap.</summary>
