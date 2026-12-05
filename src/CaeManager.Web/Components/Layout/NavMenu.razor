@@ -247,8 +247,8 @@
             }
         }
 
-        // Gate del grupo «Mis Clientes» (Tenant TEC, D6): al menos una autorización de lectura documental concedida
-        // por el Tenant activo (IEsTenantTecInbound). Independiente de la línea Inbound; misma forma y mismo fallo cerrado.
+        // Gate del grupo «Mis Clientes» (Tenant TEC, bloqueo n.º 4, opción A): al menos un contrato de acceso vinculado con el
+        // Tenant activo, en cualquier estado (IEsTenantTecInbound). Independiente de la línea Inbound; misma forma y mismo fallo cerrado.
         var esTenantTecInbound = false;
         if (Servicios.GetService<IEsTenantTecInbound>() is { } tenantTec)
         {

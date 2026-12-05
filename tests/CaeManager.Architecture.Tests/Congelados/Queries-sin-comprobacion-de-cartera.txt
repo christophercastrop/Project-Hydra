@@ -57,6 +57,12 @@ Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.C
 # y de los Trabajadores asignados solo su Id, para no contar eliminados ni anonimizados (C4). Solo para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad),
 # cuyo alcance de datos es el Tenant entero. Si la autoridad se abre a otro rol, esta linea sale.
 Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee :: ObtenerQuienLeeQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQuery] = 1
+# Grupo «Mis Clientes» del menu (Tenant TEC, bloqueo de usabilidad n.º 4, opcion A, que sustituye a la entrada de
+# TieneAutorizacionLecturaConcedidaQueryHandler como gate): solo cuenta los contratos de acceso vinculados que da
+# ILectorContratosVinculadosTec (DEFINER) y devuelve un booleano para la interfaz, nunca una fila; el contrato es del Tenant TCE y
+# no tiene cartera en el Tenant TEC. En lugar de la cartera decide la capacidad ParticipanteTec de IAutorizacionInbound, que la
+# Query llama primero.
+Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado :: TieneContratoAccesoVinculadoQueryHandler[Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQuery] = 1
 # Carne del Trabajador del Tenant TEC (AF-04): lee las credenciales por la lectura entre Tenants ILectorCredencialesTec (gate D10,
 # solo origen el Tenant TEC) y el nombre, el puesto y la Empresa de los Trabajadores propios. Como ObtenerRequerimientosTec, solo
 # para la capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant
