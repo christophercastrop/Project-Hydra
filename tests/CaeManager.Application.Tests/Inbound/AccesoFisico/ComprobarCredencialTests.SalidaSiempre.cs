@@ -163,7 +163,71 @@ public partial class ComprobarCredencialTests
         (dto.DocumentoIdentidad, dto.EmpresaContratistaId, dto.EmpresaContratista, dto.FechaMaxima, dto.TrabajadorId, dto.ContratoAccesoId)
             .Should().Be(((string?)null, (Guid?)null, (string?)null, (DateOnly?)null, (Guid?)null, (Guid?)null), "ningún otro dato");
         dto.RequisitosPendientes.Should().BeEmpty();
-        _registros.Filas.Should().ContainSingle("comprobar no escribe nada");
+        _registros.Filas.Should().ContainSingle("comprobar no escribe nada en la bitácora");
+        // Su fila de auditoría (O0-1) dice «credencial no válida», como cualquier otra que no vale, y nada del Trabajador.
+        var traza = _trazas.Filas.Should().ContainSingle().Subject;
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+        SinDatosDelTrabajador(traza, token);
+    }
+
+    // ---------------------------------------------------------------- Convive con la rotación de emergencia (O0-2, #137)
+
+    // La emergencia retira todas las claves al momento: ningún token emitido antes verifica, y esta salida no lo reabre. El
+    // firmante falso lo simula vaciando lo firmado; que el llavero real deje de verificar, también la clave que la rotación
+    // ordinaria conservaba 30 días para las salidas, lo fija FirmanteCredencialAccesoTests (IntegrationTests).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Tras_la_rotacion_de_emergencia_ni_la_comprobacion_ni_la_salida_admiten_el_token_aunque_haya_entrada_abierta(string? caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token(fechaMaxima: Ayer);
+        if (caso is not null) Invalidar(caso);
+        (await ComprobarOk(token)).SoloSalida.Should().BeTrue("antes de la emergencia la portería ofrecía la salida");
+
+        _firmante.RetirarTodo();
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    // ---------------------------------------------------------------- Comprobar: los demás rechazos
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_ya_cerrada_la_comprobacion_no_ofrece_la_salida(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida, "su última fila en el Centro es una salida");
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_se_ofrece_la_salida_aunque_haya_entrada_abierta()
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar("revocada");
+        var verificaciones = _firmante.Verificaciones;
+
+        (await Comprobar(token, ConPuerta())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Comprobar(token, centro: Guid.NewGuid())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        _firmante.Verificaciones.Should().Be(verificaciones, "la denegación llega antes de mirar el token");
+        _trazas.Filas.Should().BeEmpty("la denegación no escribe nada");
     }
 
     // El token caducado solo (credencial Emitida y de serie vigente) también tiene que llegar a «Registrar salida»: sin esto la

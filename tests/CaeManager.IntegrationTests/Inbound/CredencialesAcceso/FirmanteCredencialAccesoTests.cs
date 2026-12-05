@@ -501,6 +501,24 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     }
 
     [Fact]
+    public void La_emergencia_corta_tambien_la_salida_que_la_conservacion_de_30_dias_mantenia()
+    {
+        // O0-3b convive con O0-2: la salida sobre una entrada abierta exige que el token siga verificando, y la emergencia
+        // retira al momento también la clave que la rotación ordinaria conservaba 30 días solo para las salidas.
+        var f = Crear();
+        var t0 = UnToken(f); // fecha máxima 2026-12-31
+        f.Rotar();
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
+        var caducado = f.Verificar(t0);
+        caducado.Should().NotBeNull("dentro de los 30 días la clave retirada sigue verificando para la salida");
+        caducado!.Cubre(Centro1).Should().BeTrue();
+
+        f.RotarDeEmergencia();
+
+        f.Verificar(t0).Should().BeNull("la emergencia no conserva nada, tampoco para la salida");
+    }
+
+    [Fact]
     public void El_llavero_persiste_y_otra_instancia_verifica_lo_firmado()
     {
         var token = UnToken(Crear());

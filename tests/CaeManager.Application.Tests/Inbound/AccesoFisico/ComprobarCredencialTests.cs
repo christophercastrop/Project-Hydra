@@ -646,6 +646,9 @@ public partial class ComprobarCredencialTests
         public void Aceptar(string token, Guid credencialId, int serie, Guid centro, DateOnly fechaMaxima) =>
             _firmados[token] = new CredencialVerificada("k1", credencialId, serie, [new CentroConFechaMaxima(centro, fechaMaxima)]);
 
+        /// <summary>Como la rotación de emergencia (O0-2): nada de lo firmado hasta ahora vuelve a verificar.</summary>
+        public void RetirarTodo() => _firmados.Clear();
+
         public CredencialVerificada? Verificar(string? token)
         {
             Verificaciones++;
