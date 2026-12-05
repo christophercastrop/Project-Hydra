@@ -36,7 +36,7 @@
     }
     else if (_clientes is null)
     {
-        @* Sin datos es que quien mira no es Administrador de la Empresa contratista: la Query no lee nada para él. *@
+        @* Sin datos es que quien mira no puede ver esta página: la Query no lee nada para él, también cuando su organización no tiene el producto (ObtenerQuienLeeQuery devuelve null sin ParticipanteTec). *@
         <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTitulo"]" Descripcion="@Textos["McSinPermisoTexto"]" />
     }
     else if (_clientes.Count == 0)
