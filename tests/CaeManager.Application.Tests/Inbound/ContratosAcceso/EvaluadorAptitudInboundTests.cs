@@ -510,10 +510,12 @@ public class EvaluadorAptitudInboundTests
         var sinPrimerDia = ActividadContrato.Anadir(futuro.Id, new ActividadCatalogo("izado-de-cargas", "Izado de cargas"), _usuario);
 
         sinPrimerDia.EstaVigenteEn(hoy).Should().BeTrue("su ventana propia no tiene límites");
-        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy).Should()
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: false).Should()
             .BeFalse("antes de que empiece el contrato no vale nada en él");
-        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, new DateOnly(2026, 12, 1)).Should()
-            .BeTrue("desde el día en que empieza el contrato");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, new DateOnly(2026, 12, 1), ignorarInicioDelContrato: false)
+            .Should().BeTrue("desde el día en que empieza el contrato");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeTrue("el simulador «qué se le pedirá» valora el contrato como si empezara hoy");
     }
 
     private ActividadContrato ActividadDelContrato(ActividadCatalogo actividad, string caso)

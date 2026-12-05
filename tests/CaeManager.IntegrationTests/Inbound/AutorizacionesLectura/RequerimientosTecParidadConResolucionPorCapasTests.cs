@@ -681,8 +681,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         var sinEmpezar = await contexto.ContratosAcceso.AsNoTracking().SingleAsync(c => c.Id == _sinEmpezar);
         var suActividad = await contexto.ActividadesContrato.AsNoTracking().SingleAsync(a => a.ContratoAccesoId == _sinEmpezar);
         suActividad.EstaVigenteEn(_hoy).Should().BeTrue("su ventana propia no tiene límites");
-        ValoradorRequisitoInbound.ActividadCuentaEn(suActividad, sinEmpezar, _hoy).Should()
-            .BeFalse("antes de que empiece el contrato su Actividad no vale en él");
+        ValoradorRequisitoInbound.ActividadCuentaEn(suActividad, sinEmpezar, _hoy, ignorarInicioDelContrato: false).Should()
+            .BeFalse("en la aptitud, antes de que empiece el contrato su Actividad no vale en él");
     }
 
     /// <summary>
@@ -824,7 +824,8 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         // La regla de vigencia de la Actividad es la de la aptitud, no una copia: si cambia, esta prueba lo ve.
         var actividades = (await contexto.ActividadesContrato.AsNoTracking().Where(a => contratoIds.Contains(a.ContratoAccesoId))
                 .ToListAsync())
-            .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(a, contratoPorId[a.ContratoAccesoId], _hoy))
+            .Where(a => ValoradorRequisitoInbound.ActividadCuentaEn(
+                a, contratoPorId[a.ContratoAccesoId], _hoy, ignorarInicioDelContrato: false))
             .ToLookup(a => a.ContratoAccesoId, a => a.ActividadId);
         var riesgos = (await contexto.RiesgosContrato.AsNoTracking().Where(r => contratoIds.Contains(r.ContratoAccesoId) && r.Validado)
                 .ToListAsync())

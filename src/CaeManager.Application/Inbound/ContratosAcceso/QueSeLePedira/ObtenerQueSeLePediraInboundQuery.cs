@@ -102,9 +102,10 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
 /// uno guardado. No tiene resolución propia: la aptitud solo conserva lo que bloquea el acceso y esta devuelve también lo que
 /// bloquea el pago y lo que solo avisa. Un requisito con «No aplica» vigente en todos sus niveles no se pide y no sale. Con un
 /// contrato hipotético no hay «No aplica» ni ajustes: no existen todavía. Solo se calcula para hoy: es lo que se le pedirá si el
-/// contrato empezara hoy. De un contrato guardado solo cuentan las Actividades que valen en él hoy, como en la aptitud (B15b-5):
-/// ni las anuladas, ni las cerradas antes de hoy, ni las que empiezan después y, si el contrato aún no ha empezado, ninguna
-/// todavía.
+/// contrato empezara hoy. De un contrato guardado cuentan sus Actividades no anuladas cuya ventana propia cubre hoy (B15b-5): ni
+/// las cerradas antes de hoy ni las que empiezan después. A diferencia de la aptitud, la portería y el informe de cumplimiento, no
+/// se mira si el contrato ya ha empezado (<c>ignorarInicioDelContrato</c>): de un contrato que empieza más adelante se enseña lo
+/// que traen sus Actividades, aunque hoy todavía no exijan nada en el acceso.
 ///
 /// <para>
 /// <b>Autorización.</b> Como la lectura de contratos: <see cref="CapacidadInbound.LeerInbound"/>, actor del lado de gestión y
@@ -163,7 +164,8 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
             return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
 
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, cancellationToken);
+            contratosContext, plantillasContext, tiposContext, contrato.CentroId, [contrato], hoy, ignorarInicioDelContrato: true,
+            cancellationToken);
         return Result.Exito(await ComponerAsync(
             exigencias, contrato.CentroId, contrato.ClienteEmpresarialId, contrato.Id, contrato.Id, contrato.PaisEmpresaContratista,
             cancellationToken));

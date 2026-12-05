@@ -121,7 +121,8 @@ public class ObtenerQueSeLePediraInboundTests
     {
         var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            _contratos, _plantillasConsulta, _tipos, _centro.Id, [_contrato], Dia, CancellationToken.None);
+            _contratos, _plantillasConsulta, _tipos, _centro.Id, [_contrato], Dia, ignorarInicioDelContrato: false,
+            CancellationToken.None);
 
         foreach (var (entidad, devuelto) in new[]
                  { (EntidadRequisito.Empresa, dto.EmpresaContratista), (EntidadRequisito.Trabajador, dto.Trabajadores) })
@@ -167,17 +168,40 @@ public class ObtenerQueSeLePediraInboundTests
     }
 
     [Fact]
-    public async Task De_un_contrato_guardado_que_aun_no_ha_empezado_no_cuenta_ninguna_Actividad_todavia()
+    public async Task De_un_contrato_guardado_que_aun_no_ha_empezado_pide_lo_de_sus_Actividades_como_si_empezara_hoy()
+    {
+        var futuro = ContratoFuturoConLaActividad();
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
+
+        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _carne.Id,
+            "IN-08 valora el contrato como si empezara hoy: su Actividad sin primer día propio cuenta");
+        dto.Trabajadores.Single(r => r.TipoDocumentoId == _formacion.Id).Niveles.Should()
+            .HaveCount(2, "la formación la piden la capa del Centro y la de la Actividad");
+    }
+
+    [Fact]
+    public async Task La_aptitud_del_mismo_contrato_que_aun_no_ha_empezado_no_cuenta_sus_Actividades()
+    {
+        var futuro = ContratoFuturoConLaActividad();
+
+        var aptitud = (await ValoradorRequisitoInbound.ExigidosAsync(
+                _contratos, _plantillasConsulta, _tipos, _centro.Id, [futuro], Dia, ignorarInicioDelContrato: false,
+                CancellationToken.None))
+            .De(futuro, EntidadRequisito.Trabajador, null);
+
+        aptitud.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
+            "en la aptitud, antes de que empiece el contrato su Actividad no vale en él");
+        aptitud.Should().Contain(r => r.TipoDocumentoId == _formacion.Id, "control: la capa del Centro sí se exige");
+    }
+
+    /// <summary>Un contrato guardado del mismo Centro que empieza dentro de 14 días, con la Actividad sin primer día propio.</summary>
+    private ContratoAcceso ContratoFuturoConLaActividad()
     {
         var futuro = ContratoAcceso.Crear(_cliente, _centro.Id, Guid.NewGuid(), Dia.AddDays(14), null, null);
         _contratos.ListaContratos.Add(futuro);
         _contratos.ListaActividades.Add(ActividadContrato.Anadir(futuro.Id, _actividad, _usuario));
-
-        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
-
-        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
-            "antes de que empiece el contrato su Actividad no vale en él");
-        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _formacion.Id, "control: la capa del Centro sí se pide");
+        return futuro;
     }
 
     [Theory]
