@@ -1,0 +1,352 @@
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
+
+/// <summary>
+/// Decisión del 2026-11-25 (sigue a D-4 y DI-4): un Trabajador con una entrada abierta siempre puede salir. Con la entrada
+/// abierta de esa misma credencial en ese mismo Centro, la salida se registra aunque la credencial esté revocada, en estado
+/// Caducada o el token sea de una serie antigua (sin reemisión), y la fila queda No autorizado. La comprobación lo dice con
+/// <see cref="ComprobacionCredencialDto.SoloSalida"/> para que la portería ofrezca «Registrar salida». Sin esa entrada todo
+/// sigue igual: «credencial no válida», sin fila y sin ningún dato. La firma alterada, el <c>kid</c> desconocido y otro Tenant
+/// TCE no se admiten nunca (ComprobarCredencialTests.SalidaTokenCaducado.cs).
+/// </summary>
+public partial class ComprobarCredencialTests
+{
+    // Serie antigua: el token se firmó antes de regenerar la credencial (mismo Id, serie siguiente) y no se reemitió.
+    private void Invalidar(string caso)
+    {
+        switch (caso)
+        {
+            case "revocada": _credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Guid.NewGuid(), Ahora.UtcDateTime); break;
+            case "caducada": _credencial.Caducar(Ahora.UtcDateTime); break;
+            case "serie antigua": _credencial.Regenerar("Pilar Sanjuán Aznar", "12345678Z", Guid.NewGuid(), Ahora.UtcDateTime); break;
+            default: throw new ArgumentOutOfRangeException(nameof(caso));
+        }
+    }
+
+    // ---------------------------------------------------------------- Registrar la salida
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_abierta_de_esa_credencial_la_salida_se_registra_como_no_autorizado(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+        var clave = Guid.NewGuid();
+
+        var resultado = await Salir(token, clave);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Tipo.Should().Be(TipoRegistroAcceso.Salida);
+        resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "la credencial no vale para entrar");
+        var salida = _registros.Filas[^1];
+        (salida.CentroId, salida.CredencialId, salida.TrabajadorOrigenId).Should().Be((_centro, _credencial.Id, _trabajador));
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+
+        // El reintento con la misma clave devuelve la misma fila; otra salida ya no tiene entrada abierta.
+        (await Salir(token, clave)).Valor.YaRegistrado.Should().BeTrue();
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida, "la entrada ya se cerró");
+        _registros.Filas.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Tambien_con_el_token_caducado_ademas(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token(fechaMaxima: Ayer);
+        Invalidar(caso);
+
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Sin_entrada_abierta_la_salida_se_rechaza_como_credencial_no_valida(string caso)
+    {
+        EnRegla();
+        var token = Token();
+        Invalidar(caso);
+
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida,
+            "«sin entrada abierta» diría que es una credencial vigente");
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_abierta_de_otra_credencial_del_Trabajador_la_salida_se_rechaza(string caso)
+    {
+        EnRegla();
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
+        var token = Token();
+        Invalidar(caso);
+
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida, "la entrada abierta tiene que ser de esa credencial");
+        _registros.Filas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_abierta_en_otro_Centro_o_un_token_que_no_cubre_el_Centro_la_salida_se_rechaza(string caso)
+    {
+        EnRegla();
+        var otroCentro = Guid.NewGuid();
+        _registros.Filas.Add(EntradaYaRegistrada(otroCentro, _credencial.Id));
+        // El token cubre los dos Centros; la entrada abierta es del otro.
+        var deLosDos = _firmante.Firmar(new CredencialParaFirmar(_credencial.Id, _credencial.Serie,
+            [new CentroConFechaMaxima(_centro, FechaMaxima), new CentroConFechaMaxima(otroCentro, FechaMaxima)])).Single();
+        var delOtro = Token(centro: otroCentro);
+        Invalidar(caso);
+
+        (await Salir(deLosDos)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida, "la entrada abierta es de otro Centro");
+
+        // Con la entrada abierta aquí, un token que no cubre este Centro tampoco vale.
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, _credencial.Id));
+        (await Salir(delOtro)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida, "el token no cubre este Centro");
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Entrada);
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task La_entrada_con_esa_credencial_se_sigue_rechazando_aunque_haya_una_entrada_abierta(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    // ---------------------------------------------------------------- Comprobar: la portería ofrece la salida
+
+    [Theory]
+    [InlineData("revocada", "portería")]
+    [InlineData("caducada", "portería")]
+    [InlineData("serie antigua", "portería")]
+    [InlineData("revocada", "Gestor CAE")]
+    public async Task Con_la_entrada_abierta_de_esa_credencial_la_comprobacion_solo_ofrece_la_salida(string caso, string quien)
+    {
+        EnRegla();
+        // El DNI parcial que la portería ve en la comprobación normal del mismo Trabajador, con la credencial aún válida.
+        var dniParcialNormal = (await ComprobarOk(Token())).DocumentoIdentidad;
+        _trazas.Filas.Clear();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        var dto = await ComprobarOk(token, quien == "portería" ? null : ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound));
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida, "no puede entrar");
+        dto.SoloSalida.Should().BeTrue();
+        dto.Nombre.Should().Be(_credencial.SujetoNombre, "la portería tiene que saber de quién registra la salida");
+        // Decisión del 2026-12-05, (a): el DNI parcial, para comprobar que quien sale es el titular de la entrada que se cierra.
+        // El mismo que en la comprobación normal de portería, y parcial también para el Gestor CAE.
+        dniParcialNormal.Should().Be("****678Z");
+        dto.DocumentoIdentidad.Should().Be(dniParcialNormal);
+        (dto.EmpresaContratistaId, dto.EmpresaContratista, dto.FechaMaxima, dto.TrabajadorId, dto.ContratoAccesoId)
+            .Should().Be(((Guid?)null, (string?)null, (DateOnly?)null, (Guid?)null, (Guid?)null), "ningún otro dato");
+        dto.RequisitosPendientes.Should().BeEmpty();
+        _registros.Filas.Should().ContainSingle("comprobar no escribe nada en la bitácora");
+        // Su fila de auditoría (O0-1) dice «credencial no válida» con la marca de solo salida, que la separa de una comprobación
+        // que no mostró nada (esta mostró el nombre y el DNI parcial), y nada del Trabajador: ni el nombre ni el documento.
+        var traza = _trazas.Filas.Should().ContainSingle().Subject;
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
+        SinDatosDelTrabajador(traza, token);
+    }
+
+    // ---------------------------------------------------------------- Convive con la rotación de emergencia (O0-2, #137)
+
+    // La emergencia retira todas las claves al momento: ningún token emitido antes verifica, y esta salida no lo reabre. El
+    // firmante falso lo simula vaciando lo firmado; que el llavero real deje de verificar, también la clave que la rotación
+    // ordinaria conservaba 30 días para las salidas, lo fija FirmanteCredencialAccesoTests (IntegrationTests).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Tras_la_rotacion_de_emergencia_ni_la_comprobacion_ni_la_salida_admiten_el_token_aunque_haya_entrada_abierta(string? caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token(fechaMaxima: Ayer);
+        if (caso is not null) Invalidar(caso);
+        (await ComprobarOk(token)).SoloSalida.Should().BeTrue("antes de la emergencia la portería ofrecía la salida");
+
+        _firmante.RetirarTodo();
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    // ---------------------------------------------------------------- Comprobar: los demás rechazos
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_ya_cerrada_la_comprobacion_no_ofrece_la_salida(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida, "su última fila en el Centro es una salida");
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_se_ofrece_la_salida_aunque_haya_entrada_abierta()
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar("revocada");
+        var verificaciones = _firmante.Verificaciones;
+
+        (await Comprobar(token, ConPuerta())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Comprobar(token, centro: Guid.NewGuid())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        _firmante.Verificaciones.Should().Be(verificaciones, "la denegación llega antes de mirar el token");
+        _trazas.Filas.Should().BeEmpty("la denegación no escribe nada");
+    }
+
+    // El token caducado solo (credencial Emitida y de serie vigente) también tiene que llegar a «Registrar salida»: sin esto la
+    // portería no ofrecería la salida que el comando sí admite (DI-4).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_el_token_caducado_y_la_entrada_abierta_de_esa_credencial_la_comprobacion_tambien_solo_ofrece_la_salida(string? caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token(fechaMaxima: Ayer);
+        if (caso is not null) Invalidar(caso);
+
+        var dto = await ComprobarOk(token);
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida, "no puede entrar");
+        dto.SoloSalida.Should().BeTrue();
+        dto.Nombre.Should().Be(_credencial.SujetoNombre);
+        dto.DocumentoIdentidad.Should().Be("****678Z", "el DNI parcial, como en la comprobación normal de portería");
+        (dto.FechaMaxima, dto.TrabajadorId).Should().Be(((DateOnly?)null, (Guid?)null), "ningún otro dato");
+
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "lo que la comprobación ofrece, el comando lo admite");
+    }
+
+    // Hueco declarado en la PR, no regla de producto: la relajación no mira el medio (como en SalidaTokenCaducado.cs).
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Hoy_la_salida_sin_conexion_con_la_credencial_que_ya_no_vale_tambien_se_registra(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        Invalidar(caso);
+
+        var resultado = await Registrar(new RegistrarSalidaCommand(
+            token, _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1)), null, null, null);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Sin_entrada_abierta_la_comprobacion_sigue_sin_ningun_dato(string caso)
+    {
+        EnRegla();
+        var token = Token();
+        Invalidar(caso);
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        // Sin la marca de solo salida: esta comprobación no mostró nada.
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+    }
+
+    [Theory]
+    [InlineData("revocada")]
+    [InlineData("caducada")]
+    [InlineData("serie antigua")]
+    public async Task Con_la_entrada_abierta_de_otra_credencial_o_en_otro_Centro_la_comprobacion_sigue_sin_ningun_dato(string caso)
+    {
+        EnRegla();
+        var otroCentro = Guid.NewGuid();
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
+        _registros.Filas.Add(EntradaYaRegistrada(otroCentro, _credencial.Id));
+        var token = Token();
+        var delOtro = Token(centro: otroCentro);
+        Invalidar(caso);
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida, "la entrada abierta aquí es de otra credencial");
+        (await ComprobarOk(delOtro)).Should().BeSameAs(ComprobacionCredencialDto.NoValida,
+            "el token no cubre este Centro, y la entrada de esa credencial es del otro");
+    }
+
+    [Theory]
+    [InlineData("firma alterada")]
+    [InlineData("kid desconocido")]
+    [InlineData("de otro Tenant TCE")]
+    public async Task Lo_que_nunca_se_admite_tampoco_ofrece_la_salida(string caso)
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var token = Token();
+        switch (caso)
+        {
+            case "firma alterada": token = token[..^1] + (token[^1] == 'A' ? 'B' : 'A'); break;
+            case "kid desconocido": token = token.Replace("v1.k1.", "v1.k9.", StringComparison.Ordinal); break;
+            case "de otro Tenant TCE": _credenciales.Filas.Clear(); break; // la RLS y el filtro de Tenant no la devuelven
+        }
+
+        (await ComprobarOk(token)).Should().BeSameAs(ComprobacionCredencialDto.NoValida);
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        // Con la entrada abierta, la fila de la comprobación tampoco lleva la marca de solo salida.
+        _trazas.Filas.Should().ContainSingle().Which.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\"}");
+    }
+
+    [Fact]
+    public async Task Con_la_credencial_en_regla_la_comprobacion_no_marca_solo_salida()
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+
+        var dto = await ComprobarOk(Token());
+
+        dto.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+        dto.SoloSalida.Should().BeFalse();
+    }
+}

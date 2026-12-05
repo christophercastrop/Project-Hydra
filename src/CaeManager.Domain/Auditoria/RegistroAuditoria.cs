@@ -157,7 +157,10 @@ public class RegistroAuditoria : EntidadConTenant
     /// capacidad y en un Centro que se puede operar), sea cual sea su resultado; la denegación no escribe fila.
     /// <see cref="EntidadTipo"/> es <see cref="EntidadTipoComprobacionCredencial"/> (no el de la credencial ni el del Centro:
     /// la fila no es del historial de ninguno de los dos), <see cref="EntidadId"/> el Centro y <see cref="DatosDespues"/> solo
-    /// el resultado, <c>{"Resultado":"Autorizado"}</c>. Nunca el token, la credencial, el Trabajador ni su nombre o documento.
+    /// el resultado, <c>{"Resultado":"Autorizado"}</c>, más la marca <c>"SoloSalida":true</c> cuando la comprobación no vale
+    /// para entrar pero ofrece la salida de una entrada abierta (O0-3b): esa comprobación mostró el nombre y el DNI
+    /// parcial, y la que no vale sin más no muestra nada, así que la fila tiene que distinguirlas. Nunca el token, la credencial, el Trabajador ni su
+    /// nombre o documento.
     /// Es una fila por comprobación, con el actor y la hora (decisión del 2026-11-25, que sustituye a la traza agregada que
     /// pedía AF-09); por la hora y el Centro se puede cruzar con la entrada que registre la portería, y así se avisa al DPD.
     /// </summary>

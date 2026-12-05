@@ -204,7 +204,8 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     [Fact]
     public void Un_token_vencido_con_su_clave_vigente_sigue_verificando_para_la_salida_de_DI_4()
     {
-        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide CaducadoEn, no la firma.
+        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide Admite, no la firma, y la salida sobre la
+        // entrada abierta solo pide que el token cubra el Centro (Cubre).
         var f = Crear();
         // El reloj del test es fijo (2026-11-18 UTC): el día es esa fecha, no la del reloj real. Se escribe tal cual porque la
         // regla RelojUtcComoHoyEnTestsCongeladoTests prohíbe sacar «hoy» del reloj UTC en IntegrationTests, también del falso.
@@ -215,7 +216,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
         verificada.Should().NotBeNull("la clave que lo firmó sigue en el llavero");
         verificada!.Admite(Centro1, hoy, 3).Should().BeFalse();
-        verificada.CaducadoEn(Centro1, hoy, 3).Should().BeTrue();
+        verificada.Cubre(Centro1).Should().BeTrue();
     }
 
     [Fact]
@@ -274,7 +275,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         var caducado = f.Verificar(t0);
         caducado.Should().NotBeNull("el 30 de enero es el último día de los 30 posteriores a su fecha máxima");
         caducado!.Admite(Centro1, new DateOnly(2027, 1, 30), 3).Should().BeFalse("ya no entra");
-        caducado.CaducadoEn(Centro1, new DateOnly(2027, 1, 30), 3).Should().BeTrue("sí sale");
+        caducado.Cubre(Centro1).Should().BeTrue("sí sale, sobre la entrada abierta de esa credencial");
 
         // Desde el día siguiente deja de verificar aunque nadie rote, y la siguiente rotación la borra del llavero.
         _reloj.Ahora = new DateTimeOffset(2027, 1, 31, 0, 0, 0, TimeSpan.Zero);
@@ -497,6 +498,24 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Verificar(t0).Should().BeNull();
         f.Verificar(t1).Should().BeNull();
         f.Verificar(UnToken(f)).Should().NotBeNull("lo emitido después sí vale");
+    }
+
+    [Fact]
+    public void La_emergencia_corta_tambien_la_salida_que_la_conservacion_de_30_dias_mantenia()
+    {
+        // O0-3b convive con O0-2: la salida sobre una entrada abierta exige que el token siga verificando, y la emergencia
+        // retira al momento también la clave que la rotación ordinaria conservaba 30 días solo para las salidas.
+        var f = Crear();
+        var t0 = UnToken(f); // fecha máxima 2026-12-31
+        f.Rotar();
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
+        var caducado = f.Verificar(t0);
+        caducado.Should().NotBeNull("dentro de los 30 días la clave retirada sigue verificando para la salida");
+        caducado!.Cubre(Centro1).Should().BeTrue();
+
+        f.RotarDeEmergencia();
+
+        f.Verificar(t0).Should().BeNull("la emergencia no conserva nada, tampoco para la salida");
     }
 
     [Fact]
