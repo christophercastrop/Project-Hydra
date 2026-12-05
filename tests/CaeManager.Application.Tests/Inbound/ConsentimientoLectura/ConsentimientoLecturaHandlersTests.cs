@@ -385,6 +385,8 @@ public class ConsentimientoLecturaHandlersTests
         Asignar(_tenantTce, enVigor with { ContratoAccesoId = Guid.NewGuid() }, NuevoTrabajador()); // contrato no vinculado
         Asignar(_tenantTce, enVigor with { CentroId = Guid.NewGuid() }, NuevoTrabajador()); // Centro que no es el del contrato
         Asignar(_tenantTce, vencido, NuevoTrabajador()); // contrato fuera de vigor
+        Asignar(_tenantTce, enVigor, NuevoTrabajador(), estado: EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar); // sin confirmar por el Tenant TCE
+        Asignar(_tenantTce, enVigor, NuevoTrabajador(), estado: EstadoAsignacionTrabajadorContrato.Rechazada); // rechazada por el Tenant TCE
         var anonimizado = NuevoTrabajador();
         anonimizado.Anonimizar(DateTime.UtcNow);
         Asignar(_tenantTce, enVigor, anonimizado);
@@ -533,9 +535,17 @@ public class ConsentimientoLecturaHandlersTests
         return trabajador;
     }
 
-    private void Asignar(Guid tenantTce, ContratoVinculadoTecDto contrato, Trabajador trabajador, Guid? centroId = null) =>
-        _repositorio.Asignaciones.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-            tenantTce, contrato.ContratoAccesoId, centroId ?? contrato.CentroId, trabajador.Id, Guid.NewGuid(), DateTime.UtcNow));
+    // Por defecto Confirmada, la que da lectura (C4). La transición la escribe el Tenant TCE en la base, no el dominio, así
+    // que aquí se fija por reflexión.
+    private void Asignar(Guid tenantTce, ContratoVinculadoTecDto contrato, Trabajador trabajador, Guid? centroId = null,
+        EstadoAsignacionTrabajadorContrato estado = EstadoAsignacionTrabajadorContrato.Confirmada)
+    {
+        var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+            tenantTce, contrato.ContratoAccesoId, centroId ?? contrato.CentroId, trabajador.Id, Guid.NewGuid(), DateTime.UtcNow);
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
+            .SetValue(asignacion, estado);
+        _repositorio.Asignaciones.Add(asignacion);
+    }
 
     private async Task<List<Result>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta) =>
     [
