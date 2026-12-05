@@ -33,8 +33,63 @@ public class VinculoContratoPorCifInboundTests
         Cuerpo.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
         Up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_vincular_contrato_por_cif(uuid, uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_vincular_contrato_por_cif(uuid, uuid) TO cae_app_runtime;");
-        Regex.Matches(Up, @"GRANT\s").Should().ContainSingle("el runtime solo ejecuta la función; ni tablas ni políticas nuevas");
+        Regex.Matches(Up, @"GRANT\s").Should().HaveCount(2,
+            "el runtime solo ejecuta el vínculo y el predicado del atajo; ni tablas, ni políticas, ni la regla auxiliar");
         Up.Should().NotContain("CREATE POLICY").And.NotContain("ALTER TABLE");
+    }
+
+    [Fact]
+    public void La_regla_de_elegibilidad_es_auxiliar_y_nadie_salvo_el_propietario_la_ejecuta()
+    {
+        var regla = Funcion("CREATE FUNCTION public.app_inbound_tenant_tec_elegible(p_tec uuid, p_tce uuid)");
+
+        regla.Should().NotContain("SECURITY DEFINER", "corre como la función pública ya elevada que la llama")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
+        Regex.Replace(regla, @"\s+", " ").Should()
+            .Contain("t.\"Id\" = p_tec AND t.\"Id\" <> p_tce")
+            .And.Contain("AND t.\"EsParticipanteTec\" AND t.\"Estado\" = 'Activo' AND t.\"EstadoComercial\" <> 'Suspendida' AND NOT t.\"EsPlataforma\"")
+            .And.Contain("WHERE e.\"TenantId\" = p_tec AND e.\"EsPropia\" AND NOT e.\"EstaEliminado\") = 1;");
+        Up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_tenant_tec_elegible(uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.NotContain("GRANT EXECUTE ON FUNCTION public.app_inbound_tenant_tec_elegible(uuid, uuid)");
+    }
+
+    [Fact]
+    public void El_predicado_del_atajo_lee_solo_contratos_del_Tenant_del_contexto_aplica_la_regla_comun_y_devuelve_solo_un_booleano()
+    {
+        var predicado = Funcion("CREATE FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(p_referencia uuid)");
+        var normalizado = Regex.Replace(predicado, @"\s+", " ");
+
+        predicado.Should().Contain("RETURNS boolean").And.Contain("SECURITY DEFINER")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+            .And.Contain("no evita la RLS").And.Contain("USING ERRCODE = '42501'");
+        normalizado.Should()
+            .Contain("v_tce := public.app_ctx_tenant_id();")
+            .And.Contain("pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound'")
+            .And.Contain("WHERE c.\"Id\" = p_referencia AND c.\"TenantId\" = v_tce AND NOT c.\"EstaEliminado\";")
+            .And.Contain("RETURN v_tec IS NOT NULL AND public.app_inbound_tenant_tec_elegible(v_tec, v_tce);");
+        Regex.Matches(predicado, @"RETURN\s").Should().ContainSingle("el Guid del Tenant TEC no sale: solo el booleano");
+        predicado.Should().NotContain("CifsPropietarioTenant", "maqueta de Vincular, n.º 3: el atajo no busca por CIF")
+            .And.NotContain("ConsultasCifInbound", "ni cuenta para los límites ni deja traza")
+            .And.NotContain("pg_advisory_xact_lock");
+        Up.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(uuid) TO cae_app_runtime;");
+    }
+
+    [Fact]
+    public void El_Down_quita_las_tres_funciones()
+    {
+        var down = string.Join("\n", new AnadeVinculoContratoPorCifInbound().DownOperations.OfType<SqlOperation>().Select(o => o.Sql));
+
+        down.Should().Contain("DROP FUNCTION IF EXISTS public.app_inbound_tenant_tec_elegible_para_contrato(uuid);")
+            .And.Contain("DROP FUNCTION IF EXISTS public.app_inbound_vincular_contrato_por_cif(uuid, uuid);")
+            .And.Contain("DROP FUNCTION IF EXISTS public.app_inbound_tenant_tec_elegible(uuid, uuid);");
+    }
+
+    private static string Funcion(string cabecera)
+    {
+        var inicio = Up.IndexOf(cabecera, StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1, $"falta «{cabecera}»");
+        return Up[inicio..Up.IndexOf("$$;", inicio, StringComparison.Ordinal)];
     }
 
     [Fact]
@@ -55,9 +110,9 @@ public class VinculoContratoPorCifInboundTests
             .Contain("v_tce := public.app_ctx_tenant_id();")
             .And.Contain("FROM public.\"ContratosAcceso\" c WHERE c.\"Id\" = p_contrato AND c.\"TenantId\" = v_tce AND NOT c.\"EstaEliminado\" FOR UPDATE;")
             .And.Contain("FROM public.\"Empresas\" e WHERE e.\"Id\" = v_empresa AND e.\"TenantId\" = v_tce AND NOT e.\"EstaEliminado\";")
-            .And.Contain("WHERE c.\"Cif\" = v_cif")
-            .And.Contain("AND NOT t.\"EsPlataforma\" AND t.\"Id\" <> v_tce")
-            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;");
+            .And.Contain("WHERE c.\"Cif\" = v_cif;")
+            .And.Contain("v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND public.app_inbound_tenant_tec_elegible(v_tec, v_tce);");
+        Cuerpo.Should().NotContain("EsPlataforma", "la elegibilidad del Tenant TEC vive una sola vez, en app_inbound_tenant_tec_elegible");
         Cuerpo.Should().NotContain("current_setting('app.");
     }
 

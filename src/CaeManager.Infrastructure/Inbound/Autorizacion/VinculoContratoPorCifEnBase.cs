@@ -20,7 +20,16 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// La escritura de la función no pasa por <c>AuditoriaInterceptor</c>: con <see cref="ResultadoVinculoPorCif.Vinculado"/> se
 /// escribe aquí la fila «Modificado» del contrato con el mismo actor, sin el identificador del Tenant TEC. Va en un guardado
 /// posterior: si fallara, el vínculo queda hecho y trazado en <c>ConsultasCifInbound</c> (Usuario, CIF y Tenant TCE), pero
-/// sin esa fila.
+/// sin esa fila. Ese guardado no usa el token de la petición: el vínculo ya está escrito cuando empieza, y una cancelación
+/// del cliente en ese instante no puede dejarlo sin su fila de auditoría.
+/// </para>
+/// <para>
+/// La estrategia de reintentos del contexto (<c>EnableRetryOnFailure</c>) puede repetir la llamada si la conexión cae después
+/// del commit implícito de la sentencia y antes de que llegue la respuesta. El reintento encuentra el contrato ya vinculado y
+/// responde <see cref="ResultadoVinculoPorCif.YaVinculado"/> antes de contar ni trazar, así que el cotejo cuenta una sola
+/// vez; pero quien vinculó ve «ya vinculado» en vez de «vinculado» y la fila «Modificado» de auditoría no se escribe (queda
+/// la traza de <c>ConsultasCifInbound</c> con su Usuario y su CIF). Se acepta porque no vincula nada distinto, no revela
+/// nada y no deja el vínculo sin rastro de quién lo hizo.
 /// </para>
 /// </remarks>
 public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAuditoria actorAuditoria) : IVinculoContratoPorCif
@@ -53,12 +62,14 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
 
         var resultado = Enum.Parse<ResultadoVinculoPorCif>(respuesta);
         if (resultado == ResultadoVinculoPorCif.Vinculado)
-            await AuditarAsync(contratoAccesoId, cancellationToken);
+            await AuditarAsync(contratoAccesoId);
         return resultado;
     }
 
-    private async Task AuditarAsync(Guid contratoAccesoId, CancellationToken cancellationToken)
+    private async Task AuditarAsync(Guid contratoAccesoId)
     {
+        // Sin el token de la petición a propósito: el vínculo ya está escrito y su fila de auditoría no puede perderse
+        // porque el cliente cancele ahora.
         var actor = await actorAuditoria.ObtenerAsync();
         dbContext.RegistrosAuditoria.Add(new RegistroAuditoria(
             nameof(ContratoAcceso), contratoAccesoId, "Modificado",
@@ -69,6 +80,6 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
             actorRealUsuarioId: actor.ActorRealUsuarioId,
             viaAcceso: (TipoViaAccesoAuditoria)actor.Via,
             viaAccesoId: actor.ViaAccesoId));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
     }
 }

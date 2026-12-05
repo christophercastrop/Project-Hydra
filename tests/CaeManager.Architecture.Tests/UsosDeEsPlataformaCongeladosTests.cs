@@ -556,9 +556,9 @@ public class UsosDeEsPlataformaCongeladosTests
                 "contexto, así que no ve nada que aislamiento_tenant no dejara ver antes"),
         ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261205184143_AnadeVinculoContratoPorCifInbound.cs"] =
             new(1, CategoriaUso.MigracionManual,
-                "predicado NOT t.\"EsPlataforma\" de app_inbound_vincular_contrato_por_cif (DN-1 (b), vínculo por CIF): el mismo " +
-                "criterio que el cotejo de CIF, un Tenant de plataforma nunca es el Tenant TEC de un contrato. Solo excluye; no " +
-                "concede nada a ninguna cuenta"),
+                "predicado NOT t.\"EsPlataforma\" de la regla auxiliar app_inbound_tenant_tec_elegible, que usan el vínculo por " +
+                "CIF (DN-1 (b)) y el predicado del atajo (DN-1 (a)): el mismo criterio que el cotejo de CIF, un Tenant de " +
+                "plataforma nunca es el Tenant TEC de un contrato. Solo excluye; no concede nada a ninguna cuenta"),
         ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261202202323_AnadeCotejoCifInbound.cs"] =
             new(1, CategoriaUso.MigracionManual,
                 "predicado NOT t.\"EsPlataforma\" de app_inbound_empresa_por_cif (B-07, cotejo de CIF del alta de una " +

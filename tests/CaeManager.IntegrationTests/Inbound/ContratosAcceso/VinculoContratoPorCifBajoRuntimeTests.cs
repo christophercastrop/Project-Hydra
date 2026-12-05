@@ -34,17 +34,19 @@ public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");
     private readonly Tenant _otroTce = new("Otro Tenant TCE");
     private readonly Tenant _tec = new("Montajes Moncayo S.L.");
+    private readonly Tenant _tceSinLinea = new("Tenant TCE sin línea Inbound");
     private readonly Guid _gestora = Guid.NewGuid();
     private Guid _contrato;
     private Guid _contratoSinTenant;
     private Guid _contratoAjeno;
+    private Guid _contratoSinLinea;
 
     public async Task InitializeAsync()
     {
         await using (var contexto = Contexto(_tce.Id))
         {
             await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _otroTce, _tec);
+            contexto.Tenants.AddRange(_tce, _otroTce, _tec, _tceSinLinea);
             await contexto.SaveChangesAsync();
         }
 
@@ -52,6 +54,8 @@ public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         _contratoSinTenant = await ContratoAsync(_tce.Id, "B10380202", CifSinTenant, conLineaInbound: false);
         // Un contrato de otro Tenant TCE con la misma Empresa contratista: el Tenant del contexto no puede vincularlo.
         _contratoAjeno = await ContratoAsync(_otroTce.Id, "B10380186", CifTec, conLineaInbound: true);
+        // La misma Empresa contratista en un Tenant TCE sin la línea Inbound: el CIF coincidiría, pero la función lo niega.
+        _contratoSinLinea = await ContratoAsync(_tceSinLinea.Id, "B10380186", CifTec, conLineaInbound: false);
         await using (var contexto = Contexto(_tec.Id))
         {
             contexto.Empresas.Add(new Empresa("Montajes Moncayo S.L.", CifTec));
@@ -132,28 +136,197 @@ public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         (await ContarTrazaAsync(_tce.Id)).Should().Be(AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora, "un vínculo rechazado no deja fila");
     }
 
-    private async Task<(List<string> Columnas, string? Valor)> VincularComoRuntimeAsync(Guid tenant, Guid contrato, Guid version)
+    [Fact]
+    public async Task Sin_contexto_firmado_recibe_42501_y_no_deja_traza()
+    {
+        var llamada = () => VincularComoRuntimeAsync(null, _contrato, Guid.NewGuid());
+
+        (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await EscalarAsync("""SELECT count(*)::text FROM "ConsultasCifInbound" """)).Should().Be("0");
+    }
+
+    [Fact]
+    public async Task Un_Tenant_TCE_sin_linea_Inbound_vigente_recibe_42501_y_no_deja_traza()
+    {
+        var llamada = () => VincularComoRuntimeAsync(_tceSinLinea.Id, _contratoSinLinea, Guid.NewGuid());
+
+        (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contratoSinLinea}'""")).Should().BeNull();
+        (await ContarTrazaAsync(_tceSinLinea.Id)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.Serializable)]
+    public async Task Fuera_de_READ_COMMITTED_recibe_25000_y_no_deja_traza(System.Data.IsolationLevel aislamiento)
+    {
+        var version = await VersionAsync(_contrato);
+        var llamada = () => VincularComoRuntimeAsync(_tce.Id, _contrato, version, aislamiento);
+
+        (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Un predicado de elegibilidad por caso: con cualquiera de ellos roto, el CIF del Tenant TEC deja de coincidir. Cuenta
+    /// y deja traza como «no encontrado», igual que un CIF sin Tenant, y no vincula.
+    /// </summary>
+    [Theory]
+    [InlineData("no participante")]
+    [InlineData("no activo")]
+    [InlineData("suspendido")]
+    [InlineData("de plataforma")]
+    [InlineData("sin Empresa propia")]
+    [InlineData("dos Empresas propias")]
+    public async Task Un_Tenant_TEC_no_elegible_es_sin_coincidencia_cuenta_y_no_vincula(string caso)
+    {
+        await RomperElegibilidadAsync(caso);
+
+        (await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato))).Valor.Should().Be("SinCoincidencia", caso);
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await EscalarAsync($"""
+            SELECT string_agg("Papel" || ':' || "Encontrado"::text, ',') FROM "ConsultasCifInbound" WHERE "Cif" = '{CifTec}'
+            """)).Should().Be("Consultante:false", "cuenta para los límites y no deja traza en el Tenant TEC");
+    }
+
+    [Fact]
+    public async Task Control_positivo_de_la_teoria_sin_romper_nada_el_mismo_contrato_se_vincula()
+    {
+        (await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato))).Valor.Should().Be("Vinculado");
+    }
+
+    [Theory]
+    [InlineData("12345678Z")]
+    [InlineData("X1234567L")]
+    public async Task Un_DNI_o_NIE_gasta_limite_y_es_sin_coincidencia_aunque_haya_un_Tenant_TEC_elegible_con_el(string nif)
+    {
+        // Un Tenant TEC participante, activo y con una sola Empresa propia, con ese NIF de Tenant propietario: solo la regla
+        // de persona física (decisión de Chris del 2026-12-02) lo excluye.
+        var autonomo = new Tenant("Tenant TEC de un autónomo");
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            contexto.Tenants.Add(autonomo);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(autonomo.Id))
+        {
+            contexto.Empresas.Add(new Empresa("Autónomo de prueba", nif));
+            await contexto.SaveChangesAsync();
+        }
+        await EjecutarComoPropietarioAsync($"""
+            INSERT INTO "CifsPropietarioTenant" ("TenantId", "Cif") VALUES ('{autonomo.Id}', '{nif}');
+            UPDATE "Tenants" SET "EsParticipanteTec" = true WHERE "Id" = '{autonomo.Id}';
+            """);
+        var contrato = await ContratoAsync(_tce.Id, "B10380210", nif, conLineaInbound: false);
+
+        (await VincularComoRuntimeAsync(_tce.Id, contrato, await VersionAsync(contrato))).Valor.Should().Be("SinCoincidencia");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{contrato}'""")).Should().BeNull();
+        (await EscalarAsync($"""
+            SELECT string_agg("Papel" || ':' || "Encontrado"::text, ',') FROM "ConsultasCifInbound" WHERE "Cif" = '{nif}'
+            """)).Should().Be("Consultante:false", "decisión n.º 5: toda búsqueda gasta límite, también la de un DNI o NIE");
+    }
+
+    [Fact]
+    public async Task El_predicado_del_atajo_con_la_referencia_elegible_da_true_sin_devolver_el_Tenant_TEC_ni_dejar_traza()
+    {
+        await VincularComoPropietarioAsync(_contrato);
+
+        var (columnas, valor) = await ElegibleComoRuntimeAsync(_tce.Id, _contrato);
+
+        columnas.Should().ContainSingle();
+        valor.Should().Be(true);
+        (await EscalarAsync("""SELECT count(*)::text FROM "ConsultasCifInbound" """)).Should().Be("0",
+            "maqueta de Vincular, n.º 3: el atajo no busca por CIF ni gasta límite");
+    }
+
+    [Fact]
+    public async Task El_predicado_del_atajo_con_el_Tenant_TEC_de_la_referencia_no_participante_da_false()
+    {
+        await VincularComoPropietarioAsync(_contrato);
+        await RomperElegibilidadAsync("no participante");
+
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(false);
+    }
+
+    [Fact]
+    public async Task El_predicado_del_atajo_con_una_referencia_de_otro_Tenant_TCE_da_false()
+    {
+        await VincularComoPropietarioAsync(_contratoAjeno);
+
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contratoAjeno)).Valor.Should().Be(false,
+            "el contrato de referencia tiene que ser del Tenant del contexto: no dice nada del Tenant TEC de otro Tenant TCE");
+        // Control positivo: la misma referencia, desde su propio Tenant TCE, es elegible.
+        (await ElegibleComoRuntimeAsync(_otroTce.Id, _contratoAjeno)).Valor.Should().Be(true);
+    }
+
+    private async Task RomperElegibilidadAsync(string caso)
+    {
+        if (caso == "dos Empresas propias")
+        {
+            await using var contexto = Contexto(_tec.Id);
+            contexto.Empresas.Add(new Empresa("Hermana del grupo S.L.", "B10380269"));
+            await contexto.SaveChangesAsync();
+            return;
+        }
+
+        await EjecutarComoPropietarioAsync(caso switch
+        {
+            "no participante" => $"""UPDATE "Tenants" SET "EsParticipanteTec" = false WHERE "Id" = '{_tec.Id}'""",
+            "no activo" => $"""UPDATE "Tenants" SET "Estado" = 'Suspendido' WHERE "Id" = '{_tec.Id}'""",
+            "suspendido" => $"""UPDATE "Tenants" SET "EstadoComercial" = 'Suspendida' WHERE "Id" = '{_tec.Id}'""",
+            "de plataforma" => $"""UPDATE "Tenants" SET "EsPlataforma" = true WHERE "Id" = '{_tec.Id}'""",
+            "sin Empresa propia" => $"""UPDATE "Empresas" SET "EstaEliminado" = true WHERE "TenantId" = '{_tec.Id}'""",
+            _ => throw new ArgumentOutOfRangeException(nameof(caso), caso, null),
+        });
+    }
+
+    // El vínculo de la referencia del atajo, escrito con la identidad propietaria: lo que se mide es el predicado.
+    private Task VincularComoPropietarioAsync(Guid contrato) =>
+        EjecutarComoPropietarioAsync($"""UPDATE "ContratosAcceso" SET "TenantContratistaId" = '{_tec.Id}' WHERE "Id" = '{contrato}'""");
+
+    private async Task<(List<string> Columnas, string? Valor)> VincularComoRuntimeAsync(
+        Guid? tenant, Guid contrato, Guid version, System.Data.IsolationLevel aislamiento = System.Data.IsolationLevel.ReadCommitted)
+    {
+        var (columnas, valor) = await ComoRuntimeAsync(
+            "SELECT * FROM public.app_inbound_vincular_contrato_por_cif(@contrato, @version);", tenant, aislamiento,
+            ("contrato", contrato), ("version", version));
+        return (columnas, (string?)valor);
+    }
+
+    private async Task<(List<string> Columnas, bool? Valor)> ElegibleComoRuntimeAsync(Guid tenant, Guid referencia)
+    {
+        var (columnas, valor) = await ComoRuntimeAsync(
+            "SELECT * FROM public.app_inbound_tenant_tec_elegible_para_contrato(@referencia);", tenant,
+            System.Data.IsolationLevel.ReadCommitted, ("referencia", referencia));
+        return (columnas, (bool?)valor);
+    }
+
+    private async Task<(List<string> Columnas, object? Valor)> ComoRuntimeAsync(
+        string sql, Guid? tenant, System.Data.IsolationLevel aislamiento, params (string Nombre, Guid Valor)[] parametros)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
-        await using var transaccion = await conexion.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
-        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: _gestora,
-            local: true, transaccion: transaccion);
+        await using var transaccion = await conexion.BeginTransactionAsync(aislamiento);
+        if (tenant is { } conContexto)
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: conContexto, tenantOrigenId: conContexto, usuarioId: _gestora,
+                local: true, transaccion: transaccion);
 
         await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
             ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
 
         var columnas = new List<string>();
-        string? valor = null;
-        await using (var comando = new NpgsqlCommand("SELECT * FROM public.app_inbound_vincular_contrato_por_cif(@contrato, @version);", conexion, transaccion))
+        object? valor = null;
+        await using (var comando = new NpgsqlCommand(sql, conexion, transaccion))
         {
-            comando.Parameters.AddWithValue("contrato", contrato);
-            comando.Parameters.AddWithValue("version", version);
+            foreach (var (nombre, parametro) in parametros)
+                comando.Parameters.AddWithValue(nombre, parametro);
             await using var lector = await comando.ExecuteReaderAsync();
             for (var i = 0; i < lector.FieldCount; i++)
                 columnas.Add(lector.GetName(i));
             while (await lector.ReadAsync())
-                valor = lector.IsDBNull(0) ? null : lector.GetString(0);
+                valor = lector.IsDBNull(0) ? null : lector.GetValue(0);
         }
 
         await transaccion.CommitAsync();

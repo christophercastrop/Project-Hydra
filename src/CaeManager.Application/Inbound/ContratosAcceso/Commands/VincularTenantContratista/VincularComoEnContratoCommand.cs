@@ -13,9 +13,11 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// Atajo de DN-1 (a), decisión de Chris del 2026-12-05: «vincular como en otro contrato». Copia el Tenant TEC del contrato de
 /// referencia: otro contrato de acceso del mismo Tenant TCE, en la cartera de quien vincula, ya vinculado y con la misma
 /// Empresa contratista; con varios, el más reciente (maqueta de Vincular aprobada, n.º 3), que elige el servidor y no la
-/// petición. Es una lectura del propio Tenant por la RLS, sin función nueva y sin búsqueda por CIF, así que no gasta los
-/// límites del cotejo: el identificador del Tenant TEC sale de la fila de referencia, nunca de la petición. La pantalla
-/// enseña cuál será con <c>ObtenerContratosReferenciaVinculoQuery</c>, con la misma regla (<see cref="ReferenciaVinculo"/>).
+/// petición. Es una lectura del propio Tenant por la RLS, sin búsqueda por CIF, así que no gasta los límites del cotejo: el
+/// identificador del Tenant TEC sale de la fila de referencia, nunca de la petición. Antes de copiarlo, el predicado
+/// <see cref="ITenantTecDeReferenciaElegible"/> confirma que ese Tenant TEC sigue siendo elegible con la regla del vínculo
+/// por CIF; si no, «sin coincidencia». La pantalla enseña cuál será la referencia con
+/// <c>ObtenerContratosReferenciaVinculoQuery</c>, con la misma regla (<see cref="ReferenciaVinculo"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record VincularComoEnContratoCommand(Guid ContratoAccesoId, Guid Version = default) : ICommand, IComandoInbound;
@@ -55,7 +57,7 @@ public static class ReferenciaVinculo
 /// </summary>
 public class VincularComoEnContratoCommandHandler(
     IContratoAccesoRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
-    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound)
+    IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound, ITenantTecDeReferenciaElegible elegibilidad)
     : IRequestHandler<VincularComoEnContratoCommand, Result>
 {
     public static readonly Error SinReferencia = Error.Crear(
@@ -72,15 +74,22 @@ public class VincularComoEnContratoCommandHandler(
         var contrato = await repositorio.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
-        if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
-            return Result.Fallo(conflicto);
+        // «Ya vinculado» antes que la Version: es un resultado propio (maqueta de Vincular, n.º 14) aunque la pantalla
+        // tuviera una Version anterior, que es lo normal si otra persona acaba de vincularlo.
         if (contrato.TenantContratistaId is not null)
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);
+        if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
+            return Result.Fallo(conflicto);
 
         var referencia = await ReferenciaVinculo.MasRecienteAsync(
             contratosContext.ContratosAcceso, contrato.Id, contrato.EmpresaContratistaId, alcanceDatos, cancellationToken);
         if (referencia?.TenantContratistaId is not { } tenantContratista)
             return Result.Fallo(SinReferencia);
+
+        // El Tenant TEC de la referencia tiene que seguir siendo elegible con la regla del vínculo por CIF (suspendido, ya no
+        // participante o de plataforma no valen): si no, la misma respuesta que daría el vínculo por CIF, sin más detalle.
+        if (!await elegibilidad.EsElegibleAsync(referencia.Id, cancellationToken))
+            return Result.Fallo(VinculoTenantContratistaErrores.SinCoincidencia);
 
         // El dominio repite «no el propio Tenant» y «una sola vez»; la base, con el CHECK y el disparador de una sola vez.
         contrato.VincularTenantContratista(tenantContratista);

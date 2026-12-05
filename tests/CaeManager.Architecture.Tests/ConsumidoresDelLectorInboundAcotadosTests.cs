@@ -200,6 +200,24 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "otro consumidor vincularía contratos sin la capacidad ni la cartera del Gestor CAE");
     }
 
+    /// <summary>
+    /// El predicado del atajo (<c>app_inbound_tenant_tec_elegible_para_contrato</c>) dice si el Tenant TEC de un contrato del
+    /// Tenant del contexto sigue siendo elegible: un bit sobre el estado de otro Tenant. La capacidad, el lado de gestión y la
+    /// cartera los comprueba el único handler que lo pide, antes de llamar.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_del_atajo_pide_la_elegibilidad_del_Tenant_TEC_de_referencia()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.VincularComoEnContratoCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.TenantTecDeReferenciaElegibleEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor preguntaría por el estado del Tenant TEC de un contrato sin la capacidad ni la cartera del Gestor CAE");
+    }
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

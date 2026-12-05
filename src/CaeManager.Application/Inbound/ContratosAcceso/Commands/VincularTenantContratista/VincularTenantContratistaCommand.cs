@@ -60,8 +60,8 @@ public static class VinculoTenantContratistaErrores
 /// contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), con el mismo error para un contrato fuera de cartera que
 /// para uno que no existe. La cartera va aquí y no en la función porque la base no conoce las Asignaciones de Cartera; la
 /// autoridad de Tenant (el contrato es del Tenant del contexto) y la línea Inbound las repite la función, que no se fía de la
-/// aplicación. La Version y «ya vinculado» se comprueban aquí para responder sin cotejar ni contar, y la función las repite
-/// con el contrato bloqueado.
+/// aplicación. «Ya vinculado» y la Version se comprueban aquí, en ese orden, para responder sin cotejar ni contar, y la
+/// función las repite en el mismo orden con el contrato bloqueado.
 /// </summary>
 public class VincularTenantContratistaCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound,
@@ -79,11 +79,13 @@ public class VincularTenantContratistaCommandHandler(
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
 
-        if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
-            return Result.Fallo(conflicto);
-
+        // «Ya vinculado» antes que la Version, como hace la función: es un resultado propio (maqueta de Vincular, n.º 14)
+        // aunque la pantalla tuviera una Version anterior, que es lo normal si otra persona acaba de vincularlo.
         if (contrato.TenantContratistaId is not null)
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);
+
+        if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
+            return Result.Fallo(conflicto);
 
         // La Version que se pasa es la leída: si la petición traía una, ya coincide con ella (arriba).
         return await vinculo.VincularAsync(contrato.Id, contrato.Version, cancellationToken) switch

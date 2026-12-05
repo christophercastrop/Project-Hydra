@@ -29,6 +29,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// identificación fiscal española: ninguno revela nada de otro Tenant.
     /// </para>
     /// <para>
+    /// El criterio de elegibilidad del Tenant TEC vive una sola vez en la auxiliar <c>app_inbound_tenant_tec_elegible</c>, que
+    /// usan el vínculo por CIF y <c>app_inbound_tenant_tec_elegible_para_contrato(p_referencia)</c>, el predicado del atajo
+    /// «como en el contrato más reciente»: el atajo no busca por CIF ni gasta límites (maqueta de Vincular aprobada, n.º 3),
+    /// pero solo copia el Tenant TEC de la referencia si sigue siendo elegible; el predicado devuelve solo un booleano. El
+    /// cotejo de 20261202202323 conserva su copia del criterio: reescribirlo exige otra migración.
+    /// </para>
+    /// <para>
     /// La escritura repite la regla de <c>ContratoAcceso.VincularTenantContratista</c>: una sola vez (el contrato se bloquea con
     /// FOR UPDATE antes de mirar si ya está vinculado; además lo impiden <c>TR_ContratosAcceso_TenantContratistaUnaVez</c> y el
     /// CHECK <c>CK_ContratosAcceso_TenantContratistaAjeno</c>), nunca el propio Tenant, y con la concurrencia optimista de
@@ -59,7 +66,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 v_cif text;
                 v_persona_fisica boolean;
                 v_tec uuid;
-                v_propias integer := 0;
                 v_encontrado boolean;
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
@@ -119,20 +125,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RAISE EXCEPTION 'Límite de cotejos de CIF superado: vuelve a intentarlo más tarde.' USING ERRCODE = '54000';
                 END IF;
 
+                -- CifsPropietarioTenant."Cif" es único: a lo sumo un Tenant; si cuenta lo decide la regla común de elegibilidad.
                 IF NOT v_persona_fisica THEN
                     SELECT c."TenantId" INTO v_tec
                       FROM public."CifsPropietarioTenant" c
-                      JOIN public."Tenants" t ON t."Id" = c."TenantId"
-                     WHERE c."Cif" = v_cif
-                       AND t."EsParticipanteTec" AND t."Estado" = 'Activo' AND t."EstadoComercial" <> 'Suspendida'
-                       AND NOT t."EsPlataforma" AND t."Id" <> v_tce;
-                    IF v_tec IS NOT NULL THEN
-                        SELECT pg_catalog.count(*)::integer INTO v_propias
-                          FROM public."Empresas" e
-                         WHERE e."TenantId" = v_tec AND e."EsPropia" AND NOT e."EstaEliminado";
-                    END IF;
+                     WHERE c."Cif" = v_cif;
                 END IF;
-                v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL AND v_propias = 1;
+                v_encontrado := NOT v_persona_fisica AND v_tec IS NOT NULL
+                                AND public.app_inbound_tenant_tec_elegible(v_tec, v_tce);
 
                 INSERT INTO public."ConsultasCifInbound"
                        ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
@@ -154,16 +154,92 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT EXECUTE ON FUNCTION public.app_inbound_vincular_contrato_por_cif(uuid, uuid) TO cae_app_runtime;
             """;
 
+        /// <summary>
+        /// La regla de elegibilidad del Tenant TEC de un contrato, una sola vez para el vínculo por CIF y para el predicado del
+        /// atajo: participante, activo, no suspendido, no de plataforma, distinto del Tenant TCE y con exactamente una Empresa
+        /// propia no eliminada. Auxiliar como <c>app_inbound_nuevo_id</c>: corre como quien la llama (solo una función pública
+        /// ya elevada, que ha comprobado antes que su propietario evita la RLS) y nadie más la ejecuta.
+        /// </summary>
+        public static string CreaReglaElegibilidadTenantTec { get; } =
+            """
+            CREATE FUNCTION public.app_inbound_tenant_tec_elegible(p_tec uuid, p_tce uuid)
+                RETURNS boolean
+                LANGUAGE sql STABLE
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+                SELECT EXISTS (SELECT 1 FROM public."Tenants" t
+                                WHERE t."Id" = p_tec AND t."Id" <> p_tce
+                                  AND t."EsParticipanteTec" AND t."Estado" = 'Activo' AND t."EstadoComercial" <> 'Suspendida'
+                                  AND NOT t."EsPlataforma")
+                   AND (SELECT pg_catalog.count(*) FROM public."Empresas" e
+                         WHERE e."TenantId" = p_tec AND e."EsPropia" AND NOT e."EstaEliminado") = 1;
+                $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_tenant_tec_elegible(uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+            """;
+
+        /// <summary>
+        /// Predicado del atajo «como en el contrato más reciente» (<c>VincularComoEnContratoCommand</c>): si el Tenant TEC del
+        /// contrato de referencia sigue siendo elegible con la misma regla que el vínculo por CIF. El contrato de referencia
+        /// tiene que ser del Tenant del contexto y no estar eliminado (si no, <c>false</c>, igual que uno sin vincular o
+        /// inexistente). Devuelve solo un booleano: ni el identificador del Tenant TEC ni el motivo. No busca por CIF, no cuenta
+        /// para los límites del cotejo ni deja traza (maqueta de Vincular aprobada, n.º 3). Mismo contrato de función que el
+        /// vínculo: <c>SECURITY DEFINER</c>, falla cerrada si el propietario no evita la RLS, 42501 sin contexto firmado o sin
+        /// la línea Inbound vigente, y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>.
+        /// </summary>
+        public static string CreaPredicadoTenantTecElegibleParaContrato { get; } =
+            """
+            CREATE FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(p_referencia uuid)
+                RETURNS boolean
+                LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            DECLARE
+                v_tce uuid;
+                v_tec uuid;
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+                                WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
+                    RAISE EXCEPTION 'El rol % no evita la RLS: la elegibilidad no puede ver el Tenant TEC de otro Tenant propietario', current_user;
+                END IF;
+                IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
+                    RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se comprueba ningún contrato de referencia.' USING ERRCODE = '42501';
+                END IF;
+                v_tce := public.app_ctx_tenant_id();
+                IF NOT EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'
+                                  AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                  AND pc."VigenteDesdeUtc" <= pg_catalog.clock_timestamp()) THEN
+                    RAISE EXCEPTION 'El Tenant del contexto no tiene la línea Inbound vigente: no comprueba contratos de referencia.' USING ERRCODE = '42501';
+                END IF;
+
+                -- Solo un contrato del Tenant del contexto: el filtro explícito sustituye a la RLS que este propietario evita.
+                SELECT c."TenantContratistaId" INTO v_tec
+                  FROM public."ContratosAcceso" c
+                 WHERE c."Id" = p_referencia AND c."TenantId" = v_tce AND NOT c."EstaEliminado";
+                RETURN v_tec IS NOT NULL AND public.app_inbound_tenant_tec_elegible(v_tec, v_tce);
+            END;
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
+            GRANT EXECUTE ON FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(uuid) TO cae_app_runtime;
+            """;
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(CreaReglaElegibilidadTenantTec);
             migrationBuilder.Sql(CreaFuncionVincularContratoPorCif);
+            migrationBuilder.Sql(CreaPredicadoTenantTecElegibleParaContrato);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql("DROP FUNCTION IF EXISTS public.app_inbound_vincular_contrato_por_cif(uuid, uuid);");
+            migrationBuilder.Sql(
+                """
+                DROP FUNCTION IF EXISTS public.app_inbound_tenant_tec_elegible_para_contrato(uuid);
+                DROP FUNCTION IF EXISTS public.app_inbound_vincular_contrato_por_cif(uuid, uuid);
+                DROP FUNCTION IF EXISTS public.app_inbound_tenant_tec_elegible(uuid, uuid);
+                """);
         }
     }
 }

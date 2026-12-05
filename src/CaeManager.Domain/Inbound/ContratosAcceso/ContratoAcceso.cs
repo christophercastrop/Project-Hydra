@@ -484,8 +484,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <para>
     /// Tampoco puede ser el propio Tenant del contrato. <see cref="EntidadConTenant.TenantId"/> solo se conoce aquí
     /// cuando el contrato ya se guardó (lo sella el interceptor al guardar): para un contrato recién creado la
-    /// comprobación la repiten <c>VincularTenantContratistaCommand</c>, contra el Tenant activo, y el CHECK
-    /// <c>CK_ContratosAcceso_TenantContratistaAjeno</c> en la base.
+    /// comprobación la hace la base, con el CHECK <c>CK_ContratosAcceso_TenantContratistaAjeno</c>. El vínculo por CIF no
+    /// pasa por este método: lo escribe la función <c>app_inbound_vincular_contrato_por_cif</c>, que tampoco admite el
+    /// Tenant del contexto (<c>app_inbound_tenant_tec_elegible</c>), y el atajo «como en el contrato más reciente»
+    /// (<c>VincularComoEnContratoCommand</c>) lo llama con un contrato ya guardado.
     /// </para>
     ///
     /// <para>

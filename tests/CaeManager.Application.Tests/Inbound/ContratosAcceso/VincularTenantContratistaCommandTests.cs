@@ -48,8 +48,11 @@ public class VincularTenantContratistaCommandTests
         VinculoFalso vinculo, AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
         new(_repositorio, alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite(), vinculo);
 
+    private readonly ElegibilidadFalsa _elegibilidad = new(elegible: true);
+
     private VincularComoEnContratoCommandHandler Atajo(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
-        new(_repositorio, _contexto, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite());
+        new(_repositorio, _contexto, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite(),
+            _elegibilidad);
 
     [Theory]
     [InlineData(ResultadoVinculoPorCif.Vinculado, null)]
@@ -113,28 +116,75 @@ public class VincularTenantContratistaCommandTests
     }
 
     [Fact]
+    public async Task Sin_Version_en_la_peticion_pasa_a_la_funcion_la_Version_leida()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+
+        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.Empty), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _contrato.Version.Should().NotBe(Guid.Empty, "si la Version leída fuera vacía, el test no distinguiría las dos");
+        vinculo.Llamadas.Should().Equal((_contrato.Id, _contrato.Version));
+    }
+
+    [Fact]
+    public async Task Ya_vinculado_con_otra_Version_es_ya_vinculado_y_no_conflicto()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
+        var otraVersion = Guid.NewGuid();
+        vinculado.Version.Should().NotBe(otraVersion);
+
+        var porCif = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(vinculado.Id, otraVersion), CancellationToken.None);
+        var atajo = await Atajo().Handle(new VincularComoEnContratoCommand(vinculado.Id, otraVersion), CancellationToken.None);
+
+        porCif.Error.Should().Be(VinculoTenantContratistaErrores.YaVinculado, "maqueta de Vincular, n.º 14: resultado propio, antes que la Version");
+        atajo.Error.Should().Be(VinculoTenantContratistaErrores.YaVinculado);
+        vinculo.Llamadas.Should().BeEmpty();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task El_atajo_copia_el_Tenant_TEC_del_contrato_vinculado_mas_reciente_con_la_misma_Empresa_contratista()
     {
         var antiguo = Guid.NewGuid();
         var reciente = Guid.NewGuid();
         Contrato(_empresaContratista, antiguo, new DateOnly(2025, 1, 1));
-        Contrato(_empresaContratista, reciente, new DateOnly(2026, 1, 1));
+        var referencia = Contrato(_empresaContratista, reciente, new DateOnly(2026, 1, 1));
 
         var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _contrato.TenantContratistaId.Should().Be(reciente, "maqueta de Vincular, n.º 3: con varios contratos, el más reciente");
+        _elegibilidad.Consultas.Should().Equal(referencia.Id);
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
     [Fact]
-    public async Task El_atajo_no_usa_otra_Empresa_contratista_ni_un_contrato_sin_vincular_de_otro_Tenant_o_fuera_de_cartera()
+    public async Task El_atajo_con_un_Tenant_TEC_de_referencia_que_ya_no_es_elegible_responde_sin_coincidencia_y_no_escribe()
+    {
+        var referencia = Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+        var noElegible = new ElegibilidadFalsa(elegible: false);
+        var handler = new VincularComoEnContratoCommandHandler(
+            _repositorio, _contexto, new AlcanceDatosServiceFalso(), _unitOfWork, new AutorizacionInboundQuePermite(), noElegible);
+
+        var resultado = await handler.Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.SinCoincidencia,
+            "la misma respuesta que daría el vínculo por CIF para ese Tenant TEC, sin decir por qué");
+        noElegible.Consultas.Should().Equal(referencia.Id);
+        _contrato.TenantContratistaId.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_atajo_no_usa_otra_Empresa_contratista_ni_un_contrato_sin_vincular_o_fuera_de_cartera()
     {
         Contrato(Guid.NewGuid(), Guid.NewGuid()); // vinculado, pero con otra Empresa contratista
         Contrato(_empresaContratista); // misma Empresa contratista, sin vincular
-        // Otro Tenant: la RLS no lo deja ver, así que no está ni en el repositorio ni en la consulta.
-        ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), _empresaContratista, new DateOnly(2026, 3, 1), null, null)
-            .VincularTenantContratista(Guid.NewGuid());
+        // Un contrato de otro Tenant TCE no llega aquí: lo excluye la RLS, que no existe en este doble. Lo mide la integración
+        // (VinculoContratoPorCifBajoRuntimeTests, el predicado del atajo con una referencia de otro Tenant TCE).
         // Fuera de cartera: de otro Cliente empresarial.
         var otroCliente = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), _empresaContratista, new DateOnly(2026, 3, 1), null, null);
         otroCliente.VincularTenantContratista(Guid.NewGuid());
@@ -198,6 +248,17 @@ public class VincularTenantContratistaCommandTests
         {
             Llamadas.Add((contratoAccesoId, version));
             return Task.FromResult(respuesta);
+        }
+    }
+
+    private sealed class ElegibilidadFalsa(bool elegible) : ITenantTecDeReferenciaElegible
+    {
+        public List<Guid> Consultas { get; } = [];
+
+        public Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default)
+        {
+            Consultas.Add(contratoReferenciaId);
+            return Task.FromResult(elegible);
         }
     }
 
