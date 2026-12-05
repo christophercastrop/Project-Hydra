@@ -96,7 +96,8 @@ internal static class ValoracionCumplimientoInbound
         // contrato y sujeto en el valorador (B-15). Un requisito con «No aplica» vigente en todos sus niveles sale del valorador
         // Apto y marcado (DECISION_LOG 2026-11-26, «Como cumplido»).
         var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, cancellationToken);
+            contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
+            cancellationToken);
 
         var resultado = new List<ContratoValoradoInbound>();
         foreach (var contrato in contratos)
