@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
@@ -238,6 +239,36 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (total, vigentes).Should().Be((3, 1), "cada decisión sustituye a la anterior y deja historia");
     }
 
+    /// <summary>
+    /// El aviso de contrato nuevo bajo el runtime: cada Tenant TEC ve solo su par sin decidir y sus contratos que esperan;
+    /// el Gestor CAE del Tenant TEC y el Administrador de otro Tenant que opera el Tenant TEC (B9-2) no lo reciben, y al
+    /// confirmar el par el aviso desaparece sin tocar el de OTRO_TEC.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_de_contrato_nuevo_es_del_par_sin_decidir_de_cada_Tenant_TEC_y_se_va_al_decidirlo()
+    {
+        var deTec = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        deTec.Valor.Should().ContainSingle().Which.TenantTceId.Should().Be(_tce.Id);
+        deTec.Valor[0].Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo([_pendiente, _otroPendiente],
+            "el contrato de OTRO_TEC no es del par de TEC");
+
+        var deOtro = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        deOtro.Valor.Should().ContainSingle().Which.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([_conOtroTec]);
+
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default), Roles.GestorCae))
+            .Valor.Should().BeEmpty("un Gestor CAE del Tenant TEC no decide el par");
+        (await EjecutarAsync(_tec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default),
+                tenantDeLaSesion: _otroTec.Id))
+            .Valor.Should().BeEmpty("quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
+            .Valor.Should().BeEmpty("el par ya está decidido y sus contratos ya no esperan");
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
+            .Valor.Should().ContainSingle("el par de OTRO_TEC sigue sin decidir");
+    }
+
     [Fact]
     public async Task Otro_Tenant_TEC_no_decide_ni_asigna_ni_retira_por_el_Tenant_TEC()
     {
@@ -432,6 +463,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), new DecisionesTenantTecRepository(C), new DecisorContratoAccesoTecEnBase(C),
                 Auditoria(), new TransaccionDeComando(C), C, C, TimeProvider.System);
+
+        public ObtenerAvisosContratoNuevoQueryHandler Avisos() =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new LectorContratosVinculadosTecEnBase(C), C);
 
         public AsignarTrabajadorContratoAccesoCommandHandler Asignar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),

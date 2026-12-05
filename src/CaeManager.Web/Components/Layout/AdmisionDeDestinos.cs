@@ -216,7 +216,7 @@ public static class AdmisionDeDestinos
             }
         }
 
-        // Gate del grupo «Mis Clientes» (Tenant TEC, D6): el mismo que el del menú lateral (NavMenu), con la misma
+        // Gate del grupo «Mis Clientes» (Tenant TEC, contrato de acceso vinculado): el mismo que el del menú lateral (NavMenu), con la misma
         // forma que el de la línea Inbound. Falla cerrado: sin sesión, sin el servicio registrado o si falla, no.
         var esTenantTecInbound = false;
         if (usuario.Identity?.IsAuthenticated == true && servicios.GetService<IEsTenantTecInbound>() is { } tenantTec)
