@@ -146,6 +146,25 @@ public class AptitudEInformeCumplimientoCoincidenTests
             new RecuentoCumplimientoInbound(0, 0, 1, conActividad ? 1 : 0));
     }
 
+    [Fact]
+    public async Task Una_Actividad_cerrada_antes_de_hoy_no_suma_ni_en_la_aptitud_ni_en_el_informe()
+    {
+        // B15b-5 L3: cerrada ayer (16/11/2026) con último día ayer; hoy es el 17/11/2026.
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        Requisito(plantilla, Tipo("Carné de montador de andamios", GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales), 12);
+        _plantillas.Plantillas.Add(plantilla);
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var cerrada = ActividadContrato.Anadir(_contrato.Id, actividad, _usuario);
+        cerrada.Cerrar(_contrato, new DateOnly(2026, 11, 16), "Fin de los trabajos", _usuario,
+            new DateTime(2026, 11, 16, 9, 0, 0, DateTimeKind.Utc));
+        _contratos.ListaActividades.Add(cerrada);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "la Actividad ya no vale en el contrato",
+            new RecuentoCumplimientoInbound(0, 0, 1, 0));
+    }
+
     [Theory]
     [InlineData(false, EstadoAptitudInbound.Apto)]
     [InlineData(true, EstadoAptitudInbound.NoApto)]
