@@ -108,8 +108,17 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     e.CreadoEnUtc,
                 })
                 .ToListAsync(cancellationToken))
-            .Select(e => (e.Id, e.TenantOrigenId, e.TrabajadorOrigenId, e.SujetoNombre, e.ValidadaEnUtc, e.CreadoEnUtc,
-                Aceptada: aceptadas.Contains(e.Id)))
+            // Tipo anónimo (referencia) y no tupla: la identidad de abajo usa FirstOrDefault() ?? ….
+            .Select(e => new
+            {
+                e.Id,
+                e.TenantOrigenId,
+                e.TrabajadorOrigenId,
+                e.SujetoNombre,
+                e.ValidadaEnUtc,
+                e.CreadoEnUtc,
+                Aceptada = aceptadas.Contains(e.Id),
+            })
             .ToList();
         if (evidencias.Count == 0)
             return new CredencialesContratoDto(puedeGestionar, reloj.GetUtcNow().UtcDateTime, []);
