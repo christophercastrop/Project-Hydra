@@ -21,8 +21,8 @@ public class RetirarConFechaDisparadoresTests
         var ajustes = RetirarConFechaAjustesYActividadesContrato.AjustesRetirarConFecha;
 
         Regex.Matches(ajustes, Regex.Escape(DiaDeNegocio)).Should().ContainSingle("el mismo día que la lectura X-2 del Tenant TEC");
-        Regex.Matches(ajustes, @"\bv_hoy\s+date\b").Should().ContainSingle("v_hoy se declara una vez y no se reasigna");
-        Regex.Matches(ajustes, @"\bv_hoy\s*:=").Should().ContainSingle();
+        Regex.Matches(ajustes, @"\bv_hoy\s+date\b").Should().ContainSingle("v_hoy se declara una vez");
+        Regex.Matches(ajustes, @"\bv_hoy\s*:=").Should().BeEmpty("y no se reasigna: su único valor es el de la declaración");
         ajustes.Should().NotContainAny("CURRENT_DATE", "current_date", "clock_timestamp", "localtimestamp", "LOCALTIMESTAMP",
             "statement_timestamp", "'UTC'");
     }
