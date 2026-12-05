@@ -63,7 +63,7 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae))
         {
             _credencial = CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _gestor, DateTime.UtcNow);
+                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _gestor, DateTime.UtcNow, serieAnterior: null);
             contexto.CredencialesAcceso.Add(_credencial);
             contexto.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(_portero, _asignado.CentroId));
             await contexto.SaveChangesAsync();

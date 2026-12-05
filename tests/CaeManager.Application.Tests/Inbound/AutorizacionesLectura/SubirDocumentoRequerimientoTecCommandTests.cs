@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
@@ -17,6 +18,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
@@ -82,7 +84,13 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         public Guid IdDevuelto { get; } = Guid.NewGuid();
 
+        /// <summary>El comando de Documentos responde un fallo (alcance, firma del archivo, concurrencia…).</summary>
+        public bool ComandoFalla { get; set; }
+
         public List<object> Enviados { get; } = [];
+
+        /// <summary>Se ejecuta al enviar un comando de Documentos, ya anotado: simula lo que ocurre durante la subida.</summary>
+        public Action? AlEnviarComando { get; set; }
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -90,8 +98,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
                 return (TResponse)(object)await consulta.Handle(query, cancellationToken);
 
             Enviados.Add(request);
+            AlEnviarComando?.Invoke();
             return request is CrearDocumentoCommand or RenovarDocumentoCommand
-                ? (TResponse)(object)Result.Exito(IdDevuelto)
+                ? (TResponse)(object)(ComandoFalla
+                    ? Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", "El archivo no es válido."))
+                    : Result.Exito(IdDevuelto))
                 : throw new NotSupportedException($"Petición no prevista: {request.GetType().Name}.");
         }
 
@@ -150,8 +161,29 @@ public class SubirDocumentoRequerimientoTecCommandTests
             _configuracion, usuario, new AutorizacionInboundQuePermite());
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
-            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador);
+            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
+            NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
         return (handler, mediador, lector);
+    }
+
+    private readonly SenalizadorFalso _senalizador = new();
+
+    /// <summary>Anota las señales pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
+    private sealed class SenalizadorFalso : ISenalizadorInbound
+    {
+        public bool Falla { get; set; }
+
+        public List<Guid> Senaladas { get; } = [];
+
+        /// <summary>El token con el que se pidió cada señal, para comprobar que no es el de la petición.</summary>
+        public List<CancellationToken> Tokens { get; } = [];
+
+        public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
+        {
+            Senaladas.Add(documentoId);
+            Tokens.Add(cancellationToken);
+            return Falla ? throw new InvalidOperationException("La base rechazó la señal.") : Task.CompletedTask;
+        }
     }
 
     private SubirDocumentoRequerimientoTecCommand Subida(
@@ -302,6 +334,107 @@ public class SubirDocumentoRequerimientoTecCommandTests
         renovacion.Version.Should().Be(vigente.Version);
         renovacion.ArchivoUrl.Should().Be("clave-del-pdf");
         renovacion.FechaEmision.Should().Be(_hoy.AddDays(-1));
+    }
+
+    [Fact]
+    public async Task Tras_crear_el_documento_emite_una_senal_con_el_id_creado()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        // Mata: no llamar al senalizador, o pasarle el id del tipo o del sujeto en vez del Documento creado.
+        resultado.EsExitoso.Should().BeTrue();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto]);
+    }
+
+    [Fact]
+    public async Task Tras_renovar_el_documento_emite_la_senal_con_el_id_que_devuelve_la_renovacion_y_no_con_el_sustituido()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
+        _documentos.ListaDocumentos.Add(vigente);
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        // Mata: señalar el Documento sustituido (vigente.Id), que la renovación saca del alcance de X-1.
+        resultado.EsExitoso.Should().BeTrue();
+        // Control de la rama: el mediador de prueba devuelve el mismo id para crear y renovar, así que solo lo que se envió
+        // demuestra que se tomó la renovación (mata ignorar el Documento vigente y enviar siempre el alta).
+        mediador.Enviados.OfType<RenovarDocumentoCommand>().Should().ContainSingle().Which.Id.Should().Be(vigente.Id);
+        mediador.Enviados.OfType<CrearDocumentoCommand>().Should().BeEmpty();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto]);
+        _senalizador.Senaladas.Should().NotContain(vigente.Id);
+    }
+
+    [Fact]
+    public async Task La_senal_se_emite_aunque_el_token_de_la_peticion_se_cancele_tras_confirmar_la_subida()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        using var peticion = new CancellationTokenSource();
+        // El usuario cierra la pestaña mientras el comando de Documentos confirma la subida.
+        mediador.AlEnviarComando = peticion.Cancel;
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
+
+        // Mata: pasar al senalizador el token de la petición (cancelado, la señal de un Documento ya creado se perdería).
+        resultado.EsExitoso.Should().BeTrue();
+        peticion.IsCancellationRequested.Should().BeTrue("control: la petición sí quedó cancelada");
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto]);
+        var token = _senalizador.Tokens.Should().ContainSingle().Subject;
+        token.IsCancellationRequested.Should().BeFalse();
+        token.CanBeCanceled.Should().BeFalse("la señal va con CancellationToken.None");
+    }
+
+    [Fact]
+    public async Task Si_el_comando_de_Documentos_falla_no_emite_ninguna_senal()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        mediador.ComandoFalla = true;
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        // Mata: señalar antes de mirar el resultado (avisaría de un Documento que no existe).
+        resultado.EsFallido.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle("control: el comando se envió y fue él quien falló");
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_subida_rechazada_antes_de_escribir_no_emite_ninguna_senal()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, _, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _noAsignado.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_la_senal_falla_la_subida_sigue_siendo_un_exito_con_el_id_del_documento()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        _senalizador.Falla = true;
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        // Mata: dejar que la excepción de la señal salga del handler (la subida guardada parecería fallida y se repetiría).
+        _senalizador.Senaladas.Should().ContainSingle("control: la señal se intentó");
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(mediador.IdDevuelto);
     }
 
     [Fact]
