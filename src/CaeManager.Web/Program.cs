@@ -1496,8 +1496,12 @@ using (var scope = app.Services.CreateScope())
         // Siembra de volumen de Inbound (V10, línea base de B-15): un Tenant TCE con 300 Centros, siete Tenants TEC aportantes y
         // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
         // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
-        // Con el contexto de tráfico, sin la línea Inbound del Producto Contratado: la contrata un Actor de Plataforma TALVEG.
-        await InboundVolumenSeeder.SeedAsync(dbContext, userManager, userStore, app.Configuration, app.Environment, logger);
+        // Con el contexto de tráfico y el almacén de documentos: los documentos de los Tenants TEC llevan su archivo de prueba.
+        // Sin la línea Inbound del Producto Contratado: la contrata un Actor de Plataforma TALVEG.
+        await InboundVolumenSeeder.SeedAsync(
+            dbContext, userManager, userStore,
+            scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
+            app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
