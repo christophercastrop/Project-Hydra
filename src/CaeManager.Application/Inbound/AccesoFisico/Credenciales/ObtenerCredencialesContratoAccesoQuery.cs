@@ -96,7 +96,12 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             .Where(e => e.ContratoAccesoId == contrato.Id && e.TrabajadorOrigenId != null)
             .Select(e => new
             {
-                e.Id, e.TenantOrigenId, TrabajadorOrigenId = e.TrabajadorOrigenId!.Value, e.SujetoNombre, e.ValidadaEnUtc, e.CreadoEnUtc,
+                e.Id,
+                e.TenantOrigenId,
+                TrabajadorOrigenId = e.TrabajadorOrigenId!.Value,
+                e.SujetoNombre,
+                e.ValidadaEnUtc,
+                e.CreadoEnUtc,
                 // La regla de EvidenciasInboundProyeccion.AceptadaEnConsulta: solo una evidencia Aceptada acredita.
                 Aceptada = e.Estado == EstadoAcreditacion.Aceptada,
             })
