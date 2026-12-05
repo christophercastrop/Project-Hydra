@@ -102,7 +102,9 @@ public class ObtenerQueSeLePediraInboundQueryValidator : AbstractValidator<Obten
 /// uno guardado. No tiene resolución propia: la aptitud solo conserva lo que bloquea el acceso y esta devuelve también lo que
 /// bloquea el pago y lo que solo avisa. Un requisito con «No aplica» vigente en todos sus niveles no se pide y no sale. Con un
 /// contrato hipotético no hay «No aplica» ni ajustes: no existen todavía. Solo se calcula para hoy: es lo que se le pedirá si el
-/// contrato empezara hoy.
+/// contrato empezara hoy. De un contrato guardado solo cuentan las Actividades que valen en él hoy, como en la aptitud (B15b-5):
+/// ni las anuladas, ni las cerradas antes de hoy, ni las que empiezan después y, si el contrato aún no ha empezado, ninguna
+/// todavía.
 ///
 /// <para>
 /// <b>Autorización.</b> Como la lectura de contratos: <see cref="CapacidadInbound.LeerInbound"/>, actor del lado de gestión y

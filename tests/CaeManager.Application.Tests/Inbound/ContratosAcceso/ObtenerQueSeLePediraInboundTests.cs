@@ -152,6 +152,34 @@ public class ObtenerQueSeLePediraInboundTests
         hipotetico.Should().BeEquivalentTo(guardado, o => o.Excluding(d => d.ContratoAccesoId));
     }
 
+    [Fact]
+    public async Task De_un_contrato_guardado_no_cuenta_una_Actividad_cerrada_antes_de_hoy()
+    {
+        // B15b-5 L3, como en la aptitud: la Actividad se cerró ayer, 16/11/2026, con último día ayer.
+        _contratos.ListaActividades.Single()
+            .Cerrar(_contrato, Dia.AddDays(-1), "Fin de los trabajos", _usuario, Ahora.UtcDateTime.AddDays(-1));
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(_contrato.Id))).Valor;
+
+        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id, "la Actividad ya no vale en el contrato");
+        dto.Trabajadores.Single(r => r.TipoDocumentoId == _formacion.Id).Niveles.Should()
+            .ContainSingle("solo queda el nivel de la capa del Centro");
+    }
+
+    [Fact]
+    public async Task De_un_contrato_guardado_que_aun_no_ha_empezado_no_cuenta_ninguna_Actividad_todavia()
+    {
+        var futuro = ContratoAcceso.Crear(_cliente, _centro.Id, Guid.NewGuid(), Dia.AddDays(14), null, null);
+        _contratos.ListaContratos.Add(futuro);
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(futuro.Id, _actividad, _usuario));
+
+        var dto = (await Pedir(ObtenerQueSeLePediraInboundQuery.DeUnContrato(futuro.Id))).Valor;
+
+        dto.Trabajadores.Should().NotContain(r => r.TipoDocumentoId == _carne.Id,
+            "antes de que empiece el contrato su Actividad no vale en él");
+        dto.Trabajadores.Should().Contain(r => r.TipoDocumentoId == _formacion.Id, "control: la capa del Centro sí se pide");
+    }
+
     [Theory]
     [InlineData(TipoPlantillaRequisitos.DeCentro, "Seguro de responsabilidad civil")]
     [InlineData(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, "Certificado de estar al corriente con la Seguridad Social")]
