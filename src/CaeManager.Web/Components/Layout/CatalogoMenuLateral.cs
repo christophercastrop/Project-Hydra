@@ -260,8 +260,8 @@ public static class CatalogoMenuLateral
         // sus documentos. Gate propio e independiente de la línea Inbound (ContextoMenuLateral.EsTenantTecInbound: al menos un
         // contrato de acceso vinculado, en cualquier estado; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
-        // Administrador, el rol que autorizan sus cuatro
-        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
+        // Administrador, el rol que autorizan sus cinco
+        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Contratos de acceso, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
             c => c.EsTenantTecInbound && c.TieneAlgunRol(Roles.Administrador), ClaveTitulo: "MenuGrupoInboundTec"),
@@ -387,7 +387,7 @@ public static class CatalogoMenuLateral
 
         // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cinco páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la
-        // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, QuienLeeMisDocumentos.razor y, del
+        // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, MisContratosAcceso.razor, QuienLeeMisDocumentos.razor y, del
         // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
