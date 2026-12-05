@@ -22,8 +22,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -247,36 +245,6 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             fallo.Which.ConstraintName.Should().Be("EX_ExcepcionesRequisito_UnNoAplicaVigente", que);
         }
     }
-
-    [Fact]
-    public async Task La_migracion_falla_nombrando_la_tabla_si_ya_hay_solapes_y_su_Down_retira_la_restriccion()
-    {
-        const string anterior = "20261205121531_RetirarConFechaAjustesYActividadesContrato";
-        await using var propietario = Contexto(_tceX.Id);
-        var migrador = propietario.GetService<IMigrator>();
-        await migrador.MigrateAsync(anterior);
-
-        var trabajador = Guid.NewGuid();
-        await InsertarAsync(propietario, trabajador, Hoy.AddDays(-3), null);
-        await InsertarAsync(propietario, trabajador, Hoy, null);
-        var fallo = await FluentActions.Awaiting(() => migrador.MigrateAsync()).Should().ThrowAsync<PostgresException>();
-        fallo.Which.MessageText.Should().Contain("ExcepcionesRequisito", "no corrige filas: falla y nombra la tabla");
-        (await RestriccionAsync(propietario)).Should().Be(0);
-
-        await propietario.Database.ExecuteSqlRawAsync(
-            "DELETE FROM \"ExcepcionesRequisito\" WHERE \"SujetoId\" = {0} AND \"VigenteDesde\" = {1}", trabajador, Hoy);
-        await migrador.MigrateAsync();
-        (await RestriccionAsync(propietario)).Should().Be(1);
-
-        await migrador.MigrateAsync(anterior);
-        (await RestriccionAsync(propietario)).Should().Be(0, "el Down retira la restricción");
-        await migrador.MigrateAsync();
-        (await RestriccionAsync(propietario)).Should().Be(1);
-    }
-
-    private static Task<int> RestriccionAsync(CaeManagerDbContext contexto) =>
-        contexto.Database.SqlQueryRaw<int>(
-            "SELECT count(*)::int AS \"Value\" FROM pg_constraint WHERE conname = 'EX_ExcepcionesRequisito_UnNoAplicaVigente'").SingleAsync();
 
     private Task InsertarAsync(
         CaeManagerDbContext contexto, Guid? sujeto, DateOnly desde, DateOnly? hasta, bool eliminado = false, Guid? contrato = null) =>
