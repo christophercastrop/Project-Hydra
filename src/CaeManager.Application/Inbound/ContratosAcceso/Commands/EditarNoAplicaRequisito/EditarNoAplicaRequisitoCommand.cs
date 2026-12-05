@@ -91,8 +91,9 @@ public class EditarNoAplicaRequisitoCommandHandler(
         if (antes == (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta))
             return Result.Fallo(ContratoAccesoErrores.SinCambios);
 
-        // Mientras este está vigente no se marca otro del mismo requisito y sujeto (Q12), pero uno retirado hoy que se edita
-        // pasada la medianoche, cuando ya se marcó otro desde hoy, se solaparía con él: lo impide la exclusión por periodo
+        // Mientras este está vigente no se marca otro del mismo requisito y sujeto (Q12). Pero una edición que tomó «hoy» antes
+        // de la medianoche sobre uno que acaba hoy y alarga su fin puede guardar después de que un Marcar del día siguiente, que
+        // ya no lo ve vigente, haya creado otro: se solaparían. Lo impide la exclusión por periodo
         // EX_ExcepcionesRequisito_UnNoAplicaVigente, y se responde como el duplicado de marcar.
         try
         {

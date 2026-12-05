@@ -22,6 +22,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -51,6 +53,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioX = Guid.NewGuid();
     private readonly Guid _usuarioY = Guid.NewGuid();
     private Guid _contrato;
+    private Guid _otroContrato;
     private Guid _requisitoN2;
     private Guid _requisitoN1;
     private Guid _respaldo;
@@ -66,7 +69,8 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         var contratista = new Empresa("Empresa contratista", "B10380194");
         contexto.Empresas.AddRange(cliente, contratista);
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo");
-        contexto.Centros.Add(centro);
+        var otroCentro = new Centro(cliente.Id, cliente.Id, "Otro centro de trabajo");
+        contexto.Centros.AddRange(centro, otroCentro);
         var tipo = new TipoDocumento("Formación del puesto", null, false, 0, AmbitoAplicacion.Trabajador);
         var legal = new TipoDocumento("Formación en prevención", null, false, 1, AmbitoAplicacion.Trabajador);
         var tipoRespaldo = new TipoDocumento("Respaldo de excepción", null, false, 2, AmbitoAplicacion.Empresa);
@@ -81,11 +85,12 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         var n1 = plantilla.AnadirRequisito(legal, baseN1, Basicos with { Origen = OrigenRequisito.LegalN1 });
         contexto.PlantillasRequisitos.Add(plantilla);
         var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, Hoy.AddDays(-10), null, null);
-        contexto.ContratosAcceso.Add(contrato);
+        var otroContrato = ContratoAcceso.Crear(cliente.Id, otroCentro.Id, contratista.Id, Hoy.AddDays(-5), null, null);
+        contexto.ContratosAcceso.AddRange(contrato, otroContrato);
         var respaldo = Documento.DeEmpresa(cliente.Id, tipoRespaldo.Id, Hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
         contexto.Documentos.Add(respaldo);
         await contexto.SaveChangesAsync();
-        (_contrato, _requisitoN2, _requisitoN1, _respaldo) = (contrato.Id, n2.Id, n1.Id, respaldo.Id);
+        (_contrato, _otroContrato, _requisitoN2, _requisitoN1, _respaldo) = (contrato.Id, otroContrato.Id, n2.Id, n1.Id, respaldo.Id);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -220,7 +225,8 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
 
         // Conviven: dos Trabajadores distintos, uno de todo el contrato junto a uno de un Trabajador, uno retirado ayer y otro
-        // nuevo de hoy sobre el mismo sujeto, y uno eliminado que se solapa con uno vigente.
+        // nuevo de hoy sobre el mismo sujeto, uno eliminado que se solapa con uno vigente, y el mismo de todo el contrato en
+        // otro contrato de acceso.
         await InsertarAsync(contexto, pilar, Hoy, null);
         await InsertarAsync(contexto, luis, Hoy, null);
         await InsertarAsync(contexto, null, Hoy, null);
@@ -228,6 +234,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         await InsertarAsync(contexto, conRetiradoAyer, Hoy.AddDays(-10), Hoy.AddDays(-1));
         await InsertarAsync(contexto, conRetiradoAyer, Hoy, null);
         await InsertarAsync(contexto, pilar, Hoy.AddDays(-10), null, eliminado: true);
+        await InsertarAsync(contexto, null, Hoy, null, contrato: _otroContrato);
 
         // Chocan: uno retirado hoy sigue valiendo hoy (fin inclusivo), y otro de todo el contrato sobre el que ya hay.
         var conRetiradoHoy = Guid.NewGuid();
@@ -241,7 +248,38 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         }
     }
 
-    private Task InsertarAsync(CaeManagerDbContext contexto, Guid? sujeto, DateOnly desde, DateOnly? hasta, bool eliminado = false) =>
+    [Fact]
+    public async Task La_migracion_falla_nombrando_la_tabla_si_ya_hay_solapes_y_su_Down_retira_la_restriccion()
+    {
+        const string anterior = "20261205121531_RetirarConFechaAjustesYActividadesContrato";
+        await using var propietario = Contexto(_tceX.Id);
+        var migrador = propietario.GetService<IMigrator>();
+        await migrador.MigrateAsync(anterior);
+
+        var trabajador = Guid.NewGuid();
+        await InsertarAsync(propietario, trabajador, Hoy.AddDays(-3), null);
+        await InsertarAsync(propietario, trabajador, Hoy, null);
+        var fallo = await FluentActions.Awaiting(() => migrador.MigrateAsync()).Should().ThrowAsync<PostgresException>();
+        fallo.Which.MessageText.Should().Contain("ExcepcionesRequisito", "no corrige filas: falla y nombra la tabla");
+        (await RestriccionAsync(propietario)).Should().Be(0);
+
+        await propietario.Database.ExecuteSqlRawAsync(
+            "DELETE FROM \"ExcepcionesRequisito\" WHERE \"SujetoId\" = {0} AND \"VigenteDesde\" = {1}", trabajador, Hoy);
+        await migrador.MigrateAsync();
+        (await RestriccionAsync(propietario)).Should().Be(1);
+
+        await migrador.MigrateAsync(anterior);
+        (await RestriccionAsync(propietario)).Should().Be(0, "el Down retira la restricción");
+        await migrador.MigrateAsync();
+        (await RestriccionAsync(propietario)).Should().Be(1);
+    }
+
+    private static Task<int> RestriccionAsync(CaeManagerDbContext contexto) =>
+        contexto.Database.SqlQueryRaw<int>(
+            "SELECT count(*)::int AS \"Value\" FROM pg_constraint WHERE conname = 'EX_ExcepcionesRequisito_UnNoAplicaVigente'").SingleAsync();
+
+    private Task InsertarAsync(
+        CaeManagerDbContext contexto, Guid? sujeto, DateOnly desde, DateOnly? hasta, bool eliminado = false, Guid? contrato = null) =>
         contexto.Database.ExecuteSqlRawAsync(
             """
             INSERT INTO "ExcepcionesRequisito"
@@ -251,7 +289,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             VALUES (gen_random_uuid(), @tenant, @contrato, @requisito, 'N2', @sujeto, 'Motivo', 'Ana Ruiz', 'Cargo', @respaldo, @usuario,
                     @desde, @hasta, gen_random_uuid(), now(), @eliminado)
             """,
-            new NpgsqlParameter("tenant", _tceX.Id), new NpgsqlParameter("contrato", _contrato),
+            new NpgsqlParameter("tenant", _tceX.Id), new NpgsqlParameter("contrato", contrato ?? _contrato),
             new NpgsqlParameter("requisito", _requisitoN2),
             new NpgsqlParameter("sujeto", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)sujeto ?? DBNull.Value },
             new NpgsqlParameter("respaldo", _respaldo), new NpgsqlParameter("usuario", _usuarioX), new NpgsqlParameter("desde", desde),
