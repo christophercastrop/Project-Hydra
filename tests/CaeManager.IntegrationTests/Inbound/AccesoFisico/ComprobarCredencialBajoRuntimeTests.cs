@@ -102,14 +102,14 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
 
         var resultado = await handler.Handle(new ComprobarCredencialQuery("token", _asignado.CentroId), CancellationToken.None);
 
-        // 1. Solo la salida: el nombre, y ningún otro dato.
+        // 1. Solo la salida: el nombre y el DNI parcial (decisión del 2026-12-05), y ningún otro dato.
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Codigo);
         var dto = resultado.Valor;
-        (dto.Resultado, dto.SoloSalida, dto.Nombre).Should().Be(
-            (ResultadoComprobacionCredencial.CredencialNoValida, true, "Ana Pérez"),
+        (dto.Resultado, dto.SoloSalida, dto.Nombre, dto.DocumentoIdentidad).Should().Be(
+            (ResultadoComprobacionCredencial.CredencialNoValida, true, "Ana Pérez", "****678Z"),
             "la lectura bajo RLS encuentra la entrada abierta de esa credencial en el Centro asignado");
-        (dto.DocumentoIdentidad, dto.EmpresaContratistaId, dto.FechaMaxima, dto.TrabajadorId).Should().Be(
-            ((string?)null, (Guid?)null, (DateOnly?)null, (Guid?)null));
+        (dto.EmpresaContratistaId, dto.FechaMaxima, dto.TrabajadorId).Should().Be(
+            ((Guid?)null, (DateOnly?)null, (Guid?)null));
 
         // 3. La lectura no dejó nada pendiente en el contexto del ámbito (si no, GuardarAsync habría fallado cerrado).
         contextoDelAmbito.ChangeTracker.Entries()
@@ -122,7 +122,8 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
             r.EntidadTipo == RegistroAuditoria.EntidadTipoComprobacionCredencial && r.EntidadId == _asignado.CentroId);
         (traza.Accion, traza.UsuarioId).Should().Be((RegistroAuditoria.AccionCredencialComprobada, (Guid?)_portero));
         traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
-        traza.DatosDespues.Should().NotContain("Ana").And.NotContain("12345678").And.NotContain(_trabajador.ToString());
+        traza.DatosDespues.Should().NotContain("Ana").And.NotContain("12345678").And.NotContain("678Z")
+            .And.NotContain(_trabajador.ToString());
 
         // Comprobar no escribe en la bitácora: sigue la entrada sola.
         (await control.RegistrosAcceso.CountAsync()).Should().Be(1);

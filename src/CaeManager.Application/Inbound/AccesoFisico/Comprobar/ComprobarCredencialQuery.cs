@@ -75,7 +75,9 @@ public record RequisitoPendienteDto(
 /// <param name="SoloSalida">La credencial no vale para entrar (revocada, en estado Caducada, serie antigua o token caducado),
 /// pero el Trabajador tiene abierta en este Centro una entrada registrada con ella: solo se puede registrar su salida, que
 /// quedará No autorizado (decisión del 2026-11-25). Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
-/// solo con el nombre de la credencial, para que la portería sepa de quién es la salida; ningún otro dato.</param>
+/// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
+/// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
+/// ningún otro dato.</param>
 public record ComprobacionCredencialDto(
     ResultadoComprobacionCredencial Resultado,
     bool ProyeccionCompleta,
@@ -92,9 +94,13 @@ public record ComprobacionCredencialDto(
     public static ComprobacionCredencialDto NoValida { get; } =
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
 
-    /// <summary>La credencial que no vale para entrar, con una entrada abierta suya en el Centro (<see cref="SoloSalida"/>).</summary>
-    public static ComprobacionCredencialDto SoloSalidaDe(string nombre) =>
-        new(ResultadoComprobacionCredencial.CredencialNoValida, false, nombre, null, null, null, null, [], SoloSalida: true);
+    /// <summary>
+    /// La credencial que no vale para entrar, con una entrada abierta suya en el Centro (<see cref="SoloSalida"/>). El documento
+    /// sale siempre enmascarado con <see cref="DniParcialAptosHoy"/>, el mismo DNI parcial que la proyección de portería.
+    /// </summary>
+    public static ComprobacionCredencialDto SoloSalidaDe(string nombre, string? documentoIdentidad) =>
+        new(ResultadoComprobacionCredencial.CredencialNoValida, false, nombre, DniParcialAptosHoy.Enmascarar(documentoIdentidad),
+            null, null, null, [], SoloSalida: true);
 }
 
 /// <summary>
@@ -181,8 +187,9 @@ public class ComprobarCredencialQueryHandler(
     /// <summary>
     /// La fila de esta comprobación (O0-1: una por comprobación): el Centro, el resultado, la hora y quién comprobó (Actor real
     /// y Usuario simulado, como cualquier fila de auditoría). Con <see cref="ComprobacionCredencialDto.SoloSalida"/>, además la
-    /// marca <c>"SoloSalida":true</c>: esa comprobación mostró el nombre y ofreció la salida, y sin la marca la fila sería igual
-    /// que la de una credencial que no vale y no mostró nada. Ni el token, ni la credencial, ni el Trabajador: la fila sola no
+    /// marca <c>"SoloSalida":true</c>: esa comprobación mostró el nombre y el DNI parcial y ofreció la salida, y sin la marca
+    /// la fila sería igual que la de una credencial que no vale y no mostró nada. Ni el token, ni la credencial, ni el
+    /// Trabajador (tampoco su DNI parcial): la fila sola no
     /// nombra a la persona comprobada, aunque por el Centro y la hora se pueda cruzar con la entrada que se registre después
     /// (aviso al DPD de la decisión). La guarda el repositorio de las lecturas auditadas, que falla cerrado si el contexto
     /// tiene cambios ajenos pendientes.
@@ -228,7 +235,7 @@ public class ComprobarCredencialQueryHandler(
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
             return Result.Exito(RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
-                ? ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre)
+                ? ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad)
                 : ComprobacionCredencialDto.NoValida);
         }
 

@@ -151,6 +151,9 @@ public partial class ComprobarCredencialTests
     public async Task Con_la_entrada_abierta_de_esa_credencial_la_comprobacion_solo_ofrece_la_salida(string caso, string quien)
     {
         EnRegla();
+        // El DNI parcial que la portería ve en la comprobación normal del mismo Trabajador, con la credencial aún válida.
+        var dniParcialNormal = (await ComprobarOk(Token())).DocumentoIdentidad;
+        _trazas.Filas.Clear();
         (await Entrar(Token())).EsExitoso.Should().BeTrue();
         var token = Token();
         Invalidar(caso);
@@ -160,12 +163,16 @@ public partial class ComprobarCredencialTests
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida, "no puede entrar");
         dto.SoloSalida.Should().BeTrue();
         dto.Nombre.Should().Be(_credencial.SujetoNombre, "la portería tiene que saber de quién registra la salida");
-        (dto.DocumentoIdentidad, dto.EmpresaContratistaId, dto.EmpresaContratista, dto.FechaMaxima, dto.TrabajadorId, dto.ContratoAccesoId)
-            .Should().Be(((string?)null, (Guid?)null, (string?)null, (DateOnly?)null, (Guid?)null, (Guid?)null), "ningún otro dato");
+        // Decisión del 2026-12-05, (a): el DNI parcial, para comprobar que quien sale es el titular de la entrada que se cierra.
+        // El mismo que en la comprobación normal de portería, y parcial también para el Gestor CAE.
+        dniParcialNormal.Should().Be("****678Z");
+        dto.DocumentoIdentidad.Should().Be(dniParcialNormal);
+        (dto.EmpresaContratistaId, dto.EmpresaContratista, dto.FechaMaxima, dto.TrabajadorId, dto.ContratoAccesoId)
+            .Should().Be(((Guid?)null, (string?)null, (DateOnly?)null, (Guid?)null, (Guid?)null), "ningún otro dato");
         dto.RequisitosPendientes.Should().BeEmpty();
         _registros.Filas.Should().ContainSingle("comprobar no escribe nada en la bitácora");
         // Su fila de auditoría (O0-1) dice «credencial no válida» con la marca de solo salida, que la separa de una comprobación
-        // que no mostró nada (esta mostró el nombre), y nada del Trabajador.
+        // que no mostró nada (esta mostró el nombre y el DNI parcial), y nada del Trabajador: ni el nombre ni el documento.
         var traza = _trazas.Filas.Should().ContainSingle().Subject;
         traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
         SinDatosDelTrabajador(traza, token);
@@ -250,7 +257,8 @@ public partial class ComprobarCredencialTests
         dto.Resultado.Should().Be(ResultadoComprobacionCredencial.CredencialNoValida, "no puede entrar");
         dto.SoloSalida.Should().BeTrue();
         dto.Nombre.Should().Be(_credencial.SujetoNombre);
-        (dto.DocumentoIdentidad, dto.FechaMaxima, dto.TrabajadorId).Should().Be(((string?)null, (DateOnly?)null, (Guid?)null), "ningún otro dato");
+        dto.DocumentoIdentidad.Should().Be("****678Z", "el DNI parcial, como en la comprobación normal de portería");
+        (dto.FechaMaxima, dto.TrabajadorId).Should().Be(((DateOnly?)null, (Guid?)null), "ningún otro dato");
 
         (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "lo que la comprobación ofrece, el comando lo admite");
     }

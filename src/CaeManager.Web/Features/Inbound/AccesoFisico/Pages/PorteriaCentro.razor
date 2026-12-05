@@ -90,6 +90,12 @@
                     @* Quien tiene una entrada abierta siempre puede salir (decisión del 2026-11-25): la credencial no vale para
                        entrar, pero la salida se registra, como No autorizado. *@
                     <p data-pieza="porteria-solo-salida">@Textos["SoloSalidaDescripcion", c.Nombre ?? string.Empty]</p>
+                    @* El DNI parcial, como en la comprobación normal, para comprobar que quien sale es el titular de la entrada
+                       que se va a cerrar (decisión del 2026-12-05). *@
+                    <dl class="porteria-datos">
+                        <div><dt>@Textos["DatoNombre"]</dt><dd data-dato="nombre">@c.Nombre</dd></div>
+                        <div><dt>@Textos["DatoDocumento"]</dt><dd data-dato="documento">@c.DocumentoIdentidad</dd></div>
+                    </dl>
                     <div class="porteria-acciones">
                         <Boton Variante="VarianteBoton.Secundario" OnClick="RegistrarSalidaAsync" Cargando="_registrando"
                                Deshabilitado="_comprobando" data-accion="registrar-salida">@Textos["RegistrarSalida"]</Boton>

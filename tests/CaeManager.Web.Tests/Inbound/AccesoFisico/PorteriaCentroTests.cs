@@ -324,7 +324,7 @@ public class PorteriaCentroTests : BunitContext
     [Fact]
     public async Task Credencial_no_valida_con_entrada_abierta_solo_ofrece_registrar_la_salida()
     {
-        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil"));
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
         var cut = await AbrirAsync();
         await LeerAsync(cut);
 
@@ -334,7 +334,13 @@ public class PorteriaCentroTests : BunitContext
         cut.Find("[data-pieza=porteria-solo-salida]").TextContent.Should().Be(
             "Lucía Ferrer Gil tiene una entrada abierta en este Centro. Con esta credencial no puede entrar, pero puedes registrar su salida.");
         resultado.TextContent.Should().NotContain("Vuelve a leerla");
-        cut.FindAll("[data-dato]").Should().BeEmpty("ningún otro dato de la credencial");
+        // Decisión del 2026-12-05, (a): el DNI parcial, como en la comprobación normal, para comprobar que quien sale es el
+        // titular de la entrada que se va a cerrar. Solo el nombre y el documento enmascarado; ningún otro dato.
+        cut.Find("[data-dato=nombre]").TextContent.Should().Be("Lucía Ferrer Gil");
+        cut.Find("[data-dato=documento]").TextContent.Should().Be("****678Z");
+        resultado.TextContent.Should().NotContain("12345678Z");
+        cut.FindAll("[data-dato]").Select(d => d.GetAttribute("data-dato")).Should().Equal(["nombre", "documento"],
+            "ningún otro dato de la credencial");
         cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
 
         cut.Find("[data-accion=registrar-salida]").Click();
