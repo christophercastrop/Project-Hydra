@@ -380,9 +380,11 @@ public class AutorizacionesLecturaBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Demo de Inbound, pieza P4 (D6): la Query del menú del Tenant TEC contra PostgreSQL real, bajo <c>cae_app_runtime</c>. Prueba lo que
-    /// los tests de Application no pueden, porque su contexto falso es LINQ a objetos: que <c>EstaVigenteEn</c> se traduce a SQL sobre esta
-    /// tabla (si no, la Query lanzaría y el menú, que falla cerrado, no mostraría nunca el grupo, sin error visible) y que el filtro por Tenant de la Query acota la lectura.
+    /// Demo de Inbound, pieza P4 (D6): <c>TieneAutorizacionLecturaConcedidaQuery</c>, que fue la Query del menú del Tenant TEC hasta la
+    /// opción A del bloqueo de usabilidad n.º 4 (2026-12-05) y se conserva sin consumidor en la interfaz hasta B9-4, contra PostgreSQL
+    /// real, bajo <c>cae_app_runtime</c>. Prueba lo que los tests de Application no pueden, porque su contexto falso es LINQ a objetos:
+    /// que <c>EstaVigenteEn</c> se traduce a SQL sobre esta tabla (si no, la Query lanzaría y quien la consuma, si falla cerrado, leería
+    /// siempre «no», sin error visible) y que el filtro por Tenant de la Query acota la lectura.
     /// La RLS de la tabla la prueba la lectura cruzada de arriba, no esta: aquí el filtro de la Query sigue activo. No cubre una autorización con
     /// <c>VigenciaHasta</c> ni con <c>VigenciaDesde</c> futura bajo SQL (hueco declarado en la PR).
     /// </summary>

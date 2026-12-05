@@ -172,6 +172,7 @@ EditarFichaTrabajadorCommand	no-aplica
 EditarFichaVehiculoCommand	no-aplica
 EditarIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 EditarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
+EditarNoAplicaRequisitoCommand	no-aplica
 EditarRequisitoPlantillaCommand	no-aplica
 EditarSubcontrataCommand	cerrado-handler	solo si añade Clientes empresariales (D3/DN-4 y EP-4 dentro de lo que abre D5)
 EditarTipoDocumentoCommand	no-aplica
@@ -275,6 +276,7 @@ MarcarAvisoRevisionNormativaRevisadoCommand	no-aplica	acto global del Actor de P
 MarcarCanalGestionPrincipalCommand	cerrado-behavior
 MarcarCobroLiquidacionOperadorCaeCommand	no-aplica
 MarcarDocumentacionGestionadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
+MarcarNoAplicaRequisitoCommand	no-aplica
 MarcarNotificacionLeidaCommand	no-aplica
 MarcarNotificadoClienteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarResueltaIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
