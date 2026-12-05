@@ -19,17 +19,17 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <para>
 /// La escritura de la función no pasa por <c>AuditoriaInterceptor</c>: con <see cref="ResultadoVinculoPorCif.Vinculado"/> se
 /// escribe aquí la fila «Modificado» del contrato con el mismo actor, sin el identificador del Tenant TEC. Va en un guardado
-/// posterior: si fallara, el vínculo queda hecho y trazado en <c>ConsultasCifInbound</c> (Usuario, CIF y Tenant TCE), pero
-/// sin esa fila. Ese guardado no usa el token de la petición: el vínculo ya está escrito cuando empieza, y una cancelación
-/// del cliente en ese instante no puede dejarlo sin su fila de auditoría.
+/// posterior: si fallara, el vínculo queda hecho sin esa fila. <c>ConsultasCifInbound</c> no la sustituye: guarda el
+/// Usuario, el CIF, el Tenant TCE y la hora, pero no el contrato, así que atribuir el vínculo exige cruzar por CIF y hora.
+/// Ese guardado no usa el token de la petición: el vínculo ya está escrito cuando empieza, y una cancelación del cliente en
+/// ese instante no puede dejarlo sin su fila de auditoría.
 /// </para>
 /// <para>
 /// La estrategia de reintentos del contexto (<c>EnableRetryOnFailure</c>) puede repetir la llamada si la conexión cae después
 /// del commit implícito de la sentencia y antes de que llegue la respuesta. El reintento encuentra el contrato ya vinculado y
 /// responde <see cref="ResultadoVinculoPorCif.YaVinculado"/> antes de contar ni trazar, así que el cotejo cuenta una sola
-/// vez; pero quien vinculó ve «ya vinculado» en vez de «vinculado» y la fila «Modificado» de auditoría no se escribe (queda
-/// la traza de <c>ConsultasCifInbound</c> con su Usuario y su CIF). Se acepta porque no vincula nada distinto, no revela
-/// nada y no deja el vínculo sin rastro de quién lo hizo.
+/// vez; pero quien vinculó ve «ya vinculado» en vez de «vinculado» y la fila «Modificado» de auditoría no se escribe, con
+/// el mismo hueco de atribución de arriba. Se acepta como riesgo residual porque no vincula nada distinto ni revela nada.
 /// </para>
 /// </remarks>
 public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAuditoria actorAuditoria) : IVinculoContratoPorCif
