@@ -767,7 +767,6 @@ public class ContratoAccesoTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
-    [InlineData(CondicionesContratoAcceso.NivelSubcontrataMaximo)]
     public void El_nivel_de_subcontrata_admite_de_cero_al_maximo(int nivel) =>
         new CondicionesContratoAcceso(null, null, nivel, null, null, null).NivelMaxSubcontrata.Should().Be(nivel);
 
@@ -783,7 +782,6 @@ public class ContratoAccesoTests
     [Theory]
     [InlineData(-1)]
     [InlineData(6)]
-    [InlineData(CondicionesContratoAcceso.NivelSubcontrataMaximo + 1)]
     public void El_nivel_de_subcontrata_fuera_de_rango_lanza(int nivel) =>
         FluentActions.Invoking(() => new CondicionesContratoAcceso(null, null, nivel, null, null, null))
             .Should().Throw<ArgumentException>().WithParameterName("nivelMaxSubcontrata");

@@ -8,7 +8,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// El nivel máximo de subcontrata de un contrato de acceso pasa de 0..3 a 0..5 (DECISION_LOG 3585). Solo cambia el CHECK:
     /// la columna ya era un entero anulable y null sigue siendo «sin fijar».
     /// <para>
-    /// Ranura anterior: compatible. El código anterior escribe de 0 a 3, que el CHECK nuevo admite, y lee el valor como entero.
+    /// Ranura anterior: compatible para leer y para escribir de 0 a 3, que el CHECK nuevo admite; el valor se lee como entero.
+    /// Degradación acotada mientras dure el relevo: en un contrato al que la ranura nueva ya puso 4 o 5, «Editar condiciones»
+    /// servido por la ranura anterior falla cerrado (su <c>ContratoAcceso.Condiciones</c> y su validador aún dicen 0 a 3), sin
+    /// escribir nada. Listados, detalle y el resto de operaciones del contrato no reconstruyen las condiciones.
     /// </para>
     /// <para>
     /// Down: vuelve al CHECK de 0 a 3 y falla a propósito si hay filas con 4 o 5. No borra ni recorta datos: quien baje la
