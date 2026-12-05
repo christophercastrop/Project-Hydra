@@ -876,6 +876,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConfiguracionQueryContext"),
+        // B-09b: los Trabajadores sujetos de un requerimiento son los de la asignación vigente al contrato de acceso y a su
+        // Centro (C4), no los de la autorización M1. Solo lee las asignaciones del propio Tenant TEC; no escribe.
+        ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConsentimientoLecturaQueryContext"),
         // Carné del Trabajador del Tenant TEC (AF-04): las credenciales llegan solo por la lectura entre Tenants
         // ILectorCredencialesTec; el nombre, el puesto y la razón social de la Empresa salen del propio Trabajador y de su
         // Empresa en el Tenant TEC activo, no de la instantánea del Tenant TCE. Solo lectura, del propio Tenant.
@@ -989,6 +992,18 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
+        // Ajustes de requisito por contrato (B15b-5): la autoridad es la del contrato de acceso que se ajusta, y una inclusión o
+        // una modificación se acredita con un Tipo de documento del catálogo propio, como un requisito de plantilla.
+        ("Requisitos.AcabarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.AnularAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
+        // Actividades del contrato de acceso (B15b-5): la Actividad que se añade es del catálogo base, solo por su Id.
+        ("ContratosAcceso.AnadirActividadContratoCommandHandler", "ICatalogoBaseQueryContext"),
         // «¿Es alguno de estos?» (D-28): compara con los Tipos de documento y sus alias y con el catálogo base.
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ITiposDocumentoQueryContext"),

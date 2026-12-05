@@ -444,7 +444,7 @@ public static class InboundDemoSeeder
     /// los ficheros del almacén de un Tenant, como con cualquier Documento que se suba a mano en él.
     /// </para>
     /// </summary>
-    private static async Task AdjuntarArchivosDePruebaAsync(
+    internal static async Task AdjuntarArchivosDePruebaAsync(
         CaeManagerDbContext db, IFileStorageService almacen, Guid tenantId, CancellationToken cancellationToken)
     {
         var sinArchivo = await db.Documentos
@@ -766,12 +766,14 @@ public static class InboundDemoSeeder
                 return asignacion;
             }
 
-            // shortcut: M1 solo para el menú y Requerimientos del Tenant TEC, quitar con B-09b
+            // shortcut: M1 solo para el menú del Tenant TEC, quitar cuando se decida qué la sustituye en el menú (B-09b)
             // La autorización M1 ya no da lectura entre Tenants (las funciones de lectura usan app_inbound_lectura_del_contrato),
-            // pero el lado del Tenant TEC todavía la lee: el grupo «Mis Clientes» del menú (TieneAutorizacionLecturaConcedidaQuery)
-            // y Requerimientos (ObtenerRequerimientosTecQuery). Sin ella, Montajes Moncayo no vería ni el menú ni sus
-            // requerimientos. Se siembra como antes de B-09a2, junto al consentimiento: con el consentimiento presente,
-            // InboundDemoAdministrativa no la toma por datos de otra versión.
+            // y Requerimientos (ObtenerRequerimientosTecQuery) ya toma los sujetos de las asignaciones al contrato y a su
+            // Centro (C4). Solo la leen todavía el grupo «Mis Clientes» del menú y la admisión de destinos
+            // (TieneAutorizacionLecturaConcedidaQuery, por IEsTenantTecInbound en NavMenu y AdmisionDeDestinos), mientras se
+            // decide qué la sustituye en el menú. Sin ella, Montajes Moncayo no vería el menú. Se siembra como antes de
+            // B-09a2, junto al consentimiento: con el consentimiento presente, InboundDemoAdministrativa no la toma por datos
+            // de otra versión.
             AutorizacionLecturaDocumental ConcederM1(
                 ContratoSembrado contrato, bool incluyeDocumentosEmpresa, DateOnly vigenciaDesde, DateOnly? vigenciaHasta,
                 IEnumerable<Guid> trabajadoresM1)
