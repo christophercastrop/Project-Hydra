@@ -42,6 +42,9 @@ namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento
 /// También de la aceptación en bloque: una revisión con alerta determinista o lectura parcial
 /// (<see cref="RevisionIaDocumento.TieneAlertaDeterminista"/>) no se acepta sin que una persona la abra. La aceptación
 /// individual no lo activa: la única interfaz que la lanza enseña el motivo junto al botón (<c>RevisionIaTab</c>).
+/// Con este indicador tampoco se acepta ningún Documento de Trabajador, tenga o no alerta: mientras no exista un cotejo
+/// del titular del documento con el Trabajador, nadie ve en bloque de quién es el documento y se acepta de uno en uno
+/// (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>; decisión de Chris, 2026-12-05).
 /// </param>
 [AreaDelEncargo("Documentos")]
 public record AplicarDeteccionIaDocumentoCommand(
@@ -51,6 +54,7 @@ public static class CodigosRevisionIa
 {
     public const string CodigoVigenciaARevisarIndividualmente = "RevisionIa.VigenciaARevisarIndividualmente";
     public const string CodigoAlertaARevisarIndividualmente = "RevisionIa.AlertaARevisarIndividualmente";
+    public const string CodigoTitularSinCotejarARevisarIndividualmente = "RevisionIa.TitularSinCotejarARevisarIndividualmente";
 }
 
 public class AplicarDeteccionIaDocumentoCommandHandler(
@@ -90,6 +94,14 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoAlertaARevisarIndividualmente,
                 "Esta lectura tiene una alerta que debe ver una persona: ábrela y acéptala de una en una."));
+
+        // Aún no hay cotejo del titular del documento con el Trabajador: un Documento de Trabajador no se acepta sin que una
+        // persona lo abra y compruebe nombre y fecha de nacimiento. Se decide por el Documento, no por el motivo persistido,
+        // para que valga también para las revisiones creadas antes de esta regla.
+        if (request.SoloSinAlertaDeterminista && documento.TrabajadorId is not null)
+            return Result.Fallo(Error.Crear(
+                CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente,
+                "Es un Documento de Trabajador y aún no se coteja su titular con el Trabajador: ábrelo, comprueba nombre y fecha de nacimiento y acéptalo de uno en uno."));
 
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);

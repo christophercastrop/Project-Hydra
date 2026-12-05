@@ -720,9 +720,11 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     // Aceptable en bloque = hay fecha de emisión leída, el tipo calcula el vencimiento desde ella y no hay alerta
     // determinista ni lectura parcial: lo único que el servidor deja aceptar sin que nadie vea la lectura. La vigencia que
     // confirma el Gestor CAE a mano y las alertas se aceptan de una en una, con el motivo a la vista. El servidor lo impone
-    // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría.
+    // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría. Un Documento de Trabajador
+    // (TrabajadorId) nunca entra en bloque mientras no exista un cotejo del titular del documento con el Trabajador (decisión
+    // de Chris, 2026-12-05): se abre y se acepta de uno en uno.
     private static bool EsAceptableEnBloque(RevisionIaDocumentoDto revision) =>
-        revision.FechaEmisionDetectada is not null && revision.VigenciaLaFijaElTipo && !revision.TieneAlertaDeterminista;
+        revision.TrabajadorId is null && revision.FechaEmisionDetectada is not null && revision.VigenciaLaFijaElTipo && !revision.TieneAlertaDeterminista;
 
     // Confirmable = aceptable en bloque Y con la confianza del umbral (UmbralLote, «≥95 %»). Es el único criterio de «Confirmar
     // todos», del filtro «Confirmables» y de la etiqueta «Confirmable», para que el recuento del filtro y el del botón coincidan

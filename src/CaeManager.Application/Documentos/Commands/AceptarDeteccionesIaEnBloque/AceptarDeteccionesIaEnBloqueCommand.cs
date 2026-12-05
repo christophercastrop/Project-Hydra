@@ -20,7 +20,10 @@ namespace CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloqu
 /// <see cref="CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente"/> y se aceptan de una en una. También con
 /// <see cref="AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista"/>: una revisión con alerta determinista o
 /// lectura parcial falla con <see cref="CodigosRevisionIa.CodigoAlertaARevisarIndividualmente"/>, aunque se envíe a mano
-/// y sea cual sea su confianza, porque aquí nadie llega a ver su motivo.
+/// y sea cual sea su confianza, porque aquí nadie llega a ver su motivo. Y ningún Documento de Trabajador entra en el
+/// bloque mientras no exista un cotejo del titular del documento con el Trabajador: falla con
+/// <see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/> aunque se envíe a mano y se acepta de
+/// uno en uno.
 /// </summary>
 [AreaDelEncargo("Documentos")]
 public record AceptarDeteccionesIaEnBloqueCommand(IReadOnlyList<Guid> RevisionIds) : ICommand<ResultadoAceptacionEnBloque>;

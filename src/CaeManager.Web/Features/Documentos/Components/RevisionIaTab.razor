@@ -203,6 +203,10 @@
                             {
                                 <p class="revision-ia-alerta">@Textos["RevIaAlertaDeUnaEnUna"]</p>
                             }
+                            @if (seleccionada.TrabajadorId is not null)
+                            {
+                                <p class="revision-ia-alerta" data-testid="revision-ia-titular-sin-cotejar">@Textos["RevIaTitularSinCotejar"]</p>
+                            }
                         </div>
                         <ul class="revision-ia-campos">
                             @foreach (var fila in FilasComparacion(seleccionada))
