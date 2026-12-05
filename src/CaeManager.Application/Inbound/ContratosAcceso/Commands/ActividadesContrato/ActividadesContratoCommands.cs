@@ -1,0 +1,179 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.CatalogoBase;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
+
+/// <summary>Errores de añadir y quitar Actividades de un contrato de acceso (B15b-5).</summary>
+public static class ActividadContratoErrores
+{
+    /// <summary>Un único error para «no existe» y «no lo ves», como <see cref="ContratoAccesoErrores.NoEncontrado"/>.</summary>
+    public static Error NoEncontrada =>
+        Error.Crear("ActividadContrato.NoEncontrada", "La Actividad del contrato de acceso no existe o no tienes acceso.");
+
+    public static Error ActividadNoEncontrada =>
+        Error.Crear("ActividadContrato.ActividadNoEncontrada", "La Actividad no existe en el catálogo.");
+
+    /// <summary>La misma Actividad valdría dos veces el mismo día en el contrato (restricción de exclusión, 23P01).</summary>
+    public static Error Solapada =>
+        Error.Crear("ActividadContrato.Solapada", "Esa Actividad ya está en el contrato en alguna de esas fechas.");
+
+    public static Error Invalida(string mensaje) => Error.Crear("ActividadContrato.Invalida", mensaje);
+}
+
+/// <summary>
+/// Añade una Actividad del catálogo base a un contrato de acceso (B15b-5): sin primer día vale desde el inicio del contrato,
+/// solo si el contrato aún no ha empezado; con primer día, hoy como pronto y no antes del inicio del contrato
+/// (<see cref="ActividadContrato.Anadir(ContratoAcceso, ActividadCatalogo, Guid, DateOnly, DateOnly)"/>). Responde el Id de
+/// la Actividad del contrato.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record AnadirActividadContratoCommand(Guid ContratoAccesoId, Guid ActividadId, DateOnly? VigenteDesde = null)
+    : ICommand<Guid>, IComandoInbound;
+
+public class AnadirActividadContratoCommandValidator : AbstractValidator<AnadirActividadContratoCommand>
+{
+    public AnadirActividadContratoCommandValidator()
+    {
+        RuleFor(c => c.ContratoAccesoId).NotEmpty();
+        RuleFor(c => c.ActividadId).NotEmpty();
+    }
+}
+
+public class AnadirActividadContratoCommandHandler(
+    IContratoAccesoRepository contratos, IActividadContratoRepository actividades, ICatalogoBaseQueryContext catalogo,
+    IAlcanceDatosService alcanceDatos, ICurrentUserService currentUserService, ITransaccionDeComando transaccion,
+    IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    : IRequestHandler<AnadirActividadContratoCommand, Result<Guid>>
+{
+    public async Task<Result<Guid>> Handle(AnadirActividadContratoCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+
+        var id = Guid.Empty;
+        // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto: el alta
+        // rechazada no queda pendiente para el siguiente guardado del circuito.
+        var resultado = await transaccion.EjecutarAsync(async ct =>
+        {
+            var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, ct);
+            if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
+                return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+            if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+                return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+
+            var actividad = await catalogo.CatalogoActividades.FirstOrDefaultAsync(a => a.Id == request.ActividadId, ct);
+            if (actividad is null)
+                return Result.Fallo(ActividadContratoErrores.ActividadNoEncontrada);
+
+            ActividadContrato enContrato;
+            try
+            {
+                enContrato = AltaEnContrato(contrato, actividad, usuarioId, request.VigenteDesde, DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime));
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Result.Fallo(ActividadContratoErrores.Invalida(ex.Message));
+            }
+
+            actividades.Agregar(enContrato);
+            try
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (RetirarConFechaContrato.EsSolape(ex))
+            {
+                return Result.Fallo(ActividadContratoErrores.Solapada);
+            }
+
+            id = enContrato.Id;
+            return Result.Exito();
+        }, cancellationToken);
+
+        return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : Result.Exito(id);
+    }
+
+    /// <summary>
+    /// Desde qué día vale una Actividad añadida (P-12). Con primer día, el dominio exige hoy o después y no antes del inicio del
+    /// contrato. Sin primer día valdría desde el inicio del contrato, así que solo se admite si el contrato aún no ha empezado:
+    /// en uno ya empezado reescribiría días vividos.
+    /// </summary>
+    internal static ActividadContrato AltaEnContrato(
+        ContratoAcceso contrato, ActividadCatalogo actividad, Guid usuarioId, DateOnly? vigenteDesde, DateOnly hoy)
+    {
+        // shortcut: depende de P-11/P-12 sin responder, cambiar cuando Chris decida
+        if (vigenteDesde is { } desde)
+            return ActividadContrato.Anadir(contrato, actividad, usuarioId, desde, hoy);
+        if (contrato.FechaInicio <= hoy)
+            throw new InvalidOperationException(
+                "El contrato ya ha empezado: indica desde qué día vale la Actividad, hoy como pronto.");
+        return ActividadContrato.Anadir(contrato.Id, actividad, usuarioId);
+    }
+}
+
+/// <summary>
+/// Quita una Actividad de su contrato de acceso (D-2, decisión del 2026-12-05): con <c>UltimoDia</c>, la cierra con ese
+/// último día, hoy o futuro, nunca pasado (<see cref="ActividadContrato.Cerrar"/>); sin él, la anula, lo que solo cabe si aún
+/// no ha empezado (<see cref="ActividadContrato.Anular"/>). Nunca se borra.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record QuitarActividadContratoCommand(Guid ActividadContratoId, DateOnly? UltimoDia, string Motivo, Guid Version = default)
+    : ICommand, IComandoInbound;
+
+public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarActividadContratoCommand>
+{
+    public QuitarActividadContratoCommandValidator()
+    {
+        RuleFor(c => c.ActividadContratoId).NotEmpty();
+        RuleFor(c => c.Motivo).NotEmpty().MaximumLength(ActividadContrato.LongitudMaximaMotivoCierre);
+        RuleFor(c => c.Version).NotEmpty();
+    }
+}
+
+public class QuitarActividadContratoCommandHandler(
+    IContratoAccesoRepository contratos, IActividadContratoRepository actividades, IAlcanceDatosService alcanceDatos,
+    ICurrentUserService currentUserService, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    : IRequestHandler<QuitarActividadContratoCommand, Result>
+{
+    public async Task<Result> Handle(QuitarActividadContratoCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+        var actividad = await actividades.ObtenerPorIdAsync(request.ActividadContratoId, cancellationToken);
+        if (actividad is null)
+            return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+        var contrato = await contratos.ObtenerPorIdAsync(actividad.ContratoAccesoId, cancellationToken);
+        if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+
+        if (ConcurrenciaOptimista.Verificar(actividad, request.Version, "esta Actividad del contrato") is { } conflicto)
+            return Result.Fallo(conflicto);
+        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
+
+        var ahoraUtc = reloj.GetUtcNow().UtcDateTime;
+        try
+        {
+            if (request.UltimoDia is { } ultimoDia)
+                actividad.Cerrar(contrato, ultimoDia, request.Motivo, usuarioId, ahoraUtc);
+            else
+                actividad.Anular(contrato, request.Motivo, usuarioId, ahoraUtc);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return Result.Fallo(ActividadContratoErrores.Invalida(ex.Message));
+        }
+
+        // Cerrar acorta el periodo y anular lo saca de la exclusión: este guardado no puede chocar con ella (23P01).
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result.Exito();
+    }
+}
