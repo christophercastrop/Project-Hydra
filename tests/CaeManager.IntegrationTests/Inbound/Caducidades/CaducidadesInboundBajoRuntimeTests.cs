@@ -57,7 +57,15 @@ public class CaducidadesInboundBajoRuntimeTests
     {
         await using var arnes = await CrearArnesAsync();
 
-        await Servicio(arnes).ProcesarAsync(CancellationToken.None);
+        var resultados = await Servicio(arnes).ProcesarAsync(CancellationToken.None);
+
+        // Lo que dice el emisor antes de leer la bandeja: si falla aquí, no calculó (o falló el Tenant); si falla abajo, no se guardó.
+        resultados.Should().ContainKey(_tenantZ.Id).WhoseValue.CadenaApagada.Should().BeTrue();
+        foreach (var tenant in new[] { _tenantX, _tenantY })
+        {
+            resultados.Should().ContainKey(tenant.Id, "la pasada del Tenant no falló")
+                .WhoseValue.Should().Be(new ResultadoEmisionCaducidades(false, 1, 1, 0));
+        }
 
         foreach (var tenant in new[] { _tenantX, _tenantY })
         {
@@ -167,8 +175,10 @@ public class CaducidadesInboundBajoRuntimeTests
         contexto.Empresas.AddRange(cliente, contratista);
         var centro = new Centro(cliente.Id, cliente.Id, "Nave de prueba");
         contexto.Centros.Add(centro);
-        var seguro = new TipoDocumento("Seguro de responsabilidad civil", null, false, 0, AmbitoAplicacion.Empresa);
-        var poliza = new TipoDocumento("Póliza de accidentes", null, false, 1, AmbitoAplicacion.Empresa);
+        // Sin datos personales, de forma explícita: el constructor de TipoDocumento supone por omisión CategoriaEspecialSalud
+        // (falla cerrado), y un tipo que revela salud no emite ningún hecho (art. 9 RGPD, EmisorCaducidadesInbound).
+        var seguro = TipoSinSalud("Seguro de responsabilidad civil", 0);
+        var poliza = TipoSinSalud("Póliza de accidentes", 1);
         contexto.TiposDocumento.AddRange(seguro, poliza);
         await contexto.SaveChangesAsync();
 
@@ -181,7 +191,7 @@ public class CaducidadesInboundBajoRuntimeTests
         TipoDocumento? licencia = null;
         if (conDocumentoQueVenceHoy)
         {
-            licencia = new TipoDocumento("Licencia de actividad", null, false, 2, AmbitoAplicacion.Empresa);
+            licencia = TipoSinSalud("Licencia de actividad", 2);
             contexto.TiposDocumento.Add(licencia);
             await contexto.SaveChangesAsync();
             plantilla.AnadirRequisito(licencia, null, atributos);
@@ -216,6 +226,14 @@ public class CaducidadesInboundBajoRuntimeTests
         await contexto.SaveChangesAsync();
 
         _contratoPorTenant[tenantId] = contrato.Id;
+    }
+
+    private static TipoDocumento TipoSinSalud(string nombre, int orden)
+    {
+        var tipo = new TipoDocumento(nombre, null, false, orden, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        tipo.RevelaSalud.Should().BeFalse("con un tipo que revela salud el emisor no emite nada y el test no probaría la emisión");
+        return tipo;
     }
 
     private static async Task<long> ContarAsync(ArnesDeArranqueRuntime arnes, Guid? tenantId, string? tipo)
