@@ -195,7 +195,7 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
         if (!await SeAdmitenAsync(actividadIds, riesgoIds, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(ActividadORiesgoNoValido);
 
-        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteEmpresarialId,actividadIds, riesgoIds);
+        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteEmpresarialId, actividadIds, riesgoIds);
         var exigencias = await ValoradorRequisitoInbound.ExigidosDeUnContratoHipoteticoAsync(
             plantillasContext, tiposContext, centroId, hipotetico, hoy, cancellationToken);
         return Result.Exito(await ComponerAsync(exigencias, centroId, centro.ClienteEmpresarialId, null, hipotetico.Id, pais, cancellationToken));
