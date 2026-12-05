@@ -339,8 +339,11 @@ public class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         if (conLineaInbound)
             contexto.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorDeltaSur",
                 TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow));
-        var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", cifCliente, false, null, null);
-        var contratista = Empresa.CrearComoContraparte("Empresa contratista", cifContratista);
+        // Razón social única por llamada: la razón social de una Empresa no se repite en su Tenant (DatoEmpresaDuplicadoException),
+        // y esta fixture crea varios contratos en el mismo Tenant TCE.
+        var sufijo = Guid.NewGuid().ToString("N")[..8];
+        var cliente = Empresa.CrearComoCliente($"Cliente empresarial titular {sufijo}", cifCliente, false, null, null);
+        var contratista = Empresa.CrearComoContraparte($"Empresa contratista {sufijo}", cifContratista);
         contexto.Empresas.AddRange(cliente, contratista);
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
         contexto.Centros.Add(centro);
