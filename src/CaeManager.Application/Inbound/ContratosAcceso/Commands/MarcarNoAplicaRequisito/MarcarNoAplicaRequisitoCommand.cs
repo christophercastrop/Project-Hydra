@@ -23,8 +23,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplica
 /// <para>
 /// El sujeto concreto no se valida contra el contrato: la asignación del Trabajador o del vehículo vive en el Tenant TEC, que
 /// este Tenant no lee. Uno que no es del contrato no tiene efecto, porque la resolución por capas solo lo aplica a ese sujeto
-/// en ese contrato. El documento de respaldo tiene que ser un Documento operativo del Cliente empresarial del contrato
-/// (<see cref="RespaldoNoAplica"/>).
+/// en ese contrato. El requisito tiene que ser de una plantilla que quien marca ve, con el criterio de las lecturas de
+/// plantillas (<see cref="PlantillaRequisitosAutorizacion"/>); que esté en las capas del contrato aún no se comprueba. El
+/// documento de respaldo tiene que ser un Documento operativo del Cliente empresarial del contrato (<see cref="RespaldoNoAplica"/>).
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -70,9 +71,13 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.ContratoCerrado);
 
-        // El filtro global de Tenant y la RLS acotan las dos lecturas al Tenant actual.
-        var requisito = await plantillasContext.RequisitosPlantilla.AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == request.RequisitoId, cancellationToken);
+        // El filtro global de Tenant y la RLS acotan las dos lecturas al Tenant actual; dentro de él, el requisito tiene que ser
+        // de una plantilla que quien marca ve, con el mismo criterio que las lecturas de plantillas. Uno de una plantilla fuera
+        // de su cartera responde lo mismo que uno que no existe.
+        // shortcut: Marcar no comprueba que el requisito esté en las capas del contrato (un N2 o N3 visible pero ajeno al
+        // contrato se puede marcar y su nivel queda en la fila), se cierra cuando exista «requisitos del contrato hoy» y Marcar
+        // lo exija.
+        var requisito = await RequisitoVisibleAsync(request.RequisitoId, cancellationToken);
         if (requisito is null)
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.RequisitoNoEncontrado);
         if (!await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, contrato.ClienteEmpresarialId, documentosContext, cancellationToken))
@@ -110,6 +115,26 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Exito(excepcion.Id);
+    }
+
+    /// <summary>
+    /// El requisito, si su plantilla es visible para quien marca (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>);
+    /// si no, nulo.
+    /// </summary>
+    private async Task<RequisitoPlantilla?> RequisitoVisibleAsync(Guid requisitoId, CancellationToken cancellationToken)
+    {
+        var filtro = await PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync(alcanceDatos, cancellationToken);
+        if (filtro is null)
+            return null;
+
+        var requisito = await plantillasContext.RequisitosPlantilla.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == requisitoId, cancellationToken);
+        if (requisito is null)
+            return null;
+
+        var plantillaVisible = await PlantillaRequisitosAutorizacion.AplicarA(plantillasContext.PlantillasRequisitos, filtro)
+            .AnyAsync(p => p.Id == requisito.PlantillaId, cancellationToken);
+        return plantillaVisible ? requisito : null;
     }
 
     /// <summary>La clave de Q12: el sujeto concreto o, si no lo hay, todo el contrato.</summary>

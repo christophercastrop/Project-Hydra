@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -147,17 +148,110 @@ public class NoAplicaRequisitoCommandsTests
     [Theory]
     [InlineData("de un Trabajador")]
     [InlineData("de otra Empresa")]
+    [InlineData("de otro Cliente empresarial")]
     public async Task Marcar_con_un_respaldo_que_no_es_del_Cliente_empresarial_del_contrato_responde_como_si_no_existiera(string caso)
     {
         // Un Documento del mismo Tenant fuera de lo que autoriza el contrato (p. ej. un certificado de aptitud de un Trabajador).
-        var ajeno = caso == "de un Trabajador"
-            ? Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca)
-            : Documento.DeEmpresa(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "otro.pdf");
+        var ajeno = caso switch
+        {
+            "de un Trabajador" => Documento.DeTrabajador(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca),
+            "de otra Empresa" => Documento.DeEmpresa(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "otro.pdf"),
+            _ => Documento.DeCliente(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "otro.pdf"),
+        };
         _documentos.ListaDocumentos.Add(ajeno);
 
         var resultado = await Marcar().Handle(Peticion(_convenio, null) with { DocumentoRespaldoId = ajeno.Id }, CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Marcar_con_un_respaldo_anclado_al_Cliente_empresarial_del_contrato_por_ClienteId_se_admite()
+    {
+        // Un Documento de ámbito Cliente del mismo Cliente empresarial del contrato (p. ej. el acta firmada por su PRL).
+        var deCliente = Documento.DeCliente(_cliente, Guid.NewGuid(), new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf");
+        _documentos.ListaDocumentos.Add(deCliente);
+
+        var resultado = await Marcar().Handle(Peticion(_convenio, null) with { DocumentoRespaldoId = deCliente.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _plantillasConsulta.Excepciones.Should().ContainSingle().Which.DocumentoRespaldoId.Should().Be(deCliente.Id);
+    }
+
+    [Theory]
+    [InlineData("sustituido")]
+    [InlineData("eliminado")]
+    public async Task Marcar_con_un_respaldo_que_no_es_un_Documento_operativo_responde_como_si_no_existiera(string caso)
+    {
+        if (caso == "sustituido")
+            Sustituir(_respaldo);
+        else
+            _respaldo.MarcarComoEliminado(_usuario);
+
+        var resultado = await Marcar().Handle(Peticion(_convenio, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Marcar_un_requisito_de_una_plantilla_fuera_de_cartera_responde_como_si_no_existiera()
+    {
+        // Gestor CAE con el Cliente empresarial del contrato y su Centro en cartera, pero no el Centro de otro Cliente empresarial.
+        var plantillaAjena = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var ajeno = Requisito(plantillaAjena, _formacion, OrigenRequisito.Convenio);
+        _plantillas.Plantillas.Add(plantillaAjena);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+
+        var resultado = await Marcar(cartera).Handle(Peticion(ajeno, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo);
+        NadaGuardado();
+        (await Marcar(cartera).Handle(Peticion(_convenio, null), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("la misma cartera ve la plantilla de su Centro");
+    }
+
+    [Fact]
+    public async Task Marcar_sobre_un_Trabajador_con_un_No_aplica_vigente_en_otro_contrato_se_admite()
+    {
+        var trabajador = Guid.NewGuid();
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            Guid.NewGuid(), _convenio, trabajador, "Otra obra", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario, Hoy, null, Hoy));
+
+        var resultado = await Marcar().Handle(Peticion(_convenio, trabajador), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("Q12 compara dentro del mismo contrato");
+        _plantillasConsulta.Excepciones.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Marcar_a_las_23_30_UTC_vale_desde_el_dia_de_negocio_de_Madrid()
+    {
+        // 23:30 UTC del 17/11 son las 00:30 del 18/11 en Madrid: el día de negocio ya es el 18, y uno retirado con fin el 17
+        // ya no está vigente.
+        var reloj = new RelojFijo(new DateTimeOffset(2026, 11, 17, 23, 30, 0, TimeSpan.Zero));
+        var trabajador = Guid.NewGuid();
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, _convenio, trabajador, "Obra anterior", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario,
+            new DateOnly(2026, 11, 2), Hoy, new DateOnly(2026, 11, 2)));
+
+        var resultado = await Marcar(reloj: reloj).Handle(Peticion(_convenio, trabajador), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _plantillasConsulta.Excepciones.Single(e => e.Id == resultado.Valor).VigenteDesde.Should().Be(Hoy.AddDays(1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Marcar_sin_usuario_actual_falla_sin_guardar(bool idVacio)
+    {
+        var usuarioActual = new CurrentUserServiceFalso(idVacio ? Guid.Empty : null);
+
+        var resultado = await Marcar(usuarioActual: usuarioActual).Handle(Peticion(_convenio, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.SinUsuario.Codigo);
         NadaGuardado();
     }
 
@@ -260,6 +354,32 @@ public class NoAplicaRequisitoCommandsTests
     }
 
     [Fact]
+    public async Task Editar_conserva_un_respaldo_ya_sustituido_sin_revalidarlo()
+    {
+        var excepcion = Existente(Hoy);
+        Sustituir(_respaldo);
+
+        var resultado = await Editar().Handle(Edicion(excepcion, Hoy), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        excepcion.DocumentoRespaldoId.Should().Be(_respaldo.Id);
+        excepcion.VigenteHasta.Should().Be(Hoy);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Editar_con_una_version_obsoleta_responde_conflicto_sin_cambiar_nada()
+    {
+        var excepcion = Existente(Hoy);
+
+        var resultado = await Editar().Handle(Edicion(excepcion, Hoy) with { Version = Guid.NewGuid() }, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        excepcion.VigenteHasta.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Editar_sin_la_capacidad_se_deniega_sin_cambiar_nada()
     {
         var excepcion = Existente(Hoy);
@@ -308,9 +428,12 @@ public class NoAplicaRequisitoCommandsTests
 
     private readonly List<EvidenciaInbound> _evidencias = [];
 
-    private MarcarNoAplicaRequisitoCommandHandler Marcar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+    private MarcarNoAplicaRequisitoCommandHandler Marcar(
+        AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, TimeProvider? reloj = null,
+        ICurrentUserService? usuarioActual = null) =>
         new(_contratos, _excepciones, _plantillasConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
-            new CurrentUserServiceFalso(_usuario), new RelojFijo(Ahora), autorizacion ?? new AutorizacionInboundQuePermite());
+            usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
+            autorizacion ?? new AutorizacionInboundQuePermite());
 
     private EditarNoAplicaRequisitoCommandHandler Editar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
         new(_excepciones, _contratos, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, new RelojFijo(Ahora),
@@ -331,6 +454,14 @@ public class NoAplicaRequisitoCommandsTests
             _respaldo.Id, _usuario, desde, null, desde);
         _plantillasConsulta.Excepciones.Add(excepcion);
         return excepcion;
+    }
+
+    // Una versión nueva del mismo Documento ocupa su lugar: el anterior deja de ser operativo.
+    private void Sustituir(Documento documento)
+    {
+        var nuevo = Documento.DeEmpresa(_cliente, documento.TipoDocumentoId, new DateOnly(2026, 11, 10), VigenciaDocumento.NoCaduca, "respaldo-v2.pdf");
+        _documentos.ListaDocumentos.Add(nuevo);
+        documento.SustituirPor(nuevo, MotivoSustitucionDocumento.SubidaNueva, Ahora.UtcDateTime);
     }
 
     private void NadaGuardado()

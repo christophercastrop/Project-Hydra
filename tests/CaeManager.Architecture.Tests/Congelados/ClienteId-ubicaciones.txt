@@ -643,6 +643,9 @@ src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs
 src/CaeManager.Application/Inbound/ContratosAcceso/QueSeLePedira/ObtenerQueSeLePediraInboundQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: clienteIdsVisibles = 3
+# El respaldo de un «No aplica» (B-16, 2026-12-05) acepta también el Documento operativo anclado por Documento.ClienteId al
+# Cliente empresarial del contrato: la columna existe y no hay otro anclaje que leer; no añade columnas ni propiedades.
+src/CaeManager.Application/Inbound/ContratosAcceso/RespaldoNoAplica.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs :: ClienteId = 1
 
 # Plantillas de requisitos (Inbound B-14, 2026-11-15): las columnas nuevas usan ClienteEmpresarialId; queda el alcance de
