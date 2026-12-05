@@ -134,7 +134,12 @@ public static class ParticipanteTecDemoSeeder
                 throw new InvalidOperationException(
                     $"El Tenant «{nombre}» no tiene el marcador de datos de demo: no se le declara el CIF del Tenant propietario.");
 
-            delLote.Add((tenant.Id, nombre, ValidadorIdentificacion.Normalizar(CifDeclaradoDe(nombre))));
+            // Normalizar solo devuelve null si no queda ningún carácter; el CIF determinista de la siembra nunca está vacío,
+            // y si algún día lo estuviera la negativa va aquí, antes de escribir, y no como un CIF vacío en la consulta.
+            var cif = ValidadorIdentificacion.Normalizar(CifDeclaradoDe(nombre))
+                ?? throw new InvalidOperationException(
+                    $"El CIF determinista de la demostración para el Tenant TEC «{nombre}» queda vacío al normalizarlo: no se declara ninguno.");
+            delLote.Add((tenant.Id, nombre, cif));
         }
 
         var cifsDelLote = delLote.Select(t => t.Cif).ToList();

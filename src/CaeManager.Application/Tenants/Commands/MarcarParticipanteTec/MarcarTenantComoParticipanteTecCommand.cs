@@ -126,11 +126,11 @@ public class MarcarTenantComoParticipanteTecCommandHandler(
             // fallo hace que ITransaccionDeComando deshaga y vacíe el contexto: la marca tampoco queda.
             return await cifsPropietario.GuardarDeclarandoAsync(
                     CifPropietarioTenant.Declarar(tenant.Id, request.CifPropietario), ct) switch
-                {
-                    ResultadoDeclaracionCifPropietario.Declarado => Result.Exito(),
-                    ResultadoDeclaracionCifPropietario.CifYaDeclarado => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclarado),
-                    _ => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclaradoEnLaOrganizacion),
-                };
+            {
+                ResultadoDeclaracionCifPropietario.Declarado => Result.Exito(),
+                ResultadoDeclaracionCifPropietario.CifYaDeclarado => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclarado),
+                _ => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclaradoEnLaOrganizacion),
+            };
         }, cancellationToken);
     }
 }
