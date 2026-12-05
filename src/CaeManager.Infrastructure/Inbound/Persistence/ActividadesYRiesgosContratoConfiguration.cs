@@ -8,16 +8,37 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <summary>
 /// Actividades del catálogo base de un contrato de acceso (Q-5), del Tenant TCE. El contrato, del mismo Tenant: FK compuesta.
 /// La Actividad, del catálogo global sin Tenant: FK simple, como en <see cref="PlantillaRequisitosConfiguration"/>.
+/// <para>
+/// Retirar con fecha (B15b-5): los CHECK repiten que el cierre va completo y con motivo, que un fin exige cierre y que el fin no
+/// es anterior al inicio. Que la misma Actividad no valga dos veces el mismo día en un contrato (sin contar las anuladas) y que
+/// el cierre se escriba una sola vez lo añade en SQL la migración <c>RetirarConFechaAjustesYActividadesContrato</c>.
+/// </para>
 /// </summary>
 public class ActividadContratoConfiguration : IEntityTypeConfiguration<ActividadContrato>
 {
     public void Configure(EntityTypeBuilder<ActividadContrato> builder)
     {
-        builder.ToTable("ActividadesContrato");
+        var cerrada = nameof(ActividadContrato.CerradaEnUtc);
+        var motivo = nameof(ActividadContrato.MotivoCierre);
+        var desde = nameof(ActividadContrato.VigenteDesde);
+        var hasta = nameof(ActividadContrato.VigenteHasta);
+        builder.ToTable("ActividadesContrato", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_ActividadesContrato_CierreCompleto",
+                $"(\"{cerrada}\" IS NULL) = (\"{nameof(ActividadContrato.CerradaPorUsuarioId)}\" IS NULL) " +
+                $"AND (\"{cerrada}\" IS NULL) = (\"{motivo}\" IS NULL) " +
+                $"AND (\"{motivo}\" IS NULL OR btrim(\"{motivo}\") <> '')");
+            t.HasCheckConstraint("CK_ActividadesContrato_FinExigeCierre", $"\"{hasta}\" IS NULL OR \"{cerrada}\" IS NOT NULL");
+            t.HasCheckConstraint(
+                "CK_ActividadesContrato_Vigencia", $"\"{hasta}\" IS NULL OR \"{desde}\" IS NULL OR \"{hasta}\" >= \"{desde}\"");
+        });
         builder.HasKey(a => a.Id);
+        builder.Property(a => a.MotivoCierre).HasMaxLength(ActividadContrato.LongitudMaximaMotivoCierre);
 
-        // La misma Actividad, una vez por contrato.
-        builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.ActividadId }).IsUnique();
+        // Búsqueda por contrato y Actividad. Ya no es único: una Actividad cerrada se puede volver a añadir con otro periodo, y
+        // la unicidad por día la da la restricción de exclusión de la migración.
+        builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.ActividadId });
 
         builder.HasOne<ContratoAcceso>().WithMany()
             .HasForeignKey(a => new { a.TenantId, a.ContratoAccesoId })

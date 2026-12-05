@@ -25,6 +25,27 @@ public class LecturaInboundPorParticipacionTests
         return [.. operaciones.Cast<SqlOperation>().Select(o => o.Sql)];
     }
 
+    /// <summary>
+    /// Las sentencias SQL de una migración posterior que redefine <c>app_inbound_tec_requerimientos()</c>. Las de B-15b y el
+    /// segundo corte de X-2 solo reescriben funciones (<see cref="SqlDe"/>). B15b-5 (<see cref="RetirarConFechaAjustesYActividadesContrato"/>)
+    /// cambia además el esquema de sus dos tablas con operaciones de EF: se ignoran solo las de esta lista cerrada, que no
+    /// pueden definir una función, y cualquier otra la pone en rojo.
+    /// </summary>
+    private static List<string> SqlDeLaRedefinicion(Migration migracion, IReadOnlyList<MigrationOperation> operaciones)
+    {
+        if (migracion is not RetirarConFechaAjustesYActividadesContrato)
+            return SqlDe(operaciones);
+
+        Type[] deEsquema =
+        [
+            typeof(AddColumnOperation), typeof(DropColumnOperation), typeof(AddCheckConstraintOperation),
+            typeof(DropCheckConstraintOperation), typeof(CreateIndexOperation), typeof(DropIndexOperation),
+        ];
+        operaciones.Where(o => o is not SqlOperation).Should().OnlyContain(o => deEsquema.Contains(o.GetType()),
+            "B15b-5 solo cambia columnas, CHECK e índices de sus tablas; la función se redefine únicamente con SQL");
+        return [.. operaciones.OfType<SqlOperation>().Select(o => o.Sql)];
+    }
+
     private static string Plano(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
 
     [Fact]
@@ -132,12 +153,13 @@ public class LecturaInboundPorParticipacionTests
                     RegexOptions.IgnoreCase)))
             .Select(t => t.Name);
 
-        // AlineaLecturaRequerimientosTecConCapas (B-15b) y LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
-        // X-2) son posteriores y parten del filtro por participación: lo comprueba la prueba de abajo.
+        // AlineaLecturaRequerimientosTecConCapas (B-15b), LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
+        // X-2) y RetirarConFechaAjustesYActividadesContrato (B15b-5) son posteriores y parten del filtro por participación: lo
+        // comprueba la prueba de abajo.
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
-            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias));
+            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato));
     }
 
     [Fact]
@@ -149,10 +171,14 @@ public class LecturaInboundPorParticipacionTests
         foreach (var migracion in new Migration[]
                  {
                      new AlineaLecturaRequerimientosTecConCapas(), new LecturaRequerimientosTecConInclusionesYEquivalencias(),
+                     new RetirarConFechaAjustesYActividadesContrato(),
                  })
         {
-            var up = SqlDe(migracion.UpOperations).Should().ContainSingle().Subject;
-            var down = SqlDe(migracion.DownOperations).Should().ContainSingle().Subject;
+            // B15b-5 trae además las sentencias de sus dos tablas: cuenta la única que toca la función.
+            static string DeLaFuncion(List<string> sql) =>
+                sql.Where(s => s.Contains("app_inbound_tec_requerimientos", StringComparison.Ordinal)).Should().ContainSingle().Subject;
+            var up = DeLaFuncion(SqlDeLaRedefinicion(migracion, migracion.UpOperations));
+            var down = DeLaFuncion(SqlDeLaRedefinicion(migracion, migracion.DownOperations));
 
             foreach (var sql in new[] { up, down })
             {

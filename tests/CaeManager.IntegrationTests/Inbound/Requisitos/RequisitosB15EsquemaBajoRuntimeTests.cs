@@ -29,7 +29,8 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// un requisito o un tipo de documento de otro Tenant; que los CHECK rechazan lo que el dominio no deja hacer; que solo un
 /// ajuste por clave está vigente cada día; que el bloqueo de pago, el ámbito del documento y el criterio solo los lleva una
 /// inclusión, y el runtime los edita (migración <c>AnadeAtributosPlantillaAInclusionB15b</c>); que el nivel del requisito se propaga al ajuste; y que el país de la Empresa
-/// contratista solo admite dos letras en mayúsculas.
+/// contratista solo admite dos letras en mayúsculas. Lo que cambió B15b-5 (retirar con fecha: anulación, periodo y cierre de
+/// una Actividad, disparadores) lo prueba <c>RetirarConFechaEsquemaBajoRuntimeTests</c>.
 /// </summary>
 public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
 {
@@ -60,6 +61,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     private RequisitoPlantilla _requisitoQueSube = null!;
     private TipoDocumento _tipoX = null!;
     private TipoDocumento _tipoY = null!;
+    private TipoDocumento _tipoDelQueSube = null!;
     private Guid _actividadContrato;
     private Guid _riesgoContrato;
     private Guid _modificacion;
@@ -82,7 +84,8 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (_contratoX, _tipoX, _requisitoX, _requisitoQueSube, var tipoDelQueSube) = await SembrarTceAsync(_tceX.Id, "X");
+        (_contratoX, _tipoX, _requisitoX, _requisitoQueSube, _tipoDelQueSube) = await SembrarTceAsync(_tceX.Id, "X");
+        var tipoDelQueSube = _tipoDelQueSube;
         (_contratoY, _tipoY, _, _, _) = await SembrarTceAsync(_tceY.Id, "Y");
 
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
@@ -153,7 +156,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("ActividadesContrato", null, "ActividadId")]
+    [InlineData("ActividadesContrato", "CerradaEnUtc", "ActividadId")]
     [InlineData("RiesgosContrato", "Validado", "RiesgoId")]
     [InlineData("RiesgosContrato", "Descartado", "DescripcionOtro")]
     [InlineData("AjustesRequisitoContrato", "VigenteHasta", "RequisitoId")]
@@ -162,8 +165,9 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [InlineData("AjustesRequisitoContrato", "AmbitoDocumento", "Entidad")]
     [InlineData("AjustesRequisitoContrato", "Criterio", "NivelOrigenRequisito")]
     public async Task El_runtime_lee_inserta_y_edita_solo_lo_editable_sin_borrar_y_Soporte_no_toca(
-        string tabla, string? editable, string fija)
+        string tabla, string editable, string fija)
     {
+        // Las columnas de retirar con fecha (B15b-5) las detalla RetirarConFechaEsquemaBajoRuntimeTests.
         await using var propietario = await PropietarioAsync();
 
         async Task<bool> Privilegio(string sql, string rol, string objeto)
@@ -181,11 +185,8 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
 
         (await Tabla("cae_app_runtime", "SELECT")).Should().BeTrue();
         (await Tabla("cae_app_runtime", "INSERT")).Should().BeTrue();
-        (await Tabla("cae_app_runtime", "DELETE")).Should().BeFalse("no se borra: retirar es editar (D-23)");
-        if (editable is not null)
-            (await Columna("cae_app_runtime", editable)).Should().BeTrue(editable);
-        else
-            (await Tabla("cae_app_runtime", "UPDATE")).Should().BeFalse("una Actividad del contrato no se edita");
+        (await Tabla("cae_app_runtime", "DELETE")).Should().BeFalse("no se borra: se retira con fecha (D-23, B15b-5)");
+        (await Columna("cae_app_runtime", editable)).Should().BeTrue(editable);
         foreach (var columna in new[] { "Id", "TenantId", "ContratoAccesoId", fija })
             (await Columna("cae_app_runtime", columna)).Should().BeFalse($"{columna}: ni el Tenant, ni la identidad, ni la clave se reescriben");
         foreach (var rol in new[] { "cae_app_soporte", "cae_app_aprovisionamiento" })
@@ -310,19 +311,29 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
             modificacion.Criterio.Should().BeNull();
         }
 
+        // Se edita una inclusión que aún no ha empezado: en una ya empezada los valores no cambian (B15b-5, D-1 a; lo prueba
+        // RetirarConFechaEsquemaBajoRuntimeTests).
+        var futura = AjusteRequisitoContrato.Incluir(
+            _contratoX, _tipoDelQueSube, Inclusion, "Exigencia del contrato", _usuarioX, Hoy.AddDays(5), null, Hoy);
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
-            var inclusion = await contexto.AjustesRequisitoContrato.SingleAsync(a => a.Id == _inclusion);
-            inclusion.EditarInclusion(
-                _tipoX,
-                Inclusion with { BloqueaPago = false, AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro, Criterio = null },
-                "Exigencia del contrato", Hoy, null, Hoy);
+            contexto.AjustesRequisitoContrato.Add(futura);
             await contexto.SaveChangesAsync();
         }
 
         await using (var contexto = Contexto(_tceX.Id, _usuarioX))
         {
-            var editada = await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == _inclusion);
+            var inclusion = await contexto.AjustesRequisitoContrato.SingleAsync(a => a.Id == futura.Id);
+            inclusion.EditarInclusion(
+                _tipoDelQueSube,
+                Inclusion with { BloqueaPago = false, AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro, Criterio = null },
+                "Exigencia del contrato", Hoy.AddDays(5), null, Hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var editada = await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == futura.Id);
             editada.BloqueaPago.Should().BeFalse("el runtime tiene UPDATE de la columna");
             editada.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
             editada.Criterio.Should().BeNull();
@@ -415,10 +426,12 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task La_misma_Actividad_o_el_mismo_riesgo_no_estan_dos_veces_en_un_contrato()
     {
-        foreach (var repetido in new Func<object>[]
+        // La Actividad, por la exclusión sobre su periodo (B15b-5: una cerrada se puede volver a añadir); el riesgo, por el
+        // índice único.
+        foreach (var (repetido, error) in new (Func<object>, string)[]
                  {
-                     () => ActividadContrato.Anadir(_contratoX, _actividad, _usuarioX),
-                     () => RiesgoContrato.Proponer(_contratoX, _riesgo, _usuarioX),
+                     (() => ActividadContrato.Anadir(_contratoX, _actividad, _usuarioX), PostgresErrorCodes.ExclusionViolation),
+                     (() => RiesgoContrato.Proponer(_contratoX, _riesgo, _usuarioX), PostgresErrorCodes.UniqueViolation),
                  })
         {
             await using var contexto = Contexto(_tceX.Id, _usuarioX);
@@ -427,7 +440,7 @@ public class RequisitosB15EsquemaBajoRuntimeTests : IAsyncLifetime
             var fallo = await FluentActions.Awaiting(() => contexto.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
 
             fallo.Which.InnerException.Should().BeOfType<PostgresException>()
-                .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+                .Which.SqlState.Should().Be(error);
         }
     }
 
