@@ -181,10 +181,10 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
         // Un único error para «no existe» y «no lo ves»: como el alta del contrato, no sirve de oráculo de qué Centros hay.
         var centro = await centrosContext.Centros
             .Where(c => c.Id == centroId)
-            .Select(c => new { c.ClienteId })
+            .Select(c => new { ClienteEmpresarialId = c.ClienteId })
             .FirstOrDefaultAsync(cancellationToken);
         if (centro is null
-            || !await ContratoAccesoAutorizacion.VisibleAsync(centro.ClienteId, alcanceDatos, cancellationToken)
+            || !await ContratoAccesoAutorizacion.VisibleAsync(centro.ClienteEmpresarialId, alcanceDatos, cancellationToken)
             || !await alcanceDatos.CentroVisibleAsync(centroId, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(NoEncontrado);
 
@@ -195,10 +195,10 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
         if (!await SeAdmitenAsync(actividadIds, riesgoIds, cancellationToken))
             return Result.Fallo<QueSeLePediraInboundDto>(ActividadORiesgoNoValido);
 
-        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteId, actividadIds, riesgoIds);
+        var hipotetico = new ValoradorRequisitoInbound.ContratoParaCapas(Guid.Empty, centro.ClienteEmpresarialId,actividadIds, riesgoIds);
         var exigencias = await ValoradorRequisitoInbound.ExigidosDeUnContratoHipoteticoAsync(
             plantillasContext, tiposContext, centroId, hipotetico, hoy, cancellationToken);
-        return Result.Exito(await ComponerAsync(exigencias, centroId, centro.ClienteId, null, hipotetico.Id, pais, cancellationToken));
+        return Result.Exito(await ComponerAsync(exigencias, centroId, centro.ClienteEmpresarialId, null, hipotetico.Id, pais, cancellationToken));
     }
 
     /// <summary>
