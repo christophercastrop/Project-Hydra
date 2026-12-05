@@ -82,7 +82,10 @@ public class EmitirCredencialCommandHandler(
         if (await repositorio.ObtenerEmitidaDelTrabajadorAsync(request.TenantOrigenId, request.TrabajadorOrigenId, cancellationToken) is not null)
             return Result.Fallo<Guid>(CredencialAccesoErrores.YaEmitida);
 
-        var credencial = CredencialAcceso.Emitir(sujeto, usuarioId, reloj.GetUtcNow().UtcDateTime);
+        // Un carné perdido se revoca y se emite otro con otra serie (decisiones n.º 12 y 13): la siguiente a la más alta que tuvo.
+        var serieAnterior = await repositorio.ObtenerUltimaSerieDelTrabajadorAsync(
+            request.TenantOrigenId, request.TrabajadorOrigenId, cancellationToken);
+        var credencial = CredencialAcceso.Emitir(sujeto, usuarioId, reloj.GetUtcNow().UtcDateTime, serieAnterior);
         repositorio.Agregar(credencial);
         try
         {

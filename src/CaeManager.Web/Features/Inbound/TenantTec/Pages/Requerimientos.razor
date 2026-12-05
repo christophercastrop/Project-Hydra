@@ -145,6 +145,13 @@
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
 <SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="IrASubir" />
+
+@{
+    // shortcut: el aviso solo sale al abrir Requerimientos, no al entrar en la aplicación; mejorarlo cuando Chris decida la opción (a) sobre ADR-013
+    // Tampoco sale en /inbound/requerimientos/{id}/subir: allí abriría su Modal a la vez que el drawer de subida. Se oculta
+    // sin desmontarlo, porque el router reutiliza la página: al volver conserva el «Más tarde» y no repite la lectura.
+}
+<AvisoContratoNuevoAlInicio Suprimido="@(RequerimientoId != Guid.Empty)" />
 </LimiteDeErrores>
 
 @code {

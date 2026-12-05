@@ -75,9 +75,6 @@
   <data name="AvActividades" xml:space="preserve">
     <value>Actividades</value>
   </data>
-  <data name="AvActivos" xml:space="preserve">
-    <value>Activos</value>
-  </data>
   <data name="AvAsignaA" xml:space="preserve">
     <value>Asigna los </value>
   </data>
@@ -89,9 +86,6 @@
   </data>
   <data name="AvCentroLinea" xml:space="preserve">
     <value>{0} · hasta {1} Trabajadores asignados</value>
-  </data>
-  <data name="AvDocsConocido" xml:space="preserve">
-    <value>Ya le hemos aportado {0} de {1} documentos de la Empresa que pide. {2} los validará.</value>
   </data>
   <data name="AvDocsNuevo" xml:space="preserve">
     <value>Ya tienes {0} de {1} documentos de la Empresa que pide. Al confirmar se le aportarán solos, y {2} los validará.</value>
@@ -105,23 +99,17 @@
   <data name="AvFechaPor" xml:space="preserve">
     <value>El {0}, por {1}</value>
   </data>
-  <data name="AvNotaA" xml:space="preserve">
-    <value>Es la primera vez que este Cliente te da de alta. </value>
-  </data>
   <data name="AvNotaB" xml:space="preserve">
     <value>Confirma que trabajas para él</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> antes de que reciba tus documentos. Solo se te pregunta esta vez: sus contratos siguientes quedarán activos solos.</value>
+    <value> antes de que reciba tus documentos. Al confirmar, sus contratos siguientes quedarán activos solos.</value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendiente de confirmar</value>
   </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisitos</value>
-  </data>
-  <data name="AvSobretitulo" xml:space="preserve">
-    <value>Desde tu última sesión</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Sube tu </value>
@@ -579,9 +567,6 @@
   <data name="QlVacioTitulo" xml:space="preserve">
     <value>Ningún Cliente lee todavía tus documentos</value>
   </data>
-  <data name="Rechazar" xml:space="preserve">
-    <value>Rechazar</value>
-  </data>
   <data name="ReqBuscador" xml:space="preserve">
     <value>Filtrar esta pantalla: requerimiento, Trabajador o vehículo</value>
   </data>
@@ -785,5 +770,197 @@
   </data>
   <data name="VigVigente" xml:space="preserve">
     <value>Vigente</value>
+  </data>
+  <data name="McTitulo" xml:space="preserve">
+    <value>Contratos de acceso</value>
+  </data>
+  <data name="McSubtitulo" xml:space="preserve">
+    <value>Los contratos con los que tus Clientes te dan acceso a sus Centros. Solo un Administrador de tu Empresa contratista puede aceptarlos.</value>
+  </data>
+  <data name="McBuscar" xml:space="preserve">
+    <value>Buscar Cliente o Centro</value>
+  </data>
+  <data name="McFranjaTodos" xml:space="preserve">
+    <value>Todos</value>
+  </data>
+  <data name="McFranjaPendientes" xml:space="preserve">
+    <value>Pendientes de aceptar</value>
+  </data>
+  <data name="McFranjaActivos" xml:space="preserve">
+    <value>Activos</value>
+  </data>
+  <data name="McFranjaFinalizados" xml:space="preserve">
+    <value>Finalizados</value>
+  </data>
+  <data name="McFranjaRechazados" xml:space="preserve">
+    <value>Rechazados</value>
+  </data>
+  <data name="McFranjaEtiqueta" xml:space="preserve">
+    <value>Filtrar por estado</value>
+  </data>
+  <data name="McColCentro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="McColVigencia" xml:space="preserve">
+    <value>Vigencia</value>
+  </data>
+  <data name="McColEstado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="McColAcciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="McClienteSinConfirmar" xml:space="preserve">
+    <value>Cliente nuevo: sin confirmar</value>
+  </data>
+  <data name="McClienteConfirmado" xml:space="preserve">
+    <value>Confirmado</value>
+  </data>
+  <data name="McClienteDeclinado" xml:space="preserve">
+    <value>Declinado</value>
+  </data>
+  <data name="McNumContratos" xml:space="preserve">
+    <value>{0} contratos</value>
+  </data>
+  <data name="McNumContratos1" xml:space="preserve">
+    <value>1 contrato</value>
+  </data>
+  <data name="McPuedesCambiar" xml:space="preserve">
+    <value>puedes cambiar la decisión</value>
+  </data>
+  <data name="McConfirmarCliente" xml:space="preserve">
+    <value>Confirmar Cliente</value>
+  </data>
+  <data name="McAceptarContrato" xml:space="preserve">
+    <value>Aceptar contrato</value>
+  </data>
+  <data name="McConfirmaAntes" xml:space="preserve">
+    <value>Confirma antes al Cliente</value>
+  </data>
+  <data name="McEstadoPendiente" xml:space="preserve">
+    <value>Pendiente de aceptar</value>
+  </data>
+  <data name="McEstadoActivo" xml:space="preserve">
+    <value>Activo</value>
+  </data>
+  <data name="McEstadoSuspendido" xml:space="preserve">
+    <value>Suspendido</value>
+  </data>
+  <data name="McEstadoFinalizado" xml:space="preserve">
+    <value>Finalizado</value>
+  </data>
+  <data name="McEstadoCancelado" xml:space="preserve">
+    <value>Cancelado</value>
+  </data>
+  <data name="McEstadoRechazado" xml:space="preserve">
+    <value>Contrato rechazado</value>
+  </data>
+  <data name="McVigencia" xml:space="preserve">
+    <value>{0} – {1}</value>
+  </data>
+  <data name="McVigenciaDesde" xml:space="preserve">
+    <value>Desde el {0}</value>
+  </data>
+  <data name="McPie" xml:space="preserve">
+    <value>{0} contratos de acceso</value>
+  </data>
+  <data name="McPie1" xml:space="preserve">
+    <value>1 contrato de acceso</value>
+  </data>
+  <data name="McDatosDeLas" xml:space="preserve">
+    <value>Datos de las {0}</value>
+  </data>
+  <data name="McSinResultados" xml:space="preserve">
+    <value>Ningún contrato de acceso coincide con la búsqueda o el filtro.</value>
+  </data>
+  <data name="McVacioTitulo" xml:space="preserve">
+    <value>Todavía no tienes contratos de acceso</value>
+  </data>
+  <data name="McVacioTexto" xml:space="preserve">
+    <value>Cuando un Cliente te dé de alta en un contrato de acceso, aparecerá aquí.</value>
+  </data>
+  <data name="McErrorCargaTitulo" xml:space="preserve">
+    <value>No se han podido cargar los contratos de acceso</value>
+  </data>
+  <data name="McErrorCargaTexto" xml:space="preserve">
+    <value>No hemos perdido nada. Vuelve a intentarlo en unos segundos.</value>
+  </data>
+  <data name="McRecargar" xml:space="preserve">
+    <value>Volver a cargar contratos</value>
+  </data>
+  <data name="McSinPermisoTitulo" xml:space="preserve">
+    <value>No tienes permiso para ver los contratos de acceso</value>
+  </data>
+  <data name="McSinPermisoTexto" xml:space="preserve">
+    <value>Tu usuario no puede ver esta página con el acceso con el que has entrado.</value>
+  </data>
+  <data name="McSinPermisoAviso" xml:space="preserve">
+    <value>Solo un Administrador con cuenta en esta Empresa contratista puede confirmar Clientes y aceptar contratos de acceso. Quien la gestiona desde otra organización ve la lista sin poder decidir.</value>
+  </data>
+  <data name="McAceptarTitulo" xml:space="preserve">
+    <value>¿Aceptar el contrato de {0}?</value>
+  </data>
+  <data name="McAceptarMensaje" xml:space="preserve">
+    <value>El contrato pasa a Activo. Después podrás asignarle Trabajadores.</value>
+  </data>
+  <data name="McDatoCliente" xml:space="preserve">
+    <value>Cliente</value>
+  </data>
+  <data name="McDatoCentro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="McDatoVigencia" xml:space="preserve">
+    <value>Vigencia</value>
+  </data>
+  <data name="McConfirmadoToast" xml:space="preserve">
+    <value>Has confirmado a {0} y has aceptado sus {1} contratos de acceso.</value>
+  </data>
+  <data name="McConfirmadoToast1" xml:space="preserve">
+    <value>Has confirmado a {0} y has aceptado su contrato de acceso.</value>
+  </data>
+  <data name="McConfirmadoToast0" xml:space="preserve">
+    <value>Has confirmado a {0}.</value>
+  </data>
+  <data name="McAceptadoToast" xml:space="preserve">
+    <value>Has aceptado el contrato de {0}.</value>
+  </data>
+  <data name="McErrorNoEncontrado" xml:space="preserve">
+    <value>No encontramos este contrato de acceso entre los tuyos. Vuelve a cargar la página.</value>
+  </data>
+  <data name="McErrorNoPendiente" xml:space="preserve">
+    <value>Este contrato de acceso ya no espera tu respuesta.</value>
+  </data>
+  <data name="McErrorYaConfirmado" xml:space="preserve">
+    <value>Ya habías confirmado a este Cliente.</value>
+  </data>
+  <data name="McErrorALaVez" xml:space="preserve">
+    <value>Alguien de tu organización decidió a la vez. Vuelve a cargar la página.</value>
+  </data>
+  <data name="McErrorConfirmar" xml:space="preserve">
+    <value>No se ha podido confirmar al Cliente. Inténtalo de nuevo.</value>
+  </data>
+  <data name="McErrorAceptar" xml:space="preserve">
+    <value>No se ha podido aceptar el contrato. Inténtalo de nuevo.</value>
+  </data>
+  <data name="McCentroSinNombre" xml:space="preserve">
+    <value>Centro sin nombre disponible</value>
+  </data>
+  <data name="McEnlace" xml:space="preserve">
+    <value>Abrir contratos de acceso</value>
+  </data>
+  <data name="McErrorSinPermiso" xml:space="preserve">
+    <value>No puedes decidir sobre estos contratos de acceso.</value>
+  </data>
+  <data name="McErrorEnNombreDeOtro" xml:space="preserve">
+    <value>Esta decisión solo se toma con tu propia cuenta, no en nombre de otra persona ni desde un acceso de soporte.</value>
+  </data>
+  <data name="McErrorClienteSinContrato" xml:space="preserve">
+    <value>Este Cliente ya no tiene contratos de acceso contigo. Vuelve a cargar la página.</value>
+  </data>
+  <data name="AvVigenciaRango" xml:space="preserve">
+    <value>{0} – {1}</value>
+  </data>
+  <data name="AvVigenciaDesde" xml:space="preserve">
+    <value>Desde el {0}</value>
   </data>
 </root>

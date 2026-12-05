@@ -677,9 +677,13 @@ public static class CredencialesDemoInboundAdministrativa
                     if (evidencia is null)
                         continue; // Sin evidencia Aceptada el producto no la emite; la autoverificación lo cuenta.
 
+                    // La de EmitirCredencialCommand: tras una revocada o caducada, la serie siguiente a la más alta que tuvo.
+                    var serieAnterior = await dbContext.CredencialesAcceso
+                        .Where(c => c.TenantOrigenId == tecId && c.TrabajadorOrigenId == trabajadorId)
+                        .MaxAsync(c => (int?)c.Serie, cancellationToken);
                     dbContext.CredencialesAcceso.Add(CredencialAcceso.Emitir(
                         new CredencialAcceso.Sujeto(tecId, trabajadorId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad),
-                        gestora.Id, ahora));
+                        gestora.Id, ahora, serieAnterior));
                     anadido.Add($"credencial del Trabajador {i + 1} del recorrido");
                 }
 
