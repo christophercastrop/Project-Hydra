@@ -49,11 +49,12 @@ public class RetirarEquivalenciaDocumentalCommandHandler(
         if (plantilla is null || !await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(plantilla, alcanceDatos, cancellationToken))
             return Result.Fallo(EquivalenciaDocumentalErrores.NoEncontrada);
 
-        if (ConcurrenciaOptimista.Verificar(equivalencia, request.Version, "esta equivalencia entre documentos") is { } conflicto)
-            return Result.Fallo(conflicto);
-
+        // Antes de la versión: retirarla le dio una nueva, y quien la retira otra vez con la que leyó antes ya tiene lo que pedía.
         if (!equivalencia.Activa)
             return Result.Exito();
+
+        if (ConcurrenciaOptimista.Verificar(equivalencia, request.Version, "esta equivalencia entre documentos") is { } conflicto)
+            return Result.Fallo(conflicto);
 
         equivalencia.Retirar();
         await unitOfWork.SaveChangesAsync(cancellationToken);

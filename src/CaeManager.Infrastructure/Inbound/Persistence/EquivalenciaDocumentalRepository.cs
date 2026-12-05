@@ -13,8 +13,8 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 public class EquivalenciaDocumentalRepository(CaeManagerDbContext dbContext) : IEquivalenciaDocumentalRepository
 {
     /// <summary>
-    /// Nombre real del índice único filtrado por <c>Activa</c> (AnadeEsquemaRequisitosOla1): PostgreSQL lo trunca a 63
-    /// caracteres y EF le pone la tilde.
+    /// Nombre real del índice único filtrado por <c>Activa</c> (AnadeEsquemaRequisitosOla1): EF, con el límite de 63
+    /// caracteres de PostgreSQL, lo recortó y le puso la tilde al generar la migración.
     /// </summary>
     internal const string IndiceUnaActivaPorTipoYRequisito = "IX_EquivalenciasDocumentales_TenantId_TipoDocumentoId_Requisit~";
 

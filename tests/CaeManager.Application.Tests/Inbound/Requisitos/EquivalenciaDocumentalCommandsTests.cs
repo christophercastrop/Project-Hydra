@@ -252,10 +252,12 @@ public class EquivalenciaDocumentalCommandsTests
     public async Task Retirar_una_ya_retirada_no_cambia_nada()
     {
         var equivalencia = await EquivalenciaGuardada();
+        var leida = equivalencia.Version;
         equivalencia.Retirar();
+        // En la base, retirarla le da una versión nueva (ConcurrenciaOptimistaInterceptor); quien la leyó antes trae la vieja.
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(equivalencia, Guid.NewGuid());
 
-        var resultado = await Retirar().Handle(
-            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+        var resultado = await Retirar().Handle(new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, leida), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -285,8 +287,12 @@ public class EquivalenciaDocumentalCommandsTests
             new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
         var inexistente = await Retirar().Handle(
             new RetirarEquivalenciaDocumentalCommand(Guid.NewGuid(), equivalencia.Version), CancellationToken.None);
+        var conVersionFalsa = await Retirar(fueraDeCartera).Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, Guid.NewGuid()), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
+        conVersionFalsa.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada",
+            "la cartera se mira antes que la versión: un conflicto revelaría que existe fuera de la cartera");
         inexistente.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
         equivalencia.Activa.Should().BeTrue();
         _unitOfWork.VecesGuardado.Should().Be(0);
