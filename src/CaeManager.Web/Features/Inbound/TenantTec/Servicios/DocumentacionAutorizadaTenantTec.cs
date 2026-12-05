@@ -123,7 +123,6 @@ public sealed record AvisoContratoTec(
     string Iniciales,
     DateOnly? Fecha,
     string? Por,
-    bool EsClienteNuevo,
     int Contratos,
     string? Tipo,
     string? Vigencia,
@@ -133,8 +132,11 @@ public sealed record AvisoContratoTec(
     int? DocumentosAportados,
     int? DocumentosPedidos);
 
-/// <summary>Confirmación o rechazo del primer contrato de un Cliente empresarial nuevo.</summary>
-/// <remarks>Con datos reales en <see cref="AvisoContratoTenantTecConBackend"/> (B-09b).</remarks>
+/// <summary>Confirmación del primer contrato de un Cliente empresarial nuevo.</summary>
+/// <remarks>
+/// Con datos reales en <see cref="AvisoContratoTenantTecConBackend"/> (B-09b). No ofrece el rechazo del par mientras la
+/// UI no lo pueda deshacer: <c>DecidirTenantTceCommand</c> con <c>Confirmar: false</c> se repondrá con la reversión.
+/// </remarks>
 public interface IAvisoContratoTenantTec
 {
     bool Disponible { get; }
@@ -142,8 +144,6 @@ public interface IAvisoContratoTenantTec
     Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default);
 
     Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
-
-    Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 }
 
 /// <summary>Sustituto sin datos de antes de B-09b. Ya no se registra; queda para probar el estado sin backend del aviso.</summary>
@@ -155,9 +155,6 @@ public sealed class AvisoContratoTenantTecSinBackend : IAvisoContratoTenantTec
         Task.FromResult<IReadOnlyList<AvisoContratoTec>>([]);
 
     public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Task.FromResult(ResultadoAccionTec.NoDisponible);
-
-    public Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         Task.FromResult(ResultadoAccionTec.NoDisponible);
 }
 

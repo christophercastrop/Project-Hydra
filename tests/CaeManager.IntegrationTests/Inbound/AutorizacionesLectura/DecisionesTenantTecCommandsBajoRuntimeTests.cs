@@ -248,25 +248,26 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     public async Task El_aviso_de_contrato_nuevo_es_del_par_sin_decidir_de_cada_Tenant_TEC_y_se_va_al_decidirlo()
     {
         var deTec = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
-        deTec.Should().ContainSingle().Which.TenantTceId.Should().Be(_tce.Id);
-        deTec[0].Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo([_pendiente, _otroPendiente],
+        deTec.Valor.Should().ContainSingle().Which.TenantTceId.Should().Be(_tce.Id);
+        deTec.Valor[0].Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo([_pendiente, _otroPendiente],
             "el contrato de OTRO_TEC no es del par de TEC");
 
         var deOtro = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
-        deOtro.Should().ContainSingle().Which.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([_conOtroTec]);
+        deOtro.Valor.Should().ContainSingle().Which.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([_conOtroTec]);
 
         (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default), Roles.GestorCae))
-            .Should().BeEmpty("un Gestor CAE del Tenant TEC no decide el par");
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo, "un Gestor CAE del Tenant TEC no decide el par");
         (await EjecutarAsync(_tec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default),
                 tenantDeLaSesion: _otroTec.Id))
-            .Should().BeEmpty("quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+                "quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
             .EsExitoso.Should().BeTrue();
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
-            .Should().BeEmpty("el par ya está decidido y sus contratos ya no esperan");
+            .Valor.Should().BeEmpty("el par ya está decidido y sus contratos ya no esperan");
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
-            .Should().ContainSingle("el par de OTRO_TEC sigue sin decidir");
+            .Valor.Should().ContainSingle("el par de OTRO_TEC sigue sin decidir");
     }
 
     [Fact]

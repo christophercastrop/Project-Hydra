@@ -11,6 +11,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tests.Integraciones;
@@ -422,7 +423,7 @@ public class DecisionesTenantTecHandlersTests
     [Fact]
     public async Task El_aviso_lista_el_par_sin_decidir_con_sus_contratos_pendientes_y_se_va_al_confirmarlo()
     {
-        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().ContainSingle().Subject;
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
         aviso.TenantTceId.Should().Be(_tenantTce);
         aviso.Nombre.Should().Be("Cliente S.A.");
         aviso.Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
@@ -432,7 +433,7 @@ public class DecisionesTenantTecHandlersTests
         _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
         (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default)).EsExitoso.Should().BeTrue();
 
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty("el par ya está decidido");
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty("el par ya está decidido");
     }
 
     [Fact]
@@ -441,7 +442,7 @@ public class DecisionesTenantTecHandlersTests
         (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default)).EsExitoso.Should().BeTrue();
 
         _decisor.Llamadas.Should().BeEmpty("el rechazo de un contrato es final y el del par no: el aviso no rechaza contratos");
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty("un par decidido no vuelve a avisar");
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty("un par decidido no vuelve a avisar");
     }
 
     [Fact]
@@ -453,7 +454,7 @@ public class DecisionesTenantTecHandlersTests
             Contrato(_tenantPropio, "PendienteDeConfirmar"),
         ]);
 
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty(
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty(
             "solo avisa un contrato Pendiente de confirmar de un Tenant TCE ajeno; el rechazado es final y no se vuelve a preguntar");
     }
 
@@ -464,7 +465,7 @@ public class DecisionesTenantTecHandlersTests
         _lector.Contratos.Add(pendienteDeOtro);
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow.AddDays(-1)));
 
-        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().ContainSingle().Subject;
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
         aviso.TenantTceId.Should().Be(_otroTce);
         aviso.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([pendienteDeOtro.ContratoAccesoId]);
     }
@@ -482,7 +483,7 @@ public class DecisionesTenantTecHandlersTests
         _cuentas.Con(id, tenantDelOperador);
         var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, tenantDelOperador);
 
-        (await Avisos(operador).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty();
+        (await Avisos(operador).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo);
 
         _cuentas.Consultas.Should().Be(0, "la sesión de otro Tenant se niega antes de consultar la cuenta");
         _lector.Llamadas.Should().Be(0);
@@ -496,22 +497,58 @@ public class DecisionesTenantTecHandlersTests
     {
         var usuario = new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen, _tenantPropio);
 
-        (await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty();
+        (await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
         _lector.Llamadas.Should().Be(0);
     }
 
     [Fact]
     public async Task Sin_ParticipanteTec_con_Sesion_Privilegiada_o_bajo_impersonacion_no_hay_aviso()
     {
-        (await Avisos(puerta: new PuertaQueNiega()).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty();
+        (await Avisos(puerta: new PuertaQueNiega()).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
 
         var actor = new ActorFijo(new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.Normal, null));
-        (await Avisos(actor: actor).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty();
+        (await Avisos(actor: actor).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
 
         _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Should().BeEmpty();
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo);
 
         _lector.Llamadas.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Con encargo no pleno, la Query (área AutorizacionesLectura) está excluida del encargo: como responde un Result,
+    /// <see cref="ExclusionesDelEncargoBehavior{TRequest,TResponse}"/> devuelve el fallo en vez de lanzar, y no llega a leer.
+    /// Con encargo pleno pasa al handler, que la sigue negando a quien no tiene cuenta Administrador del propio Tenant TEC.
+    /// </summary>
+    [Fact]
+    public async Task Por_el_pipeline_con_encargo_no_pleno_la_Query_responde_el_fallo_sin_lanzar_ni_leer()
+    {
+        var encargo = Guid.NewGuid();
+        var handler = Avisos();
+        var noPleno = new ExclusionesDelEncargoBehavior<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>(
+            new EncargoFijo(encargo, pleno: false));
+
+        var respuesta = await noPleno.Handle(
+            new ObtenerAvisosContratoNuevoQuery(), ct => handler.Handle(new ObtenerAvisosContratoNuevoQuery(), ct), CancellationToken.None);
+
+        respuesta.Error.Codigo.Should().Be(ErroresEncargoAdministracion.ActoExcluido.Codigo);
+        _lector.Llamadas.Should().Be(0);
+
+        var pleno = new ExclusionesDelEncargoBehavior<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>(
+            new EncargoFijo(encargo, pleno: true));
+        (await pleno.Handle(new ObtenerAvisosContratoNuevoQuery(), ct => handler.Handle(new ObtenerAvisosContratoNuevoQuery(), ct), CancellationToken.None))
+            .Valor.Should().ContainSingle("con encargo pleno pasa al handler, y aquí quien pide es Administrador con cuenta propia");
+    }
+
+    private sealed class EncargoFijo(Guid encargo, bool pleno) : IEncargoDeAdministracionActual
+    {
+        public Task<Guid?> EncargoQueElevaAsync() => Task.FromResult<Guid?>(encargo);
+
+        public Guid? EncargoDeLaUltimaResolucion(Guid asignacionOperacionId) => encargo;
+
+        public Task<Guid?> EncargoPlenoAsync() => Task.FromResult<Guid?>(pleno ? encargo : null);
+
+        public bool EncargoPlenoDeLaUltimaResolucion(Guid asignacionOperacionId) => pleno;
     }
 
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────

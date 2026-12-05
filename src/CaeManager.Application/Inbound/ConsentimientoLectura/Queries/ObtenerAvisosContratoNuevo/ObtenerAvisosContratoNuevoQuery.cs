@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,12 +28,17 @@ public sealed record AvisoContratoNuevoDto(Guid TenantTceId, string? Nombre, IRe
 /// <para>
 /// Misma autoridad que <c>DecidirTenantTceCommand</c> (<see cref="AutoridadDecisionTenantTec"/>, B9-2): solo un
 /// Administrador con cuenta del propio Tenant TEC, sin Sesión Privilegiada ni impersonación. El Administrador de un
-/// Operador CAE externo, ni con encargo pleno, no recibe el aviso porque no puede responderlo. Para cualquier otro, una
-/// lista vacía, sin leer los contratos vinculados.
+/// Operador CAE externo, ni con encargo pleno, no recibe el aviso porque no puede responderlo. Para cualquier otro, el
+/// fallo de esa autoridad, sin leer los contratos vinculados.
+/// </para>
+/// <para>
+/// Responde un <see cref="Result{T}"/> para que <see cref="ExclusionesDelEncargoBehavior{TRequest,TResponse}"/> (área
+/// AutorizacionesLectura, excluida del encargo no pleno) devuelva su fallo en vez de lanzar
+/// <see cref="ActoExcluidoDelEncargoException"/>: la pantalla trata cualquier fallo como «sin avisos».
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerAvisosContratoNuevoQuery : IRequest<IReadOnlyList<AvisoContratoNuevoDto>>;
+public record ObtenerAvisosContratoNuevoQuery : IRequest<Result<IReadOnlyList<AvisoContratoNuevoDto>>>;
 
 public class ObtenerAvisosContratoNuevoQueryHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -43,23 +49,25 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
     IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
     IConsentimientoLecturaQueryContext contexto)
-    : IRequestHandler<ObtenerAvisosContratoNuevoQuery, IReadOnlyList<AvisoContratoNuevoDto>>
+    : IRequestHandler<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>
 {
     private const string Pendiente = "PendienteDeConfirmar";
 
-    public async Task<IReadOnlyList<AvisoContratoNuevoDto>> Handle(
+    public async Task<Result<IReadOnlyList<AvisoContratoNuevoDto>>> Handle(
         ObtenerAvisosContratoNuevoQuery request, CancellationToken cancellationToken)
     {
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
             autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
-        if (autoridad.EsFallido || tenantActual.TenantId is not { } tenantPropio)
-            return [];
+        if (autoridad.EsFallido)
+            return Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(autoridad.Error);
+        if (tenantActual.TenantId is not { } tenantPropio)
+            return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
         var pendientes = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
             .Where(c => c.Estado == Pendiente && c.TenantTceId != tenantPropio)
             .ToList();
         if (pendientes.Count == 0)
-            return [];
+            return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
         var decididos = (await contexto.ConfirmacionesTenantTce
                 .Where(c => c.SustituidaEnUtc == null)
@@ -67,7 +75,7 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        return pendientes
+        IReadOnlyList<AvisoContratoNuevoDto> avisos = pendientes
             .Where(c => !decididos.Contains(c.TenantTceId))
             .GroupBy(c => c.TenantTceId)
             .Select(g => new AvisoContratoNuevoDto(
@@ -78,5 +86,6 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
                     .ToList()))
             .OrderBy(a => a.Contratos[0].FechaInicio).ThenBy(a => a.TenantTceId)
             .ToList();
+        return Result.Exito(avisos);
     }
 }

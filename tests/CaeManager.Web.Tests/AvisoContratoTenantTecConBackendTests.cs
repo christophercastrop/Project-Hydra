@@ -1,9 +1,11 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
@@ -20,8 +22,8 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// El aviso de contrato nuevo con datos reales (B-09b): el adaptador traduce la Query sin inventar lo que la lectura
-/// vinculada no da, Confirmar y Rechazar van a <see cref="DecidirTenantTceCommand"/> (rechazar el par, nunca un contrato
-/// concreto, cuyo rechazo es final), y el aviso de la página de entrada enseña uno a uno los pendientes.
+/// vinculada no da, trata una lectura denegada como «sin avisos», Confirmar va a <see cref="DecidirTenantTceCommand"/> (nunca a
+/// un contrato concreto) y no hay camino a Rechazar, y el aviso enseña uno a uno los pares sin decidir.
 /// </summary>
 public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 {
@@ -65,8 +67,8 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
         avisos.Should().HaveCount(2);
         var delta = avisos[0];
-        (delta.ClienteEmpresarialId, delta.Cliente, delta.Iniciales, delta.Contratos, delta.EsClienteNuevo)
-            .Should().Be((Tce, "Logística Delta Sur S.A.", "LD", 3, true));
+        (delta.ClienteEmpresarialId, delta.Cliente, delta.Iniciales, delta.Contratos)
+            .Should().Be((Tce, "Logística Delta Sur S.A.", "LD", 3));
         delta.Vigencia.Should().Be("01/12/2026 – 30/11/2027");
         delta.Centros.Select(c => c.Nombre).Should().Equal(["Planta Norte"], "un Centro sin nombre no se inventa y no se repite");
         (delta.Fecha, delta.Por, delta.Tipo, delta.Actividades, delta.Entran, delta.DocumentosAportados, delta.DocumentosPedidos)
@@ -77,18 +79,36 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         avisos[1].Vigencia.Should().Be("Desde el 15/12/2026");
     }
 
+    [Theory]
+    [MemberData(nameof(LecturasDenegadas))]
+    public async Task Una_lectura_denegada_es_sin_avisos_y_no_un_error(string codigo)
+    {
+        var mediador = new MediatorFalso { Lectura = Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(Error.Crear(codigo, "no")) };
+
+        (await Adaptador(mediador).PendientesAsync()).Should().BeEmpty();
+    }
+
+    public static TheoryData<string> LecturasDenegadas() => new()
+    {
+        // B9-2: quien opera el Tenant TEC desde otro Tenant, con encargo pleno incluido.
+        DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+        // Un Gestor CAE del propio Tenant TEC.
+        AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+        // El encargo no pleno, que ExclusionesDelEncargoBehavior corta antes del handler.
+        ErroresEncargoAdministracion.ActoExcluido.Codigo,
+    };
+
     [Fact]
-    public async Task Confirmar_y_Rechazar_deciden_el_par_con_el_Command_real_y_nunca_un_contrato_concreto()
+    public async Task Confirmar_decide_el_par_con_el_Command_real_y_no_hay_camino_a_rechazarlo()
     {
         var mediador = new MediatorFalso();
-        var adaptador = Adaptador(mediador);
 
-        (await adaptador.ConfirmarAsync(Tce)).Should().Be(ResultadoAccionTec.Hecho);
-        (await adaptador.RechazarAsync(OtroTce)).Should().Be(ResultadoAccionTec.Hecho);
+        (await Adaptador(mediador).ConfirmarAsync(Tce)).Should().Be(ResultadoAccionTec.Hecho);
 
-        mediador.Enviados.Should().Equal(new DecidirTenantTceCommand(Tce, true), new DecidirTenantTceCommand(OtroTce, false));
-        mediador.Enviados.Should().NotContain(e => e is DecidirContratoAccesoTecCommand,
-            "el rechazo de un contrato concreto es final y el aviso solo rechaza el par, que se puede revertir");
+        mediador.Enviados.Should().Equal(new DecidirTenantTceCommand(Tce, true));
+        mediador.Enviados.Should().NotContain(e => e is DecidirContratoAccesoTecCommand, "el rechazo de un contrato concreto es final");
+        typeof(IAvisoContratoTenantTec).GetMethods().Select(m => m.Name).Should().NotContain(n => n.Contains("Rechazar"),
+            "el rechazo del par no se ofrece mientras la UI no lo pueda deshacer");
     }
 
     [Theory]
@@ -98,7 +118,6 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         var mediador = new MediatorFalso { Resultado = Result.Fallo<DecisionTenantTceDto>(Error.Crear(codigo, "no")) };
 
         (await Adaptador(mediador).ConfirmarAsync(Tce)).Should().Be(ResultadoAccionTec.Error);
-        (await Adaptador(mediador).RechazarAsync(Tce)).Should().Be(ResultadoAccionTec.Error);
     }
 
     public static TheoryData<string> Denegaciones() => new()
@@ -117,7 +136,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     public void El_aviso_con_lo_que_da_la_lectura_omite_las_filas_sin_dato_en_vez_de_dejarlas_vacias()
     {
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
-        var aviso = new AvisoContratoTec(Tce, "Logística Delta Sur S.A.", "LD", null, null, true, 2, null, "Desde el 01/12/2026",
+        var aviso = new AvisoContratoTec(Tce, "Logística Delta Sur S.A.", "LD", null, null, 2, null, "Desde el 01/12/2026",
             null, null, [new CentroAvisoTec("Planta Norte", null, null, null, [])], null, null);
 
         var dialogo = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, aviso).Add(x => x.Visible, true)).Find("[role=dialog]");
@@ -127,13 +146,13 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         dialogo.TextContent.Should().Contain("Planta Norte");
         dialogo.QuerySelectorAll("dt").Select(d => d.TextContent).Should().Equal(["Vigencia"]);
         dialogo.TextContent.Should().NotContain("requisitos").And.NotContain("documentos de la Empresa").And.NotContain(", por ");
-        Botones(dialogo).Should().Contain(["Rechazar", "Más tarde", "Confirmar"]);
+        Botones(dialogo).Should().Contain(["Más tarde", "Confirmar"]).And.NotContain("Rechazar");
     }
 
-    // ---- Aviso en la página de entrada --------------------------------------------------------------------------------
+    // ---- Aviso que engancha Requerimientos ----------------------------------------------------------------------------------
 
     [Fact]
-    public void Al_entrar_se_responde_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
+    public void Al_entrar_se_confirma_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
     {
         var avisos = new AvisosEnCola(Aviso(Tce, "Logística Delta Sur S.A."), Aviso(OtroTce, "Frío Industrial Cierzo S.L."));
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
@@ -156,10 +175,10 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
         var cut = Render<AvisoContratoNuevoAlInicio>();
 
-        Boton(cut, "Rechazar").Click();
+        Boton(cut, "Confirmar").Click();
 
         cut.Find("[role=dialog]").TextContent.Should().Contain("No se ha podido registrar tu respuesta.");
-        avisos.Llamadas.Should().Equal($"rechazar:{Tce}");
+        avisos.Llamadas.Should().Equal($"confirmar:{Tce}");
     }
 
     [Fact]
@@ -171,7 +190,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     private static AvisoContratoTec Aviso(Guid id, string cliente) =>
-        new(id, cliente, "XX", null, null, true, 1, null, "Desde el 01/12/2026", null, null, [], null, null);
+        new(id, cliente, "XX", null, null, 1, null, "Desde el 01/12/2026", null, null, [], null, null);
 
     private static List<string> Botones(IElement dialogo) =>
         dialogo.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
@@ -194,17 +213,12 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
             Llamadas.Add($"confirmar:{clienteEmpresarialId}");
             return Task.FromResult(Respuesta);
         }
-
-        public Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
-        {
-            Llamadas.Add($"rechazar:{clienteEmpresarialId}");
-            return Task.FromResult(Respuesta);
-        }
     }
 
     private sealed class MediatorFalso : IMediator
     {
         public IReadOnlyList<AvisoContratoNuevoDto> Avisos { get; init; } = [];
+        public Result<IReadOnlyList<AvisoContratoNuevoDto>>? Lectura { get; init; }
         public Result<DecisionTenantTceDto> Resultado { get; init; } =
             Result.Exito(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 0));
         public List<object> Enviados { get; } = [];
@@ -212,7 +226,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerAvisosContratoNuevoQuery)
-                return Task.FromResult((TResponse)(object)Avisos);
+                return Task.FromResult((TResponse)(object)(Lectura ?? Result.Exito(Avisos)));
             Enviados.Add(request);
             return Task.FromResult((TResponse)(object)Resultado);
         }

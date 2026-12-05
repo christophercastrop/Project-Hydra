@@ -145,6 +145,11 @@
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
 <SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="IrASubir" />
+
+@{
+    // shortcut: el aviso solo sale al abrir Requerimientos, no al entrar en la aplicación; mejorarlo cuando Chris decida la opción (a) sobre ADR-013
+}
+<AvisoContratoNuevoAlInicio />
 </LimiteDeErrores>
 
 @code {

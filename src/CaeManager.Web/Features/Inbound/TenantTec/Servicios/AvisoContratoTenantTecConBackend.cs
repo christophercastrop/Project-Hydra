@@ -8,8 +8,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
 /// El aviso de contrato nuevo con datos reales (B-09b, PLAN-B09 § aviso de contrato nuevo): lee los Tenants TCE que esperan
-/// la confirmación del par por <see cref="ObtenerAvisosContratoNuevoQuery"/> y responde con <see cref="DecidirTenantTceCommand"/>.
+/// la confirmación del par por <see cref="ObtenerAvisosContratoNuevoQuery"/> y confirma con <see cref="DecidirTenantTceCommand"/>.
 /// La autoridad la deciden los handlers (solo un Administrador con cuenta del propio Tenant TEC, B9-2); aquí solo se traduce.
+/// Una lectura denegada (quien no es ese Administrador, o el encargo no pleno) se trata como «sin avisos»: no es un error
+/// que registrar, es que esa persona no decide el par.
 /// </summary>
 /// <remarks>
 /// La lectura vinculada de los contratos (<c>app_inbound_tec_contratos_vinculados</c>) da el Tenant TCE, el Centro y las
@@ -25,19 +27,12 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IString
     public async Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
     {
         var avisos = await mediator.Send(new ObtenerAvisosContratoNuevoQuery(), ct);
-        return avisos.Select(Traducir).ToList();
+        return avisos.EsExitoso ? avisos.Valor.Select(Traducir).ToList() : [];
     }
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
     public async Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         (await mediator.Send(new DecidirTenantTceCommand(clienteEmpresarialId, Confirmar: true), ct)).EsExitoso
-            ? ResultadoAccionTec.Hecho
-            : ResultadoAccionTec.Error;
-
-    /// <summary>Rechaza el par, que se puede revertir; no rechaza ningún contrato concreto, cuyo rechazo sería final.</summary>
-    /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
-    public async Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        (await mediator.Send(new DecidirTenantTceCommand(clienteEmpresarialId, Confirmar: false), ct)).EsExitoso
             ? ResultadoAccionTec.Hecho
             : ResultadoAccionTec.Error;
 
@@ -55,7 +50,6 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IString
             Iniciales(cliente),
             Fecha: null,
             Por: null,
-            EsClienteNuevo: true,
             aviso.Contratos.Count,
             Tipo: null,
             vigencia,
