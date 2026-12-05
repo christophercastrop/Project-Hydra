@@ -11,6 +11,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Senales;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -261,6 +262,55 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
         await SenalarAsync(_tec.Id, _usuarioTec, _deEmpresa);
         // Mata: un índice único sin el filtro de ProcesadaEnUtc (una subida posterior ya no avisaría).
         (await SenalesAsync()).Where(s => s.TenantId == _tce.Id).Select(s => s.Procesada).Should().BeEquivalentTo([true, false]);
+    }
+
+    [Fact]
+    public async Task El_senalizador_de_la_subida_avisa_solo_por_los_contratos_que_leen_el_Documento_sin_duplicar_y_el_Tenant_TEC_no_lo_ve()
+    {
+        // B-12: lo que emite SubirDocumentoRequerimientoTecCommandHandler tras crear o renovar, bajo el runtime del Tenant TEC.
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+        {
+            var senalizador = new SenalizadorInboundEnBase(contexto);
+            await senalizador.SenalarDocumentoSubidoAsync(_deAna);
+            await senalizador.SenalarDocumentoSubidoAsync(_deAna);
+            await senalizador.SenalarDocumentoSubidoAsync(_deLuis);
+        }
+
+        // Mata: pasar el Tenant TCE desde C# o un SQL propio que no use la función (avisaría por el contrato Pendiente, sin
+        // C3, o por Luis, sin asignar), o no apoyarse en su idempotencia (dos señales del mismo Documento).
+        (await SenalesAsync()).Should().BeEquivalentTo(new[]
+        {
+            new Senal(_tce.Id, _tec.Id, _contrato, DocumentoSubido, _deAna, false),
+            new Senal(_otroTce.Id, _tec.Id, _deOtroTce, DocumentoSubido, _deAna, false),
+        });
+        (await ContarAsync(_tce.Id, _usuarioTce, "SenalesInbound")).Should().Be(1);
+        (await ContarAsync(_tec.Id, _usuarioTec, "SenalesInbound")).Should().Be(0, "el Tenant TEC no ve a quién avisó");
+    }
+
+    [Fact]
+    public async Task Dentro_de_una_transaccion_un_fallo_de_la_senal_no_aborta_lo_que_el_llamante_ya_escribio()
+    {
+        // Como propietario, sin contexto firmado: la función falla con 42501. Sin el SAVEPOINT, PostgreSQL abortaría la
+        // transacción y el tipo de documento escrito antes no se confirmaría.
+        var tipo = new TipoDocumento("Tipo escrito antes de la señal", null, false, 3, AmbitoAplicacion.Empresa,
+            sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            contexto.TiposDocumento.Add(tipo);
+            await contexto.SaveChangesAsync();
+
+            (await FluentActions.Awaiting(() => new SenalizadorInboundEnBase(contexto).SenalarDocumentoSubidoAsync(_deEmpresa))
+                .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
+
+            // Mata: quitar el SAVEPOINT (esta sentencia fallaría con 25P02, transacción abortada).
+            (await contexto.TiposDocumento.CountAsync(t => t.Id == tipo.Id)).Should().Be(1);
+            await transaccion.CommitAsync();
+        }
+
+        await using (var contexto = Contexto(_tec.Id))
+            (await contexto.TiposDocumento.CountAsync(t => t.Id == tipo.Id)).Should().Be(1);
+        (await SenalesAsync()).Should().BeEmpty();
     }
 
     [Fact]
