@@ -211,7 +211,7 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
-    public async Task Tras_revocar_se_puede_emitir_otra_en_serie_uno()
+    public async Task Tras_revocar_se_puede_emitir_otra_con_la_serie_siguiente()
     {
         var primera = await EmitidaAsync();
         (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None))
@@ -223,7 +223,8 @@ public class CredencialesAccesoTests
         _repositorio.Credenciales.Should().HaveCount(2);
         _repositorio.Credenciales.Count(c => c.Estado == EstadoCredencialAcceso.Emitida).Should().Be(1,
             "el índice único parcial limita las Emitidas, no el histórico");
-        _repositorio.Credenciales.Single(c => c.Id == segunda.Valor).Serie.Should().Be(1);
+        _repositorio.Credenciales.Single(c => c.Id == segunda.Valor).Serie.Should().Be(2,
+            "decisiones n.º 12 y 13: la credencial nueva no repite la serie de la revocada");
     }
 
     [Fact]
