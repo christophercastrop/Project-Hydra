@@ -23,7 +23,8 @@
     Plaza de compilacion (solo en la maquina de desarrollo, nunca en CI): si existe el modulo
     %USERPROFILE%\.claude\scripts\PlazaCompilacion.ps1 (o el que diga HYDRA_PLAZA_COMPILACION) y no hay CI
     (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 se hacen con una de las 4 plazas de la maquina (mutex
-    Global\HydraCompilacion-1..4) y con -maxcpucount:4 en restore, build y test. Los procesos van en prioridad
+    Global\HydraCompilacion-1..4) y con -maxcpucount:4 en restore, build y test; en los tests, ademas,
+    xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
     que corre en Normal, BelowNormal dejaria sin CPU a quien lo usa; por defecto, Normal). Imprime
     PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, el arbol esta
@@ -246,6 +247,20 @@ function Assert-ComandoPermitido([string]$Comando) {
     }
 }
 
+function Get-ArgumentosXunitEnPlaza([bool]$ModoPlaza, [int]$Nucleos, [int]$Plazas = 4) {
+    # -maxcpucount limita los nodos de MSBuild, no los hilos de xUnit: sin esto cada preflight en plaza corre
+    # sus tests con tantos hilos como nucleos (xUnit 2, sin xunit.runner.json en Application ni Web), y con 4
+    # plazas ocupadas la maquina tiene 4 veces mas hilos de test que nucleos. Los tests con una guarda de tiempo
+    # real (WaitFor* de bUnit, WaitAsync) caducaban entonces sin que el codigo fallara. Con plaza, cada preflight
+    # usa su parte de los nucleos; sin plaza (CI o sin modulo), nada cambia. Va al final del comando: todo lo
+    # que sigue a `--` son RunSettings (la misma sintaxis que el bloque de integracion de ci.yml). Suelo de 2
+    # hilos: con 1 solo, un test que bloquee su hilo esperando una continuacion del mismo contexto colgaria la
+    # corrida entera (hipotesis de la revision, no observada; en la ROG, 16 / 4 = 4 y el suelo no actua).
+    if (-not $ModoPlaza) { return '' }
+    $hilos = [int][Math]::Max(2, [Math]::Floor($Nucleos / [Math]::Max(1, $Plazas)))
+    return " -- xUnit.MaxParallelThreads=$hilos"
+}
+
 function Resolve-RemotoDelRepositorio([object[]]$Remotos) {
     # Remoto contra el que se mide todo (frescura, diff del cuerpo, rama empujada para la Dell). Desde
     # 2026-11-30 el repositorio vive en christophercastrop/Project-Hydra y `origin` de los clones de la ROG
@@ -319,6 +334,7 @@ if (-not $enCi) {
     }
 }
 $mcpu = if ($modoPlaza) { ' -maxcpucount:4' } else { '' }
+$argsXunit = Get-ArgumentosXunitEnPlaza $modoPlaza ([Environment]::ProcessorCount)
 $prioridadBaja = $modoPlaza -and ($env:HYDRA_BLD_PRIORIDAD_BAJA -eq '1')
 
 function Write-Resumen([int]$Codigo, [string]$Causa) {
@@ -556,7 +572,7 @@ try {
             @('Tests de Application', 'tests/CaeManager.Application.Tests'),
             @('Tests de Architecture (ratchets)', 'tests/CaeManager.Architecture.Tests'),
             @('Tests de Web (bUnit)', 'tests/CaeManager.Web.Tests'))) {
-        Invoke-Paso $par[0] (("dotnet test {0} --no-restore -nodeReuse:false" -f $par[1]) + $mcpu) -EsTest
+        Invoke-Paso $par[0] (("dotnet test {0} --no-restore -nodeReuse:false" -f $par[1]) + $mcpu + $argsXunit) -EsTest
     }
 }
 finally {
