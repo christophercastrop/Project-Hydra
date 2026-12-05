@@ -9073,6 +9073,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("AnadidaPorUsuarioId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("CerradaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CerradaPorUsuarioId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
@@ -9088,6 +9094,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<bool>("EstaEliminado")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("MotivoCierre")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -9095,14 +9105,26 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("VigenteDesde")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActividadId");
 
-                    b.HasIndex("TenantId", "ContratoAccesoId", "ActividadId")
-                        .IsUnique();
+                    b.HasIndex("TenantId", "ContratoAccesoId", "ActividadId");
 
-                    b.ToTable("ActividadesContrato", (string)null);
+                    b.ToTable("ActividadesContrato", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ActividadesContrato_CierreCompleto", "(\"CerradaEnUtc\" IS NULL) = (\"CerradaPorUsuarioId\" IS NULL) AND (\"CerradaEnUtc\" IS NULL) = (\"MotivoCierre\" IS NULL) AND (\"MotivoCierre\" IS NULL OR btrim(\"MotivoCierre\") <> '')");
+
+                            t.HasCheckConstraint("CK_ActividadesContrato_FinExigeCierre", "\"VigenteHasta\" IS NULL OR \"CerradaEnUtc\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_ActividadesContrato_Vigencia", "\"VigenteHasta\" IS NULL OR \"VigenteDesde\" IS NULL OR \"VigenteHasta\" >= \"VigenteDesde\"");
+                        });
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound", b =>
@@ -9691,6 +9713,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<DateTime?>("AnuladoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AnuladoPorUsuarioId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("AutorUsuarioId")
                         .HasColumnType("uuid");
 
@@ -9734,6 +9762,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<string>("Motivo")
                         .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MotivoAnulacion")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -9783,6 +9815,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("AjustesRequisitoContrato", null, t =>
                         {
                             t.HasCheckConstraint("CK_AjustesRequisitoContrato_AmbitoDocumento", "\"AmbitoDocumento\" IN ('GeneralTec', 'EspecificoTce', 'EspecificoCentro')");
+
+                            t.HasCheckConstraint("CK_AjustesRequisitoContrato_AnulacionCompleta", "(\"AnuladoEnUtc\" IS NULL) = (\"AnuladoPorUsuarioId\" IS NULL) AND (\"AnuladoEnUtc\" IS NULL) = (\"MotivoAnulacion\" IS NULL) AND (\"MotivoAnulacion\" IS NULL OR btrim(\"MotivoAnulacion\") <> '')");
 
                             t.HasCheckConstraint("CK_AjustesRequisitoContrato_AtributosDeInclusion", "(\"Clase\" = 'Incluir') = (\"BloqueaPago\" IS NOT NULL) AND (\"Clase\" = 'Incluir') = (\"AmbitoDocumento\" IS NOT NULL) AND (\"Clase\" = 'Incluir' OR \"Criterio\" IS NULL)");
 
