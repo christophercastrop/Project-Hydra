@@ -272,12 +272,15 @@ public static class InboundDemoAdministrativa
         // Con la identidad de bootstrap, como en el arranque: la línea Inbound del Tenant TCE (D10 y DN-7) y, como en el
         // piloto Outbound, la delegación de soporte —apagada— y el backfill de asignaciones de los Tenants recién creados.
         // En el mismo contexto, el marcador de Tenant TEC participante (D3) de los tres Tenants TEC: el trigger
-        // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario.
+        // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario. Y la confirmación,
+        // en nombre del Tenant TCE, de las asignaciones que el lote acaba de sembrar: nacen pendientes y cae_app_runtime no
+        // tiene UPDATE sobre su estado.
         int tenantsTecMarcados;
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
         {
             await LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap, logger, cancellationToken);
             tenantsTecMarcados = await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+            await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
         }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
         await using (var dbContextBootstrap = crearContextoDeBootstrap())

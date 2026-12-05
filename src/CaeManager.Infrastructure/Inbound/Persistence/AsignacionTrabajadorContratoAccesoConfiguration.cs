@@ -25,14 +25,28 @@ public class AsignacionTrabajadorContratoAccesoConfiguration : IEntityTypeConfig
                 "CK_AsignacionesTrabajadorContrato_RetiradaNoAnterior",
                 $"\"{nameof(AsignacionTrabajadorContratoAcceso.RetiradaEnUtc)}\" IS NULL " +
                 $"OR \"{nameof(AsignacionTrabajadorContratoAcceso.RetiradaEnUtc)}\" >= \"{nameof(AsignacionTrabajadorContratoAcceso.AsignadaEnUtc)}\"");
+            t.HasCheckConstraint(
+                "CK_AsignacionesTrabajadorContrato_Estado",
+                $"\"{nameof(AsignacionTrabajadorContratoAcceso.Estado)}\" IN " +
+                $"('{nameof(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)}', " +
+                $"'{nameof(EstadoAsignacionTrabajadorContrato.Confirmada)}', '{nameof(EstadoAsignacionTrabajadorContrato.Rechazada)}')");
+            t.HasCheckConstraint(
+                "CK_AsignacionesTrabajadorContrato_DecisionEntera",
+                $"(\"{nameof(AsignacionTrabajadorContratoAcceso.DecididaEnUtc)}\" IS NULL) = " +
+                $"(\"{nameof(AsignacionTrabajadorContratoAcceso.Estado)}\" = '{nameof(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)}')");
         });
         builder.HasKey(a => a.Id);
+        // Sin valor por defecto en el modelo: el DEFAULT 'PendienteDeConfirmar' de la columna lo pone la migración
+        // AnadeEstadoConfirmacionAsignaciones, para el INSERT de la ranura anterior, que no conoce la columna.
+        builder.Property(a => a.Estado).HasConversion<string>().HasMaxLength(20);
 
         // Una sola asignación vigente por contrato y Trabajador. Retirar libera el hueco y la asignación siguiente es otra
-        // fila. El índice sirve también a las funciones de lectura, que buscan por Tenant TEC y contrato.
+        // fila; una Rechazada por el Tenant TCE también lo libera. El índice sirve también a las funciones de lectura, que
+        // buscan por Tenant TEC y contrato.
         builder.HasIndex(a => new { a.TenantId, a.ContratoAccesoId, a.TrabajadorId })
             .IsUnique()
-            .HasFilter($"\"{nameof(AsignacionTrabajadorContratoAcceso.RetiradaEnUtc)}\" IS NULL")
+            .HasFilter($"\"{nameof(AsignacionTrabajadorContratoAcceso.RetiradaEnUtc)}\" IS NULL " +
+                       $"AND \"{nameof(AsignacionTrabajadorContratoAcceso.Estado)}\" <> '{nameof(EstadoAsignacionTrabajadorContrato.Rechazada)}'")
             .HasDatabaseName("IX_AsignacionesTrabajadorContrato_UnaVigente");
         builder.HasIndex(a => new { a.TenantId, a.TrabajadorId })
             .HasDatabaseName("IX_AsignacionesTrabajadorContrato_Trabajador");

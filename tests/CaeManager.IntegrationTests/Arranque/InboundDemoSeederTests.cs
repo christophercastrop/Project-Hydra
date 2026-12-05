@@ -99,6 +99,8 @@ public sealed class InboundDemoSeederFixture : IAsyncLifetime
         await LineaInboundDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
         // Y, como en Program.cs, el marcador de Tenant TEC participante de sus tres Tenants TEC, con el mismo contexto.
         await ParticipanteTecDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        // Y la confirmación, en nombre del Tenant TCE, de las asignaciones sembradas, que nacen pendientes.
+        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     public Task DisposeAsync() => Arnes.DisposeAsync().AsTask();

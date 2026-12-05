@@ -73,6 +73,14 @@ public class FronteraDeSeedersDeBootstrapTests
             "de producción (MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el " +
             "arranque no tiene. Solo en Development, solo sobre esos Tenants con su marcador de demo, dentro de su ámbito " +
             "explícito e idempotente",
+        // Asignaciones confirmables (DECISION_LOG 2026-12-05): la asignación nace pendiente y solo el Tenant TCE la confirma.
+        // La identidad de bootstrap es la deducción a partir del precedente de ParticipanteTecDemoSeeder.
+        ["ConfirmacionAsignacionesDemoSeeder"] =
+            "pone Estado a Confirmada y DecididaEnUtc en las asignaciones de Trabajadores a contratos de acceso que sembraron " +
+            "InboundDemoSeeder e InboundVolumenSeeder: cae_app_runtime no tiene UPDATE sobre esas dos columnas, para que el Tenant " +
+            "TEC no se confirme a sí mismo, y la función de confirmación del Tenant TCE aún no existe. Solo en Development, solo " +
+            "sobre los Tenants TEC de esas dos siembras con su marcador de demo, solo las pendientes sin retirar fechadas como las " +
+            "fecha la siembra, dentro de su ámbito explícito e idempotente",
     };
 
     /// <summary>

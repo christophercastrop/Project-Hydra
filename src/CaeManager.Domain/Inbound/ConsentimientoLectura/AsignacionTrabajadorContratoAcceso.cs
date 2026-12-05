@@ -3,6 +3,13 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 /// <summary>
+/// Si el Tenant TCE ha confirmado la asignación (asignaciones confirmables, DECISION_LOG 2026-12-05). La asignación nace
+/// <see cref="PendienteDeConfirmar"/>; solo una <see cref="Confirmada"/> da lectura al Tenant TCE (C4). El Tenant TEC no la
+/// decide: el runtime no tiene UPDATE sobre la columna y un disparador rechaza cualquier alta que no nazca pendiente.
+/// </summary>
+public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmada, Rechazada }
+
+/// <summary>
 /// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
 /// B-09a2). La decide el Tenant TEC, su Tenant propietario; el Tenant TCE nunca la ve (RLS). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
@@ -43,6 +50,16 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
     public Guid? RetiradaPorUsuarioId { get; private set; }
 
     public DateTime? RetiradaEnUtc { get; private set; }
+
+    /// <summary>
+    /// La decisión del Tenant TCE sobre la asignación. Nace <see cref="EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar"/>;
+    /// la transición la escribe el Tenant TCE por su función de la base, nunca el Tenant TEC. Quién del Tenant TCE decidió no
+    /// se guarda aquí (P-4): va a la auditoría del Tenant TCE.
+    /// </summary>
+    public EstadoAsignacionTrabajadorContrato Estado { get; private set; } = EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar;
+
+    /// <summary>Cuándo decidió el Tenant TCE; null mientras está pendiente (CHECK <c>CK_AsignacionesTrabajadorContrato_DecisionEntera</c>).</summary>
+    public DateTime? DecididaEnUtc { get; private set; }
 
     public bool EstaVigente => RetiradaEnUtc is null;
 

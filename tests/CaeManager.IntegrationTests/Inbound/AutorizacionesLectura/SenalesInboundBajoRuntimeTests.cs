@@ -177,6 +177,10 @@ public class SenalesInboundBajoRuntimeTests : IAsyncLifetime
                 _tce.Id, _conOtroTec, centroTce, pau, _usuarioOtroTec, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
         }
+
+        // Las asignaciones nacen pendientes: los Tenants TCE las confirman para que den lectura (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _otroTec.Id);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);

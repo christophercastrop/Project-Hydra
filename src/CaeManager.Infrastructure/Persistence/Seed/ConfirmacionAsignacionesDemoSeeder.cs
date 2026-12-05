@@ -1,0 +1,104 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace CaeManager.Infrastructure.Persistence.Seed;
+
+/// <summary>
+/// Confirma, en nombre del Tenant TCE de la demostración, las asignaciones de Trabajadores a contratos de acceso que sembraron
+/// <see cref="InboundDemoSeeder"/> e <see cref="InboundVolumenSeeder"/> (asignaciones confirmables, DECISION_LOG 2026-12-05).
+/// Desde la migración <c>AnadeEstadoConfirmacionAsignaciones</c> toda asignación nace pendiente de confirmar y el Tenant TCE
+/// solo lee los Documentos de un Trabajador con su asignación Confirmada (C4): sin este paso, la demo no leería ninguno.
+///
+/// <para>
+/// <b>Por qué con bootstrap.</b> Las dos siembras escriben con el contexto de tráfico, y <c>cae_app_runtime</c> no tiene UPDATE
+/// sobre <c>Estado</c> ni sobre <c>DecididaEnUtc</c>: el Tenant TEC no puede confirmarse a sí mismo. La confirmación de
+/// producción es la función del Tenant TCE, que aún no existe. Se escribe con la identidad de bootstrap, que en Development, CI
+/// y el servicio <c>migrador</c> de staging es <c>postgres</c>, como el marcador de <see cref="ParticipanteTecDemoSeeder"/>.
+/// </para>
+///
+/// <para>
+/// <b>Lo que acota la excepción.</b> En el arranque, solo en Development y con la clave de una de las dos siembras; en staging,
+/// solo por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/> (<see cref="ConfirmarAsignacionesSembradasAsync"/>). Solo los
+/// Tenants TEC de esas dos siembras, localizados por su nombre y con el marcador de datos de demo, dentro del
+/// <see cref="AmbitoTenantExplicito"/> de cada uno. Solo las asignaciones sin retirar y pendientes que llevan la marca de la
+/// siembra: fechadas a la medianoche UTC de un día anterior a hoy, que es como las fechan las dos siembras y nunca un Command
+/// (usa el instante real). Así una asignación pendiente que se cree a mano en la demo sigue pendiente para el Tenant TCE. Dos
+/// columnas, <c>Estado</c> a Confirmada y <c>DecididaEnUtc</c> con la fecha de la asignación; idempotente.
+/// </para>
+/// </summary>
+public static class ConfirmacionAsignacionesDemoSeeder
+{
+    private static readonly string[] NombresTenantsTec =
+    [
+        InboundDemoSeeder.NombreTenantMoncayo, InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano,
+        InboundVolumenSeeder.NombreTenantTec1, InboundVolumenSeeder.NombreTenantTec2, InboundVolumenSeeder.NombreTenantTec3,
+        InboundVolumenSeeder.NombreTenantTec4, InboundVolumenSeeder.NombreTenantTec5, InboundVolumenSeeder.NombreTenantTec6,
+        InboundVolumenSeeder.NombreTenantTec7,
+    ];
+
+    public static async Task SeedAsync(
+        CaeManagerDbContext dbContextBootstrap,
+        IConfiguration configuration,
+        IHostEnvironment entorno,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (!configuration.GetValue<bool>("DatosPrueba:Activo")
+            || !(configuration.GetValue<bool>(InboundDemoSeeder.ClaveConfiguracion) || configuration.GetValue<bool>(InboundVolumenSeeder.ClaveConfiguracion)))
+            return;
+
+        if (!entorno.IsDevelopment())
+            throw new InvalidOperationException(
+                $"La siembra Inbound solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
+                "la confirmación de sus asignaciones se escribe con el rol propietario.");
+
+        await ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// La confirmación, SIN la guarda de Development: la llaman <see cref="SeedAsync"/>, después de su guarda, y la vía
+    /// administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el contexto de
+    /// bootstrap del servicio <c>migrador</c>. Un Tenant de la lista que no exista se salta (la siembra de volumen puede no estar
+    /// activa); uno sin el marcador de datos de demo no se toca. Devuelve cuántas asignaciones ha confirmado esta ejecución.
+    /// </summary>
+    internal static async Task<int> ConfirmarAsignacionesSembradasAsync(
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
+    {
+        var tenants = await dbContextBootstrap.Tenants
+            .Where(t => NombresTenantsTec.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc != null)
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+        var hoy = DateTime.UtcNow.Date;
+
+        var confirmadas = 0;
+        foreach (var tenantId in tenants)
+        {
+            using (AmbitoTenantExplicito.Establecer(tenantId))
+            {
+                var candidatas = await dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                    .Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+                                && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy)
+                    .Select(a => new { a.Id, a.AsignadaEnUtc })
+                    .ToListAsync(cancellationToken);
+                var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).Select(a => a.Id).ToList();
+                if (sembradas.Count == 0)
+                    continue;
+
+                confirmadas += await dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                    .Where(a => sembradas.Contains(a.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)
+                        .SetProperty(a => a.DecididaEnUtc, a => (DateTime?)a.AsignadaEnUtc), cancellationToken);
+            }
+        }
+
+        if (confirmadas > 0)
+            logger.LogInformation("Confirmadas {Confirmadas} asignaciones sembradas de la demostración Inbound.", confirmadas);
+
+        return confirmadas;
+    }
+}

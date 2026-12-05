@@ -36,6 +36,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("SembrarLoteInboundAsync(", "InboundDemoSeeder.cs")]
     [InlineData("ContratarLineaAsync(", "LineaInboundDemoSeeder.cs")]
     [InlineData("MarcarTenantsTecAsync(", "ParticipanteTecDemoSeeder.cs")]
+    [InlineData("ConfirmarAsignacionesSembradasAsync(", "ConfirmacionAsignacionesDemoSeeder.cs")]
     public void Los_nucleos_sin_guarda_de_Development_solo_los_llaman_la_siembra_local_y_la_administrativa(string metodo, string propietario)
     {
         var llamadores = FicherosDeCodigo()
@@ -55,6 +56,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("InboundDemoSeeder.cs", "public static async Task SeedAsync(", "RechazarFueraDeDevelopment(configuration, entorno);", "SembrarLoteInboundAsync(")]
     [InlineData("LineaInboundDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "ContratarLineaAsync(")]
     [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "MarcarTenantsTecAsync(")]
+    [InlineData("ConfirmacionAsignacionesDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "ConfirmarAsignacionesSembradasAsync(")]
     public void La_siembra_local_sigue_llamando_al_nucleo_despues_de_su_guarda_de_Development(
         string fichero, string metodo, string guarda, string nucleo)
     {
@@ -110,6 +112,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("InboundDemoSeeder.cs")]
     [InlineData("LineaInboundDemoSeeder.cs")]
     [InlineData("ParticipanteTecDemoSeeder.cs")]
+    [InlineData("ConfirmacionAsignacionesDemoSeeder.cs")]
     [InlineData("InboundDemoPdf.cs")]
     public void Ningun_fichero_de_la_siembra_nombra_un_servicio_que_envie_correo(string fichero)
     {
@@ -153,8 +156,9 @@ public class InboundDemoSoloDesdeElModoCliTests
         siembra.Should().Contain("DelegacionesSoporteSeeder.SeedAsync(dbContext,");
         siembra.Should().Contain("LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap,");
         siembra.Should().Contain("ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap,");
+        siembra.Should().Contain("ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap,");
         siembra.Should().Contain("AsignacionesOperativasBackfillSeeder.SeedAsync(dbContextBootstrap,");
-        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
+        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "ConfirmarAsignacionesSembradasAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
             Regex.Matches(siembra, Regex.Escape(llamada)).Count.Should().Be(1, $"{llamada} se llama una sola vez, con el contexto fijado arriba");
 
         Regex.Matches(siembra, Regex.Escape("crearContextoDeBootstrap()")).Count.Should().Be(3,

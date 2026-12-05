@@ -69,6 +69,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     private Guid _consentimiento;
     private Guid _confirmacion;
     private Guid _asignacionRosa;
+    private Guid _luis;
 
     // Documentos de TEC.
     private Guid _deEmpresa;
@@ -213,6 +214,8 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             Asignar(_tce.Id, _pendiente, _centro, ana);
             Asignar(_otroTce.Id, _deOtroTce, await CentroDelContratoAsync(_deOtroTce), ana);
             await contexto.SaveChangesAsync();
+            // Nacen pendientes: TCE y OTRO_TCE las confirman antes de la retirada de Rosa, que congela su fila.
+            await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
             deRosa.Retirar(_usuarioTec, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
             (_consentimiento, _confirmacion, _asignacionRosa) = (consentimiento.Id, confirmacion.Id, deRosa.Id);
@@ -226,6 +229,8 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 _tce.Id, _conOtroTec, _centro, delOtroTec, _usuarioOtroTec, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
         }
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _otroTec.Id);
+        _luis = luis;
 
         await EjecutarComoPropietarioAsync("""UPDATE public."ContratosAcceso" SET "Estado" = 'Rechazado' WHERE "Id" = @id""", _rechazado);
     }
@@ -520,11 +525,13 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                        has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'RetiradaPorUsuarioId', 'UPDATE'),
                        has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'TrabajadorId', 'UPDATE'),
                        has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'ContratoAccesoId', 'UPDATE'),
-                       has_table_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'INSERT')
+                       has_table_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'INSERT'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'Estado', 'UPDATE'),
+                       has_column_privilege('cae_app_runtime', 'public."AsignacionesTrabajadorContratoAcceso"', 'DecididaEnUtc', 'UPDATE')
                 """, conexion);
             await using var fila = await privilegios.ExecuteReaderAsync();
             (await fila.ReadAsync()).Should().BeTrue();
-            Enumerable.Range(0, 7).Select(fila.GetBoolean).Should().Equal([false, false, true, true, false, false, true]);
+            Enumerable.Range(0, 9).Select(fila.GetBoolean).Should().Equal([false, false, true, true, false, false, true, false, false]);
         }
 
         var nace = await FallaComoTecAsync($"""
@@ -539,6 +546,63 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         var segunda = await FallaComoTecAsync(
             $"""UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "RetiradaEnUtc" = now() WHERE "Id" = '{_asignacionRosa}'""");
         segunda.MessageText.Should().Contain("está retirada");
+    }
+
+    [Fact]
+    public async Task El_Tenant_TEC_no_se_autoconfirma_ni_al_dar_de_alta_ni_despues()
+    {
+        var nace = await FallaComoTecAsync($"""
+            INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
+                "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc", "Estado", "DecididaEnUtc")
+            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_tce.Id}', '{_contrato}', '{_centro}', '{_luis}', '{_usuarioTec}', now(), 'Confirmada', now())
+            """);
+        nace.MessageText.Should().Contain("nace pendiente de confirmar");
+
+        var sinFecha = await FallaComoTecAsync($"""
+            INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
+                "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc", "Estado")
+            VALUES ('{Guid.NewGuid()}', '{_tec.Id}', '{_tce.Id}', '{_contrato}', '{_centro}', '{_luis}', '{_usuarioTec}', now(), 'Confirmada')
+            """);
+        sinFecha.MessageText.Should().Contain("nace pendiente de confirmar", "el disparador corre antes que el CHECK de coherencia");
+
+        // La ranura anterior no nombra las columnas nuevas: su alta toma el DEFAULT, se guarda y nace pendiente.
+        var deLuis = Guid.NewGuid();
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+            (await contexto.Database.ExecuteSqlRawAsync($"""
+                INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
+                    "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc", "RetiradaPorUsuarioId", "RetiradaEnUtc")
+                VALUES ('{deLuis}', '{_tec.Id}', '{_tce.Id}', '{_contrato}', '{_centro}', '{_luis}', '{_usuarioTec}', now(), NULL, NULL)
+                """)).Should().Be(1);
+
+        var confirmar = await FallaComoTecAsync(
+            $"""UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Confirmada', "DecididaEnUtc" = now() WHERE "Id" = '{deLuis}'""");
+        confirmar.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "el runtime no tiene UPDATE sobre el estado");
+
+        await using (var contexto = Contexto(_tec.Id, _usuarioTec))
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == deLuis))
+                .Should().Match<AsignacionTrabajadorContratoAcceso>(a =>
+                    a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar && a.DecididaEnUtc == null);
+
+        // Pendiente, Luis no da lectura (C4) ni cuenta en la autorización; confirmado por el Tenant TCE, sí.
+        await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
+        (await AutorizacionAsync()).Should().Be(1);
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
+        await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna, _deLuis]);
+        (await AutorizacionAsync()).Should().Be(2);
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var volver = new NpgsqlCommand(
+            $"""UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'PendienteDeConfirmar', "DecididaEnUtc" = NULL WHERE "Id" = '{deLuis}'""",
+            conexion);
+        (await FluentActions.Awaiting(() => volver.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.MessageText.Should().Contain("no vuelve a pendiente");
+    }
+
+    private async Task<int> AutorizacionAsync()
+    {
+        await using var contexto = Contexto(_tce.Id, _usuarioTce);
+        return (await new LectorDocumentosInboundEnBase(contexto).AutorizacionDelContratoAsync(_contrato))!.Trabajadores;
     }
 
     private async Task NoLeeAsync(Guid tenant, Guid usuario, Guid contrato, string motivo)

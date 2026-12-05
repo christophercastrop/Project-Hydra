@@ -487,6 +487,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
     private async Task LeeAsync(Guid[] esperados, string motivo)
     {
+        // Lo que el Command asignó nace pendiente: se lee tras la confirmación del Tenant TCE (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
         await using var contexto = Contexto(_tce.Id, _usuarioTce);
         var lector = new LectorDocumentosInboundEnBase(contexto);
         (await lector.DocumentosAutorizadosAsync(_pendiente)).Select(d => d.DocumentoId).Should().BeEquivalentTo(esperados, motivo);

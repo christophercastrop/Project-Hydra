@@ -108,10 +108,15 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
     {
         using var ambito = Arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
-        return (await InboundVolumenSeeder.SeedAsync(
+        var resultado = (await InboundVolumenSeeder.SeedAsync(
             sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
             sp.GetRequiredService<IUserStore<ApplicationUser>>(), Almacen, Configuracion, EntornoDePrueba.Desarrollo,
             logger ?? NullLogger.Instance))!;
+
+        // Como en Program.cs: las asignaciones sembradas nacen pendientes y se confirman con el contexto de bootstrap.
+        await using var bootstrap = sp.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
+        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        return resultado;
     }
 
     public Task DisposeAsync() => Arnes.DisposeAsync().AsTask();

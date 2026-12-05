@@ -1503,6 +1503,11 @@ using (var scope = app.Services.CreateScope())
             scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
             app.Configuration, app.Environment, logger);
 
+        // Las asignaciones de Trabajadores que sembraron las dos siembras Inbound nacen pendientes de confirmar, y cae_app_runtime
+        // no puede confirmarlas (es el Tenant TCE quien decide): se confirman con el rol propietario, solo las de la siembra, solo
+        // en Development y con la clave de una de las dos (ver ConfirmacionAsignacionesDemoSeeder y FronteraDeSeedersDeBootstrapTests).
+        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
+
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en
         // producción: un Tenant sin el marcador de TEC participante y sin P es «Outbound heredado». Después de la cobertura, que crea ese Tenant; inerte fuera de
