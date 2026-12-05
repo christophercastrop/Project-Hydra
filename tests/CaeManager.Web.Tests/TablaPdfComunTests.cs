@@ -87,4 +87,20 @@ public class TablaPdfComunTests
             [new List<string> { "40 | 40:Titulo", "62 | 40:Subtitulo", Cabecera(82), Fila(98, 1), "124 | 40:Nota1", "136 | 40:Nota2" }],
             opciones => opciones.WithStrictOrdering());
     }
+
+    [Fact]
+    public void Las_notas_que_no_caben_pasan_a_una_pagina_nueva_que_repite_la_cabecera()
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        var pdf = GeneradorPdfResumenPermanencia.Generar("Titulo", "Subtitulo", Cabeceras, Anchos, Filas(35), ["Nota1", "Nota2", "Nota3"]);
+
+        var paginas = Leer(pdf);
+
+        paginas.Should().HaveCount(2);
+        string[] primera = ["40 | 40:Titulo", "62 | 40:Subtitulo", Cabecera(82), .. Enumerable.Range(0, 35).Select(k => Fila(98 + 20 * k, k + 1))];
+        paginas[0].Should().Equal(primera, "las 35 filas llenan la primera pagina y ninguna nota cabe en ella");
+        paginas[1].Should().Equal(
+            [Cabecera(40), "56 | 40:Nota1", "68 | 40:Nota2", "80 | 40:Nota3"],
+            "las notas pasan a una pagina nueva que repite la cabecera, sin titulo");
+    }
 }
