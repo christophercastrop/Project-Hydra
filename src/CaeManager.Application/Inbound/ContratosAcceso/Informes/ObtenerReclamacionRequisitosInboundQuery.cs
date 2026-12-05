@@ -27,6 +27,27 @@ public enum OlaAvisoVencimientoInbound
 }
 
 /// <summary>
+/// La única lista de los plazos de aviso: los valores de <see cref="OlaAvisoVencimientoInbound"/>. Los comparten el selector de
+/// reclamación (IN-52a) y el servicio diario de caducidades (IN-42), de modo que un plazo nuevo se añade en un solo sitio.
+/// </summary>
+internal static class OlasAvisoVencimientoInbound
+{
+    public static readonly IReadOnlyList<int> Dias = Enum.GetValues<OlaAvisoVencimientoInbound>().Select(o => (int)o).ToArray();
+
+    /// <summary>
+    /// La ola más pequeña que cubre vencer dentro de <paramref name="diasHastaElVencimiento"/> días (<c>ola &gt;= días</c>: a 29 la
+    /// de 30, a 6 la de 7), o <c>null</c> si faltan más que la mayor o ya no falta ninguno (<c>días &lt; 1</c>).
+    /// </summary>
+    public static OlaAvisoVencimientoInbound? LaMasPequenaQueCubre(int diasHastaElVencimiento)
+    {
+        if (diasHastaElVencimiento < 1)
+            return null;
+        var cubren = Dias.Where(d => d >= diasHastaElVencimiento).ToList();
+        return cubren.Count == 0 ? null : (OlaAvisoVencimientoInbound)cubren.Min();
+    }
+}
+
+/// <summary>
 /// Qué avisos de vencimiento devuelve el selector. Los dos modos comparten el universo, la autorización y los Pendientes; solo
 /// cambia qué requisito al día entra en Avisos (Chris, 2026-12-02, «Rango hasta 30 días»).
 /// </summary>
@@ -153,7 +174,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto>
 {
-    private static readonly int[] OlasEnDias = [30, 15, 7];
+    private static readonly IReadOnlyList<int> OlasEnDias = OlasAvisoVencimientoInbound.Dias;
 
     /// <summary>Hasta cuántos días después del día pedido entra un vencimiento en <see cref="ModoAvisosVencimientoInbound.Proximos30Dias"/>.</summary>
     public const int DiasDelRangoDeAvisos = 30;
