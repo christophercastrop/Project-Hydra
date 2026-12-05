@@ -203,7 +203,7 @@ public class ObtenerQueSeLePediraInboundQueryHandler(
 
     /// <summary>
     /// Si todas las Actividades y todos los riesgos pedidos están en el catálogo base y se admiten en un contrato, con la misma
-    /// definición que <see cref="ActividadContrato.Anadir"/> y <see cref="RiesgoContrato.Proponer"/>.
+    /// definición que <see cref="ActividadContrato.Anadir(Guid, ActividadCatalogo, Guid)"/> y <see cref="RiesgoContrato.Proponer"/>.
     /// </summary>
     private async Task<bool> SeAdmitenAsync(IReadOnlyList<Guid> actividadIds, IReadOnlyList<Guid> riesgoIds, CancellationToken cancellationToken)
     {

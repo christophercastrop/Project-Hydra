@@ -411,7 +411,10 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
         return ajuste.Id;
     }
 
-    /// <summary>Añade bajo el runtime la Actividad al contrato con el inicio dado, que el dominio aún no fija (B15b-5 es solo esquema).</summary>
+    /// <summary>
+    /// Añade bajo el runtime la Actividad al contrato con el inicio dado, fijado a mano: el dominio no admite un inicio pasado
+    /// (<c>ActividadContrato.Anadir</c> con primer día, B15b-5 L1) y estos tests ejercen la base, que sí lo admite.
+    /// </summary>
     private async Task<Guid> AnadirActividadAsync(ActividadCatalogo actividad, DateOnly? desde)
     {
         await using var contexto = Contexto(_usuario);

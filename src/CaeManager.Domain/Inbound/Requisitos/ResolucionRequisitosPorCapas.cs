@@ -100,13 +100,13 @@ public sealed record RequisitoEfectivo(
 /// <item>«No aplica» (<see cref="ExcepcionRequisito"/>): quita el nivel al que apunta si es del contrato, está vigente ese día y es
 /// para todos los sujetos o para ese. Nunca quita un N1 (Q-9), aunque la fila exista. Quita el nivel aunque tenga un ajuste
 /// «Modificar», y nunca quita un nivel incluido, que no es de plantilla.</item>
-/// <item>Ajuste «Modificar» (<see cref="AjusteRequisitoContrato"/>) vigente del contrato: sustituye los valores de su nivel y de
+/// <item>Ajuste «Modificar» (<see cref="AjusteRequisitoContrato"/>) vigente y sin anular del contrato: sustituye los valores de su nivel y de
 /// ninguno más; los demás niveles del mismo tipo siguen contando y manda el más exigente (decisión 2 del 2026-12-03). En un N1
 /// solo endurece (decisión 1): el dominio rechaza al crear lo que relaja y, al leer, lo que relajaría se ignora campo a campo y
 /// el campo conserva el valor del requisito; una vigencia que endurece se suma a la del requisito y cada evidencia se valora con
 /// la que peor la deja. Un ajuste sobre
 /// un requisito que no alcanza al contrato no añade nada.</item>
-/// <item>Ajuste «Incluir» vigente del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
+/// <item>Ajuste «Incluir» vigente y sin anular del contrato: añade un nivel N3 de su tipo, con su vigencia, tolerancia, bloqueo y máscara de
 /// contratación y su bloqueo de pago (decisión 6); si faltara un valor que decide un bloqueo, bloquea.</item>
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
@@ -121,7 +121,10 @@ public static class ResolucionRequisitosPorCapas
     public const string PaisNacional = "ES";
 
     /// <param name="paisEmpresaContratista">El país del contrato (<c>ContratoAcceso.PaisEmpresaContratista</c>); nulo si no se conoce.</param>
-    /// <param name="ajustes">Los ajustes «Modificar» e «Incluir»; solo cuentan los del contrato vigentes ese día.</param>
+    /// <param name="ajustes">
+    /// Los ajustes «Modificar» e «Incluir»; solo cuentan los del contrato vigentes ese día, nunca un anulado (B15b-5,
+    /// <see cref="AjusteRequisitoContrato.EstaVigente"/>).
+    /// </param>
     public static IReadOnlyList<RequisitoEfectivo> Resolver(
         IEnumerable<RequisitoEnCapa> capas,
         Guid contratoAccesoId,
