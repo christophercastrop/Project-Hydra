@@ -393,8 +393,9 @@ public static class CatalogoMenuLateral
             ClaveRotulo: "MenuInboundRequerimientos"),
         // Contratos de acceso (#179, maqueta A3Contratos): la entrada hereda del grupo la condición (al menos un contrato de acceso
         // vinculado, en cualquier estado) y el rol Administrador, como MisContratosAcceso.razor; no lleva condición propia.
+        // Icono «adjunto», no el «solicitud» de la maqueta: ya lo usa «inbound-contratos» y un test exige un icono propio por enlace.
         // shortcut: sin contador de contratos pendientes (la maqueta lo dibuja), no hay Query que lo dé; añadirlo cuando exista.
-        new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "solicitud", "MenuInboundMisContratosAcceso",
+        new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "adjunto", "MenuInboundMisContratosAcceso",
             ClaveRotulo: "MenuInboundMisContratosAcceso"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
             ClaveRotulo: "MenuInboundQuienLee"),
