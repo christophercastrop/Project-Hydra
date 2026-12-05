@@ -73,8 +73,9 @@ public class FronteraDeSeedersDeBootstrapTests
             "proteger_es_participante_tec solo deja poner la columna a cae_app_aprovisionamiento o a un superusuario, en " +
             "CifsPropietarioTenant solo inserta cae_app_aprovisionamiento, y el escritor de producción de los dos " +
             "(MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el arranque no " +
-            "tiene. Solo en Development, solo sobre esos Tenants con su marcador de demo, dentro de su ámbito explícito e " +
-            "idempotente",
+            "tiene. Desde el arranque, solo en Development (en staging lo mismo se escribe fuera del arranque, por el modo de " +
+            "línea de órdenes de InboundDemoAdministrativa con el servicio migrador, decisión de Chris del 2026-12-05), solo " +
+            "sobre esos Tenants con su marcador de demo, dentro de su ámbito explícito e idempotente",
     };
 
     /// <summary>

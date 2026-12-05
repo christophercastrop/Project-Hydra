@@ -27,9 +27,9 @@ namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 /// la marca ni el CIF. La unicidad la decide la base, no una lectura: <c>cae_app_aprovisionamiento</c> no lee la tabla.
 /// Un Tenant ya marcado sin CIF (los anteriores a esta decisión; no hay relleno masivo) recibe el CIF con el mismo comando;
 /// uno ya marcado y con CIF falla, porque cambiar el CIF ya declarado no tiene regla de producto. La auditoría de la
-/// verificación (quién, cuándo y el CIF declarado) es el registro «Creado» de <c>CifPropietarioTenant</c> que
-/// <c>AuditoriaInterceptor</c> escribe en la misma transacción, con el Actor real y la vía de la Sesión Privilegiada, como
-/// el resto de comandos de Plataforma.
+/// verificación (qué Tenant, quién y cuándo; el CIF va enmascarado, nunca en claro) es el registro «Creado» de
+/// <c>CifPropietarioTenant</c> que <c>AuditoriaInterceptor</c> escribe en la misma transacción, con el Actor real y la vía
+/// de la Sesión Privilegiada, como el resto de comandos de Plataforma.
 /// </para>
 ///
 /// <para>

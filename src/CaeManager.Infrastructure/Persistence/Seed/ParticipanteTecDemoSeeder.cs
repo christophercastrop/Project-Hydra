@@ -91,48 +91,86 @@ public static class ParticipanteTecDemoSeeder
     /// guarda, y la vía administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el
     /// contexto de bootstrap del servicio <c>migrador</c> (decisión de Chris del 2026-12-05: el CIF de la demostración también
     /// se siembra en staging; lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). Lo que lo acota en los dos caminos es lo
-    /// mismo que al marcador: solo los tres Tenants TEC de la siembra, por su nombre, y comprobados los tres antes de escribir en
-    /// ninguno: si falta uno o uno no lleva el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), no declara nada.
-    /// Cada fila va dentro del <see cref="AmbitoTenantExplicito"/> de su Tenant (el registro de auditoría del CIF queda en ese
-    /// Tenant, con el CIF enmascarado). El CIF es el determinista de la siembra,
-    /// <see cref="CifDeclaradoDe"/>, no el que tenga hoy la Empresa propia: el Tenant TEC puede reescribir el CIF de su
-    /// Empresa propia (B-07) y el CIF del Tenant propietario no debe seguirlo. Idempotente: un Tenant que ya tiene CIF no se
-    /// vuelve a escribir, y nada lo cambia ni lo borra.
+    /// mismo que al marcador: solo los tres Tenants TEC de la siembra, por su nombre, Tenant a Tenant (<c>Tenants.Nombre</c> no
+    /// es único: un nombre de la demo repetido se niega) y comprobados los tres antes de escribir en ninguno: si falta uno, uno
+    /// está repetido o uno no lleva el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), no declara nada. Antes de
+    /// escribir comprueba también, con la misma identidad, que ninguno de los tres CIF deterministas está ya declarado como el
+    /// de otro Tenant (índice único de <c>Cif</c>): si lo está, se niega con un mensaje que dice qué Tenant de la demo choca y
+    /// qué hacer, sin el valor del CIF. Las altas van en una sola transacción, para que no quede un lote a medias. Cada fila va
+    /// dentro del <see cref="AmbitoTenantExplicito"/> de su Tenant (el registro de auditoría del CIF queda en ese Tenant, con el
+    /// CIF enmascarado). El CIF es el determinista de la siembra, <see cref="CifDeclaradoDe"/>, no el que tenga hoy la Empresa
+    /// propia: el Tenant TEC puede reescribir el CIF de su Empresa propia (B-07) y el CIF del Tenant propietario no debe
+    /// seguirlo. Idempotente: un Tenant que ya tiene CIF no se vuelve a escribir, y nada lo cambia ni lo borra.
     /// </para>
     /// </summary>
     internal static async Task<int> DeclararCifsTenantsTecAsync(
         CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
     {
         var tenants = await dbContextBootstrap.Tenants
-            .Where(t => NombresTenantsTec.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc != null)
-            .Select(t => new { t.Id, t.Nombre })
+            .Where(t => NombresTenantsTec.Contains(t.Nombre))
+            .Select(t => new { t.Id, t.Nombre, t.DatosDemoCompletadosEnUtc })
             .ToListAsync(cancellationToken);
-        if (tenants.Count != NombresTenantsTec.Count)
-            throw new InvalidOperationException(
-                "El CIF de los Tenants TEC de la demostración necesita los tres Tenants TEC de InboundDemoSeeder con su marcador de datos de demo.");
 
-        var ids = tenants.Select(t => t.Id).ToList();
+        // Tenant a Tenant, como MarcarTenantsTecAsync: contar tres filas con nombre de la demo y marcador no prueba que sean
+        // los tres Tenants TEC de la demo, porque Tenants.Nombre no es único (SingleOrDefault se niega ante un nombre repetido).
+        var delLote = new List<(Guid Id, string Nombre, string Cif)>();
+        foreach (var nombre in NombresTenantsTec)
+        {
+            var tenant = tenants.SingleOrDefault(t => t.Nombre == nombre)
+                ?? throw new InvalidOperationException(
+                    $"El CIF del Tenant propietario de la demostración necesita el Tenant «{nombre}», que siembra InboundDemoSeeder antes.");
+
+            if (tenant.DatosDemoCompletadosEnUtc is null)
+                throw new InvalidOperationException(
+                    $"El Tenant «{nombre}» no tiene el marcador de datos de demo: no se le declara el CIF del Tenant propietario.");
+
+            delLote.Add((tenant.Id, nombre, ValidadorIdentificacion.Normalizar(CifDeclaradoDe(nombre))));
+        }
+
+        var cifsDelLote = delLote.Select(t => t.Cif).ToList();
+        var yaDeclarados = await dbContextBootstrap.CifsPropietarioTenant
+            .Where(c => cifsDelLote.Contains(c.Cif))
+            .Select(c => new { c.TenantId, c.Cif })
+            .ToListAsync(cancellationToken);
+        foreach (var ocupado in yaDeclarados)
+        {
+            var (id, nombre, _) = delLote.Single(t => t.Cif == ocupado.Cif);
+            if (ocupado.TenantId != id)
+                throw new InvalidOperationException(
+                    $"El CIF determinista de la demostración para el Tenant TEC «{nombre}» ya está declarado como CIF del Tenant " +
+                    $"propietario de otro Tenant ({ocupado.TenantId}), que no es el de la demostración: no se declara el CIF de " +
+                    "ninguno de los tres Tenants TEC. Antes de repetir la orden, averigua qué Tenant es ese: si es un resto de " +
+                    "pruebas, que el Actor de Plataforma TALVEG lo retire; si es un Tenant real, esta base no admite la demo Inbound.");
+        }
+
+        var ids = delLote.Select(t => t.Id).ToList();
         var conCif = await dbContextBootstrap.CifsPropietarioTenant
             .Where(c => ids.Contains(c.TenantId))
             .Select(c => c.TenantId)
             .ToListAsync(cancellationToken);
+        var pendientes = delLote.Where(t => !conCif.Contains(t.Id)).ToList();
+        if (pendientes.Count == 0)
+            return 0;
 
-        var declarados = 0;
-        foreach (var tenant in tenants.Where(t => !conCif.Contains(t.Id)))
+        // Una sola transacción para las tres altas. La identidad de bootstrap no reintenta (NonRetryingExecutionStrategy), así
+        // que la transacción se abre aquí; dentro, TenantSelladoInterceptor mueve el Tenant de sesión de cada lote con su punto
+        // de guardado.
+        await using (var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(cancellationToken))
         {
-            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            foreach (var (id, nombre, _) in pendientes)
             {
-                dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, CifDeclaradoDe(tenant.Nombre)));
-                await dbContextBootstrap.SaveChangesAsync(cancellationToken);
+                using (AmbitoTenantExplicito.Establecer(id))
+                {
+                    dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(id, CifDeclaradoDe(nombre)));
+                    await dbContextBootstrap.SaveChangesAsync(cancellationToken);
+                }
             }
 
-            declarados++;
+            await transaccion.CommitAsync(cancellationToken);
         }
 
-        if (declarados > 0)
-            logger.LogInformation("CIF del Tenant propietario declarado en {Declarados} Tenants TEC de la demostración.", declarados);
-
-        return declarados;
+        logger.LogInformation("CIF del Tenant propietario declarado en {Declarados} Tenants TEC de la demostración.", pendientes.Count);
+        return pendientes.Count;
     }
 
     /// <summary>

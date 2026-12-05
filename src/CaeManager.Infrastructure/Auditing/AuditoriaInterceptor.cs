@@ -647,7 +647,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         IdentityUserLogin<Guid> login => (EntidadTipoAuditoria.LoginExterno, login.UserId),
         IdentityUserToken<Guid> token => (EntidadTipoAuditoria.TokenDeUsuario, token.UserId),
         // Su clave es el Tenant propietario (una fila por Tenant), sin propiedad «Id»: el registro de la declaración del
-        // CIF queda a nombre de ese Tenant, con el CIF declarado en DatosDespues.
+        // CIF queda a nombre de ese Tenant, con el CIF enmascarado en DatosDespues (entrada de CifPropietarioTenant en la
+        // tabla de campos enmascarados, punto 16): el rastro dice qué Tenant, quién y cuándo, nunca el valor.
         CaeManager.Domain.Tenants.CifPropietarioTenant cif => (nameof(CaeManager.Domain.Tenants.CifPropietarioTenant), cif.TenantId),
         _ =>(entrada.Entity.GetType().Name, entrada.Property("Id").CurrentValue as Guid? ?? Guid.Empty)
     };

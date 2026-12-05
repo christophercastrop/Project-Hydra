@@ -187,7 +187,9 @@ public class InboundDemoSoloDesdeElModoCliTests
 
     /// <summary>
     /// Cada escritura usa la identidad que le toca: lo que vive bajo RLS (el lote y la delegación de soporte) con el contexto
-    /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante y el backfill con el de bootstrap, que además se sondea antes de escribir nada.
+    /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante, el CIF del Tenant propietario de los tres
+    /// Tenants TEC (<c>DeclararCifsTenantsTecAsync</c>), su lectura para la autoverificación (<c>CifsDelLoteAsync</c>) y el
+    /// backfill con el de bootstrap, que además se sondea antes de escribir nada.
     /// Cruzar una llamada (el lote entero por bootstrap, por ejemplo) compila igual y saltaría la RLS en staging.
     /// </summary>
     [Fact]
@@ -206,7 +208,8 @@ public class InboundDemoSoloDesdeElModoCliTests
             Regex.Matches(siembra, Regex.Escape(llamada)).Count.Should().Be(1, $"{llamada} se llama una sola vez, con el contexto fijado arriba");
 
         Regex.Matches(siembra, Regex.Escape("crearContextoDeBootstrap()")).Count.Should().Be(3,
-            "la sonda previa a escribir y los dos usos acotados (línea Inbound con el marcador de Tenant TEC participante, y backfill); ninguno más");
+            "la sonda previa a escribir y los dos usos acotados (línea Inbound con el marcador de Tenant TEC participante, el CIF " +
+            "del Tenant propietario de los tres Tenants TEC y su lectura para la autoverificación; y backfill); ninguno más");
         siembra.IndexOf("CanConnectAsync(", StringComparison.Ordinal).Should()
             .BeLessThan(siembra.IndexOf("EscribirCredencialesAsync(", StringComparison.Ordinal),
                 "la identidad de bootstrap se comprueba antes de escribir el fichero y la primera cuenta");
