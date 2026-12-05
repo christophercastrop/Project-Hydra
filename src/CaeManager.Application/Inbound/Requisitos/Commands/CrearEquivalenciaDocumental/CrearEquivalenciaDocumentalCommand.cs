@@ -12,7 +12,9 @@ namespace CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDo
 
 /// <summary>
 /// Declara que un tipo de documento del Tenant TCE cubre además un requisito de plantilla (IN-07). La aptitud, la simulación
-/// «qué se le pedirá» y la lectura de requerimientos del Tenant TEC ya leen las equivalencias activas.
+/// «qué se le pedirá» y la lectura de requerimientos del Tenant TEC ya leen las equivalencias activas. Sobre un requisito de
+/// nivel N1 (exigencia legal) no se declara: devuelve <see cref="EquivalenciaDocumentalErrores.SobreExigenciaLegal"/> sin
+/// guardar nada, y solo después de comprobar capacidad, cartera y existencia del requisito.
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]
 public record CrearEquivalenciaDocumentalCommand(Guid TipoDocumentoId, Guid RequisitoId) : ICommand<Guid>, IComandoInbound;
@@ -45,6 +47,11 @@ public class CrearEquivalenciaDocumentalCommandHandler(
         if (requisito is null || plantilla is null
             || !await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(plantilla, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.RequisitoNoEncontrado);
+
+        // Un requisito N1 es una exigencia legal y no se cubre con otro documento (2026-12-05). Va después de la visibilidad, para
+        // que un N1 fuera de la cartera siga respondiendo como inexistente, y antes de leer el tipo, para que no guarde nada.
+        if (!EquivalenciaDocumental.AdmiteEquivalencias(requisito))
+            return Result.Fallo<Guid>(EquivalenciaDocumentalErrores.SobreExigenciaLegal);
 
         // Retirar la plantilla no retira sus requisitos, así que la guarda del dominio (requisito activo) no lo ve.
         if (!plantilla.Activa)

@@ -19,6 +19,13 @@ public static class EquivalenciaDocumentalErrores
     public static readonly Error YaExiste =
         Error.Crear("EquivalenciaDocumental.YaExiste", "Este tipo de documento ya cubre este requisito.");
 
+    /// <summary>
+    /// El requisito es de nivel N1, una exigencia legal: no se cubre con otro tipo de documento. Se da solo con el requisito ya
+    /// visible para quien declara (si no, <see cref="RequisitoNoEncontrado"/>), así que no revela nada de la cartera.
+    /// </summary>
+    public static readonly Error SobreExigenciaLegal =
+        Error.Crear("EquivalenciaDocumental.SobreExigenciaLegal", "Un requisito legal (N1) no admite equivalencias: es una exigencia legal y no se cubre con otro documento.");
+
     public static readonly Error PlantillaRetirada =
         Error.Crear("EquivalenciaDocumental.PlantillaRetirada", "La plantilla de este requisito está retirada: no recibe equivalencias.");
 

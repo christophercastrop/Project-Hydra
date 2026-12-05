@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
 using CaeManager.Application.Tests.Clientes;
@@ -10,6 +11,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -204,6 +206,66 @@ public class EquivalenciaDocumentalCommandsTests
         _equivalencias.AltasGuardadas.Should().Be(0);
         (await Crear(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(comando, CancellationToken.None))
             .EsExitoso.Should().BeTrue("control: con alcance sobre el Tenant entero la misma alta se guarda");
+    }
+
+    // ── Un requisito N1 es una exigencia legal: no admite equivalencias (2026-12-05) ──────
+
+    [Theory]
+    [InlineData(OrigenRequisito.LegalN1)]
+    [InlineData(OrigenRequisito.Actividad)]
+    public async Task Sobre_un_requisito_N1_visible_da_el_error_propio_y_no_guarda(OrigenRequisito origen)
+    {
+        var n1 = RequisitoN1(_plantilla, origen);
+
+        var resultado = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1.Id), CancellationToken.None);
+
+        n1.NivelOrigen.Should().Be(NivelExigencia.N1, "control: el requisito es N1");
+        resultado.EsExitoso.Should().BeFalse();
+        resultado.Error.Should().Be(EquivalenciaDocumentalErrores.SobreExigenciaLegal);
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.SobreExigenciaLegal");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sobre_un_requisito_N2_el_mismo_alta_si_se_guarda()
+    {
+        var n2 = _plantilla.AnadirRequisito(
+            Tipo("Convenio de formación sectorial", AmbitoAplicacion.Trabajador), new RequisitoBase("convenio-n2", "Requisito dos", "Convenio de prueba", NivelExigencia.N2),
+            AtributosDe(OrigenRequisito.Convenio));
+        var n1 = RequisitoN1(_plantilla, OrigenRequisito.LegalN1);
+
+        var sobreN2 = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n2.Id), CancellationToken.None);
+        var sobreN1 = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1.Id), CancellationToken.None);
+
+        n2.NivelOrigen.Should().Be(NivelExigencia.N2, "control: el requisito es N2");
+        sobreN2.EsExitoso.Should().BeTrue("la guarda es solo de N1: un N2 con el mismo tipo sí admite la equivalencia");
+        sobreN1.Error.Should().Be(EquivalenciaDocumentalErrores.SobreExigenciaLegal);
+        _equivalencias.Filas.Should().ContainSingle().Which.RequisitoId.Should().Be(n2.Id);
+        _equivalencias.AltasGuardadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_requisito_N1_fuera_de_la_cartera_responde_como_inexistente_y_el_orden_de_comprobaciones_se_mantiene()
+    {
+        var ajena = PlantillaRequisitos.ParaCentro(_centroAjeno);
+        var n1Ajeno = RequisitoN1(ajena, OrigenRequisito.LegalN1);
+        _plantillas.Agregar(ajena);
+        var n1Propio = RequisitoN1(_plantilla, OrigenRequisito.LegalN1);
+
+        var fuera = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1Ajeno.Id), CancellationToken.None);
+        var sinCapacidad = await Crear(autorizacion: new AutorizacionInboundQueNiega())
+            .Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1Propio.Id), CancellationToken.None);
+        var conAlcanceTotal = await Crear(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, n1Ajeno.Id), CancellationToken.None);
+
+        fuera.Error.Should().Be(EquivalenciaDocumentalErrores.RequisitoNoEncontrado,
+            "la cartera se mira antes que el nivel: un error propio de N1 revelaría que existe fuera de la cartera");
+        sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad, "la capacidad se mira antes que el nivel");
+        conAlcanceTotal.Error.Should().Be(EquivalenciaDocumentalErrores.SobreExigenciaLegal,
+            "control: con el requisito visible, la misma petición sí da el error de N1");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
     }
 
     [Fact]
@@ -442,11 +504,20 @@ public class EquivalenciaDocumentalCommandsTests
         return requisito;
     }
 
+    private static AtributosRequisito AtributosDe(OrigenRequisito origen) => new(
+        origen, ModoVigenciaRequisito.Fija, 12, null, BloqueaAcceso: true, Criterio: null,
+        DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec);
+
     private static RequisitoPlantilla Requisito(
         PlantillaRequisitos plantilla, TipoDocumentoDominio tipo, OrigenRequisito origen = OrigenRequisito.PropioTenant) =>
-        plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
-            origen, ModoVigenciaRequisito.Fija, 12, null, BloqueaAcceso: true, Criterio: null,
-            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        plantilla.AnadirRequisito(tipo, requisitoBase: null, AtributosDe(origen));
+
+    /// <summary>Un requisito de nivel N1: legal, o de otro origen que adopta una base N1 (su nivel es el más exigente).</summary>
+    private RequisitoPlantilla RequisitoN1(PlantillaRequisitos plantilla, OrigenRequisito origen) =>
+        plantilla.AnadirRequisito(
+            Tipo($"Requisito legal {Guid.NewGuid():N}", AmbitoAplicacion.Trabajador),
+            new RequisitoBase($"norma-{Guid.NewGuid():N}", "Requisito uno", "Norma de prueba, art. 1", NivelExigencia.N1),
+            AtributosDe(origen));
 
     /// <summary>Las equivalencias viven en la misma lista que lee la consulta: lo que guarda el comando lo ve la aptitud.</summary>
     private sealed class EquivalenciasRepositorioFalso(List<EquivalenciaDocumental> filas) : IEquivalenciaDocumentalRepository
