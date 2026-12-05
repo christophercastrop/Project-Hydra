@@ -7,6 +7,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 
@@ -41,7 +42,8 @@ public class EditarNoAplicaRequisitoCommandValidator : AbstractValidator<EditarN
 
 public class EditarNoAplicaRequisitoCommandHandler(
     IExcepcionRequisitoRepository excepciones, IContratoAccesoRepository contratos, IDocumentosQueryContext documentosContext,
-    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    IAlcanceDatosService alcanceDatos, ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj,
+    IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<EditarNoAplicaRequisitoCommand, Result>
 {
     public async Task<Result> Handle(EditarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
@@ -49,6 +51,12 @@ public class EditarNoAplicaRequisitoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
+        // En una transacción: alargar el fin puede chocar con la exclusión por periodo (23P01), y el fallo deshace y vacía el contexto.
+        return await transaccion.EjecutarAsync(ct => EditarAsync(request, ct), cancellationToken);
+    }
+
+    private async Task<Result> EditarAsync(EditarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
+    {
         // La autoridad es la del contrato: un «No aplica» de un contrato que no se ve responde lo mismo que uno que no existe.
         var excepcion = await excepciones.ObtenerPorIdAsync(request.ExcepcionId, cancellationToken);
         var contrato = excepcion is null ? null : await contratos.ObtenerPorIdAsync(excepcion.ContratoAccesoId, cancellationToken);
@@ -83,7 +91,17 @@ public class EditarNoAplicaRequisitoCommandHandler(
         if (antes == (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta))
             return Result.Fallo(ContratoAccesoErrores.SinCambios);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Mientras este está vigente no se marca otro del mismo requisito y sujeto (Q12), pero uno retirado hoy que se edita
+        // pasada la medianoche, cuando ya se marcó otro desde hoy, se solaparía con él: lo impide la exclusión por periodo
+        // EX_ExcepcionesRequisito_UnNoAplicaVigente, y se responde como el duplicado de marcar.
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (RetirarConFechaContrato.EsSolape(ex))
+        {
+            return Result.Fallo(NoAplicaRequisitoErrores.Duplicado);
+        }
 
         return Result.Exito();
     }

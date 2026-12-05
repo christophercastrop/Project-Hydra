@@ -31,7 +31,8 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// B-16 bajo <c>cae_app_runtime</c> con contexto firmado: los Commands de «No aplica» escriben en <c>ExcepcionesRequisito</c>
 /// con los permisos de columna de la migración <c>AnadeEsquemaRequisitosOla1</c>. Marcar crea la fila con inicio hoy, Editar
 /// cambia solo columnas concedidas, retirar es editar con fin hoy, otro Tenant TCE no ve ni edita la fila, y la base rechaza un
-/// «No aplica» N1 aunque se salte el dominio.
+/// «No aplica» N1 aunque se salte el dominio. La exclusión por periodo <c>EX_ExcepcionesRequisito_UnNoAplicaVigente</c>
+/// (migración <c>ExcluyeDosNoAplicaVigentes</c>) rechaza el segundo de dos Marcar simultáneos, que responde el duplicado.
 /// </summary>
 public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
 {
@@ -178,14 +179,113 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Dos_Marcar_simultaneos_del_mismo_requisito_y_sujeto_el_segundo_choca_con_la_exclusion_y_responde_el_duplicado()
+    {
+        var trabajador = Guid.NewGuid();
+        var peticion = new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, trabajador, "No usará la máquina", "Ana Ruiz",
+            "Directora de PRL", _respaldo);
+
+        // El primero guarda dentro de una transacción que aún no confirma: el segundo no ve su fila al leer Q12, la inserta y
+        // queda esperando a que el primero acabe. Al confirmar el primero, la exclusión rechaza la del segundo (23P01).
+        await using var primero = Contexto(_tceX.Id, _usuarioX);
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        var ganado = await Marcar(primero).Handle(peticion, CancellationToken.None);
+        ganado.EsExitoso.Should().BeTrue(ganado.Error.Mensaje);
+
+        await using var segundo = Contexto(_tceX.Id, _usuarioX);
+        await segundo.Database.OpenConnectionAsync();
+        var pidSegundo = await segundo.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        var perdido = Marcar(segundo).Handle(peticion, CancellationToken.None);
+        await using (var observadora = new NpgsqlConnection(_cadena))
+        {
+            await observadora.OpenAsync();
+            await EsperarAQueEspereAOtraTransaccionAsync(observadora, pidSegundo, perdido);
+        }
+
+        await transaccion.CommitAsync();
+        var resultado = await perdido.WaitAsync(TimeSpan.FromSeconds(30));
+
+        resultado.EsFallido.Should().BeTrue("la exclusión por periodo rechaza el segundo «No aplica» vigente");
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.Duplicado.Codigo);
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.ExcepcionesRequisito.CountAsync(e => e.SujetoId == trabajador)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_exclusion_por_periodo_deja_convivir_sujetos_distintos_y_periodos_que_no_se_tocan_y_rechaza_el_solape()
+    {
+        var pilar = Guid.NewGuid();
+        var luis = Guid.NewGuid();
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+
+        // Conviven: dos Trabajadores distintos, uno de todo el contrato junto a uno de un Trabajador, uno retirado ayer y otro
+        // nuevo de hoy sobre el mismo sujeto, y uno eliminado que se solapa con uno vigente.
+        await InsertarAsync(contexto, pilar, Hoy, null);
+        await InsertarAsync(contexto, luis, Hoy, null);
+        await InsertarAsync(contexto, null, Hoy, null);
+        var conRetiradoAyer = Guid.NewGuid();
+        await InsertarAsync(contexto, conRetiradoAyer, Hoy.AddDays(-10), Hoy.AddDays(-1));
+        await InsertarAsync(contexto, conRetiradoAyer, Hoy, null);
+        await InsertarAsync(contexto, pilar, Hoy.AddDays(-10), null, eliminado: true);
+
+        // Chocan: uno retirado hoy sigue valiendo hoy (fin inclusivo), y otro de todo el contrato sobre el que ya hay.
+        var conRetiradoHoy = Guid.NewGuid();
+        await InsertarAsync(contexto, conRetiradoHoy, Hoy.AddDays(-10), Hoy);
+        foreach (var (sujeto, que) in new[] { ((Guid?)conRetiradoHoy, "retirado hoy"), (null, "todo el contrato") })
+        {
+            var fallo = await FluentActions.Awaiting(() => InsertarAsync(contexto, sujeto, Hoy, null))
+                .Should().ThrowAsync<PostgresException>(que);
+            fallo.Which.SqlState.Should().Be(PostgresErrorCodes.ExclusionViolation, que);
+            fallo.Which.ConstraintName.Should().Be("EX_ExcepcionesRequisito_UnNoAplicaVigente", que);
+        }
+    }
+
+    private Task InsertarAsync(CaeManagerDbContext contexto, Guid? sujeto, DateOnly desde, DateOnly? hasta, bool eliminado = false) =>
+        contexto.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO "ExcepcionesRequisito"
+                ("Id", "TenantId", "ContratoAccesoId", "RequisitoId", "NivelOrigenRequisito", "SujetoId", "Motivo", "AutorizadoPorNombre",
+                 "AutorizadoPorCargo", "DocumentoRespaldoId", "MarcadoPorUsuarioId", "VigenteDesde", "VigenteHasta", "Version",
+                 "CreadoEnUtc", "EstaEliminado")
+            VALUES (gen_random_uuid(), @tenant, @contrato, @requisito, 'N2', @sujeto, 'Motivo', 'Ana Ruiz', 'Cargo', @respaldo, @usuario,
+                    @desde, @hasta, gen_random_uuid(), now(), @eliminado)
+            """,
+            new NpgsqlParameter("tenant", _tceX.Id), new NpgsqlParameter("contrato", _contrato),
+            new NpgsqlParameter("requisito", _requisitoN2),
+            new NpgsqlParameter("sujeto", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)sujeto ?? DBNull.Value },
+            new NpgsqlParameter("respaldo", _respaldo), new NpgsqlParameter("usuario", _usuarioX), new NpgsqlParameter("desde", desde),
+            new NpgsqlParameter("hasta", NpgsqlTypes.NpgsqlDbType.Date) { Value = (object?)hasta ?? DBNull.Value },
+            new NpgsqlParameter("eliminado", eliminado));
+
+    private static async Task EsperarAQueEspereAOtraTransaccionAsync(NpgsqlConnection observadora, int pid, Task marcar)
+    {
+        // Sondeo del catálogo, no un tiempo fijo: termina en cuanto el segundo espera a que el primero confirme o deshaga.
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            if (marcar.IsCompleted)
+            {
+                await marcar; // propaga el error, si lo hubo
+                throw new InvalidOperationException("El segundo Marcar terminó sin esperar a la transacción del primero.");
+            }
+            await using (var espera = new NpgsqlCommand(
+                             $"SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted AND pid = {pid}", observadora))
+                if ((long)(await espera.ExecuteScalarAsync())! >= 1)
+                    return;
+            DateTime.UtcNow.Should().BeBefore(limite, "el segundo Marcar no llegó a esperar a la transacción del primero");
+            await Task.Delay(20);
+        }
+    }
+
     private MarcarNoAplicaRequisitoCommandHandler Marcar(CaeManagerDbContext contexto) =>
         new(new ContratoAccesoRepository(contexto), new ExcepcionRequisitoRepository(contexto), contexto, contexto,
-            new AlcanceDatosServiceFalso(), contexto, new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, tenantOrigenId: _tceX.Id),
-            Reloj, new AutorizacionQuePermite());
+            new AlcanceDatosServiceFalso(), new TransaccionDeComando(contexto), contexto,
+            new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, tenantOrigenId: _tceX.Id), Reloj, new AutorizacionQuePermite());
 
     private static EditarNoAplicaRequisitoCommandHandler Editar(CaeManagerDbContext contexto) =>
         new(new ExcepcionRequisitoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(),
-            contexto, Reloj, new AutorizacionQuePermite());
+            new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite());
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {
