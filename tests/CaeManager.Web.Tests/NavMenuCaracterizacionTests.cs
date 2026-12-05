@@ -686,14 +686,14 @@ public class NavMenuCaracterizacionTests
         var cut = PintarConTenantTec("concedida", Roles.GestorCae);
 
         cut.FindAll("[data-grupo]").Select(g => g.GetAttribute("data-grupo")).Should().NotContain("inbound-tec");
-        cut.FindAll("[data-enlace]").Select(e => e.GetAttribute("data-enlace")).Should().NotContain("inbound-requerimientos");
+        cut.FindAll("[data-enlace]").Select(e => e.GetAttribute("data-enlace")).Should().NotContain("inbound-requerimientos").And.NotContain("inbound-mis-contratos-acceso");
     }
 
     [Theory]
-    [InlineData("es-ES", "Mis Clientes", "Requerimientos", "Quién lee mis documentos", "Carnés de mis trabajadores", "Mis ingresos")]
-    [InlineData("ca-ES", "Els meus Clients", "Requeriments", "Qui llegeix els meus documents", "Carnets dels meus treballadors", "Els meus ingressos")]
+    [InlineData("es-ES", "Mis Clientes", "Requerimientos", "Contratos de acceso", "Quién lee mis documentos", "Carnés de mis trabajadores", "Mis ingresos")]
+    [InlineData("ca-ES", "Els meus Clients", "Requeriments", "Contractes d'accés", "Qui llegeix els meus documents", "Carnets dels meus treballadors", "Els meus ingressos")]
     public void El_grupo_del_Tenant_TEC_pinta_titulo_y_enlaces_en_cada_idioma(
-        string cultura, string titulo, string requerimientos, string quienLee, string credenciales, string misIngresos)
+        string cultura, string titulo, string requerimientos, string contratosAcceso, string quienLee, string credenciales, string misIngresos)
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
@@ -705,7 +705,7 @@ public class NavMenuCaracterizacionTests
             var grupo = cut.Find("[data-grupo=inbound-tec]");
             grupo.QuerySelector("summary .nav-grupo-rotulo")!.TextContent.Trim().Should().Be(titulo);
             grupo.QuerySelectorAll("a").Select(a => (Href: a.GetAttribute("href"), Texto: Regex.Replace(a.TextContent, @"\s+", " ").Trim()))
-                .Should().Equal(("inbound/requerimientos", requerimientos), ("inbound/quien-lee", quienLee),
+                .Should().Equal(("inbound/requerimientos", requerimientos), ("inbound/mis-contratos-acceso", contratosAcceso), ("inbound/quien-lee", quienLee),
                     ("inbound/credenciales", credenciales), ("inbound/mis-ingresos", misIngresos));
             grupo.HasAttribute("open").Should().BeTrue("nace abierto");
             JergaInternaVisible.Matches(TextoYAtributosVisibles(cut)).Select(m => m.Value).Should().BeEmpty("el menú no nombra el producto ni el modelo interno");
@@ -727,6 +727,7 @@ public class NavMenuCaracterizacionTests
 
         recurso!.GetString("MenuGrupoInboundTec").Should().Be("Els meus Clients");
         recurso.GetString("MenuInboundRequerimientos").Should().Be("Requeriments");
+        recurso.GetString("MenuInboundMisContratosAcceso").Should().Be("Contractes d'accés");
         recurso.GetString("MenuInboundQuienLee").Should().Be("Qui llegeix els meus documents");
         recurso.GetString("MenuInboundMisIngresos").Should().Be("Els meus ingressos");
     }

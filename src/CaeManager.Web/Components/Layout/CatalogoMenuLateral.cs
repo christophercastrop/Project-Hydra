@@ -385,12 +385,17 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(Roles.Administrador)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario), ClaveRotulo: "MenuInboundGobierno"),
 
-        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cuatro páginas
+        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cinco páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la
         // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, QuienLeeMisDocumentos.razor y, del
         // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
+        // Contratos de acceso (#179, maqueta A3Contratos): la entrada hereda del grupo la condición (al menos un contrato de acceso
+        // vinculado, en cualquier estado) y el rol Administrador, como MisContratosAcceso.razor; no lleva condición propia.
+        // shortcut: sin contador de contratos pendientes (la maqueta lo dibuja), no hay Query que lo dé; añadirlo cuando exista.
+        new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "solicitud", "MenuInboundMisContratosAcceso",
+            ClaveRotulo: "MenuInboundMisContratosAcceso"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
             ClaveRotulo: "MenuInboundQuienLee"),
         new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "descargar", "MenuInboundCredenciales",

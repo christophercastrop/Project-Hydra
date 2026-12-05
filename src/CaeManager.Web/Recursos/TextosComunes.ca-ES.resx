@@ -941,6 +941,9 @@
   <data name="MenuInboundRequerimientos" xml:space="preserve">
     <value>Requeriments</value>
   </data>
+  <data name="MenuInboundMisContratosAcceso" xml:space="preserve">
+    <value>Contractes d'accés</value>
+  </data>
   <data name="MenuInboundQuienLee" xml:space="preserve">
     <value>Qui llegeix els meus documents</value>
   </data>
