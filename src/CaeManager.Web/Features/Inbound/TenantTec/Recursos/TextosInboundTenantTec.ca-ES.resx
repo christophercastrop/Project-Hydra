@@ -75,9 +75,6 @@
   <data name="AvActividades" xml:space="preserve">
     <value>Activitats</value>
   </data>
-  <data name="AvActivos" xml:space="preserve">
-    <value>Actius</value>
-  </data>
   <data name="AvAsignaA" xml:space="preserve">
     <value>Assigna els</value>
   </data>
@@ -89,9 +86,6 @@
   </data>
   <data name="AvCentroLinea" xml:space="preserve">
     <value>{0} · fins a {1} Treballadors assignats</value>
-  </data>
-  <data name="AvDocsConocido" xml:space="preserve">
-    <value>Ja li hem aportat {0} de {1} documents de l&apos;Empresa que demana. {2} els validarà.</value>
   </data>
   <data name="AvDocsNuevo" xml:space="preserve">
     <value>Ja tens {0} de {1} documents de l&apos;Empresa que demana. En confirmar, se li aportaran sols, i {2} els validarà.</value>
@@ -105,23 +99,17 @@
   <data name="AvFechaPor" xml:space="preserve">
     <value>El {0}, per {1}</value>
   </data>
-  <data name="AvNotaA" xml:space="preserve">
-    <value>És la primera vegada que aquest Client et dona d&apos;alta.</value>
-  </data>
   <data name="AvNotaB" xml:space="preserve">
     <value>Confirma que treballes per a ell</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> abans que rebi els teus documents. Només se&apos;t pregunta aquesta vegada: els seus contractes següents quedaran actius sols.</value>
+    <value> abans que rebi els teus documents. En confirmar, els seus contractes següents quedaran actius sols.</value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendent de confirmar</value>
   </data>
   <data name="AvRequisitos" xml:space="preserve">
     <value>{0} requisits</value>
-  </data>
-  <data name="AvSobretitulo" xml:space="preserve">
-    <value>Des de la teva última sessió</value>
   </data>
   <data name="AvSubeA" xml:space="preserve">
     <value>Puja la teva</value>
@@ -579,9 +567,6 @@
   <data name="QlVacioTitulo" xml:space="preserve">
     <value>Cap Client llegeix encara els teus documents</value>
   </data>
-  <data name="Rechazar" xml:space="preserve">
-    <value>Rebutja</value>
-  </data>
   <data name="ReqBuscador" xml:space="preserve">
     <value>Filtra aquesta pantalla: requeriment, Treballador o vehicle</value>
   </data>
@@ -971,5 +956,11 @@
   </data>
   <data name="McErrorClienteSinContrato" xml:space="preserve">
     <value>Aquest Client ja no té contractes d&apos;accés amb tu. Torna a carregar la pàgina.</value>
+  </data>
+  <data name="AvVigenciaRango" xml:space="preserve">
+    <value>{0} – {1}</value>
+  </data>
+  <data name="AvVigenciaDesde" xml:space="preserve">
+    <value>Des del {0}</value>
   </data>
 </root>

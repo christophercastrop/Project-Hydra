@@ -9,6 +9,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -396,6 +397,77 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
         var pintura = await AnadirActividadAsync(_pintura, desde: null);
         await ComoRuntimeAsync($"UPDATE \"ActividadesContrato\" SET {Cerrar} WHERE \"Id\" = @id", ("id", pintura));
         await AnadirActividadAsync(_pintura, desde: null);
+    }
+
+    /// <summary>
+    /// El choque con las exclusiones, tal como lo lanza EF bajo el runtime, es lo que los Commands de B15b-5 traducen a un error
+    /// de negocio (<see cref="CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape"/>), no un 500. La
+    /// Soldadura ya vale todos los días en el contrato; dos modificaciones abiertas del mismo requisito desde el mismo día se
+    /// solapan seguro, haya o no otra antes.
+    /// </summary>
+    [Fact]
+    public async Task El_choque_con_la_exclusion_bajo_el_runtime_es_el_solape_que_traducen_los_Commands()
+    {
+        var actividad = await FluentActions.Awaiting(() => AnadirActividadAsync(_soldadura, Hoy.AddDays(10)))
+            .Should().ThrowAsync<DbUpdateException>();
+        CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape(actividad.Which).Should().BeTrue();
+
+        var ajuste = await FluentActions.Awaiting(async () =>
+            {
+                await ModificacionAsync(40);
+                await ModificacionAsync(40);
+            })
+            .Should().ThrowAsync<DbUpdateException>();
+        CaeManager.Application.Inbound.ContratosAcceso.RetirarConFechaContrato.EsSolape(ajuste.Which).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Cambiar un ajuste en vigor compuesto bajo el runtime, con RLS: el criterio de «la plantilla alcanza al contrato» se
+    /// traduce a SQL y encuentra el requisito, y el original acaba hoy y el sustituto empieza mañana sin chocar con la exclusión.
+    /// No fija el orden de los dos guardados (EF emite el UPDATE antes que el INSERT también en un guardado único): eso lo fija
+    /// el test unitario del primer guardado. El reloj es fijo en el mismo día que <see cref="Hoy"/>, para que medianoche no
+    /// separe el día del handler del de la comprobación.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_un_ajuste_en_vigor_bajo_el_runtime_lo_acaba_hoy_y_abre_el_sustituto_desde_manana()
+    {
+        var id = await ModificacionAsync(-5);
+        Guid version;
+        await using (var lectura = Contexto(_usuario))
+            version = (await lectura.Set<AjusteRequisitoContrato>().AsNoTracking().SingleAsync(a => a.Id == id)).Version;
+
+        Guid sustitutoId;
+        await using (var contexto = Contexto(_usuario))
+        {
+            var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler(
+                new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
+                new CaeManager.Infrastructure.Persistence.Repositories.TipoDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
+                new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto), contexto,
+                new RelojFijo(MediodiaDeHoy()), new AutorizacionInboundQuePermite());
+
+            var resultado = await handler.Handle(
+                new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
+                    id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia", null, null, version),
+                CancellationToken.None);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+            sustitutoId = resultado.Valor;
+        }
+
+        await using var comprobacion = Contexto(_usuario);
+        var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking()
+            .Where(a => a.Id == id || a.Id == sustitutoId).ToListAsync();
+        ajustes.Single(a => a.Id == id).VigenteHasta.Should().Be(Hoy);
+        ajustes.Single(a => a.Id == sustitutoId).VigenteDesde.Should().Be(Hoy.AddDays(1));
+    }
+
+    /// <summary>Las 12:00 de <see cref="Hoy"/> en Madrid, en UTC.</summary>
+    private static DateTimeOffset MediodiaDeHoy() =>
+        new(TimeZoneInfo.ConvertTimeToUtc(Hoy.ToDateTime(new TimeOnly(12, 0)), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")));
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
     }
 
     private Task<Guid> ModificacionAsync(int desdeDias, RequisitoPlantilla? requisito = null) =>

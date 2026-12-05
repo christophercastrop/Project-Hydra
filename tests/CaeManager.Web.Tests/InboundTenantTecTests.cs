@@ -28,6 +28,8 @@ public sealed class InboundTenantTecTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        // Requerimientos engancha el aviso de contrato nuevo; sin backend no pinta nada y no estorba a las pruebas de la lista.
+        Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 
     private static RequerimientoTec Requerimiento(
@@ -494,20 +496,19 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void AddInboundTenantTec_registra_requerimientos_subida_y_quien_lee_con_backend_y_el_aviso_sin_backend()
+    public void AddInboundTenantTec_registra_requerimientos_subida_quien_lee_y_el_aviso_con_backend()
     {
         var servicios = InboundTenantTecServiceCollectionExtensions.AddInboundTenantTec(new ServiceCollection());
-        // Requerimientos (demo P1), la subida (P2) y quién lee (B-09b) ya usan datos reales; sus adaptadores necesitan el
-        // mediador y el almacenamiento, que aquí no se registran.
+        // Requerimientos (demo P1), la subida (P2), quién lee y el aviso de contrato nuevo (B-09b) ya usan datos reales; sus
+        // adaptadores necesitan el mediador y el almacenamiento, que aquí no se registran.
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(IRequerimientosTenantTec))
             .Which.ImplementationType.Should().Be(typeof(RequerimientosTenantTecConBackend));
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(ISubidaDocumentoTenantTec))
             .Which.ImplementationType.Should().Be(typeof(SubidaDocumentoTenantTecConBackend));
         servicios.Should().ContainSingle(d => d.ServiceType == typeof(IQuienLeeTenantTec))
             .Which.ImplementationType.Should().Be(typeof(QuienLeeTenantTecConBackend));
-        var proveedor = servicios.BuildServiceProvider();
-
-        proveedor.GetRequiredService<IAvisoContratoTenantTec>().Should().NotBeNull();
+        servicios.Should().ContainSingle(d => d.ServiceType == typeof(IAvisoContratoTenantTec))
+            .Which.ImplementationType.Should().Be(typeof(AvisoContratoTenantTecConBackend));
     }
 
     [Fact]
@@ -629,30 +630,29 @@ public sealed class InboundTenantTecTests : BunitContext
 
     // ---- Tarjeta 4 · Aviso de contrato nuevo ---------------------------------------------------------------------------
 
-    private sealed class AvisosDoble : IAvisoContratoTenantTec
+    private sealed class AvisosDoble(IReadOnlyList<AvisoContratoTec>? pendientes = null, bool falla = false) : IAvisoContratoTenantTec
     {
         public bool Disponible => true;
 
         public List<string> Llamadas { get; } = [];
 
-        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<AvisoContratoTec>>([]);
+        public int Lecturas { get; private set; }
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
+        {
+            Lecturas++;
+            return falla ? throw new InvalidOperationException("lectura caída (simulada)") : Task.FromResult<IReadOnlyList<AvisoContratoTec>>(pendientes ?? []);
+        }
 
         public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
             Llamadas.Add($"confirmar:{clienteEmpresarialId}");
             return Task.FromResult(ResultadoAccionTec.Hecho);
         }
-
-        public Task<ResultadoAccionTec> RechazarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
-        {
-            Llamadas.Add($"rechazar:{clienteEmpresarialId}");
-            return Task.FromResult(ResultadoAccionTec.Hecho);
-        }
     }
 
-    private static AvisoContratoTec Aviso(bool nuevo) => new(
-        OtroClienteEmpresarialId, "Logística Delta Sur S.A.", "LD", new DateOnly(2026, 11, 13), "Logística Delta Sur S.A.", nuevo, 2, "Recurrente",
+    private static AvisoContratoTec Aviso() => new(
+        OtroClienteEmpresarialId, "Logística Delta Sur S.A.", "LD", new DateOnly(2026, 11, 13), "Logística Delta Sur S.A.", 2, "Recurrente",
         "01/12/2026 – 30/11/2027", "Carpintería metálica, Instalaciones frigoríficas", "Trabajadores, vehículos y maquinaria",
         [
             new CentroAvisoTec("Planta Zaragoza Norte", "Polígono Malpica, Zaragoza", 12, 17, ["Trabajos en caliente", "Trabajos en altura"]),
@@ -660,60 +660,131 @@ public sealed class InboundTenantTecTests : BunitContext
         ],
         5, 7);
 
+    private static List<string> BotonesDelAviso(IRenderedComponent<IComponent> cut) =>
+        cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToList();
+
+    // El aviso es el único diálogo con esta nota: la lista de Requerimientos tiene sus propios drawers.
+    private static IEnumerable<IElement> DialogosDelAviso(IRenderedComponent<IComponent> cut) =>
+        cut.FindAll("[role=dialog]").Where(d => d.TextContent.Contains("Confirma que trabajas para él"));
+
     [Fact]
-    public void AvisoContratoNuevo_de_un_Cliente_empresarial_nuevo_ofrece_Rechazar_Mas_tarde_y_Confirmar_y_Confirmar_llama_al_servicio()
+    public void AvisoContratoNuevo_ofrece_Mas_tarde_y_Confirmar_sin_Rechazar_y_Confirmar_llama_al_servicio()
     {
         var avisos = new AvisosDoble();
         Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
-        var respuestas = new List<bool>();
+        var confirmados = 0;
         var cut = Render<AvisoContratoNuevo>(p => p
-            .Add(x => x.Aviso, Aviso(nuevo: true))
+            .Add(x => x.Aviso, Aviso())
             .Add(x => x.Visible, true)
-            .Add(x => x.OnRespondido, EventCallback.Factory.Create<bool>(this, respuestas.Add)));
+            .Add(x => x.OnConfirmado, EventCallback.Factory.Create(this, () => confirmados++)));
 
         var texto = cut.Find("[role=dialog]").TextContent;
         texto.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-        texto.Should().Contain("Desde tu última sesión");
         texto.Should().Contain("Pendiente de confirmar");
-        texto.Should().Contain("Confirma que trabajas para él");
+        texto.Should().Contain("Confirma que trabajas para él antes de que reciba tus documentos.");
         texto.Should().Contain("Planta Zaragoza Norte");
         texto.Should().Contain("Ya tienes 5 de 7 documentos de la Empresa que pide.");
-        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Rechazar", "Más tarde", "Confirmar"]);
+        BotonesDelAviso(cut).Should().Contain(["Más tarde", "Confirmar"]);
+        BotonesDelAviso(cut).Should().NotContain("Rechazar", "el rechazo del par no se puede deshacer todavía desde la UI");
 
-        Boton(cut, "Confirmar").Click();
+        BotonDelDialogo(cut, "Confirmar").Click();
 
         avisos.Llamadas.Should().Equal($"confirmar:{OtroClienteEmpresarialId}");
-        respuestas.Should().Equal(true);
+        confirmados.Should().Be(1);
     }
 
     [Fact]
-    public void AvisoContratoNuevo_Rechazar_llama_al_servicio_y_de_un_Cliente_empresarial_conocido_no_se_ofrece_Rechazar_ni_la_nota()
+    public void AvisoContratoNuevo_no_afirma_lo_que_el_par_no_sabe()
     {
-        var avisos = new AvisosDoble();
-        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
-        var nuevo = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso(nuevo: true)).Add(x => x.Visible, true));
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble());
 
-        Boton(nuevo, "Rechazar").Click();
+        var texto = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso()).Add(x => x.Visible, true)).Find("[role=dialog]").TextContent;
 
-        avisos.Llamadas.Should().Equal($"rechazar:{OtroClienteEmpresarialId}");
+        texto.Should().NotContain("Desde tu última sesión", "el par sin decidir no dice desde cuándo espera");
+        texto.Should().NotContain("primera vez", "un par sin decidir no prueba que sea el primer alta de ese Cliente empresarial");
+        texto.Should().NotContain("Solo se te pregunta esta vez", "«Más tarde» lo vuelve a preguntar");
+    }
 
-        var conocido = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso(nuevo: false)).Add(x => x.Visible, true));
-        var botones = conocido.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
-        botones.Should().Contain(["Más tarde", "Continuar"]);
-        botones.Should().NotContain("Rechazar");
-        conocido.Markup.Should().Contain("Activos");
-        conocido.Markup.Should().NotContain("Confirma que trabajas para él");
-        conocido.Markup.Should().Contain("Ya le hemos aportado 5 de 7 documentos");
+    [Fact]
+    public void AvisoContratoNuevo_pide_la_evaluacion_de_riesgos_solo_si_hay_Centros()
+    {
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble());
+
+        Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso()).Add(x => x.Visible, true))
+            .Find("[role=dialog]").TextContent.Should().Contain("Sube tu evaluación de riesgos para estos Centros.");
+        Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso() with { Centros = [] }).Add(x => x.Visible, true))
+            .Find("[role=dialog]").TextContent.Should().NotContain("evaluación de riesgos", "sin Centros, «estos Centros» no señala ninguno");
     }
 
     [Fact]
     public void AvisoContratoNuevo_sin_backend_no_inventa_la_confirmacion_y_avisa_del_error()
     {
         UsarSinBackend();
-        var cut = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso(nuevo: true)).Add(x => x.Visible, true));
+        var cut = Render<AvisoContratoNuevo>(p => p.Add(x => x.Aviso, Aviso()).Add(x => x.Visible, true));
 
         Boton(cut, "Confirmar").Click();
 
         cut.Markup.Should().Contain("No se ha podido registrar tu respuesta.");
+    }
+
+    [Fact]
+    public void Requerimientos_pinta_el_aviso_de_contrato_nuevo_cuando_hay_avisos()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble([Aviso()]));
+
+        var cut = Render<Requerimientos>();
+
+        cut.FindAll("tbody tr").Should().HaveCount(3, "el aviso se pinta sobre la lista, no en su lugar");
+        DialogosDelAviso(cut).Should().ContainSingle().Which.TextContent.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Requerimientos_no_pinta_el_aviso_sin_avisos_ni_si_la_lectura_falla(bool falla)
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble(falla: falla));
+
+        var cut = Render<Requerimientos>();
+
+        cut.FindAll("tbody tr").Should().HaveCount(3, "control positivo: la página se pintó");
+        DialogosDelAviso(cut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Requerimientos_en_la_ruta_de_subir_no_pinta_el_aviso_encima_del_drawer()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var avisos = new AvisosDoble([Aviso()]);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle(d => d.TextContent.Contains("Subir documento"), "control positivo: el drawer de subida está abierto");
+        DialogosDelAviso(cut).Should().BeEmpty("el aviso abriría su Modal a la vez que el drawer de subida");
+    }
+
+    [Fact]
+    public void Requerimientos_al_volver_de_la_ruta_de_subir_conserva_el_Mas_tarde_sin_volver_a_leer()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var avisos = new AvisosDoble([Aviso()]);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var cut = Render<Requerimientos>();
+
+        DialogosDelAviso(cut).Single().QuerySelectorAll("button").First(b => b.TextContent.Trim() == "Más tarde").Click();
+        cut.WaitForAssertion(() => DialogosDelAviso(cut).Should().BeEmpty("control positivo: «Más tarde» lo cerró"));
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+
+        DialogosDelAviso(cut).Should().BeEmpty("el router reutiliza la página: el «Más tarde» se conserva al volver de subir");
+        avisos.Lecturas.Should().Be(1, "el aviso no se desmonta en la ruta de subir y no repite la Query");
     }
 }

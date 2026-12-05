@@ -1,8 +1,10 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 
@@ -41,6 +43,30 @@ public class AutorizacionesLecturaQueryContextFalso(AutorizacionLecturaRepositor
 
     public IQueryable<AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores =>
         new TestAsyncQueryable<AutorizacionLecturaTrabajador>(repositorio.Trabajadores.AsQueryable());
+}
+
+/// <summary>
+/// Las tablas del Tenant TEC de B-09b en memoria, con solo las asignaciones a contrato de acceso y Centro (C4) que se
+/// añaden; el resto, vacío. Como el real, solo ve el Tenant actual (en la base lo hacen el filtro de Tenant y RLS).
+/// </summary>
+public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLecturaQueryContext
+{
+    public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
+
+    public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
+        new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());
+
+    public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
+        new TestAsyncQueryable<RevocacionLecturaTenantTce>(Enumerable.Empty<RevocacionLecturaTenantTce>().AsQueryable());
+
+    public IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce =>
+        new TestAsyncQueryable<ConfirmacionTenantTce>(Enumerable.Empty<ConfirmacionTenantTce>().AsQueryable());
+
+    public IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso =>
+        new TestAsyncQueryable<AsignacionTrabajadorContratoAcceso>(Asignaciones.AsQueryable());
+
+    public IQueryable<AccesoLecturaInbound> AccesosLecturaInbound =>
+        new TestAsyncQueryable<AccesoLecturaInbound>(Enumerable.Empty<AccesoLecturaInbound>().AsQueryable());
 }
 
 public sealed class TenantActualFijo(Guid? tenantId) : ITenantActual

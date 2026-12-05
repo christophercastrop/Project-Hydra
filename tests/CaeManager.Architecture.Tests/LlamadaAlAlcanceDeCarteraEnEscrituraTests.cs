@@ -229,8 +229,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.CrearContratoAccesoCommandHandler",
         // B-06: reutilizar por CIF solo una Empresa que el Gestor CAE puede elegir (AlcanceEmpresasContratistas).
         "ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler",
+        // B-16: el «No aplica» se marca y se edita con la autoridad del contrato al que pertenece.
+        "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
+        "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
         "ContratosAcceso.VincularTenantContratistaCommandHandler",
 
@@ -258,6 +261,14 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.EditarRequisitoPlantillaCommandHandler",
         "Requisitos.RetirarPlantillaRequisitosCommandHandler",
         "Requisitos.RetirarRequisitoPlantillaCommandHandler",
+        // Ajustes de requisito y Actividades del contrato de acceso (B15b-5): ContratoAccesoAutorizacion.GestionableAsync, por
+        // el Cliente empresarial del contrato y desde el lado de gestión; el requisito que se modifica, con su plantilla visible.
+        "Requisitos.AcabarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.AnularAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CambiarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CrearAjusteRequisitoContratoCommandHandler",
+        "ContratosAcceso.AnadirActividadContratoCommandHandler",
+        "ContratosAcceso.QuitarActividadContratoCommandHandler",
 
         // Proyectos
         "Proyectos.ActualizarProyectoCommandHandler",

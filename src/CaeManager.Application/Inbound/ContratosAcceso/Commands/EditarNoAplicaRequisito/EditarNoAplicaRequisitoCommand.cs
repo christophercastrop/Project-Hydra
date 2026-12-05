@@ -1,0 +1,90 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
+using FluentValidation;
+using MediatR;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
+
+/// <summary>
+/// Edita un «No aplica» vigente (tarjeta 19, D-23): motivo, quién lo autoriza, el documento de respaldo y el fin. Retirarlo es
+/// esto mismo con <paramref name="VigenteHasta"/> = hoy, el día de negocio de Europe/Madrid: no hay borrado ni estado
+/// Retirada. El inicio no cambia (Q11: vale desde que se marcó). Uno vencido no se edita: se marca otro. Sustituye los datos
+/// enteros, y unos idénticos a los que ya tiene responden <c>ContratoAcceso.SinCambios</c> sin guardar.
+/// </summary>
+[AreaDelEncargo("ContratosAcceso")]
+public record EditarNoAplicaRequisitoCommand(
+    Guid ExcepcionId,
+    Guid Version,
+    string Motivo,
+    string AutorizadoPorNombre,
+    string AutorizadoPorCargo,
+    Guid DocumentoRespaldoId,
+    DateOnly? VigenteHasta = null) : ICommand, IComandoInbound;
+
+public class EditarNoAplicaRequisitoCommandValidator : AbstractValidator<EditarNoAplicaRequisitoCommand>
+{
+    public EditarNoAplicaRequisitoCommandValidator()
+    {
+        RuleFor(c => c.ExcepcionId).NotEmpty();
+        RuleFor(c => c.Version).NotEmpty();
+        RuleFor(c => c.Motivo).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaMotivo);
+        RuleFor(c => c.AutorizadoPorNombre).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaAutorizador);
+        RuleFor(c => c.AutorizadoPorCargo).NotEmpty().MaximumLength(ExcepcionRequisito.LongitudMaximaAutorizador);
+        RuleFor(c => c.DocumentoRespaldoId).NotEmpty();
+    }
+}
+
+public class EditarNoAplicaRequisitoCommandHandler(
+    IExcepcionRequisitoRepository excepciones, IContratoAccesoRepository contratos, IDocumentosQueryContext documentosContext,
+    IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    : IRequestHandler<EditarNoAplicaRequisitoCommand, Result>
+{
+    public async Task<Result> Handle(EditarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+        // La autoridad es la del contrato: un «No aplica» de un contrato que no se ve responde lo mismo que uno que no existe.
+        var excepcion = await excepciones.ObtenerPorIdAsync(request.ExcepcionId, cancellationToken);
+        var contrato = excepcion is null ? null : await contratos.ObtenerPorIdAsync(excepcion.ContratoAccesoId, cancellationToken);
+        if (excepcion is null || contrato is null
+            || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            return Result.Fallo(NoAplicaRequisitoErrores.NoEncontrado);
+
+        if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
+            return Result.Fallo(NoAplicaRequisitoErrores.ContratoCerrado);
+
+        if (ConcurrenciaOptimista.Verificar(excepcion, request.Version, "este «No aplica»") is { } conflicto)
+            return Result.Fallo(conflicto);
+
+        // El respaldo que ya tenía se conserva aunque luego se haya sustituido; uno nuevo pasa el mismo criterio que al marcar.
+        if (request.DocumentoRespaldoId != excepcion.DocumentoRespaldoId
+            && !await RespaldoNoAplica.ValidoAsync(request.DocumentoRespaldoId, contrato.ClienteEmpresarialId, documentosContext, cancellationToken))
+            return Result.Fallo(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
+
+        var antes = (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta);
+        try
+        {
+            excepcion.Editar(
+                request.Motivo, request.AutorizadoPorNombre, request.AutorizadoPorCargo, request.DocumentoRespaldoId,
+                excepcion.VigenteDesde, request.VigenteHasta, DiaDeNegocio.Hoy(reloj));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return Result.Fallo(NoAplicaRequisitoErrores.NoPermitido(ex.Message));
+        }
+
+        // Sin cambio no hay acción que auditar: EF no actualiza la fila y el interceptor no escribiría ninguna.
+        if (antes == (excepcion.Motivo, excepcion.AutorizadoPorNombre, excepcion.AutorizadoPorCargo, excepcion.DocumentoRespaldoId, excepcion.VigenteHasta))
+            return Result.Fallo(ContratoAccesoErrores.SinCambios);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Exito();
+    }
+}
