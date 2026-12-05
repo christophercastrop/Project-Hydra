@@ -187,6 +187,25 @@ public class EquivalenciaDocumentalCommandsTests
             .EsExitoso.Should().BeTrue("vale para todo el Tenant: solo la cambia quien alcanza el Tenant entero");
     }
 
+    [Theory]
+    [InlineData(CasoPlantillaAjena.PorRiesgo)]
+    [InlineData(CasoPlantillaAjena.ExigenciasDeUnClienteEmpresarialFueraDeCartera)]
+    public async Task Sobre_una_plantilla_por_riesgo_o_de_un_Cliente_empresarial_fuera_de_cartera_no_se_crea_y_no_sabe_si_existe(
+        CasoPlantillaAjena caso)
+    {
+        var requisito = RequisitoDePlantillaAjena(caso);
+        var comando = new CrearEquivalenciaDocumentalCommand(_certificado.Id, requisito.Id);
+
+        var denegado = await Crear().Handle(comando, CancellationToken.None);
+
+        denegado.Error.Codigo.Should().Be("EquivalenciaDocumental.RequisitoNoEncontrado",
+            "el mismo error que un requisito que no existe: no revela qué hay fuera de la cartera");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
+        (await Crear(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(comando, CancellationToken.None))
+            .EsExitoso.Should().BeTrue("control: con alcance sobre el Tenant entero la misma alta se guarda");
+    }
+
     [Fact]
     public async Task Sin_capacidad_se_deniega_sin_efectos()
     {
@@ -299,6 +318,50 @@ public class EquivalenciaDocumentalCommandsTests
     }
 
     [Fact]
+    public async Task Retirar_fuera_de_la_cartera_una_ya_retirada_responde_como_inexistente_y_no_como_exito()
+    {
+        var equivalencia = await EquivalenciaGuardada();
+        equivalencia.Retirar();
+        var fueraDeCartera = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centroAjeno], centroIdsParaGestion: [_centroAjeno]);
+
+        var resultado = await Retirar(fueraDeCartera).Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+        var dentroDeCartera = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeFalse("un éxito sobre una ya retirada revelaría que existe fuera de la cartera");
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
+        dentroDeCartera.EsExitoso.Should().BeTrue("control: dentro de la cartera, retirar una ya retirada no cambia nada");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(CasoPlantillaAjena.PorActividad)]
+    [InlineData(CasoPlantillaAjena.PorRiesgo)]
+    [InlineData(CasoPlantillaAjena.ExigenciasDeUnClienteEmpresarialFueraDeCartera)]
+    public async Task Retirar_sobre_una_plantilla_por_Actividad_o_riesgo_o_de_un_Cliente_empresarial_fuera_de_cartera_responde_como_inexistente(
+        CasoPlantillaAjena caso)
+    {
+        var requisito = RequisitoDePlantillaAjena(caso);
+        var altaConAlcanceTotal = await Crear(new AlcanceDatosServiceFalso(tieneAccesoTotal: true))
+            .Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, requisito.Id), CancellationToken.None);
+        altaConAlcanceTotal.EsExitoso.Should().BeTrue("preparación");
+        var equivalencia = _equivalencias.Filas.Single(e => e.Id == altaConAlcanceTotal.Valor);
+        var comando = new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version);
+
+        var denegado = await Retirar().Handle(comando, CancellationToken.None);
+
+        denegado.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
+        equivalencia.Activa.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        (await Retirar(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(comando, CancellationToken.None))
+            .EsExitoso.Should().BeTrue("control: con alcance sobre el Tenant entero la misma retirada se guarda");
+        equivalencia.Activa.Should().BeFalse();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
     public void Retirar_sin_la_version_leida_no_pasa_la_validacion()
     {
         new RetirarEquivalenciaDocumentalCommandValidator()
@@ -352,9 +415,37 @@ public class EquivalenciaDocumentalCommandsTests
         return tipo;
     }
 
-    private static RequisitoPlantilla Requisito(PlantillaRequisitos plantilla, TipoDocumentoDominio tipo) =>
+    /// <summary>Plantillas que <c>Acotado()</c> no alcanza: cuelgan del Tenant entero o de un Cliente empresarial que no está en su cartera.</summary>
+    public enum CasoPlantillaAjena
+    {
+        PorActividad,
+        PorRiesgo,
+        ExigenciasDeUnClienteEmpresarialFueraDeCartera,
+    }
+
+    private RequisitoPlantilla RequisitoDePlantillaAjena(CasoPlantillaAjena caso)
+    {
+        var plantilla = caso switch
+        {
+            CasoPlantillaAjena.PorActividad =>
+                PlantillaRequisitos.ParaActividad(new CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo("montaje-de-andamios", "Montaje de andamios")),
+            CasoPlantillaAjena.PorRiesgo =>
+                PlantillaRequisitos.ParaRiesgo(CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo.Nuevo("trabajos-en-altura", "Trabajos en altura")),
+            _ => PlantillaRequisitos.ParaExigenciasDe(Guid.NewGuid()),
+        };
+        // En la plantilla de exigencias de un Cliente empresarial todo requisito es una exigencia N3.
+        var origen = caso == CasoPlantillaAjena.ExigenciasDeUnClienteEmpresarialFueraDeCartera
+            ? OrigenRequisito.ExigenciaN3
+            : OrigenRequisito.PropioTenant;
+        var requisito = Requisito(plantilla, Tipo("Carné de montador de andamios", AmbitoAplicacion.Trabajador), origen);
+        _plantillas.Agregar(plantilla);
+        return requisito;
+    }
+
+    private static RequisitoPlantilla Requisito(
+        PlantillaRequisitos plantilla, TipoDocumentoDominio tipo, OrigenRequisito origen = OrigenRequisito.PropioTenant) =>
         plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
-            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, BloqueaAcceso: true, Criterio: null,
+            origen, ModoVigenciaRequisito.Fija, 12, null, BloqueaAcceso: true, Criterio: null,
             DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
 
     /// <summary>Las equivalencias viven en la misma lista que lee la consulta: lo que guarda el comando lo ve la aptitud.</summary>
