@@ -366,6 +366,20 @@ public partial class RevisionIaGen2Tests
             .Should().Contain("Documento de Trabajador").And.Contain("no entra en «Confirmar todos»").And.Contain("de uno en uno");
     }
 
+    /// <summary>Lo que no es de Trabajador (aquí, sin Trabajador ni Empresa: un Documento de Vehículo) sigue entrando como hoy.</summary>
+    [Fact]
+    public async Task Un_documento_que_no_es_de_trabajador_ni_de_empresa_sigue_entrando_en_el_bloque()
+    {
+        var deVehiculo = Revision("DeVehiculo", 99, new DateOnly(2026, 9, 1)) with { EmpresaId = null };
+        var deTrabajador = Revision("DeTrabajador", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid());
+        var mediador = new MediadorFalso { Revisiones = [deTrabajador, deVehiculo] };
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(deVehiculo.Id);
+    }
+
     [Fact]
     public void Un_documento_de_empresa_no_lleva_la_explicacion_del_titular_sin_cotejar()
     {

@@ -56,11 +56,13 @@ public class AlertasEnRevisionIaTests
         /// titular del documento con el Trabajador (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>),
         /// así que las pruebas de las alertas necesitan uno que sí pueda entrar.
         /// </summary>
-        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(string motivo, bool deTrabajador = false)
+        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(string motivo, bool deTrabajador = false, bool deVehiculo = false)
         {
             var documento = deTrabajador
                 ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
-                : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
+                : deVehiculo
+                    ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
+                    : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
             Documentos.Agregar(documento);
             var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", FechaLeida, null, true, motivo);
             Revisiones.Agregar(revision);
@@ -142,6 +144,20 @@ public class AlertasEnRevisionIaTests
         escenario.Aprobaciones.Aprobaciones.Should().ContainSingle("solo aprueba el de Empresa")
             .Which.DocumentoId.Should().Be(deEmpresa.Documento.Id);
         deEmpresa.Revision.Resuelta.Should().BeTrue();
+    }
+
+    /// <summary>Lo que no es de Trabajador sigue entrando en bloque como hoy: la exclusión es por Trabajador, no por «no es de Empresa».</summary>
+    [Fact]
+    public async Task En_bloque_un_documento_de_vehiculo_se_sigue_aceptando()
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deVehiculo: true);
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1);
+        revision.Resuelta.Should().BeTrue();
+        documento.FechaEmision.Should().Be(FechaLeida);
     }
 
     [Fact]

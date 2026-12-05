@@ -96,12 +96,12 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 "Esta lectura tiene una alerta que debe ver una persona: ábrela y acéptala de una en una."));
 
         // Aún no hay cotejo del titular del documento con el Trabajador: un Documento de Trabajador no se acepta sin que una
-        // persona lo abra y compruebe nombre y fecha de nacimiento. Se decide por el Documento, no por el motivo persistido,
+        // persona lo abra y compruebe que es de ese Trabajador. Se decide por el Documento, no por el motivo persistido,
         // para que valga también para las revisiones creadas antes de esta regla.
         if (request.SoloSinAlertaDeterminista && documento.TrabajadorId is not null)
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente,
-                "Es un Documento de Trabajador y aún no se coteja su titular con el Trabajador: ábrelo, comprueba nombre y fecha de nacimiento y acéptalo de uno en uno."));
+                "Es un Documento de Trabajador y aún no se coteja su titular con el Trabajador: ábrelo, comprueba que es de ese Trabajador y acéptalo de uno en uno."));
 
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);
