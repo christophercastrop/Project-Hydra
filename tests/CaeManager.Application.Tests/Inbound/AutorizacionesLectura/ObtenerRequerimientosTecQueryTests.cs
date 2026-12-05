@@ -8,7 +8,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
-using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
@@ -27,7 +27,9 @@ public class ObtenerRequerimientosTecQueryTests
 
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private readonly Guid _contrato = Guid.NewGuid();
-    private readonly AutorizacionLecturaRepositorioFalso _autorizaciones = new();
+    private readonly Guid _centro = Guid.NewGuid();
+    private readonly Guid _tenantTce = Guid.NewGuid();
+    private readonly AsignacionesContratoQueryContextFalso _asignaciones = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
@@ -71,22 +73,22 @@ public class ObtenerRequerimientosTecQueryTests
 
     private RequisitoTecDto Requisito(
         string tipo, string entidad = "Trabajador", Guid? contrato = null, string ambito = "GeneralTec", string capa = "DeCentro",
-        TiposContratacion contrataciones = TiposContratacion.Todos, string sePideA = "Todos") =>
-        new(contrato ?? _contrato, "Logística Delta Sur", Guid.NewGuid(), "Planta Zaragoza Norte", "Logística Delta Sur S.A.",
+        TiposContratacion contrataciones = TiposContratacion.Todos, string sePideA = "Todos", Guid? centro = null) =>
+        new(contrato ?? _contrato, "Logística Delta Sur", centro ?? _centro, "Planta Zaragoza Norte", "Logística Delta Sur S.A.",
             Guid.NewGuid(), Guid.NewGuid(), tipo, entidad, "Certificado vigente", "Fija", 12, 0, true, ambito, capa, sePideA,
             (int)contrataciones);
 
-    private AutorizacionLecturaDocumental Autorizar(
-        Guid? contrato = null, bool incluyeEmpresa = false, bool revocada = false, DateOnly? desde = null, params Trabajador[] trabajadores)
+    /// <summary>Asigna Trabajadores a un contrato de acceso y a un Centro (C4, B-09b), como AsignarTrabajadorContratoAccesoCommand.</summary>
+    private void Asignar(Guid? contrato = null, Guid? centro = null, bool retirada = false, params Trabajador[] trabajadores)
     {
-        var autorizacion = AutorizacionLecturaDocumental.Conceder(
-            Guid.NewGuid(), contrato ?? _contrato, incluyeEmpresa, desde ?? _hoy.AddDays(-30), null, Guid.NewGuid(), DateTime.UtcNow);
-        _autorizaciones.Agregar(autorizacion);
         foreach (var t in trabajadores)
-            _autorizaciones.AgregarTrabajador(autorizacion.AsignarTrabajador(t.Id));
-        if (revocada)
-            autorizacion.Revocar(Guid.NewGuid(), DateTime.UtcNow);
-        return autorizacion;
+        {
+            var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tenantTce, contrato ?? _contrato, centro ?? _centro, t.Id, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+            if (retirada)
+                asignacion.Retirar(Guid.NewGuid(), DateTime.UtcNow);
+            _asignaciones.Asignaciones.Add(asignacion);
+        }
     }
 
     private Documento DocumentoDe(Trabajador trabajador, TipoDocumento tipo, VigenciaDocumento vigencia)
@@ -98,7 +100,7 @@ public class ObtenerRequerimientosTecQueryTests
 
     private ObtenerRequerimientosTecQueryHandler Handler(
         LectorFalso? lector = null, string? rol = Administrador, IAutorizacionInbound? puerta = null) =>
-        new(lector ?? new LectorFalso(_requisitos), new AutorizacionesLecturaQueryContextFalso(_autorizaciones), _trabajadores, _empresas,
+        new(lector ?? new LectorFalso(_requisitos), _asignaciones, _trabajadores, _empresas,
             _tipos, _documentos, _configuracion, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
             puerta ?? new AutorizacionInboundQuePermite());
 
@@ -111,7 +113,7 @@ public class ObtenerRequerimientosTecQueryTests
         _requisitos.Add(Requisito("Formación en altura"));
         var otro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         _trabajadores.ListaTrabajadores.Add(otro);
-        Autorizar(trabajadores: [_asignado, otro]);
+        Asignar(trabajadores: [_asignado, otro]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
 
         var filas = await Leer();
@@ -141,7 +143,7 @@ public class ObtenerRequerimientosTecQueryTests
         // Segundo corte de X-2: el nivel de un «Incluir» llega con el id del ajuste y la capa de exigencia del contrato.
         var incluido = Requisito("Formación en altura", capa: RequisitoTecDto.CapaExigenciaContrato);
         _requisitos.Add(incluido);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -180,7 +182,7 @@ public class ObtenerRequerimientosTecQueryTests
             TiposEquivalentesNombres = ["Formación PRL"],
         };
         _requisitos.AddRange([incluido, centro, actividad]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -202,7 +204,6 @@ public class ObtenerRequerimientosTecQueryTests
     {
         var centro = Requisito("Seguro de responsabilidad civil", entidad: "Empresa") with { BloqueaAcceso = false };
         _requisitos.AddRange([centro, centro with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "ExigenciasClienteEmpresarial", BloqueaAcceso = true }]);
-        Autorizar(incluyeEmpresa: true);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
@@ -275,8 +276,8 @@ public class ObtenerRequerimientosTecQueryTests
             .Append(Fila(_contrato, _formacion, incluir.Id, RequisitoTecDto.CapaExigenciaContrato, bloquea: false))
             .OrderByDescending(r => posicion[(r.ContratoAccesoId, r.RequisitoId)]);
         _requisitos.AddRange(entrada);
-        Autorizar(contrato: otroContrato, trabajadores: [_asignado]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(contrato: otroContrato, trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         var filas = await Leer();
 
@@ -314,7 +315,7 @@ public class ObtenerRequerimientosTecQueryTests
             NoAplicaSujetoIds = [_asignado.Id],
         };
         _requisitos.AddRange([centro, actividad]);
-        Autorizar(trabajadores: [_asignado, otro]);
+        Asignar(trabajadores: [_asignado, otro]);
 
         var filas = await Leer();
 
@@ -342,7 +343,7 @@ public class ObtenerRequerimientosTecQueryTests
             TiposContratacion = (int)TiposContratacion.Extranjero,
         };
         _requisitos.AddRange([centro, extranjero]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -357,7 +358,7 @@ public class ObtenerRequerimientosTecQueryTests
     {
         var centro = Requisito("Formación en altura");
         _requisitos.AddRange([centro, centro with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorRiesgo", AmbitoDocumento = "EspecificoCentro" }]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -373,8 +374,8 @@ public class ObtenerRequerimientosTecQueryTests
         var formacion = Requisito("Formación en altura");
         var otroTipo = Requisito("Formación en altura", capa: "PorActividad");
         _requisitos.AddRange([formacion, otroTipo, formacion with { ContratoAccesoId = otroContrato }]);
-        Autorizar(trabajadores: [_asignado]);
-        Autorizar(contrato: otroContrato, trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
+        Asignar(contrato: otroContrato, trabajadores: [_asignado]);
 
         var filas = await Leer();
 
@@ -389,7 +390,7 @@ public class ObtenerRequerimientosTecQueryTests
     {
         // «Solo texto "también vale"» (2026-12-03): un documento vigente de un tipo equivalente no mueve el requerimiento.
         _requisitos.Add(Requisito("Curso de trabajos en altura") with { TiposEquivalentesNombres = ["Formación en altura"] });
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -404,7 +405,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Sin_equivalencias_la_fila_lleva_la_lista_vacia()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         (await Leer()).Should().ContainSingle().Which.TiposEquivalentesNombres.Should().NotBeNull().And.BeEmpty();
     }
@@ -413,7 +414,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_Trabajador_no_asignado_no_aparece()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_noAsignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var filas = await Leer();
@@ -427,7 +428,7 @@ public class ObtenerRequerimientosTecQueryTests
         // Máscara 8: «Permiso de trabajo y residencia» bloqueante solo para el Trabajador extranjero (#2338).
         _requisitos.Add(Requisito("Permiso de trabajo y residencia", contrataciones: TiposContratacion.Extranjero));
         _asignado.TipoContratacion.Should().Be(TipoContratacion.CuentaAjena);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         (await Leer()).Should().BeEmpty();
     }
@@ -440,7 +441,7 @@ public class ObtenerRequerimientosTecQueryTests
         var autonomo = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         autonomo.CambiarTipoContratacion(TipoContratacion.Autonomo);
         _trabajadores.ListaTrabajadores.Add(autonomo);
-        Autorizar(trabajadores: [_asignado, autonomo]);
+        Asignar(trabajadores: [_asignado, autonomo]);
 
         var filas = await Leer();
 
@@ -454,7 +455,7 @@ public class ObtenerRequerimientosTecQueryTests
         var extranjero = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         extranjero.CambiarTipoContratacion(TipoContratacion.Extranjero);
         _trabajadores.ListaTrabajadores.Add(extranjero);
-        Autorizar(trabajadores: [_asignado, extranjero]);
+        Asignar(trabajadores: [_asignado, extranjero]);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
@@ -474,7 +475,7 @@ public class ObtenerRequerimientosTecQueryTests
         var extranjero = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         extranjero.CambiarTipoContratacion(TipoContratacion.Extranjero);
         _trabajadores.ListaTrabajadores.Add(extranjero);
-        Autorizar(trabajadores: [_asignado, extranjero]);
+        Asignar(trabajadores: [_asignado, extranjero]);
 
         var filas = await Leer();
 
@@ -493,7 +494,7 @@ public class ObtenerRequerimientosTecQueryTests
         var extranjero = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         extranjero.CambiarTipoContratacion(TipoContratacion.Extranjero);
         _trabajadores.ListaTrabajadores.Add(extranjero);
-        Autorizar(trabajadores: [_asignado, extranjero]);
+        Asignar(trabajadores: [_asignado, extranjero]);
 
         var filas = await Leer();
 
@@ -506,7 +507,6 @@ public class ObtenerRequerimientosTecQueryTests
         // La base ya quitó el nivel si no se pide al país de la Empresa contratista del contrato (B-15b; sin país, se pide
         // todo): lo que llega, se pide. La Empresa propia no guarda país y la Query no lo deduce.
         _requisitos.Add(Requisito("Seguro de responsabilidad civil", entidad: "Empresa", sePideA: "Extranjeros"));
-        Autorizar(incluyeEmpresa: true);
 
         (await Leer()).Should().ContainSingle().Which.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
     }
@@ -518,7 +518,7 @@ public class ObtenerRequerimientosTecQueryTests
         _trabajadores.ListaTrabajadores.Add(otro);
         _requisitos.Add(Requisito("Formación en altura") with { NoAplicaSujetoIds = [_asignado.Id] });
         _requisitos.Add(Requisito("Seguro de responsabilidad civil", entidad: "Empresa") with { NoAplicaSujetoIds = [_propia.Id] });
-        Autorizar(incluyeEmpresa: true, trabajadores: [_asignado, otro]);
+        Asignar(trabajadores: [_asignado, otro]);
 
         var filas = await Leer();
 
@@ -533,7 +533,7 @@ public class ObtenerRequerimientosTecQueryTests
         // La máscara solo acota requisitos de Trabajador: aunque la de un requisito de Empresa no incluya ningún tipo, la
         // Empresa propia lo sigue recibiendo.
         _requisitos.Add(Requisito("Seguro de responsabilidad civil", entidad: "Empresa", contrataciones: TiposContratacion.Ninguno));
-        Autorizar(incluyeEmpresa: true, trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
@@ -545,8 +545,8 @@ public class ObtenerRequerimientosTecQueryTests
     {
         var otroContrato = Guid.NewGuid();
         _requisitos.AddRange([Requisito("Formación en altura"), Requisito("Formación en altura", contrato: otroContrato)]);
-        Autorizar(trabajadores: [_asignado]);
-        Autorizar(contrato: otroContrato, trabajadores: [_noAsignado]);
+        Asignar(trabajadores: [_asignado]);
+        Asignar(contrato: otroContrato, trabajadores: [_noAsignado]);
 
         var filas = await Leer();
 
@@ -556,30 +556,63 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Un_contrato_sin_autorizacion_de_este_Tenant_TEC_no_da_filas()
+    public async Task Un_contrato_sin_asignaciones_de_este_Tenant_TEC_no_pide_nada_a_ningun_Trabajador()
     {
-        // Lo que vería otro Tenant TEC: requisitos de un contrato al que este Tenant no ha concedido nada. En la base, además,
-        // la función solo devuelve los contratos vinculados al Tenant del contexto firmado.
+        // Lo que vería otro Tenant TEC: requisitos de un contrato al que este Tenant no ha asignado a nadie. En la base, además,
+        // la función solo devuelve los contratos con una participación vigente del Tenant del contexto firmado.
         _requisitos.Add(Requisito("Formación en altura", contrato: Guid.NewGuid()));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         (await Leer()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_asignacion_a_un_contrato_que_X2_no_devuelve_no_da_filas()
+    {
+        // Sin participación vigente (o cerrado, o sin la línea Inbound del Tenant TCE) X-2 no devuelve el contrato: la
+        // asignación que siga sin retirar no abre nada.
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(contrato: Guid.NewGuid(), trabajadores: [_asignado]);
+
+        (await Leer()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_asignacion_al_Centro_que_el_contrato_ya_no_tiene_no_asigna()
+    {
+        // C4: la asignación vale para el contrato y su Centro de hoy, el que devuelve X-2.
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(centro: Guid.NewGuid(), trabajadores: [_asignado]);
+        Asignar(trabajadores: [_noAsignado]);
+
+        (await Leer()).Should().ContainSingle().Which.SujetoId.Should().Be(_noAsignado.Id);
+    }
+
+    [Fact]
+    public async Task Sin_consentimiento_unico_el_Tenant_TEC_sigue_viendo_lo_que_se_le_pide()
+    {
+        // D10 y B9-3: el consentimiento (C1), la revocación (C2) y la confirmación del par (C3) deciden si el Tenant TCE lee lo
+        // que se sube, no qué se pide al Tenant TEC. El falso no tiene ningún consentimiento, revocación ni confirmación.
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(trabajadores: [_asignado]);
+
+        _asignaciones.ConsentimientosLecturaDocumental.Should().BeEmpty();
+        (await Leer()).Should().ContainSingle().Which.SujetoId.Should().Be(_asignado.Id);
     }
 
     [Fact]
     public async Task Sin_requisitos_de_X2_no_hay_filas_aunque_haya_autorizaciones()
     {
-        Autorizar(incluyeEmpresa: true, trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         (await Leer()).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Una_autorizacion_revocada_o_que_aun_no_ha_empezado_no_asigna_a_nadie()
+    public async Task Una_asignacion_retirada_no_asigna_a_nadie()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(revocada: true, trabajadores: [_asignado]);
-        Autorizar(desde: _hoy.AddDays(5), trabajadores: [_noAsignado]);
+        Asignar(retirada: true, trabajadores: [_asignado]);
 
         (await Leer()).Should().BeEmpty();
     }
@@ -588,7 +621,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Sin_ParticipanteTec_no_hay_nada_y_no_se_llama_a_X2()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         var lector = new LectorFalso(_requisitos);
 
         (await Leer(Handler(lector, puerta: new PuertaQueNiega()))).Should().BeEmpty();
@@ -602,7 +635,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Otro_rol_no_lee_nada(string? rol)
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         var lector = new LectorFalso(_requisitos);
 
         (await Leer(Handler(lector, rol: rol))).Should().BeEmpty();
@@ -613,7 +646,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_Trabajador_eliminado_no_aparece()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado, _noAsignado]);
+        Asignar(trabajadores: [_asignado, _noAsignado]);
         _asignado.MarcarComoEliminado(Guid.NewGuid());
 
         (await Leer()).Select(f => f.SujetoId).Should().Equal(_noAsignado.Id);
@@ -623,7 +656,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_Trabajador_anonimizado_no_aparece()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado, _noAsignado]);
+        Asignar(trabajadores: [_asignado, _noAsignado]);
         _asignado.Anonimizar(DateTime.UtcNow);
 
         (await Leer()).Select(f => f.SujetoId).Should().Equal(_noAsignado.Id);
@@ -636,7 +669,7 @@ public class ObtenerRequerimientosTecQueryTests
             sensibilidad: SensibilidadDocumental.DatosPersonales);
         _tipos.ListaTiposDocumento.Add(alta);
         _requisitos.AddRange([Requisito("Formación en altura"), Requisito("Alta en la Seguridad Social")]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var filas = await Leer();
@@ -653,7 +686,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_documento_vencido_eliminado_o_sustituido_no_cuenta_como_vigente()
     {
         _requisitos.Add(Requisito("Formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca).MarcarComoEliminado(Guid.NewGuid());
         var antiguo = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
@@ -670,7 +703,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task El_documento_se_empareja_por_el_nombre_exacto_del_catalogo()
     {
         _requisitos.Add(Requisito("formación en altura"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
@@ -682,7 +715,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_requisito_de_documento_especifico_no_lo_cubre_un_documento_propio_general()
     {
         _requisitos.AddRange([Requisito("Formación en altura", ambito: "EspecificoTce"), Requisito("Formación en altura", ambito: "EspecificoCentro")]);
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
         (await Leer()).Should().HaveCount(2).And.OnlyContain(f => f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
@@ -694,24 +727,25 @@ public class ObtenerRequerimientosTecQueryTests
         var salud = new TipoDocumento("Reconocimiento médico completo", null, false, 3, AmbitoAplicacion.Trabajador);
         _tipos.ListaTiposDocumento.Add(salud);
         _requisitos.Add(Requisito("Reconocimiento médico completo"));
-        Autorizar(trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, salud, VigenciaDocumento.NoCaduca);
 
         (await Leer()).Should().ContainSingle().Which.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
     }
 
     [Fact]
-    public async Task La_Empresa_propia_es_sujeto_solo_si_la_autorizacion_la_incluye()
+    public async Task La_Empresa_propia_es_sujeto_en_cada_contrato_de_X2_aunque_no_tenga_ningun_Trabajador_asignado()
     {
-        var conEmpresa = Guid.NewGuid();
-        _requisitos.AddRange([Requisito("Seguro de responsabilidad civil", "Empresa"), Requisito("Seguro de responsabilidad civil", "Empresa", conEmpresa)]);
-        Autorizar(incluyeEmpresa: false, trabajadores: [_asignado]);
-        Autorizar(contrato: conEmpresa, incluyeEmpresa: true);
+        // CA-22 y C4: los documentos generales de la Empresa van siempre; ya no hay «IncluyeDocumentosEmpresa» (M1).
+        var sinAsignaciones = Guid.NewGuid();
+        _requisitos.AddRange([Requisito("Seguro de responsabilidad civil", "Empresa"), Requisito("Seguro de responsabilidad civil", "Empresa", sinAsignaciones)]);
+        Asignar(trabajadores: [_asignado]);
         _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_propia.Id, _seguro.Id, _hoy.AddMonths(-1), VigenciaDocumento.VenceEl(_hoy.AddDays(5))));
 
-        var fila = (await Leer()).Should().ContainSingle().Subject;
+        var filas = await Leer();
 
-        fila.ContratoAccesoId.Should().Be(conEmpresa);
+        filas.Select(f => f.ContratoAccesoId).Should().BeEquivalentTo([_contrato, sinAsignaciones]);
+        var fila = filas.Single(f => f.ContratoAccesoId == sinAsignaciones);
         fila.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
         fila.SujetoId.Should().Be(_propia.Id);
         fila.SujetoNombre.Should().Be("Montajes Moncayo S.L.");
@@ -724,7 +758,6 @@ public class ObtenerRequerimientosTecQueryTests
     {
         _empresas.ListaEmpresas.Add(new Empresa("Montajes Moncayo Norte S.L."));
         _requisitos.Add(Requisito("Seguro de responsabilidad civil", "Empresa"));
-        Autorizar(incluyeEmpresa: true);
 
         (await Leer()).Should().BeEmpty();
     }
@@ -733,7 +766,7 @@ public class ObtenerRequerimientosTecQueryTests
     public async Task Un_requisito_de_vehiculo_no_tiene_sujeto_asignado_y_no_sale()
     {
         _requisitos.Add(Requisito("ITV", "VehiculoOMaquina"));
-        Autorizar(incluyeEmpresa: true, trabajadores: [_asignado]);
+        Asignar(trabajadores: [_asignado]);
 
         (await Leer()).Should().BeEmpty();
     }
@@ -743,7 +776,7 @@ public class ObtenerRequerimientosTecQueryTests
     {
         var requisito = Requisito("Formación en altura");
         _requisitos.Add(requisito);
-        Autorizar(trabajadores: [_asignado, _noAsignado]);
+        Asignar(trabajadores: [_asignado, _noAsignado]);
 
         var primera = await Leer();
         var segunda = await Leer();

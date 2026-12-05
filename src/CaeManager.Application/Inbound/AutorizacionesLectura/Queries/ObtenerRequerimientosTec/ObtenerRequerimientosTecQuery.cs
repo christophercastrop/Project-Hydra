@@ -5,12 +5,13 @@ using CaeManager.Application.Configuracion;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
-using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using MediatR;
@@ -108,12 +109,17 @@ public sealed record RequerimientoTecDto(
 /// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
 /// en todos los niveles. La vigencia de cada nivel no entra aquí: el estado solo dice si hay un documento vigente hoy.
-/// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores asignados a una autorización de lectura vigente hoy del
-/// mismo contrato de acceso, no eliminados ni anonimizados, y la Empresa propia si esa autorización la incluye y el Tenant
-/// TEC tiene exactamente una Empresa propia (el mismo criterio que <c>app_inbound_documentos_del_alcance</c>, EP-6). Un
-/// contrato sin autorización vigente no da filas. Deuda declarada (B-09a2): este criterio sigue siendo el de la
-/// autorización M1, que desde esa migración ya no decide la lectura del Tenant TCE (la deciden el consentimiento, la
-/// confirmación del par y la asignación al contrato y a su Centro); B-09b lo migra a esa asignación. Los requisitos de vehículo o máquina no salen: no hay asignación de
+/// <b>A quién.</b> Solo a sujetos asignados (D8), con el criterio de sujeto de la lectura del Tenant TCE desde B-09a2 (C4, el
+/// de <c>app_inbound_documentos_del_contrato</c>): los Trabajadores con una asignación sin retirar
+/// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy (el que
+/// devuelve X-2), no eliminados ni anonimizados; y la Empresa propia en cada contrato que devuelve X-2, si el Tenant TEC tiene
+/// exactamente una Empresa propia no eliminada (EP-6; CA-22: los documentos generales van siempre, ya no hay
+/// <c>IncluyeDocumentosEmpresa</c>). Un contrato sin asignaciones solo da los requerimientos de la Empresa. La autorización M1
+/// (<c>AutorizacionesLecturaDocumental</c>) ya no decide nada aquí (B-09b). El consentimiento único (C1), la revocación del
+/// par (C2) y la confirmación del par (C3) tampoco acotan esta lista: deciden si el Tenant TCE lee lo que se sube, no qué se
+/// le pide al Tenant TEC (D10; B9-3: sin consentimiento la Empresa contratista sigue subiendo a sus requerimientos y el Tenant
+/// TCE no lo lee). La participación vigente del Tenant TEC en el contrato la exige la propia lectura X-2: una asignación a un
+/// contrato que X-2 no devuelve no da nada. Los requisitos de vehículo o máquina no salen: no hay asignación de
 /// vehículos. A cada Trabajador asignado solo se le aplica el requisito si su máscara <c>TiposContratacion</c> incluye el
 /// <c>TipoContratacion</c> del Trabajador (#2338: la máscara es el único criterio para el Trabajador, también para el
 /// Trabajador extranjero) y si un «No aplica» vigente no le quita ese nivel (<see cref="RequisitoTecDto.NoAplicaA"/>).
@@ -137,7 +143,7 @@ public record ObtenerRequerimientosTecQuery : IRequest<IReadOnlyList<Requerimien
 
 public class ObtenerRequerimientosTecQueryHandler(
     ILectorRequerimientosTec lector,
-    IAutorizacionesLecturaQueryContext autorizacionesContext,
+    IConsentimientoLecturaQueryContext consentimientoContext,
     ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext,
     ITiposDocumentoQueryContext tiposDocumentoContext,
@@ -164,20 +170,17 @@ public class ObtenerRequerimientosTecQueryHandler(
             return [];
 
         var hoy = DiaDeNegocio.Hoy();
-        var contratos = requisitos.Select(r => r.ContratoAccesoId).Distinct().ToList();
-        var autorizaciones = await autorizacionesContext.AutorizacionesLecturaDocumental
-            .Where(a => contratos.Contains(a.ContratoAccesoId))
-            .Where(AutorizacionLecturaDocumental.EstaVigenteEn(hoy))
-            .Select(a => new { a.Id, a.ContratoAccesoId, a.IncluyeDocumentosEmpresa })
-            .ToListAsync(cancellationToken);
-        if (autorizaciones.Count == 0)
-            return [];
-
-        var autorizacionIds = autorizaciones.Select(a => a.Id).ToList();
-        var asignados = await autorizacionesContext.AutorizacionesLecturaTrabajadores
-            .Where(t => autorizacionIds.Contains(t.AutorizacionId))
-            .Select(t => new { t.AutorizacionId, t.TrabajadorId })
-            .ToListAsync(cancellationToken);
+        // C4: la asignación vale para el contrato y el Centro que el contrato tiene hoy, que es el de sus filas de X-2. Una
+        // asignación a un contrato que X-2 no devuelve (sin participación vigente, cerrado o sin la línea Inbound del Tenant
+        // TCE) o a un Centro que ya no es el del contrato no asigna a nadie.
+        var contratoYCentro = requisitos.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
+        var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
+        var asignados = (await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+                .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null)
+                .Select(a => new { a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
+                .ToListAsync(cancellationToken))
+            .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId)))
+            .ToList();
 
         // Sin recorte por cartera, como el resto de AutorizacionesLectura: solo lee el Administrador del Tenant TEC
         // (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant entero. Si la autoridad se abre a otro rol,
@@ -203,13 +206,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
-        var trabajadoresPorContrato = autorizaciones
+        var trabajadoresPorContrato = asignados
+            .Where(a => trabajadoresPorId.ContainsKey(a.TrabajadorId))
             .GroupBy(a => a.ContratoAccesoId)
-            .ToDictionary(
-                g => g.Key,
-                g => asignados.Where(t => g.Any(a => a.Id == t.AutorizacionId) && trabajadoresPorId.ContainsKey(t.TrabajadorId))
-                    .Select(t => t.TrabajadorId).Distinct().ToList());
-        var contratosConEmpresa = autorizaciones.Where(a => a.IncluyeDocumentosEmpresa).Select(a => a.ContratoAccesoId).ToHashSet();
+            .ToDictionary(g => g.Key, g => g.Select(a => a.TrabajadorId).Distinct().ToList());
 
         // D1: el tipo propio se empareja por el nombre exacto del catálogo del Tenant TCE.
         var nombresTipo = requisitos.Select(r => r.TipoDocumentoNombre).Distinct().ToList();
@@ -292,7 +292,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo),
             // y el «No aplica» de la Empresa solo puede ser para todos, que la base ya quitó.
             var deEmpresa = porTipo.Where(r => string.Equals(r.Entidad, EntidadEmpresa, StringComparison.Ordinal)).ToList();
-            if (deEmpresa.Count > 0 && empresaPropia is not null && contratosConEmpresa.Contains(contrato))
+            if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
                     empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), esAptitud));

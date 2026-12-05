@@ -13,7 +13,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
-using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
@@ -34,7 +34,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private readonly Guid _contrato = Guid.NewGuid();
-    private readonly AutorizacionLecturaRepositorioFalso _autorizaciones = new();
+    private readonly Guid _centro = Guid.NewGuid();
+    private readonly AsignacionesContratoQueryContextFalso _asignaciones = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
@@ -109,20 +110,21 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private RequisitoTecDto Requisito(
         string tipo, string entidad = "Trabajador", Guid? contrato = null, string ambito = "GeneralTec", int tiposContratacion = 7)
     {
-        var requisito = new RequisitoTecDto(contrato ?? _contrato, "Logística Delta Sur", Guid.NewGuid(), "Planta Zaragoza Norte",
+        var requisito = new RequisitoTecDto(contrato ?? _contrato, "Logística Delta Sur", _centro, "Planta Zaragoza Norte",
             "Logística Delta Sur S.A.", Guid.NewGuid(), Guid.NewGuid(), tipo, entidad, "Certificado vigente", "Fija", 12, 0, true, ambito,
             "DeCentro", "Todos", tiposContratacion);
         _requisitos.Add(requisito);
         return requisito;
     }
 
-    private void Autorizar(bool incluyeEmpresa = false, params Trabajador[] trabajadores)
+    /// <summary>Asigna Trabajadores a un contrato de acceso y a su Centro (C4, B-09b), como AsignarTrabajadorContratoAccesoCommand.</summary>
+    private void Asignar(params Trabajador[] trabajadores) => AsignarA(_contrato, trabajadores);
+
+    private void AsignarA(Guid contrato, params Trabajador[] trabajadores)
     {
-        var autorizacion = AutorizacionLecturaDocumental.Conceder(
-            Guid.NewGuid(), _contrato, incluyeEmpresa, _hoy.AddDays(-30), null, Guid.NewGuid(), DateTime.UtcNow);
-        _autorizaciones.Agregar(autorizacion);
         foreach (var t in trabajadores)
-            _autorizaciones.AgregarTrabajador(autorizacion.AsignarTrabajador(t.Id));
+            _asignaciones.Asignaciones.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                Guid.NewGuid(), contrato, _centro, t.Id, Guid.NewGuid(), DateTime.UtcNow));
     }
 
     /// <summary>El Administrador con un papel activo dado (por ejemplo, el del Operador CAE externo que opera en Outbound).</summary>
@@ -144,7 +146,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var lector = new LectorFalso(_requisitos);
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
-            lector, new AutorizacionesLecturaQueryContextFalso(_autorizaciones), _trabajadores, _empresas, _tipos, _documentos,
+            lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
             _configuracion, usuario, new AutorizacionInboundQuePermite());
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
@@ -164,7 +166,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // a él con el tipo, no con uno de los niveles.
         var centro = Requisito("Formación en altura");
         _requisitos.Add(centro with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorActividad" });
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(centro, _asignado.Id), CancellationToken.None);
@@ -179,7 +181,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         Requisito("Formación en altura");
         var deOtroContrato = Requisito("Formación en altura", contrato: Guid.NewGuid());
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(
@@ -197,11 +199,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _requisitos.Add(requisito with { ContratoAccesoId = otroContrato });
         var deOtro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
         _trabajadores.ListaTrabajadores.Add(deOtro);
-        Autorizar(trabajadores: _asignado);
-        var otra = AutorizacionLecturaDocumental.Conceder(
-            Guid.NewGuid(), otroContrato, false, _hoy.AddDays(-30), null, Guid.NewGuid(), DateTime.UtcNow);
-        _autorizaciones.Agregar(otra);
-        _autorizaciones.AgregarTrabajador(otra.AsignarTrabajador(deOtro.Id));
+        Asignar(_asignado);
+        AsignarA(otroContrato, deOtro);
         var (handler, mediador, _) = Montar();
 
         var cruzada = await handler.Handle(Subida(requisito, deOtro.Id), CancellationToken.None);
@@ -218,7 +217,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // R-2: al fusionar gana lo más exigente; un documento general no cubre el nivel específico, así que no se sube.
         var general = Requisito("Formación en altura");
         _requisitos.Add(general with { RequisitoId = Guid.NewGuid(), AmbitoDocumento = "EspecificoCentro", CapaPlantilla = "PorRiesgo" });
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(general, _asignado.Id), CancellationToken.None);
@@ -236,7 +235,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // primer nivel dejaría pasar una subida que no mueve el requerimiento.
         var general = Requisito("Formación en altura");
         _requisitos.Add(general with { RequisitoId = Guid.NewGuid(), AmbitoDocumento = "EspecificoTce", CapaPlantilla = capaDelEspecifico });
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
@@ -252,7 +251,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_trio_valido_sin_documento_vigente_crea_el_documento_con_el_tipo_propio_del_mismo_nombre()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -271,10 +270,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task La_Empresa_propia_incluida_en_la_autorizacion_recibe_el_documento_de_Empresa()
+    public async Task La_Empresa_propia_recibe_el_documento_de_Empresa_sin_ningun_Trabajador_asignado()
     {
+        // CA-22: los documentos generales de la Empresa van siempre; ya no hay «IncluyeDocumentosEmpresa» (M1).
         var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
-        Autorizar(incluyeEmpresa: true);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
@@ -290,7 +289,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Con_un_documento_vigente_propio_del_tipo_lo_renueva_con_su_version()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
@@ -309,7 +308,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_documento_vencido_no_es_vigente_y_se_crea_uno_nuevo()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
             _asignado.Id, _formacion.Id, _hoy.AddYears(-2), VigenciaDocumento.VenceEl(_hoy.AddDays(-1))));
         var (handler, mediador, _) = Montar();
@@ -324,7 +323,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_sujeto_no_asignado_al_contrato_de_acceso_se_rechaza_sin_escribir()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _noAsignado.Id), CancellationToken.None);
@@ -340,7 +339,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // La subida hereda la máscara de contratación de la Query (#2342): un requisito solo de Extranjero no se pide a un
         // Trabajador por cuenta ajena, aunque esté asignado al contrato de acceso.
         var requisito = Requisito("Formación en altura", tiposContratacion: (int)TiposContratacion.Extranjero);
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -351,10 +350,12 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
-    public async Task La_Empresa_propia_sin_la_autorizacion_de_sus_documentos_no_es_sujeto()
+    public async Task Con_dos_Empresas_propias_la_Empresa_no_es_sujeto()
     {
+        // EP-6: la Empresa propia solo es sujeto si es la única Empresa propia no eliminada del Tenant TEC.
         var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
-        Autorizar(incluyeEmpresa: false, _asignado);
+        _empresas.ListaEmpresas.Add(new Empresa("Montajes Moncayo Norte S.L."));
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
@@ -369,7 +370,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var requisito = Requisito("Formación en altura");
         // Asignado en una autorización, pero el filtro de Tenant no lo deja ver: es de otro Tenant TEC.
         var ajeno = Trabajador.DeEmpresa(Guid.NewGuid(), "Pedro", "Sanz", "22222222J");
-        Autorizar(trabajadores: [_asignado, ajeno]);
+        Asignar([_asignado, ajeno]);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, ajeno.Id), CancellationToken.None);
@@ -382,7 +383,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_contrato_de_acceso_de_otro_Tenant_TEC_no_sale_de_X2_y_se_rechaza()
     {
         Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
         var ajeno = new SubirDocumentoRequerimientoTecCommand(Guid.NewGuid(), _requisitos[0].TipoDocumentoId,
             SujetoRequerimientoTec.Trabajador, _asignado.Id, _hoy, null, "clave-del-pdf", null);
@@ -397,7 +398,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_requisito_que_no_esta_en_X2_se_rechaza()
     {
         Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
         var inventado = new SubirDocumentoRequerimientoTecCommand(_contrato, Guid.NewGuid(),
             SujetoRequerimientoTec.Trabajador, _asignado.Id, _hoy, null, "clave-del-pdf", null);
@@ -412,7 +413,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_requisito_de_documento_especifico_del_Tenant_TCE_no_se_cubre_con_uno_general()
     {
         var requisito = Requisito("Formación en altura", ambito: "EspecificoTce");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -425,7 +426,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Sin_ParticipanteTec_se_deniega_antes_de_leer_nada()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, lector) = Montar(puerta: new PuertaQueNiega());
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -439,7 +440,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Sin_el_rol_Administrador_se_deniega()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, lector) = Montar(rol: "GestorCae");
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -454,7 +455,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task El_certificado_de_aptitud_de_solo_conclusion_es_de_salud_pero_si_se_sube()
     {
         var requisito = Requisito("Certificado de aptitud médica");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var aptitud = new TipoDocumento("Certificado de aptitud médica", 12, false, 5, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         aptitud.EstablecerSoloConclusionAptitud(true);
@@ -472,7 +473,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_tipo_archivado_del_mismo_nombre_no_cuenta_y_se_usa_el_activo()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var archivado = new TipoDocumento("Formación en altura", null, false, 6, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales);
         archivado.Archivar(null);
@@ -490,7 +491,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Si_el_unico_tipo_del_nombre_esta_archivado_falla_sin_crear_con_el()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         _formacion.Archivar(null);
         var (handler, mediador, _) = Montar();
 
@@ -506,7 +507,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_tipo_del_mismo_nombre_pero_de_otro_ambito_no_cuenta()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         _tipos.ListaTiposDocumento.Add(new TipoDocumento("Formación en altura", null, false, 7, AmbitoAplicacion.Empresa,
             sensibilidad: SensibilidadDocumental.SinDatosPersonales));
         var (handler, mediador, _) = Montar();
@@ -525,7 +526,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // El mismo requisito en otro contrato de acceso, delante y con un ámbito que no se puede subir: si el contrato no
         // contara, se tomaría esta fila y se rechazaría.
         _requisitos.Insert(0, requisito with { ContratoAccesoId = Guid.NewGuid(), AmbitoDocumento = "EspecificoTce" });
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -538,7 +539,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Sin_un_tipo_propio_del_mismo_nombre_exacto_falla_sin_buscar_por_parecido()
     {
         var requisito = Requisito("formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -552,7 +553,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Con_dos_tipos_propios_del_mismo_nombre_falla_en_vez_de_elegir_uno()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         _tipos.ListaTiposDocumento.Add(new TipoDocumento("Formación en altura", null, false, 3, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales));
         var (handler, mediador, _) = Montar();
@@ -568,7 +569,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Un_tipo_de_salud_que_el_Tenant_TCE_no_puede_leer_no_se_sube()
     {
         var requisito = Requisito("Informe médico");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         _tipos.ListaTiposDocumento.Add(new TipoDocumento("Informe médico", null, false, 4, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud));
         var (handler, mediador, _) = Montar();
@@ -592,7 +593,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task El_Administrador_del_Operador_CAE_externo_con_papel_Outbound_y_ParticipanteTec_sube_el_documento()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var usuario = new UsuarioConPapel(PapelActivo.Outbound);
         var (handler, mediador, _) = Montar(usuarioActual: usuario);
 
@@ -607,7 +608,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     public async Task Con_papel_Outbound_pero_sin_ser_participante_del_Tenant_TEC_se_deniega_sin_leer_ni_escribir()
     {
         var requisito = Requisito("Formación en altura");
-        Autorizar(trabajadores: _asignado);
+        Asignar(_asignado);
         var usuario = new UsuarioConPapel(PapelActivo.Outbound);
         var (handler, mediador, lector) = Montar(puerta: new PuertaQueNiega(), usuarioActual: usuario);
 
