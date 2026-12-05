@@ -58,15 +58,11 @@ public class LineaInboundDemoSoloSobreSusDosTenantsTests
     {
         var codigo = SinComentarios(Texto(Path.Combine(Seed(), Fichero)));
 
-        var conjuntos = Regex.Matches(codigo, @"dbContextBootstrap\.(\w+)")
-            .Select(m => m.Groups[1].Value)
-            .Distinct()
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToList();
+        var conjuntos = ConjuntosAccesibles(codigo);
 
         conjuntos.Should().Equal(["ProductosContratados", "SaveChangesAsync", "Tenants"],
             "lee el Tenant y escribe su línea Inbound; cualquier otra tabla con el rol propietario queda fuera de la excepción");
-        // La regex de arriba solo ve «dbContextBootstrap.X»: un alias (var c = dbContextBootstrap;) o un grupo de métodos de su
+        // La extracción de arriba ve «dbContextBootstrap.X» con saltos de línea o espacios alrededor del punto (\s*\.\s*): un alias (var c = dbContextBootstrap;) o un grupo de métodos de su
         // contexto escribiría sin pasar por ella. Solo se admite como parámetro, seguido de un punto o como primer argumento
         // de las dos funciones del propio fichero que lo reenvían; con eso quitado, no puede quedar ninguna aparición.
         var residuo = Regex.Replace(codigo,
@@ -106,7 +102,7 @@ public class LineaInboundDemoSoloSobreSusDosTenantsTests
             .Where(f => Texto(f).Contains(llamada, StringComparison.Ordinal))
             .Select(Relativa)
             .Should().BeEquivalentTo(["src/CaeManager.Web/Program.cs"],
-                "ni la vía administrativa de staging ni un hosted service la llaman: la línea de volumen solo es de Development");
+                "ni la vía administrativa (que no distingue staging de producción) ni un hosted service la llaman: la línea de volumen solo es de Development");
 
         var program = SinComentarios(Texto(Path.Combine(RaizDelRepositorio(), "src", "CaeManager.Web", "Program.cs")));
         Regex.Count(program, Regex.Escape(llamada)).Should().Be(1);
@@ -119,8 +115,53 @@ public class LineaInboundDemoSoloSobreSusDosTenantsTests
             "con el contexto de bootstrap y la configuración y el entorno de la aplicación, después de la siembra que crea el Tenant");
     }
 
+    [Fact]
+    public void El_instrumento_ve_el_acceso_partido_en_lineas_y_no_confunde_dobles_barras_de_una_cadena_con_un_comentario()
+    {
+        // H1: «dbContextBootstrap» y «.Tabla» en líneas distintas, o con espacios alrededor del punto, es el mismo acceso.
+        ConjuntosAccesibles("dbContextBootstrap\n    .Empresas.Add(x);").Should().Equal(["Empresas"],
+            "un salto de línea entre el contexto y el punto no oculta la tabla");
+        ConjuntosAccesibles("dbContextBootstrap  .  Empresas.Add(x);").Should().Equal(["Empresas"],
+            "los espacios alrededor del punto no ocultan la tabla");
+
+        // H2: «//» dentro de una cadena o de un carácter no es un comentario y no puede cortar el resto de la línea.
+        var conCadena = SinComentarios("var u = \"https://x\"; dbContextBootstrap.Tenants // nota");
+        conCadena.Should().Contain("https://x", "los literales salen intactos");
+        ConjuntosAccesibles(conCadena).Should().Equal(["Tenants"], "el código tras la cadena con «//» sigue a la vista");
+        conCadena.Should().NotContain("nota", "control positivo: el comentario real sí se borra");
+        ConjuntosAccesibles(SinComentarios("var r = @\"C:\\a // b\"; dbContextBootstrap.Tenants")).Should().Equal(["Tenants"],
+            "una cadena verbatim con «//» tampoco corta la línea");
+        ConjuntosAccesibles(SinComentarios("var c = '\"'; dbContextBootstrap.Tenants")).Should().Equal(["Tenants"],
+            "un carácter comilla no abre una cadena que se coma el resto");
+
+        // Control positivo: lo que sí es comentario desaparece, también un bloque que contiene una cadena.
+        ConjuntosAccesibles(SinComentarios("// dbContextBootstrap.Empresas\nvar x = 1;")).Should().BeEmpty();
+        ConjuntosAccesibles(SinComentarios("/* \"x\" dbContextBootstrap.Empresas */ var x = 1;")).Should().BeEmpty();
+        ConjuntosAccesibles(SinComentarios("var u = \"https://x\"; // c\ndbContextBootstrap.Otra.Add(y);")).Should().Equal(["Otra"],
+            "el comentario de fin de línea no se lleva el código de la línea siguiente");
+    }
+
+    /// <summary>Los conjuntos y métodos a los que accede el código a través de <c>dbContextBootstrap</c>, ordenados y sin repetir.</summary>
+    /// <remarks>Tolera saltos de línea y espacios alrededor del punto: <c>dbContextBootstrap\n    .Tabla</c> es el mismo acceso.</remarks>
+    private static List<string> ConjuntosAccesibles(string codigo) =>
+        Regex.Matches(codigo, @"dbContextBootstrap\s*\.\s*(\w+)")
+            .Select(m => m.Groups[1].Value)
+            .Distinct()
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
+    /// Quita los comentarios (<c>/* ... */</c> y <c>// ...</c>) sin tocar los literales. Una sola pasada recorre en orden las cadenas
+    /// verbatim (<c>@"..."</c>), las de comillas triples, las normales con escapes, los caracteres y los comentarios, y devuelve cada
+    /// literal intacto y cada comentario vacío: así un «//» dentro de una cadena (p. ej. «https://...») no se toma por comentario ni
+    /// corta el resto de la línea, que de otro modo quedaría oculto a los asertos. No interpreta los huecos de una cadena
+    /// interpolada que contengan comillas, pero ningún fichero que examinan estos trinquetes los usa.
+    /// </summary>
     private static string SinComentarios(string codigo) =>
-        Regex.Replace(Regex.Replace(codigo, @"/\*.*?\*/", string.Empty, RegexOptions.Singleline), @"//.*$", string.Empty, RegexOptions.Multiline);
+        Regex.Replace(codigo, LiteralesYComentarios, m => m.Groups["comentario"].Success ? string.Empty : m.Value);
+
+    private const string LiteralesYComentarios =
+        """"@"(?:[^"]|"")*"|"""[\s\S]*?"""|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)+'|(?<comentario>/\*[\s\S]*?\*/|//[^\r\n]*)"""";
 
     /// <summary>El cuerpo del bloque que empieza en la primera aparición de <paramref name="marca"/>.</summary>
     private static string BloqueDe(string texto, string marca)

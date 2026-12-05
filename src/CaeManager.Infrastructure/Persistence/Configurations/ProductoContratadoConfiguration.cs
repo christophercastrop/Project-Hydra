@@ -29,9 +29,11 @@ namespace CaeManager.Infrastructure.Persistence.Configurations;
 /// <list type="bullet">
 /// <item><c>LineaInboundDemoSeeder</c> escribe la línea Inbound de dos Tenants TCE de demostración. La del Tenant TCE de la
 /// siembra Inbound tiene dos caminos: el arranque de Development, con <c>DatosPrueba:Activo</c> y
-/// <c>DatosPrueba:Inbound:Activo</c>, y una vía de staging (que arranca como Production y no lleva <c>DatosPrueba:Activo</c>),
+/// <c>DatosPrueba:Inbound:Activo</c>, y una vía administrativa (que arranca como Production y no lleva <c>DatosPrueba:Activo</c>),
 /// por el modo de línea de órdenes <c>--sembrar-demo-inbound</c> de <c>InboundDemoAdministrativa</c>, con el servicio
-/// <c>migrador</c> y el entorno confirmado a mano. La del Tenant TCE de la siembra de volumen (desde el 2026-12-05) no tiene
+/// <c>migrador</c> y el entorno confirmado a mano. Esa vía no distingue staging de producción (ambos arrancan como
+/// Production): solo la acota el entorno que confirma a mano quien la lanza, y si se confirmara contra producción escribiría
+/// allí. La del Tenant TCE de la siembra de volumen (desde el 2026-12-05) no tiene
 /// esa vía: solo existe en el arranque de Development, detrás de <c>DatosPrueba:Activo</c> y
 /// <c>DatosPrueba:InboundVolumen:Activo</c> y con el marcador de datos de demo del Tenant.</item>
 /// <item><c>LineaOutboundGestionPropiaDemoSeeder</c> escribe la línea Outbound de gestión propia de los Tenants de

@@ -26,11 +26,13 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <b>Lo que acota la salida de RLS.</b> Cada Tenant tiene sus claves y sus caminos:
 /// <list type="bullet">
 /// <item>El Tenant TCE de la siembra Inbound (<see cref="SeedAsync"/> y <see cref="ContratarLineaAsync"/>): en el arranque,
-/// solo en Development y con <c>DatosPrueba:Activo</c> y <see cref="InboundDemoSeeder.ClaveConfiguracion"/>; en staging, solo
+/// solo en Development y con <c>DatosPrueba:Activo</c> y <see cref="InboundDemoSeeder.ClaveConfiguracion"/>; fuera de él, solo
 /// por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/>, que pide el entorno confirmado a mano y se
-/// lanza con el servicio <c>migrador</c>, sin <c>DatosPrueba:Activo</c>.</item>
+/// lanza con el servicio <c>migrador</c>, sin <c>DatosPrueba:Activo</c>. Esa vía no distingue staging de producción (ambos
+/// arrancan como Production): solo la acota el entorno que confirma a mano quien la lanza, y si se confirmara contra
+/// producción escribiría allí.</item>
 /// <item>El Tenant TCE de la siembra de volumen (<see cref="SeedVolumenAsync"/>): solo el arranque de Development, con
-/// <c>DatosPrueba:Activo</c> y <c>InboundVolumenSeeder.ClaveConfiguracion</c>; no tiene vía de staging.</item>
+/// <c>DatosPrueba:Activo</c> y <c>InboundVolumenSeeder.ClaveConfiguracion</c>; no tiene la vía administrativa.</item>
 /// </list>
 /// En todos los caminos, solo sobre el Tenant que esa siembra aprovisiona, localizado por su nombre y con el marcador de
 /// datos de demo (un Tenant real que se llamara igual no se toca); una sola fila, la línea Inbound vigente, dentro del
