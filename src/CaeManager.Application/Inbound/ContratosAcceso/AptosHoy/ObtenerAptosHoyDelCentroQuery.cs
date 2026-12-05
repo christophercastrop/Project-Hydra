@@ -141,7 +141,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 ///
 /// <para>
 /// <b>Huecos declarados.</b> (1) Solo aparecen los Trabajadores con alguna evidencia (D2 i): quien no tiene ninguna no sale.
-/// (2) Retirar un ajuste de vigencia futura y quitar una Actividad de un contrato no están fijados (abiertos el 2026-12-03); el
+/// (2) Retirar con fecha un ajuste o una Actividad del contrato (B15b-5, decisión del 2026-12-05) solo se lee: no cuenta un ajuste
+/// anulado ni una Actividad que no vale hoy en el contrato (anulada, cerrada antes de hoy o que empieza después); el
 /// ámbito y el criterio de un «Incluir» no deciden lo que se exige y no se leen aquí. (3) En el Trabajador ni la
 /// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
 /// (abierto el 2026-12-03), así que cada requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
