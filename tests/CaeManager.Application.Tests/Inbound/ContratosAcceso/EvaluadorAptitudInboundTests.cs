@@ -545,6 +545,21 @@ public class EvaluadorAptitudInboundTests
     }
 
     [Fact]
+    public async Task Un_Modificar_anulado_que_dejaba_de_bloquear_no_quita_el_bloqueo()
+    {
+        // B15b-5: se anuló el 31/10/2026, antes de empezar el 01/11/2026; sin anular, hoy quitaría el bloqueo de la formación.
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(null, null, null, false))
+            .Anular("Ya no hace falta", _usuario, new DateTime(2026, 10, 31, 9, 0, 0, DateTimeKind.Utc), new DateOnly(2026, 10, 31));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, "la aptitud del Tenant TCE no aplica un ajuste anulado, como la lectura del Tenant TEC");
+        fila.Requisito.Should().Be(_formacion.Nombre);
+    }
+
+    [Fact]
     public async Task Un_Modificar_puede_acortar_la_vigencia_de_su_nivel()
     {
         var pilar = PilarAcreditada(); // formación emitida el 01/06/2026: con 12 meses vale; con 3, venció el 01/09/2026

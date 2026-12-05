@@ -52,13 +52,12 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// devuelve la máscara y la resolución se llama sin modelo, como la aptitud, de modo que las dos piden todo.
 /// </para>
 /// <para>
-/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): dos divergencias conocidas, fijadas cada una en su test y
-/// fuera de la comparación hasta que se cierren. Una Actividad cerrada
+/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): una divergencia conocida, fijada en su test y fuera de la
+/// comparación hasta que se cierre. Una Actividad cerrada
 /// (<see cref="Divergencia_conocida_una_Actividad_cerrada_la_exige_la_resolucion_y_la_funcion_ya_no"/>) falla cerrado: la
-/// aptitud del Tenant TCE pide lo que el Tenant TEC ya no ve. Un «Modificar» anulado que relaja un requisito
-/// (<see cref="Divergencia_conocida_falla_abierto_hasta_L1_L3_un_Modificar_anulado_que_relaja_lo_aplica_la_resolucion_y_la_funcion_no"/>)
-/// falla abierto: la resolución en C# no mira la anulación (<c>ResolucionRequisitosPorCapas</c> y
-/// <c>AjusteRequisitoContrato.EstaVigente</c>) y sigue relajando en la aptitud lo que la función ya no relaja.
+/// aptitud del Tenant TCE pide lo que el Tenant TEC ya no ve. Un «Modificar» anulado que relaja un requisito ya no diverge
+/// desde L1 (<c>AjusteRequisitoContrato.EstaVigente</c> descarta lo anulado): entra en la comparación y lo fija además
+/// <see cref="Un_Modificar_anulado_que_relaja_no_lo_aplican_ni_la_resolucion_ni_la_funcion"/>.
 /// </para>
 /// </summary>
 public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
@@ -651,23 +650,19 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Divergencia conocida, fijada en vez de omitida, que <b>falla abierto</b> hasta que se cierre en L1 (dominio) y L3
-    /// (aptitud): desde B15b-5 la función no cuenta un ajuste anulado, pero la resolución en C#
-    /// (<c>ResolucionRequisitosPorCapas</c>, con <c>AjusteRequisitoContrato.EstaVigente</c>) no mira la anulación y sigue
-    /// aplicando el «Modificar» anulado que quita el bloqueo. Hoy la aptitud del Tenant TCE deja de bloquear el acceso por un
-    /// nivel que el Tenant TEC ve como bloqueante. Nadie anula todavía (no hay Command), así que no ocurre en producción; cuando la
-    /// resolución descarte lo anulado, este test se pone en rojo: se invierte la primera aserción y se quita el nivel de
-    /// <see cref="DivergenciasConocidas"/>.
+    /// Paridad de B15b-5 L1, antes divergencia conocida que fallaba abierto: la función no cuenta un ajuste anulado y la
+    /// resolución en C# (<c>ResolucionRequisitosPorCapas</c>, con <c>AjusteRequisitoContrato.EstaVigente</c>) tampoco, así
+    /// que el «Modificar» anulado que quitaba el bloqueo no lo quita en ninguna de las dos: la aptitud del Tenant TCE y la
+    /// lectura del Tenant TEC bloquean por ese nivel.
     /// </summary>
     [Fact]
-    public async Task Divergencia_conocida_falla_abierto_hasta_L1_L3_un_Modificar_anulado_que_relaja_lo_aplica_la_resolucion_y_la_funcion_no()
+    public async Task Un_Modificar_anulado_que_relaja_no_lo_aplican_ni_la_resolucion_ni_la_funcion()
     {
         var datos = await CargarComoTceAsync(_tec.Id);
         var espana = datos.Contratos.Single(c => c.Id == _espana);
         ResolverContrato(datos, espana, EntidadRequisito.Trabajador, sujetoId: null)
             .Single(e => e.TipoDocumentoId == _tipos[ModificarAnulado]).Niveles.Should().ContainSingle()
-            .Which.BloqueaAcceso.Should().BeFalse(
-                "divergencia conocida B15b-5, falla abierto hasta L1/L3: la resolución aún aplica el «Modificar» anulado");
+            .Which.BloqueaAcceso.Should().BeTrue("la resolución no aplica el «Modificar» anulado y deja el bloqueo del requisito");
 
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
         filas.Should().ContainSingle(f => f.ContratoAccesoId == _espana && f.RequisitoId == _requisitos[ModificarAnulado])
@@ -684,10 +679,10 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
 
     /// <summary>
     /// Los niveles que las dos reglas resuelven distinto a propósito, fuera de la comparación y fijados cada uno en su test de
-    /// divergencia conocida. La Actividad cerrada solo sale en la resolución; el «Modificar» anulado sale en las dos con distinto
-    /// bloqueo.
+    /// divergencia conocida. La Actividad cerrada solo sale en la resolución, hasta que la aptitud filtre las Actividades por
+    /// vigencia (L3). El «Modificar» anulado ya no está: desde L1 las dos reglas lo descartan y entra en la comparación.
     /// </summary>
-    private static readonly string[] DivergenciasConocidas = [ActividadCerrada, ModificarAnulado];
+    private static readonly string[] DivergenciasConocidas = [ActividadCerrada];
 
     /// <summary>La capa con que la función marca el nivel de un «Incluir» (la pantalla lo enseña como «Exigencia del contrato»).</summary>
     private const string CapaIncluidoEnContrato = "ExigenciaContrato";

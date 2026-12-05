@@ -59,7 +59,7 @@ public sealed class ActividadContrato : EntidadBase
 
     /// <summary>
     /// Si la Actividad admite añadirse a un contrato: solo una activa del catálogo base, una retirada no. La única definición: la
-    /// usan <see cref="Anadir"/> y quien comprueba una Actividad antes de que exista el contrato (el simulador «qué se le pedirá»,
+    /// usan <see cref="Anadir(Guid, ActividadCatalogo, Guid)"/> y quien comprueba una Actividad antes de que exista el contrato (el simulador «qué se le pedirá»,
     /// IN-08).
     /// </summary>
     public static bool PuedeAnadirse(ActividadCatalogo actividad)
