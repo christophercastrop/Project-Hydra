@@ -23,7 +23,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// contexto firmado (<c>app_ctx_tenant_id()</c>), que en un comando de aprovisionamiento es el objetivo de la Sesión
     /// Privilegiada. Con FORCE y sin otra política, cualquier otro rol y cualquier otra operación siguen sin ver ni escribir
     /// ninguna fila; sin contexto firmado, <c>app_ctx_tenant_id()</c> es NULL y la comparación no deja pasar nada. Cubre el
-    /// hueco que el GRANT por columna de <c>Tenants.EsParticipanteTec</c> no cubre (ese no limita por fila): el CIF solo
+    /// hueco que el GRANT por columna de la marca de Tenant TEC participante en <c>Tenants</c> no cubre (ese no limita por fila): el CIF solo
     /// entra en el Tenant de la elevación.
     /// </para>
     /// <para>
