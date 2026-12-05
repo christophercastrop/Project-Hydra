@@ -958,6 +958,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IEmpresasQueryContext"),
+        // Simulador «qué se le pedirá» (IN-08): la misma resolución de requisitos que la aptitud (plantillas y tipos), y el Cliente
+        // empresarial del Centro cuando el contrato es hipotético y todavía no existe.
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICentrosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
