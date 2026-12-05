@@ -91,9 +91,11 @@ public class HandlersInboundDeniegaSinCapacidadTests
         // Pide primero ValidarInbound (la de la cola) y, solo si la tiene, LeerInbound: con la puerta que niega, solo la primera.
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerArchivoParaValidarInboundQueryHandler"] = CapacidadInbound.ValidarInbound,
         ["Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["Requisitos.Commands.CrearEquivalenciaDocumental.CrearEquivalenciaDocumentalCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.CrearPlantillaRequisitos.CrearPlantillaRequisitosCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.CrearRequisitoPropio.CrearRequisitoPropioCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.EditarRequisitoPlantilla.EditarRequisitoPlantillaCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["Requisitos.Commands.RetirarEquivalenciaDocumental.RetirarEquivalenciaDocumentalCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.RetirarPlantillaRequisitos.RetirarPlantillaRequisitosCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.RetirarRequisitoPlantilla.RetirarRequisitoPlantillaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Queries.BuscarRequisitosParecidosQueryHandler"] = CapacidadInbound.LeerInbound,

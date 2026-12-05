@@ -989,6 +989,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
+        // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
+        ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
         // «¿Es alguno de estos?» (D-28): compara con los Tipos de documento y sus alias y con el catálogo base.
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ITiposDocumentoQueryContext"),

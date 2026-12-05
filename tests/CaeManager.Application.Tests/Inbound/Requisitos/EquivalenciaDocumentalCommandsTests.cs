@@ -1,0 +1,382 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
+using CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalenciaDocumental;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Inbound.ContratosAcceso;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using FluentAssertions;
+using Xunit;
+using TipoDocumentoDominio = CaeManager.Domain.Documentos.TipoDocumento;
+
+namespace CaeManager.Application.Tests.Inbound.Requisitos;
+
+/// <summary>
+/// Declarar y retirar una equivalencia entre documentos (IN-07). La autoridad es la de la plantilla del requisito al que apunta
+/// (PlantillaRequisitosAutorizacion): lo que queda fuera de la cartera del Gestor CAE responde como si no existiera y no guarda
+/// nada. Las guardas del dominio salen como error, no como excepción. Los datos son ficticios.
+/// </summary>
+public class EquivalenciaDocumentalCommandsTests
+{
+    // Miércoles 17/11/2026, 11:00 en Madrid (10:00 UTC).
+    private static readonly DateTimeOffset Ahora = new(2026, 11, 17, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly Guid _cliente = Guid.NewGuid();
+    private readonly Guid _centro = Guid.NewGuid();
+    private readonly Guid _centroAjeno = Guid.NewGuid();
+    private readonly Guid _tenantContratista = Guid.NewGuid();
+    private readonly Guid _usuario = Guid.NewGuid();
+    private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
+    private readonly TipoDocumentoRepositorioFalso _tipos = new();
+    private readonly TiposDocumentoQueryContextFalso _tiposConsulta = new();
+    private readonly EquivalenciasRepositorioFalso _equivalencias;
+    private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly PlantillaRequisitos _plantilla;
+    private readonly TipoDocumentoDominio _formacion;
+    private readonly RequisitoPlantilla _requisito;
+    private readonly TipoDocumentoDominio _certificado;
+
+    public EquivalenciaDocumentalCommandsTests()
+    {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        _equivalencias = new EquivalenciasRepositorioFalso(_plantillasConsulta.Equivalencias);
+        _formacion = Tipo("Carné de operador de plataforma elevadora", AmbitoAplicacion.Trabajador);
+        _certificado = Tipo("Certificado de formación IPAF", AmbitoAplicacion.Trabajador);
+        _plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        _requisito = Requisito(_plantilla, _formacion);
+        _plantillas.Agregar(_plantilla);
+    }
+
+    /// <summary>Un Gestor CAE con cartera acotada a un Centro.</summary>
+    private AlcanceDatosServiceFalso Acotado() =>
+        new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro], centroIdsParaGestion: [_centro]);
+
+    private CrearEquivalenciaDocumentalCommandHandler Crear(IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_equivalencias, _plantillasConsulta, _tipos, alcance ?? Acotado(), autorizacion ?? new AutorizacionInboundQuePermite());
+
+    private RetirarEquivalenciaDocumentalCommandHandler Retirar(IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_equivalencias, _plantillasConsulta, alcance ?? Acotado(), _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite());
+
+    private Task<Result<Guid>> CrearCertificado(IAlcanceDatosService? alcance = null) =>
+        Crear(alcance).Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, _requisito.Id), CancellationToken.None);
+
+    // ── Alta ─────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Crear_sobre_un_requisito_activo_con_otro_tipo_la_guarda_activa()
+    {
+        var resultado = await CrearCertificado();
+
+        resultado.EsExitoso.Should().BeTrue();
+        _equivalencias.Filas.Should().ContainSingle(e =>
+            e.Id == resultado.Valor && e.TipoDocumentoId == _certificado.Id && e.RequisitoId == _requisito.Id && e.Activa);
+        _equivalencias.AltasGuardadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_duplicado_activo_da_el_error_de_dominio_y_no_guarda()
+    {
+        (await CrearCertificado()).EsExitoso.Should().BeTrue();
+
+        var resultado = await CrearCertificado();
+
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.YaExiste");
+        _equivalencias.Filas.Should().ContainSingle();
+        _equivalencias.AltasGuardadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_otra_alta_se_cruza_el_indice_unico_da_el_mismo_error_de_dominio()
+    {
+        _equivalencias.ChocaConElIndiceUnico = true;
+
+        var resultado = await CrearCertificado();
+
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.YaExiste");
+        _equivalencias.Filas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("requisito retirado")]
+    [InlineData("tipo archivado")]
+    [InlineData("el propio tipo")]
+    [InlineData("otro sujeto")]
+    public async Task Las_guardas_del_dominio_dan_error_y_no_guardan(string caso)
+    {
+        var tipo = _certificado;
+        switch (caso)
+        {
+            case "requisito retirado":
+                _plantilla.RetirarRequisito(_requisito.Id);
+                break;
+            case "tipo archivado":
+                _certificado.Archivar(sustituto: null);
+                break;
+            case "el propio tipo":
+                tipo = _formacion;
+                break;
+            case "otro sujeto":
+                tipo = Tipo("Seguro de responsabilidad civil", AmbitoAplicacion.Empresa);
+                break;
+        }
+
+        var resultado = await Crear().Handle(new CrearEquivalenciaDocumentalCommand(tipo.Id, _requisito.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeFalse();
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.Invalida");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_requisito_de_una_plantilla_retirada_no_recibe_equivalencias()
+    {
+        _plantilla.Retirar();
+
+        var resultado = await CrearCertificado();
+
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.PlantillaRetirada");
+        _equivalencias.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_tipo_o_un_requisito_que_no_existen_dan_su_error()
+    {
+        (await Crear().Handle(new CrearEquivalenciaDocumentalCommand(Guid.NewGuid(), _requisito.Id), CancellationToken.None))
+            .Error.Codigo.Should().Be("EquivalenciaDocumental.TipoDocumentoNoEncontrado");
+        (await Crear().Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, Guid.NewGuid()), CancellationToken.None))
+            .Error.Codigo.Should().Be("EquivalenciaDocumental.RequisitoNoEncontrado");
+        _equivalencias.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_Gestor_CAE_sin_el_Centro_de_la_plantilla_en_su_cartera_no_la_crea_y_no_sabe_si_existe()
+    {
+        var fueraDeCartera = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centroAjeno], centroIdsParaGestion: [_centroAjeno]);
+
+        var resultado = await CrearCertificado(fueraDeCartera);
+
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.RequisitoNoEncontrado",
+            "el mismo error que un requisito que no existe: no revela qué hay fuera de la cartera");
+        _equivalencias.Filas.Should().BeEmpty();
+        _equivalencias.AltasGuardadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sobre_una_plantilla_por_Actividad_una_cartera_acotada_no_la_crea()
+    {
+        var actividad = new CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var requisito = Requisito(plantilla, Tipo("Carné de montador de andamios", AmbitoAplicacion.Trabajador));
+        _plantillas.Agregar(plantilla);
+        var comando = new CrearEquivalenciaDocumentalCommand(_certificado.Id, requisito.Id);
+
+        (await Crear().Handle(comando, CancellationToken.None)).Error.Codigo.Should().Be("EquivalenciaDocumental.RequisitoNoEncontrado");
+        (await Crear(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(comando, CancellationToken.None))
+            .EsExitoso.Should().BeTrue("vale para todo el Tenant: solo la cambia quien alcanza el Tenant entero");
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_se_deniega_sin_efectos()
+    {
+        var crear = await Crear(autorizacion: new AutorizacionInboundQueNiega())
+            .Handle(new CrearEquivalenciaDocumentalCommand(_certificado.Id, _requisito.Id), CancellationToken.None);
+        var equivalencia = await EquivalenciaGuardada();
+        var retirar = await Retirar(autorizacion: new AutorizacionInboundQueNiega())
+            .Handle(new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+
+        crear.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        retirar.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _equivalencias.Filas.Should().ContainSingle().Which.Activa.Should().BeTrue();
+        _equivalencias.AltasGuardadas.Should().Be(1, "solo la de preparación");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Retirada ─────────────────────────────────────────────────────────────────────
+
+    private async Task<EquivalenciaDocumental> EquivalenciaGuardada()
+    {
+        var id = (await CrearCertificado()).Valor;
+        return _equivalencias.Filas.Single(e => e.Id == id);
+    }
+
+    [Fact]
+    public async Task Retirar_la_desactiva_y_deja_volver_a_crearla()
+    {
+        var equivalencia = await EquivalenciaGuardada();
+
+        var resultado = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        equivalencia.Activa.Should().BeFalse();
+        _unitOfWork.VecesGuardado.Should().Be(1);
+
+        var otraVez = await CrearCertificado();
+        otraVez.EsExitoso.Should().BeTrue();
+        otraVez.Valor.Should().NotBe(equivalencia.Id, "la retirada no se reactiva: queda como histórico y se crea otra");
+        _equivalencias.Filas.Where(e => e.Activa).Should().ContainSingle(e => e.Id == otraVez.Valor);
+    }
+
+    [Fact]
+    public async Task Retirar_una_ya_retirada_no_cambia_nada()
+    {
+        var equivalencia = await EquivalenciaGuardada();
+        equivalencia.Retirar();
+
+        var resultado = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Retirar_con_una_version_vieja_da_conflicto_y_no_la_retira()
+    {
+        var equivalencia = await EquivalenciaGuardada();
+
+        var resultado = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, Guid.NewGuid()), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        equivalencia.Activa.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Retirar_fuera_de_la_cartera_responde_como_inexistente_y_no_la_retira()
+    {
+        var equivalencia = await EquivalenciaGuardada();
+        var fueraDeCartera = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centroAjeno], centroIdsParaGestion: [_centroAjeno]);
+
+        var resultado = await Retirar(fueraDeCartera).Handle(
+            new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+        var inexistente = await Retirar().Handle(
+            new RetirarEquivalenciaDocumentalCommand(Guid.NewGuid(), equivalencia.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
+        inexistente.Error.Codigo.Should().Be("EquivalenciaDocumental.NoEncontrada");
+        equivalencia.Activa.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public void Retirar_sin_la_version_leida_no_pasa_la_validacion()
+    {
+        new RetirarEquivalenciaDocumentalCommandValidator()
+            .Validate(new RetirarEquivalenciaDocumentalCommand(Guid.NewGuid())).IsValid.Should().BeFalse();
+    }
+
+    // ── La aptitud la usa sin más cambios ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task Con_la_equivalencia_activa_un_documento_del_tipo_equivalente_cubre_el_requisito_en_la_aptitud()
+    {
+        var contratos = new ContratosAccesoQueryContextFalso();
+        var contrato = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        contrato.VincularTenantContratista(_tenantContratista);
+        contratos.ListaContratos.Add(contrato);
+        var pilar = Guid.NewGuid();
+        var evidencias = new List<EvidenciaInbound>
+        {
+            EvidenciaInbound.Registrar(
+                new EvidenciaInbound.Procedencia(contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
+                _certificado.Id, new EvidenciaInbound.Sujeto(pilar, "Pilar Sanjuán Aznar", "12345678Z"),
+                new DateOnly(2026, 6, 1), null, soloConclusionAptitud: false, null,
+                new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime),
+        };
+
+        async Task<EstadoAptitudInbound> Estado()
+        {
+            using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+            var evaluacion = await new EvaluadorAptitudInbound(
+                contratos, new EvidenciasQueryContextFalso(evidencias), _plantillasConsulta, _tiposConsulta,
+                new AlcanceDatosServiceFalso()).EvaluarAsync(_centro, pilar, CancellationToken.None);
+            return evaluacion.Trabajadores.Single().Dto.Estado;
+        }
+
+        (await Estado()).Should().Be(EstadoAptitudInbound.NoApto, "control: sin la equivalencia, el certificado no cubre la formación");
+
+        var equivalencia = await EquivalenciaGuardada();
+        (await Estado()).Should().Be(EstadoAptitudInbound.Apto);
+
+        await Retirar().Handle(new RetirarEquivalenciaDocumentalCommand(equivalencia.Id, equivalencia.Version), CancellationToken.None);
+        (await Estado()).Should().Be(EstadoAptitudInbound.NoApto, "retirada, deja de cubrir");
+    }
+
+    private TipoDocumentoDominio Tipo(string nombre, AmbitoAplicacion ambito)
+    {
+        var tipo = new TipoDocumentoDominio(nombre, 12, aplicaVencimientoAutomatico: true, orden: 1, ambito,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        _tipos.Agregar(tipo);
+        _tiposConsulta.ListaTiposDocumento.Add(tipo);
+        return tipo;
+    }
+
+    private static RequisitoPlantilla Requisito(PlantillaRequisitos plantilla, TipoDocumentoDominio tipo) =>
+        plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, BloqueaAcceso: true, Criterio: null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+
+    /// <summary>Las equivalencias viven en la misma lista que lee la consulta: lo que guarda el comando lo ve la aptitud.</summary>
+    private sealed class EquivalenciasRepositorioFalso(List<EquivalenciaDocumental> filas) : IEquivalenciaDocumentalRepository
+    {
+        private readonly List<EquivalenciaDocumental> _pendientes = [];
+
+        public List<EquivalenciaDocumental> Filas => filas;
+        public int AltasGuardadas { get; private set; }
+
+        /// <summary>Simula que otra alta se cruzó: la base rechaza la fila por el índice único y no guarda nada.</summary>
+        public bool ChocaConElIndiceUnico { get; set; }
+
+        public Task<EquivalenciaDocumental?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(filas.FirstOrDefault(e => e.Id == id));
+
+        public Task<bool> ExisteActivaAsync(Guid tipoDocumentoId, Guid requisitoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(filas.Any(e => e.Activa && e.TipoDocumentoId == tipoDocumentoId && e.RequisitoId == requisitoId));
+
+        public void Agregar(EquivalenciaDocumental equivalencia) => _pendientes.Add(equivalencia);
+
+        public Task<bool> GuardarAltaAsync(CancellationToken cancellationToken = default)
+        {
+            if (ChocaConElIndiceUnico)
+            {
+                _pendientes.Clear();
+                return Task.FromResult(false);
+            }
+            filas.AddRange(_pendientes);
+            _pendientes.Clear();
+            AltasGuardadas++;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class AutorizacionInboundQueNiega : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    {
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+}
