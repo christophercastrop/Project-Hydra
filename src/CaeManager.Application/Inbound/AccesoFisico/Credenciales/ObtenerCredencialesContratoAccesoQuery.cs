@@ -6,7 +6,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -92,20 +91,26 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
         // shortcut: supuesto H5, como SujetoAcreditable. Los Trabajadores salen de las evidencias del contrato y no de sus
         // asignaciones (AsignacionTrabajadorContratoAcceso): esa tabla es del Tenant TEC y su RLS no deja leerla al Tenant TCE, y
         // no hay una lectura entre Tenants de las asignaciones. Cuando la haya, sustituye a esta, no se suma.
-        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
-            .Where(e => e.ContratoAccesoId == contrato.Id && e.TrabajadorOrigenId != null)
-            .Select(e => new
-            {
-                e.Id,
-                e.TenantOrigenId,
-                TrabajadorOrigenId = e.TrabajadorOrigenId!.Value,
-                e.SujetoNombre,
-                e.ValidadaEnUtc,
-                e.CreadoEnUtc,
-                // La regla de EvidenciasInboundProyeccion.AceptadaEnConsulta: solo una evidencia Aceptada acredita.
-                Aceptada = e.Estado == EstadoAcreditacion.Aceptada,
-            })
-            .ToListAsync(cancellationToken);
+        var delContrato = evidenciasContext.EvidenciasInbound.AsNoTracking()
+            .Where(e => e.ContratoAccesoId == contrato.Id && e.TrabajadorOrigenId != null);
+        // Solo una evidencia Aceptada acredita: la regla de EvidenciasInboundProyeccion.AceptadaEnConsulta, la misma de
+        // SujetoAcreditable, sin repetirla aquí.
+        var aceptadas = (await delContrato.Where(EvidenciasInboundProyeccion.AceptadaEnConsulta).Select(e => e.Id)
+            .ToListAsync(cancellationToken)).ToHashSet();
+        var evidencias = (await delContrato
+                .Select(e => new
+                {
+                    e.Id,
+                    e.TenantOrigenId,
+                    TrabajadorOrigenId = e.TrabajadorOrigenId!.Value,
+                    e.SujetoNombre,
+                    e.ValidadaEnUtc,
+                    e.CreadoEnUtc,
+                })
+                .ToListAsync(cancellationToken))
+            .Select(e => (e.Id, e.TenantOrigenId, e.TrabajadorOrigenId, e.SujetoNombre, e.ValidadaEnUtc, e.CreadoEnUtc,
+                Aceptada: aceptadas.Contains(e.Id)))
+            .ToList();
         if (evidencias.Count == 0)
             return new CredencialesContratoDto(puedeGestionar, reloj.GetUtcNow().UtcDateTime, []);
 
