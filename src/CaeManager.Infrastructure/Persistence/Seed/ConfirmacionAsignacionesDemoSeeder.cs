@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -72,7 +73,7 @@ public static class ConfirmacionAsignacionesDemoSeeder
             .Where(t => NombresTenantsTec.Contains(t.Nombre) && t.DatosDemoCompletadosEnUtc != null)
             .Select(t => t.Id)
             .ToListAsync(cancellationToken);
-        var hoy = DateTime.UtcNow.Date;
+        var hoy = DiaDeNegocio.Hoy().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
         var confirmadas = 0;
         foreach (var tenantId in tenants)
