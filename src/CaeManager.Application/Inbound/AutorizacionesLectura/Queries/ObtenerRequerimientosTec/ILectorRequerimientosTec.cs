@@ -23,15 +23,16 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 /// máscara no incluye su <c>TipoContratacion</c> (decisión pendiente de Chris del 2026-12-03 sobre cómo lo conoce el Tenant
 /// TCE). (2) Las equivalencias: la aptitud acredita un nivel también con un documento de un tipo equivalente, y aquí solo se
 /// nombran (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>, «Solo texto "también vale"», decisión del 2026-12-03) sin
-/// contar para el estado. (3) Todavía no se fusionan en un requerimiento los niveles que piden el mismo tipo («Cubre N
-/// niveles», clave por tipo de documento decidida el 2026-12-03): sale una fila por nivel.
+/// contar para el estado. La función devuelve una fila por nivel a propósito, para compararla nivel a nivel con la resolución
+/// por capas; la fusión «Cubre N niveles» (clave por tipo de documento decidida el 2026-12-03) la hace
+/// <see cref="ObtenerRequerimientosTecQueryHandler"/> en C#, después de aplicar a cada nivel la máscara y el «No aplica».
 /// </para>
 ///
 /// <para>
 /// <b>No dice a quién se aplica cada requisito.</b> Eso lo decide quien llama con los datos propios del Tenant TEC (los
 /// Trabajadores asignados a la autorización de lectura del contrato). Solo lo consumen
 /// <see cref="ObtenerRequerimientosTecQueryHandler"/> y la subida a un requerimiento (demo P2,
-/// <c>SubirDocumentoRequerimientoTecCommandHandler</c>), que revalida el sujeto con esa Query
+/// <c>SubirDocumentoRequerimientoTecCommandHandler</c>), que revalida el tipo y el sujeto con esa Query
 /// (<c>ConsumidoresDelLectorInboundAcotadosTests</c>).
 /// </para>
 /// </summary>

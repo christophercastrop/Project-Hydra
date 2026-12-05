@@ -8,8 +8,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
 /// Requerimientos del Tenant TEC con datos reales (demo Inbound, P1): la pantalla recibe lo que calcula
-/// <see cref="ObtenerRequerimientosTecQuery"/> (requisito de la lectura inversa X-2 × sujeto asignado × documento vigente
-/// propio). Sin veredictos todavía (P0b): un requerimiento está «Pendiente de subir» o, si hay documento vigente propio del
+/// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
+/// × sujeto asignado × documento vigente propio). Sin veredictos todavía (P0b): un requerimiento está «Pendiente de subir» o, si hay documento vigente propio del
 /// tipo, «Pendiente de validar»; nunca Validado, Rechazado ni Incompleto, y sin motivo. Sin historial ni lectura automática.
 /// Los errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
@@ -48,7 +48,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             conDocumento,
             f.EsAptitudMedica,
             Lectura: [],
-            [new NivelRequerimientoTec(NivelDe(f.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)],
+            // «Cubre N niveles»: un requerimiento por tipo de documento y sujeto, con un nivel por cada capa que lo pide.
+            f.Niveles.Select(n => new NivelRequerimientoTec(NivelDe(n.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)).ToList(),
             Historial: []);
     }
 
