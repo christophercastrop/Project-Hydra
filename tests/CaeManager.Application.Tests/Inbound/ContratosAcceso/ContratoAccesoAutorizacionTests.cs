@@ -953,13 +953,14 @@ public class ContratoAccesoAutorizacionTests
     [Fact]
     public async Task El_filtro_por_Empresa_contratista_va_por_las_participaciones_activas_y_el_listado_las_trae_todas()
     {
-        // IN-44, parte 2a. El contrato nace con _contratista; entra otra el día siguiente y _contratista se retira ese mismo
-        // día de inicio; una tercera, dada de alta a futuro, se anula. La columna de compatibilidad sigue siendo _contratista.
+        // IN-44, parte 2a. El contrato nace con _contratista; entra otra el mismo día de inicio y _contratista se retira ese
+        // día (D3: el relevo cubre el día de la retirada); una tercera, dada de alta a futuro, se anula. La columna de
+        // compatibilidad sigue siendo _contratista.
         var otra = Guid.NewGuid();
         var anulada = Guid.NewGuid();
         var ahora = DateTime.UtcNow;
         var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null);
-        contrato.AnadirParticipacion(otra, Inicio.AddDays(1));
+        contrato.AnadirParticipacion(otra, Inicio);
         contrato.RetirarParticipacion(_contratista.Id, Inicio, Guid.NewGuid(), ahora);
         contrato.AnadirParticipacion(anulada, DiaDeNegocio.Hoy().AddDays(10));
         contrato.AnularParticipacion(anulada, Guid.NewGuid(), ahora);
@@ -983,7 +984,7 @@ public class ContratoAccesoAutorizacionTests
         dto.Participaciones.Select(p => (p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada)).Should().Equal(new[]
         {
             (_contratista.Id, EstadoParticipacionContrato.Retirada, Inicio, (DateOnly?)Inicio),
-            (otra, EstadoParticipacionContrato.Activa, Inicio.AddDays(1), (DateOnly?)null),
+            (otra, EstadoParticipacionContrato.Activa, Inicio, (DateOnly?)null),
             (anulada, EstadoParticipacionContrato.Anulada, DiaDeNegocio.Hoy().AddDays(10), (DateOnly?)null),
         });
 

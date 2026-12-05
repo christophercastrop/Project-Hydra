@@ -42,10 +42,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// TEC del contrato, que se escribe una sola vez, así que la auxiliar devuelve ese mismo Tenant y no hay redirección.
     /// </para>
     /// <para>
-    /// Residuales declarados: el día de <c>FechaRetirada</c> la participación ya no da lectura (D3), aunque el dominio lo
-    /// describa como su último día en el contrato y solo exija otra participación activa desde el día siguiente; cuando
-    /// exista el comando que retire, ese día ningún Tenant TEC del contrato lee por la participación que sale. Hoy ningún
-    /// comando retira. Las cuatro lecturas inversas se reescriben desde el texto de su migración de creación: una
+    /// Residuales declarados: el día de <c>FechaRetirada</c> la participación ya no da lectura (D3), igual que en el
+    /// dominio, que exige que otra participación activa empiece como muy tarde ese mismo día. Las cuatro lecturas inversas se reescriben desde el texto de su migración de creación: una
     /// migración anterior a esta que redefiniera una de ellas quedaría revertida, y lo impide
     /// <c>LecturaInboundPorParticipacionTests</c>.
     /// </para>
