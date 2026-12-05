@@ -31,6 +31,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        // Requerimientos engancha el aviso de contrato nuevo; sin backend no pinta nada y no estorba a las pruebas de la lista.
+        Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 
     private static RequerimientoTecDto Fila(string tipo, string sujetoNombre, bool conDocumento = false) =>

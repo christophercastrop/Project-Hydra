@@ -360,7 +360,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador, DateTime momento) =>
         CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio de Montajes Moncayo", "00000000T"),
-            _gestorTce, momento);
+            _gestorTce, momento, serieAnterior: null);
 
     // Cada evidencia con su propio Documento de origen (sin FK: es un identificador del Tenant TEC) y su propia autorización.
     private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, Guid trabajador) =>
