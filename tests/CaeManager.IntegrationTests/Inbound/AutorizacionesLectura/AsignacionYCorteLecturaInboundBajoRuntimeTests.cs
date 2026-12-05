@@ -568,10 +568,10 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         // La ranura anterior no nombra las columnas nuevas: su alta toma el DEFAULT, se guarda y nace pendiente.
         var deLuis = Guid.NewGuid();
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
-            (await contexto.Database.ExecuteSqlRawAsync($"""
+            (await contexto.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
                     "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc", "RetiradaPorUsuarioId", "RetiradaEnUtc")
-                VALUES ('{deLuis}', '{_tec.Id}', '{_tce.Id}', '{_contrato}', '{_centro}', '{_luis}', '{_usuarioTec}', now(), NULL, NULL)
+                VALUES ({deLuis}, {_tec.Id}, {_tce.Id}, {_contrato}, {_centro}, {_luis}, {_usuarioTec}, now(), NULL, NULL)
                 """)).Should().Be(1);
 
         var confirmar = await FallaComoTecAsync(
@@ -605,10 +605,10 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         // La ranura anterior da de alta a Luis sin nombrar el estado: nace pendiente.
         var deLuis = Guid.NewGuid();
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
-            (await contexto.Database.ExecuteSqlRawAsync($"""
+            (await contexto.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO public."AsignacionesTrabajadorContratoAcceso" ("Id", "TenantId", "TenantTceId", "ContratoAccesoId", "CentroId",
                     "TrabajadorId", "AsignadaPorUsuarioId", "AsignadaEnUtc")
-                VALUES ('{deLuis}', '{_tec.Id}', '{_tce.Id}', '{_contrato}', '{_centro}', '{_luis}', '{_usuarioTec}', now())
+                VALUES ({deLuis}, {_tec.Id}, {_tce.Id}, {_contrato}, {_centro}, {_luis}, {_usuarioTec}, now())
                 """)).Should().Be(1);
 
         await using var conexion = new NpgsqlConnection(_cadena);
