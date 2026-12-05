@@ -422,8 +422,11 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Cambiar un ajuste en vigor contra la exclusión real (no diferible): el fin de hoy se escribe antes de que entre el
-    /// sustituto desde mañana, así que los dos conviven sin choque.
+    /// Cambiar un ajuste en vigor compuesto bajo el runtime, con RLS: el criterio de «la plantilla alcanza al contrato» se
+    /// traduce a SQL y encuentra el requisito, y el original acaba hoy y el sustituto empieza mañana sin chocar con la exclusión.
+    /// No fija el orden de los dos guardados (EF emite el UPDATE antes que el INSERT también en un guardado único): eso lo fija
+    /// el test unitario del primer guardado. El reloj es fijo en el mismo día que <see cref="Hoy"/>, para que medianoche no
+    /// separe el día del handler del de la comprobación.
     /// </summary>
     [Fact]
     public async Task Cambiar_un_ajuste_en_vigor_bajo_el_runtime_lo_acaba_hoy_y_abre_el_sustituto_desde_manana()
@@ -440,7 +443,7 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
                 new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
                 new CaeManager.Infrastructure.Persistence.Repositories.TipoDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
                 new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto), contexto,
-                TimeProvider.System, new AutorizacionInboundQuePermite());
+                new RelojFijo(MediodiaDeHoy()), new AutorizacionInboundQuePermite());
 
             var resultado = await handler.Handle(
                 new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
@@ -456,6 +459,15 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
             .Where(a => a.Id == id || a.Id == sustitutoId).ToListAsync();
         ajustes.Single(a => a.Id == id).VigenteHasta.Should().Be(Hoy);
         ajustes.Single(a => a.Id == sustitutoId).VigenteDesde.Should().Be(Hoy.AddDays(1));
+    }
+
+    /// <summary>Las 12:00 de <see cref="Hoy"/> en Madrid, en UTC.</summary>
+    private static DateTimeOffset MediodiaDeHoy() =>
+        new(TimeZoneInfo.ConvertTimeToUtc(Hoy.ToDateTime(new TimeOnly(12, 0)), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")));
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
     }
 
     private Task<Guid> ModificacionAsync(int desdeDias, RequisitoPlantilla? requisito = null) =>

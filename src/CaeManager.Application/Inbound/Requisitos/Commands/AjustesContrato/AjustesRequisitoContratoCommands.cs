@@ -84,9 +84,10 @@ internal static class AjustesContrato
     /// <summary>
     /// El requisito que se modifica y su tipo de documento, solo si su plantilla es visible para quien escribe
     /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>: lo que no se ve tampoco se ajusta) y alcanza al
-    /// contrato con el criterio de la resolución por capas (<c>ValoradorRequisitoInbound.CapasDeAsync</c>): la de su Centro, la
-    /// de exigencias de su Cliente empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Una Actividad
-    /// anulada no cuenta, porque no vale ningún día. Modificar un requisito que no le alcanza no cambiaría nada.
+    /// contrato con el criterio de la resolución por capas (<c>ValoradorRequisitoInbound.CapasDeAsync</c>): una plantilla activa,
+    /// la de su Centro, la de exigencias de su Cliente empresarial, la de una de sus Actividades o la de uno de sus riesgos
+    /// Validados, y un requisito activo que no sea de vehículo o maquinaria. Una Actividad anulada no cuenta, porque no vale
+    /// ningún día (como en la resolución tras L3). Modificar un requisito que la resolución no lee no cambiaría nada.
     /// </summary>
     public static async Task<(RequisitoPlantilla? Requisito, TipoDocumento? Tipo, Error? Error)> RequisitoVisibleAsync(
         IPlantillasRequisitosQueryContext plantillas, IContratosAccesoQueryContext contratosContext, ITipoDocumentoRepository tipos,
@@ -104,13 +105,16 @@ internal static class AjustesContrato
             .Select(r => r.RiesgoId)
             .ToListAsync(cancellationToken);
         var (centroId, clienteEmpresarialId) = (contrato.CentroId, contrato.ClienteEmpresarialId);
+        // shortcut: criterio duplicado de ValoradorRequisitoInbound.CapasDeAsync; unificar en un solo predicado cuando L3 (#173) esté en main
         var alcanzan = PlantillaRequisitosAutorizacion.AplicarA(plantillas.PlantillasRequisitos, filtro)
-            .Where(p => p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
-                || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial && p.ClienteEmpresarialId == clienteEmpresarialId
-                || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
-                || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value));
+            .Where(p => p.Activa
+                && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
+                    || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial && p.ClienteEmpresarialId == clienteEmpresarialId
+                    || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
+                    || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value)));
         var requisito = await plantillas.RequisitosPlantilla
-            .Where(r => r.Id == requisitoId && alcanzan.Any(p => p.Id == r.PlantillaId))
+            .Where(r => r.Id == requisitoId && r.Activo && r.Entidad != EntidadRequisito.VehiculoOMaquina
+                && alcanzan.Any(p => p.Id == r.PlantillaId))
             .FirstOrDefaultAsync(cancellationToken);
         if (requisito is null)
             return (null, null, AjusteRequisitoContratoErrores.RequisitoNoEncontrado);
@@ -384,8 +388,9 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
 }
 /// <summary>
 /// Mueve el último día de un ajuste (<see cref="AjusteRequisitoContrato.Acabar"/>): hoy o después, nunca antes de su inicio;
-/// nulo lo deja sin fin. Es lo único que cambia en un ajuste en vigor (D-1 a). Alargarlo sobre otro ajuste de la misma clave
-/// responde <see cref="AjusteRequisitoContratoErrores.Solapado"/>.
+/// nulo lo deja sin fin. Es lo único que cambia en un ajuste en vigor (D-1 a). Acortarlo se permite siempre; alargarlo (a un día
+/// posterior o sin fin) pide un contrato abierto y no pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustable"/>).
+/// Alargarlo sobre otro ajuste de la misma clave responde <see cref="AjusteRequisitoContratoErrores.Solapado"/>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record AcabarAjusteRequisitoContratoCommand(Guid AjusteId, DateOnly? UltimoDia, Guid Version = default)
@@ -413,12 +418,22 @@ public class AcabarAjusteRequisitoContratoCommandHandler(
         // En una transacción: alargar el fin puede chocar con la exclusión por periodo (23P01), y el fallo deshace y vacía el contexto.
         return await transaccion.EjecutarAsync(async ct =>
         {
-            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct) is not { Ajuste: var ajuste })
+            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct)
+                is not { Ajuste: var ajuste, Contrato: var contrato })
                 return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
             if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
                 return Result.Fallo(conflicto);
             if (ajuste.VigenteHasta == request.UltimoDia)
                 return Result.Fallo(AjusteRequisitoContratoErrores.SinCambios);
+
+            // Acortar se permite siempre. Alargar (a un día posterior o sin fin) pide un contrato abierto y no pasar de su fin
+            // contratado; «sin fin» pasa de cualquier fin contratado.
+            var alarga = request.UltimoDia is { } nuevoFin
+                ? ajuste.VigenteHasta is { } finActual && nuevoFin > finActual
+                : ajuste.VigenteHasta is not null;
+            if (alarga && AjustesContrato.ExigirAjustable(contrato, ajuste.VigenteDesde, request.UltimoDia ?? DateOnly.MaxValue)
+                is { } noAjustable)
+                return Result.Fallo(noAjustable);
 
             try
             {

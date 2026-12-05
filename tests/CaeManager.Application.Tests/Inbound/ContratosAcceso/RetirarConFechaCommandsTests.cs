@@ -82,9 +82,10 @@ public class RetirarConFechaCommandsTests
 
     private ContratoAcceso SinEmpezar() => Contrato(new DateOnly(2026, 7, 1));
 
-    private (RequisitoPlantilla Requisito, TipoDocumentoDominio Tipo) Requisito(PlantillaRequisitos? plantilla = null)
+    private (RequisitoPlantilla Requisito, TipoDocumentoDominio Tipo) Requisito(
+        PlantillaRequisitos? plantilla = null, AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
     {
-        var tipo = Tipo();
+        var tipo = Tipo(ambito);
         plantilla ??= PlantillaRequisitos.ParaCentro(_centro);
         _plantillas.Agregar(plantilla);
         // En la plantilla de exigencias del Cliente empresarial todo requisito es una exigencia N3 (D-15).
@@ -94,10 +95,10 @@ public class RetirarConFechaCommandsTests
         return (plantilla.AnadirRequisito(tipo, null, atributos), tipo);
     }
 
-    private TipoDocumentoDominio Tipo()
+    private TipoDocumentoDominio Tipo(AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
     {
         var tipo = new TipoDocumentoDominio("Tipo " + Guid.NewGuid().ToString("N")[..6], null, false, 0,
-            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
+            ambito, sensibilidad: SensibilidadDocumental.DatosPersonales);
         tipo.EstablecerGrupo(GrupoTipoDocumento.FormacionPrl);
         _tipos.Agregar(tipo);
         return tipo;
@@ -614,6 +615,157 @@ public class RetirarConFechaCommandsTests
         _contratosContext.ListaActividades.Add(ActividadContrato.Anadir(contrato.Id, _actividad, _usuario));
         var conActividad = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
         conActividad.EsExitoso.Should().BeTrue(conActividad.Error.Mensaje);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_una_Actividad_anulada_en_el_contrato_responde_requisito_no_encontrado()
+    {
+        var contrato = SinEmpezar();
+        var (requisito, _) = Requisito(PlantillaRequisitos.ParaActividad(_actividad));
+        var anulada = ActividadContrato.Anadir(contrato.Id, _actividad, _usuario);
+        anulada.Anular(contrato, "Error de alta", _usuario, new DateTime(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc));
+        _contratosContext.ListaActividades.Add(anulada);
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_un_riesgo_solo_vale_si_el_riesgo_del_contrato_esta_validado()
+    {
+        var contrato = Empezado();
+        var validado = RiesgoCatalogo.Nuevo("riesgo-validado", "Riesgo validado");
+        var propuesto = RiesgoCatalogo.Nuevo("riesgo-propuesto", "Riesgo propuesto");
+        var enContratoValidado = RiesgoContrato.Proponer(contrato.Id, validado, _usuario);
+        enContratoValidado.Validar(_usuario, new DateTime(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc));
+        _contratosContext.ListaRiesgos.Add(enContratoValidado);
+        _contratosContext.ListaRiesgos.Add(RiesgoContrato.Proponer(contrato.Id, propuesto, _usuario));
+        var (delValidado, _) = Requisito(PlantillaRequisitos.ParaRiesgo(validado));
+        var (delPropuesto, _) = Requisito(PlantillaRequisitos.ParaRiesgo(propuesto));
+
+        var sinValidar = await Crear(Acotado()).Handle(Modificacion(contrato, delPropuesto.Id, Manana), CancellationToken.None);
+        var conValidar = await Crear(Acotado()).Handle(Modificacion(contrato, delValidado.Id, Manana), CancellationToken.None);
+
+        sinValidar.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        conValidar.EsExitoso.Should().BeTrue(conValidar.Error.Mensaje);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_otro_Centro_que_ve_responde_requisito_no_encontrado()
+    {
+        var dosCentros = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro, _centroAjeno]);
+        var contrato = Empezado();
+        var (deOtroCentro, _) = Requisito(PlantillaRequisitos.ParaCentro(_centroAjeno));
+
+        var resultado = await Crear(dosCentros).Handle(Modificacion(contrato, deOtroCentro.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_una_plantilla_retirada_responde_requisito_no_encontrado()
+    {
+        var contrato = Empezado();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var (requisito, _) = Requisito(plantilla);
+        plantilla.Retirar();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_retirado_de_su_plantilla_responde_requisito_no_encontrado()
+    {
+        var contrato = Empezado();
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var (requisito, _) = Requisito(plantilla);
+        plantilla.RetirarRequisito(requisito.Id);
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Modificar_un_requisito_de_vehiculo_o_maquinaria_responde_requisito_no_encontrado()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito(ambito: AmbitoAplicacion.Vehiculo);
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Acabar: alargar pide un contrato abierto ─────────────────────────────────────
+
+    [Fact]
+    public async Task Acabar_alargando_el_fin_en_un_contrato_finalizado_falla_sin_guardar()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        contrato.Finalizar(Hoy);
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy.AddDays(20), vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        vigente.VigenteHasta.Should().Be(Hoy.AddDays(10));
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Acabar_acortando_el_fin_en_un_contrato_finalizado_se_permite()
+    {
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        contrato.Finalizar(Hoy);
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, Hoy, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(Hoy);
+    }
+
+    [Fact]
+    public async Task Acabar_alargando_mas_alla_del_fin_del_contrato_falla_y_hasta_su_fin_se_permite()
+    {
+        var fin = Hoy.AddDays(20);
+        var contrato = Empezado(fin: fin);
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+
+        var despues = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, fin.AddDays(1), vigente.Version), CancellationToken.None);
+        despues.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        var hastaSuFin = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, fin, vigente.Version), CancellationToken.None);
+        hastaSuFin.EsExitoso.Should().BeTrue(hastaSuFin.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(fin);
+    }
+
+    [Fact]
+    public async Task Acabar_dejando_sin_fin_en_un_contrato_con_fin_falla_sin_guardar()
+    {
+        var contrato = Empezado(fin: Hoy.AddDays(20));
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(vigente.Id, null, vigente.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        vigente.VigenteHasta.Should().Be(Hoy.AddDays(10));
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     // ── Acabar y anular ajuste ───────────────────────────────────────────────────────
