@@ -127,9 +127,12 @@ public sealed class LlaveroCredencialAcceso
     /// el mismo con el que se compara la fecha máxima) según <see cref="ConservacionClaveFirmaCredencial"/>; el resto se
     /// borra. Borrarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
     /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.CaducadoEn"/>).
-    /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces. Con ese <c>kid</c> en el
-    /// llavero pero ya retirado, otra rotación posterior lo sustituyó: lanza <see cref="RotacionDeClaveSustituidaException"/>.
+    /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces. Con ese <c>kid</c> todavía
+    /// en el fichero del llavero pero ya retirado, otra rotación posterior lo relevó: lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Solo si sigue en el fichero: una rotación ordinaria borra la clave
+    /// retirada que nunca firmó, y si el <c>kid</c> ya se borró el reintento no lo reconoce como relevado y vuelve a rotar.
     /// </summary>
+    // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
     public void Rotar(DateOnly hoy, string? kidNuevo = null)
     {
         ExigirKidValido(kidNuevo);
@@ -157,8 +160,10 @@ public sealed class LlaveroCredencialAcceso
     /// <summary>
     /// Sustituye el llavero entero por una sola clave nueva: ninguna anterior vuelve a verificar, tampoco para la salida
     /// de DI-4 con un token caducado. Con <paramref name="kidNuevo"/> ya como única clave activa no cambia nada
-    /// (reintento); con ese <c>kid</c> en un llavero legible pero ya relevado por otra rotación posterior, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo.
+    /// (reintento); con ese <c>kid</c> todavía en un llavero legible pero ya relevado por otra rotación posterior, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo. Solo si el <c>kid</c> sigue en el
+    /// fichero: una emergencia posterior las borra todas y una ordinaria borra la retirada que nunca firmó, y si el
+    /// <c>kid</c> ya no está el reintento no lo reconoce como relevado y vuelve a vaciar el llavero.
     /// </summary>
     // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), hasta que se decida la salida manual de portería sin token
     public void RotarDeEmergencia(string? kidNuevo = null)
@@ -177,7 +182,8 @@ public sealed class LlaveroCredencialAcceso
     /// <summary>
     /// <c>true</c> si <paramref name="kid"/> ya es la única clave (un reintento); <c>false</c> si no está o si el fichero es
     /// ilegible (la emergencia lo sustituye). Si está pero ya no es la única activa, lanza
-    /// <see cref="RotacionDeClaveSustituidaException"/>.
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Un <paramref name="kid"/> ausente del fichero se trata como «no
+    /// rotado», aunque lo haya borrado una rotación posterior: no se distingue de uno que nunca existió.
     /// </summary>
     // shortcut: un reintento cuyo kid ya se borró del fichero no se reconoce como relevado y vuelve a rotar, hasta que el llavero tenga almacén transaccional
     private bool YaRotadaDeEmergencia(string kid)

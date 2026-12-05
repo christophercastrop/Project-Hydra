@@ -39,7 +39,8 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// <summary>
     /// Un <c>kid</c> nuevo, aleatorio, para pasarlo a <see cref="Rotar"/> o <see cref="RotarDeEmergencia"/>: así la
     /// auditoría lo nombra antes de rotar, y repetir la rotación con el mismo <c>kid</c> (un reintento de la transacción)
-    /// no rota dos veces.
+    /// no rota dos veces mientras ese <c>kid</c> siga en el fichero del llavero (límites en <see cref="Rotar"/> y
+    /// <see cref="RotarDeEmergencia"/>).
     /// </summary>
     string NuevoKid();
 
@@ -69,7 +70,8 @@ public interface IAdministradorLlaveroCredencialAcceso
 /// <summary>
 /// La rotación con este <c>kid</c> ya ocurrió (en un intento anterior de la misma transacción) y otra rotación posterior la
 /// ha sustituido: el <c>kid</c> sigue en el llavero, pero ya no es el activo. No es un llavero ilegible: no se vuelve a
-/// rotar, porque eso desharía la rotación posterior.
+/// rotar, porque eso desharía la rotación posterior. Solo se lanza mientras el <c>kid</c> siga en el fichero; si una
+/// rotación posterior ya lo borró, el reintento no lo reconoce y vuelve a rotar.
 /// </summary>
 public sealed class RotacionDeClaveSustituidaException(string kid)
     : InvalidOperationException($"La rotación con el kid {kid} ya ocurrió y otra rotación posterior la sustituyó.")

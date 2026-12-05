@@ -159,8 +159,9 @@ public class RotarClaveFirmaCredencialesCommandHandler(
                 }
                 catch (RotacionDeClaveSustituidaException)
                 {
-                    // Un intento anterior sí rotó con este kid, pero otra rotación posterior ya lo relevó: no se repite, y
-                    // esa rotación queda sin fila (la de este intento se deshace con el fallo).
+                    // Un intento anterior sí rotó con este kid, pero otra rotación posterior ya lo relevó y el kid sigue en el
+                    // fichero del llavero: no se repite, y esa rotación queda sin fila (la de este intento se deshace con el
+                    // fallo). Si el kid ya se había borrado del fichero, no se llega aquí: el reintento vuelve a rotar.
                     rotado = true;
                     return Result.Fallo(ErroresRotacionClaveFirma.RotacionYaSustituida);
                 }
