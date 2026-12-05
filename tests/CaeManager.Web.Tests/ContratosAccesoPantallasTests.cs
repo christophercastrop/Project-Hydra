@@ -6,6 +6,7 @@ using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -19,6 +20,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -101,6 +103,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
+                FijarCondicionesContratoAccesoCommand => Result.Exito(),
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
@@ -793,6 +796,48 @@ public class ContratosAccesoPantallasTests : BunitContext
 
     private const string MotivoAltaEmpresaEnCurso = "Espera a que termine el alta de la Empresa contratista.";
 
+    // ------------------------------------------------------------ Nivel máximo de subcontrata (DECISION_LOG 3585)
+
+    // El selector de nivel es el único cuya primera opción es «Sin fijar» y cuyas demás son números.
+    private static AngleSharp.Dom.IElement SelectorNivel<T>(IRenderedComponent<T> cut) where T : IComponent =>
+        cut.FindAll("select").Single(s => s.QuerySelectorAll("option").Skip(1).Any()
+            && s.QuerySelectorAll("option").Skip(1).All(o => int.TryParse(o.TextContent.Trim(), out _)));
+
+    [Fact]
+    public async Task El_alta_ofrece_niveles_de_0_a_5_y_propone_el_3()
+    {
+        var cut = await AbrirAltaAsync();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+
+        var selector = SelectorNivel(cut);
+        selector.QuerySelectorAll("option").Select(o => o.TextContent.Trim())
+            .Should().Equal("Sin fijar", "0", "1", "2", "3", "4", "5");
+        selector.GetAttribute("value").Should().Be("3", "el alta propone el nivel por defecto");
+    }
+
+    [Theory]
+    [InlineData("4", 4)]
+    [InlineData("5", 5)]
+    public async Task Editar_las_condiciones_guarda_un_nivel_de_4_o_5(string opcion, int esperado)
+    {
+        var mediador = Preparar();
+        var cut = Render<EditarCondicionesContratoDrawer>(p => p
+            .Add(d => d.Contrato, Contrato())
+            .Add(d => d.Visible, true));
+
+        var selector = SelectorNivel(cut);
+        selector.QuerySelectorAll("option").Select(o => o.TextContent.Trim())
+            .Should().Equal("Sin fijar", "0", "1", "2", "3", "4", "5");
+        selector.GetAttribute("value").Should().Be("1", "la edición parte del nivel que el contrato ya tiene, no del propuesto");
+
+        await selector.ChangeAsync(new ChangeEventArgs { Value = opcion });
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().ContainSingle()
+            .Which.Condiciones.NivelMaxSubcontrata.Should().Be(esperado), TimeSpan.FromSeconds(5));
+    }
     // ------------------------------------------------------------ Menú
 
     private static ContextoMenuLateral ContextoMenu(bool lineaInbound, string rol = Roles.Administrador) => new(

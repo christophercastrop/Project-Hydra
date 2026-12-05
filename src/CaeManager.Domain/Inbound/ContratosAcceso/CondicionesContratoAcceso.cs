@@ -2,7 +2,7 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 
 /// <summary>
 /// Las condiciones del contrato de acceso que fija el Tenant TCE (plan backend Inbound § 2.2, B-05): tipo (CA-10),
-/// propia actividad (R-7), nivel máximo de subcontrata (0 a 3) y cupos de Trabajadores asignados y de subcontratas.
+/// propia actividad (R-7), nivel máximo de subcontrata (0 a 5) y cupos de Trabajadores asignados y de subcontratas.
 ///
 /// <para>
 /// Todo es opcional: null es «sin fijar» (los contratos anteriores a B-05 no tienen ninguna, y el alta agrupada que las
@@ -13,7 +13,18 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// </summary>
 public sealed record CondicionesContratoAcceso
 {
-    public const int NivelSubcontrataMaximo = 3;
+    /// <summary>
+    /// Límite superior del nivel máximo de subcontrata que el Tenant TCE puede fijar en un contrato de acceso (DECISION_LOG
+    /// 3585: el sistema admite hasta 5 niveles). El CHECK <c>CK_ContratosAcceso_NivelMaxSubcontrata</c> lo repite en la base.
+    /// </summary>
+    public const int NivelSubcontrataMaximo = 5;
+
+    /// <summary>
+    /// Nivel que el alta propone (DECISION_LOG 3585: el valor por defecto es 3). Solo es la propuesta del formulario: un
+    /// contrato con el nivel en null sigue «sin fijar» y aquí no se interpreta como 3; esa lectura, si procede, la hará B-19.
+    /// </summary>
+    public const int NivelSubcontrataPorDefecto = 3;
+
     public const int LongitudMaximaMotivoCupo = 500;
 
     public static readonly CondicionesContratoAcceso SinFijar = new(null, null, null, null, null, null);

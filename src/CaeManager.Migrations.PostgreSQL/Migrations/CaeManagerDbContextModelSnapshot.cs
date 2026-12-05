@@ -9282,7 +9282,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_ContratosAcceso_MotivoSiHayCupo", "(\"CupoTrabajadores\" IS NULL AND \"CupoSubcontratas\" IS NULL) = (\"MotivoCupo\" IS NULL) AND (\"MotivoCupo\" IS NULL OR \"MotivoCupo\" ~ '[^[:space:]]')");
 
-                            t.HasCheckConstraint("CK_ContratosAcceso_NivelMaxSubcontrata", "\"NivelMaxSubcontrata\" IS NULL OR \"NivelMaxSubcontrata\" BETWEEN 0 AND 3");
+                            t.HasCheckConstraint("CK_ContratosAcceso_NivelMaxSubcontrata", "\"NivelMaxSubcontrata\" IS NULL OR \"NivelMaxSubcontrata\" BETWEEN 0 AND 5");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_PaisEmpresaContratista", "\"PaisEmpresaContratista\" IS NULL OR \"PaisEmpresaContratista\" ~ '^[A-Z]{2}$'");
 

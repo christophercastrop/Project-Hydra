@@ -21,6 +21,10 @@ public static class ContratoAccesoUi
 
     public static IReadOnlyList<int> Niveles { get; } = Enumerable.Range(0, CondicionesContratoAcceso.NivelSubcontrataMaximo + 1).ToArray();
 
+    /// <summary>Valor con el que el alta abre el selector de nivel: el nivel por defecto del dominio, como texto de la opción.</summary>
+    public static string NivelPropuesto { get; } =
+        CondicionesContratoAcceso.NivelSubcontrataPorDefecto.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     public static string ClaveEstado(EstadoContratoAcceso estado) => estado switch
     {
         EstadoContratoAcceso.PendienteDeConfirmar => "EstadoPendienteDeConfirmar",

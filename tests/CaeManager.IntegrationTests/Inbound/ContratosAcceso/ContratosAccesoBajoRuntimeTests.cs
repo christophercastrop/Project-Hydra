@@ -471,7 +471,7 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     [InlineData("CK_ContratosAcceso_Estado", "UPDATE \"ContratosAcceso\" SET \"Estado\" = 'Prorrogado' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_Tipo", "UPDATE \"ContratosAcceso\" SET \"Tipo\" = 'Indefinido' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_PropiaActividad", "UPDATE \"ContratosAcceso\" SET \"PropiaActividad\" = 'Quiza' WHERE \"Id\" = {0};")]
-    [InlineData("CK_ContratosAcceso_NivelMaxSubcontrata", "UPDATE \"ContratosAcceso\" SET \"NivelMaxSubcontrata\" = 4 WHERE \"Id\" = {0};")]
+    [InlineData("CK_ContratosAcceso_NivelMaxSubcontrata", "UPDATE \"ContratosAcceso\" SET \"NivelMaxSubcontrata\" = 6 WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_CuposNoNegativos", "UPDATE \"ContratosAcceso\" SET \"CupoTrabajadores\" = -1, \"MotivoCupo\" = 'x' WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_MotivoSiHayCupo", "UPDATE \"ContratosAcceso\" SET \"CupoSubcontratas\" = 2 WHERE \"Id\" = {0};")]
     [InlineData("CK_ContratosAcceso_MotivoSiHayCupo", "UPDATE \"ContratosAcceso\" SET \"MotivoCupo\" = 'Sin cupo' WHERE \"Id\" = {0};")]
@@ -483,7 +483,7 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 
         // Control positivo: unas condiciones válidas con cupo y su motivo pasan.
         (await contexto.Database.ExecuteSqlAsync($"""
-            UPDATE "ContratosAcceso" SET "Tipo" = 'Obra', "PropiaActividad" = 'NoLoSe', "NivelMaxSubcontrata" = 3,
+            UPDATE "ContratosAcceso" SET "Tipo" = 'Obra', "PropiaActividad" = 'NoLoSe', "NivelMaxSubcontrata" = 5,
                 "CupoTrabajadores" = 0, "MotivoCupo" = 'Aforo' WHERE "Id" = {_contratoVigente};
             """)).Should().Be(1);
         (await contexto.Database.ExecuteSqlAsync(
@@ -495,6 +495,22 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         error.ConstraintName.Should().Be(restriccion);
     }
 
+    // DECISION_LOG 3585: el CHECK admite hasta 5 niveles (el 6 lo rechaza la teoría de arriba).
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task Un_nivel_de_subcontrata_de_4_o_5_se_guarda_y_se_relee(int nivel)
+    {
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+            contrato.FijarCondiciones(new CondicionesContratoAcceso(null, null, nivel, null, null, null));
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente)).NivelMaxSubcontrata.Should().Be(nivel);
+    }
     [Fact]
     public async Task El_listado_de_vigentes_excluye_en_SQL_un_contrato_suspendido()
     {
