@@ -7,8 +7,10 @@ public interface IContratosAccesoQueryContext
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
     /// <summary>
-    /// Actividades del catálogo base de cada contrato (Q-5), sin tracking. Las leen la aptitud Inbound y el informe de
-    /// cumplimiento, los dos vía <c>ValoradorRequisitoInbound.ExigidosAsync</c> (B-15b).
+    /// Actividades del catálogo base de cada contrato (Q-5), todas, también las cerradas y las anuladas, sin tracking. Las leen
+    /// la aptitud Inbound, el informe de cumplimiento y «qué se le pedirá» de un contrato guardado, los tres vía
+    /// <c>ValoradorRequisitoInbound.ExigidosAsync</c> (B-15b), que solo se queda con las que cuentan en la fecha de valoración
+    /// (B15b-5).
     /// </summary>
     IQueryable<ActividadContrato> ActividadesContrato { get; }
 

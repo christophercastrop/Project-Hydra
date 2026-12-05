@@ -23,8 +23,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// en un contrato (restricción de exclusión sobre el periodo que no cuenta las anuladas). La fecha con que se cierra (D-2,
 /// decisión del 2026-12-05) no la fija la base sino el dominio: una Actividad se quita con último día de hoy o futuro, nunca
 /// pasado (<see cref="Cerrar"/>), y solo se anula una que aún no ha empezado (<see cref="Anular"/>). Qué días vale lo dice
-/// <see cref="EstaVigenteEn"/>; la selección de capas de la aptitud del Tenant TCE todavía lee todas las Actividades del contrato
-/// (incremento L3 de B15b-5).
+/// <see cref="EstaVigenteEn"/>; la selección de capas de la aptitud del Tenant TCE (<c>ValoradorRequisitoInbound.ActividadCuentaEn</c>)
+/// lo cruza con el inicio del contrato y solo cuenta las Actividades que valen en la fecha de valoración (L3 de B15b-5).
 /// </para>
 /// </summary>
 public sealed class ActividadContrato : EntidadBase
