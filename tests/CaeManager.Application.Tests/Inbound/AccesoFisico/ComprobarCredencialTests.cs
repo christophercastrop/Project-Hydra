@@ -78,7 +78,7 @@ public partial class ComprobarCredencialTests
 
         _credencial = CredencialAcceso.Emitir(
             new CredencialAcceso.Sujeto(_tenantContratista, _trabajador, "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(),
-            Ahora.UtcDateTime.AddDays(-1));
+            Ahora.UtcDateTime.AddDays(-1), serieAnterior: null);
         _credenciales.Filas.Add(_credencial);
         _asignaciones.Filas.Add(new UsuarioControlAccesoCentro(_portero, _centro));
     }
@@ -253,7 +253,7 @@ public partial class ComprobarCredencialTests
         _credenciales.Filas.Clear();
         var deOtroTec = CredencialAcceso.Emitir(
             new CredencialAcceso.Sujeto(Guid.NewGuid(), _trabajador, "Pilar Sanjuán Aznar", "12345678Z"), Guid.NewGuid(),
-            Ahora.UtcDateTime.AddDays(-1));
+            Ahora.UtcDateTime.AddDays(-1), serieAnterior: null);
         _credenciales.Filas.Add(deOtroTec);
         var token = _firmante.Firmar(new CredencialParaFirmar(
             deOtroTec.Id, deOtroTec.Serie, [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
@@ -672,6 +672,14 @@ public partial class ComprobarCredencialTests
         public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
             Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Comprobar lee la credencial del token, no la del Trabajador.");
+
+        public Task<int?> ObtenerUltimaSerieDelTrabajadorAsync(
+            Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Comprobar no emite.");
+
+        public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(
+            IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Comprobar lee la credencial del token, no las del Trabajador.");
 
         public void Agregar(CredencialAcceso credencial)
         {

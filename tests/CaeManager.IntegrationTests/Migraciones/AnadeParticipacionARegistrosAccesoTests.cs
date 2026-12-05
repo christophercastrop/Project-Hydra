@@ -61,7 +61,7 @@ public class AnadeParticipacionARegistrosAccesoTests : IAsyncLifetime
             var centroDelCliente = new Centro(empresaCliente.Id, empresaCliente.Id, "Centro de trabajo del Cliente empresarial");
             contexto.Centros.Add(centroDelCliente);
             var emitida = CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(_tec.Id, _trabajador, "Ana Pérez", "12345678Z"), _usuario, DateTime.UtcNow);
+                new CredencialAcceso.Sujeto(_tec.Id, _trabajador, "Ana Pérez", "12345678Z"), _usuario, DateTime.UtcNow, serieAnterior: null);
             contexto.CredencialesAcceso.Add(emitida);
             await contexto.SaveChangesAsync();
             (cliente, centro, contratista, credencial) = (empresaCliente.Id, centroDelCliente.Id, empresaContratista.Id, emitida.Id);

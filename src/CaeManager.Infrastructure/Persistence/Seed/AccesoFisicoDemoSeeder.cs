@@ -205,7 +205,9 @@ public static class AccesoFisicoDemoSeeder
                 soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
 
             db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora));
+                new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora,
+                // Primera del Trabajador: la siembra solo llega aquí si el Tenant TEC no tiene ninguna credencial (arriba).
+                serieAnterior: null));
 
             await db.SaveChangesAsync(cancellationToken);
             db.ChangeTracker.Clear();
