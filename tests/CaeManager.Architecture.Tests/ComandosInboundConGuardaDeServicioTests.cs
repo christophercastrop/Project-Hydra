@@ -34,6 +34,9 @@ public class ComandosInboundConGuardaDeServicioTests
             "Plano de Plataforma, como ContratarLineaInboundCommand",
         ["CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound.DarDeBajaLineaInboundCommand"] =
             "Plano de Plataforma, como ContratarLineaInboundCommand",
+        ["CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales.RotarClaveFirmaCredencialesCommand"] =
+            "Plano de Plataforma; Actor de Plataforma TALVEG con AdminPlataforma global, fuera de Sesión Privilegiada; " +
+            "sin papel de negocio",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion.AsignarTrabajadoresAutorizacionCommand"] =
             "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.ConcederAutorizacionLectura.ConcederAutorizacionLecturaCommand"] =

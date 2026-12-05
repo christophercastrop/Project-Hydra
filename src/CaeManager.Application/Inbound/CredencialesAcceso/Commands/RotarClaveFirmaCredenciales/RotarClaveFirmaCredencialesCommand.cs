@@ -5,6 +5,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using FluentValidation;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 
@@ -25,8 +26,11 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// <b>Orden.</b> Dentro de una transacción: primero se guarda la fila de auditoría, y la base vuelve a exigir AdminPlataforma
 /// global a nombre de la identidad del contexto RLS firmado; solo si la acepta se rota el llavero, y si la rotación falla
 /// la fila se deshace. Así, sin autoridad completa no se rota nada ni se escribe nada. El <c>kid</c> nuevo se fija antes,
-/// para que la fila lo nombre y para que un reintento de la transacción no rote dos veces. Límite: si la confirmación de
-/// la transacción falla después de rotar, la rotación queda sin su fila (el llavero es un fichero, no entra en la transacción).
+/// para que la fila lo nombre y para que un reintento de la transacción no rote dos veces: si el <c>kid</c> ya es el activo,
+/// el reintento es un éxito idempotente y escribe la fila; si otra rotación posterior ya lo relevó, devuelve
+/// <see cref="ErroresRotacionClaveFirma.RotacionYaSustituida"/> sin volver a rotar. Límite: si la transacción falla después
+/// de rotar, la rotación queda sin su fila (el llavero es un fichero, no entra en la transacción); entonces se emite un
+/// registro crítico con el actor, la acción, el <c>kid</c> y el motivo, sin material de clave.
 /// </para>
 ///
 /// <para>
@@ -73,6 +77,10 @@ public static class ErroresRotacionClaveFirma
     public static readonly Error LlaveroIlegible = Error.Crear(
         "RotacionClaveFirma.LlaveroIlegible",
         "No se puede leer el llavero de claves de firma, así que no se ha rotado. Si la clave está comprometida, usa la rotación de emergencia.");
+
+    public static readonly Error RotacionYaSustituida = Error.Crear(
+        "RotacionClaveFirma.RotacionYaSustituida",
+        "Esta rotación ya se hizo, pero otra rotación posterior la ha sustituido, así que no se repite. Revisa en la auditoría de plataforma cuál es la clave activa.");
 }
 
 public class RotarClaveFirmaCredencialesCommandHandler(
@@ -84,7 +92,8 @@ public class RotarClaveFirmaCredencialesCommandHandler(
     IPlataformaWriter writer,
     IUnitOfWork unitOfWork,
     ITransaccionDeComando transaccion,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    ILogger<RotarClaveFirmaCredencialesCommandHandler> logger)
     : IRequestHandler<RotarClaveFirmaCredencialesCommand, Result>
 {
     public async Task<Result> Handle(RotarClaveFirmaCredencialesCommand request, CancellationToken cancellationToken)
@@ -111,30 +120,63 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         var kidNuevo = llavero.NuevoKid();
         var detalle = Detalle(kidNuevo, request.Emergencia);
 
-        return await transaccion.EjecutarAsync(async ct =>
+        // Si un intento ya rotó el llavero (un fichero, fuera de la transacción) y la transacción acaba fallando, la
+        // rotación queda sin su fila: se deja rastro crítico antes de propagar.
+        var rotado = false;
+        Result resultado;
+        try
         {
-            writer.AnadirRegistroAuditoria(RegistroAuditoriaPlataforma.Registrar(
-                actorId, accion, request.Motivo, segundoFactorVerificado: true, reloj.GetUtcNow().UtcDateTime,
-                detalle: detalle));
-
-            // La base repite la autorización (RLS de RegistrosAuditoriaPlataforma). Si la niega, lanza y no se rota.
-            await unitOfWork.SaveChangesAsync(ct);
-
-            try
+            resultado = await transaccion.EjecutarAsync(async ct =>
             {
-                if (request.Emergencia)
-                    llavero.RotarDeEmergencia(kidNuevo);
-                else
-                    llavero.Rotar(kidNuevo);
-            }
-            catch (InvalidOperationException)
-            {
-                return Result.Fallo(ErroresRotacionClaveFirma.LlaveroIlegible); // deshace la fila de auditoría
-            }
+                writer.AnadirRegistroAuditoria(RegistroAuditoriaPlataforma.Registrar(
+                    actorId, accion, request.Motivo, segundoFactorVerificado: true, reloj.GetUtcNow().UtcDateTime,
+                    detalle: detalle));
 
-            return Result.Exito();
-        }, cancellationToken);
+                // La base repite la autorización (RLS de RegistrosAuditoriaPlataforma). Si la niega, lanza y no se rota.
+                await unitOfWork.SaveChangesAsync(ct);
+
+                try
+                {
+                    // Con kidNuevo ya activo (lo rotó un intento anterior de esta transacción) el llavero no cambia nada:
+                    // éxito idempotente, y la fila de este intento es la que queda.
+                    if (request.Emergencia)
+                        llavero.RotarDeEmergencia(kidNuevo);
+                    else
+                        llavero.Rotar(kidNuevo);
+                    rotado = true;
+                }
+                catch (RotacionDeClaveSustituidaException)
+                {
+                    // Un intento anterior sí rotó con este kid, pero otra rotación posterior ya lo relevó: no se repite, y
+                    // esa rotación queda sin fila (la de este intento se deshace con el fallo).
+                    rotado = true;
+                    return Result.Fallo(ErroresRotacionClaveFirma.RotacionYaSustituida);
+                }
+                catch (InvalidOperationException)
+                {
+                    return Result.Fallo(ErroresRotacionClaveFirma.LlaveroIlegible); // deshace la fila de auditoría
+                }
+
+                return Result.Exito();
+            }, cancellationToken);
+        }
+        catch (Exception ex) when (rotado)
+        {
+            RastroCritico(actorId, accion, kidNuevo, $"{ex.GetType().Name}: {ex.Message}");
+            throw;
+        }
+
+        if (resultado.EsFallido && rotado)
+            RastroCritico(actorId, accion, kidNuevo, resultado.Error.Codigo);
+        return resultado;
     }
+
+    /// <summary>Sin material de clave: actor, acción, kid y el motivo del fallo.</summary>
+    private void RastroCritico(Guid actorId, AccionAuditoriaPlataforma accion, string kid, string motivo) =>
+        logger.LogCritical(
+            "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción no " +
+            "guardó su fila de auditoría de plataforma: {Motivo}. Registra la rotación a mano en la auditoría.",
+            actorId, accion, kid, motivo);
 
     /// <summary>
     /// Solo identificadores técnicos (kid), nunca material de clave. Las claves de antes se leen antes de rotar; con el

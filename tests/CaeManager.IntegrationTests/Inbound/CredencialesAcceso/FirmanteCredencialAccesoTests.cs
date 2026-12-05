@@ -427,7 +427,8 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Rotar();
         var antes = File.ReadAllText(Fichero);
 
-        f.Invoking(x => x.Rotar(kidAnterior)).Should().Throw<InvalidOperationException>();
+        f.Invoking(x => x.Rotar(kidAnterior)).Should().Throw<RotacionDeClaveSustituidaException>()
+            .Which.Kid.Should().Be(kidAnterior);
         f.Invoking(x => x.Rotar("NO-HEX")).Should().Throw<ArgumentException>();
         f.Invoking(x => x.RotarDeEmergencia("NO-HEX")).Should().Throw<ArgumentException>();
 
@@ -447,6 +448,22 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
         f.ClavesPublicasVigentes().Should().ContainSingle().Which.Should().Be(new ClavePublicaCredencial(kid, spki, true));
         f.Verificar(t0).Should().BeNull("la emergencia retira la clave de t0 al momento, sin los 30 días");
+    }
+
+    [Fact]
+    public void Repetir_una_emergencia_ya_relevada_por_otra_rotacion_falla_sin_vaciar_el_llavero()
+    {
+        var f = Crear();
+        var kid = f.NuevoKid();
+        f.RotarDeEmergencia(kid);
+        UnToken(f); // la clave de la emergencia firma, así sigue verificando tras retirarse
+        f.Rotar(); // otra rotación posterior la releva
+        var antes = File.ReadAllText(Fichero);
+
+        f.Invoking(x => x.RotarDeEmergencia(kid)).Should().Throw<RotacionDeClaveSustituidaException>()
+            .Which.Kid.Should().Be(kid);
+
+        File.ReadAllText(Fichero).Should().Be(antes, "el reintento no deshace la rotación posterior");
     }
 
     [Fact]

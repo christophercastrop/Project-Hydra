@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.Plataforma.ConcederPrivilegio;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.CredencialesAcceso;
@@ -126,6 +127,71 @@ public class RotarClaveFirmaCredencialesCommandTests
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.LlaveroIlegible);
         e.Eventos.Should().Equal("guardar", "deshacer");
+        e.Logger.Criticos.Should().BeEmpty("no se rotó nada, así que no hay rotación sin fila");
+    }
+
+    [Theory]
+    [InlineData(false, nameof(AccionAuditoriaPlataforma.RotacionClaveFirmaCredenciales))]
+    [InlineData(true, nameof(AccionAuditoriaPlataforma.RotacionEmergenciaClaveFirmaCredenciales))]
+    public async Task Si_la_transaccion_falla_tras_rotar_deja_rastro_critico_sin_material_de_clave_y_propaga(
+        bool emergencia, string accion)
+    {
+        var e = new Entorno { ConfirmarFalla = true };
+
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Clave comprometida"), default);
+
+        await intento.Should().ThrowAsync<TimeoutException>();
+        e.Eventos.Should().Contain(evento => evento.StartsWith("rotar", StringComparison.Ordinal));
+        var critico = e.Logger.Criticos.Should().ContainSingle().Subject;
+        critico.Should().Contain(Actor.ToString()).And.Contain(accion).And.Contain(Entorno.KidNuevo)
+            .And.Contain("TimeoutException").And.Contain("se cayó la conexión al confirmar");
+        critico.Should().NotContain("spki", "el rastro nunca lleva material de clave");
+    }
+
+    [Fact]
+    public async Task Si_la_transaccion_falla_antes_de_rotar_no_hay_rastro_critico()
+    {
+        var e = new Entorno { GuardarFalla = true };
+
+        var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
+
+        await intento.Should().ThrowAsync<InvalidOperationException>();
+        e.Logger.Criticos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, "rotar")]
+    [InlineData(true, "rotar-emergencia")]
+    public async Task Un_reintento_con_el_kid_ya_activo_es_un_exito_idempotente_y_escribe_la_fila(bool emergencia, string rotacion)
+    {
+        var e = new Entorno { PrimeraConfirmacionFalla = true };
+
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual"), default);
+
+        resultado.EsExitoso.Should().BeTrue("la rotación del primer intento ya está hecha y es la del kid auditado");
+        e.Eventos.Should().Equal(
+            "guardar", $"{rotacion}:{Entorno.KidNuevo}", "reintentar",
+            "guardar", $"ya-activa:{Entorno.KidNuevo}", "confirmar");
+        e.Writer.RegistrosAnadidos.Last().Detalle.Should().Contain($"kid nuevo {Entorno.KidNuevo}");
+        e.Logger.Criticos.Should().BeEmpty("la fila del reintento se guardó");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_reintento_con_el_kid_ya_relevado_por_otra_rotacion_no_es_un_llavero_ilegible(bool emergencia)
+    {
+        var e = new Entorno { PrimeraConfirmacionFalla = true, RelevarEntreIntentos = true };
+
+        var resultado = await e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación anual"), default);
+
+        resultado.Error.Should().Be(ErroresRotacionClaveFirma.RotacionYaSustituida);
+        resultado.Error.Should().NotBe(ErroresRotacionClaveFirma.LlaveroIlegible);
+        e.Eventos.Should().Equal(
+            "guardar", $"{(emergencia ? "rotar-emergencia" : "rotar")}:{Entorno.KidNuevo}", "reintentar",
+            "guardar", $"sustituida:{Entorno.KidNuevo}", "deshacer");
+        e.Logger.Criticos.Should().ContainSingle()
+            .Which.Should().Contain(Entorno.KidNuevo).And.Contain(ErroresRotacionClaveFirma.RotacionYaSustituida.Codigo);
     }
 
     [Fact]
@@ -174,28 +240,81 @@ public class RotarClaveFirmaCredencialesCommandTests
         public bool RotarFalla { get; init; }
         public bool LecturaFalla { get; init; }
 
+        /// <summary>La confirmación lanza siempre, después de que el cuerpo haya rotado.</summary>
+        public bool ConfirmarFalla { get; init; }
+
+        /// <summary>La primera confirmación falla de forma transitoria y la transacción repite el cuerpo, como la estrategia de reintentos.</summary>
+        public bool PrimeraConfirmacionFalla { get; init; }
+
+        /// <summary>Entre los dos intentos, otra rotación releva la clave del primero.</summary>
+        public bool RelevarEntreIntentos { get; init; }
+
+        public LoggerCaptura Logger { get; } = new();
+        public LlaveroFalso? Llavero { get; private set; }
+
         public RotarClaveFirmaCredencialesCommandHandler Handler(
             ICurrentUserService? usuario = null, ISesionPrivilegiadaActual? sesion = null, IAutorizacionAdminPlataforma? autorizacion = null)
         {
-            var llavero = new LlaveroFalso(this);
+            var llavero = Llavero = new LlaveroFalso(this);
             return new RotarClaveFirmaCredencialesCommandHandler(
                 usuario ?? UsuarioCompleto(), sesion ?? new SesionFalsa(null), autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(),
-                llavero, llavero, Writer, new UnidadFalsa(this), new TransaccionFalsa(this), new RelojFijo(Ahora));
+                llavero, llavero, Writer, new UnidadFalsa(this), new TransaccionFalsa(this), new RelojFijo(Ahora), Logger);
         }
     }
 
+    private sealed class LoggerCaptura : ILogger<RotarClaveFirmaCredencialesCommandHandler>
+    {
+        public List<string> Criticos { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Critical)
+                Criticos.Add(formatter(state, exception));
+        }
+    }
+
+    /// <summary>Con el estado mínimo de un llavero: qué kid está activo y cuáles se retiraron.</summary>
     private sealed class LlaveroFalso(Entorno e) : IAdministradorLlaveroCredencialAcceso, IFirmanteCredencialAcceso
     {
+        private string? _activa = Entorno.KidActivo;
+        private readonly HashSet<string> _retiradas = [];
+
         public string NuevoKid() => Entorno.KidNuevo;
 
         public void Rotar(string? kidNuevo = null) => Anotar("rotar", kidNuevo);
 
         public void RotarDeEmergencia(string? kidNuevo = null) => Anotar("rotar-emergencia", kidNuevo);
 
+        /// <summary>Otra rotación posterior: la activa pasa a retirada.</summary>
+        public void Relevar()
+        {
+            if (_activa is not null)
+                _retiradas.Add(_activa);
+            _activa = "0123456789abcdef";
+        }
+
         private void Anotar(string que, string? kid)
         {
             if (e.RotarFalla)
                 throw new InvalidOperationException("El llavero de credenciales de acceso no se puede leer.");
+            if (kid is not null && kid == _activa)
+            {
+                e.Eventos.Add($"ya-activa:{kid}");
+                return;
+            }
+
+            if (kid is not null && _retiradas.Contains(kid))
+            {
+                e.Eventos.Add($"sustituida:{kid}");
+                throw new RotacionDeClaveSustituidaException(kid);
+            }
+
+            if (_activa is not null)
+                _retiradas.Add(_activa);
+            _activa = kid;
             e.Eventos.Add($"{que}:{kid}");
         }
 
@@ -224,19 +343,42 @@ public class RotarClaveFirmaCredencialesCommandTests
     {
         public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
         {
-            Result resultado;
-            try
+            for (var intento = 1; ; intento++)
             {
-                resultado = await operacion(cancellationToken);
-            }
-            catch
-            {
-                e.Eventos.Add("deshacer");
-                throw;
-            }
+                Result resultado;
+                try
+                {
+                    resultado = await operacion(cancellationToken);
+                }
+                catch
+                {
+                    e.Eventos.Add("deshacer");
+                    throw;
+                }
 
-            e.Eventos.Add(resultado.EsExitoso ? "confirmar" : "deshacer");
-            return resultado;
+                if (resultado.EsFallido)
+                {
+                    e.Eventos.Add("deshacer");
+                    return resultado;
+                }
+
+                if (e.ConfirmarFalla)
+                {
+                    e.Eventos.Add("deshacer");
+                    throw new TimeoutException("se cayó la conexión al confirmar");
+                }
+
+                if (e.PrimeraConfirmacionFalla && intento == 1)
+                {
+                    e.Eventos.Add("reintentar");
+                    if (e.RelevarEntreIntentos)
+                        e.Llavero!.Relevar();
+                    continue;
+                }
+
+                e.Eventos.Add("confirmar");
+                return resultado;
+            }
         }
     }
 

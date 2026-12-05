@@ -127,7 +127,8 @@ public sealed class LlaveroCredencialAcceso
     /// el mismo con el que se compara la fecha máxima) según <see cref="ConservacionClaveFirmaCredencial"/>; el resto se
     /// borra. Borrarla deja sin registrar la salida de DI-4 con un token caducado firmado por ella (ver
     /// <see cref="CaeManager.Application.Inbound.CredencialesAcceso.CredencialVerificada.CaducadoEn"/>).
-    /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces.
+    /// Con <paramref name="kidNuevo"/> ya activo no cambia nada: un reintento no rota dos veces. Con ese <c>kid</c> en el
+    /// llavero pero ya retirado, otra rotación posterior lo sustituyó: lanza <see cref="RotacionDeClaveSustituidaException"/>.
     /// </summary>
     public void Rotar(DateOnly hoy, string? kidNuevo = null)
     {
@@ -139,7 +140,7 @@ public sealed class LlaveroCredencialAcceso
                 if (kidNuevo is not null && claves.Any(c => c.Activa && c.Kid == kidNuevo))
                     return false;
                 if (kidNuevo is not null && claves.Any(c => c.Kid == kidNuevo))
-                    throw new InvalidOperationException("El kid de la clave nueva ya está en el llavero.");
+                    throw new RotacionDeClaveSustituidaException(kidNuevo);
 
                 var conservadas = claves
                     .Where(c => ConservacionClaveFirmaCredencial.SigueVerificando(c.MaxFechaFirmada, hoy))
@@ -154,9 +155,12 @@ public sealed class LlaveroCredencialAcceso
     }
 
     /// <summary>
-    /// Sustituye el llavero entero por una sola clave nueva: ninguna anterior vuelve a verificar. Con
-    /// <paramref name="kidNuevo"/> ya como única clave activa no cambia nada (reintento).
+    /// Sustituye el llavero entero por una sola clave nueva: ninguna anterior vuelve a verificar, tampoco para la salida
+    /// de DI-4 con un token caducado. Con <paramref name="kidNuevo"/> ya como única clave activa no cambia nada
+    /// (reintento); con ese <c>kid</c> en un llavero legible pero ya relevado por otra rotación posterior, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo.
     /// </summary>
+    // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), hasta que se decida la salida manual de portería sin token
     public void RotarDeEmergencia(string? kidNuevo = null)
     {
         ExigirKidValido(kidNuevo);
@@ -164,23 +168,34 @@ public sealed class LlaveroCredencialAcceso
         {
             // Aunque el fichero actual sea ilegible: la emergencia lo sustituye entero.
             using var candado = TomarCandado();
-            if (kidNuevo is not null && EsLaUnicaClave(kidNuevo))
+            if (kidNuevo is not null && YaRotadaDeEmergencia(kidNuevo))
                 return;
             Guardar([NuevaClave(kidNuevo)]);
         }
     }
 
-    private bool EsLaUnicaClave(string kid)
+    /// <summary>
+    /// <c>true</c> si <paramref name="kid"/> ya es la única clave (un reintento); <c>false</c> si no está o si el fichero es
+    /// ilegible (la emergencia lo sustituye). Si está pero ya no es la única activa, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/>.
+    /// </summary>
+    private bool YaRotadaDeEmergencia(string kid)
     {
+        List<ClaveLlavero> claves;
         try
         {
-            var claves = LeerDeDisco();
-            return claves.Count == 1 && claves[0].Activa && claves[0].Kid == kid;
+            claves = LeerDeDisco();
         }
         catch (InvalidOperationException)
         {
             return false; // ilegible: la emergencia lo sustituye
         }
+
+        if (claves.Count == 1 && claves[0].Activa && claves[0].Kid == kid)
+            return true;
+        if (claves.Any(c => c.Kid == kid))
+            throw new RotacionDeClaveSustituidaException(kid);
+        return false;
     }
 
     private static void ExigirKidValido(string? kid)

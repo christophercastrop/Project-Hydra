@@ -13,6 +13,7 @@ using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
@@ -146,7 +147,8 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         CaeManagerDbContext runtime, Guid usuarioId, FirmanteCredencialAcceso firmante, IAutorizacionAdminPlataforma autorizacion) =>
         new(new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: _tenantPlataforma),
             new SinSesionPrivilegiada(), autorizacion, firmante, firmante, new PlataformaWriter(runtime), runtime,
-            new TransaccionDeComando(runtime), TimeProvider.System);
+            new TransaccionDeComando(runtime), TimeProvider.System,
+            NullLogger<RotarClaveFirmaCredencialesCommandHandler>.Instance);
 
     private FirmanteCredencialAcceso CrearFirmante() =>
         new(new LlaveroCredencialAcceso(Fichero, _proteccion), Options.Create(new OpcionesFirmaCredencialAcceso()));

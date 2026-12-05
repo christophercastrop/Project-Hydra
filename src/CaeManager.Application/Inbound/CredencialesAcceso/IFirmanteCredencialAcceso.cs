@@ -47,16 +47,30 @@ public interface IAdministradorLlaveroCredencialAcceso
     /// Nace una activa nueva y la activa pasa a retirada (solo verifica). Una clave retirada verifica hasta
     /// <see cref="ConservacionClaveFirmaCredencial.VerificaHasta"/> (30 días después de la última fecha máxima que firmó)
     /// y desde el día siguiente deja de verificar; la rotación siguiente la borra del llavero. Con <paramref name="kidNuevo"/>
-    /// ya activo no hace nada (idempotente); si ese <c>kid</c> lo tiene otra clave, lanza
-    /// <see cref="InvalidOperationException"/>. Un llavero ilegible también lanza: la ordinaria no lo regenera.
+    /// ya activo no hace nada (idempotente); si ese <c>kid</c> sigue en el llavero pero ya no es el activo, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/>. Un llavero ilegible lanza <see cref="InvalidOperationException"/>:
+    /// la ordinaria no lo regenera.
     /// </summary>
     void Rotar(string? kidNuevo = null);
 
     /// <summary>
     /// Retira todas las claves y crea una nueva: ningún token emitido hasta ahora vuelve a verificar, tampoco para la
-    /// salida de DI-4. Sustituye el llavero aunque sea ilegible. Con <paramref name="kidNuevo"/> ya como única clave no hace nada.
+    /// salida de DI-4. Sustituye el llavero aunque sea ilegible. Con <paramref name="kidNuevo"/> ya como única clave no hace
+    /// nada; si ese <c>kid</c> sigue en un llavero legible pero ya no es la única clave activa, lanza
+    /// <see cref="RotacionDeClaveSustituidaException"/> en vez de volver a vaciarlo.
     /// </summary>
     void RotarDeEmergencia(string? kidNuevo = null);
+}
+
+/// <summary>
+/// La rotación con este <c>kid</c> ya ocurrió (en un intento anterior de la misma transacción) y otra rotación posterior la
+/// ha sustituido: el <c>kid</c> sigue en el llavero, pero ya no es el activo. No es un llavero ilegible: no se vuelve a
+/// rotar, porque eso desharía la rotación posterior.
+/// </summary>
+public sealed class RotacionDeClaveSustituidaException(string kid)
+    : InvalidOperationException($"La rotación con el kid {kid} ya ocurrió y otra rotación posterior la sustituyó.")
+{
+    public string Kid { get; } = kid;
 }
 
 public sealed record CentroConFechaMaxima(Guid CentroId, DateOnly FechaMaxima);
