@@ -87,7 +87,11 @@ public class RetirarConFechaCommandsTests
         var tipo = Tipo();
         plantilla ??= PlantillaRequisitos.ParaCentro(_centro);
         _plantillas.Agregar(plantilla);
-        return (plantilla.AnadirRequisito(tipo, null, Basicos), tipo);
+        // En la plantilla de exigencias del Cliente empresarial todo requisito es una exigencia N3 (D-15).
+        var atributos = plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
+            ? Basicos with { Origen = OrigenRequisito.ExigenciaN3 }
+            : Basicos;
+        return (plantilla.AnadirRequisito(tipo, null, atributos), tipo);
     }
 
     private TipoDocumentoDominio Tipo()
