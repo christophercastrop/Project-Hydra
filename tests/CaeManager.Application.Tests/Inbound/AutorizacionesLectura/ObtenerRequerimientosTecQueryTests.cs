@@ -145,10 +145,142 @@ public class ObtenerRequerimientosTecQueryTests
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
-        fila.RequisitoId.Should().Be(incluido.RequisitoId);
-        fila.CapaPlantilla.Should().Be(RequisitoTecDto.CapaExigenciaContrato);
+        fila.TipoDocumentoId.Should().Be(incluido.TipoDocumentoId);
+        fila.Niveles.Should().Equal(new NivelRequerimientoTecDto(incluido.RequisitoId, RequisitoTecDto.CapaExigenciaContrato, "GeneralTec"));
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
-        fila.Id.Should().Be(IdRequerimientoTec.De(_contrato, incluido.RequisitoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
+        fila.Id.Should().Be(IdRequerimientoTec.De(_contrato, incluido.TipoDocumentoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
+    }
+
+    [Fact]
+    public async Task Dos_niveles_del_mismo_tipo_dan_un_solo_requerimiento_con_lo_mas_exigente_de_cada_uno()
+    {
+        // Clave por tipo (2026-12-03) y R-2: un nivel de Centro que no bloquea y uno de Actividad que sí, del mismo tipo del
+        // Tenant TCE, son un requerimiento que bloquea, con los dos criterios y solo el equivalente común a los dos.
+        var centro = Requisito("Formación en altura", capa: "DeCentro") with
+        {
+            BloqueaAcceso = false, Criterio = "Curso de 8 horas", TiposEquivalentesNombres = ["Curso de altura", "Formación PRL"],
+        };
+        var actividad = centro with
+        {
+            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorActividad", BloqueaAcceso = true, Criterio = "Con prácticas",
+            TiposEquivalentesNombres = ["Formación PRL"],
+        };
+        var incluido = centro with
+        {
+            RequisitoId = Guid.NewGuid(), CapaPlantilla = RequisitoTecDto.CapaExigenciaContrato, BloqueaAcceso = false,
+            Criterio = "Curso de 8 horas", TiposEquivalentesNombres = ["Formación PRL"],
+        };
+        _requisitos.AddRange([incluido, centro, actividad]);
+        Autorizar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.TipoDocumentoId.Should().Be(centro.TipoDocumentoId);
+        fila.Niveles.Select(n => n.CapaPlantilla).Should().Equal(
+            ["PorActividad", "DeCentro", RequisitoTecDto.CapaExigenciaContrato], "el orden de la resolución por capas");
+        fila.Niveles.Select(n => n.RequisitoId).Should().Equal(actividad.RequisitoId, centro.RequisitoId, incluido.RequisitoId);
+        fila.BloqueaAcceso.Should().BeTrue("bloquea si bloquea cualquiera de los niveles");
+        fila.Criterio.Should().Be("Con prácticas · Curso de 8 horas");
+        fila.TiposEquivalentesNombres.Should().Equal("Formación PRL");
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, "un documento cubre los tres niveles");
+        fila.DocumentosVigentes.Should().Be(1);
+        fila.Id.Should().Be(IdRequerimientoTec.De(_contrato, centro.TipoDocumentoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
+    }
+
+    [Fact]
+    public async Task Dos_niveles_de_Empresa_del_mismo_tipo_dan_un_solo_requerimiento()
+    {
+        var centro = Requisito("Seguro de responsabilidad civil", entidad: "Empresa") with { BloqueaAcceso = false };
+        _requisitos.AddRange([centro, centro with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "ExigenciasClienteEmpresarial", BloqueaAcceso = true }]);
+        Autorizar(incluyeEmpresa: true);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Sujeto.Should().Be(SujetoRequerimientoTec.Empresa);
+        fila.Niveles.Should().HaveCount(2);
+        fila.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_quita_su_nivel_a_ese_Trabajador_antes_de_fusionar()
+    {
+        // El nivel que bloquea tiene «No aplica» para _asignado: a él solo le queda el otro, que no bloquea. Al otro Trabajador
+        // le siguen contando los dos.
+        var otro = Trabajador.DeEmpresa(_propia.Id, "Marta", "Ruiz", "11111111H");
+        _trabajadores.ListaTrabajadores.Add(otro);
+        var centro = Requisito("Formación en altura") with { BloqueaAcceso = false };
+        var actividad = centro with
+        {
+            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorActividad", BloqueaAcceso = true, Criterio = "Con prácticas",
+            NoAplicaSujetoIds = [_asignado.Id],
+        };
+        _requisitos.AddRange([centro, actividad]);
+        Autorizar(trabajadores: [_asignado, otro]);
+
+        var filas = await Leer();
+
+        var conNoAplica = filas.Single(f => f.SujetoId == _asignado.Id);
+        conNoAplica.Niveles.Select(n => n.RequisitoId).Should().Equal(centro.RequisitoId);
+        conNoAplica.BloqueaAcceso.Should().BeFalse("el nivel que bloqueaba no se le pide");
+        conNoAplica.Criterio.Should().Be("Certificado vigente");
+        var sinNoAplica = filas.Single(f => f.SujetoId == otro.Id);
+        sinNoAplica.Niveles.Should().HaveCount(2);
+        sinNoAplica.BloqueaAcceso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_mascara_de_contratacion_quita_su_nivel_antes_de_fusionar()
+    {
+        // El nivel solo de Extranjero pide además un documento específico y bloquea; al Trabajador por cuenta ajena no se le
+        // pide, así que su documento general cubre el requerimiento y no bloquea.
+        var centro = Requisito("Formación en altura") with { BloqueaAcceso = false };
+        var extranjero = centro with
+        {
+            RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorRiesgo", BloqueaAcceso = true, AmbitoDocumento = "EspecificoTce",
+            TiposContratacion = (int)TiposContratacion.Extranjero,
+        };
+        _requisitos.AddRange([centro, extranjero]);
+        Autorizar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Niveles.Select(n => n.RequisitoId).Should().Equal(centro.RequisitoId);
+        fila.BloqueaAcceso.Should().BeFalse();
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
+    }
+
+    [Fact]
+    public async Task Si_un_nivel_fusionado_pide_un_documento_especifico_el_documento_general_no_cubre_el_requerimiento()
+    {
+        var centro = Requisito("Formación en altura");
+        _requisitos.AddRange([centro, centro with { RequisitoId = Guid.NewGuid(), CapaPlantilla = "PorRiesgo", AmbitoDocumento = "EspecificoCentro" }]);
+        Autorizar(trabajadores: [_asignado]);
+        DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "R-2: gana lo más exigente");
+        fila.Niveles.Select(n => n.AmbitoDocumento).Should().Equal("EspecificoCentro", "GeneralTec");
+    }
+
+    [Fact]
+    public async Task Tipos_distintos_y_el_mismo_tipo_en_otro_contrato_siguen_saliendo_por_separado()
+    {
+        var otroContrato = Guid.NewGuid();
+        var formacion = Requisito("Formación en altura");
+        var otroTipo = Requisito("Formación en altura", capa: "PorActividad");
+        _requisitos.AddRange([formacion, otroTipo, formacion with { ContratoAccesoId = otroContrato }]);
+        Autorizar(trabajadores: [_asignado]);
+        Autorizar(contrato: otroContrato, trabajadores: [_asignado]);
+
+        var filas = await Leer();
+
+        filas.Should().HaveCount(3).And.OnlyContain(f => f.Niveles.Count == 1);
+        filas.Select(f => f.Id).Should().OnlyHaveUniqueItems();
+        filas.Where(f => f.ContratoAccesoId == _contrato).Select(f => f.TipoDocumentoId)
+            .Should().BeEquivalentTo([formacion.TipoDocumentoId, otroTipo.TipoDocumentoId]);
     }
 
     [Fact]
@@ -506,7 +638,7 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task El_Id_es_un_UUID_v5_estable_del_trio_y_distinto_por_sujeto()
+    public async Task El_Id_es_un_UUID_v5_estable_de_la_clave_por_tipo_y_distinto_por_sujeto()
     {
         var requisito = Requisito("Formación en altura");
         _requisitos.Add(requisito);
@@ -518,7 +650,7 @@ public class ObtenerRequerimientosTecQueryTests
         primera.Select(f => f.Id).Should().Equal(segunda.Select(f => f.Id));
         primera.Select(f => f.Id).Should().OnlyHaveUniqueItems();
         var id = primera.Single(f => f.SujetoId == _asignado.Id).Id;
-        id.Should().Be(IdRequerimientoTec.De(_contrato, requisito.RequisitoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
+        id.Should().Be(IdRequerimientoTec.De(_contrato, requisito.TipoDocumentoId, SujetoRequerimientoTec.Trabajador, _asignado.Id));
         id.ToString("D")[14].Should().Be('5', "versión 5");
         "89ab".Should().Contain(id.ToString("D")[19].ToString(), "variante RFC");
     }
