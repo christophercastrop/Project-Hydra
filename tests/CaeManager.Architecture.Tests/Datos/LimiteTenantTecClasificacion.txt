@@ -370,6 +370,7 @@ RevocarIncorporacionCarteraCommand	abierto	baja (DN-7); su relevo de principal (
 RevocarInstruccionTratamientoIaTenantPropietarioCommand	no-aplica
 RevocarLecturaTenantTceCommand	no-aplica
 RevocarOperadorCaeExternoPorSoporteCommand	no-aplica
+RotarClaveFirmaCredencialesCommand	no-aplica
 SolicitarCertificacionTgssCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 SolicitarExportacionCompletaCommand	no-aplica
 SolicitarIncorporacionCarteraCommand	cerrado-handler	por el Tenant propietario de la operación y por el Tenant de origen de su Operador CAE (EP-4)

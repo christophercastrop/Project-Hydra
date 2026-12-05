@@ -48,7 +48,11 @@ public class RegistroAuditoriaPlataforma : Entity
     /// <summary>Por qué, en palabras del Actor de Plataforma TALVEG. Obligatorio.</summary>
     public string Motivo { get; private set; } = string.Empty;
 
-    /// <summary>Si la acción se hizo tras verificar el segundo factor en ese mismo paso.</summary>
+    /// <summary>
+    /// Si la acción se hizo con el segundo factor activo y el TOTP superado en la sesión de inicio actual dentro de la
+    /// ventana reciente (<c>SignInManagerCuentaDesactivada.VentanaTotpReciente</c>, 12 horas), no en ese mismo paso: el
+    /// mismo criterio que Subencargados (<c>AutorizacionSubencargados.ActorDePlataformaAsync</c>).
+    /// </summary>
     public bool SegundoFactorVerificado { get; private set; }
 
     /// <summary>Tenant al que apunta la acción, si apunta a alguno. Dato, no aislamiento.</summary>

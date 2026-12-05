@@ -28,8 +28,8 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// abierto del contrato, los topes del alta (dentro del periodo contratado), el no solapamiento de las participaciones de
 /// una misma Empresa, los topes de la retirada (no posterior a hoy ni al fin contratado), que solo se retira una
 /// participación ya empezada, la última participación activa y que la retirada no deje ningún día sin Empresa contratista
-/// (salvo el propio día de la retirada, que para <see cref="VigenteEn"/> ya no cuenta: residual declarado en
-/// <see cref="ContratoAcceso.RetirarParticipacion"/>).
+/// (otra participación tiene que estar vigente el propio día de la retirada, que para <see cref="VigenteEn"/> ya no
+/// cuenta: <see cref="ContratoAcceso.RetirarParticipacion"/>).
 /// </para>
 ///
 /// <para>
@@ -61,9 +61,10 @@ public class ParticipacionContratoAcceso : EntidadBase
     public DateOnly FechaAlta { get; private set; }
 
     /// <summary>
-    /// El último día en que la Empresa contratista está en el contrato. Solo lo tiene una Retirada: es null en una Activa y
-    /// también en una Anulada, que no llegó a estar ningún día. Por eso un null no significa presencia: la presencia la da
-    /// <see cref="Estado"/> (<see cref="EstaActiva"/>), no la ausencia de fecha de retirada.
+    /// El día de la retirada: la Empresa contratista deja de contar ese mismo día (D3, <see cref="VigenteEn"/>), así que el
+    /// último día que cuenta es el anterior. Solo lo tiene una Retirada: es null en una Activa y también en una Anulada, que
+    /// no llegó a estar ningún día. Por eso un null no significa presencia: la presencia la da <see cref="Estado"/>
+    /// (<see cref="EstaActiva"/>), no la ausencia de fecha de retirada.
     /// </summary>
     public DateOnly? FechaRetirada { get; private set; }
 

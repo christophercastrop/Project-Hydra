@@ -371,6 +371,65 @@ public partial class ComunicacionesGen2Tests : BunitContext
         new(id ?? Guid.NewGuid(), cliente?.Id, cliente?.RazonSocial, asunto, estado, null, remitente,
             "Adjunto la documentación.", DateTime.UtcNow, 2, CanalConversacion.Correo, null, DireccionMensaje.Entrante);
 
+    // ------------------------------------------- cabecera de la conversación (L-19): lo que cablea la página
+
+    [Fact]
+    public async Task El_plazo_de_la_cabecera_sale_de_la_fila_de_la_conversacion_abierta_y_no_de_otra()
+    {
+        var escenario = new Escenario();
+        var primera = Conversacion("Primera", escenario.Clientes[0]) with { SlaRestante = TimeSpan.FromMinutes(-25), VencimientoSlaUtc = DateTime.UtcNow.AddMinutes(-25) };
+        var segunda = Conversacion("Segunda", escenario.Clientes[0]) with { SlaRestante = TimeSpan.FromMinutes(40), VencimientoSlaUtc = DateTime.UtcNow.AddMinutes(40) };
+        var sinPlazo = Conversacion("Tercera", escenario.Clientes[0]);
+        escenario.Conversaciones.AddRange([primera, segunda, sinPlazo]);
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
+        var (cut, _) = Renderizar(escenario);
+
+        await SeleccionarFila(cut, "Primera");
+        cut.Find(".bandeja-centro-meta .plazo-conversacion").TextContent.Trim().Should().Be("Fuera de plazo · 25 min");
+
+        await SeleccionarFila(cut, "Segunda");
+        cut.WaitForAssertion(() =>
+        {
+            var plazo = cut.Find(".bandeja-centro-meta .plazo-conversacion");
+            plazo.TextContent.Should().Contain("40 min").And.NotContain("Fuera de plazo");
+            plazo.ClassList.Should().NotContain("plazo-conversacion-vencido");
+        });
+
+        await SeleccionarFila(cut, "Tercera");
+        cut.WaitForAssertion(() => cut.FindAll(".bandeja-centro-meta .plazo-conversacion").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task El_boton_de_icono_de_la_cabecera_abre_la_siguiente_y_se_deshabilita_en_la_ultima()
+    {
+        var escenario = new Escenario();
+        escenario.Conversaciones.AddRange([Conversacion("Primera", escenario.Clientes[0]), Conversacion("Segunda", escenario.Clientes[0])]);
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
+        var (cut, mediador) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Primera");
+        cut.Find(".cabecera-siguiente").HasAttribute("disabled").Should().BeFalse();
+
+        await cut.Find(".cabecera-siguiente").ClickAsync(new MouseEventArgs());
+
+        cut.Find(".bandeja-centro-titulo h2").TextContent.Should().Be("Segunda");
+        cut.Find(".cabecera-siguiente").HasAttribute("disabled").Should().BeTrue();
+        mediador.Enviados.OfType<CambiarEstadoConversacionCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_nombre_accesible_del_boton_de_icono_no_choca_con_el_siguiente_del_pie_del_editor()
+    {
+        var escenario = new Escenario();
+        escenario.Conversaciones.AddRange([Conversacion("Primera", escenario.Clientes[0]), Conversacion("Segunda", escenario.Clientes[0])]);
+        escenario.Detalle = id => DetalleDe(escenario.Conversaciones.Single(c => c.Id == id));
+        var (cut, _) = Renderizar(escenario);
+        await SeleccionarFila(cut, "Primera");
+
+        // Dos caminos al mismo destino, a propósito: el del pie del editor sigue hasta que el lienzo lo quite.
+        cut.FindAll("button").Where(b => b.GetAttribute("aria-label") == "Abrir la siguiente conversación").Should().ContainSingle();
+        Boton(cut, "button", "Siguiente conversación").Should().NotBeNull();
+    }
+
     private static ConversacionDetalleDto DetalleDe(ConversacionListaDto conversacion) =>
         new(conversacion.Id, conversacion.ClienteId, conversacion.ClienteRazonSocial, conversacion.Asunto,
             conversacion.Estado, null, null, conversacion.FechaUltimoMensajeUtc,

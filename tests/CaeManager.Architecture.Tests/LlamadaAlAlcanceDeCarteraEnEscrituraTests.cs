@@ -652,6 +652,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
             "Administrador es el Tenant entero, así que no hay cartera que recortar. Vale SOLO mientras la autoridad sea " +
             "únicamente Administrador, como AutorizacionesLectura",
+        ["CredencialesAcceso"] =
+            "rotación de la clave de firma de las credenciales de acceso (O0-2): plano de Plataforma, un Actor de " +
+            "Plataforma TALVEG con AdminPlataforma global fuera de Sesión Privilegiada; escribe solo " +
+            "RegistrosAuditoriaPlataforma y el llavero, ninguna fila con cartera. La emisión de credenciales vive en " +
+            "AccesoFisico. Vale SOLO para esa escritura: lo ata La_exencion_de_CredencialesAcceso_cubre_solo_la_rotacion_de_la_clave",
         ["Comercial"] =
             "estado comercial y suscripción del Tenant: plano Comercial, autorizado por " +
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
@@ -881,6 +886,35 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             ],
             "la exención por carpeta de ConsentimientoLectura se justificó para estas ocho escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
+    }
+
+    /// <summary>
+    /// La exención de <c>CredencialesAcceso</c> es por carpeta, pero su motivo (plano de Plataforma, sin filas de cartera)
+    /// vale solo para la rotación de la clave de firma (O0-2). Una escritura nueva en la carpeta, por ejemplo una del lado del
+    /// Tenant TEC sobre sus carnés, heredaría la exención sin que nadie la mire: este test se pone en rojo para que quien la
+    /// añada decida si comprueba la cartera o amplía el motivo.
+    /// </summary>
+    [Fact]
+    public void La_exencion_de_CredencialesAcceso_cubre_solo_la_rotacion_de_la_clave()
+    {
+        const string carpeta = "CaeManager.Application.Inbound.CredencialesAcceso";
+        var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
+            .Where(t => t is { IsClass: true, IsAbstract: false }
+                        && t.Namespace is { } ns
+                        && (ns == carpeta || ns.StartsWith(carpeta + ".", StringComparison.Ordinal)))
+            .Where(t => t.GetInterfaces().Any(i =>
+                i.IsGenericType
+                && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+                && typeof(ICommandBase).IsAssignableFrom(i.GetGenericArguments()[0])))
+            .Select(t => t.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        escrituras.Should().Equal(
+            ["RotarClaveFirmaCredencialesCommandHandler"],
+            "la exención por carpeta de CredencialesAcceso se justificó solo para la rotación de la clave de firma, de " +
+            "plano de Plataforma; una escritura nueva tiene que comprobar la cartera o ampliar el motivo de " +
+            "CaracteristicasSinCartera en el mismo diff");
     }
 
     [Fact]

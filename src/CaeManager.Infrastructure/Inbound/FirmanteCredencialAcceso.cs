@@ -68,7 +68,7 @@ public sealed class FirmanteCredencialAcceso(
                 return null;
 
             var (contenido, cuerpo, firma) = analizado.Value;
-            var clave = llavero.Vigentes().FirstOrDefault(c => c.Kid == contenido.Kid);
+            var clave = llavero.Vigentes(Hoy()).FirstOrDefault(c => c.Kid == contenido.Kid);
             if (clave is null)
                 return null;
 
@@ -88,9 +88,14 @@ public sealed class FirmanteCredencialAcceso(
     }
 
     public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() =>
-        llavero.Vigentes().Select(c => new ClavePublicaCredencial(c.Kid, c.SpkiBase64, c.Activa)).ToList();
+        llavero.Vigentes(Hoy()).Select(c => new ClavePublicaCredencial(c.Kid, c.SpkiBase64, c.Activa)).ToList();
 
-    public void Rotar() => llavero.Rotar(CaeManager.Domain.Common.DiaDeNegocio.Hoy(reloj ?? TimeProvider.System));
+    public string NuevoKid() => LlaveroCredencialAcceso.NuevoKid();
 
-    public void RotarDeEmergencia() => llavero.RotarDeEmergencia();
+    public void Rotar(string? kidNuevo = null) => llavero.Rotar(Hoy(), kidNuevo);
+
+    public void RotarDeEmergencia(string? kidNuevo = null) => llavero.RotarDeEmergencia(kidNuevo);
+
+    /// <summary>El día de negocio (Europe/Madrid) con el que se compara la fecha máxima y el plazo de las claves retiradas.</summary>
+    private DateOnly Hoy() => CaeManager.Domain.Common.DiaDeNegocio.Hoy(reloj ?? TimeProvider.System);
 }

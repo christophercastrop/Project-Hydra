@@ -563,11 +563,12 @@
         "cliente-empresarial-en-pantalla"
       ],
       "ficheros": [
+        "src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor",
         "src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor"
       ],
       "claves": null,
       "contexto": "rótulos de la bandeja de Comunicaciones",
-      "motivo": "La misma decisión del 2026-11-11 (E24) para el marcado de la página de la bandeja: el filtro, «Sin Cliente empresarial asignado», «Asignar Cliente empresarial…» y el panel «Contexto del Cliente empresarial». Un .razor no tiene claves, así que la excepción cubre el fichero entero."
+      "motivo": "La misma decisión del 2026-11-11 (E24) para el marcado de la página de la bandeja: el filtro, «Sin Cliente empresarial asignado», «Asignar Cliente empresarial…» y el panel «Contexto del Cliente empresarial». «Sin Cliente empresarial asignado» y «Asignar Cliente empresarial…» viven ahora en CabeceraConversacion.razor, la cabecera que se extrajo de la página sin cambiar esos textos. Un .razor no tiene claves, así que la excepción cubre el fichero entero."
     },
     {
       "id": "tenant-en-alta-tenant-tce",

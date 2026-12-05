@@ -490,80 +490,22 @@
             }
             else if (_detalle is not null)
             {
-                <div class="bandeja-centro-cabecera">
-                    <div class="bandeja-centro-titulo">
-                        <div class="bandeja-centro-titulo-fila">
-                            <button type="button" class="bandeja-volver" aria-label="@TextosLista["VolverBandeja"]" @onclick="VolverABandejaAsync"><Icono Nombre="volver" Tamano="TamanoIcono.Pequeno" /></button>
-                            <h2>@_detalle.Asunto</h2>
-                            <button type="button" class="bandeja-centro-copiar-enlace" data-tooltip="Copiar enlace a esta conversación"
-                                    aria-label="Copiar enlace a esta conversación" @onclick="CopiarEnlaceAsync">
-                                <Icono Nombre="copiar" Tamano="TamanoIcono.Pequeno" />
-                            </button>
-                        </div>
-                        <div class="bandeja-centro-meta">
-                            <span class="bandeja-badge-canal bandeja-badge-canal-@_detalle.Canal.ToString().ToLowerInvariant()" title="@(_detalle.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : "Correo")">
-                                <Icono Nombre="@(_detalle.Canal == CanalConversacion.WhatsApp ? "chat" : "correo")" Tamano="TamanoIcono.Pequeno" />
-                                @(_detalle.Canal == CanalConversacion.WhatsApp ? "WhatsApp" : "Correo")
-                            </span>
-                            <Badge Tono="EstadoConversacionPresentacion.Tono(_detalle.Estado)">@EstadoConversacionPresentacion.Etiqueta(TextosEstados, _detalle.Estado)</Badge>
-                            @if (_detalle.EsConversacionInformativaPreCae)
-                            {
-                                <Badge Tono="TonoBadge.Neutro" title="@(_detalle.ResumenRelevanciaCae ?? "Todavía no se ha pedido ni mencionado ninguna gestión CAE en esta conversación.")">
-                                    Contexto de negocio — sin gestión CAE todavía
-                                </Badge>
-                            }
-                            <span class="bandeja-centro-subtitulo">@(_detalle.ClienteRazonSocial ?? "Sin Cliente empresarial asignado")</span>
-                        </div>
-                    </div>
-                    <div class="bandeja-centro-acciones">
+                <CabeceraConversacion Detalle="_detalle" ConAcciones="@(_vista == "clientes")"
+                                      SlaRestante="FilaDeLaConversacionAbierta?.SlaRestante" VencimientoSlaUtc="FilaDeLaConversacionAbierta?.VencimientoSlaUtc"
+                                      OnVolver="VolverABandejaAsync" OnCopiarEnlace="CopiarEnlaceAsync"
+                                      SiguienteDeshabilitado="SiguienteNoDisponible" OnSiguiente="SiguienteConversacionAsync"
+                                      ClientesSelector="_clientesSelector" @bind-ClienteTriage="_clienteTriageSeleccionado"
+                                      AsignandoCliente="_asignandoCliente" OnAsignarCliente="AsignarClienteTriageAsync"
+                                      Ejecutivos="_ejecutivosDisponibles" EjecutivoSeleccionado="@_ejecutivoSeleccionado"
+                                      CambiandoEjecutivo="_cambiandoEjecutivo" OnCambiarEjecutivo="CambiarEjecutivoAsync"
+                                      IntentosCambioEstado="_intentosCambioEstado" CambiandoEstado="_cambiandoEstado"
+                                      OnCambiarEstado="CambiarEstadoDesdeSelectorAsync"
+                                      CambiandoPrioridad="_cambiandoPrioridad" OnCambiarPrioridad="CambiarPrioridadAsync">
+                    <Herramientas>
                         <PanelIntencionConversacion @key="_detalle.Id" ConversacionId="_detalle.Id" />
                         <MedidorTiempoGestion @ref="_medidorTiempo" ConversacionId="_detalle.Id" />
-
-                        @if (_vista == "clientes")
-                        {
-                          <SoloConEscritura>
-                            @if (_detalle.ClienteId is null)
-                            {
-                                <CampoSelect Valor="@_clienteTriageSeleccionado" ValorChanged="v => _clienteTriageSeleccionado = v">
-                                    <option value="">Asignar Cliente empresarial…</option>
-                                    @foreach (var cliente in _clientesSelector)
-                                    {
-                                        <option value="@cliente.Id">@cliente.RazonSocial</option>
-                                    }
-                                </CampoSelect>
-                                <Boton Tamano="TamanoBoton.Pequeno" Variante="VarianteBoton.Secundario"
-                                       Deshabilitado="string.IsNullOrEmpty(_clienteTriageSeleccionado)" Cargando="_asignandoCliente" OnClick="AsignarClienteTriageAsync">
-                                    Asignar
-                                </Boton>
-                            }
-
-
-                            <CampoSelect Etiqueta="@TextosLista["Estado"]" @key="_intentosCambioEstado" Valor="@_detalle.Estado.ToString()" ValorChanged="CambiarEstadoDesdeSelectorAsync" Deshabilitado="_cambiandoEstado">
-                                @foreach (var estado in EstadoConversacionPresentacion.EnOrdenDeSelector.Where(e => e != EstadoConversacion.Pendiente || e == _detalle.Estado))
-                                {
-                                    <option value="@estado.ToString()" disabled="@(estado == EstadoConversacion.Cerrada || !TransicionesEstadoConversacion.EstaPermitida(_detalle.Estado, estado))">@EstadoConversacionPresentacion.Etiqueta(TextosEstados, estado)</option>
-                                }
-                            </CampoSelect>
-                            <CampoSelect Etiqueta="@TextosPlazos["Prioridad"]" Valor="@_detalle.Prioridad.ToString()" ValorChanged="CambiarPrioridadAsync" Deshabilitado="_cambiandoPrioridad">
-                                <option value="Normal">@TextosPlazos["Normal"]</option>
-                                <option value="Urgente">@TextosPlazos["Urgente"]</option>
-                                <option value="Critica">@TextosPlazos["Critica"]</option>
-                            </CampoSelect>
-                            @if (_detalle.ClienteId is not null)
-                            {
-                                <CampoSelect Etiqueta="@TextosLista["AsignadaA"]" Valor="@_ejecutivoSeleccionado" ValorChanged="CambiarEjecutivoAsync" Deshabilitado="_cambiandoEjecutivo">
-                                    <option value="">@TextosLista["SinAsignar"]</option>
-                                    @foreach (var ejecutivo in _ejecutivosDisponibles)
-                                    {
-                                        <option value="@ejecutivo.Id">@ejecutivo.NombreCompleto</option>
-                                    }
-                                </CampoSelect>
-                            }
-
-                          </SoloConEscritura>
-                        }
-                    </div>
-                </div>
+                    </Herramientas>
+                </CabeceraConversacion>
 
                 <AlertaCriticaConversacionPanel @key="_detalle.Id" ConversacionId="_detalle.Id" Asunto="@_detalle.Asunto" />
                 <ResumenCierreConversacion Detalle="_detalle" />
@@ -612,7 +554,7 @@
                      queda FUERA de SoloConEscritura y el rol Consulta también avanza. Solo recorre la lista
                      ya cargada (mismos filtros y Asignación de Cartera). *@
                     <div class="hilo-editor-pie">
-                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(_cargandoLista || _cambiandoEstado || !HaySiguienteConversacion)" OnClick="SiguienteConversacionAsync">@TextosLista["SiguienteConversacion"]</Boton>
+                        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="SiguienteNoDisponible" OnClick="SiguienteConversacionAsync">@TextosLista["SiguienteConversacion"]</Boton>
                     </div>
 
                   <SoloConEscritura>
