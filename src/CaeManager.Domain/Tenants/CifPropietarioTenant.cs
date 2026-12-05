@@ -13,7 +13,9 @@ namespace CaeManager.Domain.Tenants;
 /// <c>MarcarTenantComoParticipanteTecCommand</c>, donde el Actor de Plataforma TALVEG declara el CIF. Ningún rol
 /// de la aplicación la lee, la actualiza ni la borra: la leen funciones SECURITY DEFINER (el cotejo de CIF
 /// Inbound y la comprobación de CIF ocupado del alta) y las identidades que evitan la RLS (con FORCE, el rol
-/// propietario sin <c>BYPASSRLS</c> tampoco ve ninguna fila).
+/// propietario sin <c>BYPASSRLS</c> tampoco ve ninguna fila). El registro de auditoría de la declaración, que sí
+/// leen <c>cae_app_soporte</c>, <c>cae_app_aprovisionamiento</c> y la exportación completa, lleva <see cref="Cif"/>
+/// enmascarado (<c>AuditoriaInterceptor</c>, punto 16).
 /// </para>
 /// <para>
 /// Una fila por Tenant (<see cref="TenantId"/> es la clave) y un CIF por Tenant entre todos los Tenants

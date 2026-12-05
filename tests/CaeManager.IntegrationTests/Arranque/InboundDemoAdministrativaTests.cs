@@ -374,13 +374,14 @@ public class InboundDemoAdministrativaNegativasTests
             });
             borradas.Should().Be(1, "control: se borra la línea Inbound que la siembra contrató, y solo esa");
 
+            var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
             IReadOnlyList<string> medido, discrepancias;
             using (var ambito = arnes.Servicios.CreateScope())
             {
                 var sp = ambito.ServiceProvider;
                 (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
                     sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                    InboundDemoAdministrativa.CuentasDe(Dominio), CancellationToken.None);
+                    InboundDemoAdministrativa.CuentasDe(Dominio), cifsDelLote, CancellationToken.None);
             }
 
             discrepancias.Should().ContainSingle("solo falta la línea Inbound")
@@ -430,13 +431,14 @@ public class InboundDemoAdministrativaNegativasTests
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.EsParticipanteTec, false)));
             desmarcados.Should().Be(1, "control: se quita el marcador de un Tenant TEC que la siembra marcó, y solo de ese");
 
+            var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
             IReadOnlyList<string> medido, discrepancias;
             using (var ambito = arnes.Servicios.CreateScope())
             {
                 var sp = ambito.ServiceProvider;
                 (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
                     sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                    InboundDemoAdministrativa.CuentasDe(Dominio), CancellationToken.None);
+                    InboundDemoAdministrativa.CuentasDe(Dominio), cifsDelLote, CancellationToken.None);
             }
 
             discrepancias.Should().ContainSingle("solo falta el marcador de Tenant TEC participante")

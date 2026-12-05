@@ -116,6 +116,8 @@ namespace CaeManager.Infrastructure.Auditing;
 ///    credencial de acceso físico de Inbound, que <c>cae_app_soporte</c> no puede leer en su tabla y sí en RegistrosAuditoria;
 ///    y, con el criterio DEC-38 del punto 3, el tipo que Vega escribe al leer un adjunto de entrada (lectura de Vega de
 ///    Comunicaciones, DN-K), texto de la IA sacado del contenido de un tercero.
+/// 16. El CIF o NIF del Tenant propietario (<see cref="CaeManager.Domain.Tenants.CifPropietarioTenant"/>, DN-1): su tabla
+///    no la lee ningún rol de la aplicación y <c>RegistrosAuditoria</c> sí. Ver el comentario de esa entrada.
 /// </summary>
 public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesInterceptor
 {
@@ -337,6 +339,13 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
         // a cae_app_soporte; su «Creado» en RegistrosAuditoria, que Soporte TALVEG sí lee, tampoco la copia.
         [typeof(CaeManager.Domain.Cumplimiento.AceptacionContractualTenant)] =
             [nameof(CaeManager.Domain.Cumplimiento.AceptacionContractualTenant.Ip)],
+
+        // Punto 16 del comentario de clase (DN-1, 2026-12-05): el CIF o NIF del Tenant propietario. Ningún rol de la
+        // aplicación lee CifsPropietarioTenant (el NIF de una persona física es un dato personal, DA-11), y
+        // RegistrosAuditoria la leen cae_app_soporte, cae_app_aprovisionamiento, /auditoria y la exportación completa: sin
+        // esta entrada, la declaración dejaría el CIF en claro en una tabla que sí leen. El rastro conserva qué Tenant lo
+        // declaró, quién (el Actor real de la Sesión Privilegiada) y cuándo; nunca el valor.
+        [typeof(CaeManager.Domain.Tenants.CifPropietarioTenant)] = [nameof(CaeManager.Domain.Tenants.CifPropietarioTenant.Cif)],
 
         // Punto 12: la foto del Trabajador en su asignación a una Visita (histórico congelado de la exportación de
         // extranjeros del mes, decisión de Chris, 2026-10-20) copia su documento y su nombre. Son datos personales que

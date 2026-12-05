@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -29,15 +30,21 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// esa siembra, localizados por su nombre y con el marcador de datos de demo (un Tenant real que se llamara igual no se
 /// toca); una sola columna, <c>EsParticipanteTec</c>, por <see cref="Domain.Tenants.Tenant.MarcarComoParticipanteTec"/>,
 /// dentro del <see cref="AmbitoTenantExplicito"/> de cada Tenant (el registro de auditoría que el interceptor añade queda en
-/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. La otra escritura, solo
-/// en Development, es el CIF del Tenant propietario de esos tres Tenants (<see cref="DeclararCifsTenantsTecAsync"/>, DN-1);
-/// no escribe ninguna otra tabla ni ningún otro Tenant. La única lectura más es <see cref="NombresMarcadosAsync"/>: la columna de los cuatro Tenants
-/// del lote, Tenant TCE incluido, para la autoverificación de la vía administrativa, con el contexto de tráfico.
+/// ese Tenant); e idempotente: un Tenant ya marcado no se vuelve a escribir, y nada lo desmarca. La otra escritura, por los
+/// mismos dos caminos y con el mismo acotamiento, es el CIF del Tenant propietario de esos tres Tenants
+/// (<see cref="DeclararCifsTenantsTecAsync"/>, DN-1; en staging, decisión de Chris del 2026-12-05); no escribe ninguna otra
+/// tabla ni ningún otro Tenant. Las únicas lecturas más son para la autoverificación de la vía administrativa:
+/// <see cref="NombresMarcadosAsync"/>, la columna de los cuatro Tenants del lote, Tenant TCE incluido, con el contexto de
+/// tráfico; y <see cref="CifsDelLoteAsync"/>, si esos cuatro Tenants tienen CIF declarado y si es el de la siembra, con la
+/// identidad de bootstrap, porque ningún rol de la aplicación lee <c>CifsPropietarioTenant</c>.
 /// </para>
 ///
 /// <para>
 /// Las referencias a <see cref="InboundDemoSeeder"/> son constantes, que se incrustan al compilar, como en
-/// <see cref="LineaInboundDemoSeeder"/>.
+/// <see cref="LineaInboundDemoSeeder"/>, salvo el CIF de la demostración (<see cref="CifDeclaradoDe"/>): la regla que lo
+/// calcula vive en <see cref="InboundDemoSeeder"/> y se llama en vez de copiarse, para que el CIF del Tenant propietario y
+/// el de la Empresa propia sembrada no puedan divergir. Es una arista Núcleo -&gt; Composición, que
+/// <c>DependenciasEntreModulosTests</c> mide e informa sin congelar.
 /// </para>
 /// </summary>
 public static class ParticipanteTecDemoSeeder
@@ -80,12 +87,17 @@ public static class ParticipanteTecDemoSeeder
     /// la misma razón que el marcador.
     ///
     /// <para>
-    /// <b>Solo en Development</b>: lo llama únicamente <see cref="SeedAsync"/>, después de su guarda, y no la vía
-    /// administrativa de staging. Mismo acotamiento que el marcador: solo los tres Tenants TEC de la siembra, por su nombre y
-    /// con el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), dentro del <see cref="AmbitoTenantExplicito"/> de
-    /// cada uno (el registro de auditoría del CIF queda en ese Tenant). El CIF es el de la Empresa propia que
-    /// <see cref="InboundDemoSeeder"/> siembra en ese Tenant: el mismo con el que hoy se le reconoce, y sin depender del cálculo
-    /// de la siembra. Idempotente: un Tenant que ya tiene CIF no se vuelve a escribir, y nada lo cambia ni lo borra.
+    /// SIN la guarda de Development, como <see cref="MarcarTenantsTecAsync"/>: lo llaman <see cref="SeedAsync"/>, después de su
+    /// guarda, y la vía administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el
+    /// contexto de bootstrap del servicio <c>migrador</c> (decisión de Chris del 2026-12-05: el CIF de la demostración también
+    /// se siembra en staging; lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). Lo que lo acota en los dos caminos es lo
+    /// mismo que al marcador: solo los tres Tenants TEC de la siembra, por su nombre, y comprobados los tres antes de escribir en
+    /// ninguno: si falta uno o uno no lleva el marcador de datos de demo (<c>DatosDemoCompletadosEnUtc</c>), no declara nada.
+    /// Cada fila va dentro del <see cref="AmbitoTenantExplicito"/> de su Tenant (el registro de auditoría del CIF queda en ese
+    /// Tenant, con el CIF enmascarado). El CIF es el determinista de la siembra,
+    /// <see cref="CifDeclaradoDe"/>, no el que tenga hoy la Empresa propia: el Tenant TEC puede reescribir el CIF de su
+    /// Empresa propia (B-07) y el CIF del Tenant propietario no debe seguirlo. Idempotente: un Tenant que ya tiene CIF no se
+    /// vuelve a escribir, y nada lo cambia ni lo borra.
     /// </para>
     /// </summary>
     internal static async Task<int> DeclararCifsTenantsTecAsync(
@@ -110,15 +122,7 @@ public static class ParticipanteTecDemoSeeder
         {
             using (AmbitoTenantExplicito.Establecer(tenant.Id))
             {
-                // El filtro global de Empresa acota la lectura al Tenant del ámbito.
-                var cifEmpresaPropia = await dbContextBootstrap.Empresas
-                    .Where(e => e.EsPropia)
-                    .Select(e => e.Cif)
-                    .SingleOrDefaultAsync(cancellationToken)
-                    ?? throw new InvalidOperationException(
-                        $"El Tenant «{tenant.Nombre}» no tiene Empresa propia: no se le declara el CIF de la demostración.");
-
-                dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, cifEmpresaPropia));
+                dbContextBootstrap.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, CifDeclaradoDe(tenant.Nombre)));
                 await dbContextBootstrap.SaveChangesAsync(cancellationToken);
             }
 
@@ -129,6 +133,39 @@ public static class ParticipanteTecDemoSeeder
             logger.LogInformation("CIF del Tenant propietario declarado en {Declarados} Tenants TEC de la demostración.", declarados);
 
         return declarados;
+    }
+
+    /// <summary>
+    /// El CIF del Tenant propietario que la demostración declara para el Tenant TEC de ese nombre: el determinista de la
+    /// siembra (<see cref="InboundDemoSeeder.CifDeTec"/> con el índice de <see cref="InboundDemoSeeder.TenantsTec"/>), el mismo
+    /// con el que <see cref="InboundDemoSeeder"/> crea su Empresa propia, y no el que esa Empresa tenga hoy (B-07).
+    /// </summary>
+    internal static string CifDeclaradoDe(string nombreTenant) =>
+        InboundDemoSeeder.CifDeTec(InboundDemoSeeder.TenantsTec.Single(t => t.NombreTenant == nombreTenant).Indice);
+
+    /// <summary>
+    /// Los Tenants del lote, Tenant TCE incluido, que tienen CIF del Tenant propietario declarado, y si es el de la siembra
+    /// (<see cref="CifDeclaradoDe"/>): lo lee la autoverificación de la vía administrativa (<c>InboundDemoAdministrativa.MedirAsync</c>)
+    /// sin sacar el CIF de aquí. Con la identidad de bootstrap: ningún rol de la aplicación lee <c>CifsPropietarioTenant</c>.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, bool>> CifsDelLoteAsync(
+        CaeManagerDbContext dbContextBootstrap, CancellationToken cancellationToken)
+    {
+        var tenants = await dbContextBootstrap.Tenants
+            .Where(t => NombresDelLote.Contains(t.Nombre))
+            .Select(t => new { t.Id, t.Nombre })
+            .ToListAsync(cancellationToken);
+        var ids = tenants.Select(t => t.Id).ToList();
+        var cifs = await dbContextBootstrap.CifsPropietarioTenant
+            .Where(c => ids.Contains(c.TenantId))
+            .Select(c => new { c.TenantId, c.Cif })
+            .ToListAsync(cancellationToken);
+
+        return cifs
+            .Join(tenants, c => c.TenantId, t => t.Id, (c, t) => (t.Nombre, c.Cif))
+            .ToDictionary(
+                d => d.Nombre,
+                d => NombresTenantsTec.Contains(d.Nombre) && d.Cif == ValidadorIdentificacion.Normalizar(CifDeclaradoDe(d.Nombre)));
     }
 
     /// <summary>

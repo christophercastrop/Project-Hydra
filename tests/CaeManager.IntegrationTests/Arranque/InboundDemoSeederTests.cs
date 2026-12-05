@@ -229,10 +229,12 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
 
     /// <summary>
     /// DN-1 en la demo (2026-12-05, opción 1, punto 2): los tres Tenants TEC tienen declarado el CIF del Tenant propietario,
-    /// que es el de su Empresa propia, y ningún otro Tenant de la siembra lo tiene, tampoco el Tenant TCE.
+    /// que es el determinista de la siembra (<see cref="InboundDemoSeeder.CifDeTec"/> con su índice), y ningún otro Tenant de
+    /// la siembra lo tiene, tampoco el Tenant TCE. No se compara con el CIF de la Empresa propia en vivo: el Tenant TEC puede
+    /// reescribirlo (B-07) y no es la fuente del CIF del Tenant propietario.
     /// </summary>
     [Fact]
-    public async Task Solo_los_tres_Tenants_TEC_tienen_CIF_del_Tenant_propietario_y_es_el_de_su_Empresa_propia()
+    public async Task Solo_los_tres_Tenants_TEC_tienen_CIF_del_Tenant_propietario_y_es_el_determinista_de_la_siembra()
     {
         await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         var declarados = await bootstrap.CifsPropietarioTenant
@@ -242,11 +244,9 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         declarados.Select(d => d.Nombre).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
         foreach (var declarado in declarados)
         {
-            var cifEmpresaPropia = await bootstrap.Empresas.IgnoreQueryFilters()
-                .Where(e => e.TenantId == declarado.TenantId && e.EsPropia && !e.EstaEliminado)
-                .Select(e => e.Cif)
-                .SingleAsync();
-            declarado.Cif.Should().Be(CaeManager.Domain.Common.ValidadorIdentificacion.Normalizar(cifEmpresaPropia), declarado.Nombre);
+            var indice = InboundDemoSeeder.TenantsTec.Single(t => t.NombreTenant == declarado.Nombre).Indice;
+            declarado.Cif.Should().Be(
+                CaeManager.Domain.Common.ValidadorIdentificacion.Normalizar(InboundDemoSeeder.CifDeTec(indice)), declarado.Nombre);
         }
     }
 

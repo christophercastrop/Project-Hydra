@@ -168,11 +168,12 @@ public class LimiteTenantTecBajoRuntimeTests : IAsyncLifetime
         (await MarcadorComoPropietarioAsync(_sinMarcar.Id)).Should().BeTrue();
         (await CifComoPropietarioAsync(_sinMarcar.Id)).Should().Be("B12345674", "el CIF declarado se guarda normalizado");
 
-        // La verificación queda auditada en el Tenant marcado: quién (el Actor real de la Sesión Privilegiada), cuándo y el
-        // CIF declarado.
+        // La verificación queda auditada en el Tenant marcado: quién (el Actor real de la Sesión Privilegiada) y cuándo, con
+        // el CIF enmascarado: RegistrosAuditoria la leen roles que no leen CifsPropietarioTenant (AuditoriaInterceptor,
+        // punto 16).
         var (actor, datos) = await AuditoriaDelCifComoPropietarioAsync(_sinMarcar.Id);
         actor.Should().Be(_actorPlataforma);
-        datos.Should().Contain("B12345674");
+        datos.Should().NotContain("B12345674").And.Contain(nameof(CifPropietarioTenant.Cif)).And.Contain("***");
     }
 
     [Fact]
