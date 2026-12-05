@@ -1,0 +1,97 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
+using MediatR;
+using Microsoft.Extensions.Localization;
+
+namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+
+/// <summary>
+/// «Contratos de acceso» de la Empresa contratista con datos reales: la lista sale de <see cref="ObtenerQuienLeeQuery"/>
+/// (cada Tenant TCE vinculado, la confirmación del par y sus contratos), confirmar al Cliente es
+/// <see cref="DecidirTenantTceCommand"/> y aceptar un contrato, <see cref="DecidirContratoAccesoTecCommand"/>. La autoridad
+/// (solo un Administrador con cuenta propia del Tenant TEC) la deciden los handlers; aquí solo se traduce.
+/// </summary>
+public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
+    : IContratosAccesoTenantTec
+{
+    /// <summary>Motivo de negocio de cada fallo, con su texto. Un código que no está aquí cae al mensaje genérico de la página.</summary>
+    private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
+    {
+        [DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo] = "McErrorNoEncontrado",
+        [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
+        [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
+        [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",
+        [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorNoEncontrado",
+    };
+
+    /// <summary>Fallos que dicen que quien mira no puede decidir: la pantalla pasa a solo lectura con el aviso de 1.5.</summary>
+    private static readonly HashSet<string> CodigosSinPermiso =
+    [
+        AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+        DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+        DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
+    ];
+
+    public async Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default)
+    {
+        var panorama = await mediator.Send(new ObtenerQuienLeeQuery(), ct);
+        return panorama?.TenantsTce
+            .Where(t => t.Contratos.Count > 0)
+            .Select(t => new ClienteContratosTec(
+                t.TenantTceId,
+                t.Nombre ?? textos["QlClienteSinNombre"].Value,
+                t.Confirmacion switch
+                {
+                    EstadoConfirmacionPar.Confirmado => ConfirmacionClienteTec.Confirmado,
+                    EstadoConfirmacionPar.Rechazado => ConfirmacionClienteTec.Declinado,
+                    _ => ConfirmacionClienteTec.SinConfirmar,
+                },
+                t.Contratos
+                    .Select(c => new ContratoAccesoTec(
+                        c.ContratoAccesoId, c.CentroNombre ?? textos["McCentroSinNombre"].Value, Traducir(c.Estado), c.FechaInicio, c.FechaFin))
+                    .ToList()))
+            .ToList();
+    }
+
+    public async Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default)
+    {
+        var resultado = await mediator.Send(new DecidirTenantTceCommand(tenantTceId, Confirmar: true), ct);
+        return resultado.EsExitoso
+            ? new RespuestaDecisionTec(ResultadoAccionTec.Hecho, ContratosAceptados: resultado.Valor.ContratosAceptados)
+            : Fallo(resultado.Error);
+    }
+
+    public async Task<RespuestaDecisionTec> AceptarContratoAsync(Guid contratoAccesoId, CancellationToken ct = default)
+    {
+        var resultado = await mediator.Send(new DecidirContratoAccesoTecCommand(contratoAccesoId, DecisionContratoTec.Aceptar), ct);
+        return resultado.EsExitoso ? new RespuestaDecisionTec(ResultadoAccionTec.Hecho) : Fallo(resultado.Error);
+    }
+
+    private RespuestaDecisionTec Fallo(Error error) => CodigosSinPermiso.Contains(error.Codigo)
+        ? new RespuestaDecisionTec(ResultadoAccionTec.Error, textos["McSinPermisoAviso"].Value, SinPermisoParaDecidir: true)
+        : new RespuestaDecisionTec(
+            ResultadoAccionTec.Error, ClavePorCodigo.TryGetValue(error.Codigo, out var clave) ? textos[clave].Value : null);
+
+    /// <summary>
+    /// El estado tal y como lo guarda la base; uno desconocido falla en vez de enseñarse en crudo. Pública solo para los tests
+    /// (sin InternalsVisibleTo en CaeManager.Web).
+    /// </summary>
+    public static EstadoContratoTec Traducir(string estado) => Enum.TryParse<EstadoContratoAcceso>(estado, out var valor)
+        ? valor switch
+        {
+            EstadoContratoAcceso.PendienteDeConfirmar => EstadoContratoTec.PendienteDeAceptar,
+            EstadoContratoAcceso.Activo => EstadoContratoTec.Activo,
+            EstadoContratoAcceso.Suspendido => EstadoContratoTec.Suspendido,
+            EstadoContratoAcceso.Finalizado => EstadoContratoTec.Finalizado,
+            EstadoContratoAcceso.Cancelado => EstadoContratoTec.Cancelado,
+            EstadoContratoAcceso.Rechazado => EstadoContratoTec.Rechazado,
+            _ => throw new ArgumentOutOfRangeException(nameof(estado), estado, "Estado de contrato de acceso sin traducir."),
+        }
+        : throw new ArgumentOutOfRangeException(nameof(estado), estado, "Estado de contrato de acceso desconocido.");
+}
