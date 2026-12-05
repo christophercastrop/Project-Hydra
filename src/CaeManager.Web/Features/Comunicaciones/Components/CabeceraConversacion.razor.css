@@ -214,4 +214,14 @@
         min-height: 44px;
         height: 44px;
     }
+
+    .bandeja-modo-hilo .bandeja-volver,
+    .bandeja-modo-hilo .cabecera-siguiente {
+        min-height: 44px;
+        height: 44px;
+    }
+
+    .bandeja-modo-hilo .cabecera-siguiente {
+        width: 44px;
+    }
 }

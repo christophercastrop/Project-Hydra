@@ -157,6 +157,36 @@ public class CabeceraConversacionTests : BunitContext
     }
 
     [Fact]
+    public async Task Elegir_un_Cliente_empresarial_entrega_su_Id_a_la_pagina_y_habilita_Asignar_solo_con_eleccion()
+    {
+        string? elegido = null;
+        var sinEleccion = Render(Detalle(null, razonSocial: null), mas: ps => ps
+            .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")]));
+        sinEleccion.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim() == "Asignar").HasAttribute("disabled").Should().BeTrue();
+
+        var cut = Render(Detalle(null, razonSocial: null), mas: ps => ps
+            .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")])
+            .Add(p => p.ClienteTriage, ClienteId.ToString())
+            .Add(p => p.ClienteTriageChanged, EventCallback.Factory.Create<string>(this, v => elegido = v)));
+
+        cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim() == "Asignar").HasAttribute("disabled").Should().BeFalse();
+        await cut.Find(".bandeja-centro-acciones select").ChangeAsync(new() { Value = ClienteId.ToString() });
+
+        elegido.Should().Be(ClienteId.ToString());
+    }
+
+    [Fact]
+    public void Mientras_se_asigna_el_Cliente_empresarial_el_boton_Asignar_queda_en_curso()
+    {
+        var cut = Render(Detalle(null, razonSocial: null), mas: ps => ps
+            .Add(p => p.ClientesSelector, [new ClienteSelectorDto(ClienteId, "Constructora Ebro")])
+            .Add(p => p.ClienteTriage, ClienteId.ToString())
+            .Add(p => p.AsignandoCliente, true));
+
+        cut.FindAll(".bandeja-centro-acciones button").Single(b => b.TextContent.Trim().StartsWith("Asignar")).HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
     public void Las_prioridades_son_Normal_Urgente_y_Critica_y_ninguna_mas()
     {
         var opciones = Selector(Render(), "Prioridad").QuerySelectorAll("option").Select(o => o.TextContent.Trim()).ToArray();
