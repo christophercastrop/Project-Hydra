@@ -24,7 +24,7 @@ namespace CaeManager.Infrastructure.Persistence.Configurations;
 /// </para>
 /// <para>
 /// Fuera de esas vías de la aplicación, dos siembras de Development insertan filas con el rol propietario y el contexto de
-/// bootstrap: <c>LineaInboundDemoSeeder</c> (la línea Inbound del Tenant TCE de demostración y la del de la siembra de volumen) y
+/// bootstrap: <c>LineaInboundDemoSeeder</c> (la línea Inbound del Tenant TCE de demostración) y
 /// <c>LineaOutboundGestionPropiaDemoSeeder</c> (la línea Outbound de gestión propia de los Tenants de demostración de gestión
 /// propia). Solo existen con <c>DatosPrueba:Activo</c> en Development, no son una vía de la aplicación y no abren la escritura
 /// de esta tabla a <c>cae_app_runtime</c> ni a <c>cae_app_soporte</c>, que siguen solo con SELECT.

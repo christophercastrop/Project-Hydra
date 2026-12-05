@@ -33,9 +33,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </para>
 ///
 /// <para>
-/// Sirve también, con las mismas garantías, al Tenant TCE de la siembra de volumen de Inbound (<see cref="SeedVolumenAsync"/>).
-/// Las referencias a <see cref="InboundDemoSeeder"/> y a <c>InboundVolumenSeeder</c> son constantes, que se incrustan al
-/// compilar: este tipo es del Núcleo (plano Comercial) y no depende de la siembra Inbound, que es Composición.
+/// Las referencias a <see cref="InboundDemoSeeder"/> son constantes, que se incrustan al compilar: este tipo es del Núcleo
+/// (plano Comercial) y no depende de la siembra Inbound, que es Composición.
 /// </para>
 /// </summary>
 public static class LineaInboundDemoSeeder
@@ -68,58 +67,18 @@ public static class LineaInboundDemoSeeder
     /// los dos caminos: solo el Tenant TCE con su marcador de demo, una fila, dentro de su ámbito e idempotente.
     /// </summary>
     internal static async Task ContratarLineaAsync(
-        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken) =>
-        await ContratarLineaDeTenantAsync(
-            dbContextBootstrap, InboundDemoSeeder.NombreTenantTce, PagadorDemo, "InboundDemoSeeder", logger, cancellationToken);
-
-    /// <summary>
-    /// La línea Inbound del Tenant TCE de la siembra de volumen (<c>InboundVolumenSeeder</c>), con la misma identidad de
-    /// bootstrap, la misma guarda de Development y el mismo acotamiento que <see cref="SeedAsync"/>: solo ese Tenant, con su
-    /// marcador de datos de demo, una fila, dentro de su ámbito e idempotente. Sin ella, la Gestora CAE del volumen no abre la
-    /// cola (gate DN-7). Solo en el arranque de Development, con las claves de la siembra de volumen y después de ella: no tiene
-    /// vía administrativa, porque la siembra de volumen nunca corre fuera de Development.
-    /// </summary>
-    public static async Task SeedVolumenAsync(
-        CaeManagerDbContext dbContextBootstrap,
-        IConfiguration configuration,
-        IHostEnvironment entorno,
-        ILogger logger,
-        CancellationToken cancellationToken = default)
-    {
-        if (!configuration.GetValue<bool>("DatosPrueba:Activo") || !configuration.GetValue<bool>(InboundVolumenSeeder.ClaveConfiguracion))
-            return;
-
-        if (!entorno.IsDevelopment())
-            throw new InvalidOperationException(
-                $"{InboundVolumenSeeder.ClaveConfiguracion} solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
-                "la línea Inbound de la siembra de volumen se escribe con el rol propietario.");
-
-        await ContratarLineaDeTenantAsync(
-            dbContextBootstrap, InboundVolumenSeeder.NombreTenantTce, PagadorVolumen, "InboundVolumenSeeder", logger, cancellationToken);
-    }
-
-    /// <summary>Customer de Stripe de demostración del Pagador TALVEG de la siembra de volumen: no existe en Stripe y nada lo cobra.</summary>
-    public const string PagadorVolumen = "cus_DemoInboundVolumenNorte";
-
-    /// <summary>
-    /// El núcleo común de las dos siembras: una sola escritura (el único <see cref="AmbitoTenantExplicito"/> del fichero), sobre
-    /// el Tenant de nombre dado y con su marcador de datos de demo. <paramref name="siembraPrevia"/> es solo el nombre, para el
-    /// mensaje, de la siembra que crea el Tenant antes.
-    /// </summary>
-    private static async Task ContratarLineaDeTenantAsync(
-        CaeManagerDbContext dbContextBootstrap, string nombreTenantTce, string pagador, string siembraPrevia, ILogger logger,
-        CancellationToken cancellationToken)
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
     {
         var tenant = await dbContextBootstrap.Tenants
-            .Where(t => t.Nombre == nombreTenantTce)
+            .Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce)
             .Select(t => new { t.Id, t.DatosDemoCompletadosEnUtc })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException(
-                $"La línea Inbound de demostración necesita el Tenant «{nombreTenantTce}», que siembra {siembraPrevia} antes.");
+                $"La línea Inbound de demostración necesita el Tenant «{InboundDemoSeeder.NombreTenantTce}», que siembra InboundDemoSeeder antes.");
 
         if (tenant.DatosDemoCompletadosEnUtc is null)
             throw new InvalidOperationException(
-                $"El Tenant «{nombreTenantTce}» no tiene el marcador de datos de demo: no se le contrata la línea Inbound.");
+                $"El Tenant «{InboundDemoSeeder.NombreTenantTce}» no tiene el marcador de datos de demo: no se le contrata la línea Inbound.");
 
         using (AmbitoTenantExplicito.Establecer(tenant.Id))
         {
@@ -137,11 +96,11 @@ public static class LineaInboundDemoSeeder
             // Una fila ya sembrada antes de la columna queda en false y ese Tenant conserva Outbound hasta resembrar.
             var ahora = DateTime.UtcNow;
             dbContextBootstrap.ProductosContratados.Add(ProductoContratado.Contratar(
-                LineaProductoContratado.Inbound, pagador, TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
+                LineaProductoContratado.Inbound, PagadorDemo, TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
                 vigenteDesdeUtc: ahora.AddDays(-1), ahoraUtc: ahora, declaraSoloInbound: true));
             await dbContextBootstrap.SaveChangesAsync(cancellationToken);
         }
 
-        logger.LogInformation("Línea Inbound de demostración contratada para {Tenant}.", nombreTenantTce);
+        logger.LogInformation("Línea Inbound de demostración contratada para {Tenant}.", InboundDemoSeeder.NombreTenantTce);
     }
 }

@@ -57,9 +57,9 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 ///
 /// <para>
 /// <b>Lo que no hace, y por qué.</b> No contrata la línea Inbound del Producto Contratado: en esa tabla la identidad de la
-/// aplicación solo lee. La contrata aparte <see cref="LineaInboundDemoSeeder.SeedVolumenAsync"/>, con el contexto de bootstrap y
-/// las mismas garantías que la de la siembra Inbound (decisión del 2026-11-16), llamada desde el arranque justo después de esta
-/// siembra; sin la línea, el Gestor CAE de Development no abre la cola (el gate DN-7 de la lectura entre Tenants). No siembra
+/// aplicación solo lee y escribirla con el rol propietario es una frontera cerrada a la siembra de demo (decisión del 2026-11-16);
+/// la línea del Tenant TCE de volumen queda sin contratar hasta que la contrate un Actor de Plataforma TALVEG. Sin la línea, el
+/// Gestor CAE de Development no abre la cola (el gate DN-7 de la lectura entre Tenants), como en cualquier Tenant TCE. No siembra
 /// tipos de documento que revelen salud (la aptitud médica y su evidencia de solo conclusión). Tampoco da archivo a las copias
 /// que guardan las evidencias en el Tenant TCE: su referencia es determinista y sin fichero detrás.
 /// </para>

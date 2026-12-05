@@ -1497,15 +1497,11 @@ using (var scope = app.Services.CreateScope())
         // unos mil documentos pendientes de validar, para medir la cola de validación y el evaluador de aptitud — inerte salvo
         // DatosPrueba:InboundVolumen:Activo (con DatosPrueba:Activo), y lanza fuera de Development (ver InboundVolumenSeeder).
         // Con el contexto de tráfico y el almacén de documentos: los documentos de los Tenants TEC llevan su archivo de prueba.
+        // Sin la línea Inbound del Producto Contratado: la contrata un Actor de Plataforma TALVEG.
         await InboundVolumenSeeder.SeedAsync(
             dbContext, userManager, userStore,
             scope.ServiceProvider.GetRequiredService<CaeManager.Application.Common.IFileStorageService>(),
             app.Configuration, app.Environment, logger);
-
-        // Su línea Inbound del Producto Contratado, con el rol propietario y por la misma razón que la de la siembra Inbound:
-        // sin ella la Gestora CAE del Tenant TCE de volumen no abre la cola (gate DN-7). Mismas claves y misma guarda de
-        // Development que la siembra de volumen; después de ella, que crea el Tenant.
-        await LineaInboundDemoSeeder.SeedVolumenAsync(dbContextBootstrap, app.Configuration, app.Environment, logger);
 
         // Su línea Outbound de gestión propia (P), con el mismo rol y la misma razón: los Tenants de demostración que gestionan
         // su CAE con su propio personal (hoy el Tenant Beta de la cobertura) la llevan y ningún otro. Sin backfill en

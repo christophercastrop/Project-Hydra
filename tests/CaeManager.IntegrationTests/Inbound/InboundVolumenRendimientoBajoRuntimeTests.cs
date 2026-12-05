@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
@@ -83,11 +84,18 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
 
-        // La línea Inbound del Producto Contratado, con la misma llamada que Program.cs, después de la siembra que crea el Tenant
-        // TCE: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants.
+        // La línea Inbound del Producto Contratado, con el rol propietario como la escriben los tests de integración: sin ella el
+        // gate DN-7 niega al Tenant TCE toda lectura entre Tenants (la siembra de Development no la escribe).
         using var ambito = Arnes.Servicios.CreateScope();
         await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        using (AmbitoTenantExplicito.Establecer(Siembra.TenantTceId))
+        {
+            var ahora = DateTime.UtcNow;
+            bootstrap.ProductosContratados.Add(ProductoContratado.Contratar(
+                LineaProductoContratado.Inbound, "cus_VolumenDePrueba", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
+                vigenteDesdeUtc: ahora.AddDays(-1), ahoraUtc: ahora, declaraSoloInbound: true));
+            await bootstrap.SaveChangesAsync();
+        }
     }
 
     /// <summary>El almacén en memoria de la siembra: lo que se guardó de los documentos de los Tenants TEC.</summary>
@@ -165,7 +173,6 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Confirmaciones del Tenant TCE"].Should().Be(PerfilVolumenInbound.TenantsTec);
         primera["Autorizaciones M1"].Should().Be(PerfilVolumenInbound.ContratosLeidos,
             "una M1 por contrato de cada Tenant TEC con el consentimiento vigente: lo que el menú y Requerimientos del Tenant TEC leen hasta B-09b; no da lectura");
-        primera["Líneas Inbound"].Should().Be(1, "el Tenant TCE tiene la línea Inbound del Producto Contratado, o su Gestora CAE no abre la cola");
         primera["Trabajadores de los Tenants TEC"].Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
         var documentosDeLosTec = PerfilVolumenInbound.TenantsTec * (
             PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count + PerfilVolumenInbound.TiposDeEmpresa.Count);
@@ -184,6 +191,90 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         registroDeLaSegunda.Entradas.Should().NotContain(e => e.Mensaje.Contains("no repone", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Cada_autorizacion_M1_va_al_Tenant_TCE_de_su_contrato_con_los_Trabajadores_que_el_plan_le_asigna()
+    {
+        var tce = fixture.Siembra.TenantTceId;
+        var contratos = await EnTenantAsync(tce, db => db.ContratosAcceso
+            .Where(c => c.Notas != null && c.Notas.StartsWith(PerfilVolumenInbound.PrefijoDeNotas) && c.TenantContratistaId != null)
+            .Select(c => new { c.Id, Notas = c.Notas!, c.TenantId, c.TenantContratistaId })
+            .ToListAsync());
+        contratos.Should().HaveCount(PerfilVolumenInbound.Contratos.Count, "el plan siembra un contrato por entrada");
+        contratos.Should().OnlyContain(c => c.TenantId == tce, "el contrato es del Tenant TCE, que es el destinatario de la lectura");
+
+        var autorizacionesTotales = 0;
+        for (var indice = 0; indice < fixture.Siembra.TenantsTecIds.Count; indice++)
+        {
+            var tec = fixture.Siembra.TenantsTecIds[indice];
+            var esperados = PerfilVolumenInbound.Contratos.Where(c => c.Tec == indice).ToList();
+
+            var (autorizaciones, asignados, dniPorTrabajador) = await EnTenantAsync(tec, async db => (
+                await db.AutorizacionesLecturaDocumental
+                    .Select(a => new { a.Id, a.TenantId, a.TenantDestinatarioId, a.ContratoAccesoId })
+                    .ToListAsync(),
+                await db.AutorizacionesLecturaTrabajadores
+                    .Select(t => new { t.AutorizacionId, t.TrabajadorId, t.TenantId })
+                    .ToListAsync(),
+                await db.Trabajadores.Where(t => t.Dni != null).ToDictionaryAsync(t => t.Id, t => t.Dni!)));
+
+            if (!PerfilVolumenInbound.ConsentimientoVigente(indice))
+            {
+                autorizaciones.Should().BeEmpty($"el Tenant TEC {indice} revocó su consentimiento y no conserva la M1 que lee el menú");
+                asignados.Should().BeEmpty();
+                continue;
+            }
+
+            autorizaciones.Should().HaveCount(esperados.Count, $"una M1 por contrato del Tenant TEC {indice}");
+            autorizaciones.Should().OnlyContain(a => a.TenantId == tec, "la M1 es del Tenant TEC que concede");
+            autorizaciones.Should().OnlyContain(a => a.TenantDestinatarioId == tce, "el destinatario de la lectura es el Tenant TCE");
+            asignados.Should().OnlyContain(a => a.TenantId == tec);
+
+            foreach (var esperado in esperados)
+            {
+                var contrato = contratos.Single(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(esperado.Indice));
+                contrato.TenantContratistaId.Should().Be(tec, "el contrato del plan es del Tenant TEC que lo cita");
+
+                var autorizacion = autorizaciones.Should().ContainSingle(a => a.ContratoAccesoId == contrato.Id,
+                    $"la M1 del contrato {esperado.Indice} apunta a su contrato del Tenant TCE").Subject;
+                autorizacion.TenantDestinatarioId.Should().Be(contrato.TenantId, "el destinatario es el Tenant TCE dueño del contrato");
+
+                var dniEsperados = esperado.Trabajadores
+                    .Select(k => DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(indice, k)))
+                    .Order(StringComparer.Ordinal).ToList();
+                var dniAsignados = asignados
+                    .Where(a => a.AutorizacionId == autorizacion.Id)
+                    .Select(a => dniPorTrabajador[a.TrabajadorId])
+                    .Order(StringComparer.Ordinal).ToList();
+                dniAsignados.Should().Equal(dniEsperados, $"la M1 del contrato {esperado.Indice} lleva exactamente los Trabajadores que el plan le asigna");
+            }
+
+            asignados.Should().HaveCount(esperados.Sum(c => c.Trabajadores.Count));
+            autorizacionesTotales += autorizaciones.Count;
+        }
+
+        autorizacionesTotales.Should().Be(PerfilVolumenInbound.ContratosLeidos);
+    }
+
+    [Fact]
+    public async Task La_clave_de_cada_archivo_cuelga_de_la_carpeta_del_Tenant_TEC_que_posee_el_documento()
+    {
+        var tce = fixture.Siembra.TenantTceId;
+        var clavesDeLosDocumentos = new List<string>();
+        foreach (var tec in fixture.Siembra.TenantsTecIds)
+        {
+            var claves = await EnTenantAsync(tec, db => db.Documentos.Select(d => d.ArchivoUrl).ToListAsync());
+            claves.Should().OnlyContain(c => c != null, "todo documento original lleva archivo");
+            claves.Should().OnlyContain(c => c!.StartsWith(tec.ToString("N") + "/", StringComparison.Ordinal),
+                "la clave cuelga de la carpeta del Tenant TEC dueño del documento, que es el ámbito en el que guardó la siembra");
+            clavesDeLosDocumentos.AddRange(claves.Select(c => c!));
+        }
+
+        clavesDeLosDocumentos.Should().OnlyHaveUniqueItems("un fichero por documento");
+        fixture.Almacen.Archivos.Keys.Should().BeEquivalentTo(clavesDeLosDocumentos,
+            "el almacén no guarda más ficheros que los de los documentos citados, ni deja huérfanos");
+        fixture.Almacen.Archivos.Keys.Should().NotContain(c => c.StartsWith(tce.ToString("N") + "/", StringComparison.Ordinal),
+            "la siembra no escribe archivos en la carpeta del Tenant TCE");
+    }
     [Fact]
     public async Task La_cola_de_validacion_lista_los_pendientes_del_perfil_y_se_mide_contra_300_ms()
     {
@@ -331,7 +422,6 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Requisitos de las plantillas"] = await db.RequisitosPlantilla.CountAsync(),
             ["Historial de vigencia"] = await db.HistorialVigenciaContratos.CountAsync(),
             ["Asignaciones de cartera"] = await db.AsignacionesCartera.CountAsync(),
-            ["Líneas Inbound"] = await db.ProductosContratados.CountAsync(p => p.Linea == LineaProductoContratado.Inbound),
         });
 
         recuentos["Consentimientos"] = 0;
