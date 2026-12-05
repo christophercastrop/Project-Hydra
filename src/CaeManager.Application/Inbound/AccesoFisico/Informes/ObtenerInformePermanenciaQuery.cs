@@ -162,7 +162,7 @@ public class ObtenerInformePermanenciaQueryHandler(
         return total;
     }
 
-    // shortcut: interpretación provisional (a) de la tarjeta 43, pendiente de Chris; cambiar aquí si elige (b) días naturales o (c) festivos del Centro
+    // Interpretación (a) de la tarjeta 43, aceptada por Chris (DECISION_LOG:3429): días laborables, no (b) días naturales ni (c) festivos del Centro
     /// <summary>
     /// Frecuencia de un grupo: días con presencia entre días laborables del rango; nula si el rango no tiene laborables. Un día
     /// con presencia en fin de semana suma al numerador y no al denominador, así que puede pasar de 1.
