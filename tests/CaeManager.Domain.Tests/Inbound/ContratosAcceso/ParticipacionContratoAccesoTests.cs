@@ -309,19 +309,22 @@ public class ParticipacionContratoAccesoTests
     }
 
     [Fact]
-    public void Volver_exige_un_alta_posterior_a_la_ultima_retirada_de_esa_Empresa()
+    public void Volver_exige_un_alta_no_anterior_a_la_ultima_retirada_de_esa_Empresa()
     {
         var segunda = Guid.NewGuid();
         var contrato = Contrato(Guid.NewGuid());
         contrato.AnadirParticipacion(segunda, Inicio);
         contrato.RetirarParticipacion(segunda, Inicio.AddDays(4), Usuario, Ahora);
 
-        FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(4)))
-            .Should().Throw<ArgumentException>().WithMessage("*día siguiente a su última retirada*", "la regla de vuelta de la misma Empresa sigue siendo desde el día siguiente");
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(3)))
+            .Should().Throw<ArgumentException>().WithMessage("*día de su última retirada*", "la víspera de la retirada la participación anterior aún cuenta");
         FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(1)))
             .Should().Throw<ArgumentException>("tampoco dentro del periodo que ya cubrió");
 
-        contrato.AnadirParticipacion(segunda, Inicio.AddDays(5)).EstaActiva.Should().BeTrue();
+        var dia = Inicio.AddDays(4);
+        contrato.AnadirParticipacion(segunda, dia).EstaActiva.Should().BeTrue("el día de la retirada la Retirada ya no cuenta (D3)");
+        contrato.Participaciones.Count(p => p.EmpresaContratistaId == segunda && p.VigenteEn(dia))
+            .Should().Be(1, "ese día solo la participación nueva de esa Empresa está vigente: no se solapan");
     }
 
     [Fact]

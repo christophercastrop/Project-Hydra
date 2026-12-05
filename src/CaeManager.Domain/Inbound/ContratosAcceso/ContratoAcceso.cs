@@ -187,8 +187,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// (Pendiente de confirmar, Activo o Suspendido), igual que <see cref="Actualizar"/>. El alta no puede ser anterior al
     /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
     /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
-    /// nueva, desde el día siguiente a su última retirada: dos participaciones de la misma Empresa no se solapan. Una
-    /// anulada no cuenta ningún día y no limita la vuelta.
+    /// nueva, desde el mismo día de su última retirada: ese día la Retirada ya no cuenta (D3), así que dos participaciones de
+    /// la misma Empresa no se solapan. Una anulada no cuenta ningún día y no limita la vuelta.
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
@@ -203,9 +203,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         var suyas = _participaciones.Where(p => p.EmpresaContratistaId == empresaContratistaId).ToList();
         if (suyas.Any(p => p.EstaActiva))
             throw new InvalidOperationException("La Empresa contratista ya participa en este contrato de acceso.");
-        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada >= fechaAlta))
+        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada > fechaAlta))
             throw new ArgumentException(
-                "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
+                "La Empresa contratista no puede volver al contrato antes del día de su última retirada.", nameof(fechaAlta));
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
