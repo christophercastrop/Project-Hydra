@@ -636,8 +636,13 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public List<string> Llamadas { get; } = [];
 
-        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
-            falla ? throw new InvalidOperationException("lectura caída (simulada)") : Task.FromResult<IReadOnlyList<AvisoContratoTec>>(pendientes ?? []);
+        public int Lecturas { get; private set; }
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
+        {
+            Lecturas++;
+            return falla ? throw new InvalidOperationException("lectura caída (simulada)") : Task.FromResult<IReadOnlyList<AvisoContratoTec>>(pendientes ?? []);
+        }
 
         public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
@@ -762,5 +767,24 @@ public sealed class InboundTenantTecTests : BunitContext
 
         cut.FindAll("[role=dialog]").Should().ContainSingle(d => d.TextContent.Contains("Subir documento"), "control positivo: el drawer de subida está abierto");
         DialogosDelAviso(cut).Should().BeEmpty("el aviso abriría su Modal a la vez que el drawer de subida");
+    }
+
+    [Fact]
+    public void Requerimientos_al_volver_de_la_ruta_de_subir_conserva_el_Mas_tarde_sin_volver_a_leer()
+    {
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var avisos = new AvisosDoble([Aviso()]);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        var cut = Render<Requerimientos>();
+
+        DialogosDelAviso(cut).Single().QuerySelectorAll("button").First(b => b.TextContent.Trim() == "Más tarde").Click();
+        cut.WaitForAssertion(() => DialogosDelAviso(cut).Should().BeEmpty("control positivo: «Más tarde» lo cerró"));
+
+        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+
+        DialogosDelAviso(cut).Should().BeEmpty("el router reutiliza la página: el «Más tarde» se conserva al volver de subir");
+        avisos.Lecturas.Should().Be(1, "el aviso no se desmonta en la ruta de subir y no repite la Query");
     }
 }

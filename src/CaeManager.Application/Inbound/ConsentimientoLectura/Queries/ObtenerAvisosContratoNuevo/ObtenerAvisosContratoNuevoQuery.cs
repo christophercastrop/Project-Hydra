@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
@@ -31,8 +32,9 @@ public sealed record AvisoContratoNuevoDto(Guid TenantTceId, string? Nombre, IRe
 /// Operador CAE externo, ni con encargo pleno, no recibe el aviso porque no puede responderlo. Para cualquier otro, una
 /// lista vacía sin leer los contratos vinculados: no poder decidir el par no es un fallo, sino que no hay nada que
 /// preguntarle, y un fallo en cada carga de Requerimientos acabaría en LoggingBehavior y en la ventana de salud.
-/// Solo la puerta de capacidad (sin <c>ParticipanteTec</c>) responde su fallo <c>SinCapacidad</c>, como todo handler
-/// de Inbound (<c>HandlersInboundDeniegaSinCapacidadTests</c>).
+/// Esa lista vacía se reserva a los códigos de <see cref="NoDecideElPar"/>; la puerta de capacidad (sin
+/// <c>ParticipanteTec</c>) responde su fallo <c>SinCapacidad</c>, como todo handler de Inbound
+/// (<c>HandlersInboundDeniegaSinCapacidadTests</c>), y cualquier otro fallo se propaga.
 /// </para>
 /// <para>
 /// Responde un <see cref="Result{T}"/> para que <see cref="ExclusionesDelEncargoBehavior{TRequest,TResponse}"/> (área
@@ -56,15 +58,27 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
 {
     private const string Pendiente = "PendienteDeConfirmar";
 
+    /// <summary>
+    /// Las denegaciones de <see cref="AutoridadDecisionTenantTec"/> que solo dicen que esta persona no decide el par: se
+    /// responden con una lista vacía. Cualquier otro fallo (la puerta de capacidad <c>SinCapacidad</c> o uno nuevo) se
+    /// propaga como fallo.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> NoDecideElPar = new HashSet<string>(StringComparer.Ordinal)
+    {
+        DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
+        AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+        DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+    };
+
     public async Task<Result<IReadOnlyList<AvisoContratoNuevoDto>>> Handle(
         ObtenerAvisosContratoNuevoQuery request, CancellationToken cancellationToken)
     {
         var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
             autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant, cancellationToken);
         if (autoridad.EsFallido)
-            return autoridad.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
-                ? Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(autoridad.Error)
-                : Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
+            return NoDecideElPar.Contains(autoridad.Error.Codigo)
+                ? Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([])
+                : Result.Fallo<IReadOnlyList<AvisoContratoNuevoDto>>(autoridad.Error);
         if (tenantActual.TenantId is not { } tenantPropio)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 

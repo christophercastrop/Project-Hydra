@@ -11,7 +11,7 @@
    confirmación con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="_visible" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Suprimido)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
 }
 
 @code {
@@ -19,6 +19,12 @@
     private int _indice;
     private bool _visible;
     private bool _respondido;
+
+    /// <summary>
+    /// Oculta el aviso sin desmontarlo, por ejemplo mientras la página tiene abierto otro diálogo: al volver se conserva
+    /// lo leído y el «Más tarde», sin repetir la Query.
+    /// </summary>
+    [Parameter] public bool Suprimido { get; set; }
 
     protected override async Task OnInitializedAsync()
     {

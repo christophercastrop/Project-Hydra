@@ -516,6 +516,20 @@ public class DecisionesTenantTecHandlersTests
         _lector.Llamadas.Should().Be(0);
     }
 
+    [Fact]
+    public void Solo_las_denegaciones_de_quien_no_decide_el_par_se_responden_como_lista_vacia()
+    {
+        // Las tres denegaciones de AutoridadDecisionTenantTec que no son la puerta de capacidad; un código nuevo se propaga
+        // como fallo hasta que alguien decida añadirlo aquí.
+        ObtenerAvisosContratoNuevoQueryHandler.NoDecideElPar.Should().BeEquivalentTo(
+        [
+            DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
+            AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+            DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+        ]);
+        ObtenerAvisosContratoNuevoQueryHandler.NoDecideElPar.Should().NotContain(AutorizacionInboundErrores.SinCapacidad.Codigo);
+    }
+
     /// <summary>
     /// Quien no decide el par no tiene nada que confirmar: lista vacía con éxito, no un fallo que LoggingBehavior registraría
     /// en cada carga de Requerimientos.
