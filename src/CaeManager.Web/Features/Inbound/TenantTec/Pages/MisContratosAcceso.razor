@@ -1,0 +1,314 @@
+@page "/inbound/mis-contratos-acceso"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject IContratosAccesoTenantTec Contratos
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ToastService Toasts
+@inject IServiceProvider Servicios
+@inject ILogger<MisContratosAcceso> Registro
+
+@* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tableros 1.3 (lista), 1.4 (diálogo de aceptar y
+   resultado de confirmar) y 1.5 (vacío, error, carga y sin permiso). Todos los estados van en tono neutro (n.º 14). *@
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["McTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["McTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["McTitulo"]" Contador="@(_clientes?.Sum(c => c.Contratos.Count))" />
+    <p class="mc-subtitulo">@Textos["McSubtitulo"]</p>
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="6" />
+    }
+    else if (_errorCarga)
+    {
+        <div class="mc-error">
+            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
+        </div>
+    }
+    else if (_clientes is null)
+    {
+        @* Sin datos es que quien mira no puede ver esta página: la Query no lee nada para él, también cuando su organización no tiene el producto (ObtenerQuienLeeQuery devuelve null sin ParticipanteTec). *@
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McSinPermisoTitulo"]" Descripcion="@Textos["McSinPermisoTexto"]" />
+    }
+    else if (_clientes.Count == 0)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McVacioTitulo"]" Descripcion="@Textos["McVacioTexto"]" />
+    }
+    else
+    {
+        @if (_soloLectura)
+        {
+            <div class="mc-aviso-info" role="note" data-sin-permiso>
+                <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["McSinPermisoAviso"]</span>
+            </div>
+        }
+        <section class="mc-lista" aria-label="@Textos["McTitulo"]">
+            <div class="mc-barra"><BuscadorLista @bind-Valor="_busqueda" Placeholder="@Textos["McBuscar"]" /></div>
+            <FranjaEstado Opciones="_opciones" @bind-Valor="_estado" Recuentos="Recuentos" CifraDetras="true"
+                          TextoTodos="@Textos["McFranjaTodos"]" EtiquetaAccesible="@Textos["McFranjaEtiqueta"]" />
+            @if (Visibles.Count == 0)
+            {
+                <p class="mc-sub">@Textos["McSinResultados"]</p>
+            }
+            else
+            {
+                <table class="tabla-datos mc-tabla">
+                    <thead>
+                        <tr>
+                            <th scope="col">@Textos["McColCentro"]</th>
+                            <th scope="col">@Textos["McColVigencia"]</th>
+                            <th scope="col">@Textos["McColEstado"]</th>
+                            @if (!_soloLectura)
+                            {
+                                <th scope="col">@Textos["McColAcciones"]</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var (cliente, contratos) in Visibles)
+                        {
+                            <tr @key="cliente.TenantTceId" class="mc-grupo" data-cliente="@cliente.TenantTceId">
+                                <td colspan="@(_soloLectura ? 3 : 4)">
+                                    <div class="mc-grupo-fila">
+                                        <strong>@cliente.Cliente</strong>
+                                        <Badge Tono="TonoBadge.Neutro">@TextoConfirmacion(cliente.Confirmacion)</Badge>
+                                        <span class="mc-sub">@TextoNumContratos(cliente)</span>
+                                        <span class="mc-der">
+                                            @if (!_soloLectura && cliente.Confirmacion != ConfirmacionClienteTec.Confirmado)
+                                            {
+                                                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_enviando"
+                                                       OnClick="() => ConfirmarClienteAsync(cliente)">@Textos["McConfirmarCliente"]</Boton>
+                                            }
+                                        </span>
+                                    </div>
+                                </td>
+                            </tr>
+                            @foreach (var c in contratos)
+                            {
+                                <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado">
+                                    <td class="mc-celda-principal">@c.Centro</td>
+                                    <td class="mc-cifras">@Vigencia(c)</td>
+                                    <td><Badge Tono="TonoBadge.Neutro">@TextoEstado(c.Estado)</Badge></td>
+                                    @if (!_soloLectura)
+                                    {
+                                        <td class="mc-acciones">
+                                            @if (c.Estado == EstadoContratoTec.PendienteDeAceptar)
+                                            {
+                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. *@
+                                                var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando)"
+                                                       OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
+                                                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
+                                                @if (declinado)
+                                                {
+                                                    <span class="mc-celda-secundaria">@Textos["McConfirmaAntes"]</span>
+                                                }
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            }
+            <div class="mc-pie">
+                <span>@TextoPie</span>
+                @if (_cargadoA is { } hora)
+                {
+                    <span>@Textos["McDatosDeLas", hora.ToString("HH:mm")]</span>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+<DialogoConfirmacion Visible="@(_aAceptar is not null)" VisibleChanged="v => { if (!v) _aAceptar = null; }"
+                     Titulo="@Textos["McAceptarTitulo", _aAceptar?.Contrato.Centro ?? string.Empty]" Mensaje="@Textos["McAceptarMensaje"]"
+                     TextoBotonConfirmar="@Textos["McAceptarContrato"]" TextoBotonDescartar="@Textos["Cancelar"]"
+                     VarianteConfirmar="VarianteBoton.Primario" EnProgreso="_enviando" OnConfirmar="AceptarContratoAsync">
+    @if (_aAceptar is { } a)
+    {
+        <dl class="mc-datos">
+            <dt>@Textos["McDatoCliente"]</dt><dd>@a.Cliente.Cliente</dd>
+            <dt>@Textos["McDatoCentro"]</dt><dd>@a.Contrato.Centro</dd>
+            <dt>@Textos["McDatoVigencia"]</dt><dd class="mc-cifras">@Vigencia(a.Contrato)</dd>
+        </dl>
+    }
+</DialogoConfirmacion>
+</LimiteDeErrores>
+
+@code {
+    private IReadOnlyList<ClienteContratosTec>? _clientes;
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private bool _enviando;
+    private bool _soloLectura;
+    private DateTime? _cargadoA;
+    private string _busqueda = string.Empty;
+    private string? _estado;
+    private (ClienteContratosTec Cliente, ContratoAccesoTec Contrato)? _aAceptar;
+    private IReadOnlyList<OpcionFranjaEstado> _opciones = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _opciones =
+        [
+            new(Textos["McFranjaPendientes"], TonoBadge.Neutro, nameof(EstadoContratoTec.PendienteDeAceptar)),
+            new(Textos["McFranjaActivos"], TonoBadge.Neutro, nameof(EstadoContratoTec.Activo)),
+            new(Textos["McFranjaFinalizados"], TonoBadge.Neutro, nameof(EstadoContratoTec.Finalizado)),
+            new(Textos["McFranjaRechazados"], TonoBadge.Neutro, nameof(EstadoContratoTec.Rechazado)),
+        ];
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _errorCarga = false;
+        try
+        {
+            _clientes = await Contratos.ObtenerAsync();
+            var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
+            _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se han podido cargar los contratos de acceso del Tenant TEC.");
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private IEnumerable<ContratoAccesoTec> Todos => _clientes?.SelectMany(c => c.Contratos) ?? [];
+
+    private IReadOnlyDictionary<string, int> Recuentos => Todos
+        .GroupBy(c => c.Estado.ToString())
+        .ToDictionary(g => g.Key, g => g.Count());
+
+    /// <summary>Los Clientes con algún contrato que pasa la búsqueda (por Cliente o por Centro) y el filtro de estado.</summary>
+    private IReadOnlyList<(ClienteContratosTec Cliente, IReadOnlyList<ContratoAccesoTec> Contratos)> Visibles
+    {
+        get
+        {
+            var estados = SeleccionEstados.Separar(_estado);
+            var termino = _busqueda.Trim();
+            return (_clientes ?? [])
+                .Select(cliente => (cliente, (IReadOnlyList<ContratoAccesoTec>)cliente.Contratos
+                    .Where(c => estados.Count == 0 || estados.Contains(c.Estado.ToString()))
+                    .Where(c => termino.Length == 0
+                        || cliente.Cliente.Contains(termino, StringComparison.CurrentCultureIgnoreCase)
+                        || c.Centro.Contains(termino, StringComparison.CurrentCultureIgnoreCase))
+                    .ToList()))
+                .Where(g => g.Item2.Count > 0)
+                .ToList();
+        }
+    }
+
+    private string TextoPie
+    {
+        get
+        {
+            var n = Visibles.Sum(g => g.Contratos.Count);
+            return n == 1 ? Textos["McPie1"] : Textos["McPie", n];
+        }
+    }
+
+    private string TextoNumContratos(ClienteContratosTec cliente)
+    {
+        var n = cliente.Contratos.Count;
+        var texto = n == 1 ? Textos["McNumContratos1"].Value : Textos["McNumContratos", n].Value;
+        return cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
+    }
+
+    private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => confirmacion switch
+    {
+        ConfirmacionClienteTec.Confirmado => Textos["McClienteConfirmado"],
+        ConfirmacionClienteTec.Declinado => Textos["McClienteDeclinado"],
+        _ => Textos["McClienteSinConfirmar"],
+    };
+
+    private string TextoEstado(EstadoContratoTec estado) => estado switch
+    {
+        EstadoContratoTec.PendienteDeAceptar => Textos["McEstadoPendiente"],
+        EstadoContratoTec.Activo => Textos["McEstadoActivo"],
+        EstadoContratoTec.Suspendido => Textos["McEstadoSuspendido"],
+        EstadoContratoTec.Finalizado => Textos["McEstadoFinalizado"],
+        EstadoContratoTec.Cancelado => Textos["McEstadoCancelado"],
+        _ => Textos["McEstadoRechazado"],
+    };
+
+    private string Vigencia(ContratoAccesoTec c) => c.FechaFin is { } fin
+        ? Textos["McVigencia", PresentacionTenantTec.Fecha(c.FechaInicio), PresentacionTenantTec.Fecha(fin)]
+        : Textos["McVigenciaDesde", PresentacionTenantTec.Fecha(c.FechaInicio)];
+
+    private Task ConfirmarClienteAsync(ClienteContratosTec cliente) => DecidirAsync(
+        () => Contratos.ConfirmarClienteAsync(cliente.TenantTceId), "McErrorConfirmar",
+        r => r.ContratosAceptados switch
+        {
+            0 => Textos["McConfirmadoToast0", cliente.Cliente],
+            1 => Textos["McConfirmadoToast1", cliente.Cliente],
+            var n => Textos["McConfirmadoToast", cliente.Cliente, n],
+        });
+
+    private Task AceptarContratoAsync()
+    {
+        if (_aAceptar is not { } a)
+        {
+            return Task.CompletedTask;
+        }
+
+        return DecidirAsync(() => Contratos.AceptarContratoAsync(a.Contrato.ContratoAccesoId), "McErrorAceptar",
+            _ => Textos["McAceptadoToast", a.Contrato.Centro]);
+    }
+
+    private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError, Func<RespuestaDecisionTec, string> textoExito)
+    {
+        if (_enviando)
+        {
+            return;
+        }
+
+        _enviando = true;
+        try
+        {
+            var respuesta = await accion();
+            _aAceptar = null;
+            if (respuesta.Resultado == ResultadoAccionTec.Hecho)
+            {
+                Toasts.Mostrar(textoExito(respuesta), TonoToast.Exito);
+            }
+            else
+            {
+                // Quien no puede decidir (por ejemplo, el Administrador de un Operador CAE externo) se queda en solo lectura
+                // con el aviso de 1.5; el resto de fallos trae su motivo y la lista se recarga, que puede haber cambiado.
+                _soloLectura |= respuesta.SinPermisoParaDecidir;
+                Toasts.Mostrar(respuesta.Mensaje ?? Textos[claveError], TonoToast.Error);
+            }
+
+            await CargarAsync();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se ha podido completar la decisión sobre un contrato de acceso del Tenant TEC.");
+            Toasts.Mostrar(Textos[claveError], TonoToast.Error);
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+}

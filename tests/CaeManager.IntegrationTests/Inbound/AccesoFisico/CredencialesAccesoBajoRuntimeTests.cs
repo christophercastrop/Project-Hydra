@@ -227,6 +227,40 @@ public class CredencialesAccesoBajoRuntimeTests : IAsyncLifetime
         deY.Should().NotBe(Guid.Empty);
     }
 
+    /// <summary>
+    /// Decisiones n.º 12 y 13: tras regenerar (serie 2) y revocar, la emisión siguiente lleva la serie 3; la base admite series
+    /// mayores que uno para el mismo Trabajador. El otro Tenant TCE no ve esa historia: su primera credencial es la serie 1, y la
+    /// lectura de la pantalla solo devuelve las del Tenant propio.
+    /// </summary>
+    [Fact]
+    public async Task Tras_regenerar_y_revocar_la_emision_siguiente_toma_la_serie_siguiente_y_el_otro_Tenant_empieza_en_uno()
+    {
+        var primera = await EmitirAsync(_tceX, _usuarioX);
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var credencial = await contexto.CredencialesAcceso.SingleAsync(c => c.Id == primera);
+            credencial.Regenerar("Ana Pérez", "12345678Z", _usuarioX, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var credencial = await contexto.CredencialesAcceso.SingleAsync(c => c.Id == primera);
+            credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _usuarioX, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        var segunda = await EmitirAsync(_tceX, _usuarioX);
+        var deY = await EmitirAsync(_tceY, _usuarioY);
+
+        await using var lecturaX = Contexto(_tceX.Id, _usuarioX);
+        var propias = await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(lecturaX)
+            .ListarDeLosTrabajadoresAsync([_trabajador]);
+        propias.OrderBy(c => c.Serie).Select(c => (c.Id, c.Serie, c.Estado)).Should().Equal(
+            (primera, 2, EstadoCredencialAcceso.Revocada), (segunda, 3, EstadoCredencialAcceso.Emitida));
+        await using var lecturaY = Contexto(_tceY.Id, _usuarioY);
+        (await lecturaY.CredencialesAcceso.SingleAsync(c => c.Id == deY)).Serie.Should().Be(1, "la serie de X no se ve desde Y");
+    }
+
     [Fact]
     public async Task Regenerar_persiste_la_serie_nueva_con_el_token_de_version()
     {
@@ -283,11 +317,14 @@ public class CredencialesAccesoBajoRuntimeTests : IAsyncLifetime
         (await Insertar(_tecT.Id, 1, "Rota", null, false)).Should().Be("CK_CredencialesAcceso_EstadoValido");
     }
 
+    // Como EmitirCredencialCommandHandler: la serie anterior sale del repositorio, bajo runtime y con la RLS del Tenant TCE.
     private async Task<Guid> EmitirAsync(Tenant tce, Guid usuario)
     {
         await using var contexto = Contexto(tce.Id, usuario);
+        var serieAnterior = await new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(contexto)
+            .ObtenerUltimaSerieDelTrabajadorAsync(_tecT.Id, _trabajador);
         var credencial = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow);
+            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior);
         contexto.CredencialesAcceso.Add(credencial);
         await contexto.SaveChangesAsync();
         return credencial.Id;
