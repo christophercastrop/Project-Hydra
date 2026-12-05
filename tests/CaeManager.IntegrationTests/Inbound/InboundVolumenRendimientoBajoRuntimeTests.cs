@@ -2,7 +2,6 @@ using System.Diagnostics;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
-using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
@@ -84,19 +83,15 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
 
-        // La línea Inbound del Producto Contratado, con el rol propietario como la escriben los tests de integración: sin ella el
-        // gate DN-7 niega al Tenant TCE toda lectura entre Tenants (la siembra de Development no la escribe).
+        // La línea Inbound del Producto Contratado, con la misma llamada que Program.cs, después de la siembra que crea el Tenant
+        // TCE: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants.
         using var ambito = Arnes.Servicios.CreateScope();
         await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-        using (AmbitoTenantExplicito.Establecer(Siembra.TenantTceId))
-        {
-            var ahora = DateTime.UtcNow;
-            bootstrap.ProductosContratados.Add(ProductoContratado.Contratar(
-                LineaProductoContratado.Inbound, "cus_VolumenDePrueba", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
-                vigenteDesdeUtc: ahora.AddDays(-1), ahoraUtc: ahora, declaraSoloInbound: true));
-            await bootstrap.SaveChangesAsync();
-        }
+        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
+
+    /// <summary>El almacén en memoria de la siembra: lo que se guardó de los documentos de los Tenants TEC.</summary>
+    internal AlmacenDeSiembraInboundEnMemoria Almacen { get; } = new();
 
     /// <summary>Lo que la siembra registró en la primera pasada: sin avisos de «no repone» ni de lo omitido, que serían una siembra a medias.</summary>
     internal LoggerQueCaptura RegistroDeLaPrimeraPasada { get; } = new();
@@ -107,7 +102,7 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         var sp = ambito.ServiceProvider;
         return (await InboundVolumenSeeder.SeedAsync(
             sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-            sp.GetRequiredService<IUserStore<ApplicationUser>>(), Configuracion, EntornoDePrueba.Desarrollo,
+            sp.GetRequiredService<IUserStore<ApplicationUser>>(), Almacen, Configuracion, EntornoDePrueba.Desarrollo,
             logger ?? NullLogger.Instance))!;
     }
 
@@ -168,11 +163,16 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Consentimientos sin revocar"].Should().Be(
             Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Count(PerfilVolumenInbound.ConsentimientoVigente));
         primera["Confirmaciones del Tenant TCE"].Should().Be(PerfilVolumenInbound.TenantsTec);
-        primera["Autorizaciones M1"].Should().Be(0, "desde B-09a2 la autorización M1 no da lectura y la siembra no la concede");
+        primera["Autorizaciones M1"].Should().Be(PerfilVolumenInbound.ContratosLeidos,
+            "una M1 por contrato de cada Tenant TEC con el consentimiento vigente: lo que el menú y Requerimientos del Tenant TEC leen hasta B-09b; no da lectura");
+        primera["Líneas Inbound"].Should().Be(1, "el Tenant TCE tiene la línea Inbound del Producto Contratado, o su Gestora CAE no abre la cola");
         primera["Trabajadores de los Tenants TEC"].Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
-        primera["Documentos de los Tenants TEC"].Should().Be(
-            PerfilVolumenInbound.TenantsTec * (PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count
-                                              + PerfilVolumenInbound.TiposDeEmpresa.Count));
+        var documentosDeLosTec = PerfilVolumenInbound.TenantsTec * (
+            PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count + PerfilVolumenInbound.TiposDeEmpresa.Count);
+        primera["Documentos de los Tenants TEC"].Should().Be(documentosDeLosTec);
+        primera["Documentos de los Tenants TEC con archivo"].Should().Be(documentosDeLosTec, "todo documento original tiene su archivo de prueba");
+        fixture.Almacen.Archivos.Should().HaveCount(documentosDeLosTec, "un fichero por documento, sin duplicados tras la segunda pasada");
+        fixture.Almacen.Archivos.Values.Should().OnlyContain(b => b.Length > 0);
         primera["Historial de vigencia"].Should().Be(1, "el primer contrato lleva el cambio de fin que da la siembra del Tenant TCE por hecha");
         primera["Asignaciones vigentes"].Should().Be(PerfilVolumenInbound.Asignaciones);
         segunda.Should().BeEquivalentTo(primera, "la segunda pasada no escribe nada");
@@ -331,6 +331,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             ["Requisitos de las plantillas"] = await db.RequisitosPlantilla.CountAsync(),
             ["Historial de vigencia"] = await db.HistorialVigenciaContratos.CountAsync(),
             ["Asignaciones de cartera"] = await db.AsignacionesCartera.CountAsync(),
+            ["Líneas Inbound"] = await db.ProductosContratados.CountAsync(p => p.Linea == LineaProductoContratado.Inbound),
         });
 
         recuentos["Consentimientos"] = 0;
@@ -341,6 +342,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         recuentos["Empresas de los Tenants TEC"] = 0;
         recuentos["Trabajadores de los Tenants TEC"] = 0;
         recuentos["Documentos de los Tenants TEC"] = 0;
+        recuentos["Documentos de los Tenants TEC con archivo"] = 0;
         var tce = fixture.Siembra.TenantTceId;
         foreach (var tec in fixture.Siembra.TenantsTecIds)
         {
@@ -355,6 +357,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             recuentos["Empresas de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Empresas.CountAsync());
             recuentos["Trabajadores de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Trabajadores.CountAsync());
             recuentos["Documentos de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Documentos.CountAsync());
+            recuentos["Documentos de los Tenants TEC con archivo"] += await EnTenantAsync(
+                tec, db => db.Documentos.CountAsync(d => d.ArchivoUrl != null));
         }
 
         // Las cuentas y sus roles no cuelgan de un Tenant que las lea con RLS: se cuentan con el contexto de bootstrap por el

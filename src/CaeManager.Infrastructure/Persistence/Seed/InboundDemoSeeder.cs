@@ -444,7 +444,7 @@ public static class InboundDemoSeeder
     /// los ficheros del almacén de un Tenant, como con cualquier Documento que se suba a mano en él.
     /// </para>
     /// </summary>
-    private static async Task AdjuntarArchivosDePruebaAsync(
+    internal static async Task AdjuntarArchivosDePruebaAsync(
         CaeManagerDbContext db, IFileStorageService almacen, Guid tenantId, CancellationToken cancellationToken)
     {
         var sinArchivo = await db.Documentos
