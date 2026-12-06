@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
+using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Tests.Clientes;
@@ -542,20 +543,87 @@ public class AlertasEnRevisionIaTests
         escenario.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 
-    private static (ResolverRevisionIaDocumentoCommandHandler Handler, AuditoriaExtraccionIa Auditoria) ResolverConAuditoria(
-        Escenario escenario, Documento documento, RevisionIaDocumento revision, IAlcanceDatosService alcance)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Descartar_un_documento_de_vehiculo_o_proyecto_requiere_la_vision_total_de_la_cola(bool deVehiculo)
     {
-        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
-        var auditoria = AuditoriaExtraccionIa.Crear(
-            new string('a', AuditoriaExtraccionIa.LongitudHash), "Formación", "prueba", 1, null, null, 2, 65, null, documento.Id);
-        auditorias.Agregar(auditoria);
-        revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+        var escenario = new Escenario();
+        var propietarioId = Guid.NewGuid();
+        var tipoId = Guid.NewGuid();
+        var documento = deVehiculo
+            ? Documento.DeVehiculo(propietarioId, tipoId, FechaLeida, VigenciaDocumento.NoCaduca)
+            : Documento.DeProyecto(propietarioId, tipoId, FechaLeida, VigenciaDocumento.NoCaduca);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 62, "Formación", FechaLeida, null, true, "Confianza baja (62%)");
+        escenario.Revisiones.Agregar(revision);
         var documentos = new DocumentosQueryContextFalso();
         documentos.ListaDocumentos.Add(documento);
+        documentos.ListaRevisionesIaDocumento.Add(revision);
+        var (auditorias, auditoria) = VincularAuditoria(revision);
+
+        Task<Result> DescartarCon(IAlcanceDatosService alcance) => new ResolverRevisionIaDocumentoCommandHandler(
+            escenario.Revisiones, escenario.Aprobaciones, auditorias, documentos, alcance,
+            new CurrentUserServiceFalso(Guid.NewGuid()), escenario.UnitOfWork)
+            .Handle(new ResolverRevisionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        var carteraAcotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            trabajadorIdsVisibles: [Guid.NewGuid()], vehiculoIdsVisibles: [propietarioId]);
+        ColaRevisionIa.Pendientes(documentos, await carteraAcotada.ObtenerTrabajadorIdsVisiblesAsync()).Count().Should().Be(0);
+        var fueraDeCola = await DescartarCon(carteraAcotada);
+        fueraDeCola.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        revision.Resuelta.Should().BeFalse();
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+
+        var visionTotal = new AlcanceDatosServiceFalso();
+        ColaRevisionIa.Pendientes(documentos, await visionTotal.ObtenerTrabajadorIdsVisiblesAsync()).Count().Should().Be(1);
+        var enCola = await DescartarCon(visionTotal);
+        enCola.EsExitoso.Should().BeTrue();
+        revision.Resuelta.Should().BeTrue();
+        escenario.Aprobaciones.Aprobaciones.Should().ContainSingle(a => a.DocumentoId == documento.Id);
+        auditoria.DecisionHumana.Should().Be(DecisionHumanaIa.DescartadaManual);
+        escenario.UnitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Descartar_una_revision_ya_resuelta_sin_documento_responde_no_encontrada()
+    {
+        var escenario = new Escenario();
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 62, "Formación", FechaLeida, null, true, "Confianza baja (62%)");
+        revision.Resolver();
+        escenario.Revisiones.Agregar(revision);
+        var (handler, auditoria) = ResolverConAuditoria(escenario, null, revision, new AlcanceDatosServiceFalso());
+
+        var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private static (ResolverRevisionIaDocumentoCommandHandler Handler, AuditoriaExtraccionIa Auditoria) ResolverConAuditoria(
+        Escenario escenario, Documento? documento, RevisionIaDocumento revision, IAlcanceDatosService alcance)
+    {
+        var (auditorias, auditoria) = VincularAuditoria(revision);
+        var documentos = new DocumentosQueryContextFalso();
+        if (documento is not null) documentos.ListaDocumentos.Add(documento);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
             escenario.Revisiones, escenario.Aprobaciones, auditorias, documentos, alcance,
             new CurrentUserServiceFalso(Guid.NewGuid()), escenario.UnitOfWork);
         return (handler, auditoria);
+    }
+
+    private static (AuditoriaExtraccionIaRepositorioFalso Repositorio, AuditoriaExtraccionIa Auditoria) VincularAuditoria(
+        RevisionIaDocumento revision)
+    {
+        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
+        var auditoria = AuditoriaExtraccionIa.Crear(
+            new string('a', AuditoriaExtraccionIa.LongitudHash), "Formación", "prueba", 1, null, null, 2, 65, null, revision.DocumentoId);
+        auditorias.Agregar(auditoria);
+        revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+        return (auditorias, auditoria);
     }
 
     [Fact]
