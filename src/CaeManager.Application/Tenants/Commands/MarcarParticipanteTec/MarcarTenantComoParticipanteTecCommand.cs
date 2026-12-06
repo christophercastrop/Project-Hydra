@@ -4,6 +4,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
+using FluentValidation;
 using MediatR;
 
 namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
@@ -18,34 +19,72 @@ namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 /// runtime cambie la columna.
 ///
 /// <para>
-/// <b>Autorización</b>, como <c>ContratarLineaInboundCommand</c>: solo dentro de una Sesión Privilegiada con la capacidad
-/// <see cref="CapacidadPrivilegio.Aprovisionamiento"/> sobre el Tenant activo, con camino de escritura y sin impersonación.
-/// Nunca el rol efectivo: un Administrador del propio Tenant no se pone el marcador. Por ser
-/// <see cref="IComandoDeAprovisionamiento"/>, el handler escribe como <c>cae_app_aprovisionamiento</c>, que solo puede
-/// actualizar esa columna de <c>Tenants</c> (GRANT por columna de la migración de D3).
+/// <b>CIF del Tenant propietario</b> (DN-1, decisión de Chris del 2026-12-05, opción 1): al marcarlo, el Actor de Plataforma
+/// TALVEG declara el CIF o NIF del Tenant propietario, que teclea y verifica él, y el comando lo escribe en
+/// <c>CifsPropietarioTenant</c>, la fila por la que un contrato de acceso se vincula después al Tenant TEC por su CIF. Marca y
+/// CIF van en una sola transacción (<see cref="ITransaccionDeComando"/>): si el CIF ya consta como el de otro Tenant
+/// propietario (índice único de <c>Cif</c>, DM-5) o este Tenant ya tiene uno declarado, el comando falla y no guarda nada, ni
+/// la marca ni el CIF. La unicidad la decide la base, no una lectura: <c>cae_app_aprovisionamiento</c> no lee la tabla.
+/// Un Tenant ya marcado sin CIF (los anteriores a esta decisión; no hay relleno masivo) recibe el CIF con el mismo comando;
+/// uno ya marcado y con CIF falla, porque cambiar el CIF ya declarado no tiene regla de producto. La auditoría de la
+/// verificación (qué Tenant, quién y cuándo; el CIF va enmascarado, nunca en claro) es el registro «Creado» de
+/// <c>CifPropietarioTenant</c> que <c>AuditoriaInterceptor</c> escribe en la misma transacción, con el Actor real y la vía
+/// de la Sesión Privilegiada, como el resto de comandos de Plataforma.
 /// </para>
 ///
 /// <para>
-/// Sin inverso, sin endpoint y sin pantalla en este incremento: se invoca desde el aprovisionamiento. Idempotente: marcar
-/// un Tenant ya marcado no escribe nada. No comprueba que el Tenant no sea el de plataforma: la Sesión Privilegiada no se
-/// abre sobre él (ReglaTenantObjetivoAjeno).
+/// <b>Autorización</b>, como <c>ContratarLineaInboundCommand</c>: solo dentro de una Sesión Privilegiada con la capacidad
+/// <see cref="CapacidadPrivilegio.Aprovisionamiento"/> sobre el Tenant activo, con camino de escritura y sin impersonación.
+/// Nunca el rol efectivo: un Administrador del propio Tenant no se pone el marcador ni declara su CIF. Por ser
+/// <see cref="IComandoDeAprovisionamiento"/>, el handler escribe como <c>cae_app_aprovisionamiento</c>, que solo puede
+/// actualizar esa columna de <c>Tenants</c> (GRANT por columna de la migración de D3) e insertar en
+/// <c>CifsPropietarioTenant</c> la fila del Tenant del contexto firmado (política
+/// <c>aprovisionamiento_declara_cif_del_tenant</c>).
+/// </para>
+///
+/// <para>
+/// Sin inverso, sin endpoint y sin pantalla en este incremento: se invoca desde el aprovisionamiento. No comprueba que el
+/// Tenant no sea el de plataforma: la Sesión Privilegiada no se abre sobre él (ReglaTenantObjetivoAjeno).
 /// </para>
 /// </summary>
+/// <param name="CifPropietario">El CIF o NIF del Tenant propietario que declara el Actor de Plataforma TALVEG.</param>
 [AreaDelEncargo("Tenants")]
-public record MarcarTenantComoParticipanteTecCommand : ICommand, IComandoDeAprovisionamiento;
+public record MarcarTenantComoParticipanteTecCommand(string CifPropietario) : ICommand, IComandoDeAprovisionamiento;
+
+public class MarcarTenantComoParticipanteTecCommandValidator : AbstractValidator<MarcarTenantComoParticipanteTecCommand>
+{
+    public MarcarTenantComoParticipanteTecCommandValidator()
+    {
+        RuleFor(c => c.CifPropietario)
+            .Must(CifPropietarioTenant.EsValido)
+            .WithMessage(ErroresMarcarParticipanteTec.CifNoValido.Mensaje);
+    }
+}
 
 public static class ErroresMarcarParticipanteTec
 {
     public static readonly Error NoAutorizado = Error.Crear(
         "ParticipanteTec.NoAutorizado",
         "Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede marcarla como empresa contratista participante.");
+
+    public static readonly Error CifNoValido = Error.Crear(
+        "ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido de la organización.");
+
+    public static readonly Error CifYaDeclarado = Error.Crear(
+        "ParticipanteTec.CifYaDeclarado",
+        "Ese CIF ya consta como el de una organización. No se ha guardado nada.");
+
+    public static readonly Error CifYaDeclaradoEnLaOrganizacion = Error.Crear(
+        "ParticipanteTec.CifYaDeclaradoEnLaOrganizacion",
+        "Esta organización ya tiene un CIF declarado y no se puede cambiar desde aquí. No se ha guardado nada.");
 }
 
 public class MarcarTenantComoParticipanteTecCommandHandler(
     ITenantActual tenantActual,
     ISesionPrivilegiadaActual sesionPrivilegiadaActual,
     ITenantRepository tenantRepository,
-    IUnitOfWork unitOfWork)
+    ICifPropietarioTenantRepository cifsPropietario,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<MarcarTenantComoParticipanteTecCommand, Result>
 {
     public async Task<Result> Handle(MarcarTenantComoParticipanteTecCommand request, CancellationToken cancellationToken)
@@ -62,20 +101,36 @@ public class MarcarTenantComoParticipanteTecCommandHandler(
             || sesion.UsuarioSimuladoId is not null)
             return Result.Fallo(ErroresMarcarParticipanteTec.NoAutorizado);
 
-        // El mismo error si el Tenant ya no está: quien llega aquí ya tiene la sesión sobre él, y no hay nada que marcar.
-        // La fila que se escribe tiene que ser la del Tenant de la elevación de Aprovisionamiento abierta: Tenants no
-        // tiene RLS y el GRANT UPDATE ("EsParticipanteTec") a cae_app_aprovisionamiento no limita por fila, así que la
-        // base no impide marcar otro Tenant. Lo impide esta comparación, que falla cerrado; el Tenant activo es una
-        // coordenada de contexto, no autoridad.
-        var tenant = await tenantRepository.ObtenerPorIdAsync(tenantId, cancellationToken);
-        if (tenant is null || tenant.Id != sesion.TenantObjetivoId)
-            return Result.Fallo(ErroresMarcarParticipanteTec.NoAutorizado);
+        // Se repite lo del validador: el handler no depende de que el pipeline lo haya ejecutado, y el dominio lanza en
+        // vez de devolver un fallo.
+        if (!CifPropietarioTenant.EsValido(request.CifPropietario))
+            return Result.Fallo(ErroresMarcarParticipanteTec.CifNoValido);
 
-        if (tenant.EsParticipanteTec)
-            return Result.Exito();
+        // La lectura va dentro de la operación: ITransaccionDeComando puede repetirla en un reintento.
+        return await transaccion.EjecutarAsync(async ct =>
+        {
+            // El mismo error si el Tenant ya no está: quien llega aquí ya tiene la sesión sobre él, y no hay nada que
+            // marcar. La fila que se escribe tiene que ser la del Tenant de la elevación de Aprovisionamiento abierta:
+            // Tenants no tiene RLS y el GRANT UPDATE ("EsParticipanteTec") a cae_app_aprovisionamiento no limita por fila,
+            // así que la base no impide marcar otro Tenant. Lo impide esta comparación, que falla cerrado; el Tenant activo
+            // es una coordenada de contexto, no autoridad. El CIF sí lo acota la base: la política de INSERT de
+            // CifsPropietarioTenant solo admite la fila del Tenant del contexto firmado.
+            var tenant = await tenantRepository.ObtenerPorIdAsync(tenantId, ct);
+            if (tenant is null || tenant.Id != sesion.TenantObjetivoId)
+                return Result.Fallo(ErroresMarcarParticipanteTec.NoAutorizado);
 
-        tenant.MarcarComoParticipanteTec();
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito();
+            if (!tenant.EsParticipanteTec)
+                tenant.MarcarComoParticipanteTec();
+
+            // Un solo guardado para la marca, el CIF y sus registros de auditoría. Si una clave única lo rechaza, el
+            // fallo hace que ITransaccionDeComando deshaga y vacíe el contexto: la marca tampoco queda.
+            return await cifsPropietario.GuardarDeclarandoAsync(
+                    CifPropietarioTenant.Declarar(tenant.Id, request.CifPropietario), ct) switch
+            {
+                ResultadoDeclaracionCifPropietario.Declarado => Result.Exito(),
+                ResultadoDeclaracionCifPropietario.CifYaDeclarado => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclarado),
+                _ => Result.Fallo(ErroresMarcarParticipanteTec.CifYaDeclaradoEnLaOrganizacion),
+            };
+        }, cancellationToken);
     }
 }

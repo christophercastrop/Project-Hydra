@@ -286,6 +286,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             (_consentimiento, _confirmacion) = (consentimiento.Id, confirmacion.Id);
         }
+
+        // Las asignaciones nacen pendientes: el Tenant TCE las confirma para que den lectura (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -608,11 +611,22 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
             // TCE los calcula la función con la condición de X-1.
             ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
+            // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): el contrato y su Version; el Tenant TCE, el
+            // Usuario y el CIF los toma la función.
+            ["app_inbound_vincular_contrato_por_cif"] = "p_contrato uuid, p_version uuid",
+            // Predicado del atajo (DN-1 (a)): solo el contrato de referencia; devuelve un booleano.
+            ["app_inbound_tenant_tec_elegible_para_contrato"] = "p_referencia uuid",
+            // Asignaciones confirmables, PR 2: la decisión del Tenant TCE sobre una asignación de su contrato y el cupo que lee el
+            // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
+            ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
+            ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
         };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
             "app_inbound_nuevo_id", "app_inbound_lectura_del_contrato", "app_inbound_documentos_del_contrato",
+            // La regla de elegibilidad del Tenant TEC que comparten el vínculo por CIF y el predicado del atajo.
+            "app_inbound_tenant_tec_elegible",
         };
         funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
 
@@ -705,6 +719,10 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
+    [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
+    [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
+    [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
+    [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

@@ -44,4 +44,12 @@ public interface IPlataformaWriter
     /// sigue exigiendo su propio contrato el día que haga falta.
     /// </summary>
     void AnadirConcesion(ConcesionPrivilegio concesion);
+
+    /// <summary>
+    /// Añade una fila de auditoría de plataforma ya construida por <see cref="RegistroAuditoriaPlataforma.Registrar"/>.
+    /// Solo se añade: la tabla no admite reescritura ni borrado, y la base exige que el actor sea la identidad del
+    /// contexto RLS firmado con AdminPlataforma global vigente. Hoy la escribe solo
+    /// <c>RotarClaveFirmaCredencialesCommand</c> (O0-2).
+    /// </summary>
+    void AnadirRegistroAuditoria(RegistroAuditoriaPlataforma registro);
 }

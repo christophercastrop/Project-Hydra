@@ -201,6 +201,37 @@ public class RequisitosOla1Tests
         equivalencia.Activa.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(OrigenRequisito.LegalN1, NivelExigencia.N1)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N1)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N1)]
+    public void Una_equivalencia_no_recae_en_un_requisito_de_nivel_N1_sea_cual_sea_su_origen(OrigenRequisito origen, NivelExigencia nivelBase)
+    {
+        var n1 = Requisito(origen, nivelBase);
+        n1.NivelOrigen.Should().Be(NivelExigencia.N1, "control: el requisito es N1");
+
+        EquivalenciaDocumental.AdmiteEquivalencias(n1).Should().BeFalse();
+        FluentActions.Invoking(() => EquivalenciaDocumental.Crear(Tipo(), n1))
+            .Should().Throw<InvalidOperationException>().WithMessage("*N1*");
+    }
+
+    [Theory]
+    [InlineData(OrigenRequisito.PropioTenant, null, NivelExigencia.N3)]
+    [InlineData(OrigenRequisito.ExigenciaN3, null, NivelExigencia.N3)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N2, NivelExigencia.N2)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N2, NivelExigencia.N2)]
+    public void Una_equivalencia_si_recae_en_un_requisito_de_nivel_N2_o_N3(
+        OrigenRequisito origen, NivelExigencia? nivelBase, NivelExigencia nivelEsperado)
+    {
+        var requisito = Requisito(origen, nivelBase);
+        requisito.NivelOrigen.Should().Be(nivelEsperado, "control: el nivel que se prueba");
+
+        EquivalenciaDocumental.AdmiteEquivalencias(requisito).Should().BeTrue();
+        var certificado = Tipo();
+        EquivalenciaDocumental.Crear(certificado, requisito).Should()
+            .Match<EquivalenciaDocumental>(e => e.TipoDocumentoId == certificado.Id && e.RequisitoId == requisito.Id && e.Activa);
+    }
+
     [Fact]
     public void El_tipo_del_propio_requisito_no_es_una_equivalencia()
     {

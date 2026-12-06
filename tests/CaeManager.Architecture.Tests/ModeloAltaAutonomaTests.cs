@@ -43,7 +43,8 @@ public class ModeloAltaAutonomaTests
         cif.GetForeignKeys().Should().ContainSingle(f => f.PrincipalEntityType.ClrType == typeof(Tenant)
             && f.DeleteBehavior == DeleteBehavior.Cascade, "borrar un Tenant no deja su NIF huérfano");
         typeof(CifPropietarioTenant).IsAssignableTo(typeof(CaeManager.Domain.Common.EntidadConTenant)).Should().BeFalse(
-            "sin filtro de Tenant ni política de aislamiento: la tabla está cerrada a todos los roles de la aplicación");
+            "sin filtro de Tenant ni política de aislamiento: ningún rol de la aplicación la lee, y la única vía de escritura, " +
+            "abierta por DN-1, es el INSERT de cae_app_aprovisionamiento de la fila de su Tenant");
         cif.GetDeclaredQueryFilters().Should().BeEmpty();
     }
 
@@ -86,7 +87,9 @@ public class ModeloAltaAutonomaTests
         up.Should().Contain(
             $"REVOKE ALL ON TABLE public.\"{tabla}\" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;");
         Regex.IsMatch(up, $@"GRANT\s[^;]*public\.""{tabla}""", RegexOptions.IgnoreCase)
-            .Should().BeFalse("ningún rol de la aplicación tiene permiso hasta que el registro abra su vía de acceso");
+            .Should().BeFalse("la migración de A1 no concede ningún permiso: las vías de acceso se abren después, en su propia " +
+                "migración (para CifsPropietarioTenant, DN-1 abrió solo el INSERT de cae_app_aprovisionamiento de la fila de su " +
+                "Tenant; la lectura sigue cerrada a todos los roles de la aplicación)");
         Regex.IsMatch(up, $@"CREATE\s+POLICY\s+\w+\s+ON\s+public\.""{tabla}""", RegexOptions.IgnoreCase)
             .Should().BeFalse("sin políticas: con FORCE, ni el rol que tuviera un permiso vería una fila");
     }

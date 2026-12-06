@@ -618,7 +618,7 @@ public class RegistrosAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(tce.Id, usuario))
         {
             var credencial = CredencialAcceso.Emitir(
-                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow);
+                new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), usuario, DateTime.UtcNow, serieAnterior: null);
             contexto.CredencialesAcceso.Add(credencial);
             await contexto.SaveChangesAsync();
             return (lugar, credencial.Id);

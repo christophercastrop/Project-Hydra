@@ -12,7 +12,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
 /// Subida del Tenant TEC a un requerimiento con datos reales (demo Inbound, P2). La pantalla manda el Id del requerimiento;
-/// aquí se busca su trío en <see cref="ObtenerRequerimientosTecQuery"/> y se manda a
+/// aquí se busca su clave (contrato de acceso, tipo de documento, sujeto) en <see cref="ObtenerRequerimientosTecQuery"/> y se manda a
 /// <see cref="SubirDocumentoRequerimientoTecCommand"/>, que lo revalida entero en el servidor: el Id no es autoridad.
 ///
 /// <para>
@@ -51,7 +51,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         try
         {
             resultado = await mediator.Send(new SubirDocumentoRequerimientoTecCommand(
-                requerimiento.ContratoAccesoId, requerimiento.RequisitoId, requerimiento.Sujeto, requerimiento.SujetoId,
+                requerimiento.ContratoAccesoId, requerimiento.TipoDocumentoId, requerimiento.Sujeto, requerimiento.SujetoId,
                 solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios), ct);
         }
         catch (ValidationException validacion)

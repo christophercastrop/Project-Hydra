@@ -125,11 +125,12 @@ src/CaeManager.Web/Features/Bandeja/TipoItemBandejaUi.cs :: TipoItemBandeja = 63
 src/CaeManager.Web/Features/Bandeja/TipoItemBandejaUi.cs :: TipoItemBandejaUi = 1
 src/CaeManager.Web/Features/BusquedaGlobal/CoberturaDePaleta.cs :: bandeja = 1
 src/CaeManager.Web/Features/Centros/Components/AcordeonAsignacionesCentro.razor :: Bandeja = 1
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: bandeja = 10
 src/CaeManager.Web/Features/Comunicaciones/Components/FilaConversacion.razor :: bandeja = 14
 src/CaeManager.Web/Features/Comunicaciones/Components/FilaMensajeBuzonPersonal.razor :: bandeja = 11
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: (nombre de fichero) = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: CambiarPaginaBandejaAsync = 2
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: bandeja = 96
+src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: bandeja = 86
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: (nombre de fichero) = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: Bandeja = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: CambiarPaginaBandejaAsync = 1
@@ -171,19 +172,29 @@ src/CaeManager.Web/Features/Documentos/Pages/Documentos.razor :: Bandeja = 1
 
 # Núcleo Comunicaciones: bandeja de entrada del correo, no Mi trabajo.
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: VolverABandejaAsync = 1
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: VolverBandeja = 1
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: VolverBandeja = 1
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: VolverABandejaAsync = 1
 src/CaeManager.Web/Features/Comunicaciones/Recursos/TextosListaConversaciones.resx :: bandeja = 1
 # IN-41: bandeja de salida transaccional (outbox) de eventos de dominio. Otro sentido, técnico e interno: no es Mi trabajo ni la bandeja de entrada del correo, y no tiene rótulo ni ruta en pantalla.
 src/CaeManager.Application/BandejaSalida/IBandejaSalidaEventos.cs :: (nombre de fichero) = 1
 src/CaeManager.Application/BandejaSalida/IBandejaSalidaEventos.cs :: BandejaSalida = 1
 src/CaeManager.Application/BandejaSalida/IBandejaSalidaEventos.cs :: IBandejaSalidaEventos = 1
+# IN-42: lectura de las claves ya registradas en la bandeja de salida (outbox) para que el servicio diario de caducidades no duplique hechos; mismo sentido técnico que IN-41, sin rótulo ni ruta.
+src/CaeManager.Application/BandejaSalida/IClavesDeBandejaSalida.cs :: (nombre de fichero) = 1
+src/CaeManager.Application/BandejaSalida/IClavesDeBandejaSalida.cs :: BandejaSalida = 1
+src/CaeManager.Application/BandejaSalida/IClavesDeBandejaSalida.cs :: IClavesDeBandejaSalida = 1
 src/CaeManager.Application/BandejaSalida/IEventoDominio.cs :: (nombre de fichero) = 1
 src/CaeManager.Application/BandejaSalida/IEventoDominio.cs :: BandejaSalida = 1
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: BandejaSalida = 1
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: EventoBandejaSalidaLeido = 2
 src/CaeManager.Application/BandejaSalida/ISuscriptorEventoBandejaSalida.cs :: ISuscriptorEventoBandejaSalida = 1
+# IN-42: el servicio diario de caducidades de Inbound registra DocumentoCaducado y DocumentoPorVencer en la bandeja de salida (outbox): bandeja de salida técnica, no Mi trabajo ni la bandeja de entrada del correo.
+src/CaeManager.Application/Inbound/Caducidades/EmisorCaducidadesInbound.cs :: BandejaSalida = 1
+src/CaeManager.Application/Inbound/Caducidades/EmisorCaducidadesInbound.cs :: IBandejaSalidaEventos = 1
+src/CaeManager.Application/Inbound/Caducidades/EmisorCaducidadesInbound.cs :: IClavesDeBandejaSalida = 1
+src/CaeManager.Application/Inbound/Caducidades/EmisorCaducidadesInbound.cs :: bandejaSalida = 2
+src/CaeManager.Application/Inbound/Caducidades/EventosDeCaducidad.cs :: BandejaSalida = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: BandejaSalida = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CerrarContratoAcceso/CerrarContratoAccesoCommand.cs :: bandejaSalida = 2
@@ -203,6 +214,12 @@ src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: BandejaSa
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: EventoBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: EventosBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: IBandejaSalidaEventos = 1
+# IN-42: implementación de IClavesDeBandejaSalida (lectura de las claves de idempotencia ya registradas en la bandeja de salida).
+src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: (nombre de fichero) = 1
+src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: BandejaSalida = 2
+src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: ClavesDeBandejaSalida = 1
+src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: EventosBandejaSalida = 1
+src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: IClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: BandejaSalida = 3
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: DespachadorBandejaSalida = 2
@@ -219,11 +236,13 @@ src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalidaHostedServic
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalidaHostedService.cs :: DespachadorBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalidaHostedService.cs :: DespachadorBandejaSalidaHostedService = 2
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalidaHostedService.cs :: bandeja = 3
-src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 4
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 6
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalidaEventos = 1
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalidaHostedService = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IBandejaSalidaEventos = 1
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: BandejaSalida = 4
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventoBandejaSalida = 2
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventosBandejaSalida = 1

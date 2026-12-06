@@ -453,7 +453,7 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador) =>
         CredencialAcceso.Emitir(new CredencialAcceso.Sujeto(tenantOrigen, trabajador, "Trabajador ficticio", "00000000T"),
-            _porteroTce, DateTime.UtcNow.AddDays(-20));
+            _porteroTce, DateTime.UtcNow.AddDays(-20), serieAnterior: null);
 
     private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
         "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);

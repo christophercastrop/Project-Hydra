@@ -69,6 +69,9 @@
   <data name="NoValidaDescripcion" xml:space="preserve">
     <value>Torna-la a llegir. Si es repeteix, consulta-ho a coordinació.</value>
   </data>
+  <data name="SoloSalidaDescripcion" xml:space="preserve">
+    <value>{0} té una entrada oberta en aquest Centre. Amb aquesta credencial no pot entrar, però pots registrar-ne la sortida.</value>
+  </data>
   <data name="DatoNombre" xml:space="preserve">
     <value>Nom</value>
   </data>

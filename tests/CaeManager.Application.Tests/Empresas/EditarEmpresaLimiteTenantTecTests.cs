@@ -27,7 +27,7 @@ public class EditarEmpresaLimiteTenantTecTests
 
     private Task<Result> Ejecutar(Guid? tenantActivo, IOutboundCerradoTenantTec limite, params Guid[] clienteIds) =>
         new EditarEmpresaCommandHandler(_repo, new RelacionesVacias(), new Documentos.EmpresasQueryContextFalso(), null!,
-                new AlcanceDatosServiceFalso(), _unidad, new TenantActualFijo(tenantActivo), limite)
+                new AlcanceDatosServiceFalso(), _unidad, new TenantActualFijo(tenantActivo), limite, new UsoCifEmpresaContratistaEnMemoria())
             .Handle(new EditarEmpresaCommand(_empresa.Id, "Empresa de prueba renombrada", "B12345674", clienteIds,
                 Version: _empresa.Version), default);
 

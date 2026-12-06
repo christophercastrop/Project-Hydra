@@ -115,6 +115,20 @@ internal sealed class GrafoDeLlamadasIl
     }
 
     /// <summary>
+    /// Métodos analizados cuyo propio cuerpo IL referencia <paramref name="objetivo"/>: los llamantes directos, sin
+    /// transitividad ni despacho por interfaz. Un <c>async</c>, una lambda o una función local aparecen como su
+    /// <c>MoveNext</c> o su método generado, en un tipo anidado del que lo escribió.
+    /// </summary>
+    public IReadOnlyList<MethodBase> QueReferencian(MethodBase objetivo)
+    {
+        var clave = ClaveMetodo.De(objetivo);
+        return _llamadas
+            .Where(par => par.Value.Contains(clave))
+            .Select(par => par.Key.Modulo.ResolveMethod(par.Key.Token)!)
+            .ToList();
+    }
+
+    /// <summary>
     /// Un camino de <paramref name="desde"/> hasta uno de <paramref name="objetivos"/> que solo pasa por
     /// métodos de <paramref name="alcanzan"/>, legible (<c>Tipo.Método</c>), para que quien revise una
     /// clasificación vea por dónde llega la llamada; vacío si no llega.

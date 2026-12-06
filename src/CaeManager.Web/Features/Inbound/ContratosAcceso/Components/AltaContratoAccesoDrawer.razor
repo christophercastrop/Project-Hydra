@@ -183,7 +183,7 @@
     private string _centroId = string.Empty;
     private string _tipo = string.Empty;
     private string _propiaActividad = string.Empty;
-    private string _nivel = string.Empty;
+    private string _nivel = ContratoAccesoUi.NivelPropuesto;
     private string _cupoTrabajadores = string.Empty;
     private string _cupoSubcontratas = string.Empty;
     private string _motivoCupo = string.Empty;
@@ -234,7 +234,9 @@
         _mensajeError = null;
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
         _centroId = Origen?.Contrato.CentroId.ToString() ?? string.Empty;
-        _tipo = _propiaActividad = _nivel = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
+        _tipo = _propiaActividad = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
+        // El alta propone el nivel por defecto (DECISION_LOG 3585); el Tenant TCE puede cambiarlo o dejarlo sin fijar.
+        _nivel = ContratoAccesoUi.NivelPropuesto;
         _inicio = _fin = null;
         _inicioNoValido = _finNoValido = false;
         _altaEmpresaEnCurso = _avisoAltaEmpresaSinTerminar = false;
@@ -261,7 +263,7 @@
     }
 
     private bool HayCambiosSinGuardar =>
-        !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || !string.IsNullOrEmpty(_nivel)
+        !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
         || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratas) || !string.IsNullOrEmpty(_motivoCupo)
         || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null
         || (_altaEmpresa?.HayDatosEscritos ?? false)

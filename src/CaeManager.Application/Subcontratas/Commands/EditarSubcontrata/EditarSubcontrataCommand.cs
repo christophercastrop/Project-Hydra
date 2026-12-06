@@ -44,14 +44,15 @@ public class EditarSubcontrataCommandHandler(
     IGuardDeCierreDeArista guardDeCierre,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado)
+    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado,
+    IUsoCifEmpresaContratista? usoCifEmpresaContratista)
     : IRequestHandler<EditarSubcontrataCommand, Result>
 {
     public async Task<Result> Handle(EditarSubcontrataCommand request, CancellationToken cancellationToken)
     {
         var subcontrata = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (subcontrata is null || !await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrata.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata."));
+            return Result.Fallo(NoEncontrada);
 
         if (ConcurrenciaOptimista.Verificar(subcontrata, request.Version, "esta subcontrata") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -64,6 +65,22 @@ public class EditarSubcontrataCommandHandler(
 
         if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Subcontrata.CifDuplicado", cancellationToken) is { } duplicadoCif)
             return Result.Fallo(duplicadoCif);
+
+        // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda, antes de tocar la
+        // Empresa: un rechazo no deja el CIF nuevo en memoria. Si el CIF cambia, la comprobación y la escritura van en una
+        // transacción con los contratos bloqueados.
+        return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(
+            usoCifEmpresaContratista, subcontrata, request.Cif, ct => EscribirAsync(request, subcontrata, ct), cancellationToken);
+    }
+
+    private static Error NoEncontrada => Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata.");
+
+    private async Task<Result> EscribirAsync(EditarSubcontrataCommand request, Empresa subcontrata, CancellationToken cancellationToken)
+    {
+        // Bajo los bloqueos de un cambio de CIF el alcance llega sin memoizar: una Asignación de Cartera revocada mientras se
+        // esperaba ya no vale (issue #2118). Sin cambio de CIF repite la comprobación de arriba con lo memoizado.
+        if (!await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrata.Id, cancellationToken))
+            return Result.Fallo(NoEncontrada);
 
         subcontrata.ActualizarComoSubcontrata(request.RazonSocial, request.Cif);
 

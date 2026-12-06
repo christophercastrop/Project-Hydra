@@ -8,8 +8,10 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
+using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tests.Integraciones;
@@ -416,7 +418,184 @@ public class DecisionesTenantTecHandlersTests
         _descarte.VecesDescartado.Should().Be(1);
     }
 
+    // ── Aviso de contrato nuevo ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task El_aviso_lista_el_par_sin_decidir_con_sus_contratos_pendientes_y_se_va_al_confirmarlo()
+    {
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
+        aviso.TenantTceId.Should().Be(_tenantTce);
+        aviso.Nombre.Should().Be("Cliente S.A.");
+        aviso.Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
+            [_pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId], "el contrato Activo ya no espera");
+
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, true), default)).EsExitoso.Should().BeTrue();
+
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty("el par ya está decidido");
+    }
+
+    [Fact]
+    public async Task Rechazar_el_par_desde_el_aviso_no_rechaza_ningun_contrato_y_el_aviso_no_vuelve()
+    {
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, false), default)).EsExitoso.Should().BeTrue();
+
+        _decisor.Llamadas.Should().BeEmpty("el rechazo de un contrato es final y el del par no: el aviso no rechaza contratos");
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty("un par decidido no vuelve a avisar");
+    }
+
+    [Fact]
+    public async Task Un_contrato_ya_decidido_o_del_propio_Tenant_no_avisa()
+    {
+        _lector.Contratos.Clear();
+        _lector.Contratos.AddRange([
+            Contrato(_tenantTce, "Activo"), Contrato(_tenantTce, "Rechazado"), Contrato(_tenantTce, "Cancelado"),
+            Contrato(_tenantPropio, "PendienteDeConfirmar"),
+        ]);
+
+        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty(
+            "solo avisa un contrato Pendiente de confirmar de un Tenant TCE ajeno; el rechazado es final y no se vuelve a preguntar");
+    }
+
+    [Fact]
+    public async Task Cada_Tenant_TCE_sin_decidir_tiene_su_aviso_y_el_ya_decidido_no()
+    {
+        var pendienteDeOtro = Contrato(_otroTce, "PendienteDeConfirmar");
+        _lector.Contratos.Add(pendienteDeOtro);
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow.AddDays(-1)));
+
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
+        aviso.TenantTceId.Should().Be(_otroTce);
+        aviso.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([pendienteDeOtro.ContratoAccesoId]);
+    }
+
+    /// <summary>
+    /// B9-2: quien no puede responder el aviso no lo recibe, y tampoco se leen los contratos vinculados. El Administrador de
+    /// un Operador CAE externo (o de otro Tenant TEC) tiene rol efectivo Administrador, con encargo pleno incluido, pero su
+    /// cuenta es de otro Tenant.
+    /// </summary>
+    [Fact]
+    public async Task El_Administrador_con_cuenta_de_otro_Tenant_no_recibe_el_aviso()
+    {
+        var tenantDelOperador = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, tenantDelOperador);
+        var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, tenantDelOperador);
+
+        SinAvisos(await Avisos(operador).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+
+        _cuentas.Consultas.Should().Be(0, "la sesión de otro Tenant se niega antes de consultar la cuenta");
+        _lector.Llamadas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    [InlineData(null)]
+    public async Task Quien_no_es_Administrador_del_Tenant_TEC_no_recibe_el_aviso(string? rol)
+    {
+        var usuario = new UsuarioConPapel(Guid.NewGuid(), rol, PapelActivo.TenantDeOrigen, _tenantPropio);
+
+        SinAvisos(await Avisos(usuario).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        _lector.Llamadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_ParticipanteTec_con_Sesion_Privilegiada_o_bajo_impersonacion_no_hay_aviso()
+    {
+        // La puerta de capacidad es la única denegación que sale como fallo (HandlersInboundDeniegaSinCapacidadTests).
+        (await Avisos(puerta: new PuertaQueNiega()).Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
+
+        var actor = new ActorFijo(new ActorAuditoria(Guid.NewGuid(), Guid.NewGuid(), TipoViaAcceso.Normal, null));
+        SinAvisos(await Avisos(actor: actor).Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+
+        _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
+        SinAvisos(await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+
+        _lector.Llamadas.Should().Be(0);
+    }
+
+    [Fact]
+    public void Solo_las_denegaciones_de_quien_no_decide_el_par_se_responden_como_lista_vacia()
+    {
+        // Las tres denegaciones de AutoridadDecisionTenantTec que no son la puerta de capacidad; un código nuevo se propaga
+        // como fallo hasta que alguien decida añadirlo aquí.
+        ObtenerAvisosContratoNuevoQueryHandler.NoDecideElPar.Should().BeEquivalentTo(
+        [
+            DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
+            AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+            DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+        ]);
+        ObtenerAvisosContratoNuevoQueryHandler.NoDecideElPar.Should().NotContain(AutorizacionInboundErrores.SinCapacidad.Codigo);
+    }
+
+    /// <summary>
+    /// Quien no decide el par no tiene nada que confirmar: lista vacía con éxito, no un fallo que LoggingBehavior registraría
+    /// en cada carga de Requerimientos.
+    /// </summary>
+    private static void SinAvisos(Result<IReadOnlyList<AvisoContratoNuevoDto>> resultado)
+    {
+        resultado.EsExitoso.Should().BeTrue("una denegación de la autoridad no es un fallo de la lectura");
+        resultado.Valor.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Con encargo no pleno, la Query (área AutorizacionesLectura) está excluida del encargo: como responde un Result,
+    /// <see cref="ExclusionesDelEncargoBehavior{TRequest,TResponse}"/> devuelve el fallo en vez de lanzar, y no llega a leer.
+    /// Con encargo pleno pasa al handler, que la sigue negando a quien no tiene cuenta Administrador del propio Tenant TEC.
+    /// </summary>
+    [Fact]
+    public async Task Por_el_pipeline_con_encargo_no_pleno_la_Query_responde_el_fallo_sin_lanzar_ni_leer()
+    {
+        var encargo = Guid.NewGuid();
+        var handler = Avisos();
+        var noPleno = new ExclusionesDelEncargoBehavior<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>(
+            new EncargoFijo(encargo, pleno: false));
+
+        var respuesta = await noPleno.Handle(
+            new ObtenerAvisosContratoNuevoQuery(), ct => handler.Handle(new ObtenerAvisosContratoNuevoQuery(), ct), CancellationToken.None);
+
+        respuesta.Error.Codigo.Should().Be(ErroresEncargoAdministracion.ActoExcluido.Codigo);
+        _lector.Llamadas.Should().Be(0);
+
+        var pleno = new ExclusionesDelEncargoBehavior<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>(
+            new EncargoFijo(encargo, pleno: true));
+        (await pleno.Handle(new ObtenerAvisosContratoNuevoQuery(), ct => handler.Handle(new ObtenerAvisosContratoNuevoQuery(), ct), CancellationToken.None))
+            .Valor.Should().ContainSingle("con encargo pleno pasa al handler, y aquí quien pide es Administrador con cuenta propia");
+    }
+
+    private sealed class EncargoFijo(Guid encargo, bool pleno) : IEncargoDeAdministracionActual
+    {
+        public Task<Guid?> EncargoQueElevaAsync() => Task.FromResult<Guid?>(encargo);
+
+        public Guid? EncargoDeLaUltimaResolucion(Guid asignacionOperacionId) => encargo;
+
+        public Task<Guid?> EncargoPlenoAsync() => Task.FromResult<Guid?>(pleno ? encargo : null);
+
+        public bool EncargoPlenoDeLaUltimaResolucion(Guid asignacionOperacionId) => pleno;
+    }
+
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
+
+    private ObtenerAvisosContratoNuevoQueryHandler Avisos(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
+        new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new ConfirmacionesFalsas(_repositorio));
+
+    /// <summary>Las confirmaciones del repositorio falso como lectura: lo que decide el Command lo ve la Query.</summary>
+    private sealed class ConfirmacionesFalsas(RepositorioFalso repositorio) : IConsentimientoLecturaQueryContext
+    {
+        public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacio<ConsentimientoLecturaDocumental>();
+        public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Vacio<RevocacionLecturaTenantTce>();
+        public IQueryable<ConfirmacionTenantTce> ConfirmacionesTenantTce =>
+            new TestAsyncQueryable<ConfirmacionTenantTce>(repositorio.Confirmaciones.AsQueryable());
+        public IQueryable<AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Vacio<AsignacionTrabajadorContratoAcceso>();
+        public IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound =>
+            Vacio<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();
+
+        private static IQueryable<T> Vacio<T>() => new TestAsyncQueryable<T>(new List<T>().AsQueryable());
+    }
 
     private DecidirContratoAccesoTecCommandHandler Decidir(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
@@ -490,7 +669,8 @@ public class DecisionesTenantTecHandlersTests
 
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
             Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Asignaciones.FirstOrDefault(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.EstaVigente));
+            Task.FromResult(Asignaciones.FirstOrDefault(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.EstaVigente
+                && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada));
 
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Asignaciones.FirstOrDefault(a => a.Id == asignacionId));

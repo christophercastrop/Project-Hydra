@@ -190,6 +190,9 @@ src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/Eje
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs :: clienteIdsActuales = 2
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs :: clienteIdsDeseados = 4
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionMaestra/EjecutarImportacionMaestraCommand.cs :: ClienteId = 3
+# IN-42 (2026-12-05): AlcanceTenantEnteroDeProceso implementa IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync, el nombre legacy
+# del contrato de alcance; contesta «sin recorte» (null) y no introduce ningún nombre ni uso nuevo de Cliente empresarial.
+src/CaeManager.Application/Inbound/Caducidades/EmisorCaducidadesInbound.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/AlcanceEmpresasContratistas.cs :: ClienteId = 2
 src/CaeManager.Application/Inbound/ContratosAcceso/AlcanceEmpresasContratistas.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Integraciones/Commands/ConectarBuzonMicrosoft365/ConectarBuzonMicrosoft365Command.cs :: ClienteId = 4
@@ -548,7 +551,7 @@ src/CaeManager.Web/Features/Clientes/Pages/ConfiguracionIaCliente.razor.cs :: cl
 # Núcleo Comunicaciones: comprobaciones de asignación sobre el Empresa.Id en posición Cliente empresarial del DTO legacy.
 src/CaeManager.Web/Features/Comunicaciones/InterlocutorNotaFija.cs :: ClienteId = 1
 src/CaeManager.Web/Features/Comunicaciones/InterlocutorNotaFija.cs :: clienteId = 2
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: ClienteId = 2
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: ClienteId = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: _clienteIdFiltro = 2
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: ClienteId = 8
 src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor.cs :: _clienteIdFiltro = 6
@@ -635,8 +638,14 @@ src/CaeManager.Application/Inbound/AccesoFisico/Bitacora/ObtenerBitacoraIngresos
 src/CaeManager.Application/Inbound/ContratosAcceso/Commands/CrearContratoAcceso/CrearContratoAccesoCommand.cs :: ClienteId = 3
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/ContratoAccesoAutorizacion.cs :: clienteIdsVisibles = 3
+# La Query «qué se le pedirá» (IN-08, 2026-12-05) lee Centro.ClienteId (la Empresa titular del Centro, en posición de Cliente
+# empresarial) para su alcance y para el contrato hipotético; la proyección ya lo renombra a ClienteEmpresarialId.
+src/CaeManager.Application/Inbound/ContratosAcceso/QueSeLePedira/ObtenerQueSeLePediraInboundQuery.cs :: ClienteId = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: ObtenerClienteIdsVisiblesAsync = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerContratosAcceso/ObtenerContratosAccesoQuery.cs :: clienteIdsVisibles = 3
+# El respaldo de un «No aplica» (B-16, 2026-12-05) acepta también el Documento operativo anclado por Documento.ClienteId al
+# Cliente empresarial del contrato: la columna existe y no hay otro anclaje que leer; no añade columnas ni propiedades.
+src/CaeManager.Application/Inbound/ContratosAcceso/RespaldoNoAplica.cs :: ClienteId = 1
 src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoConfiguration.cs :: ClienteId = 1
 
 # Plantillas de requisitos (Inbound B-14, 2026-11-15): las columnas nuevas usan ClienteEmpresarialId; queda el alcance de

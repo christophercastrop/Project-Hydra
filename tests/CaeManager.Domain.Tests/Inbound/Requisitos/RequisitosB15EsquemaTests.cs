@@ -47,12 +47,15 @@ public class RequisitosB15EsquemaTests
         return (requisito, elTipo);
     }
 
+    /// <summary>Solo se edita un ajuste que aún no ha empezado (B15b-5, D-1 a): los que se editan empiezan mañana.</summary>
+    private static readonly DateOnly Manana = Hoy.AddDays(1);
+
     private static AjusteRequisitoContrato Modificacion(
         ValoresModificadosRequisito valores, (RequisitoPlantilla Requisito, TipoDocumento Tipo)? requisito = null,
-        string motivo = "Trabajos en altura más frecuentes en este contrato", DateOnly? hasta = null)
+        string motivo = "Trabajos en altura más frecuentes en este contrato", DateOnly? hasta = null, DateOnly? desde = null)
     {
         var (r, t) = requisito ?? Requisito();
-        return AjusteRequisitoContrato.Modificar(Contrato, r, t, valores, motivo, Autor, Hoy, hasta, Hoy);
+        return AjusteRequisitoContrato.Modificar(Contrato, r, t, valores, motivo, Autor, desde ?? Hoy, hasta, Hoy);
     }
 
     private static ValoresModificadosRequisito SoloBloqueo => new(null, null, null, BloqueaAcceso: false);
@@ -310,10 +313,10 @@ public class RequisitosB15EsquemaTests
     public void Editar_una_modificacion_sobre_un_N1_tampoco_la_relaja()
     {
         var (requisito, tipo) = N1(ModoVigenciaRequisito.Fija, 12);
-        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null), (requisito, tipo));
+        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null), (requisito, tipo), desde: Manana);
 
         FluentActions.Invoking(() => ajuste.EditarModificacion(requisito, tipo,
-                new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 18, null, null), "Motivo", Hoy, null, Hoy))
+                new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 18, null, null), "Motivo", Manana, null, Hoy))
             .Should().Throw<InvalidOperationException>();
         ajuste.VigenciaMeses.Should().Be(6);
     }
@@ -471,13 +474,13 @@ public class RequisitosB15EsquemaTests
     public void Una_modificacion_no_lleva_bloqueo_de_pago_ambito_ni_criterio()
     {
         var requisito = Requisito();
-        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true), requisito);
+        var ajuste = Modificacion(new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true), requisito, desde: Manana);
 
         ajuste.BloqueaPago.Should().BeNull();
         ajuste.AmbitoDocumento.Should().BeNull();
         ajuste.Criterio.Should().BeNull();
 
-        ajuste.EditarModificacion(requisito.Requisito, requisito.Tipo, SoloBloqueo, "Otro motivo", Hoy, null, Hoy);
+        ajuste.EditarModificacion(requisito.Requisito, requisito.Tipo, SoloBloqueo, "Otro motivo", Manana, null, Hoy);
 
         ajuste.BloqueaPago.Should().BeNull("editar una modificación tampoco los informa");
         ajuste.AmbitoDocumento.Should().BeNull();
@@ -577,20 +580,21 @@ public class RequisitosB15EsquemaTests
     public void Editar_cambia_valores_pero_no_el_requisito_ni_la_clase()
     {
         var requisito = Requisito();
-        var ajuste = Modificacion(SoloBloqueo, requisito);
+        var ajuste = Modificacion(SoloBloqueo, requisito, desde: Manana);
 
         ajuste.EditarModificacion(requisito.Requisito, requisito.Tipo, new ValoresModificadosRequisito(null, null, 3, null),
-            "Otro motivo", Hoy, Hoy.AddDays(30), Hoy);
+            "Otro motivo", Hoy.AddDays(2), Hoy.AddDays(30), Hoy);
 
         ajuste.ToleranciaDias.Should().Be(3);
         ajuste.BloqueaAcceso.Should().BeNull();
         ajuste.Motivo.Should().Be("Otro motivo");
+        ajuste.VigenteDesde.Should().Be(Hoy.AddDays(2));
         ajuste.VigenteHasta.Should().Be(Hoy.AddDays(30));
 
         var otro = Requisito();
-        FluentActions.Invoking(() => ajuste.EditarModificacion(otro.Requisito, otro.Tipo, SoloBloqueo, "Motivo", Hoy, null, Hoy))
+        FluentActions.Invoking(() => ajuste.EditarModificacion(otro.Requisito, otro.Tipo, SoloBloqueo, "Motivo", Manana, null, Hoy))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => ajuste.EditarInclusion(Tipo(), Inclusion, "Motivo", Hoy, null, Hoy))
+        FluentActions.Invoking(() => ajuste.EditarInclusion(Tipo(), Inclusion, "Motivo", Manana, null, Hoy))
             .Should().Throw<InvalidOperationException>();
     }
 
@@ -598,7 +602,7 @@ public class RequisitosB15EsquemaTests
     public void Editar_una_inclusion_no_cambia_su_tipo()
     {
         var tipo = Tipo();
-        var ajuste = AjusteRequisitoContrato.Incluir(Contrato, tipo, Inclusion, "Motivo", Autor, Hoy, null, Hoy);
+        var ajuste = AjusteRequisitoContrato.Incluir(Contrato, tipo, Inclusion, "Motivo", Autor, Manana, null, Hoy);
 
         ajuste.EditarInclusion(
             tipo,
@@ -609,16 +613,16 @@ public class RequisitosB15EsquemaTests
                 AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
                 Criterio = "Con sello del Centro",
             },
-            "Motivo", Hoy, null, Hoy);
+            "Motivo", Manana, null, Hoy);
 
         ajuste.BloqueaAcceso.Should().BeFalse();
         ajuste.BloqueaPago.Should().BeFalse();
         ajuste.AmbitoDocumento.Should().Be(AmbitoDocumentoRequisito.EspecificoCentro);
         ajuste.Criterio.Should().Be("Con sello del Centro");
 
-        ajuste.EditarInclusion(tipo, Inclusion with { Criterio = " " }, "Motivo", Hoy, null, Hoy);
+        ajuste.EditarInclusion(tipo, Inclusion with { Criterio = " " }, "Motivo", Manana, null, Hoy);
         ajuste.Criterio.Should().BeNull("quitar el criterio al editar lo deja nulo");
-        FluentActions.Invoking(() => ajuste.EditarInclusion(Tipo(), Inclusion, "Motivo", Hoy, null, Hoy))
+        FluentActions.Invoking(() => ajuste.EditarInclusion(Tipo(), Inclusion, "Motivo", Manana, null, Hoy))
             .Should().Throw<ArgumentException>();
     }
 }

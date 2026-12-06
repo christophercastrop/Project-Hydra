@@ -51,10 +51,12 @@ public record RegistrarEntradaCommand(
 
 /// <summary>
 /// Se admite aunque el Trabajador ya no esté autorizado (D-4), con el veredicto del momento, pero no sin una entrada abierta
-/// suya en el Centro (<see cref="RegistroAcceso.RegistrarSalida"/>). También con el token caducado (DI-4, opción A: fecha
-/// máxima del Centro vencida, con la firma, la serie, el Centro y la credencial Emitida en regla), si la entrada abierta es de
-/// esa misma credencial en este Centro; entonces el veredicto es No autorizado. Sin esa entrada, la respuesta es la de una
-/// credencial que no vale. La entrada con el token caducado se sigue rechazando.
+/// suya en el Centro (<see cref="RegistroAcceso.RegistrarSalida"/>). Quien tiene una entrada abierta siempre puede salir (DI-4 y
+/// la decisión del 2026-11-25): también con la credencial revocada o en estado Caducada, con el token de una serie antigua o
+/// con el token caducado, si la firma verifica, el token cubre este Centro y la entrada abierta es de esa misma credencial en
+/// este Centro; entonces el veredicto es No autorizado. Sin esa entrada, la respuesta es la de una credencial que no vale. La
+/// firma alterada, el <c>kid</c> desconocido y la credencial de otro Tenant TCE nunca se admiten, y la entrada con una
+/// credencial que no vale se sigue rechazando.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarSalidaCommand(
@@ -179,7 +181,7 @@ internal sealed class RegistradorAcceso(
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)
             return Repetido(yaRegistrado, solicitud, tipo, usuarioId);
 
-        // DI-4 (opción A): solo la salida admite el token caducado, y solo sobre la entrada abierta de esa credencial (abajo).
+        // Solo la salida admite la credencial que no vale para entrar, y solo sobre la entrada abierta de esa credencial (abajo).
         var comprobacion = tipo == TipoRegistroAcceso.Salida
             ? comprobador.ComprobarParaSalidaAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken)
             : comprobador.ComprobarAsync(solicitud.Token, solicitud.CentroId, completa, cancellationToken);
@@ -211,9 +213,9 @@ internal sealed class RegistradorAcceso(
         {
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 solicitud.CentroId, credencial.TenantOrigenId, credencial.TrabajadorOrigenId, cancellationToken);
-            // Con el token caducado, sin la entrada abierta de esta misma credencial en este Centro, la respuesta es la de
-            // cualquier credencial que no vale: «sin entrada abierta» diría que el token caducado es de una credencial vigente.
-            if (comprobada.TokenCaducado && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
+            // Con una credencial que no vale para entrar, sin la entrada abierta de esta misma credencial en este Centro, la
+            // respuesta es la de cualquier credencial que no vale: «sin entrada abierta» diría que es una credencial vigente.
+            if (comprobada.SoloSalida && !RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, credencial.Id))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.CredencialNoValida);
             if (!RegistroAcceso.EsEntradaAbierta(ultimo))
                 return Result.Fallo<RegistroAccesoDto>(RegistroAccesoErrores.SinEntradaAbierta);

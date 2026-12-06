@@ -18,7 +18,7 @@ using Xunit;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// El adaptador de la subida del Tenant TEC (demo Inbound, P2): busca el trío del requerimiento en la lectura, guarda el
+/// El adaptador de la subida del Tenant TEC (demo Inbound, P2): busca la clave por tipo del requerimiento en la lectura, guarda el
 /// archivo como un PDF y manda <see cref="SubirDocumentoRequerimientoTecCommand"/>; la pantalla, con los dos adaptadores
 /// reales, sube y vuelve a leer el estado. Lo que el comando revalida lo prueban sus tests de Application. Datos ficticios.
 /// </summary>
@@ -31,15 +31,19 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
+        Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 
     private static RequerimientoTecDto Fila(string tipo, string sujetoNombre, bool conDocumento = false) =>
         new(Guid.NewGuid(), ContratoId, Guid.NewGuid(), SujetoRequerimientoTec.Trabajador, Guid.NewGuid(), "Logística Delta Sur",
-            "Logística Delta Sur S.A.", "Planta Zaragoza Norte", tipo, "Certificado vigente", "DeCentro", true, "Montajes Moncayo S.L.",
+            "Logística Delta Sur S.A.", "Planta Zaragoza Norte", tipo, "Certificado vigente",
+            [new NivelRequerimientoTecDto(Guid.NewGuid(), "DeCentro", "GeneralTec"), new NivelRequerimientoTecDto(Guid.NewGuid(), "PorActividad", "GeneralTec")],
+            true, "Montajes Moncayo S.L.",
             sujetoNombre, conDocumento ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
             conDocumento ? EstadoDocumento.Vigente : null, null, conDocumento ? 1 : 0, false);
 
-    /// <summary>La lectura y el comando: al recibir una subida con éxito, la fila del trío pasa a «Pendiente de validar».</summary>
+    /// <summary>La lectura y el comando: al recibir una subida con éxito, la fila de esa clave pasa a «Pendiente de validar».</summary>
     private sealed class MediadorDePrueba(List<RequerimientoTecDto> filas, Result<Guid>? respuesta = null) : IMediator
     {
         public List<SubirDocumentoRequerimientoTecCommand> Subidas { get; } = [];
@@ -69,7 +73,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                     var resultado = respuesta ?? Result.Exito(Guid.NewGuid());
                     if (resultado.EsExitoso)
                     {
-                        var i = filas.FindIndex(f => f.ContratoAccesoId == subida.ContratoAccesoId && f.RequisitoId == subida.RequisitoId
+                        var i = filas.FindIndex(f => f.ContratoAccesoId == subida.ContratoAccesoId && f.TipoDocumentoId == subida.TipoDocumentoId
                                                      && f.Sujeto == subida.Sujeto && f.SujetoId == subida.SujetoId);
                         filas[i] = filas[i] with
                         {
@@ -160,7 +164,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz");
         var subida = mediador.Subidas.Should().ContainSingle().Subject;
         subida.ContratoAccesoId.Should().Be(fila.ContratoAccesoId);
-        subida.RequisitoId.Should().Be(fila.RequisitoId);
+        subida.TipoDocumentoId.Should().Be(fila.TipoDocumentoId, "la subida se dirige al requerimiento por su tipo, no por uno de sus niveles");
         subida.Sujeto.Should().Be(SujetoRequerimientoTec.Trabajador);
         subida.SujetoId.Should().Be(fila.SujetoId);
         subida.FechaEmision.Should().Be(emision);

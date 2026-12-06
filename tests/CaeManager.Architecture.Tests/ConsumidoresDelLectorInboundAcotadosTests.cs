@@ -182,6 +182,79 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "otro consumidor cotejaría CIF sin la capacidad del alta de la Empresa contratista");
     }
 
+    /// <summary>
+    /// El vínculo por CIF (DN-1 (b), <c>app_inbound_vincular_contrato_por_cif</c>) escribe el Tenant TEC de un contrato. La
+    /// función comprueba el Tenant del contexto y la línea Inbound; la capacidad <c>GestionarInbound</c>, el lado de gestión y la
+    /// cartera del Cliente empresarial los comprueba el único handler que la pide. Otro consumidor vincularía contratos fuera de cartera.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_del_vinculo_pide_el_vinculo_por_CIF()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.VincularTenantContratistaCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.VinculoContratoPorCifEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor vincularía contratos sin la capacidad ni la cartera del Gestor CAE");
+    }
+
+    /// <summary>
+    /// La decisión del Tenant TCE sobre una asignación (<c>app_inbound_tce_decidir_asignacion</c>, asignaciones confirmables,
+    /// PR 2) escribe en una fila del Tenant TEC. La función comprueba el Tenant del contexto, la línea Inbound y que la
+    /// asignación sea del contrato nombrado; la capacidad <c>GestionarInbound</c>, el lado de gestión, la impersonación y la
+    /// cartera del contrato los comprueba el único handler que la pide. Otro consumidor decidiría fuera de cartera o sin auditoría.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_de_la_decision_pide_la_decision_sobre_una_asignacion()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.DecisorAsignacionTrabajadorTceEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor decidiría asignaciones sin la capacidad, la cartera ni la auditoría del Tenant TCE");
+    }
+
+    /// <summary>
+    /// El predicado del atajo (<c>app_inbound_tenant_tec_elegible_para_contrato</c>) dice si el Tenant TEC de un contrato del
+    /// Tenant del contexto sigue siendo elegible: un bit sobre el estado de otro Tenant. La capacidad, el lado de gestión y la
+    /// cartera los comprueba el único handler que lo pide, antes de llamar.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_del_atajo_pide_la_elegibilidad_del_Tenant_TEC_de_referencia()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.VincularComoEnContratoCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.TenantTecDeReferenciaElegibleEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor preguntaría por el estado del Tenant TEC de un contrato sin la capacidad ni la cartera del Gestor CAE");
+    }
+
+    /// <summary>
+    /// La señal X-3 (B-12, <c>app_inbound_senalar</c>) escribe en Tenants TCE. Hoy solo la emite la subida a un requerimiento,
+    /// después de crear o renovar el Documento. Un emisor nuevo es un punto de entrada que el inventario de B-12 tiene que
+    /// recoger (con su test) antes de entrar aquí.
+    /// </summary>
+    [Fact]
+    public void Solo_la_subida_a_un_requerimiento_emite_la_senal_Inbound()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.Senales.ISenalizadorInbound))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "un emisor nuevo de la señal entre Tenants entra con su fila en el inventario de B-12 y su test");
+    }
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

@@ -17,10 +17,14 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 /// </para>
 ///
 /// <para>
-/// <b>Serie.</b> Nace en 1 y sube en cada <see cref="Regenerar"/>: el QR firmado de AF-03 lleva la serie, y una serie
-/// anterior deja de valer al instante. Una credencial <see cref="EstadoCredencialAcceso.Revocada"/> o
-/// <see cref="EstadoCredencialAcceso.Caducada"/> no se reactiva: se emite otra (fila nueva, serie 1, otro Id), y el índice
-/// único parcial de la tabla solo admite una <see cref="EstadoCredencialAcceso.Emitida"/> por Trabajador y Tenant TCE.
+/// <b>Serie.</b> La primera credencial del Trabajador en el Tenant TCE nace en 1, y la serie sube en cada
+/// <see cref="Regenerar"/>: el QR firmado de AF-03 lleva la serie, y una serie anterior deja de valer al instante. Una
+/// credencial <see cref="EstadoCredencialAcceso.Revocada"/> o <see cref="EstadoCredencialAcceso.Caducada"/> no se reactiva:
+/// se emite otra (fila nueva, otro Id) con la serie siguiente a la más alta que el Trabajador tuvo en ese Tenant TCE, de modo
+/// que el carné nuevo nunca repite la serie de uno perdido (decisiones n.º 12 y 13 de Chris del 2026-12-05: un carné perdido
+/// se revoca siempre y se emite uno nuevo con otra serie). El índice único parcial de la tabla solo admite una
+/// <see cref="EstadoCredencialAcceso.Emitida"/> por Trabajador y Tenant TCE; la serie no es única en la base (dos emisiones
+/// simultáneas tras una revocación calcularían la misma, y el índice deja pasar solo una).
 /// </para>
 ///
 /// <para>
@@ -62,7 +66,10 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
     public string SujetoNombre { get; private set; } = string.Empty;
     public string? SujetoDocumentoIdentidad { get; private set; }
 
-    /// <summary>Empieza en 1 y sube al regenerar. Lo que firma el QR junto con el Id.</summary>
+    /// <summary>
+    /// La siguiente a la más alta que el Trabajador tuvo en este Tenant TCE (1 la primera vez), y sube al regenerar. Lo que
+    /// firma el QR junto con el Id.
+    /// </summary>
     public int Serie { get; private set; }
 
     public EstadoCredencialAcceso Estado { get; private set; }
@@ -87,13 +94,20 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
     /// <summary>Instantánea del sujeto: el Trabajador en el Tenant TEC, tal como lo conoce la evidencia que lo acredita.</summary>
     public sealed record Sujeto(Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, string? DocumentoIdentidad);
 
-    public static CredencialAcceso Emitir(Sujeto sujeto, Guid emitidaPorUsuarioId, DateTime emitidaEnUtc)
+    /// <param name="serieAnterior">
+    /// La serie más alta que el Trabajador tuvo en una credencial de este Tenant TCE, de cualquier estado
+    /// (<see cref="ICredencialAccesoRepository.ObtenerUltimaSerieDelTrabajadorAsync"/>); nula si nunca tuvo ninguna. Sin valor por
+    /// defecto a propósito: quien emite tiene que decir de dónde sale la serie.
+    /// </param>
+    public static CredencialAcceso Emitir(Sujeto sujeto, Guid emitidaPorUsuarioId, DateTime emitidaEnUtc, int? serieAnterior)
     {
         ArgumentNullException.ThrowIfNull(sujeto);
         ExigirId(sujeto.TenantOrigenId, "el Tenant de la Empresa contratista");
         ExigirId(sujeto.TrabajadorOrigenId, "el Trabajador");
         ExigirId(emitidaPorUsuarioId, "el usuario que emite");
         ValidarSujeto(sujeto.Nombre, sujeto.DocumentoIdentidad);
+        if (serieAnterior is < 1 or int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(serieAnterior), "La serie anterior empieza en 1 y tiene que admitir una siguiente.");
 
         return new CredencialAcceso
         {
@@ -101,7 +115,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
             TrabajadorOrigenId = sujeto.TrabajadorOrigenId,
             SujetoNombre = sujeto.Nombre.Trim(),
             SujetoDocumentoIdentidad = LimpiarDocumento(sujeto.DocumentoIdentidad),
-            Serie = 1,
+            Serie = (serieAnterior ?? 0) + 1,
             Estado = EstadoCredencialAcceso.Emitida,
             EmitidaPorUsuarioId = emitidaPorUsuarioId,
             EmitidaEnUtc = emitidaEnUtc,
@@ -193,22 +207,4 @@ public enum MotivoRevocacionCredencial
     UsoIndebido = 1,
     FinDeLaRelacion = 2,
     Otro = 3
-}
-
-public interface ICredencialAccesoRepository
-{
-    Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// La credencial con ese id en el Tenant TCE actual, leída de la base sin seguimiento: la comprobación en portería (AF-05b) no
-    /// debe recibir una copia rastreada por el contexto, que en un circuito largo seguiría Emitida después de que otra sesión la
-    /// revoque. No sirve para modificarla.
-    /// </summary>
-    Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default);
-
-    /// <summary>La credencial Emitida de ese Trabajador de ese Tenant TEC en el Tenant TCE actual, si la hay.</summary>
-    Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
-        Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
-
-    void Agregar(CredencialAcceso credencial);
 }

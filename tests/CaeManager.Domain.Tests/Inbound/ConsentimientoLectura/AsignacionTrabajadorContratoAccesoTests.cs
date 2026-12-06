@@ -29,6 +29,11 @@ public class AsignacionTrabajadorContratoAccesoTests
         asignacion.EstaVigente.Should().BeTrue();
         asignacion.RetiradaEnUtc.Should().BeNull();
         asignacion.RetiradaPorUsuarioId.Should().BeNull();
+        asignacion.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "nace pendiente: la confirma o la rechaza el Tenant TCE, no el Tenant TEC que asigna");
+        asignacion.DecididaEnUtc.Should().BeNull();
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
+            .SetMethod!.IsPublic.Should().BeFalse("nadie fuera de la entidad cambia el estado");
     }
 
     [Theory]
