@@ -15,6 +15,7 @@ namespace CaeManager.Application.Tests.Dashboard;
 public class ObtenerPreferenciaDashboardQueryHandlerTests
 {
     private const string CodigoRetirado = "ope.ocupacion-gestores";
+    private const string CodigoAutomaticoVsManualRetirado = "ia.automatico-vs-manual";
 
     private sealed class RepositorioFalso(PreferenciaDashboardUsuario? preferencia) : IPreferenciaDashboardUsuarioRepository
     {
@@ -42,6 +43,15 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
     }
 
     [Fact]
+    public async Task Una_preferencia_guardada_con_el_KPI_automatico_vs_manual_carga_sin_el_y_conserva_el_resto_en_orden()
+    {
+        var seleccion = await Cargar(Guid.NewGuid(), "GestorCae",
+            CatalogoKpis.PalancaIa, CodigoAutomaticoVsManualRetirado, CatalogoKpis.HorasPorCliente);
+
+        seleccion.Should().Equal(CatalogoKpis.PalancaIa, CatalogoKpis.HorasPorCliente);
+    }
+
+    [Fact]
     public async Task Una_preferencia_que_solo_tenia_el_KPI_de_ocupacion_cae_en_el_conjunto_por_defecto_del_rol()
     {
         var usuario = Guid.NewGuid();
@@ -54,15 +64,19 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
     }
 
     [Theory]
-    [InlineData("DireccionCae")]
-    [InlineData("CoordinadorCae")]
-    [InlineData("GestorCae")]
-    [InlineData(null)]
-    public void El_codigo_retirado_no_esta_en_el_catalogo_ni_en_ningun_conjunto_por_defecto(string? rol)
+    [InlineData("DireccionCae", CodigoRetirado)]
+    [InlineData("CoordinadorCae", CodigoRetirado)]
+    [InlineData("GestorCae", CodigoRetirado)]
+    [InlineData(null, CodigoRetirado)]
+    [InlineData("DireccionCae", CodigoAutomaticoVsManualRetirado)]
+    [InlineData("CoordinadorCae", CodigoAutomaticoVsManualRetirado)]
+    [InlineData("GestorCae", CodigoAutomaticoVsManualRetirado)]
+    [InlineData(null, CodigoAutomaticoVsManualRetirado)]
+    public void El_codigo_retirado_no_esta_en_el_catalogo_ni_en_ningun_conjunto_por_defecto(string? rol, string codigoRetirado)
     {
-        CatalogoKpis.Todos.Select(k => k.Codigo).Should().NotContain(CodigoRetirado,
+        CatalogoKpis.Todos.Select(k => k.Codigo).Should().NotContain(codigoRetirado,
             "reutilizar el código resucitaría, con otro significado, las preferencias que aún lo guardan");
-        CatalogoKpis.KpisPorDefectoPorRol(rol).Should().NotContain(CodigoRetirado);
+        CatalogoKpis.KpisPorDefectoPorRol(rol).Should().NotContain(codigoRetirado);
         CatalogoKpis.KpisPorDefectoPorRol(rol).Should().OnlyContain(c => CatalogoKpis.Todos.Any(k => k.Codigo == c),
             "un conjunto por defecto que nombra un KPI inexistente se filtraría en silencio en la página");
     }

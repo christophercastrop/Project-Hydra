@@ -22,10 +22,8 @@ namespace CaeManager.Web.Features.DashboardEjecutivo.Pages;
 /// en memoria. La otra consulta —
 /// <see cref="ObtenerEstadisticasAprobacionDocumentoQuery"/>— se pide SIN
 /// <c>AmbitoTenantExplicito</c>, así que responde con el filtro global del
-/// tenant activo: es de UNA organización. Mientras la consulta no recorra las
-/// demás, lo que sale de ella se rotula como tal
-/// (<see cref="AvisoSoloOrganizacionActiva"/>) en vez de presentarse junto a
-/// sumas de varias como si midiera lo mismo.
+/// tenant activo: es de UNA organización, y solo alimenta la frase del pulso,
+/// que lo dice («en la organización activa»).
 /// </para>
 ///
 /// <para>
@@ -244,7 +242,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
 
     private IReadOnlyList<DefinicionKpi> Graficos => Seleccionados
         .Where(k => k.TipoRender is TipoRenderKpi.GraficoDonut or TipoRenderKpi.GraficoBarras
-            or TipoRenderKpi.TablaRiesgo or TipoRenderKpi.BarraComparativa)
+            or TipoRenderKpi.TablaRiesgo)
         .ToList();
 
     /// <summary>
@@ -385,13 +383,6 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
     private string DetalleOrganizaciones =>
         Textos["DetalleAlcanceOrganizaciones", TextoOrganizaciones, Organizaciones];
 
-    /// <summary>
-    /// Rótulo para lo que sale de una consulta que NO recorre las demás
-    /// organizaciones. Nulo con una sola, donde no hay nada que distinguir.
-    /// </summary>
-    private string? AvisoSoloOrganizacionActiva => Organizaciones > 1
-        ? Textos["AvisoOrganizacionActivaUnica"].Value
-        : null;
 
     /// <summary>
     /// Alcance temporal de un KPI, en una frase, cuando NO es el periodo elegido.
@@ -406,29 +397,10 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
     };
 
     /// <summary>
-    /// Los dos alcances de una tarjeta —organizativo y temporal— en una sola
-    /// línea, o nulo si no hay nada que advertir. Son avisos distintos y la
-    /// misma forma de defecto: una cifra presentada bajo un alcance que no es el suyo.
+    /// El alcance de una tarjeta, o nulo si no hay nada que advertir: una cifra
+    /// presentada bajo un alcance que no es el suyo es un defecto.
     /// </summary>
-    /// <summary>
-    /// El KPI que NO sale del fan-out: el reparto automáticas/manuales viene de
-    /// <see cref="ObtenerEstadisticasAprobacionDocumentoQuery"/>, que la pantalla
-    /// pide sin <c>AmbitoTenantExplicito</c>. El resto sí recorre las
-    /// organizaciones autorizadas: rotularlas también sería el defecto simétrico,
-    /// advertir de un límite que no tienen.
-    /// </summary>
-    private static bool SaleDeUnaSolaOrganizacion(string codigo) =>
-        codigo is CatalogoKpis.AutomaticoVsManual;
-
-    private string? AvisoAlcanceKpi(DefinicionKpi kpi)
-    {
-        var organizativo = SaleDeUnaSolaOrganizacion(kpi.Codigo) ? AvisoSoloOrganizacionActiva : null;
-        var avisos = new[] { organizativo, AvisoAlcanceTemporal(kpi.AlcanceTemporal) }
-            .Where(a => a is not null)
-            .ToList();
-
-        return avisos.Count == 0 ? null : string.Join(" ", avisos);
-    }
+    private string? AvisoAlcanceKpi(DefinicionKpi kpi) => AvisoAlcanceTemporal(kpi.AlcanceTemporal);
 
     /// <summary>
     /// Lo que los KPI de la sección de estado no comparten con el periodo. Nulo
@@ -532,19 +504,12 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
     /// <summary>Tenants (de entre los que este operador ve en el fan-out) cuyo gasto de IA del período supera su presupuesto mensual configurado — vacío si ninguno tiene presupuesto configurado o si todos están dentro.</summary>
     private IReadOnlyList<string> TenantsConPresupuestoIaExcedido => _valores?.TenantsConPresupuestoIaExcedido ?? [];
 
-    /// <summary>Total de decisiones de verificación IA ya resueltas (automáticas + manuales) — 0 si todavía no se ha verificado ningún Documento.</summary>
-    private int TotalAprobaciones => (_estadisticasAprobacion?.Automaticas ?? 0) + (_estadisticasAprobacion?.Manuales ?? 0);
-
     /// <summary>
-    /// Redondeado, no truncado: 312 de 459 es el 67,97%, y la división entera
-    /// lo dejaba en 67 — un punto perdido que también acortaba el segmento de
-    /// la barra. El manual es el complemento, así que los dos siempre suman 100.
+    /// Total de decisiones de verificación IA ya resueltas — 0 si todavía no se ha verificado ningún Documento.
+    /// Suma también las aprobaciones automáticas históricas (anteriores a la regla de que ninguna IA aprueba sola):
+    /// el pulso cuenta decisiones, no las reparte.
     /// </summary>
-    private int PorcentajeAutomatica => TotalAprobaciones == 0
-        ? 0
-        : (int)Math.Round(_estadisticasAprobacion!.Automaticas * 100.0 / TotalAprobaciones);
-
-    private int PorcentajeManual => TotalAprobaciones == 0 ? 0 : 100 - PorcentajeAutomatica;
+    private int TotalAprobaciones => (_estadisticasAprobacion?.Automaticas ?? 0) + (_estadisticasAprobacion?.Manuales ?? 0);
 
     /// <summary>Palanca IA: confirmadas de un clic sobre todas las resueltas. Sin resoluciones no hay porcentaje que enseñar, y un 0% mentiría.</summary>
     private int? PorcentajePalancaIa => _valores!.Bpo.TotalSugerenciasResueltas == 0
@@ -776,7 +741,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
 
     private string DetallePulsoVerificaciones => TotalAprobaciones == 0
         ? Textos["DetallePulsoSinDecisiones"].Value
-        : Textos["DetallePulsoConDecisiones", TotalAprobaciones, _estadisticasAprobacion!.Automaticas, _estadisticasAprobacion.Manuales].Value;
+        : Textos["DetallePulsoConDecisiones", TotalAprobaciones].Value;
 
     /// <summary>
     /// El importe estimado llega solo a quien pasa <c>AutorizacionTarifasCliente</c> (el servidor devuelve null al

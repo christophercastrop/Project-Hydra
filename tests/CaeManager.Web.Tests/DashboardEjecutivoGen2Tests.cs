@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -404,35 +404,51 @@ public class DashboardEjecutivoGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Dos consultas de la pantalla no recorren las demás organizaciones —se
-    /// piden sin <see cref="AmbitoTenantExplicito"/>, así que responden con el
-    /// tenant activo—. Con más de una organización en el alcance, lo que sale de
-    /// ellas se rotula; con una sola no hay nada que distinguir y no se rotula.
+    /// La consulta de estadísticas de aprobación se pide sin <see cref="AmbitoTenantExplicito"/>, así que
+    /// responde con el tenant activo y solo alimenta la frase del pulso: esa frase dice que es de la
+    /// organización activa. Ninguna tarjeta de KPI lleva ya rótulo de organización única.
     /// </summary>
     [Fact]
-    public void Lo_que_solo_mide_la_organizacion_activa_lo_dice_cuando_hay_varias()
+    public void Lo_que_solo_mide_la_organizacion_activa_lo_dice_el_pulso_cuando_hay_varias()
     {
-        const string aviso = "Solo la organización activa: esta consulta no recorre las demás.";
-
         var cut = Renderizar(new Escenario()).Cut;
 
-        Texto(TarjetaKpi(cut, "Gestiones automáticas vs manuales").QuerySelector(".aviso-alcance-kpi")!).Should().StartWith(aviso);
         Disparador(cut.Find(".pulso-negocio-frase")).Should().Be("459 verificaciones de IA resueltas en total en la organización activa.");
+        cut.FindAll(".aviso-alcance-kpi").Select(Texto).Should().OnlyContain(
+            a => !a.Contains("Solo la organización activa"),
+            "las tarjetas que quedan salen del fan-out por organización");
     }
 
     [Fact]
-    public void Con_una_sola_organizacion_no_hay_dos_alcances_que_distinguir()
+    public void Con_una_sola_organizacion_las_tarjetas_no_llevan_rotulo_de_alcance_porque_todas_son_del_periodo()
     {
         var escenario = new Escenario();
         escenario.Organizaciones.RemoveAll(o => o.TenantId == TenantB);
 
         var cut = Renderizar(escenario).Cut;
 
-        cut.FindAll(".aviso-alcance-kpi").Select(Texto).Should().OnlyContain(
-            a => !a.Contains("Solo la organización activa"),
-            "con una sola organización no hay dos alcances organizativos que distinguir");
-        cut.FindAll(".aviso-alcance-kpi").Should().NotBeEmpty("el alcance temporal no depende de cuántas organizaciones haya");
+        cut.FindAll(".aviso-alcance-kpi").Should().BeEmpty("los KPI de la pantalla son todos del periodo elegido");
         Disparador(cut.Find(".periodo-texto")).Should().EndWith("· 1 organización");
+    }
+
+    /// <summary>
+    /// SP-0c: ninguna IA aprueba un Documento sola, así que el reparto «automáticas vs manuales» se retiró.
+    /// Fija lo que la pantalla conserva: las seis tarjetas numéricas, las tres tarjetas de gráfico y el pulso.
+    /// </summary>
+    [Fact]
+    public void La_metrica_Automaticas_ya_no_aparece_y_el_resto_de_tarjetas_sigue_igual()
+    {
+        var cut = Renderizar(new Escenario()).Cut;
+
+        cut.FindAll(".tarjeta-metrica").Select(t => Tile(t).Etiqueta).Should().Equal(
+            "Confianza media de extracción IA", "Coste IA del mes", "Tiempo medio de procesamiento IA",
+            "Índice de palanca IA", "Falsos avisos con tiempo", "Tiempo bloqueado por el Cliente");
+        cut.FindAll(".tarjeta-kpi .tarjeta-titulo").Select(Texto).Should().Equal(
+            "Distribución por tramo de antelación", "Horas de gestión por Cliente", "Urgencias por atribución");
+        cut.FindAll(".barra-comparativa").Should().BeEmpty();
+        cut.FindAll(".pulso-negocio").Should().ContainSingle();
+        TextoPagina(cut).Should().NotContainEquivalentOf("automáticas").And.NotContainEquivalentOf("Automáticas vs manuales");
+        CatalogoKpis.Todos.Select(k => k.Codigo).Should().NotContain("ia.automatico-vs-manual");
     }
 
     [Fact]
@@ -784,10 +800,6 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         string? Aviso(string titulo) =>
             TarjetaKpi(cut, titulo).QuerySelector(".aviso-alcance-kpi") is { } a ? Texto(a) : null;
 
-        const string activa = "Solo la organización activa: esta consulta no recorre las demás.";
-        const string siempre = "Todo lo registrado desde el principio: no depende del periodo elegido.";
-
-        Aviso("Gestiones automáticas vs manuales").Should().Be($"{activa} {siempre}");
 
         // Las del periodo no llevan rótulo temporal: el silencio ya dice «del periodo».
         Aviso("Distribución por tramo de antelación").Should().BeNull();
@@ -808,7 +820,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var frase = cut.Find(".pulso-negocio-frase");
         Disparador(frase).Should().Be("459 verificaciones de IA resueltas en total en la organización activa.");
         frase.GetAttribute("aria-label").Should().Be(
-            "459 decisiones de verificación resueltas: 312 automáticas y 147 manuales. Solo la organización activa, y desde el principio: la consulta no recibe periodo.");
+            "459 decisiones de verificación resueltas. Solo la organización activa, y desde el principio: la consulta no recibe periodo.");
 
         // Las cifras del pulso que SÍ son del periodo lo dicen: el coste de IA y la facturación estimada.
         var cifras = cut.FindAll(".pulso-negocio-valor");
@@ -923,7 +935,6 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         Vacio("Urgencias por atribución").Should().Be("Todavía no hay visitas con la antelación medida.");
         Vacio("Horas de gestión por Cliente").Should().Be(
             "No hay tiempo de gestión registrado este mes. La medición de tiempo se activa en Configuración.");
-        Vacio("Gestiones automáticas vs manuales").Should().Be("Todavía no hay documentos verificados por IA.");
 
         // Sin resoluciones no hay porcentaje que enseñar: un 0% mentiría. Ya no son tarjetas con «—»: un solo bloque
         // dice qué indicadores aparecerán (ver Sin_lecturas_de_ia_...).

@@ -20,8 +20,7 @@ public enum TipoRenderKpi
     TilePorcentajeConTono,
     GraficoDonut,
     GraficoBarras,
-    TablaRiesgo,
-    BarraComparativa
+    TablaRiesgo
 }
 
 /// <summary>
@@ -40,7 +39,7 @@ public enum AlcanceTemporalKpi
     /// <summary>Foto de hoy: ninguna consulta lo filtra por fechas, y no acumula historia (documentos por estado, incidencias sin resolver).</summary>
     EstadoActual,
 
-    /// <summary>Todo lo registrado desde el principio: ninguna consulta lo filtra por fechas y la historia entera cuenta (incidencias por gravedad, verificaciones resueltas).</summary>
+    /// <summary>Todo lo registrado desde el principio: ninguna consulta lo filtra por fechas y la historia entera cuenta (incidencias por gravedad).</summary>
     Acumulado
 }
 
@@ -78,9 +77,11 @@ public static class EtiquetasCategoriaKpi
 /// <c>ObtenerPreferenciaDashboardQueryHandler</c> como la página descartan los
 /// códigos que ya no están en <see cref="Todos"/>. Retirado así
 /// <c>"ope.ocupacion-gestores"</c> (ocupación por Gestor CAE): la Dirección decidió
-/// no ofrecer un KPI que mida el tiempo de cada trabajador por separado. No se
-/// reutilice ese código para otro KPI: una preferencia antigua que aún lo guarde
-/// lo resucitaría con otro significado.
+/// no ofrecer un KPI que mida el tiempo de cada trabajador por separado. Retirado
+/// también <c>"ia.automatico-vs-manual"</c> (2026-12-06): ninguna IA aprueba un
+/// Documento sola, así que el reparto automáticas/manuales siempre daría cero
+/// automáticas. No se reutilice ninguno de los dos códigos para otro KPI: una
+/// preferencia antigua que aún lo guarde lo resucitaría con otro significado.
 /// </para>
 /// </summary>
 public static class CatalogoKpis
@@ -97,7 +98,6 @@ public static class CatalogoKpis
     public const string IncidenciasAbiertas = "inc.total-abiertas";
     public const string IncidenciasPorGravedad = "inc.por-gravedad";
     public const string TiempoMedioResolucionIncidencias = "inc.tiempo-medio-resolucion-dias";
-    public const string AutomaticoVsManual = "ia.automatico-vs-manual";
     public const string ConfianzaMediaIa = "ia.confianza-media";
     public const string CosteMesActualIa = "ia.coste-mes-actual";
     public const string TiempoMedioProcesamientoIa = "ia.tiempo-medio-procesamiento-ms";
@@ -123,7 +123,6 @@ public static class CatalogoKpis
         new(IncidenciasAbiertas, "Incidencias abiertas", "Incidencias operativas sin resolver.", CategoriaKpi.Incidencias, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.EstadoActual),
         new(IncidenciasPorGravedad, "Incidencias por gravedad", "Distribución de incidencias por gravedad: Leve, Grave o Muy grave.", CategoriaKpi.Incidencias, TipoRenderKpi.GraficoBarras, AlcanceTemporalKpi.Acumulado),
         new(TiempoMedioResolucionIncidencias, "Tiempo medio de resolución", "Días de media entre la creación de una incidencia y su resolución.", CategoriaKpi.Incidencias, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Acumulado),
-        new(AutomaticoVsManual, "Gestiones automáticas vs manuales", "Reparto de verificaciones IA de documentos resueltas solas frente a las que necesitaron un Gestor CAE.", CategoriaKpi.Ia, TipoRenderKpi.BarraComparativa, AlcanceTemporalKpi.Acumulado),
         new(ConfianzaMediaIa, "Confianza media de extracción IA", "Confianza media de las extracciones IA del mes actual.", CategoriaKpi.Ia, TipoRenderKpi.TilePorcentajeConTono, AlcanceTemporalKpi.Periodo),
         new(CosteMesActualIa, "Coste IA del mes", "Coste estimado (OCR + extracción) de la IA documental este mes.", CategoriaKpi.Ia, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Periodo),
         new(TiempoMedioProcesamientoIa, "Tiempo medio de procesamiento IA", "Milisegundos de media por documento procesado este mes.", CategoriaKpi.Ia, TipoRenderKpi.TileNumerico, AlcanceTemporalKpi.Periodo),
@@ -138,15 +137,15 @@ public static class CatalogoKpis
 
     /// <summary>
     /// Paridad con el Dashboard actual — lo que ve quien no ha personalizado nada.
-    /// Incluye EmpresasConMasRiesgo y AutomaticoVsManual (Project-Hydra-Negocio/tecnico/docs/blueprints/OPERATIONAL-HOME.md
-    /// § 7): en el Dashboard actual eran fijos, no elegibles, para quien tuviera el rol — y todo
-    /// el que llega a Dashboard Ejecutivo ya cumple ese rol, así que el valor por defecto los
-    /// mantiene visibles sin que el usuario tenga que ir a buscarlos al panel de Personalizar.
+    /// Incluye EmpresasConMasRiesgo (Project-Hydra-Negocio/tecnico/docs/blueprints/OPERATIONAL-HOME.md
+    /// § 7): en el Dashboard actual era fijo, no elegible, para quien tuviera el rol — y todo
+    /// el que llega a Dashboard Ejecutivo ya cumple ese rol, así que el valor por defecto lo
+    /// mantiene visible sin que el usuario tenga que ir a buscarlo al panel de Personalizar.
     /// </summary>
     public static readonly IReadOnlyList<string> KpisPorDefecto =
     [
         TrabajadoresActivos, Centros, VisitasProgramadas, SemaforoDocumental, TasaCumplimiento,
-        EmpresasConMasRiesgo, AutomaticoVsManual
+        EmpresasConMasRiesgo
     ];
 
     /// <summary>
