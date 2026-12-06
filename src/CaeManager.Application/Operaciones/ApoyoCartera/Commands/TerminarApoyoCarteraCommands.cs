@@ -143,12 +143,11 @@ public class TerminarApoyoCarteraCommandHandler(
                     switch (via)
                     {
                         case Via.Desasignarme when propuesta.DestinatarioUsuarioId != actor.UsuarioId:
-                            return Result.Fallo(ErroresPropuestaApoyo.ApoyoNoEncontrado);
                         case Via.RetirarLoConcedido when propuesta.ProponenteUsuarioId != actor.UsuarioId:
-                            return Result.Fallo(ErroresPropuestaApoyo.SoloRetirasLoQueConcediste);
+                            return Result.Fallo(ErroresPropuestaApoyo.ApoyoNoEncontrado);
                     }
 
-                    if (propuesta.Estado != EstadoPropuestaApoyoCartera.Aceptada)
+                    if (via != Via.Revocar && propuesta.Estado != EstadoPropuestaApoyoCartera.Aceptada)
                         return Result.Fallo(ErroresPropuestaApoyo.ApoyoNoEncontrado);
 
                     await bloqueoCartera.BloquearExclusivoAsync(propuesta.DestinatarioUsuarioId, ct);
@@ -159,12 +158,13 @@ public class TerminarApoyoCarteraCommandHandler(
                     if (await ResolverActorAsync(via, ct) != actor)
                         return Result.Fallo(ErroresPropuestaApoyo.SinPermiso);
 
-                    // La jerarquía de hoy, no la de cuando se propuso.
+                    // En la revocación, la jerarquía vigente se comprueba bajo el candado antes del estado.
                     if (via == Via.Revocar
-                        && !await AutoridadSobreCarteraDeGestorCae.PuedeRevocarApoyoAsync(
+                        && (!await AutoridadSobreCarteraDeGestorCae.PuedeRevocarApoyoAsync(
                             actor.Rol, actor.UsuarioId, propuesta.DestinatarioUsuarioId, propuesta.ProponenteUsuarioId,
-                            directorioDestinos, ct))
-                        return Result.Fallo(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo);
+                            directorioDestinos, ct)
+                            || propuesta.Estado != EstadoPropuestaApoyoCartera.Aceptada))
+                        return Result.Fallo(ErroresPropuestaApoyo.ApoyoNoEncontrado);
 
                     // La cartera se cierra en el Tenant propietario: la política RLS de las
                     // carteras solo deja escribir sobre el propietario contextual. El Guid sale

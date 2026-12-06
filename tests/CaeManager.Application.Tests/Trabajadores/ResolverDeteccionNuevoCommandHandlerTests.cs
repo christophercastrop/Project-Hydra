@@ -82,4 +82,27 @@ public class ResolverDeteccionNuevoCommandHandlerTests
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Deteccion.YaResuelta");
     }
+
+    [Fact]
+    public async Task Una_deteccion_resuelta_fuera_de_cartera_responde_como_una_inexistente()
+    {
+        var deteccion = DeteccionTrabajador.Nuevo(Guid.NewGuid(), Guid.NewGuid(), "Ana", "Lopez Diaz", "77189989B");
+        deteccion.Resolver("Descartado");
+        var deteccionRepositorio = new DeteccionTrabajadorRepositorioFalso();
+        deteccionRepositorio.Agregar(deteccion);
+        var trabajadorRepositorio = new TrabajadorRepositorioFalso();
+        var unitOfWork = new UnitOfWorkFalso();
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [Guid.NewGuid()]);
+        var handler = new ResolverDeteccionNuevoCommandHandler(deteccionRepositorio, trabajadorRepositorio, alcance, unitOfWork);
+
+        var fueraDeCartera = await handler.Handle(new ResolverDeteccionNuevoCommand(deteccion.Id, Crear: true), CancellationToken.None);
+        var inexistente = await handler.Handle(new ResolverDeteccionNuevoCommand(Guid.NewGuid(), Crear: true), CancellationToken.None);
+
+        inexistente.Error.Codigo.Should().Be("Deteccion.NoEncontrada");
+        fueraDeCartera.Error.Should().Be(inexistente.Error);
+        deteccion.Resuelta.Should().BeTrue();
+        deteccion.AccionTomada.Should().Be("Descartado");
+        trabajadorRepositorio.Trabajadores.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
 }

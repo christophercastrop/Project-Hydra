@@ -70,11 +70,8 @@ public class RevocarIncorporacionCarteraCommandHandler(
             var resultado = await transaccion.EjecutarAsync(async ct =>
             {
                 var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, ctx.OperadorTenantId, ct);
-                if (solicitud is null)
+                if (solicitud is null || (!ctx.EsCoordinadorCae && solicitud.SolicitanteUsuarioId != ctx.UsuarioId))
                     return Result.Fallo(ErroresSolicitudCartera.NoEncontrada);
-
-                if (!ctx.EsCoordinadorCae && solicitud.SolicitanteUsuarioId != ctx.UsuarioId)
-                    return Result.Fallo(ErroresSolicitudCartera.SinPermiso);
 
                 if (solicitud.Estado != EstadoSolicitudIncorporacionCartera.Aceptada)
                     return Result.Fallo(ErroresSolicitudCartera.NoRevocable);

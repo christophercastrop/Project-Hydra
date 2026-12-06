@@ -303,17 +303,23 @@ public class FinDeApoyoCarteraTests
     /// «Solo lo que yo concedí». El caso que lo aísla: quien propuso <b>sigue siendo el principal</b>
     /// (así que la otra mitad de D-6 se cumple) y quien intenta retirar es otra persona.
     /// </summary>
-    [Fact]
-    public async Task Otro_Gestor_CAE_no_retira_el_apoyo_que_concedio_el_principal_vigente()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retirar_un_apoyo_aceptado_que_no_concediste_responde_como_si_no_existiera(bool esDestinatario)
     {
         var e = new Escenario();
         var propuesta = await e.ApoyoAceptado();
+        var actor = esDestinatario ? GestorB : GestorC;
+        var guardadosAntes = e.Catalogo.TenantsAlGuardar.Count;
 
-        (await e.RetirarLoConcedido(GestorC, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.SoloRetirasLoQueConcediste);
-        (await e.RetirarLoConcedido(GestorB, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.SoloRetirasLoQueConcediste,
-            "el propio apoyo se desasigna; no «retira lo concedido»");
+        var existente = await e.RetirarLoConcedido(actor, propuesta.Id);
+        var inexistente = await e.RetirarLoConcedido(actor, Guid.NewGuid());
 
+        inexistente.Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
+        existente.Error.Should().Be(inexistente.Error);
         e.Catalogo.ApoyosRetirados.Should().BeEmpty();
+        e.Catalogo.TenantsAlGuardar.Should().HaveCount(guardadosAntes);
         e.ElApoyoSigueIntacto(propuesta);
     }
 
@@ -326,7 +332,7 @@ public class FinDeApoyoCarteraTests
 
         (await e.RetirarLoConcedido(GestorA, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.YaNoEresElPrincipal);
         // Y el principal nuevo tampoco: no lo concedió él. Lo revoca un Coordinador CAE.
-        (await e.RetirarLoConcedido(GestorC, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.SoloRetirasLoQueConcediste);
+        (await e.RetirarLoConcedido(GestorC, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
 
         e.ElApoyoSigueIntacto(propuesta);
     }
@@ -358,14 +364,19 @@ public class FinDeApoyoCarteraTests
     }
 
     [Fact]
-    public async Task Un_Coordinador_CAE_sin_relacion_con_ninguno_de_los_dos_no_revoca()
+    public async Task Revocar_un_apoyo_aceptado_fuera_del_equipo_responde_como_si_no_existiera()
     {
         var e = new Escenario();
         var propuesta = await e.ApoyoAceptado();
+        var guardadosAntes = e.Catalogo.TenantsAlGuardar.Count;
 
-        (await e.Revocar(CoordinadorAjeno, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo);
+        var existente = await e.Revocar(CoordinadorAjeno, propuesta.Id);
+        var inexistente = await e.Revocar(CoordinadorAjeno, Guid.NewGuid());
 
+        inexistente.Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
+        existente.Error.Should().Be(inexistente.Error);
         e.Catalogo.ApoyosRetirados.Should().BeEmpty();
+        e.Catalogo.TenantsAlGuardar.Should().HaveCount(guardadosAntes);
         e.ElApoyoSigueIntacto(propuesta);
     }
 
@@ -378,9 +389,9 @@ public class FinDeApoyoCarteraTests
         e.Cuenta(GestorA, "GestorCae", CoordinadorAjeno);
         e.Cuenta(GestorB, "GestorCae", null);
 
-        (await e.Revocar(CoordinadorDeA, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo,
+        (await e.Revocar(CoordinadorDeA, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado,
             "quien propuso ya no le reporta");
-        (await e.Revocar(CoordinadorDeB, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo,
+        (await e.Revocar(CoordinadorDeB, propuesta.Id)).Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado,
             "el Gestor CAE de apoyo ya no le reporta");
         e.ElApoyoSigueIntacto(propuesta);
 

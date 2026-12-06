@@ -16,10 +16,8 @@ namespace CaeManager.Application.Tests.Visitas;
 /// <summary>
 /// Añadir y quitar un Trabajador de una Visita desde el panel: la misma barrera que
 /// <c>EditarVisitaCommand</c> (alcance de GESTIÓN, cancelada, concurrencia) y la regla de que una
-/// Visita no se queda sin Trabajadores. Quitar se prueba entero con dobles en memoria; de Añadir
-/// solo lo que se decide antes de consultar la base general del Tenant (el contexto de
-/// Trabajadores va a null: si el handler pasara la barrera, el test reventaría en vez de dar un
-/// falso verde). El alta real, con Trabajadores y RLS, se prueba en Integration
+/// Visita no se queda sin Trabajadores. Los casos de admisibilidad de Añadir usan contextos en
+/// memoria. El alta real, con Trabajadores y RLS, se prueba en Integration
 /// (<c>EditarCancelarVisitaAlcanceCarteraBajoRlsTests</c>).
 /// </summary>
 public class TrabajadoresDeVisitaCommandHandlerTests
@@ -312,16 +310,41 @@ public class TrabajadoresDeVisitaCommandHandlerTests
     }
 
     [Fact]
-    public async Task Anadir_a_quien_ya_entra_es_exito_sin_duplicar_ni_guardar()
+    public async Task Anadir_a_quien_ya_entra_y_sigue_siendo_admisible_es_exito_sin_duplicar_ni_guardar()
     {
-        var yaEntra = Guid.NewGuid();
-        var escenario = new Escenario(yaEntra);
+        var escenario = new Escenario();
+        var (trabajadores, yaEntra) = UnTrabajador(escenario);
+        escenario.Union.Agregar(new VisitaTrabajador(escenario.Visita.Id, yaEntra));
 
-        var resultado = await escenario.AnadirAsync(yaEntra);
+        var resultado = await escenario.AnadirAsync(yaEntra, trabajadores: trabajadores);
 
         resultado.EsExitoso.Should().BeTrue();
         escenario.Union.Filas.Should().HaveCount(1);
         escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Anadir_a_un_Trabajador_ya_vinculado_fuera_de_cartera_responde_como_si_no_existiera()
+    {
+        var escenario = new Escenario();
+        var (trabajadores, fueraDeCartera) = UnTrabajador(escenario);
+        var asignacion = new VisitaTrabajador(escenario.Visita.Id, fueraDeCartera);
+        escenario.Union.Agregar(asignacion);
+        var idInexistente = Guid.NewGuid();
+        escenario.Alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsParaGestion: [escenario.Centro.Id], trabajadorIdsVisibles: [idInexistente]);
+        var versionAntes = escenario.Visita.Version;
+
+        var existente = await escenario.AnadirAsync(fueraDeCartera, trabajadores: trabajadores);
+        var inexistente = await escenario.AnadirAsync(idInexistente, trabajadores: trabajadores);
+
+        inexistente.Error.Codigo.Should().Be(TrabajadoresAdmisiblesEnVisita.CodigoNoAdmisible);
+        existente.EsFallido.Should().BeTrue();
+        existente.Error.Should().Be(inexistente.Error);
+        escenario.Union.Filas.Should().ContainSingle().Which.Should().BeSameAs(asignacion);
+        escenario.Visita.Version.Should().Be(versionAntes);
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+        escenario.Evaluador.Evaluadas.Should().BeEmpty();
     }
 
     [Theory]

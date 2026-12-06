@@ -55,12 +55,6 @@ public class AnadirTrabajadorAVisitaCommandHandler(
         if (ConcurrenciaOptimista.Verificar(visita, request.Version, "esta visita") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        // Añadir a quien ya entra no es un error: un doble clic o dos personas a la vez
-        // terminan en el mismo estado.
-        var actuales = await visitaTrabajadorRepositorio.ObtenerPorVisitaAsync(visita.Id, cancellationToken);
-        if (actuales.Any(vt => vt.TrabajadorId == request.TrabajadorId))
-            return Result.Exito();
-
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md — y de
         // la Empresa gestionada activa y el alcance de datos (S-B-1, TrabajadoresAdmisiblesEnVisita).
         var empresaId = await centrosContext.Centros
@@ -73,6 +67,11 @@ public class AnadirTrabajadorAVisitaCommandHandler(
             : null;
         if (admitidos is null || !admitidos.TryGetValue(request.TrabajadorId, out var trabajador))
             return Result.Fallo(TrabajadoresAdmisiblesEnVisita.NoAdmisible(varios: false));
+
+        // Añadir de nuevo a un Trabajador admisible conserva la asignación existente.
+        var actuales = await visitaTrabajadorRepositorio.ObtenerPorVisitaAsync(visita.Id, cancellationToken);
+        if (actuales.Any(vt => vt.TrabajadorId == request.TrabajadorId))
+            return Result.Exito();
 
         visitaTrabajadorRepositorio.Agregar(new VisitaTrabajador(visita.Id, trabajador,
             await GestorDeLaAsignacion.ActorRealAsync(actorAuditoria)));
