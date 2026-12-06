@@ -6,18 +6,18 @@ namespace CaeManager.Domain.Tests.Comunicaciones;
 
 public class ParserRechazoEGestionaTests
 {
-    private const string Asunto = "Documento rechazado";
     private const string Cuerpo = "Documento: A1\nTrabajador: Persona de prueba 01\nCentro: Centro simulado 01\nMotivo: corresponde a otro empleado";
 
     [Theory]
-    [InlineData("\n")]
-    [InlineData("\r\n")]
-    public void Extrae_documento_trabajador_centro_y_motivo_literal(string salto)
+    [InlineData("\n", "")]
+    [InlineData("\r\n", ".")]
+    public void Extrae_los_campos_del_texto_plano_con_espacios_lineas_en_blanco_y_firma(string salto, string punto)
     {
-        const string motivoLiteral = "Corresponde a otro empleado  ";
-        var cuerpo = Cuerpo.Replace("corresponde a otro empleado", motivoLiteral).Replace("\n", salto) + salto;
+        var motivoLiteral = "Corresponde a otro empleado" + punto;
+        var cuerpo = string.Join(salto, "", "  Documento :  A1  ", "", "\tTrabajador:Persona de prueba 01\t",
+            "  Centro : Centro simulado 01 ", $"  Motivo :  {motivoLiteral}  ", "", "Atentamente,", "Equipo: eGestiona", "");
 
-        var rechazo = ParserRechazoEGestiona.Analizar(Asunto, cuerpo);
+        var rechazo = ParserRechazoEGestiona.Analizar(cuerpo);
 
         rechazo.Should().Be(new RechazoEGestiona("A1", TipoEntidadRechazoEGestiona.Trabajador, "Persona de prueba 01",
             "Centro simulado 01", motivoLiteral, CausaRechazoAcreditacion.DocumentoEquivocado));
@@ -28,7 +28,7 @@ public class ParserRechazoEGestionaTests
     {
         const string cuerpo = "Documento: Certificado de prueba\nEmpresa: Empresa simulada 01\nMotivo: sin firma";
 
-        var rechazo = ParserRechazoEGestiona.Analizar(Asunto, cuerpo);
+        var rechazo = ParserRechazoEGestiona.Analizar(cuerpo);
 
         rechazo.Should().Be(new RechazoEGestiona("Certificado de prueba", TipoEntidadRechazoEGestiona.Empresa,
             "Empresa simulada 01", null, "sin firma", CausaRechazoAcreditacion.FaltaFirmaOSello));
@@ -40,22 +40,24 @@ public class ParserRechazoEGestionaTests
         const string motivo = "Observación del piloto: sólo cubre la grúa";
         var cuerpo = Cuerpo.Replace("corresponde a otro empleado", motivo);
 
-        var rechazo = ParserRechazoEGestiona.Analizar(Asunto, cuerpo);
+        var rechazo = ParserRechazoEGestiona.Analizar(cuerpo);
 
         rechazo.Should().Be(new RechazoEGestiona("A1", TipoEntidadRechazoEGestiona.Trabajador, "Persona de prueba 01",
             "Centro simulado 01", motivo, null));
     }
 
     [Theory]
-    [InlineData("Resumen de documentación", Cuerpo)]
-    [InlineData("RE: Documento rechazado", Cuerpo)]
-    [InlineData(Asunto, null)]
-    [InlineData(Asunto, "Documento: A1\nCentro: Centro simulado 01\nMotivo: sin firma")]
-    [InlineData(Asunto, "Documento: \nTrabajador: Persona de prueba 01\nMotivo: sin firma")]
-    [InlineData(Asunto, "Documento: A1\nTrabajador: Persona de prueba 01\nMotivo:  ")]
-    [InlineData(Asunto, Cuerpo + "\n" + Cuerpo)]
-    public void Descarta_asuntos_ajenos_y_cuerpos_fuera_de_la_plantilla(string asunto, string? cuerpo)
+    [InlineData(null)]
+    [InlineData("Trabajador: Persona de prueba 01\nMotivo: sin firma")]
+    [InlineData("Documento: A1\nCentro: Centro simulado 01\nMotivo: sin firma")]
+    [InlineData("Documento: A1\nTrabajador: Persona de prueba 01\nAtentamente")]
+    [InlineData("Documento: \nTrabajador: Persona de prueba 01\nMotivo: sin firma")]
+    [InlineData("Documento: A1\nTrabajador: Persona de prueba 01\nCentro:  \nMotivo: sin firma")]
+    [InlineData("Documento: A1\nTrabajador: Persona de prueba 01\nMotivo:  ")]
+    [InlineData("Documento: A1\nTrabajador: Persona de prueba 01\nMotivo: .")]
+    [InlineData(Cuerpo + "\n" + Cuerpo)]
+    public void Descarta_cuerpos_con_campos_obligatorios_ausentes_vacios_o_repetidos(string? cuerpo)
     {
-        ParserRechazoEGestiona.Analizar(asunto, cuerpo).Should().BeNull();
+        ParserRechazoEGestiona.Analizar(cuerpo).Should().BeNull();
     }
 }

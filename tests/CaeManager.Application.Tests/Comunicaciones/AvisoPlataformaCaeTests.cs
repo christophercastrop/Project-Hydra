@@ -1,5 +1,6 @@
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Application.Documentos.Commands.MarcarAcreditacionRechazada;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Integraciones;
@@ -9,34 +10,35 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class AvisoPlataformaCaeTests
 {
-    private const string Asunto = "Documento rechazado";
     private const string Documento = "A1";
     private const string Trabajador = "Persona de prueba 01";
     private const string Centro = "Centro simulado 01";
     private const string Motivo = "Corresponde a otro empleado";
     private const string Cuerpo = $"Documento: {Documento}\nTrabajador: {Trabajador}\nCentro: {Centro}\nMotivo: {Motivo}";
     private readonly ProveedorPlataformaCae _eGestiona = new("egestiona", "eGestiona");
+    private readonly Guid _tenantId = Guid.NewGuid();
 
     [Fact]
     public void Requiere_clasificacion_automatica_y_un_identificador_de_proveedor_valido()
     {
         var mensajeId = Guid.NewGuid();
 
-        AvisoPlataformaCae.Analizar(null, _eGestiona, Asunto, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, false, _eGestiona.Id), _eGestiona, Asunto, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, true, null), _eGestiona, Asunto, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, true, Guid.Empty), _eGestiona, Asunto, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(null, _eGestiona, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, false, _eGestiona.Id), _eGestiona, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, true, null), _eGestiona, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, true, Guid.Empty), _eGestiona, Cuerpo).Should().BeNull();
     }
 
     [Fact]
-    public void Reconoce_el_aviso_aunque_el_asunto_no_sea_de_rechazo()
+    public void Conserva_el_mensaje_y_su_Tenant_propietario_en_un_aviso_sin_rechazo()
     {
-        var clasificacion = new ClasificacionRuidoMensaje(Guid.NewGuid(), true, _eGestiona.Id, MotivoRuidoMensaje.ResumenSinCambios);
+        var clasificacion = CrearClasificacion(MotivoRuidoMensaje.ResumenSinCambios);
 
-        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, "Resumen de documentación", Cuerpo);
+        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, "Documentos pendientes: 2");
 
         Assert.NotNull(aviso);
         aviso.MensajeId.Should().Be(clasificacion.MensajeId);
+        aviso.TenantId.Should().Be(_tenantId);
         aviso.ProveedorPlataformaCaeId.Should().Be(_eGestiona.Id);
         aviso.Rechazo.Should().BeNull();
     }
@@ -49,7 +51,7 @@ public class AvisoPlataformaCaeTests
 
         foreach (var proveedor in new[] { otraPlataforma, _eGestiona, null })
         {
-            var aviso = AvisoPlataformaCae.Analizar(clasificacion, proveedor, Asunto, Cuerpo);
+            var aviso = AvisoPlataformaCae.Analizar(clasificacion, proveedor, Cuerpo);
 
             Assert.NotNull(aviso);
             aviso.ProveedorPlataformaCaeId.Should().Be(otraPlataforma.Id);
@@ -67,9 +69,42 @@ public class AvisoPlataformaCaeTests
             candidata with { AcreditacionId = Guid.NewGuid(), CentroEnPlataforma = "Centro simulado 02" }, candidata, candidata]);
 
         Assert.NotNull(propuesta);
-        propuesta.CrearComando(confirmadaPorPersona: false).Should().BeNull();
-        propuesta.CrearComando(confirmadaPorPersona: true).Should().Be(
+        propuesta.UsuarioConfirmanteId.Should().BeNull();
+        propuesta.CrearComando().Should().BeNull();
+        Assert.Throws<ArgumentException>(() => propuesta.ConfirmarPor(Guid.Empty)).ParamName.Should().Be("usuarioId");
+
+        var usuarioId = Guid.NewGuid();
+        var confirmada = propuesta.ConfirmarPor(usuarioId);
+
+        confirmada.UsuarioConfirmanteId.Should().Be(usuarioId);
+        confirmada.CrearComando().Should().Be(
             new MarcarAcreditacionRechazadaCommand(candidata.AcreditacionId, CausaRechazoAcreditacion.DocumentoEquivocado, Motivo));
+        propuesta.CrearComando().Should().BeNull();
+    }
+
+    [Fact]
+    public void Ignora_una_acreditacion_homonima_de_otro_Tenant_propietario()
+    {
+        var aviso = AnalizarAviso(Cuerpo);
+        var candidata = CrearCandidata();
+        var homonima = candidata with { AcreditacionId = Guid.NewGuid(), TenantId = Guid.NewGuid() };
+
+        aviso.ProponerRechazo([homonima]).Should().BeNull();
+
+        var propuesta = aviso.ProponerRechazo([homonima, candidata]);
+        Assert.NotNull(propuesta);
+        propuesta.AcreditacionId.Should().Be(candidata.AcreditacionId);
+    }
+
+    [Fact]
+    public void No_propone_rechazos_si_la_clasificacion_carece_de_Tenant_propietario()
+    {
+        var clasificacion = new ClasificacionRuidoMensaje(Guid.NewGuid(), true, _eGestiona.Id);
+        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, Cuerpo);
+
+        Assert.NotNull(aviso);
+        aviso.Rechazo.Should().NotBeNull();
+        aviso.ProponerRechazo([CrearCandidata() with { TenantId = Guid.Empty }]).Should().BeNull();
     }
 
     [Fact]
@@ -111,10 +146,17 @@ public class AvisoPlataformaCaeTests
 
     private AvisoPlataformaCae AnalizarAviso(string cuerpo)
     {
-        var aviso = AvisoPlataformaCae.Analizar(new(Guid.NewGuid(), true, _eGestiona.Id), _eGestiona, Asunto, cuerpo);
+        var aviso = AvisoPlataformaCae.Analizar(CrearClasificacion(), _eGestiona, cuerpo);
         Assert.NotNull(aviso);
         return aviso;
     }
 
-    private AcreditacionCandidataEGestiona CrearCandidata() => new(Guid.NewGuid(), _eGestiona.Id, Trabajador, Documento, Centro);
+    private ClasificacionRuidoMensaje CrearClasificacion(MotivoRuidoMensaje motivo = MotivoRuidoMensaje.Ninguno)
+    {
+        var clasificacion = new ClasificacionRuidoMensaje(Guid.NewGuid(), true, _eGestiona.Id, motivo);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(clasificacion, _tenantId);
+        return clasificacion;
+    }
+
+    private AcreditacionCandidataEGestiona CrearCandidata() => new(Guid.NewGuid(), _tenantId, _eGestiona.Id, Trabajador, Documento, Centro);
 }

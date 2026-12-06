@@ -20,38 +20,46 @@ public static class ParserRechazoEGestiona
         ["sin firma"] = CausaRechazoAcreditacion.FaltaFirmaOSello
     };
 
-    // shortcut: solo se reconoce la plantilla sintética de un rechazo por correo, contrastar asunto y campos con una plantilla anonimizada del piloto antes de conectar la ingesta
-    public static RechazoEGestiona? Analizar(string? asunto, string? cuerpoTexto)
+    // shortcut: solo se reconoce una plantilla sintética de rechazo, contrastar los campos con un correo real seudonimizado antes de conectar la ingesta
+    public static RechazoEGestiona? Analizar(string? cuerpoTexto)
     {
-        if (!string.Equals(asunto, "Documento rechazado", StringComparison.OrdinalIgnoreCase) || cuerpoTexto is null)
+        if (cuerpoTexto is null)
             return null;
 
-        using var lector = new StringReader(cuerpoTexto);
-        var documento = LeerCampo(lector.ReadLine(), "Documento: ");
-        var lineaEntidad = lector.ReadLine();
-        var trabajador = LeerCampo(lineaEntidad, "Trabajador: ");
-        var entidad = trabajador ?? LeerCampo(lineaEntidad, "Empresa: ");
-
-        var lineaCentroOMotivo = lector.ReadLine();
-        var centro = LeerCampo(lineaCentroOMotivo, "Centro: ");
-        var motivo = LeerCampo(centro is null ? lineaCentroOMotivo : lector.ReadLine(), "Motivo: ");
-
-        if (documento is null || entidad is null || motivo is null || lector.ReadLine() is not null)
+        var campos = LeerCampos(cuerpoTexto).Take(5).ToArray();
+        if (campos.Length is < 3 or > 4
+            || campos[0].Etiqueta != "Documento"
+            || campos[1].Etiqueta is not ("Trabajador" or "Empresa")
+            || campos[^1].Etiqueta != "Motivo"
+            || (campos.Length == 4 && campos[2].Etiqueta != "Centro")
+            || campos.Any(c => c.Valor.Length == 0))
             return null;
 
-        var tipoEntidad = trabajador is null ? TipoEntidadRechazoEGestiona.Empresa : TipoEntidadRechazoEGestiona.Trabajador;
-        CausaRechazoAcreditacion? causa = CausasPorMotivo.TryGetValue(motivo.Trim(), out var causaTipificada)
+        var motivo = campos[^1].Valor;
+        var motivoParaTipificar = motivo.EndsWith('.') ? motivo[..^1].TrimEnd() : motivo;
+        if (motivoParaTipificar.Length == 0)
+            return null;
+
+        var tipoEntidad = campos[1].Etiqueta == "Trabajador" ? TipoEntidadRechazoEGestiona.Trabajador : TipoEntidadRechazoEGestiona.Empresa;
+        var centro = campos.Length == 4 ? campos[2].Valor : null;
+        CausaRechazoAcreditacion? causa = CausasPorMotivo.TryGetValue(motivoParaTipificar, out var causaTipificada)
             ? causaTipificada
             : null;
-        return new RechazoEGestiona(documento, tipoEntidad, entidad, centro, motivo, causa);
+        return new RechazoEGestiona(campos[0].Valor, tipoEntidad, campos[1].Valor, centro, motivo, causa);
     }
 
-    private static string? LeerCampo(string? linea, string etiqueta)
+    private static IEnumerable<(string Etiqueta, string Valor)> LeerCampos(string cuerpoTexto)
     {
-        if (linea is null || !linea.StartsWith(etiqueta, StringComparison.Ordinal))
-            return null;
+        using var lector = new StringReader(cuerpoTexto);
+        while (lector.ReadLine() is { } linea)
+        {
+            var separador = linea.IndexOf(':');
+            if (separador < 0)
+                continue;
 
-        var valor = linea[etiqueta.Length..];
-        return string.IsNullOrWhiteSpace(valor) ? null : valor;
+            var etiqueta = linea[..separador].Trim();
+            if (etiqueta is "Documento" or "Trabajador" or "Empresa" or "Centro" or "Motivo")
+                yield return (etiqueta, linea[(separador + 1)..].Trim());
+        }
     }
 }
