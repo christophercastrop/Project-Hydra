@@ -286,6 +286,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             (_consentimiento, _confirmacion) = (consentimiento.Id, confirmacion.Id);
         }
+
+        // Las asignaciones nacen pendientes: el Tenant TCE las confirma para que den lectura (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);

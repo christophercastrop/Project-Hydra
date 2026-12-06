@@ -39,6 +39,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("ContratarLineaAsync(", "LineaInboundDemoSeeder.cs")]
     [InlineData("MarcarTenantsTecAsync(", "ParticipanteTecDemoSeeder.cs")]
     [InlineData("DeclararCifsTenantsTecAsync(", "ParticipanteTecDemoSeeder.cs")]
+    [InlineData("ConfirmarAsignacionesSembradasAsync(", "ConfirmacionAsignacionesDemoSeeder.cs")]
     public void Los_nucleos_sin_guarda_de_Development_solo_los_llaman_la_siembra_local_y_la_administrativa(string metodo, string propietario)
     {
         var llamadores = FicherosDeCodigo()
@@ -102,6 +103,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "MarcarTenantsTecAsync(")]
     [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "DeclararCifsTenantsTecAsync(")]
     [InlineData("LineaInboundDemoSeeder.cs", "public static async Task SeedVolumenAsync(", "if (!entorno.IsDevelopment())", "ContratarLineaDeTenantAsync(")]
+    [InlineData("ConfirmacionAsignacionesDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "ConfirmarAsignacionesSembradasAsync(")]
     public void La_siembra_local_sigue_llamando_al_nucleo_despues_de_su_guarda_de_Development(
         string fichero, string metodo, string guarda, string nucleo)
     {
@@ -157,6 +159,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("InboundDemoSeeder.cs")]
     [InlineData("LineaInboundDemoSeeder.cs")]
     [InlineData("ParticipanteTecDemoSeeder.cs")]
+    [InlineData("ConfirmacionAsignacionesDemoSeeder.cs")]
     [InlineData("InboundDemoPdf.cs")]
     public void Ningun_fichero_de_la_siembra_nombra_un_servicio_que_envie_correo(string fichero)
     {
@@ -189,8 +192,8 @@ public class InboundDemoSoloDesdeElModoCliTests
     /// <summary>
     /// Cada escritura usa la identidad que le toca: lo que vive bajo RLS (el lote y la delegación de soporte) con el contexto
     /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante, el CIF del Tenant propietario de los tres
-    /// Tenants TEC (<c>DeclararCifsTenantsTecAsync</c>), su lectura para la autoverificación (<c>CifsDelLoteAsync</c>) y el
-    /// backfill con el de bootstrap, que además se sondea antes de escribir nada.
+    /// Tenants TEC (<c>DeclararCifsTenantsTecAsync</c>), su lectura para la autoverificación (<c>CifsDelLoteAsync</c>), la
+    /// confirmación de las asignaciones sembradas (<c>ConfirmarAsignacionesSembradasAsync</c>) y el backfill con el de bootstrap, que además se sondea antes de escribir nada.
     /// Cruzar una llamada (el lote entero por bootstrap, por ejemplo) compila igual y saltaría la RLS en staging.
     /// </summary>
     [Fact]
@@ -204,8 +207,9 @@ public class InboundDemoSoloDesdeElModoCliTests
         siembra.Should().Contain("ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap,");
         siembra.Should().Contain("ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(dbContextBootstrap,");
         siembra.Should().Contain("ParticipanteTecDemoSeeder.CifsDelLoteAsync(dbContextBootstrap,");
+        siembra.Should().Contain("ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap,");
         siembra.Should().Contain("AsignacionesOperativasBackfillSeeder.SeedAsync(dbContextBootstrap,");
-        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "DeclararCifsTenantsTecAsync(", "CifsDelLoteAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
+        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "DeclararCifsTenantsTecAsync(", "CifsDelLoteAsync(", "ConfirmarAsignacionesSembradasAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
             Regex.Matches(siembra, Regex.Escape(llamada)).Count.Should().Be(1, $"{llamada} se llama una sola vez, con el contexto fijado arriba");
 
         Regex.Matches(siembra, Regex.Escape("crearContextoDeBootstrap()")).Count.Should().Be(3,

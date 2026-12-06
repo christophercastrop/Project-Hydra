@@ -249,8 +249,9 @@ public static class CredencialesDemoInboundAdministrativa
     /// <summary>
     /// Las piezas de la lectura de B-09a2 que viven en el Tenant TEC, salvo la Empresa propia y los tipos: su consentimiento único
     /// sin revocar, ninguna revocación sin restablecer de la lectura de <paramref name="tceId"/>, la confirmación vigente (no
-    /// sustituida) de ese Tenant TCE en estado Confirmado y, como resultado, los Trabajadores con una asignación vigente al
-    /// contrato y a su Centro actual. Si falta una de las tres primeras, se niega con <see cref="InvalidOperationException"/>
+    /// sustituida) de ese Tenant TCE en estado Confirmado y, como resultado, los Trabajadores con una asignación vigente y
+    /// Confirmada por el Tenant TCE al contrato y a su Centro actual (C4 desde las asignaciones confirmables: una pendiente o
+    /// rechazada no da lectura). Si falta una de las tres primeras, se niega con <see cref="InvalidOperationException"/>
     /// antes de escribir nada. Se llama dentro del <see cref="AmbitoTenantExplicito"/> del Tenant TEC (solo lee); la comparten
     /// este modo y <see cref="AccesoFisicoDemoSeeder"/>, que registran evidencias leyendo los originales del Tenant TEC.
     /// </summary>
@@ -278,7 +279,7 @@ public static class CredencialesDemoInboundAdministrativa
 
         return (await dbContext.AsignacionesTrabajadorContratoAcceso
                 .Where(a => a.TenantTceId == tceId && a.ContratoAccesoId == contratoId && a.CentroId == centroContratoId
-                            && a.RetiradaEnUtc == null)
+                            && a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
                 .Select(a => a.TrabajadorId)
                 .ToListAsync(cancellationToken))
             .ToHashSet();
@@ -431,10 +432,10 @@ public static class CredencialesDemoInboundAdministrativa
             //   2. el consentimiento único del Tenant TEC sin revocar;
             //   3. ninguna revocación de lectura sin restablecer de ese Tenant TEC a este Tenant TCE;
             //   4. la confirmación vigente (no sustituida) del Tenant TCE en estado Confirmado;
-            //   5. la asignación vigente de cada Trabajador al contrato y a su Centro actual, con el Trabajador no eliminado ni
-            //      anonimizado; para los documentos de Empresa, una única Empresa propia del Tenant TEC; y ningún tipo de salud que
-            //      no sea solo conclusión de aptitud.
-            // Las piezas 2 a 4 y el alcance de la 5 (las asignaciones vigentes del contrato en su Centro actual); después, la
+            //   5. la asignación vigente y Confirmada por el Tenant TCE de cada Trabajador al contrato y a su Centro actual, con
+            //      el Trabajador no eliminado ni anonimizado; para los documentos de Empresa, una única Empresa propia del Tenant
+            //      TEC; y ningún tipo de salud que no sea solo conclusión de aptitud.
+            // Las piezas 2 a 4 y el alcance de la 5 (las asignaciones vigentes y Confirmadas del contrato en su Centro actual); después, la
             // Empresa propia única del Tenant TEC y ningún tipo de salud que no sea solo conclusión de aptitud.
             var autorizados = await TrabajadoresConLecturaAsync(dbContext, tceId, contratoId, centroContratoId, cancellationToken);
             var propias = await dbContext.Empresas
@@ -462,7 +463,7 @@ public static class CredencialesDemoInboundAdministrativa
                         $"El Tenant TEC no tiene al Trabajador {i + 1} del recorrido con los datos de la siembra (medido: {trabajador.Count}). No se escribe nada.");
                 if (!autorizados.Contains(trabajador[0].Id))
                     throw new InvalidOperationException(
-                        $"El Trabajador {i + 1} del recorrido no tiene una asignación vigente al contrato y a su Centro en el Tenant TEC: el producto no dejaría leer sus documentos. No se escribe nada.");
+                        $"El Trabajador {i + 1} del recorrido no tiene una asignación vigente y Confirmada al contrato y a su Centro en el Tenant TEC: el producto no dejaría leer sus documentos. No se escribe nada.");
                 trabajadorIds[i] = trabajador[0].Id;
                 // El sujeto como lo arma el producto: «Nombre Apellidos» y el documento de identidad de la ficha del Tenant TEC.
                 sujetos[i] = new EvidenciaInbound.Sujeto(trabajador[0].Id, $"{trabajador[0].Nombre} {trabajador[0].Apellidos}".Trim(), trabajador[0].Dni);

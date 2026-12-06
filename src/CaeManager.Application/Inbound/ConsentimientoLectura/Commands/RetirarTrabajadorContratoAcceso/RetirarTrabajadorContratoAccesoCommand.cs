@@ -12,8 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 
 /// <summary>
-/// El Administrador del Tenant TEC retira la asignación de un Trabajador a un contrato de acceso: el Tenant TCE deja de leer
-/// los Documentos de ese Trabajador por ese contrato (<see cref="AsignacionTrabajadorContratoAcceso.Retirar"/>, una vez).
+/// El Administrador del Tenant TEC retira la asignación de un Trabajador a un contrato de acceso, en cualquier estado de
+/// confirmación: si estaba Confirmada, el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato
+/// (<see cref="AsignacionTrabajadorContratoAcceso.Retirar"/>, una vez).
 /// Volver a asignarlo es otra fila (<c>AsignarTrabajadorContratoAccesoCommand</c>).
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
