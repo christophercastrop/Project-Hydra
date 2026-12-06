@@ -26,7 +26,7 @@ namespace CaeManager.IntegrationTests.Migraciones;
 /// </summary>
 public class ExcluyeDosNoAplicaVigentesTests : IAsyncLifetime
 {
-    private const string Anterior = "20261205121531_RetirarConFechaAjustesYActividadesContrato";
+    private const string Anterior = "20261205212253_NivelSubcontrataHastaCinco";
     private static readonly DateOnly Hoy = new(2026, 12, 5);
 
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
