@@ -6,10 +6,18 @@ namespace CaeManager.Domain.Documentos;
 /// rechaza, ver <c>AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista</c>): la tiene que abrir una persona,
 /// ver el motivo y aceptarla de una en una.
 ///
-/// <b>No es la única exclusión del bloque.</b> Una revisión sin ninguna de estas alertas tampoco entra en bloque si es de
-/// un Documento de Trabajador: aún no hay una alerta que coteje el titular del documento con el Trabajador, así que ese
-/// caso no se decide aquí sino por el Documento (<c>CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente</c>;
-/// decisión de Chris, 2026-12-06). Que el motivo no traiga alerta no hace aceptable en bloque un Documento de Trabajador.
+/// <b>Alerta de titular y motivos que sacan del bloque</b> (decisión de Chris, 2026-12-06, paso 2). El nombre leído que
+/// no es el del Trabajador (<see cref="TitularNoCoincide"/>) o que no se leyó (<see cref="TitularNoLeido"/>; ver
+/// <see cref="CotejoTitularDocumento"/>), el tipo que no coincide o que no se leyó (<see cref="TipoNoLeido"/>), la fecha
+/// introducida que no coincide y la falta de evidencia de firma son alertas: la lectura se acepta de una en una.
+///
+/// <b>Documentos de Trabajador sin cotejo.</b> Una revisión de un Documento de Trabajador entra en bloque solo si su motivo
+/// lleva <see cref="TitularCotejado"/>, que la verificación escribe cuando el nombre leído es el del Trabajador. Las
+/// revisiones anteriores al cotejo no lo llevan y siguen fuera del bloque
+/// (<c>CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente</c>). Que el motivo no traiga alerta no hace
+/// aceptable en bloque un Documento de Trabajador: hace falta además la marca. Es una marca positiva, y es seguro por lo
+/// mismo que las alertas: el motivo lo compone el servidor, y ni el nombre leído ni ningún otro texto del modelo entran
+/// en él. Si el recorte se la lleva, la revisión queda fuera del bloque (falla cerrado).
 ///
 /// <b>Por qué se decide sobre el texto de <see cref="RevisionIaDocumento.Motivo"/>.</b> La revisión no tiene una columna
 /// estructurada para esto y añadirla exige migración; mientras tanto, el motivo es el único dato persistido. Es seguro
@@ -21,7 +29,7 @@ namespace CaeManager.Domain.Documentos;
 /// <b>Revisiones pendientes anteriores a esta regla.</b> Se reconocen las que ya llevan estos textos, que no cambiaron al
 /// pasar al catálogo. No las de lectura parcial: se crearon sin esa marca y no hay backfill, así que el motivo no las
 /// saca del bloque hasta que se reprocesen. En la práctica tampoco entran: la lectura parcial solo la calcula la
-/// verificación de Documentos de Trabajador, y esos no entran en bloque (ver «No es la única exclusión del bloque»).
+/// verificación de Documentos de Trabajador, y esas revisiones antiguas no llevan <see cref="TitularCotejado"/>.
 /// Cambiar el texto de una alerta deja de reconocer las pendientes con el texto antiguo; por eso los literales
 /// persistidos están fijados a mano en <c>MotivosRevisionIaTests</c>.
 /// </summary>
@@ -33,6 +41,23 @@ public static class MotivosRevisionIa
     public const string FechaEmisionNoEscrita = "La fecha de emisión que dice haber leído la IA no aparece escrita en el documento";
     public const string FirmaNoCuadraConElContenido = "La firma digital no cuadra con el contenido: el documento fue alterado después de firmarse.";
     public const string CertificadoEnNegativo = "El certificado está emitido EN NEGATIVO — declara que la empresa no está al corriente.";
+    public const string TitularNoCoincide = "El nombre leído en el documento no es el del Trabajador";
+    public const string TitularNoLeido = "No se leyó en el documento el nombre de la persona a la que se refiere";
+
+    /// <summary>Mismos textos que antes de ser alertas: las revisiones pendientes que ya los llevan también se reconocen.</summary>
+    public const string TipoNoCoincide = "El tipo detectado no coincide con el nombre ni los alias del tipo de documento";
+    public const string FechaIntroducidaNoCoincide = "La fecha de emisión introducida no coincide con la detectada en el documento";
+    public const string SinEvidenciaDeFirma = "No hay evidencia de firma en el documento";
+
+    /// <summary>
+    /// El tipo no leído, igual que el nombre no leído: no hay con qué cotejar el tipo del catálogo y la lectura no puede
+    /// entrar en bloque. Solo lo escribe la verificación de Documentos de Trabajador (<c>VerificacionIaDocumentoService</c>),
+    /// así que no saca del bloque a ningún Documento de Empresa ni de Vehículo.
+    /// </summary>
+    public const string TipoNoLeido = "No se pudo determinar el tipo real del documento";
+
+    /// <summary>No es una alerta: la marca de que el nombre leído es el del Trabajador (ver el resumen de la clase).</summary>
+    public const string TitularCotejado = "El nombre leído en el documento es el del Trabajador";
 
     private const string MarcaLecturaParcial = "Lectura parcial:";
     private const string MarcaCifNoCoincide = ") no coincide con el del propietario (";
@@ -48,7 +73,15 @@ public static class MotivosRevisionIa
         CertificadoEnNegativo,
         MarcaCifNoCoincide,
         MarcaLecturaParcial,
+        TitularNoCoincide,
+        TitularNoLeido,
+        TipoNoCoincide,
+        TipoNoLeido,
+        FechaIntroducidaNoCoincide,
+        SinEvidenciaDeFirma,
     ];
+
+    public static bool ContieneTitularCotejado(string motivo) => motivo.Contains(TitularCotejado, StringComparison.Ordinal);
 
     /// <summary>El documento oficial identifica a otra empresa: la marca es la parte fija del texto, sin los dos CIF.</summary>
     public static string CifNoCoincideConElPropietario(string cifDocumento, string cifPropietario) =>

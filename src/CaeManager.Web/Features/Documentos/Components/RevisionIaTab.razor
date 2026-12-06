@@ -203,7 +203,7 @@
                             {
                                 <p class="revision-ia-alerta">@Textos["RevIaAlertaDeUnaEnUna"]</p>
                             }
-                            @if (seleccionada.TrabajadorId is not null && seleccionada.FechaEmisionDetectada is not null)
+                            @if (seleccionada.TrabajadorId is not null && !seleccionada.TieneTitularCotejado && !seleccionada.TieneAlertaDeterminista && seleccionada.FechaEmisionDetectada is not null)
                             {
                                 <p class="revision-ia-alerta" data-testid="revision-ia-titular-sin-cotejar">@Textos["RevIaTitularSinCotejar"]</p>
                             }

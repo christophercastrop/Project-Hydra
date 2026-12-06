@@ -212,7 +212,7 @@
     <value>Esta lectura tiene una alerta: compruébala en el documento antes de aceptarla. No entra en la aceptación en bloque.</value>
   </data>
   <data name="RevIaTitularSinCotejar" xml:space="preserve">
-    <value>Es un Documento de Trabajador y aún no se coteja el titular del documento con el Trabajador, así que no entra en «Confirmar todos». Ábrelo, comprueba que es de este Trabajador y acéptalo de uno en uno.</value>
+    <value>Esta lectura es anterior a la comprobación del nombre: no consta que este Documento de Trabajador sea del Trabajador, así que no entra en «Confirmar todos». Ábrelo, comprueba que es de este Trabajador y acéptalo de uno en uno.</value>
   </data>
   <data name="RevIaDialogoTitulo" xml:space="preserve">
     <value>Confirmar las lecturas de confianza alta</value>

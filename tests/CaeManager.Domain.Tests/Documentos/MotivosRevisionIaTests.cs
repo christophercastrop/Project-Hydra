@@ -13,11 +13,38 @@ public class MotivosRevisionIaTests
     [InlineData(MotivosRevisionIa.FechaEmisionNoEscrita)]
     [InlineData(MotivosRevisionIa.FirmaNoCuadraConElContenido)]
     [InlineData(MotivosRevisionIa.CertificadoEnNegativo)]
+    [InlineData(MotivosRevisionIa.TitularNoCoincide)]
+    [InlineData(MotivosRevisionIa.TitularNoLeido)]
+    [InlineData(MotivosRevisionIa.TipoNoCoincide)]
+    [InlineData(MotivosRevisionIa.TipoNoLeido)]
+    [InlineData(MotivosRevisionIa.FechaIntroducidaNoCoincide)]
+    [InlineData(MotivosRevisionIa.SinEvidenciaDeFirma)]
     public void Cada_alerta_se_reconoce_tambien_entre_otros_motivos(string alerta)
     {
         Revision(alerta).TieneAlertaDeterminista.Should().BeTrue();
-        Revision($"Confianza baja (62%); {alerta}; No hay evidencia de firma en el documento").TieneAlertaDeterminista.Should().BeTrue();
+        Revision($"Confianza baja (62%); {alerta}; No se pudo verificar la fecha de emisión en el documento").TieneAlertaDeterminista.Should().BeTrue();
     }
+
+    /// <summary>
+    /// La marca de titular cotejado no es una alerta, y ni ella está dentro de la alerta de titular ni al revés: si una
+    /// contuviera a la otra, una revisión con alerta de titular pasaría por cotejada.
+    /// </summary>
+    [Fact]
+    public void La_marca_de_titular_cotejado_no_es_alerta_ni_se_confunde_con_la_alerta_de_titular()
+    {
+        Revision($"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}").TieneAlertaDeterminista.Should().BeFalse();
+        Revision(MotivosRevisionIa.TitularCotejado).TieneTitularCotejado.Should().BeTrue();
+        Revision(MotivosRevisionIa.TitularNoCoincide).TieneTitularCotejado.Should().BeFalse();
+        Revision(MotivosRevisionIa.TitularNoLeido).TieneTitularCotejado.Should().BeFalse();
+        Revision("Propuesta lista para confirmación humana").TieneTitularCotejado.Should().BeFalse();
+        MotivosRevisionIa.Alertas.Should().NotContain(alerta => alerta.Contains(MotivosRevisionIa.TitularCotejado) || MotivosRevisionIa.TitularCotejado.Contains(alerta));
+    }
+
+    /// <summary>La marca persistida, escrita a mano por lo mismo que <see cref="Literales"/>.</summary>
+    [Fact]
+    public void La_marca_persistida_de_titular_cotejado_se_reconoce() =>
+        Revision("Propuesta lista para confirmación humana; El nombre leído en el documento es el del Trabajador")
+            .TieneTitularCotejado.Should().BeTrue();
 
     /// <summary>
     /// Los textos tal como quedan en la columna, escritos a mano y no con las constantes: una revisión pendiente lleva el
@@ -34,6 +61,12 @@ public class MotivosRevisionIaTests
         "El certificado está emitido EN NEGATIVO — declara que la empresa no está al corriente.",
         "El CIF del documento (B99999999) no coincide con el del propietario (B12345674).",
         "Lectura parcial: 26 página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado",
+        "El nombre leído en el documento no es el del Trabajador",
+        "No se leyó en el documento el nombre de la persona a la que se refiere",
+        "El tipo detectado no coincide con el nombre ni los alias del tipo de documento",
+        "No se pudo determinar el tipo real del documento",
+        "La fecha de emisión introducida no coincide con la detectada en el documento",
+        "No hay evidencia de firma en el documento",
     ];
 
     public static TheoryData<string> LiteralesPersistidos() => new(Literales);
@@ -67,9 +100,8 @@ public class MotivosRevisionIaTests
     [Theory]
     [InlineData("Propuesta lista para confirmación humana")]
     [InlineData("Confianza baja (62%)")]
-    [InlineData("El tipo detectado no coincide con el nombre ni los alias del tipo de documento")]
-    [InlineData("La fecha de emisión introducida no coincide con la detectada en el documento")]
-    [InlineData("No hay evidencia de firma en el documento")]
+    [InlineData("No se pudo verificar la fecha de emisión en el documento")]
+    [InlineData("El nombre leído en el documento es el del Trabajador")]
     [InlineData("La fecha de emisión introducida no coincide con la del documento.")]
     [InlineData("El documento no trae un CIF legible con el que cotejar la identidad del propietario.")]
     [InlineData("El propietario del documento no tiene CIF registrado en la plataforma.")]

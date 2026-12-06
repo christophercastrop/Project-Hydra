@@ -20,6 +20,9 @@ public class RouterExtraccionMetadatosDocumentoIaService(IDocumentAIRouterServic
 {
     private const string NombreArchivoPorDefecto = "documento.pdf";
 
+    /// <summary>El nombre completo del trabajador que pide el prompt de <c>AnthropicDocumentAIProvider</c>.</summary>
+    internal const string ClaveNombreTrabajador = "nombreTrabajador";
+
     public async Task<Result<MetadatosDocumentoExtraidosDto>> ExtraerAsync(
         byte[] contenidoPdf, string nombreTipoDocumento, Guid? documentoId = null, CancellationToken cancellationToken = default)
     {
@@ -37,7 +40,8 @@ public class RouterExtraccionMetadatosDocumentoIaService(IDocumentAIRouterServic
             resultado.Valor.ConfianzaGeneral,
             resultado.Valor.NotasValidacion,
             resultado.Valor.Contraste,
-            resultado.Valor.PaginasSinLeer));
+            resultado.Valor.PaginasSinLeer,
+            campos.GetValueOrDefault(ClaveNombreTrabajador) is { } nombre && !string.IsNullOrWhiteSpace(nombre) ? nombre.Trim() : null));
     }
 
     private static DateOnly? ParsearFecha(string? valor) =>

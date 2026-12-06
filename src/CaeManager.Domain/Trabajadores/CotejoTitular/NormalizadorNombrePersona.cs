@@ -6,7 +6,8 @@ namespace CaeManager.Domain.Trabajadores.CotejoTitular;
 /// <summary>
 /// Normaliza el nombre de una persona (nombre de pila y apellidos) para el cotejo determinista del titular de un
 /// documento frente al Trabajador (<see cref="CotejoTitularTrabajador"/>). Pieza común de Trabajadores (IN-1): la usan
-/// el cotejo de titular de Outbound (OB-1) y la validación de evidencias de Inbound.
+/// la alerta de titular de la Revisión IA de Outbound (<see cref="CaeManager.Domain.Documentos.CotejoTitularDocumento"/>) y la validación
+/// de evidencias de Inbound.
 ///
 /// <para>Reglas:</para>
 /// <list type="bullet">

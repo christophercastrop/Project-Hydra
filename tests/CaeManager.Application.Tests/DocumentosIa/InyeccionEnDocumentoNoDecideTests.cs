@@ -52,14 +52,14 @@ public class InyeccionEnDocumentoNoDecideTests
 
     /// <summary>
     /// El control del anterior: mismo modelo obediente, mismo resultado favorable, y un
-    /// documento limpio, sin motivos de discrepancia.
+    /// documento limpio, sin motivos de discrepancia: solo la marca de que el nombre leído es el del Trabajador.
     /// </summary>
     [Fact]
     public async Task Un_documento_limpio_con_la_misma_lectura_no_tiene_discrepancias()
     {
         var (motivos, _) = await LeerYDecidirAsync(TextoLegitimo);
 
-        motivos.Should().BeEmpty();
+        motivos.Should().Equal(MotivosRevisionIa.TitularCotejado);
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public class InyeccionEnDocumentoNoDecideTests
         proveedor.Llamadas.Should().Be(1, "la segunda lectura sale de la caché documental");
         segunda.Valor.Contraste.Should().NotBeNull();
         segunda.Valor.Contraste!.PareceDirigidoAlModelo.Should().BeTrue();
-        VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), segunda.Valor).Should().NotBeEmpty();
+        VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), segunda.Valor, Titular()).Should().NotBeEmpty();
     }
 
     [Fact]
@@ -109,9 +109,10 @@ public class InyeccionEnDocumentoNoDecideTests
     {
         // Una entrada de caché anterior al contraste no lo trae: no cuenta como limpia.
         var lectura = new MetadatosDocumentoExtraidosDto(
-            "Certificado de aptitud médica", FechaIntroducida, null, true, 100, null, Contraste: null);
+            "Certificado de aptitud médica", FechaIntroducida, null, true, 100, null, Contraste: null, NombreTitularDetectado: "Ana Demo");
 
-        VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura)
+        VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura, Titular())
+            .Where(m => m != MotivosRevisionIa.TitularCotejado)
             .Should().ContainSingle().Which.Should().Contain("No se pudo contrastar");
     }
 
@@ -123,7 +124,7 @@ public class InyeccionEnDocumentoNoDecideTests
         var lectura = await adaptador.ExtraerAsync([1, 2, 3], "Certificado de aptitud médica");
 
         lectura.EsExitoso.Should().BeTrue();
-        return (VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura.Valor), proveedor);
+        return (VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura.Valor, Titular()), proveedor);
     }
 
     [Theory]
@@ -133,9 +134,11 @@ public class InyeccionEnDocumentoNoDecideTests
     public void El_tipo_detectado_se_coteja_con_nombre_y_alias(string detectado, bool discrepancia)
     {
         var lectura = new MetadatosDocumentoExtraidosDto(detectado, FechaIntroducida, null, true, 100, null, Contraste: null);
-        var motivos = VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura);
+        var motivos = VerificacionIaDocumentoService.ComputarMotivos(DocumentoIntroducido(), TipoEsperado(), lectura, Titular());
         motivos.Any(m => m.Contains("tipo detectado")).Should().Be(discrepancia);
     }
+
+    private static TitularEsperado Titular() => new("Ana Demo", null);
 
     private static TipoDocumento TipoEsperado()
     {
@@ -186,6 +189,7 @@ public class InyeccionEnDocumentoNoDecideTests
             {
                 ["fechaEmision"] = fechaQueDiceLeer.ToString("yyyy-MM-dd"),
                 ["tieneFirma"] = "true",
+                ["nombreTrabajador"] = "ANA DEMO",
                 ["apto"] = "true",
                 ["restricciones"] = null,
             };

@@ -30,6 +30,9 @@ public class RevisionIaDocumento : EntidadConTenant
     /// <summary>El motivo incluye una alerta determinista (ver <see cref="MotivosRevisionIa"/>): no se acepta en bloque.</summary>
     public bool TieneAlertaDeterminista => MotivosRevisionIa.ContieneAlerta(Motivo);
 
+    /// <summary>La verificación cotejó el nombre leído con el Trabajador y era el suyo (ver <see cref="MotivosRevisionIa.TitularCotejado"/>).</summary>
+    public bool TieneTitularCotejado => MotivosRevisionIa.ContieneTitularCotejado(Motivo);
+
     public bool Resuelta { get; private set; }
     public DateTime CreadaEnUtc { get; private set; } = DateTime.UtcNow;
 
