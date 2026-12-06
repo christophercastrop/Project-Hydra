@@ -325,6 +325,69 @@ public partial class RevisionIaGen2Tests
         IdsDelBloque(mediador).Should().Equal(aceptable.Id);
     }
 
+    /// <summary>
+    /// Ningún Documento de Trabajador entra en «Confirmar todos» mientras no exista un cotejo del titular del documento con
+    /// el Trabajador (decisión de Chris, 2026-12-06), aunque tenga 99 %, fecha detectada y ninguna alerta. El de Empresa que
+    /// cumple lo mismo sí entra, como siempre.
+    /// </summary>
+    [Fact]
+    public async Task Un_documento_de_trabajador_no_entra_en_el_bloque_aunque_tenga_confianza_alta_y_el_de_empresa_si()
+    {
+        var deTrabajador = Revision("DeTrabajador", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid());
+        var deEmpresa = Revision("DeEmpresa", 99, new DateOnly(2026, 9, 1));
+        var mediador = new MediadorFalso { Revisiones = [deTrabajador, deEmpresa] };
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(deEmpresa.Id);
+    }
+
+    [Fact]
+    public void Si_solo_hay_documentos_de_trabajador_no_se_ofrece_confirmar_todos()
+    {
+        var mediador = new MediadorFalso
+        {
+            Revisiones = [Revision("A", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()), Revision("B", 97, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid())]
+        };
+
+        var cut = Renderizar(mediador);
+
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain(t => t.StartsWith("Confirmar todos"));
+        cut.FindAll("button").Should().NotBeEmpty("control positivo: la cola se ha pintado");
+    }
+
+    [Fact]
+    public void Un_documento_de_trabajador_explica_por_que_no_entra_en_el_bloque()
+    {
+        var cut = Renderizar(new MediadorFalso { Revisiones = [Revision("DeTrabajador", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid())] });
+
+        cut.Find("[data-testid=revision-ia-titular-sin-cotejar]").TextContent
+            .Should().Contain("Documento de Trabajador").And.Contain("no entra en «Confirmar todos»").And.Contain("de uno en uno");
+    }
+
+    /// <summary>Lo que no es de Trabajador (aquí, sin Trabajador ni Empresa: un Documento de Vehículo) sigue entrando como hoy.</summary>
+    [Fact]
+    public async Task Un_documento_que_no_es_de_trabajador_ni_de_empresa_sigue_entrando_en_el_bloque()
+    {
+        var deVehiculo = Revision("DeVehiculo", 99, new DateOnly(2026, 9, 1)) with { EmpresaId = null };
+        var deTrabajador = Revision("DeTrabajador", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid());
+        var mediador = new MediadorFalso { Revisiones = [deTrabajador, deVehiculo] };
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(deVehiculo.Id);
+    }
+
+    [Fact]
+    public void Un_documento_de_empresa_no_lleva_la_explicacion_del_titular_sin_cotejar()
+    {
+        var cut = Renderizar(new MediadorFalso { Revisiones = [Revision("DeEmpresa", 99, new DateOnly(2026, 9, 1))] });
+
+        cut.FindAll("[data-testid=revision-ia-titular-sin-cotejar]").Should().BeEmpty();
+    }
+
     /// <summary>El 95 exacto entra («≥95 %»); el 94, el 90 y el 80 no.</summary>
     [Fact]
     public async Task El_umbral_del_bloque_es_el_95_exacto_y_no_deja_pasar_confianzas_menores()

@@ -51,11 +51,21 @@ public class AlertasEnRevisionIaTests
 
         public Escenario() => _tipos.ListaTiposDocumento.Add(_tipo);
 
-        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(string motivo)
+        /// <summary>
+        /// Por defecto un Documento de Empresa: un Documento de Trabajador no se acepta en bloque mientras no haya cotejo del
+        /// titular del documento con el Trabajador (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>),
+        /// así que las pruebas de las alertas necesitan uno que sí pueda entrar.
+        /// </summary>
+        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
+            string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false)
         {
-            var documento = Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
+            var documento = deTrabajador
+                ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
+                : deVehiculo
+                    ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
+                    : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
             Documentos.Agregar(documento);
-            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", FechaLeida, null, true, motivo);
+            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
@@ -108,16 +118,98 @@ public class AlertasEnRevisionIaTests
         escenario.Aprobaciones.Aprobaciones.Should().ContainSingle();
     }
 
+    /// <summary>
+    /// Ningún Documento de Trabajador se confirma en bloque mientras no exista un cotejo del titular del documento con el
+    /// Trabajador (decisión de Chris, 2026-12-06): ni con confianza alta y sin alerta, ni enviado a mano. El de Empresa que
+    /// va detrás sí se acepta, y el del Trabajador queda intacto.
+    /// </summary>
+    [Fact]
+    public async Task En_bloque_un_documento_de_trabajador_falla_aunque_no_tenga_alerta_sin_tocar_nada_ni_tumbar_los_demas()
+    {
+        var escenario = new Escenario();
+        var deTrabajador = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
+        var deEmpresa = escenario.Sembrar("Confianza baja (62%)");
+        var emision = deTrabajador.Documento.FechaEmision;
+
+        var resultado = await escenario.Bloque().Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([deTrabajador.Revision.Id, deEmpresa.Revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: el de Empresa se acepta, y va detrás del que falla");
+        var fallida = resultado.Valor.Resultados.Single(r => r.RevisionId == deTrabajador.Revision.Id);
+        fallida.Aceptada.Should().BeFalse();
+        fallida.CodigoError.Should().Be(CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente);
+        fallida.Mensaje.Should().Contain("Trabajador").And.Contain("uno en uno");
+
+        deTrabajador.Revision.Resuelta.Should().BeFalse();
+        deTrabajador.Documento.FechaEmision.Should().Be(emision);
+        escenario.Aprobaciones.Aprobaciones.Should().ContainSingle("solo aprueba el de Empresa")
+            .Which.DocumentoId.Should().Be(deEmpresa.Documento.Id);
+        deEmpresa.Revision.Resuelta.Should().BeTrue();
+    }
+
+    /// <summary>Lo que no es de Trabajador sigue entrando en bloque como hoy: la exclusión es por Trabajador, no por «no es de Empresa».</summary>
+    [Fact]
+    public async Task En_bloque_un_documento_de_vehiculo_se_sigue_aceptando()
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deVehiculo: true);
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1);
+        revision.Resuelta.Should().BeTrue();
+        documento.FechaEmision.Should().Be(FechaLeida);
+    }
+
+    [Fact]
+    public async Task De_uno_en_uno_un_documento_de_trabajador_se_sigue_aceptando()
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        revision.Resuelta.Should().BeTrue();
+        documento.FechaEmision.Should().Be(FechaLeida);
+        escenario.Aprobaciones.Aprobaciones.Should().ContainSingle();
+    }
+
     [Fact]
     public async Task Fuera_de_alcance_no_revela_que_la_revision_tiene_alerta()
     {
         var escenario = new Escenario();
-        var (_, revision) = escenario.Sembrar(MotivosRevisionIa.NoAptoORestriccion);
+        var (_, revision) = escenario.Sembrar(MotivosRevisionIa.NoAptoORestriccion, deTrabajador: true);
 
         var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [])).Handle(
             new AplicarDeteccionIaDocumentoCommand(revision.Id, SoloSinAlertaDeterminista: true), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+    }
+
+    /// <summary>
+    /// El alcance se comprueba antes que el estado de la revisión: fuera de la cartera del Gestor CAE, una revisión ya
+    /// gestionada o sin fecha leída responde «no encontrada», igual que una pendiente. Con acceso, la misma revisión
+    /// responde con su estado (control positivo: la diferencia la pone solo el alcance).
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, "RevisionIa.NoEncontrada")]
+    [InlineData(true, true, "RevisionIa.YaResuelta")]
+    [InlineData(false, false, "RevisionIa.NoEncontrada")]
+    [InlineData(true, false, "RevisionIa.SinFechaDetectada")]
+    public async Task El_estado_de_una_revision_solo_se_dice_a_quien_tiene_alcance(bool conAlcance, bool yaGestionada, string codigoEsperado)
+    {
+        var escenario = new Escenario();
+        var (_, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true, sinFechaLeida: !yaGestionada);
+        if (yaGestionada) revision.Resolver();
+
+        // Sin alcance, ningún Trabajador visible; con alcance, sin restricción (null), como un rol de visión total.
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: conAlcance, trabajadorIdsVisibles: conAlcance ? null : Array.Empty<Guid>());
+        var resultado = await escenario.Individual(alcance).Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigoEsperado);
     }
 
     [Fact]
