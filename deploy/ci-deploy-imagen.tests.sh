@@ -74,9 +74,9 @@ ARGS="$(tr '\n' ' ' < "$COSIGN_ARGS")"
 for esperado in \
     "verify-blob" \
     "--bundle $D1/imagen.sigstore.json" \
-    "--certificate-identity https://github.com/HydraProyect/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main" \
+    "--certificate-identity https://github.com/christophercastrop/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main" \
     "--certificate-oidc-issuer https://token.actions.githubusercontent.com" \
-    "--certificate-github-workflow-repository HydraProyect/Project-Hydra" \
+    "--certificate-github-workflow-repository christophercastrop/Project-Hydra" \
     "--certificate-github-workflow-sha $SHA_OK" \
     "$D1/imagen.manifiesto"; do
     case " $ARGS " in

@@ -737,10 +737,18 @@ muestreo_memoria() {
 # aquí, no lo elige el cliente: el workflow deploy.yml de ESTE repositorio en
 # refs/heads/main, emitido por GitHub, y ejecutado sobre el mismo SHA que se va a
 # desplegar. Quien solo tenga la clave SSH no puede producir esa firma.
+#
+# ESTE repositorio es christophercastrop/Project-Hydra: el código se trasladó
+# allí el 2026-11-30 (HydraProyect/Project-Hydra está bloqueado), y el
+# 2026-12-04 se decidió volver a desplegar desde él.
+# Una firma emitida por el workflow de cualquier otro repositorio, también el de
+# HydraProyect, se rechaza. Cambiar estas dos líneas no surte efecto hasta que
+# el VPS tenga esta copia del fichero: ver la limitación conocida de la cabecera
+# y la sección «REPOSITORIO PERSONAL» de .github/workflows/deploy.yml.
 IMAGEN_REPOSITORIO="caemanager"
-IDENTIDAD_FIRMA_IMAGEN="https://github.com/HydraProyect/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main"
+IDENTIDAD_FIRMA_IMAGEN="https://github.com/christophercastrop/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main"
 EMISOR_OIDC_FIRMA_IMAGEN="https://token.actions.githubusercontent.com"
-REPOSITORIO_FIRMA_IMAGEN="HydraProyect/Project-Hydra"
+REPOSITORIO_FIRMA_IMAGEN="christophercastrop/Project-Hydra"
 MAX_CARACTERES_LINEA_BASE64=65536
 MAX_BYTES_IMAGEN=$(( 2 * 1024 * 1024 * 1024 ))
 

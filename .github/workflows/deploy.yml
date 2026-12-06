@@ -1,26 +1,89 @@
 name: Desplegar
 
-# --- REPOSITORIO PERSONAL (2026-11-30): este workflow está APAGADO ----------
+# --- REPOSITORIO PERSONAL: estado y condiciones para encenderlo (2026-12-06) -
 #
-# Desde el traslado a un repositorio PRIVADO en una cuenta Free, todos los jobs
-# exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`, y esa
-# variable NO está puesta. Sin ella, cada CI verde en main dispara este
-# workflow, que termina con todos sus jobs saltados.
+# Desde el traslado a christophercastrop/Project-Hydra (2026-11-30), todos los
+# jobs exigen la variable de repositorio DESPLIEGUE_DESDE_GITHUB = `true`. Sin
+# ella, cada CI verde en main dispara este workflow, que termina con todos sus
+# jobs saltados. El 2026-12-04 Chris decidió volver a desplegar desde GitHub
+# con environments protegidos («Activar GitHub», DECISION_LOG eec55d7), lo que
+# revisa la opción A de DECISION_LOG 5a6f320 (producción a mano y sin secretos
+# de producción aquí).
 #
-# Por qué no se enciende sin más:
-#   - En privado Free no existen las reglas de protección de environments: el
-#     environment `produccion` NO pide aprobación, así que el job de producción
-#     correría solo detrás de staging. Por eso VPS_SSH_KEY y
-#     VPS_SSH_KEY_PRODUCCION no deben cargarse NUNCA en este repositorio
-#     (DECISION_LOG 5a6f320, opción A: producción la despliega Chris a mano).
-#     Solo VPS_SSH_KEY_STAGING, cuyo comando forzado (`--clave staging` en
-#     deploy/ci-deploy.sh) no admite producción.
-#   - Los pasos `git ls-remote` y `git fetch` de abajo son ANÓNIMOS por HTTPS y
-#     daban por hecho un repositorio público: en uno privado fallan.
-#   - La firma cosign lleva la identidad del workflow de ESTE repositorio, y
-#     deploy/ci-deploy.sh exige la de HydraProyect: el VPS la rechazaría.
-# Encender la variable exige resolver antes esos tres puntos, cada uno en su
-# propia PR.
+# Estado del repositorio que este workflow da por hecho:
+#
+#   1. Es PÚBLICO (lo fue hasta el 2026-11-30 en HydraProyect y lo es aquí
+#      desde el 2026-12-02). Por eso funcionan los `git ls-remote` y
+#      `git fetch` ANÓNIMOS por HTTPS de abajo, que en privado fallarían.
+#   2. El environment `produccion` tiene dos reglas: revisor obligatorio
+#      (christophercastrop) y política de ramas que solo admite `main`. Ningún
+#      paso de los jobs que lo declaran (`aprobacion-produccion` y
+#      `produccion`) corre, ni lee sus secretos, sin esa aprobación. En una
+#      cuenta Free GitHub solo aplica esas reglas a un repositorio público: si
+#      volviera a ser privado, la aprobación desaparecería sin aviso, y la
+#      variable tendría que apagarse ANTES de cambiar la visibilidad.
+#   3. La firma cosign de la imagen lleva la identidad del workflow de ESTE
+#      repositorio, y deploy/ci-deploy.sh exige exactamente
+#      `https://github.com/christophercastrop/Project-Hydra/.github/workflows/deploy.yml@refs/heads/main`
+#      y el repositorio `christophercastrop/Project-Hydra`, sin comodines. El
+#      job `imagen` lo comprueba con la misma función que el VPS («Verificar
+#      la firma con la misma función que el VPS»): si no casara, fallaría ahí,
+#      antes de contactar con el VPS.
+#   4. Lo que sale en un run de este workflow es público: el log de cada job y
+#      el artefacto `imagen-despliegue` (la imagen se construye solo con el
+#      código, que ya es público, y la firma va a Rekor de todos modos). Ojo
+#      con el log: si un despliegue falla, deploy/ci-deploy.sh y
+#      deploy/relevo-app.sh vuelcan `docker logs --tail 300` de los
+#      contenedores del entorno al stderr del SSH, y ese texto queda en el log
+#      público del run (logs de la app, de la base de datos y de Caddy, con
+#      las excepciones de la app). Si
+#      eso es aceptable con datos reales, o el volcado debe quedarse en el
+#      VPS, está PENDIENTE de decisión de Chris antes de encender la variable.
+#   5. El verde de CI que dispara este workflow sale de runners alojados
+#      mientras RUNNER_PESADO y RUNNER_LIGERO no existan. El riesgo residual
+#      del runner propio (ver «RUNNER LIGERO» en ci.yml) se aceptó para un
+#      repositorio privado con solo ramas propias: con el repositorio público,
+#      hay que revisarlo antes de volver a poner esas variables.
+#
+# De dónde sale cada secreto (solo nombres; los valores los carga Chris):
+#
+#   - De REPOSITORIO: VPS_SSH_KEY_STAGING (job `staging`).
+#   - Del ENVIRONMENT `produccion`: VPS_SSH_KEY_PRODUCCION (jobs
+#     `aprobacion-produccion` y `produccion`) y los secretos de aplicación del
+#     paso «Actualizar secretos de producción», todos opcionales (sin valor,
+#     ese paso no cambia nada en el VPS).
+#   - VPS_SSH_KEY, la clave única anterior a D6, NO se carga: sin `--clave` en
+#     su comando forzado admite producción, y como secreto de repositorio la
+#     leería cualquier workflow de main sin pasar por la aprobación. Sin ella,
+#     un job cuya clave nueva falte no tiene con qué conectar y falla cerrado.
+#
+# Qué enciende la variable: todos los jobs (`imagen`, `escanear-imagen`,
+# `staging` y, tras la aprobación, `aprobacion-produccion` y `produccion`).
+# La enciende Chris, y SOLO cuando estén hechas las tres cosas que no viven en
+# este repositorio (a, b y c):
+#
+#   a. Los secretos de arriba, cargados, y la mitad pública de cada clave en
+#      /root/.ssh/authorized_keys con SU argumento: `--clave staging` para
+#      VPS_SSH_KEY_STAGING y `--clave produccion` para VPS_SSH_KEY_PRODUCCION.
+#      Una clave de staging sin `--clave` cae en el modo de compatibilidad,
+#      que admite producción: como secreto de repositorio, la usaría cualquier
+#      workflow de main sin aprobación, el mismo agujero que VPS_SSH_KEY.
+#   b. El checkout de /opt/talveg en el VPS, movido a mano a un commit de main
+#      que ya traiga el deploy/ci-deploy.sh con la identidad nueva. El comando
+#      forzado ejecuta la copia que hay en disco en /opt/talveg (ver la
+#      limitación conocida de la cabecera de ci-deploy.sh), y la copia
+#      anterior verifica la identidad de HydraProyect ANTES de tocar el
+#      checkout: rechazaría por firma cada despliegue y nunca llegaría a
+#      actualizarse sola. Además deploy/resolve-deploy-sha.sh hace
+#      `git fetch origin main` en /opt/talveg, así que el `origin` de ese
+#      checkout tiene que apuntar a christophercastrop/Project-Hydra. La forma
+#      es mover el checkout entero (`git remote set-url origin`, `git fetch
+#      origin main` y `git checkout --detach <sha de main>`), nunca copiar el
+#      fichero encima: un ci-deploy.sh modificado deja el árbol sucio y el
+#      `git checkout --detach` de resolve-deploy-sha.sh aborta en el primer
+#      despliegue.
+#   c. Decidido qué hacer con el volcado de logs en el log público (punto 4
+#      de arriba).
 #
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #
@@ -115,6 +178,8 @@ name: Desplegar
 #
 # --- La clave SSH -----------------------------------------------------------
 #
+# (Sección anterior a D6: hoy son dos claves, ver la sección siguiente y la
+# cabecera; en el repositorio personal VPS_SSH_KEY no se carga.)
 # La clave SSH (secrets.VPS_SSH_KEY) es de un par dedicado, restringido en el
 # propio VPS (ver /root/.ssh/authorized_keys, entrada con "command=") a solo
 # poder ejecutar /opt/talveg/deploy/ci-deploy.sh — ese script decide, por el
@@ -141,8 +206,9 @@ name: Desplegar
 # deploy/ci-deploy.sh), no lo que pida el cliente:
 #
 #   - VPS_SSH_KEY_STAGING (secreto de REPOSITORIO): `--clave staging`, solo
-#     `staging` y `muestreo-memoria`. La leen el job `staging` y la carga de
-#     staging (carga-staging.yml, si está en main).
+#     `staging` y `muestreo-memoria`. La lee el job `staging`. La carga de
+#     staging (carga-staging.yml) todavía usa VPS_SSH_KEY, que en el
+#     repositorio personal no se carga: hasta que pase a esta clave, no corre.
 #   - VPS_SSH_KEY_PRODUCCION (secreto del ENVIRONMENT `produccion`, ninguno
 #     de repositorio): `--clave produccion`, solo `produccion` y `secretos`.
 #     Solo la puede leer un job que declare `environment: produccion`, es
@@ -150,7 +216,10 @@ name: Desplegar
 #
 # TRANSICIÓN SIN CORTE: mientras un secreto nuevo no exista, su job usa
 # VPS_SSH_KEY (la clave única de antes, que sin argumentos en el comando forzado
-# admite los cuatro modos). Cada job imprime qué clave usó. La clave antigua y
+# admite los cuatro modos). Cada job imprime qué clave usó. En el repositorio
+# personal VPS_SSH_KEY NO se carga (condición a de la cabecera): sin ella, la
+# transición deja de existir y un job sin su clave nueva falla cerrado, con el
+# aviso «se usa VPS_SSH_KEY» aunque esa clave esté vacía. La clave antigua y
 # ese modo de compatibilidad se retiran juntos, al final de
 # Project-Hydra-Negocio/tecnico/RUNBOOK-CLAVES-SSH-D6-P32-2026-09.md (repositorio de negocio).
 #
@@ -194,10 +263,9 @@ name: Desplegar
 #     `id-token: write`, sin el cual GitHub no emite el token OIDC que Fulcio
 #     certifica (ver "Permisos del GITHUB_TOKEN").
 #   - La firma queda en el registro público de transparencia de Sigstore
-#     (Rekor) con el repositorio, el workflow y el SHA. Mientras el repositorio
-#     fue público no se publicaba nada que no lo fuera. Desde que es privado
-#     (2026-11-30), firmar publica en Rekor su nombre y el SHA: es otra razón
-#     para que este workflow siga apagado (ver arriba).
+#     (Rekor) con el repositorio, el workflow y el SHA. Con el repositorio
+#     público (de nuevo desde el 2026-12-02) no se publica nada que no lo sea
+#     ya; si volviera a ser privado, firmar publicaría su nombre y el SHA.
 #   - La firma exige `refs/heads/main`: un `workflow_dispatch` lanzado sobre
 #     otra rama produce una firma que el VPS rechaza. La vía manual solo
 #     despliega commits de main lanzándola sobre main.
@@ -294,11 +362,13 @@ name: Desplegar
 # `permissions: {}` a nivel de workflow: el `GITHUB_TOKEN` sale sin ningún
 # permiso. Medido línea a línea antes de fijarlo (evidencia en el handoff
 # HO-120-01): este workflow no usa `actions/checkout`, no llama a la API de
-# GitHub con `gh` ni con `actions/github-script`, y su único secreto es
-# `secrets.VPS_SSH_KEY` — que no es el `GITHUB_TOKEN` y no depende de
+# GitHub con `gh` ni con `actions/github-script`, y sus secretos son las
+# claves SSH y los de aplicación del environment `produccion` (ver la
+# cabecera) — que no son el `GITHUB_TOKEN` y no dependen de
 # `permissions:`. La comprobación de la punta de `main` (más abajo) tampoco
 # lo necesita: usa `git ls-remote` anónimo por HTTPS, válido SOLO mientras el
-# repositorio era público (en el privado falla: ver arriba) — mide estrictamente menos privilegio que pedir
+# repositorio sea público (lo es de nuevo desde el 2026-12-02; en privado
+# falla) — mide estrictamente menos privilegio que pedir
 # `contents: read` por la API de GitHub, que sí habría exigido conceder ese
 # scope a un job (fuente: docs.github.com, "Using jobs" → "Assigning
 # permissions to jobs", consultado 2026-09-03: "As a good security practice,
@@ -495,8 +565,8 @@ jobs:
 
       - name: Obtener el código del SHA exacto
         # `git fetch` anónimo por el SHA, no actions/checkout: el GITHUB_TOKEN
-        # de este job no tiene `contents: read` (ver la cabecera). Daba por hecho
-        # un repositorio público; en el privado falla. `test` del final: lo que se construye es
+        # de este job no tiene `contents: read` (ver la cabecera). Da por hecho
+        # un repositorio público, como lo es hoy; en uno privado falla. `test` del final: lo que se construye es
         # exactamente SHA_DESPLEGADO, no otra cosa que se llame igual.
         run: |
           set -euo pipefail
@@ -699,10 +769,11 @@ jobs:
     #
     # Las DOS condiciones hacen falta. `branches: [main]` de arriba compara el
     # NOMBRE de la rama en la que corrió CI, no el evento: si el repositorio es
-    # público (lo fue hasta 2026-11-30), cualquiera puede abrir una PR desde la rama `main` de
+    # público (lo es: lo fue hasta el 2026-11-30 y otra vez desde el
+    # 2026-12-02), cualquiera puede abrir una PR desde la rama `main` de
     # su fork, y el run de CI de esa PR lleva `head_branch` = `main`. Sin
     # `workflow_run.event == 'push'`, ese run verde activaría este workflow,
-    # que sí tiene acceso a `secrets.VPS_SSH_KEY` aunque el de la PR no lo
+    # que sí tiene acceso a la clave SSH de staging aunque el de la PR no lo
     # tuviera — el riesgo clásico de `workflow_run`. No llegaría a desplegar
     # nada (resolve-deploy-sha.sh rechaza un SHA que no sea ancestro real de
     # `origin/main`), pero bastaría para hacer que el workflow contacte con el
