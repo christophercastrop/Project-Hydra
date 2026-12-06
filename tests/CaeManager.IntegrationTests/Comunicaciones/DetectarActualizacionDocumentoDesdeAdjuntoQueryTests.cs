@@ -28,6 +28,8 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// </summary>
 public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifetime
 {
+    private static readonly IAperturaAcotadaPdf AperturaPdf = new AperturaPdfDePrueba();
+
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
 
@@ -64,7 +66,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -100,7 +102,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -115,7 +117,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(Guid.NewGuid()), CancellationToken.None);
 
@@ -146,7 +148,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [conexionAjenaId]), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -178,7 +180,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: rol), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: rol), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -211,7 +213,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(), PresupuestoDePrueba(), AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -245,6 +247,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         await contexto.SaveChangesAsync();
 
         var contenidoAdjunto = new byte[1000];
+        "%PDF-1.7\n"u8.CopyTo(contenidoAdjunto);
         var presupuesto = new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
         var router = new RouterQueAnotaElPresupuesto(presupuesto);
@@ -252,11 +255,12 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueDevuelve(contenidoAdjunto),
             router, opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), presupuesto);
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), presupuesto, AperturaPdf);
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue("el router de la prueba falla a propósito después de anotar el presupuesto");
+        resultado.Error.Codigo.Should().Be("Prueba.Fallo");
         router.ReservadoDuranteElAnalisis.Should().BeGreaterThanOrEqualTo(
             contenidoAdjunto.Length * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis,
             "el adjunto copiado a memoria no puede estar sin reserva mientras se analiza");
@@ -293,7 +297,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
             contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueDevuelve(new byte[10_000]),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), presupuesto);
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: "GestorCae"), presupuesto, AperturaPdf);
 
         var analizar = async () => await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
@@ -313,6 +317,12 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
             .Options;
 
         return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    private sealed class AperturaPdfDePrueba : IAperturaAcotadaPdf
+    {
+        public Task<Result<int?>> ContarPaginasAsync(LecturaAlmacenadaParaAnalisis lectura, CancellationToken cancellationToken) =>
+            Task.FromResult(Result.Exito<int?>(1));
     }
 
     private class AlmacenamientoQueNuncaSeDebeLlamar : IFileStorageService

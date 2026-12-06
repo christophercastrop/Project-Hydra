@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Comunicaciones.LecturaVega;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
@@ -28,6 +29,8 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 /// </summary>
 public class LecturaVegaAdjuntosEntrantesServiceTests
 {
+    private static readonly byte[] CabeceraPdf = "%PDF-1.7\n"u8.ToArray();
+
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
@@ -36,6 +39,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     private readonly Instruccion _instruccion = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly RouterContado _router = new();
+    private readonly AperturaPdfContada _aperturaPdf = new();
     private readonly Repositorio _repositorio;
     private readonly RelojFijo _reloj;
     private readonly AvisosTopeLecturaVegaAdjunto _avisos = new();
@@ -61,7 +65,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
             TimeProvider.System);
         var lector = new LectorVegaAdjunto(
-            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
+            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas, _aperturaPdf);
         return new LecturaVegaAdjuntosEntrantesService(
             _comunicaciones, lector, _repositorio, opcionesLectura, opciones, _instruccion, tenant, _reloj, _avisos, _logger);
     }
@@ -78,17 +82,87 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     /// </summary>
     private async Task<AdjuntoMensaje> AdjuntoAsync(
         DireccionMensaje direccion = DireccionMensaje.Entrante, TimeSpan? haceIngesta = null, TimeSpan haceEnvio = default,
-        bool sinIngesta = false, bool isInline = false)
+        bool sinIngesta = false, bool isInline = false, byte[]? contenido = null,
+        string nombreArchivo = "reconocimiento.pdf", string tipoContenido = "application/pdf")
     {
         var mensaje = new Mensaje(
             Guid.NewGuid(), direccion, CanalConversacion.Correo, "empresa@example.test", "Adjunto", _ahora - haceEnvio);
-        var url = await _almacen.GuardarAsync(new MemoryStream([1, 2, 3]), "reconocimiento.pdf");
-        var adjunto = mensaje.AgregarAdjunto("reconocimiento.pdf", "application/pdf", 3, url, isInline);
+        contenido ??= CabeceraPdf;
+        var url = await _almacen.GuardarAsync(new MemoryStream(contenido), nombreArchivo);
+        var adjunto = mensaje.AgregarAdjunto(nombreArchivo, tipoContenido, contenido.Length, url, isInline);
         if (!sinIngesta)
             adjunto.RegistrarIngesta(_ahora - (haceIngesta ?? TimeSpan.Zero));
         _comunicaciones.ListaMensajes.Add(mensaje);
         _comunicaciones.ListaAdjuntosMensaje.Add(adjunto);
         return adjunto;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(LimitesArchivoSubido.TamanoMaximoBytes + 1)]
+    public async Task C0_corta_antes_de_abrir_el_PDF_y_de_llamar_a_la_IA_si_el_tamano_no_es_valido(int tamano)
+    {
+        var contenido = new byte[tamano];
+        if (tamano > 0)
+            CabeceraPdf.CopyTo(contenido, 0);
+        await AdjuntoAsync(contenido: contenido);
+
+        await Crear().LeerPendientesAsync(default);
+
+        _aperturaPdf.Llamadas.Should().Be(0);
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
+    }
+
+    [Fact]
+    public async Task C0_corta_antes_de_abrir_el_PDF_y_de_llamar_a_la_IA_si_la_firma_no_coincide()
+    {
+        await AdjuntoAsync(contenido: "Contenido sin firma PDF"u8.ToArray());
+
+        await Crear().LeerPendientesAsync(default);
+
+        _aperturaPdf.Llamadas.Should().Be(0);
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task C0_corta_antes_de_llamar_a_la_IA_si_el_PDF_no_abre_o_no_tiene_paginas(int? paginas)
+    {
+        _aperturaPdf.Paginas = paginas;
+        await AdjuntoAsync();
+
+        await Crear().LeerPendientesAsync(default);
+
+        _aperturaPdf.Llamadas.Should().Be(1);
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
+    }
+
+    [Fact]
+    public async Task C0_llama_a_la_IA_una_vez_despues_de_abrir_un_PDF_valido()
+    {
+        var aperturasAlLlamarALaIa = 0;
+        _router.AlLlamar = () => aperturasAlLlamarALaIa = _aperturaPdf.Llamadas;
+        await AdjuntoAsync(nombreArchivo: "reconocimiento.PDF");
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _router.Llamadas.Should().Be(1);
+        aperturasAlLlamarALaIa.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task C0_llama_a_la_IA_con_una_imagen_de_formato_admitido_sin_intentar_abrirla_como_PDF()
+    {
+        await AdjuntoAsync(contenido: [0xFF, 0xD8, 0xFF], nombreArchivo: "imagen.jpg", tipoContenido: "image/jpeg");
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
+        _aperturaPdf.Llamadas.Should().Be(0);
+        _router.Llamadas.Should().Be(1);
     }
 
     [Fact]
@@ -637,6 +711,18 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         {
             if (logLevel == LogLevel.Warning && exception is null && state is IReadOnlyList<KeyValuePair<string, object?>> propiedades)
                 Avisos.Add(propiedades.ToDictionary(p => p.Key, p => p.Value));
+        }
+    }
+
+    private sealed class AperturaPdfContada : IAperturaAcotadaPdf
+    {
+        public int? Paginas { get; set; } = 1;
+        public int Llamadas { get; private set; }
+
+        public Task<Result<int?>> ContarPaginasAsync(LecturaAlmacenadaParaAnalisis lectura, CancellationToken cancellationToken)
+        {
+            Llamadas++;
+            return Task.FromResult(Result.Exito(Paginas));
         }
     }
 

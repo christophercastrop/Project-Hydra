@@ -469,14 +469,16 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IClasificadorDocumentoService, PdfSharpClasificadorDocumentoService>();
         services.AddSingleton<IExtractorTextoDigitalService, PdfSharpExtractorTextoDigitalService>();
         services.AddSingleton<CaeManager.Application.Trabajadores.Extraccion.IExtractorPalabrasPdf, PdfPigExtractorPalabrasPdf>();
-        // Unir y Dividir abren PDF ajenos en un proceso aparte con límite de memoria y de tiempo, de uno en uno y con el mismo
-        // limitador para las dos: el techo que añade al contenedor es un proceso por su límite
+        // Unir, Dividir y comprobar la apertura de adjuntos usan un proceso aparte, con límites de memoria y de tiempo
+        // y un turno compartido. El techo que añade al contenedor es un proceso por su límite
         // (OpcionesProcesoHerramientasPdf.MemoriaMaximaBytes).
         services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf());
         services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.LimitadorProcesosAislados(capacidad: 1));
         services.AddSingleton<CaeManager.Infrastructure.HerramientasPdf.ILanzadorProcesoAislado, CaeManager.Infrastructure.HerramientasPdf.LanzadorProcesoAislado>();
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IUnidorPdf, CaeManager.Infrastructure.HerramientasPdf.UnidorPdfEnProcesoAparte>();
-        services.AddSingleton<CaeManager.Application.HerramientasPdf.IDivisorPdf, CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte>();
+        services.AddSingleton<CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte>();
+        services.AddSingleton<CaeManager.Application.HerramientasPdf.IDivisorPdf>(sp => sp.GetRequiredService<CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte>());
+        services.AddSingleton<CaeManager.Application.Common.Archivos.IAperturaAcotadaPdf>(sp => sp.GetRequiredService<CaeManager.Infrastructure.HerramientasPdf.DivisorPdfEnProcesoAparte>());
         services.AddSingleton<CaeManager.Application.HerramientasPdf.IProcesadorFotosPdf, CaeManager.Infrastructure.HerramientasPdf.SkiaPdfSharpProcesadorFotosPdf>();
         services.AddSingleton<IRasterizadorPaginasPdfService, PdfToPngRasterizadorPaginasPdfService>();
         services.AddSingleton(AlmacenConfianzaFirmas.AdministracionEspanola());

@@ -1,11 +1,14 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.HerramientasPdf;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.HerramientasPdf;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 using LanzadorDoble = CaeManager.Web.Tests.HerramientasPdf.UnidorPdfEnProcesoAparteTests.LanzadorDoble;
 
@@ -78,6 +81,52 @@ public sealed class DivisorPdfEnProcesoAparteTests
         lanzador.Tiempo.Should().Be(_opciones.TiempoMaximoAbrirParaDividir);
         lanzador.MaximoSalida.Should().Be(ProtocoloProcesoHerramientasPdf.MaximoBytesRespuestaApertura);
         _limitador.Libres.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Contar_paginas_reutiliza_la_apertura_acotada_y_distingue_un_PDF_ilegible(bool abre)
+    {
+        var apertura = abre
+            ? Result.Exito((7, false))
+            : Result.Fallo<(int, bool)>(Error.Crear(ErroresDivisorPdf.Ilegible, "PDF ilegible."));
+        var lanzador = new LanzadorDoble(_ => Terminado(ProcesoHerramientasPdf.CodigoRespuestaEscrita, Apertura(apertura)));
+        using var lectura = await LeerOriginalAsync(CrearPresupuesto());
+
+        var resultado = await Divisor(lanzador).ContarPaginasAsync(lectura, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(abre ? 7 : (int?)null);
+        var peticion = Peticion(lanzador);
+        peticion.Operacion.Should().Be(ProtocoloProcesoHerramientasPdf.OperacionAbrirParaDividir);
+        peticion.Pdfs.Should().ContainSingle().Which.Should().Equal(Original);
+        lanzador.Tiempo.Should().Be(_opciones.TiempoMaximoAbrirParaDividir);
+    }
+
+    [Fact]
+    public async Task Si_el_proceso_que_cuenta_paginas_no_consta_terminado_conserva_la_reserva_del_PDF()
+    {
+        var lanzador = new LanzadorDoble(_ => throw new ProcesoAisladoSinTerminarException(LanzadorDoble.IdHijo));
+        var presupuesto = CrearPresupuesto();
+        using (var lectura = await LeerOriginalAsync(presupuesto))
+        {
+            var contar = () => Divisor(lanzador).ContarPaginasAsync(lectura, CancellationToken.None);
+            await contar.Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+        }
+
+        presupuesto.Reservado.Should().Be(Original.Length * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis);
+    }
+
+    private static PresupuestoMemoriaDocumentos CrearPresupuesto() =>
+        new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+
+    private static async Task<LecturaAlmacenadaParaAnalisis> LeerOriginalAsync(PresupuestoMemoriaDocumentos presupuesto)
+    {
+        var almacen = new FileStorageServiceFalso();
+        using var original = new MemoryStream(Original, writable: false);
+        var url = await almacen.GuardarAsync(original, "original.pdf");
+        return await LecturaAlmacenadaParaAnalisis.LeerAsync(almacen, presupuesto, url);
     }
 
     [Fact]
@@ -338,13 +387,14 @@ public sealed class DivisorPdfEnProcesoAparteTests
     }
 
     [Fact]
-    public async Task En_la_composicion_real_Unir_y_Dividir_reciben_el_mismo_limitador()
+    public async Task En_la_composicion_real_Unir_Dividir_y_contar_paginas_comparten_el_limitador()
     {
         // Los registros de verdad de AddInfrastructure, con un lanzador doble: si cada herramienta recibiera su propio
         // limitador, degradar el registrado no impediría que lanzaran.
         var reales = new ServiceCollection();
         reales.AddInfrastructure(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), new EntornoFalso());
-        Type[] tipos = [typeof(OpcionesProcesoHerramientasPdf), typeof(LimitadorProcesosAislados), typeof(IUnidorPdf), typeof(IDivisorPdf)];
+        Type[] tipos = [typeof(OpcionesProcesoHerramientasPdf), typeof(LimitadorProcesosAislados), typeof(IUnidorPdf),
+            typeof(DivisorPdfEnProcesoAparte), typeof(IDivisorPdf), typeof(IAperturaAcotadaPdf)];
         IServiceCollection servicios = new ServiceCollection();
         foreach (var registro in reales.Where(s => tipos.Contains(s.ServiceType)))
             servicios.Add(registro);
@@ -352,6 +402,7 @@ public sealed class DivisorPdfEnProcesoAparteTests
         servicios.AddSingleton<ILanzadorProcesoAislado>(lanzador);
         servicios.AddLogging();
         using var proveedor = servicios.BuildServiceProvider();
+        proveedor.GetRequiredService<IAperturaAcotadaPdf>().Should().BeSameAs(proveedor.GetRequiredService<IDivisorPdf>());
 
         var turno = await proveedor.GetRequiredService<LimitadorProcesosAislados>().EntrarAsync(TimeSpan.Zero, CancellationToken.None);
         turno!.RetenerPorHijoSinConfirmar();

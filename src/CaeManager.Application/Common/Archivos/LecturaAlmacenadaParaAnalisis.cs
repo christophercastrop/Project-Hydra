@@ -24,7 +24,7 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     public const int FactorMemoriaAnalisis = 4;
 
 
-    private readonly ReservaMemoriaDocumentos _reserva;
+    private ReservaMemoriaDocumentos? _reserva;
 
     private LecturaAlmacenadaParaAnalisis(byte[] contenido, ReservaMemoriaDocumentos reserva)
     {
@@ -36,7 +36,10 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     public byte[] Contenido { get; }
 
     /// <summary>Bytes que esta lectura descuenta ahora del presupuesto.</summary>
-    public long BytesReservados => _reserva.Bytes;
+    public long BytesReservados => _reserva?.Bytes ?? 0;
+
+    /// <summary>Transfiere la reserva a quien debe conservarla si un proceso aparte puede seguir usando la entrada.</summary>
+    public ReservaMemoriaDocumentos? CederReserva() => Interlocked.Exchange(ref _reserva, null);
 
     /// <summary>
     /// Abre el archivo, reserva su análisis y lo copia. Cierra siempre el flujo, y si algo falla después de reservar
@@ -121,5 +124,5 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
         }
     }
 
-    public void Dispose() => _reserva.Dispose();
+    public void Dispose() => CederReserva()?.Dispose();
 }

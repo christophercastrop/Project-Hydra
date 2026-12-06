@@ -18,6 +18,8 @@ internal sealed record AdjuntoParaReparto(
 
 internal static class RepartoAdjuntos
 {
+    public static Error ArchivoNoValido() => Error.Crear("Adjunto.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido);
+
     public static Task<AdjuntoParaReparto?> ObtenerAsync(
         IComunicacionesQueryContext contexto, Guid adjuntoId, CancellationToken cancellationToken) =>
         (from a in contexto.AdjuntosMensaje
@@ -52,8 +54,6 @@ internal static class RepartoAdjuntos
 /// </summary>
 internal static class DivisionDeAdjuntos
 {
-    public const string CodigoArchivoNoValido = "Adjunto.ArchivoNoValido";
-
     /// <summary>
     /// Por qué no se puede dividir, o <c>null</c> si se puede. Lo ajeno y lo inexistente responden igual, y antes de
     /// nada más: el Guid de un adjunto fuera de alcance no debe decir de qué tipo es ni en qué estado está.
@@ -80,8 +80,6 @@ internal static class DivisionDeAdjuntos
 
         return null;
     }
-
-    public static Error ArchivoNoValido() => Error.Crear(CodigoArchivoNoValido, ValidadorFirmaArchivo.MensajeDocumentoNoValido);
 
     /// <summary>El contenido del adjunto, o <c>null</c> si falta, no se puede leer, supera el tope de Dividir o no es un PDF.</summary>
     public static async Task<byte[]?> LeerPdfAsync(

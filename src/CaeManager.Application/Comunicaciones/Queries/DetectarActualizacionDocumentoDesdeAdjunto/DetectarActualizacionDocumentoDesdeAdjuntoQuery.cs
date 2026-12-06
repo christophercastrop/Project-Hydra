@@ -44,7 +44,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
     ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext,
     IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
-    ICurrentUserService currentUserService, IPresupuestoMemoriaDocumentos presupuestoMemoria)
+    ICurrentUserService currentUserService, IPresupuestoMemoriaDocumentos presupuestoMemoria, IAperturaAcotadaPdf aperturaPdf)
     : IRequestHandler<DetectarActualizacionDocumentoDesdeAdjuntoQuery, Result<DeteccionActualizacionDocumentoDto>>
 {
     private const string TipoEsperadoDesconocido =
@@ -81,7 +81,7 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
         // adjuntos de entrada (DN-K). Vuelve a comprobar las dos puertas de arriba: con el mismo resultado.
         var lector = new LectorVegaAdjunto(
             almacenamiento, presupuestoMemoria, router, opciones, instruccionTratamientoIa, tenantActual,
-            tiposDocumentoContext, trabajadoresContext, empresasContext);
+            tiposDocumentoContext, trabajadoresContext, empresasContext, aperturaPdf);
         // F-05 a demanda sigue sirviéndose de la caché documental, como antes de DN-K.
         var resultado = await lector.LeerAsync(
             adjunto.ArchivoUrl, adjunto.NombreArchivo, TipoEsperadoDesconocido, usarCache: true, cancellationToken);

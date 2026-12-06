@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.DocumentosIa;
+using CaeManager.Application.DocumentosIa.ValidacionPrevia;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -27,8 +28,7 @@ public sealed record LecturaVegaDto(
 /// <summary>
 /// La lectura de un adjunto por Vega que comparten la detección a demanda (F-05,
 /// <c>DetectarActualizacionDocumentoDesdeAdjuntoQuery</c>) y la lectura en segundo plano de los adjuntos de entrada
-/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Extraída de F-05 sin cambiar su comportamiento: mismas dos
-/// puertas en el mismo orden, mismo umbral y misma identificación del dueño.
+/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Ambas rutas comprueban C0 localmente antes de llamar al router.
 ///
 /// <para>
 /// No comprueba el acceso de nadie al adjunto: eso es del llamador (F-05 lo hace con <c>AccesoATriage</c>; el segundo
@@ -41,14 +41,15 @@ public sealed class LectorVegaAdjunto(
     IDocumentAIRouterService router, IOptions<ExtraccionDocumentoAdjuntoOptions> opciones,
     IInstruccionTratamientoIaService instruccionTratamientoIa, ITenantActual tenantActual,
     ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext,
-    IEmpresasQueryContext empresasContext)
+    IEmpresasQueryContext empresasContext, IAperturaAcotadaPdf aperturaPdf)
 {
     /// <summary>Mismo umbral que DetectarCamposDocumentoQuery. También es el de «no CAE» (DN-K, D2).</summary>
     public const int UmbralConfianzaSugerencia = 70;
 
     /// <summary>
     /// Lee el adjunto. Valor null si alguna de las dos puertas está cerrada: entonces no se abrió el archivo ni se llamó
-    /// al router. Fallo si el router falló. <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
+    /// al router. Devuelve un fallo si el formato no supera C0, si falla la apertura local o si falla el router.
+    /// <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
     /// documental; la lectura en segundo plano no la lee ni la escribe (DN-K, decisión de la subcoordinadora de
     /// Comunicaciones del 2026-11-22).
     /// </summary>
@@ -66,10 +67,20 @@ public sealed class LectorVegaAdjunto(
         // La reserva del análisis se toma antes de copiar y dura hasta que acaba la extracción (OWASP API4:2023,
         // ASVS 4.0.3 V12.1.1); sin hueco falla cerrado con PresupuestoMemoriaAgotadoException, sin copiarlo.
         Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
-        using (var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(almacenamiento, presupuestoMemoria, archivoUrl, cancellationToken))
+        try
         {
+            using var lectura = await LecturaAlmacenadaParaAnalisis.LeerHastaAsync(
+                almacenamiento, presupuestoMemoria, archivoUrl, LimitesArchivoSubido.TamanoMaximoBytes,
+                LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis, cancellationToken);
+            if (await ComprobarFormatoAsync(lectura, nombreArchivo, cancellationToken) is { } error)
+                return Result.Fallo<LecturaVegaDto?>(error);
+
             resultado = await router.ProcesarAsync(
                 lectura.Contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken, usarCache: usarCache);
+        }
+        catch (ArchivoAlmacenadoDemasiadoGrandeException)
+        {
+            return Result.Fallo<LecturaVegaDto?>(RepartoAdjuntos.ArchivoNoValido());
         }
 
         if (resultado.EsFallido)
@@ -101,6 +112,27 @@ public sealed class LectorVegaAdjunto(
             ParsearFecha(extraccion.Campos.GetValueOrDefault("fechaEmision")),
             ParsearFecha(extraccion.Campos.GetValueOrDefault("fechaVencimiento")),
             extraccion.ModeloExacto));
+    }
+
+    private async Task<Error?> ComprobarFormatoAsync(
+        LecturaAlmacenadaParaAnalisis lectura, string nombreArchivo, CancellationToken cancellationToken)
+    {
+        var formato = new DatosFormatoValidacionPrevia(
+            lectura.Contenido.LongLength, ValidadorFirmaArchivo.TieneFormatoDeDocumento(lectura.Contenido, nombreArchivo),
+            Path.GetExtension(nombreArchivo).Equals(".pdf", StringComparison.OrdinalIgnoreCase), PdfAbre: false, NumeroPaginas: 0);
+
+        if (formato is { EsPdf: true, FirmaCoincideConFormatoAdmitido: true })
+        {
+            var apertura = await aperturaPdf.ContarPaginasAsync(lectura, cancellationToken);
+            if (apertura.EsFallido)
+                return apertura.Error;
+
+            formato = formato with { PdfAbre = apertura.Valor.HasValue, NumeroPaginas = apertura.Valor.GetValueOrDefault() };
+        }
+
+        return ValidacionesDeterministasDocumento.EvaluarFormato(formato).Resultado == ResultadoReglaValidacionPrevia.Superada
+            ? null
+            : RepartoAdjuntos.ArchivoNoValido();
     }
 
     /// <summary>Solo sugiere ante una única coincidencia razonable — mismo criterio que DetectarCamposDocumentoQueryHandler.</summary>
