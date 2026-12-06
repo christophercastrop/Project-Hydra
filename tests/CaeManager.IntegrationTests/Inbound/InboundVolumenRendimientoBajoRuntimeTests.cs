@@ -2,7 +2,6 @@ using System.Diagnostics;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
-using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
@@ -84,18 +83,12 @@ public sealed class InboundVolumenFixture : IAsyncLifetime
         Siembra = await SembrarAsync(RegistroDeLaPrimeraPasada);
         DuracionDeLaSiembra = reloj.Elapsed;
 
-        // La línea Inbound del Producto Contratado, con el rol propietario como la escriben los tests de integración: sin ella el
-        // gate DN-7 niega al Tenant TCE toda lectura entre Tenants (la siembra de Development no la escribe).
+        // La línea Inbound del Producto Contratado, con la misma llamada que Program.cs (DECISION_LOG 2026-12-05, opción (a)),
+        // después de la siembra que crea el Tenant TCE: sin ella el gate DN-7 niega al Tenant TCE toda lectura entre Tenants, así
+        // que la cola medida abajo también prueba que la línea de la siembra de Development queda contratada.
         using var ambito = Arnes.Servicios.CreateScope();
         await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
-        using (AmbitoTenantExplicito.Establecer(Siembra.TenantTceId))
-        {
-            var ahora = DateTime.UtcNow;
-            bootstrap.ProductosContratados.Add(ProductoContratado.Contratar(
-                LineaProductoContratado.Inbound, "cus_VolumenDePrueba", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual,
-                vigenteDesdeUtc: ahora.AddDays(-1), ahoraUtc: ahora, declaraSoloInbound: true));
-            await bootstrap.SaveChangesAsync();
-        }
+        await LineaInboundDemoSeeder.SeedVolumenAsync(bootstrap, Configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
     }
 
     /// <summary>El almacén en memoria de la siembra: lo que se guardó de los documentos de los Tenants TEC.</summary>
