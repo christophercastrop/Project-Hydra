@@ -427,6 +427,7 @@ public class CandidatosAsistenteTests
         public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken c = default) => Actual.ObtenerSubcontrataIdsVisiblesAsync(c);
         public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsParaGestionAsync(CancellationToken c = default) => Actual.ObtenerSubcontrataIdsParaGestionAsync(c);
         public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid id, CancellationToken c = default) => Actual.SubcontrataEliminadaParaGestionVisibleAsync(id, c);
+        public Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken c = default) => Actual.VehiculoEliminadoVisibleAsync(empresaId, empresaSubcontratistaId, c);
         public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken c = default) => Actual.ObtenerTrabajadorIdsVisiblesAsync(c);
         public Task<IReadOnlyList<Guid>?> ObtenerVehiculoIdsVisiblesAsync(CancellationToken c = default) => Actual.ObtenerVehiculoIdsVisiblesAsync(c);
         public Task<bool> ConexionIntegracionVisibleAsync(Guid id, CancellationToken c = default) => Actual.ConexionIntegracionVisibleAsync(id, c);

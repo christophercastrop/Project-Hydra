@@ -62,6 +62,9 @@ public sealed class AlcanceMemoizadoRevocableFalso(IAlcanceDatosService inicial,
     public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) =>
         Actual.SubcontrataEliminadaParaGestionVisibleAsync(subcontrataId, cancellationToken);
 
+    public Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default) =>
+        Actual.VehiculoEliminadoVisibleAsync(empresaId, empresaSubcontratistaId, cancellationToken);
+
     public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Actual.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
 

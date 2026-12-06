@@ -65,6 +65,15 @@ public class AlcanceDatosServiceFalso(
     public async Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) =>
         await ObtenerSubcontrataIdsParaGestionAsync(cancellationToken) is not { } ids || ids.Contains(subcontrataId);
 
+    public async Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default)
+    {
+        var empresas = await ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        return empresas is null
+            || (empresaId is { } empresa && empresas.Contains(empresa))
+            || (empresaSubcontratistaId is { } subcontratista
+                && (await ObtenerSubcontrataIdsVisiblesAsync(cancellationToken))?.Contains(subcontratista) == true);
+    }
+
     /// <summary>Por defecto null (sin restricción), igual que antes de que este parámetro existiera — solo lo controla el test que lo pase explícitamente.</summary>
     public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(trabajadorIdsVisibles);

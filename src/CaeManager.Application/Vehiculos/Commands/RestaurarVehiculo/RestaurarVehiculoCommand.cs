@@ -28,14 +28,8 @@ public class RestaurarVehiculoCommandHandler(
         if (vehiculo is null || !vehiculo.EstaEliminado)
             return Result.Fallo(Error.Crear("Vehiculo.NoEncontrado", "No encontramos este vehículo eliminado."));
 
-        // Misma autoridad que la baja: VehiculoVisibleAsync es «su Empresa o su Subcontrata es
-        // visible», pero su lista pasa por el filtro global de soft delete y excluye la fila que se
-        // está restaurando — el titular persistido (EmpresaId/SubcontrataId) es la coordenada estable.
-        var titularVisible =
-            (vehiculo.EmpresaId is { } empresaId && await alcanceDatos.EmpresaVisibleAsync(empresaId, cancellationToken))
-            || (vehiculo.SubcontrataId is { } subcontrataId && await alcanceDatos.SubcontrataVisibleAsync(subcontrataId, cancellationToken));
-
-        if (!titularVisible)
+        // Misma autoridad que la baja, sobre las coordenadas del Vehículo eliminado.
+        if (!await alcanceDatos.VehiculoEliminadoVisibleAsync(vehiculo.EmpresaId, vehiculo.SubcontrataId, cancellationToken))
             return Result.Fallo(Error.Crear("Vehiculo.NoEncontrado", "No encontramos este vehículo eliminado."));
 
         vehiculo.Restaurar();

@@ -248,6 +248,13 @@ public interface IAlcanceDatosService
     Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// El mismo alcance que <see cref="ObtenerVehiculoIdsVisiblesAsync"/> para un Vehículo eliminado,
+    /// a partir de sus coordenadas persistidas. El comando comprueba que existe, está eliminado
+    /// y pertenece al Tenant actual.
+    /// </summary>
+    Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Trabajadores con al menos una Asignación activa a un Centro visible y, para un Gestor o
     /// Coordinador CAE con cartera, además toda la plantilla de la Empresa propia del Tenant aunque
     /// no tenga ninguna Asignación. Lo usan los listados y los selectores con alcance

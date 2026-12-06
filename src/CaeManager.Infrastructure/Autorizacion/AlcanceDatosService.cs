@@ -1018,6 +1018,19 @@ public class AlcanceDatosService(
             cancellationToken);
     }
 
+    public async Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default)
+    {
+        var empresaIds = await ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        if (empresaIds is null || await AlcanzaTenantEnteroPorCarteraAsync(cancellationToken))
+            return true;
+
+        if (empresaId is { } empresa && empresaIds.Contains(empresa))
+            return true;
+
+        return empresaSubcontratistaId is { } subcontratista
+            && (await ObtenerSubcontrataIdsVisiblesAsync(cancellationToken))?.Contains(subcontratista) == true;
+    }
+
     /// <summary>
     /// Dos vías, unidas:
     /// <list type="bullet">

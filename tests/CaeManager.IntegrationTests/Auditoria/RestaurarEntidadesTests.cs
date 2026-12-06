@@ -7,17 +7,23 @@ using CaeManager.Application.Clientes.Commands.RestaurarCliente;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
 using CaeManager.Application.Empresas.Commands.RestaurarEmpresa;
 using CaeManager.Application.Gestiones.Commands.RestaurarGestion;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Proyectos.Commands.RestaurarProyecto;
 using CaeManager.Application.Subcontratas.Commands.RestaurarSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.RestaurarVerificacionExterna;
 using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
+using CaeManager.Application.Vehiculos.Commands.EliminarVehiculo;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Proyectos;
+using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -892,6 +898,135 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         new[] { r.Subcontrata, r.Vehiculo, r.Proyecto, r.Gestion }.Should().OnlyContain(x => x.EsExitoso);
         (await SiguenEliminadosAsync(s)).Should().Be((false, false, false, false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_gestor_cae_con_cartera_universal_elimina_y_restaura_un_vehiculo_cuya_empresa_ya_esta_eliminada(
+        bool deEmpresaSubcontratista)
+    {
+        var gestor = Guid.NewGuid();
+        Guid vehiculoId;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var empresa = deEmpresaSubcontratista
+                ? Empresa.CrearComoSubcontrata("Empresa subcontratista del vehículo", null, "Gestionada")
+                : new Empresa("Empresa del vehículo");
+            var vehiculo = deEmpresaSubcontratista
+                ? Vehiculo.DeSubcontrata(empresa.Id, "Furgón", "Transit", "1234ABC")
+                : Vehiculo.DeEmpresa(empresa.Id, "Furgón", "Transit", "1234ABC");
+            contexto.Empresas.Add(empresa);
+            contexto.Vehiculos.Add(vehiculo);
+            AsignarCartera(contexto, gestor);
+            await contexto.SaveChangesAsync();
+
+            empresa.MarcarComoEliminado(gestor);
+            await contexto.SaveChangesAsync();
+            vehiculoId = vehiculo.Id;
+        }
+
+        (await EliminarVehiculoComoGestorAsync(vehiculoId, gestor)).EsExitoso.Should().BeTrue();
+
+        await using var contextoRestaurar = CrearContexto(_tenant);
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        var alcance = AlcanceDelGestor(contextoRestaurar, UsuarioGestor(gestor), tenant);
+        (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();
+        (await alcance.ObtenerVehiculoIdsVisiblesAsync()).Should().NotContain(vehiculoId);
+
+        var restaurar = new RestaurarVehiculoCommandHandler(contextoRestaurar, tenant, alcance, contextoRestaurar);
+        (await restaurar.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).EsExitoso.Should().BeTrue();
+        (await contextoRestaurar.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_gestor_cae_que_no_puede_eliminar_el_vehiculo_tampoco_puede_restaurarlo_ni_distinguirlo_de_un_id_inexistente(
+        bool deEmpresaSubcontratista)
+    {
+        var gestorConCartera = Guid.NewGuid();
+        var gestorDeOtroClienteEmpresarial = Guid.NewGuid();
+        Guid vehiculoId;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del vehículo", "B12345674", false, null, null);
+            var otroClienteEmpresarial = Empresa.CrearComoCliente("Otro cliente empresarial", "B87654323", false, null, null);
+            var empresa = deEmpresaSubcontratista
+                ? Empresa.CrearComoSubcontrata("Empresa subcontratista", null, "Gestionada")
+                : Empresa.CrearComoContraparte("Empresa contraparte del vehículo", "B10380194");
+            contexto.Empresas.AddRange(clienteEmpresarial, otroClienteEmpresarial, empresa);
+            await contexto.SaveChangesAsync();
+
+            var vehiculo = deEmpresaSubcontratista
+                ? Vehiculo.DeSubcontrata(empresa.Id, "Camión", "Modelo", "1234ABC")
+                : Vehiculo.DeEmpresa(empresa.Id, "Camión", "Modelo", "1234ABC");
+            if (deEmpresaSubcontratista)
+            {
+                contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Migrar(
+                    empresa.Id, clienteEmpresarial.Id, DateTime.UtcNow, DateTime.UtcNow));
+            }
+            else
+            {
+                contexto.Centros.Add(new Centro(clienteEmpresarial.Id, empresa.Id, "Centro de Trabajo del vehículo"));
+            }
+
+            contexto.Vehiculos.Add(vehiculo);
+            AsignarCartera(contexto, gestorConCartera, clienteEmpresarial.Id);
+            AsignarCartera(contexto, gestorDeOtroClienteEmpresarial, otroClienteEmpresarial.Id);
+            await contexto.SaveChangesAsync();
+            vehiculoId = vehiculo.Id;
+        }
+
+        (await EliminarVehiculoComoGestorAsync(vehiculoId, gestorDeOtroClienteEmpresarial)).Error.Codigo
+            .Should().Be("Vehiculo.NoEncontrado");
+        (await EliminarVehiculoComoGestorAsync(vehiculoId, gestorConCartera)).EsExitoso.Should().BeTrue();
+
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var alcance = AlcanceDelGestor(contexto, UsuarioGestor(gestorDeOtroClienteEmpresarial), tenant);
+            var restaurar = new RestaurarVehiculoCommandHandler(contexto, tenant, alcance, contexto);
+            var fueraDeCartera = await restaurar.Handle(new RestaurarVehiculoCommand(vehiculoId), default);
+            var inexistente = await restaurar.Handle(new RestaurarVehiculoCommand(Guid.NewGuid()), default);
+
+            fueraDeCartera.EsFallido.Should().BeTrue();
+            inexistente.Error.Codigo.Should().Be("Vehiculo.NoEncontrado");
+            fueraDeCartera.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+            fueraDeCartera.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+            (await contexto.Vehiculos.IgnoreQueryFilters().AsNoTracking().SingleAsync(v => v.Id == vehiculoId))
+                .EstaEliminado.Should().BeTrue();
+        }
+
+        await using var contextoAutorizado = CrearContexto(_tenant);
+        var alcanceAutorizado = AlcanceDelGestor(contextoAutorizado, UsuarioGestor(gestorConCartera), tenant);
+        var restaurarAutorizado = new RestaurarVehiculoCommandHandler(contextoAutorizado, tenant, alcanceAutorizado, contextoAutorizado);
+        (await restaurarAutorizado.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).EsExitoso.Should().BeTrue();
+        (await contextoAutorizado.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
+    }
+
+    private void AsignarCartera(CaeManagerDbContext contexto, Guid gestor, Guid? clienteEmpresarialId = null)
+    {
+        var ahora = DateTime.UtcNow;
+        var operacion = clienteEmpresarialId is { } id
+            ? AsignacionOperacion.Interna(_tenant, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(id), ahora, null, ahora)
+            : AsignacionOperacion.Raiz(_tenant, ServicioCae.Outbound, ahora, ahora);
+        contexto.AsignacionesOperacion.Add(operacion);
+        contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(operacion, gestor, AmbitoAsignacion.Universal, ahora, null, ahora));
+    }
+
+    private CurrentUserServiceFalso UsuarioGestor(Guid gestor) => new(gestor, Roles.GestorCae, tenantOrigenId: _tenant);
+
+    private static AlcanceDatosService AlcanceDelGestor(CaeManagerDbContext contexto, CurrentUserServiceFalso usuario, ITenantActual tenant) =>
+        new(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
+
+    private async Task<Result> EliminarVehiculoComoGestorAsync(Guid vehiculoId, Guid gestor)
+    {
+        await using var contexto = CrearContexto(_tenant);
+        var usuario = UsuarioGestor(gestor);
+        var alcance = AlcanceDelGestor(contexto, usuario, new TenantActualAmbiental { TenantId = _tenant });
+        var eliminar = new EliminarVehiculoCommandHandler(new VehiculoRepository(contexto), alcance, contexto, usuario);
+        return await eliminar.Handle(new EliminarVehiculoCommand(vehiculoId), default);
     }
 
     [Fact]

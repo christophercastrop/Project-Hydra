@@ -175,6 +175,7 @@ internal sealed class AlcanceTenantEnteroDeProceso : IAlcanceDatosService
     public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsParaGestionAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) => NoSoportado<bool>();
+    public Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default) => NoSoportado<bool>();
     public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<IReadOnlyList<Guid>?> ObtenerVehiculoIdsVisiblesAsync(CancellationToken cancellationToken = default) => NoSoportado<IReadOnlyList<Guid>?>();
     public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) => NoSoportado<bool>();
