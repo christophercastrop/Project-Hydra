@@ -13,7 +13,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// bloquean;</item>
 /// <item>y está vinculado con esa Empresa: es su <see cref="ContratoAcceso.EmpresaContratistaId"/> y el contrato tiene
 /// <see cref="ContratoAcceso.TenantContratistaId"/>, o tiene una participación Activa, no eliminada, de esa Empresa con
-/// <see cref="ParticipacionContratoAcceso.TenantContratistaId"/>. Una participación Retirada o Anulada no bloquea.</item>
+/// <see cref="ParticipacionContratoAcceso.TenantContratistaId"/>. Una participación Retirada o Anulada no bloquea por sí
+/// misma; pero si es la de la Empresa contratista del contrato y el contrato sigue vinculado, bloquea la rama del contrato,
+/// porque el vínculo del contrato se hizo por su CIF.</item>
 /// </list>
 /// </summary>
 public static class ContratoVinculadoSinFinalizar

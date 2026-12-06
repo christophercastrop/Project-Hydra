@@ -16,6 +16,7 @@ public sealed class UsoCifEmpresaContratistaEnMemoria(params ContratoAcceso[] co
     public Task<bool> CifBloqueadoPorContratoVinculadoAsync(Guid empresaId, CancellationToken cancellationToken = default)
     {
         Preguntados.Add(empresaId);
-        return Task.FromResult(contratos.AsQueryable().Any(ContratoVinculadoSinFinalizar.ConEmpresaContratista(empresaId)));
+        // Como el filtro global de EF: un contrato dado de baja no se ve.
+        return Task.FromResult(contratos.Where(c => !c.EstaEliminado).AsQueryable().Any(ContratoVinculadoSinFinalizar.ConEmpresaContratista(empresaId)));
     }
 }

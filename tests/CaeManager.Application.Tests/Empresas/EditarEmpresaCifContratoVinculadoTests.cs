@@ -34,16 +34,19 @@ public class EditarEmpresaCifContratoVinculadoTests
     public enum EstadoDePrueba
     {
         PendienteDeConfirmar,
+        PendienteConCierreRealDeLaVersionAnterior,
         Activo,
         Suspendido,
         Finalizado,
         FinalizadoPorCierreRealDeLaVersionAnterior,
+        SuspendidoConCierreRealDeLaVersionAnterior,
         Cancelado,
         Rechazado,
     }
 
     [Theory]
     [InlineData(EstadoDePrueba.PendienteDeConfirmar)]
+    [InlineData(EstadoDePrueba.PendienteConCierreRealDeLaVersionAnterior)]
     [InlineData(EstadoDePrueba.Activo)]
     [InlineData(EstadoDePrueba.Suspendido)]
     public async Task Cambiar_el_CIF_con_un_contrato_vinculado_sin_finalizar_se_rechaza_sin_guardar(EstadoDePrueba estado)
@@ -63,6 +66,7 @@ public class EditarEmpresaCifContratoVinculadoTests
     [Theory]
     [InlineData(EstadoDePrueba.Finalizado)]
     [InlineData(EstadoDePrueba.FinalizadoPorCierreRealDeLaVersionAnterior)]
+    [InlineData(EstadoDePrueba.SuspendidoConCierreRealDeLaVersionAnterior)]
     [InlineData(EstadoDePrueba.Cancelado)]
     [InlineData(EstadoDePrueba.Rechazado)]
     public async Task Con_el_contrato_vinculado_en_un_estado_final_el_CIF_se_cambia(EstadoDePrueba estado)
@@ -152,6 +156,41 @@ public class EditarEmpresaCifContratoVinculadoTests
     }
 
     [Fact]
+    public async Task Una_participacion_vinculada_y_dada_de_baja_no_bloquea()
+    {
+        var contrato = ContratoDeOtraConParticipacionVinculada(out var participacion);
+        participacion.MarcarComoEliminado(Guid.NewGuid());
+
+        var resultado = await Ejecutar(new UsoCifEmpresaContratistaEnMemoria(contrato), CifNuevo);
+
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Un_contrato_vinculado_dado_de_baja_no_bloquea()
+    {
+        var contrato = ContratoVinculado(EstadoDePrueba.Activo);
+        contrato.MarcarComoEliminado(Guid.NewGuid());
+
+        var resultado = await Ejecutar(new UsoCifEmpresaContratistaEnMemoria(contrato), CifNuevo);
+
+        resultado.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_Empresa_contratista_del_contrato_retirada_bloquea_mientras_el_contrato_siga_vinculado()
+    {
+        // El vínculo del contrato se hizo por el CIF de su Empresa contratista: retirar su participación no lo deshace.
+        var contrato = ContratoVinculado(EstadoDePrueba.Activo);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-10));
+        contrato.RetirarParticipacion(_empresa.Id, Hoy.AddDays(-1), Guid.NewGuid(), DateTime.UtcNow);
+
+        var resultado = await Ejecutar(new UsoCifEmpresaContratistaEnMemoria(contrato), CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifConContratoVinculado");
+    }
+
+    [Fact]
     public async Task Fuera_de_la_cartera_no_encuentra_la_Empresa_ni_pregunta_por_sus_contratos()
     {
         var puerto = new UsoCifEmpresaContratistaEnMemoria(ContratoVinculado(EstadoDePrueba.Activo));
@@ -177,7 +216,8 @@ public class EditarEmpresaCifContratoVinculadoTests
     {
         // Un Cancelado no ha empezado: su inicio va en el futuro.
         var inicio = estado == EstadoDePrueba.Cancelado ? Hoy.AddDays(10) : Hoy.AddDays(-30);
-        var pendiente = estado is EstadoDePrueba.PendienteDeConfirmar or EstadoDePrueba.Rechazado;
+        var pendiente = estado is EstadoDePrueba.PendienteDeConfirmar or EstadoDePrueba.PendienteConCierreRealDeLaVersionAnterior
+            or EstadoDePrueba.Rechazado;
         var contrato = ContratoAcceso.Crear(_clienteEmpresarialId, Guid.NewGuid(), _empresa.Id, inicio, null, null,
             pendienteDeConfirmar: pendiente);
         contrato.VincularTenantContratista(Guid.NewGuid());
@@ -192,8 +232,19 @@ public class EditarEmpresaCifContratoVinculadoTests
                 break;
             case EstadoDePrueba.FinalizadoPorCierreRealDeLaVersionAnterior:
                 // El Cerrar de la versión anterior a B-05 escribe el cierre real y deja el estado en Activo.
-                typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, Hoy.AddDays(-1));
+                EscribirCierreRealDeLaVersionAnterior(contrato);
                 contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+                break;
+            case EstadoDePrueba.SuspendidoConCierreRealDeLaVersionAnterior:
+                contrato.Suspender();
+                EscribirCierreRealDeLaVersionAnterior(contrato);
+                contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+                break;
+            case EstadoDePrueba.PendienteConCierreRealDeLaVersionAnterior:
+                // Aquí difieren EstadoEfectivo (sigue Pendiente de confirmar: bloquea) y EstaAbierto (ya no).
+                EscribirCierreRealDeLaVersionAnterior(contrato);
+                contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.PendienteDeConfirmar);
+                contrato.EstaAbierto.Should().BeFalse();
                 break;
             case EstadoDePrueba.Cancelado:
                 contrato.Cancelar(Hoy, tieneActividad: false);
@@ -205,6 +256,10 @@ public class EditarEmpresaCifContratoVinculadoTests
 
         return contrato;
     }
+
+    // El Cerrar de la versión anterior a B-05 escribe el cierre real sin tocar la columna Estado.
+    private static void EscribirCierreRealDeLaVersionAnterior(ContratoAcceso contrato) =>
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, Hoy.AddDays(-1));
 
     /// <summary>
     /// Un contrato de otra Empresa contratista, sin vincular, en el que <see cref="_empresa"/> entra con una segunda

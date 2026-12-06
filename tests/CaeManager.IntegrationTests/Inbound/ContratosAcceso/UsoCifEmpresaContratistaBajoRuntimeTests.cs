@@ -35,6 +35,8 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
     private Guid _contratistaFinalizada;
     private Guid _contratistaSinVincular;
     private Guid _contratistaAjena;
+    private Guid _contratistaPendiente;
+    private Guid _contratistaSuspendida;
 
     public async Task InitializeAsync()
     {
@@ -50,7 +52,9 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
             var vinculada = new Empresa("Empresa contratista vinculada", "B10380194");
             var finalizada = new Empresa("Empresa contratista con contrato finalizado", "B10380210");
             var sinVincular = new Empresa("Empresa contratista sin vincular", "B10380202");
-            contexto.Empresas.AddRange(cliente, vinculada, finalizada, sinVincular);
+            var pendiente = new Empresa("Empresa contratista pendiente de confirmar", "B10380244");
+            var suspendida = new Empresa("Empresa contratista suspendida", "B10380921");
+            contexto.Empresas.AddRange(cliente, vinculada, finalizada, sinVincular, pendiente, suspendida);
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
             contexto.Centros.Add(centro);
             await contexto.SaveChangesAsync();
@@ -61,11 +65,18 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
             cerrado.VincularTenantContratista(Guid.NewGuid());
             cerrado.Finalizar(hoy.AddDays(-1));
             var libre = ContratoAcceso.Crear(cliente.Id, centro.Id, sinVincular.Id, hoy.AddDays(-10), null, null);
-            contexto.ContratosAcceso.AddRange(activo, cerrado, libre);
+            var porConfirmar = ContratoAcceso.Crear(cliente.Id, centro.Id, pendiente.Id, hoy.AddDays(-10), null, null, pendienteDeConfirmar: true);
+            porConfirmar.VincularTenantContratista(Guid.NewGuid());
+            var enSuspenso = ContratoAcceso.Crear(cliente.Id, centro.Id, suspendida.Id, hoy.AddDays(-10), null, null);
+            enSuspenso.VincularTenantContratista(Guid.NewGuid());
+            enSuspenso.Suspender();
+            contexto.ContratosAcceso.AddRange(activo, cerrado, libre, porConfirmar, enSuspenso);
             await contexto.SaveChangesAsync();
             _contratistaVinculada = vinculada.Id;
             _contratistaFinalizada = finalizada.Id;
             _contratistaSinVincular = sinVincular.Id;
+            _contratistaPendiente = pendiente.Id;
+            _contratistaSuspendida = suspendida.Id;
         }
         await using (var contexto = Contexto(_ajeno.Id))
         {
@@ -93,6 +104,8 @@ public class UsoCifEmpresaContratistaBajoRuntimeTests : IAsyncLifetime
         var puerto = new UsoCifEmpresaContratistaEnBase(contexto);
 
         (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaVinculada)).Should().BeTrue("vinculado y Activo");
+        (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaPendiente)).Should().BeTrue("vinculado y Pendiente de confirmar");
+        (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaSuspendida)).Should().BeTrue("vinculado y Suspendido");
         (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaFinalizada)).Should().BeFalse("vinculado pero Finalizado");
         (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaSinVincular)).Should().BeFalse("Activo pero sin vincular");
         (await puerto.CifBloqueadoPorContratoVinculadoAsync(_contratistaAjena))

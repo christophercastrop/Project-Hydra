@@ -53,7 +53,7 @@ public class EditarEmpresaCommandHandler(
     IEmpresasQueryContext empresasContext, IGuardDeCierreDeArista guardDeCierre,
     IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
     ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado,
-    IUsoCifEmpresaContratista? usoCifEmpresaContratista = null)
+    IUsoCifEmpresaContratista? usoCifEmpresaContratista)
     : IRequestHandler<EditarEmpresaCommand, Result>
 {
     public async Task<Result> Handle(EditarEmpresaCommand request, CancellationToken cancellationToken)

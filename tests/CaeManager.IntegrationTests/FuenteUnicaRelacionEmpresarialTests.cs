@@ -109,7 +109,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 CrearAlcanceConAccesoTotal(contexto), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             // Deseado: quitar clienteUno, añadir clienteDos.
             var resultado = await handler.Handle(
@@ -155,7 +156,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 new AlcanceDatosServiceFalso(clienteIds: [clienteDos], empresaIds: [empresaId]), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
                 new EditarEmpresaCommand(empresaId, "Empresa Cartera Uno S.L.", "B10380921", [clienteDos]),
@@ -268,7 +270,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 new AlcanceDatosServiceFalso(clienteIds: [], empresaIds: [empresaId]), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
                 new EditarEmpresaCommand(empresaId, "Empresa Cartera Tres S.L.", "B10380996", [clienteAjeno]),
@@ -366,7 +369,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 CrearAlcanceConAccesoTotal(contexto), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             // El request trae SOLO el cliente vivo — exactamente lo que la UI
             // enviaría, porque el eliminado no se pinta en ningún selector.
