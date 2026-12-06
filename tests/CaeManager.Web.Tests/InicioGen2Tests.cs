@@ -209,6 +209,20 @@ public class InicioGen2Tests : BunitContext
     }
 
     [Fact]
+    public void Con_el_circuito_sin_conectar_el_Inicio_no_monta_los_componentes_registrados()
+    {
+        var avisos = new AvisosDePrueba(AvisoPendiente());
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        Services.AddLogging();
+        Services.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), 100));
+
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.Administrador, interactivo: false);
+
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("control positivo: el Inicio se pintó");
+        avisos.Lecturas.Should().Be(0, "Inicio se prerenderiza: el componente no lee ni pinta un Modal sin botones vivos");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+    [Fact]
     public void Sin_componentes_registrados_el_Inicio_no_pinta_nada_mas()
     {
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
@@ -1507,7 +1521,7 @@ public class InicioGen2Tests : BunitContext
 
     private IRenderedComponent<Inicio> Renderizar(MediadorDeInicio mediador, ActividadUsuarioService? actividad = null,
         AuthenticationStateProvider? autenticacion = null, Guid? tenantActivo = null, string rol = Roles.GestorCae,
-        string? ruta = null)
+        string? ruta = null, bool interactivo = true)
     {
         // La aplicación fija es-ES en Program.cs; aquí se fija en el flujo del
         // propio test, que es donde renderiza bUnit.
@@ -1545,7 +1559,7 @@ public class InicioGen2Tests : BunitContext
         // declararlo, bUnit lanza MissingRendererInfoException y la carga entera
         // cae en el estado de error — un fallo del arnés que se leería como un
         // fallo del producto.
-        SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+        SetRendererInfo(new RendererInfo(interactivo ? "Server" : "Static", isInteractive: interactivo));
 
         if (ruta is not null)
             Services.GetRequiredService<NavigationManager>().NavigateTo(ruta);

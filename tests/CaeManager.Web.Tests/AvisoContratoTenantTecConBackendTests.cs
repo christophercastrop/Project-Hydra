@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
@@ -40,7 +41,9 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
     }
 
     private AvisoContratoTenantTecConBackend Adaptador(MediatorFalso mediador, bool participanteTec = true) =>
-        new(mediador, new PuertaTec(participanteTec), Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+        new(mediador, new PuertaTec(participanteTec), Puerta, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+
+    private readonly PuertaAccesoDatos Puerta = new();
 
     private sealed class PuertaTec(bool participanteTec) : IAutorizacionInbound
     {
@@ -101,6 +104,38 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         mediador.Lecturas.Should().Be(1);
     }
 
+    [Fact]
+    public async Task La_comprobacion_de_la_capacidad_va_por_la_PuertaAccesoDatos()
+    {
+        // La capacidad lee de la base fuera de MediatR (el rol por operación): sin la puerta chocaría con las Queries del Inicio.
+        var puertaDelCircuito = new PuertaAccesoDatos();
+        var sonda = new PuertaQueSondea(puertaDelCircuito);
+        var adaptador = new AvisoContratoTenantTecConBackend(new MediatorFalso(), sonda, puertaDelCircuito,
+            Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+
+        await adaptador.PendientesAsync();
+
+        sonda.Llamadas.Should().Be(1);
+        sonda.OtroFlujoEntroMientrasTanto.Should().BeFalse("quien comprueba la capacidad tiene la puerta: otro flujo espera a que salga");
+    }
+
+    private sealed class PuertaQueSondea(PuertaAccesoDatos puerta) : IAutorizacionInbound
+    {
+        public int Llamadas { get; private set; }
+        public bool OtroFlujoEntroMientrasTanto { get; private set; }
+
+        public async Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            Llamadas++;
+            // Otro flujo de verdad: sin heredar la marca de reentrada de la puerta, que viaja en el contexto de ejecución.
+            Task otro;
+            using (ExecutionContext.SuppressFlow())
+                otro = Task.Run(() => puerta.EjecutarAsync(() => Task.CompletedTask), cancellationToken);
+            await Task.Delay(150, cancellationToken);
+            OtroFlujoEntroMientrasTanto = otro.IsCompleted;
+            return true;
+        }
+    }
     [Fact]
     public void El_aviso_se_registra_como_componente_del_Inicio_de_Inbound()
     {

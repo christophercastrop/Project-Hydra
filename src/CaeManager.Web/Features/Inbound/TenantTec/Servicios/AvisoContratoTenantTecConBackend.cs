@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
@@ -21,7 +22,7 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// cupo del Centro, sus requisitos y los documentos pedidos quedan en null, y el aviso no los enseña antes que inventarlos.
 /// Deuda terminológica: <c>clienteEmpresarialId</c> lleva aquí el <c>TenantTceId</c>, como en <see cref="QuienLeeTenantTecConBackend"/>.
 /// </remarks>
-public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutorizacionInbound autorizacion, IStringLocalizer<TextosInboundTenantTec> textos)
+public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutorizacionInbound autorizacion, PuertaAccesoDatos puerta, IStringLocalizer<TextosInboundTenantTec> textos)
     : IAvisoContratoTenantTec
 {
     public bool Disponible => true;
@@ -31,7 +32,10 @@ public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutori
         // Filtro de presentación, no la barrera: el Inicio monta el aviso para todos los usuarios, y la Query responde SinCapacidad a quien no es
         // Administrador del lado TEC, un fallo que LoggingBehavior cuenta en la ventana de salud operativa. Quien no pasa aquí no pregunta;
         // la autoridad sigue siendo la de la Query (y la del Command al confirmar), que repite la comprobación.
-        if (!await autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, ct))
+        // Por la PuertaAccesoDatos: el Inicio encadena sus Queries sobre el DbContext del circuito mientras este componente carga, y con un
+        // Tenant seleccionado la capacidad lee de la base (el rol por operación) fuera de MediatR. Sin la puerta, dos operaciones en vuelo
+        // sobre el mismo contexto ("A second operation was started") podrían tumbar el panel del Inicio.
+        if (!await puerta.EjecutarAsync(() => autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, ct), ct))
             return [];
 
         var avisos = await mediator.Send(new ObtenerAvisosContratoNuevoQuery(), ct);
