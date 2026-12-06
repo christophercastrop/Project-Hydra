@@ -158,7 +158,9 @@ public class TerminarApoyoCarteraCommandHandler(
                     if (await ResolverActorAsync(via, ct) != actor)
                         return Result.Fallo(ErroresPropuestaApoyo.SinPermiso);
 
-                    // En la revocación, la jerarquía vigente se comprueba bajo el candado antes del estado.
+                    // Con el bloqueo exclusivo de la cartera del destinatario, la revocación comprueba
+                    // primero la autoridad del actor, incluido el equipo vigente si es Coordinador CAE.
+                    // Solo entonces comprueba si la propuesta está aceptada.
                     if (via == Via.Revocar
                         && (!await AutoridadSobreCarteraDeGestorCae.PuedeRevocarApoyoAsync(
                             actor.Rol, actor.UsuarioId, propuesta.DestinatarioUsuarioId, propuesta.ProponenteUsuarioId,

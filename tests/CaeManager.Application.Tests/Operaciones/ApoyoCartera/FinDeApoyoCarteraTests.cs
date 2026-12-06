@@ -364,6 +364,19 @@ public class FinDeApoyoCarteraTests
     }
 
     [Fact]
+    public async Task Revocar_una_propuesta_de_apoyo_pendiente_del_propio_equipo_devuelve_ApoyoNoEncontrado()
+    {
+        var e = new Escenario();
+        var propuestaId = (await e.Proponer(GestorA, GestorB)).Valor;
+
+        var resultado = await e.Revocar(CoordinadorDeB, propuestaId);
+
+        resultado.Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
+        e.Repositorio.Propuestas.Single(p => p.Id == propuestaId).Estado.Should().Be(EstadoPropuestaApoyoCartera.Pendiente);
+        e.Catalogo.ApoyosRetirados.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Revocar_un_apoyo_aceptado_fuera_del_equipo_responde_como_si_no_existiera()
     {
         var e = new Escenario();
