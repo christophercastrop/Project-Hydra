@@ -6,64 +6,103 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// El workflow de despliegue solo despliega la punta vigente de <c>main</c>, también por la vía
-/// manual (<c>workflow_dispatch</c>) y también al reejecutar un run antiguo.
+/// manual (<c>workflow_dispatch</c>) y también al reejecutar un run antiguo, entero o solo un job.
 ///
 /// <para>
 /// <b>Por qué.</b> Hasta el 2026-12-06 el paso «Comprobar que el SHA sigue siendo la punta de main»
 /// llevaba <c>if: github.event_name == 'workflow_run'</c>. Un rerun de un <c>workflow_dispatch</c>
 /// antiguo conserva su <c>github.sha</c> (la punta de main cuando se lanzó), firma con identidad
 /// <c>deploy.yml@refs/heads/main</c> y el VPS lo aceptaría: volvía a desplegar código viejo sin
-/// pasar por ninguna comprobación. Ver «Rechazo de runs obsoletos» en la cabecera de deploy.yml.
+/// pasar por ninguna comprobación. Y un rerun que solo reejecute <c>aprobacion-produccion</c> o
+/// <c>produccion</c> no pasa por <c>imagen</c> ni por <c>staging</c>. Ver «Rechazo de runs obsoletos»
+/// en la cabecera de deploy.yml.
 /// </para>
 ///
 /// <para>
-/// Lee el texto de deploy.yml; no ejecuta el workflow.
+/// Lee el texto de deploy.yml; no ejecuta el workflow. No hay analizador de YAML en este proyecto, así
+/// que el test exige la forma en que hoy se escriben los pasos (<c>      - name: …</c>) y falla si
+/// encuentra otra, en vez de leerla mal y pasar en falso. La parte de control de los guiones se compara
+/// línea a línea con la esperada: cualquier cambio de flujo (una salida temprana, un <c>exit 1</c>
+/// movido, una rama por disparador) la pone en rojo.
 /// </para>
 /// </summary>
 public class DespliegueSoloDeLaPuntaDeMainTests
 {
     private const string PasoDeLaPunta = "- name: Comprobar que el SHA sigue siendo la punta de main";
+    private const string PasoDelRerun = "- name: En un rerun, comprobar que el SHA sigue siendo la punta de main";
 
-    private static readonly Regex InicioDeJob = new(@"^  [A-Za-z0-9_-]+:\s*$", RegexOptions.Compiled);
-    private static readonly Regex InicioDePasoDelJob = new(@"^      - ", RegexOptions.Compiled);
+    private const string LecturaDeLaPunta =
+        "PUNTA_ACTUAL=\"$(git ls-remote \"https://github.com/${GITHUB_REPOSITORY}.git\" refs/heads/main | cut -f1)\"";
 
-    /// <summary>
-    /// Pasos que pueden correr antes de la comprobación: no construyen, no firman, no leen claves.
-    /// </summary>
+    private static readonly string[] ControlDeLaPunta =
+    [
+        "set -euo pipefail",
+        LecturaDeLaPunta,
+        "if [ \"$PUNTA_ACTUAL\" != \"$SHA_DESPLEGADO\" ]; then",
+        "{",
+        "} >> \"$GITHUB_STEP_SUMMARY\"",
+        "exit 1",
+        "fi",
+    ];
+
+    private static readonly string[] ControlDelRerun =
+    [
+        "set -euo pipefail",
+        "if [ \"$GITHUB_RUN_ATTEMPT\" = \"1\" ]; then",
+        "exit 0",
+        "fi",
+        LecturaDeLaPunta,
+        "if [ \"$PUNTA_ACTUAL\" != \"$SHA_DESPLEGADO\" ]; then",
+        "{",
+        "} >> \"$GITHUB_STEP_SUMMARY\"",
+        "exit 1",
+        "fi",
+    ];
+
+    /// <summary>Pasos que pueden correr antes de la comprobación: no construyen, no firman, no leen claves.</summary>
     private static readonly string[] PasosPreviosPermitidos =
     [
         "- name: Break-glass — validar confirmación manual",
     ];
 
+    private static readonly Regex InicioDeJob = new(@"^  [A-Za-z0-9_-]+:\s*$", RegexOptions.Compiled);
+    private static readonly Regex InicioDePasoCanonico = new(@"^      - name: ", RegexOptions.Compiled);
+    private static readonly Regex CualquierElementoDeLista = new(@"^\s{0,8}-(\s|$)", RegexOptions.Compiled);
+    private static readonly Regex EchoDeUnaCadena = new(@"^echo ""([^""\\]|\\.)*""$", RegexOptions.Compiled);
+
     [Theory]
     [InlineData("imagen")]
     [InlineData("staging")]
-    public void La_comprobacion_de_la_punta_de_main_corre_con_cualquier_disparador(string nombreDelJob)
+    [InlineData("aprobacion-produccion")]
+    [InlineData("produccion")]
+    public void Los_pasos_del_job_tienen_la_forma_que_el_test_sabe_leer(string nombreDelJob)
     {
-        var paso = PasoDeLaPuntaEn(nombreDelJob);
-
-        paso.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
-            "sin `if:`, el paso corre con `workflow_run` y con `workflow_dispatch`; con " +
-            "`if: github.event_name == 'workflow_run'` un rerun de un despliegue manual antiguo " +
-            "volvería a desplegar su SHA viejo");
-        paso.Should().NotContain(l => l.StartsWith("continue-on-error:", StringComparison.Ordinal),
-            "un fallo de la comprobación tiene que parar el job");
+        LineasDelJob(nombreDelJob)
+            .Where(l => CualquierElementoDeLista.IsMatch(l))
+            .Should().OnlyContain(l => InicioDePasoCanonico.IsMatch(l),
+                "este test parte los pasos por «      - name: »; otra forma (un «-» solo en su línea, otra " +
+                "sangría, un paso sin nombre) tiene que poner el test en rojo, no hacerle leer otro paso");
     }
 
     [Theory]
     [InlineData("imagen")]
     [InlineData("staging")]
-    public void La_comprobacion_lee_la_punta_de_main_al_ejecutar_y_falla_si_no_coincide(string nombreDelJob)
+    public void La_comprobacion_de_la_punta_corre_con_cualquier_disparador_y_corta_el_job(string nombreDelJob)
     {
-        var guion = PasoDeLaPuntaEn(nombreDelJob).SkipWhile(l => l != "run: |").Skip(1).ToList();
+        ComprobarPaso(LineasDelJob(nombreDelJob), PasoDeLaPunta, ControlDeLaPunta, nombreDelJob);
+    }
 
-        guion.Should().Contain("set -euo pipefail");
-        guion.Should().Contain(
-            "PUNTA_ACTUAL=\"$(git ls-remote \"https://github.com/${GITHUB_REPOSITORY}.git\" refs/heads/main | cut -f1)\"",
-            "la punta se lee del remoto en el momento de ejecutar el paso, no del evento");
-        guion.Should().Contain("if [ \"$PUNTA_ACTUAL\" != \"$SHA_DESPLEGADO\" ]; then",
-            "se compara con el SHA que de verdad se despliega");
-        guion.Should().Contain("exit 1");
+    [Theory]
+    [InlineData("aprobacion-produccion")]
+    [InlineData("produccion")]
+    public void Un_rerun_de_un_job_de_produccion_tambien_exige_la_punta_de_main(string nombreDelJob)
+    {
+        var job = LineasDelJob(nombreDelJob);
+
+        NombresDePasos(job).FirstOrDefault().Should().Be(PasoDelRerun,
+            "en un rerun de solo este job no corren «imagen» ni «staging»: la comprobación va antes de " +
+            "leer la clave SSH o tocar secretos");
+        ComprobarPaso(job, PasoDelRerun, ControlDelRerun, nombreDelJob);
     }
 
     [Theory]
@@ -80,25 +119,72 @@ public class DespliegueSoloDeLaPuntaDeMainTests
             "antes de la comprobación no puede correr nada que construya, firme o use una clave");
     }
 
+    [Theory]
+    [InlineData("imagen")]
+    [InlineData("staging")]
+    [InlineData("aprobacion-produccion")]
+    [InlineData("produccion")]
+    public void Ningun_paso_del_job_sigue_si_la_comprobacion_falla(string nombreDelJob)
+    {
+        CodigoDelJob(nombreDelJob).Should().NotContain(l => l.Contains("always()", StringComparison.Ordinal)
+                || l.Contains("failure()", StringComparison.Ordinal)
+                || l.Contains("cancelled()", StringComparison.Ordinal)
+                || l.Contains("continue-on-error", StringComparison.Ordinal),
+            "un paso con `if: always()` (o `failure()`, `cancelled()`, `continue-on-error`) seguiría " +
+            "hasta la clave SSH aunque la comprobación de la punta haya fallado");
+    }
+
+    [Theory]
+    [InlineData("imagen")]
+    [InlineData("staging")]
+    [InlineData("aprobacion-produccion")]
+    [InlineData("produccion")]
+    public void El_job_solo_usa_el_sha_que_la_comprobacion_valida(string nombreDelJob)
+    {
+        CodigoDelJob(nombreDelJob).Should().NotContain(l => l.Contains("github.sha", StringComparison.Ordinal)
+                || l.Contains("GITHUB_SHA", StringComparison.Ordinal)
+                || l.Contains("head_sha", StringComparison.Ordinal)
+                || l.Contains("SHA_DESPLEGADO:", StringComparison.Ordinal),
+            "todo el job construye y despliega SHA_DESPLEGADO, el mismo que compara la comprobación de la punta; " +
+            "otra fuente del SHA, o redefinirlo en el job, la dejaría sin proteger nada");
+    }
+
     [Fact]
     public void La_via_manual_despliega_el_sha_del_run_que_la_comprobacion_valida()
     {
-        var lineas = File.ReadAllLines(RutaDelWorkflow());
-
-        lineas.Where(l => l.TrimStart().StartsWith("SHA_DESPLEGADO:", StringComparison.Ordinal))
+        File.ReadAllLines(RutaDelWorkflow())
+            .Where(l => l.TrimStart().StartsWith("SHA_DESPLEGADO:", StringComparison.Ordinal))
             .Should().ContainSingle()
             .Which.Trim().Should().Be(
                 "SHA_DESPLEGADO: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
-                "la comprobación de la punta valida SHA_DESPLEGADO; si se desplegara otra cosa, no protegería nada");
+                "bajo workflow_dispatch se despliega github.sha, que es lo que la comprobación compara con la punta");
     }
 
-    private static List<string> PasoDeLaPuntaEn(string nombreDelJob)
+    private static void ComprobarPaso(string[] job, string nombreDelPaso, string[] controlEsperado, string nombreDelJob)
     {
-        var job = LineasDelJob(nombreDelJob);
-        var indices = Enumerable.Range(0, job.Length).Where(i => job[i].Trim() == PasoDeLaPunta).ToList();
-        indices.Should().ContainSingle($"el job «{nombreDelJob}» comprueba la punta de main una sola vez");
+        var paso = PasoEn(job, nombreDelPaso, nombreDelJob);
+        var inicioDelGuion = paso.IndexOf("run: |");
+        inicioDelGuion.Should().BeGreaterThan(-1, $"«{nombreDelPaso}» es un paso `run: |`");
 
-        var fin = Array.FindIndex(job, indices[0] + 1, InicioDePasoDelJob.IsMatch);
+        paso.Take(inicioDelGuion).Should().Equal([nombreDelPaso],
+            "sin `if:`, `env:` ni `continue-on-error`: el paso corre con `workflow_run` y con `workflow_dispatch`, " +
+            "compara el SHA_DESPLEGADO del workflow y su fallo corta el job");
+
+        var guion = paso.Skip(inicioDelGuion + 1).ToList();
+        guion.Where(l => !l.StartsWith("echo ", StringComparison.Ordinal)).Should().Equal(controlEsperado,
+            "la parte de control del guion es exactamente la revisada; cualquier salida temprana, rama o " +
+            "`exit 1` movido cambia qué SHA se acepta");
+        guion.Where(l => l.StartsWith("echo ", StringComparison.Ordinal))
+            .Should().OnlyContain(l => EchoDeUnaCadena.IsMatch(l),
+                "un echo solo escribe una cadena; nada detrás de la comilla de cierre (`; exit 0`, `|| true`)");
+    }
+
+    private static List<string> PasoEn(string[] job, string nombreDelPaso, string nombreDelJob)
+    {
+        var indices = Enumerable.Range(0, job.Length).Where(i => job[i].Trim() == nombreDelPaso).ToList();
+        indices.Should().ContainSingle($"el job «{nombreDelJob}» tiene una sola vez «{nombreDelPaso}»");
+
+        var fin = Array.FindIndex(job, indices[0] + 1, l => CualquierElementoDeLista.IsMatch(l));
         return job[indices[0]..(fin < 0 ? job.Length : fin)]
             .Select(l => l.Trim())
             .Where(l => l.Length > 0 && !l.StartsWith('#'))
@@ -106,7 +192,13 @@ public class DespliegueSoloDeLaPuntaDeMainTests
     }
 
     private static List<string> NombresDePasos(string[] job) =>
-        job.Where(l => InicioDePasoDelJob.IsMatch(l)).Select(l => l.Trim()).ToList();
+        job.Where(l => InicioDePasoCanonico.IsMatch(l)).Select(l => l.Trim()).ToList();
+
+    private static List<string> CodigoDelJob(string nombreDelJob) =>
+        LineasDelJob(nombreDelJob)
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0 && !l.StartsWith('#'))
+            .ToList();
 
     private static string[] LineasDelJob(string nombreDelJob)
     {
@@ -114,7 +206,7 @@ public class DespliegueSoloDeLaPuntaDeMainTests
         var inicios = Enumerable.Range(0, lineas.Length).Where(i => lineas[i] == $"  {nombreDelJob}:").ToList();
         inicios.Should().ContainSingle($"el test tiene que encontrar una sola vez el job «{nombreDelJob}»");
 
-        var fin = Array.FindIndex(lineas, inicios[0] + 1, InicioDeJob.IsMatch);
+        var fin = Array.FindIndex(lineas, inicios[0] + 1, l => InicioDeJob.IsMatch(l));
         return lineas[(inicios[0] + 1)..(fin < 0 ? lineas.Length : fin)];
     }
 

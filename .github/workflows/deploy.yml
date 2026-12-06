@@ -129,9 +129,11 @@ name: Desplegar
 # despliega SU commit. Es decir, reejecutar el CI de un commit ya superado
 # devuelve staging a ese commit. No hay forma de distinguir esa reejecución de
 # la de la punta actual —que sí queremos que despliegue, por ejemplo tras un
-# rojo de infraestructura—, así que no se filtra por número de intento. Si
-# ocurre, la salida es reejecutar el CI del commit más nuevo de `main`, o
-# lanzar este workflow a mano. Y ojo con la concurrencia: el grupo
+# rojo de infraestructura—, así que no se filtra por número de intento. Desde
+# el 2026-09-03 eso ya no despliega: la comprobación de la punta (ver
+# "Rechazo de runs obsoletos") rechaza el run porque su commit ya no es la
+# punta de `main`. La salida es reejecutar el CI del commit más nuevo de
+# `main`, o lanzar este workflow a mano. Y ojo con la concurrencia: el grupo
 # `deploy-staging` solo guarda UN despliegue en espera, así que un despliegue
 # que llegue a la cola desplaza al que estuviera esperando (nunca al que ya
 # está corriendo, que es lo que protege `cancel-in-progress: false`).
@@ -427,7 +429,12 @@ name: Desplegar
 # CI antiguo, ver "CONSECUENCIA NUEVA" arriba — el paso falla con "run
 # obsoleto para despliegue" en el log y en el resumen, y no llega a tocar la
 # clave SSH. Por el mismo mecanismo de `needs:` de arriba, tampoco queda
-# aprobación de producción pendiente.
+# aprobación de producción pendiente en ESE intento. Un rerun que solo vuelva
+# a ejecutar `aprobacion-produccion` o `produccion` ("Re-run failed jobs"
+# tras una aprobación cancelada, o "Re-run job") no pasa por `imagen` ni por
+# `staging`; por eso esos dos jobs empiezan con su propia comprobación, que
+# en un intento posterior al primero (`GITHUB_RUN_ATTEMPT` > 1) exige también
+# la punta vigente de `main` (cambio 2026-12-06).
 #
 # Esta comprobación vive en el WORKFLOW, no en `resolve-deploy-sha.sh`: al
 # guion lo invocan tanto la vía automática como el break-glass manual, y no
@@ -454,7 +461,11 @@ name: Desplegar
 # cuando se lanzó), la firma sigue siendo `deploy.yml@refs/heads/main` y el
 # VPS la aceptaría, así que volvería a desplegar código viejo — justo el
 # "efecto secundario de pulsar rerun" que DEC-41 prohíbe. La punta se lee con
-# `git ls-remote` al ejecutar el paso, no del evento. Un despliegue manual
+# `git ls-remote` al ejecutar el paso, no del evento. Los jobs de producción
+# repiten la comprobación solo en reruns (`GITHUB_RUN_ATTEMPT` > 1): en el
+# primer intento ya la hicieron `imagen` y `staging`, y exigirla también ahí
+# cambiaría qué se puede aprobar cuando main avanza durante la espera, que es
+# otra decisión. Un despliegue manual
 # de un commit que no sea la punta de main no tiene excepción: si hiciera
 # falta, es una decisión nueva, no una rama de este paso. Lo fija
 # DespliegueSoloDeLaPuntaDeMainTests.
@@ -808,7 +819,9 @@ jobs:
     # CI del que leer una conclusión, y bloquearla dejaría sin forma de forzar
     # un redeploy ni de probar el mecanismo de despliegue. Es, a propósito, un
     # rodeo del gate operado por una persona: quien lanza el workflow a mano
-    # despliega la punta de la referencia que elija, tenga esa punta el CI en
+    # sobre `main` despliega la punta de `main` —si sigue siéndolo cuando corre
+    # la comprobación de abajo; con otra referencia la firma no es la de
+    # `refs/heads/main` y el VPS la rechaza (ver la cabecera)—, tenga esa punta el CI en
     # verde, en rojo o todavía corriendo. Comprobar CI también ahí es una
     # decisión de producto pendiente, no un olvido — hoy la vía manual existe
     # justamente para los casos en que el camino automático no sirve.
@@ -922,6 +935,29 @@ jobs:
       group: aprobacion-produccion
       cancel-in-progress: true
     steps:
+      - name: En un rerun, comprobar que el SHA sigue siendo la punta de main
+        # Ver "Rechazo de runs obsoletos" en la cabecera (cambio 2026-12-06).
+        # Primero del job y sin `if:`: va antes de leer la clave SSH.
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            echo "Primer intento del run: imagen y staging ya comprobaron la punta de main."
+            exit 0
+          fi
+          PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
+          if [ "$PUNTA_ACTUAL" != "$SHA_DESPLEGADO" ]; then
+            echo "::error::rerun obsoleto para producción — $SHA_DESPLEGADO ya no es la punta de main ($PUNTA_ACTUAL)"
+            {
+              echo "### 🛑 Despliegue a producción omitido: rerun obsoleto"
+              echo ""
+              echo "Este es el intento $GITHUB_RUN_ATTEMPT de un run cuyo commit"
+              echo "(\`$SHA_DESPLEGADO\`) ya no es la punta de \`main\` (\`$PUNTA_ACTUAL\`)."
+              echo "Reejecutar un run antiguo no vuelve a desplegar su commit en producción."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Rerun sobre la punta de main confirmada: $SHA_DESPLEGADO"
+
       - name: Aprobado
         run: echo "Despliegue a produccion aprobado para $SHA_DESPLEGADO"
 
@@ -1073,6 +1109,30 @@ jobs:
       group: deploy-produccion
       cancel-in-progress: false
     steps:
+      - name: En un rerun, comprobar que el SHA sigue siendo la punta de main
+        # Ver "Rechazo de runs obsoletos" en la cabecera (cambio 2026-12-06).
+        # Primero del job y sin `if:`: va antes de leer la clave SSH. Se repite
+        # aquí porque "Re-run job" sobre este job no reejecuta el anterior.
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            echo "Primer intento del run: imagen y staging ya comprobaron la punta de main."
+            exit 0
+          fi
+          PUNTA_ACTUAL="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
+          if [ "$PUNTA_ACTUAL" != "$SHA_DESPLEGADO" ]; then
+            echo "::error::rerun obsoleto para producción — $SHA_DESPLEGADO ya no es la punta de main ($PUNTA_ACTUAL)"
+            {
+              echo "### 🛑 Despliegue a producción omitido: rerun obsoleto"
+              echo ""
+              echo "Este es el intento $GITHUB_RUN_ATTEMPT de un run cuyo commit"
+              echo "(\`$SHA_DESPLEGADO\`) ya no es la punta de \`main\` (\`$PUNTA_ACTUAL\`)."
+              echo "Reejecutar un run antiguo no vuelve a desplegar su commit en producción."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Rerun sobre la punta de main confirmada: $SHA_DESPLEGADO"
+
       - name: Preparar clave SSH
         # D6: misma clave que `aprobacion-produccion` (`--clave produccion`
         # en authorized_keys), legible aquí por declarar este job
