@@ -68,6 +68,12 @@ public class ContratoAccesoAutorizacionTests
     /// <summary>Hoy es dos días antes del inicio del contrato: Cancelar todavía cabe.</summary>
     private static readonly TimeProvider AntesDelInicio = new RelojFijo(new DateTimeOffset(2026, 2, 27, 9, 0, 0, TimeSpan.Zero));
 
+    /// <summary>Hoy es cinco días después del inicio del contrato: ya empezó, y un Suspendido se puede finalizar.</summary>
+    private static readonly TimeProvider DespuesDelInicio = new RelojFijo(new DateTimeOffset(2026, 3, 6, 9, 0, 0, TimeSpan.Zero));
+
+    private CerrarContratoAccesoCommandHandler Cerrar(TimeProvider reloj, BandejaSalidaFalsa bandeja) =>
+        new(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), bandeja, reloj);
+
     private ActualizarContratoAccesoCommandHandler Actualizar(AlcanceDatosServiceFalso alcance) =>
         new(_repositorio, alcance, _unitOfWork, new CurrentUserServiceFalso(_usuario), AntesDelInicio, new AutorizacionInboundQuePermite());
 
@@ -285,7 +291,7 @@ public class ContratoAccesoAutorizacionTests
     {
         var contrato = ContratoExistente();
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
@@ -299,7 +305,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, pendienteDeConfirmar: true);
         _repositorio.Agregar(contrato);
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
@@ -309,20 +315,55 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
-    public async Task Cerrar_un_contrato_suspendido_responde_TransicionNoPermitida_sin_guardar()
+    public async Task Cerrar_un_contrato_suspendido_que_aun_no_ha_empezado_responde_TransicionNoPermitida_sin_guardar()
     {
-        // Finalizarlo con un cierre de hoy o futuro le devolvería el acceso que la suspensión le retiró.
+        // DECISION_LOG 2026-12-06 solo abre el Suspendido ya empezado: antes del inicio su baja es Eliminar, como hasta ahora.
         var contrato = ContratoExistente();
         contrato.Suspender();
+        var bandeja = new BandejaSalidaFalsa();
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await Cerrar(AntesDelInicio, bandeja)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5), contrato.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
         contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
         contrato.FechaCierreReal.Should().BeNull();
         contrato.VigenteEn(Inicio.AddDays(5)).Should().BeFalse();
+        bandeja.Registrados.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // La cascada de finalizar es la misma desde Suspendido que desde Activo: la misma acción de auditoría y el mismo hecho
+    // ContratoAccesoFinalizado, con el mismo payload, en el mismo guardado. Lo único distinto es que no le devuelve el acceso.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cerrar_un_contrato_ya_empezado_tiene_la_misma_cascada_desde_Activo_que_desde_Suspendido(bool suspendido)
+    {
+        var contrato = ContratoExistente();
+        if (suspendido)
+            contrato.Suspender();
+        var bandeja = new BandejaSalidaFalsa(() => _unitOfWork.VecesGuardado);
+        var cierre = Inicio.AddDays(5);
+
+        var resultado = await Cerrar(DespuesDelInicio, bandeja)
+            .Handle(new CerrarContratoAccesoCommand(contrato.Id, cierre, contrato.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(1, "un solo guardado confirma el cierre y el hecho");
+        var (evento, guardadosAlRegistrar) = bandeja.Registrados.Should().ContainSingle().Subject;
+        guardadosAlRegistrar.Should().Be(0);
+        evento.Should().Be(new ContratoAccesoFinalizado(contrato.Id, _centro.Id, _contratista.Id, cierre));
+        contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+        contrato.FechaCierreReal.Should().Be(cierre);
+        ((IAccionAuditoriaPropia)contrato).ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionFinalizado);
+        contrato.VigenteEn(cierre).Should().Be(!suspendido, "un Activo da acceso hasta el cierre; un Suspendido no lo recupera");
+
+        // Ya cerrado, en los dos casos: un segundo cierre responde «ya cerrado» y no registra otro hecho.
+        var otraVez = await Cerrar(DespuesDelInicio, bandeja)
+            .Handle(new CerrarContratoAccesoCommand(contrato.Id, cierre.AddDays(1)), CancellationToken.None);
+        otraVez.Error.Codigo.Should().Be("ContratoAcceso.YaCerrado");
+        bandeja.Registrados.Should().ContainSingle();
     }
 
     [Fact]
@@ -331,7 +372,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
         var bandeja = new BandejaSalidaFalsa(() => _unitOfWork.VecesGuardado);
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), bandeja)
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), bandeja, DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -361,11 +402,12 @@ public class ContratoAccesoAutorizacionTests
     [Fact]
     public async Task Un_cierre_rechazado_no_registra_ningun_hecho()
     {
-        var contrato = ContratoExistente();
-        contrato.Suspender();
+        // Un Pendiente de confirmar no se finaliza nunca: la transición se rechaza.
+        var contrato = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, pendienteDeConfirmar: true);
+        _repositorio.Agregar(contrato);
         var bandeja = new BandejaSalidaFalsa();
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), bandeja)
+        var resultado = await Cerrar(DespuesDelInicio, bandeja)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5), contrato.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeFalse();
@@ -539,7 +581,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
         contrato.Cancelar(Inicio.AddDays(-1), tieneActividad: false);
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "un Cancelado no se cerró nunca");
@@ -555,7 +597,7 @@ public class ContratoAccesoAutorizacionTests
         contrato.Cancelar(Inicio.AddDays(-1), tieneActividad: false);
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, Inicio.AddDays(5));
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(6)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida", "un Cancelado no se finalizó nunca");
@@ -585,7 +627,7 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoConFin();
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, Inicio.AddDays(5));
 
-        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        var resultado = await new CerrarContratoAccesoCommandHandler(_repositorio, AlcanceSinAcceso(_cliente.Id), _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(6)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.YaCerrado");
@@ -881,12 +923,12 @@ public class ContratoAccesoAutorizacionTests
         var contrato = ContratoExistente();
         var alcance = AlcanceSinAcceso(_cliente.Id);
 
-        (await new CerrarContratoAccesoCommandHandler(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        (await new CerrarContratoAccesoCommandHandler(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(5)), CancellationToken.None)).EsExitoso.Should().BeTrue();
         contrato.FechaCierreReal.Should().Be(Inicio.AddDays(5));
         contrato.Estado.Should().Be(EstadoContratoAcceso.Finalizado, "Cerrar es Finalizar: D-21 retira Reabrir");
 
-        (await new CerrarContratoAccesoCommandHandler(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa())
+        (await new CerrarContratoAccesoCommandHandler(_repositorio, alcance, _unitOfWork, new AutorizacionInboundQuePermite(), new BandejaSalidaFalsa(), DespuesDelInicio)
             .Handle(new CerrarContratoAccesoCommand(contrato.Id, Inicio.AddDays(6)), CancellationToken.None))
             .Error.Codigo.Should().Be("ContratoAcceso.YaCerrado");
         _unitOfWork.VecesGuardado.Should().Be(1);

@@ -363,6 +363,9 @@
   <data name="FinalizarMensaje" xml:space="preserve">
     <value>El contracte de {0} acabarà avui ({1}) i deixarà de donar accés al Centre. No es pot desfer.</value>
   </data>
+  <data name="FinalizarMensajeSuspendido" xml:space="preserve">
+    <value>El contracte de {0} està suspès: acabarà avui ({1}) i no tornarà a donar accés al Centre. No es pot desfer.</value>
+  </data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contracte</value>
   </data>

@@ -527,6 +527,37 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente)).Estado.Should().Be(EstadoContratoAcceso.Suspendido);
     }
 
+    // DECISION_LOG 2026-12-06: un Suspendido ya empezado se finaliza. Conserva la columna en Suspendido con el cierre real, que
+    // la base acepta bajo runtime, no cuenta como vigente en SQL ni el día del cierre, y la base no deja pasarlo a Finalizado,
+    // que le devolvería el acceso hasta el cierre (TR_ContratosAcceso_CierreIrreversible solo admite Activo → Finalizado).
+    [Fact]
+    public async Task Un_Suspendido_finalizado_se_guarda_bajo_runtime_sin_dar_acceso_y_la_base_no_lo_pasa_a_Finalizado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+            contrato.Suspender();
+            await contexto.SaveChangesAsync();
+            contrato.Finalizar(hoy, hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var guardado = await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente);
+        guardado.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+        guardado.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+        guardado.FechaCierreReal.Should().Be(hoy);
+        (await lectura.ContratosAcceso.Where(ContratoAcceso.EstaVigenteEn(hoy)).Select(c => c.Id).ToListAsync())
+            .Should().NotContain(_contratoVigente, "un Suspendido finalizado no recupera el acceso, tampoco el día del cierre");
+
+        var aFinalizado = () => lectura.Database.ExecuteSqlAsync(
+            $"UPDATE \"ContratosAcceso\" SET \"Estado\" = 'Finalizado' WHERE \"Id\" = {_contratoVigente};");
+        var error = (await aFinalizado.Should().ThrowAsync<PostgresException>()).Which;
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        error.ConstraintName.Should().Be("TR_ContratosAcceso_CierreIrreversible");
+    }
+
     [Fact]
     public async Task Renovar_bajo_runtime_guarda_el_historial_y_otro_Tenant_no_lo_ve_ni_lo_escribe()
     {

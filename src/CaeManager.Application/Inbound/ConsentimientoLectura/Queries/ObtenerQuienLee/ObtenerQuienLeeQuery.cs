@@ -50,7 +50,8 @@ public enum EstadoLecturaTenantTce
 /// <param name="OtorgadoPor">Nombre visible de quien lo dio, si es alcanzable desde el Tenant activo; null si no.</param>
 public sealed record ConsentimientoVigenteDto(DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
 
-/// <param name="Estado">El estado del contrato tal y como lo guarda la base; la pantalla no lo muestra en crudo.</param>
+/// <param name="Estado">El estado del contrato tal y como lo guarda la base, salvo que un Activo o un Suspendido con cierre
+/// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
 /// <param name="EnVigor">Si el contrato cuenta hoy para la lectura (<see cref="ObtenerQuienLeeQueryHandler.EstaEnVigor"/>).</param>
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
@@ -98,6 +99,7 @@ public class ObtenerQuienLeeQueryHandler(
 {
     private const string EstadoActivo = "Activo";
     private const string EstadoFinalizado = "Finalizado";
+    private const string EstadoSuspendido = "Suspendido";
 
     public async Task<QuienLeeDto?> Handle(ObtenerQuienLeeQuery request, CancellationToken cancellationToken)
     {
@@ -186,7 +188,7 @@ public class ObtenerQuienLeeQueryHandler(
                     suyos
                         .OrderBy(c => c.FechaInicio).ThenBy(c => c.ContratoAccesoId)
                         .Select(c => new ContratoQuienLeeDto(
-                            c.ContratoAccesoId, c.CentroId, c.CentroNombre, c.Estado, c.FechaInicio, c.FechaFin, EstaEnVigor(c, hoy)))
+                            c.ContratoAccesoId, c.CentroId, c.CentroNombre, EstadoMostrado(c), c.FechaInicio, c.FechaFin, EstaEnVigor(c, hoy)))
                         .ToList(),
                     EstadoDeLectura(
                         revocadaEnUtc is not null, confirmacion, suyos.Any(c => EstaEnVigor(c, hoy)), consentimiento is not null));
@@ -198,6 +200,16 @@ public class ObtenerQuienLeeQueryHandler(
             consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
             tenantsTce);
     }
+
+    /// <summary>
+    /// El estado que ve el Tenant TEC: el de la columna, salvo un Activo o un Suspendido con cierre real, que es Finalizado
+    /// (<c>ContratoAcceso.EstadoEfectivo</c>). El Suspendido con cierre real es el contrato suspendido que el Tenant TCE
+    /// finalizó (DECISION_LOG 2026-12-06): conserva la columna en Suspendido para no dar acceso, pero ya no está suspendido.
+    /// </summary>
+    internal static string EstadoMostrado(ContratoVinculadoTecDto contrato) =>
+        contrato.FechaCierreReal is not null && contrato.Estado is EstadoActivo or EstadoSuspendido
+            ? EstadoFinalizado
+            : contrato.Estado;
 
     /// <summary>La precedencia de <see cref="EstadoLecturaTenantTce"/>: el primer motivo que impide leer.</summary>
     internal static EstadoLecturaTenantTce EstadoDeLectura(

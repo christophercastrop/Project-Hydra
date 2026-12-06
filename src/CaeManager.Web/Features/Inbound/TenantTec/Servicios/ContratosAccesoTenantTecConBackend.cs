@@ -85,7 +85,8 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
             ResultadoAccionTec.Error, ClavePorCodigo.TryGetValue(error.Codigo, out var clave) ? textos[clave].Value : null);
 
     /// <summary>
-    /// El estado tal y como lo guarda la base; uno desconocido falla en vez de enseñarse en crudo. Pública solo para los tests
+    /// El estado que da <c>ObtenerQuienLeeQuery</c>: el que guarda la base, salvo un Activo o un Suspendido con cierre real, que llega
+    /// como Finalizado (<c>ObtenerQuienLeeQueryHandler.EstadoMostrado</c>). Uno desconocido falla en vez de enseñarse en crudo. Pública solo para los tests
     /// (sin InternalsVisibleTo en CaeManager.Web).
     /// </summary>
     public static EstadoContratoTec Traducir(string estado) => Enum.TryParse<EstadoContratoAcceso>(estado, out var valor)

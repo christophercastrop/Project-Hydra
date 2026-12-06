@@ -241,8 +241,10 @@ public class ContratoAccesoTests
         ["Rechazar"] = ([EstadoContratoAcceso.PendienteDeConfirmar], EstadoContratoAcceso.Rechazado, c => c.RechazarPorTenantContratista()),
         ["Suspender"] = ([EstadoContratoAcceso.Activo], EstadoContratoAcceso.Suspendido, c => c.Suspender()),
         ["Reanudar"] = ([EstadoContratoAcceso.Suspendido], EstadoContratoAcceso.Activo, c => c.Reanudar()),
-        ["Finalizar"] = ([EstadoContratoAcceso.Activo], EstadoContratoAcceso.Finalizado,
-            c => c.Finalizar(Inicio.AddDays(10))),
+        // Desde Suspendido, ya empezado (DECISION_LOG 2026-12-06): el estado efectivo es Finalizado aunque la columna siga en
+        // Suspendido (lo prueba Finalizar_un_Suspendido_ya_empezado_lo_cierra_sin_devolverle_el_acceso).
+        ["Finalizar"] = ([EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido], EstadoContratoAcceso.Finalizado,
+            c => c.Finalizar(Inicio.AddDays(10), Inicio.AddDays(10))),
         ["Cancelar"] = ([EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo], EstadoContratoAcceso.Cancelado,
             c => c.Cancelar(Inicio.AddDays(-1), tieneActividad: false)),
     };
@@ -267,7 +269,7 @@ public class ContratoAccesoTests
         if (permitidos.Contains(desde))
         {
             ejecutar(contrato);
-            contrato.Estado.Should().Be(hacia);
+            contrato.EstadoEfectivo.Should().Be(hacia);
         }
         else
         {
@@ -321,23 +323,85 @@ public class ContratoAccesoTests
     }
 
     [Theory]
-    [InlineData(0)]   // cierre hoy
-    [InlineData(10)]  // cierre futuro
-    public void Finalizar_un_contrato_suspendido_lanza_y_no_le_devuelve_el_acceso(int diasHastaElCierre)
+    [InlineData(0, 0)]   // el día de inicio, cierre hoy
+    [InlineData(5, 0)]   // ya empezado, cierre hoy
+    [InlineData(5, 10)]  // ya empezado, cierre futuro
+    public void Finalizar_un_Suspendido_ya_empezado_lo_cierra_sin_devolverle_el_acceso(int diasDesdeElInicio, int diasHastaElCierre)
     {
-        // Un Finalizado da acceso hasta su cierre real: finalizar el Suspendido lo reabriría hasta esa fecha.
-        var hoy = Inicio.AddDays(5);
+        // DECISION_LOG 2026-12-06: un Suspendido ya empezado se finaliza como un Activo. Pero un Finalizado da acceso hasta su
+        // cierre real, así que pasarlo a Finalizado le devolvería el acceso que la suspensión le retiró: conserva Suspendido.
+        var hoy = Inicio.AddDays(diasDesdeElInicio);
+        var cierre = hoy.AddDays(diasHastaElCierre);
         var contrato = EnEstado(EstadoContratoAcceso.Suspendido);
         var auditable = (IAccionAuditoriaPropia)contrato;
 
-        FluentActions.Invoking(() => contrato.Finalizar(hoy.AddDays(diasHastaElCierre)))
+        contrato.Finalizar(cierre, hoy);
+
+        contrato.FechaCierreReal.Should().Be(cierre);
+        contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado, "se muestra y se trata como Finalizado");
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido, "la columna se queda en Suspendido para no dar acceso");
+        contrato.EstaAbierto.Should().BeFalse();
+        auditable.ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionFinalizado, "la misma acción que finalizar un Activo");
+        foreach (var dia in new[] { Inicio, hoy, cierre })
+        {
+            contrato.VigenteEn(dia).Should().BeFalse("la suspensión sigue retirando el acceso, también hasta el cierre real");
+            CoincideConLaExpresion(contrato, dia);
+        }
+
+        // Final, como cualquier Finalizado: no se reanuda ni se vuelve a finalizar, que le devolverían el acceso.
+        FluentActions.Invoking(contrato.Reanudar).Should().Throw<InvalidOperationException>()
+            .WithMessage("Un contrato de acceso en estado Finalizado no se puede reanudar.");
+        FluentActions.Invoking(() => contrato.Finalizar(cierre.AddDays(1), hoy)).Should().Throw<InvalidOperationException>();
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+        contrato.FechaCierreReal.Should().Be(cierre);
+    }
+
+    [Theory]
+    [InlineData(0)]   // cierre el día de inicio
+    [InlineData(10)]  // cierre después del inicio
+    public void Finalizar_un_Suspendido_que_aun_no_ha_empezado_lanza_como_hasta_ahora(int diasDesdeElInicioAlCierre)
+    {
+        // Antes de empezar no hay nada que finalizar: su baja es Eliminar. El cierre válido no lo salva.
+        var hoy = Inicio.AddDays(-1);
+        var contrato = EnEstado(EstadoContratoAcceso.Suspendido);
+        var auditable = (IAccionAuditoriaPropia)contrato;
+
+        FluentActions.Invoking(() => contrato.Finalizar(Inicio.AddDays(diasDesdeElInicioAlCierre), hoy))
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("Un contrato de acceso en estado Suspendido no se puede finalizar.");
+            .WithMessage("Un contrato de acceso suspendido que aún no ha empezado no se puede finalizar: se elimina.");
         contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
         contrato.FechaCierreReal.Should().BeNull();
-        contrato.VigenteEn(hoy).Should().BeFalse("la suspensión sigue retirando el acceso");
-        CoincideConLaExpresion(contrato, hoy);
+        contrato.EstaAbierto.Should().BeTrue();
         auditable.ConsumirAccionAuditoria().Should().BeNull("una transición rechazada no pide acción de auditoría");
+    }
+
+    [Fact]
+    public void Finalizar_un_Suspendido_sin_saber_que_dia_es_hoy_lanza_porque_no_sabe_si_empezo()
+    {
+        var contrato = EnEstado(EstadoContratoAcceso.Suspendido);
+
+        FluentActions.Invoking(() => contrato.Finalizar(Inicio.AddDays(5))).Should().Throw<InvalidOperationException>();
+        contrato.FechaCierreReal.Should().BeNull();
+        contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Suspendido);
+    }
+
+    [Theory]
+    [InlineData(-1)]  // hoy antes del inicio: un Activo se finalizaba igual, con su cierre no anterior al inicio
+    [InlineData(5)]
+    public void Finalizar_un_Activo_sigue_igual_pasa_a_Finalizado_y_da_acceso_hasta_el_cierre(int diasDesdeElInicio)
+    {
+        var contrato = Contrato();
+        var auditable = (IAccionAuditoriaPropia)contrato;
+        var cierre = Inicio.AddDays(10);
+
+        contrato.Finalizar(cierre, Inicio.AddDays(diasDesdeElInicio));
+
+        contrato.Estado.Should().Be(EstadoContratoAcceso.Finalizado);
+        contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
+        contrato.FechaCierreReal.Should().Be(cierre);
+        contrato.VigenteEn(cierre).Should().BeTrue();
+        contrato.VigenteEn(cierre.AddDays(1)).Should().BeFalse();
+        auditable.ConsumirAccionAuditoria().Should().Be(RegistroAuditoria.AccionFinalizado);
     }
 
     [Fact]

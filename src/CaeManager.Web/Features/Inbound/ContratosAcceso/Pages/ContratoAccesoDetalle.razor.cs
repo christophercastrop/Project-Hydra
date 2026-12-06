@@ -80,7 +80,7 @@ public partial class ContratoAccesoDetalle
     // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
 
-    // Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
+    // Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio): ContratoAccesoUi.PuedeFinalizar.
     private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
@@ -138,7 +138,9 @@ public partial class ContratoAccesoDetalle
             var empresa = _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
             return _accion switch
             {
-                AccionContrato.Finalizar => Textos["FinalizarMensaje", empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
+                // Un Suspendido ya no da acceso y finalizarlo no se lo devuelve (ContratoAcceso.Finalizar): no «deja» de darlo.
+                AccionContrato.Finalizar => Textos[Estado == EstadoContratoAcceso.Suspendido ? "FinalizarMensajeSuspendido" : "FinalizarMensaje",
+                    empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
                 _ => Textos["EliminarMensaje", empresa],
             };
         }

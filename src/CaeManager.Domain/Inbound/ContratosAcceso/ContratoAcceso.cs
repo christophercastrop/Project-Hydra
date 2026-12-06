@@ -37,13 +37,14 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 ///
 /// <para>
 /// <b>Estado (B-05).</b> El ciclo de vida es <see cref="EstadoContratoAcceso"/>, con sus transiciones aquí. Finalizar
+/// (desde Activo, o desde Suspendido ya empezado, que conserva la columna en Suspendido: <see cref="Finalizar"/>)
 /// guarda además <see cref="FechaCierreReal"/>, el cierre real, que puede adelantarse a <see cref="FechaFin"/> (el fin
 /// contratado; null = indefinido). Un contrato Finalizado no se reabre: D-21 (DECISION_LOG 2026-11-14) retira
 /// <c>Reabrir</c>. El criterio de vigencia en un día vive en <see cref="EstaVigenteEn"/>, el mismo que traducen a SQL las
 /// consultas y que repite la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> de la lectura entre Tenants, que
 /// desde IN-44, parte 2b3, exige además una participación vigente. Las
 /// guardas y lo que se muestra usan <see cref="EstadoEfectivo"/>, que trata como Finalizado el contrato que cerró la
-/// versión anterior durante el relevo. Renovar, Cancelar, Finalizar y Fijar condiciones dejan su acción de negocio en la
+/// versión anterior durante el relevo y el Suspendido finalizado, que conserva la columna en Suspendido. Renovar, Cancelar, Finalizar y Fijar condiciones dejan su acción de negocio en la
 /// fila de auditoría (<see cref="IAccionAuditoriaPropia"/>, plan backend Inbound § 7).
 /// </para>
 ///
@@ -129,13 +130,18 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// El estado que vale para las transiciones y que se muestra: <see cref="Estado"/>, salvo un contrato Activo o
-    /// Suspendido con <see cref="FechaCierreReal"/>, que es Finalizado. Ese caso solo lo produce el <c>Cerrar</c> de la
-    /// versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>. Sobre un Activo, el
-    /// periodo que da acceso es el mismo de un Finalizado (<see cref="VigenteEn"/>); sobre un Suspendido, <see cref="VigenteEn"/>
-    /// sigue sin dar acceso (falla cerrado) aunque se muestre Finalizado. La misma versión puede escribir un cierre real en
-    /// un Pendiente de confirmar, un Cancelado o un Rechazado, que ella ve abiertos: conservan su estado, no dan acceso y no
-    /// admiten ninguna transición (<see cref="ExigirEstado"/>). La columna no se corrige al leer: lo hará una migración de
-    /// normalización posterior al relevo, y hasta entonces ningún lector SQL filtra por <c>Estado = 'Finalizado'</c>.
+    /// Suspendido con <see cref="FechaCierreReal"/>, que es Finalizado. El Activo con cierre real solo lo produce el
+    /// <c>Cerrar</c> de la versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>; el
+    /// periodo que da acceso es el mismo de un Finalizado (<see cref="VigenteEn"/>). El Suspendido con cierre real lo
+    /// produce, además de esa versión, <see cref="Finalizar"/> sobre un Suspendido ya empezado (DECISION_LOG 2026-12-06), y
+    /// es su forma definitiva, no un resto del relevo: <see cref="VigenteEn"/> sigue sin darle acceso ningún día (falla
+    /// cerrado) aunque se muestre Finalizado, y la base no deja pasarlo a Finalizado
+    /// (<c>TR_ContratosAcceso_CierreIrreversible</c> solo admite Activo → Finalizado con cierre real). La misma versión
+    /// anterior puede escribir un cierre real en un Pendiente de confirmar, un Cancelado o un Rechazado, que ella ve
+    /// abiertos: conservan su estado, no dan acceso y no admiten ninguna transición (<see cref="ExigirEstado"/>). La columna
+    /// no se corrige al leer. La migración de normalización posterior al relevo solo puede pasar a Finalizado los Activos
+    /// con cierre real; ningún lector SQL filtra por <c>Estado = 'Finalizado'</c>, y quien enseñe el estado de la columna
+    /// tiene que traducirlo con el cierre real, como hace esta propiedad.
     /// </summary>
     public EstadoContratoAcceso EstadoEfectivo =>
         FechaCierreReal is not null && Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
@@ -421,25 +427,40 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
-    /// Activo → Finalizado, final, con el cierre real en <paramref name="fechaCierre"/>. Lo usa hoy
-    /// <c>CerrarContratoAccesoCommand</c>; la cascada a asignaciones y subcontratas entra con B-18.
+    /// Finaliza el contrato, final, con el cierre real en <paramref name="fechaCierre"/>: desde Activo, o desde Suspendido
+    /// si ya ha empezado (<paramref name="hoy"/> no anterior a su inicio; DECISION_LOG 2026-12-06, «Finalizar contrato»
+    /// también en Suspendido ya empezado: un contrato vinculado por error tiene que poder salir, porque un vínculo no se
+    /// deshace). Lo usa <c>CerrarContratoAccesoCommand</c>; la cascada a asignaciones y subcontratas entra con B-18, y es la
+    /// misma desde los dos estados: la misma acción de auditoría aquí y el mismo hecho <c>ContratoAccesoFinalizado</c> en
+    /// el comando.
     /// <para>
-    /// Un Suspendido no se finaliza: un Finalizado da acceso hasta su cierre real (<see cref="VigenteEn"/>), así que
-    /// finalizar un Suspendido con cierre de hoy o futuro le devolvería el acceso que la suspensión le retiró. Falla
-    /// cerrado, como <see cref="Cancelar"/>, que tampoco admite Suspendido. Cómo se da de baja un contrato suspendido sin
-    /// reanudarlo lo decide B-18 con el comando de Suspender (hoy ninguna escritura deja un contrato Suspendido).
+    /// Un Activo pasa a <see cref="EstadoContratoAcceso.Finalizado"/> y da acceso hasta su cierre real
+    /// (<see cref="VigenteEn"/>). Un Suspendido conserva <see cref="Estado"/> Suspendido con el cierre real, que es
+    /// Finalizado para las transiciones y para lo que se muestra (<see cref="EstadoEfectivo"/>), y no da acceso ningún día:
+    /// pasarlo a Finalizado con un cierre de hoy o futuro le devolvería el acceso que la suspensión le retiró, también la
+    /// lectura entre Tenants de la base (<c>"Estado" IN ('Activo', 'Finalizado')</c>). Falla cerrado, y la base lo congela
+    /// así: <c>TR_ContratosAcceso_CierreIrreversible</c> no deja cambiar el estado de un contrato con cierre real salvo
+    /// Activo → Finalizado.
+    /// </para>
+    /// <para>
+    /// Un Suspendido que aún no ha empezado no se finaliza, como hasta ahora (su baja es Eliminar). Sin
+    /// <paramref name="hoy"/> no se sabe si empezó, así que un Suspendido se rechaza: falla cerrado.
     /// </para>
     /// </summary>
-    public void Finalizar(DateOnly fechaCierre)
+    public void Finalizar(DateOnly fechaCierre, DateOnly? hoy = null)
     {
         // ExigirEstado ya rechaza un contrato con cierre real y nombra su estado efectivo: un Cancelado con cierre de la
         // versión anterior dice «Cancelado», no «ya está cerrado» (que es solo el Finalizado).
-        ExigirEstado("finalizar", EstadoContratoAcceso.Activo);
+        ExigirEstado("finalizar", EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        if (Estado == EstadoContratoAcceso.Suspendido && (hoy is not { } dia || dia < FechaInicio))
+            throw new InvalidOperationException(
+                "Un contrato de acceso suspendido que aún no ha empezado no se puede finalizar: se elimina.");
         if (fechaCierre < FechaInicio)
             throw new ArgumentException("La fecha de cierre no puede ser anterior a la de inicio.", nameof(fechaCierre));
 
         FechaCierreReal = fechaCierre;
-        Estado = EstadoContratoAcceso.Finalizado;
+        if (Estado == EstadoContratoAcceso.Activo)
+            Estado = EstadoContratoAcceso.Finalizado;
         _accionAuditoria = RegistroAuditoria.AccionFinalizado;
     }
 
@@ -536,7 +557,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// ¿Da acceso el contrato en <paramref name="fecha"/>? No eliminado, en estado Activo o Finalizado, ya empezado, sin
     /// pasar su fin contratado y sin pasar su cierre real; el día de inicio, el de fin y el de cierre cuentan como
     /// vigentes. Pendiente de confirmar, Rechazado y Cancelado no dan acceso nunca (X-1: hasta confirmar, el Tenant TCE no
-    /// recibe nada). Suspendido tampoco, a falta de decidir qué deja ver una suspensión (B-18): falla cerrado. Es la
+    /// recibe nada). Suspendido tampoco, a falta de decidir qué deja ver una suspensión (B-18): falla cerrado, también el
+    /// Suspendido finalizado (<see cref="Finalizar"/>), que conserva el estado Suspendido con su cierre real. Es la
     /// versión en memoria de <see cref="EstaVigenteEn"/>: un test de dominio comprueba que las dos coinciden en cada borde.
     /// </summary>
     public bool VigenteEn(DateOnly fecha) =>

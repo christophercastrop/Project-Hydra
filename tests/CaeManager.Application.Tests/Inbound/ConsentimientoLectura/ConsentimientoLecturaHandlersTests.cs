@@ -370,6 +370,32 @@ public class ConsentimientoLecturaHandlersTests
         tce.TrabajadoresAsignados.Should().Be(esperado == EstadoLecturaTenantTce.Lee ? 1 : 0, "un contrato cerrado no cuenta Trabajadores");
     }
 
+    // Un Suspendido finalizado conserva la columna en Suspendido con el cierre real (ContratoAcceso.Finalizar, DECISION_LOG
+    // 2026-12-06): el Tenant TEC lo ve Finalizado, no suspendido, y no le cuenta como en vigor ni el día del cierre.
+    [Theory]
+    [InlineData("Suspendido", 0, "Finalizado", false)]
+    [InlineData("Suspendido", 5, "Finalizado", false)]
+    [InlineData("Activo", 0, "Finalizado", true)]
+    [InlineData("Finalizado", 0, "Finalizado", true)]
+    [InlineData("Suspendido", null, "Suspendido", false)]
+    [InlineData("Activo", null, "Activo", true)]
+    public async Task El_Tenant_TEC_ve_Finalizado_el_contrato_con_cierre_real_aunque_la_columna_diga_Activo_o_Suspendido(
+        string guardado, int? diasHastaElCierre, string mostrado, bool enVigor)
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _lector.Contratos.Clear();
+        _lector.Contratos.Add(Contrato(_tenantTce, guardado, hoy.AddDays(-10), null,
+            diasHastaElCierre is { } dias ? hoy.AddDays(dias) : null));
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var contrato = panorama!.TenantsTce.Single().Contratos.Single();
+        contrato.Estado.Should().Be(mostrado);
+        contrato.EnVigor.Should().Be(enVigor);
+    }
+
     [Fact]
     public async Task Solo_cuentan_los_Trabajadores_legibles_asignados_a_un_contrato_en_vigor_y_a_su_mismo_Centro()
     {
