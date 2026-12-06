@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261205190000_AnadeEstadoConfirmacionAsignaciones")]
-    partial class AnadeEstadoConfirmacionAsignaciones
+    [Migration("20261205200000_DeclaraCifPropietarioPorAprovisionamiento")]
+    partial class DeclaraCifPropietarioPorAprovisionamiento
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -8897,14 +8897,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime?>("DecididaEnUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Estado")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
                     b.Property<DateTime?>("RetiradaEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8928,14 +8920,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "ContratoAccesoId", "TrabajadorId")
                         .IsUnique()
                         .HasDatabaseName("IX_AsignacionesTrabajadorContrato_UnaVigente")
-                        .HasFilter("\"RetiradaEnUtc\" IS NULL AND \"Estado\" <> 'Rechazada'");
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
 
                     b.ToTable("AsignacionesTrabajadorContratoAcceso", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_DecisionEntera", "(\"DecididaEnUtc\" IS NULL) = (\"Estado\" = 'PendienteDeConfirmar')");
-
-                            t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_Estado", "\"Estado\" IN ('PendienteDeConfirmar', 'Confirmada', 'Rechazada')");
-
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_RetiradaEntera", "(\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)");
 
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_RetiradaNoAnterior", "\"RetiradaEnUtc\" IS NULL OR \"RetiradaEnUtc\" >= \"AsignadaEnUtc\"");

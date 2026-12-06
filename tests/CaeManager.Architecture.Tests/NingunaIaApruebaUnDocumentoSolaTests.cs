@@ -8,8 +8,10 @@ namespace CaeManager.Architecture.Tests;
 /// aprueba sin persona. Los valores <c>AprobacionDocumento.CrearAutomatica</c>,
 /// <c>DecisionHumanaIa.AutomaticaSinRevision</c> y <c>DecisionValidacionOficial.AutoValidado</c>
 /// siguen existiendo solo para leer registros históricos; ningún código de Application ni de
-/// Infrastructure (salvo la siembra de datos de prueba) puede volver a producirlos. Reabrir esa
-/// puerta es una decisión de producto y exige tocar esta lista en el mismo commit.
+/// Infrastructure puede volver a producirlos. La siembra de datos de prueba solo conserva
+/// <c>DecisionValidacionOficial.AutoValidado</c> para enseñar ese estado de la validación oficial;
+/// desde SP-0b tampoco siembra aprobaciones automáticas. Reabrir esa puerta es una decisión de
+/// producto y exige tocar esta lista en el mismo commit.
 /// </summary>
 public class NingunaIaApruebaUnDocumentoSolaTests
 {
@@ -17,6 +19,11 @@ public class NingunaIaApruebaUnDocumentoSolaTests
     [
         "CrearAutomatica(",
         "DecisionHumanaIa.AutomaticaSinRevision",
+        "DecisionValidacionOficial.AutoValidado",
+    ];
+
+    private static readonly string[] PermitidosEnLaSiembra =
+    [
         "DecisionValidacionOficial.AutoValidado",
     ];
 
@@ -30,11 +37,15 @@ public class NingunaIaApruebaUnDocumentoSolaTests
         var ficheros = new[] { Path.Combine(raiz, "src", "CaeManager.Application"), infraestructura }
             .SelectMany(d => Directory.EnumerateFiles(d, "*.cs", SearchOption.AllDirectories))
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                && !f.StartsWith(sembrado, StringComparison.OrdinalIgnoreCase));
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
 
         var infracciones = ficheros
-            .Where(f => { var texto = File.ReadAllText(f); return Productores.Any(texto.Contains); })
+            .Where(f =>
+            {
+                var texto = File.ReadAllText(f);
+                var esSiembra = f.StartsWith(sembrado, StringComparison.OrdinalIgnoreCase);
+                return Productores.Any(p => texto.Contains(p) && !(esSiembra && PermitidosEnLaSiembra.Contains(p)));
+            })
             .Select(f => Path.GetRelativePath(raiz, f))
             .ToList();
 

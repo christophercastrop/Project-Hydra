@@ -36,7 +36,9 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// <para>
 /// Fechas con días de margen: el día de los disparadores sale de <c>now()</c> en Madrid y el de la prueba de
 /// <see cref="CaeManager.Domain.Common.DiaDeNegocio"/>, calculado al cargar la clase. El borde exacto (hoy, mañana) no admite
-/// margen: se calcula en la propia sentencia (<see cref="HoyEnLaBase"/>), con el mismo <c>now()</c> que el disparador.
+/// margen: se calcula en la propia sentencia (<see cref="HoyEnLaBase"/>), con el mismo <c>now()</c> que el disparador. Un
+/// handler que escribe el borde toma su reloj del <c>now()</c> de su transacción (<see cref="RelojDeLaTransaccion"/>), nunca
+/// de <see cref="Hoy"/>: la medianoche de Madrid puede caer entre la carga de la clase y el test.
 /// </para>
 /// </summary>
 public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
@@ -425,45 +427,109 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     /// Cambiar un ajuste en vigor compuesto bajo el runtime, con RLS: el criterio de «la plantilla alcanza al contrato» se
     /// traduce a SQL y encuentra el requisito, y el original acaba hoy y el sustituto empieza mañana sin chocar con la exclusión.
     /// No fija el orden de los dos guardados (EF emite el UPDATE antes que el INSERT también en un guardado único): eso lo fija
-    /// el test unitario del primer guardado. El reloj es fijo en el mismo día que <see cref="Hoy"/>, para que medianoche no
-    /// separe el día del handler del de la comprobación.
+    /// el test unitario del primer guardado.
+    /// <para>
+    /// El reloj del handler es el <c>now()</c> de su propia transacción (<see cref="RelojDeLaTransaccion"/>), el mismo que lee el
+    /// disparador: los dos días de Madrid coinciden a cualquier hora, también en la primera hora de Madrid (23:00 a 00:00 UTC
+    /// en invierno). Con un reloj fijo en el <see cref="Hoy"/> calculado al cargar la clase, la medianoche de Madrid entre la
+    /// carga y este test dejaba al handler en el día anterior al de la base, y la base rechazaba el fin de ayer: es el fallo
+    /// que reproduce <see cref="Cambiar_con_el_reloj_del_handler_en_el_dia_anterior_al_de_la_base_lo_rechaza_la_base_sin_escribir_nada"/>.
+    /// </para>
     /// </summary>
     [Fact]
     public async Task Cambiar_un_ajuste_en_vigor_bajo_el_runtime_lo_acaba_hoy_y_abre_el_sustituto_desde_manana()
     {
         var id = await ModificacionAsync(-5);
-        Guid version;
-        await using (var lectura = Contexto(_usuario))
-            version = (await lectura.Set<AjusteRequisitoContrato>().AsNoTracking().SingleAsync(a => a.Id == id)).Version;
+        var version = await VersionAsync(id);
 
         Guid sustitutoId;
+        DateOnly hoyDeLaBase;
         await using (var contexto = Contexto(_usuario))
         {
-            var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler(
-                new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
-                new CaeManager.Infrastructure.Persistence.Repositories.TipoDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
-                new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto), contexto,
-                new RelojFijo(MediodiaDeHoy()), new AutorizacionInboundQuePermite());
-
-            var resultado = await handler.Handle(
-                new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
-                    id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia", null, null, version),
-                CancellationToken.None);
+            var reloj = new RelojDeLaTransaccion(contexto);
+            var resultado = await CambiarAsync(contexto, reloj, id, version);
 
             resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
             sustitutoId = resultado.Valor;
+            hoyDeLaBase = CaeManager.Domain.Common.DiaDeNegocio.De(
+                reloj.Leido ?? throw new Xunit.Sdk.XunitException("El handler no leyó el reloj."));
         }
 
         await using var comprobacion = Contexto(_usuario);
         var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking()
             .Where(a => a.Id == id || a.Id == sustitutoId).ToListAsync();
-        ajustes.Single(a => a.Id == id).VigenteHasta.Should().Be(Hoy);
-        ajustes.Single(a => a.Id == sustitutoId).VigenteDesde.Should().Be(Hoy.AddDays(1));
+        ajustes.Single(a => a.Id == id).VigenteHasta.Should().Be(hoyDeLaBase);
+        ajustes.Single(a => a.Id == sustitutoId).VigenteDesde.Should().Be(hoyDeLaBase.AddDays(1));
     }
 
-    /// <summary>Las 12:00 de <see cref="Hoy"/> en Madrid, en UTC.</summary>
-    private static DateTimeOffset MediodiaDeHoy() =>
-        new(TimeZoneInfo.ConvertTimeToUtc(Hoy.ToDateTime(new TimeOnly(12, 0)), TimeZoneInfo.FindSystemTimeZoneById("Europe/Madrid")));
+    /// <summary>
+    /// El fallo de CI del 2026-12-05 a las 23:00:05 UTC (00:00:05 en Madrid), reproducido a cualquier hora: el handler cuenta
+    /// un día de Madrid anterior al de la base (su reloj, a las 23:30 UTC de dos días antes del de la base, ya es el día
+    /// anterior en Madrid), acaba el ajuste «hoy» según él y la base, con su día, lo rechaza: «no se mueve a antes de hoy». El
+    /// disparador manda y falla cerrado; no se escribe nada.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_con_el_reloj_del_handler_en_el_dia_anterior_al_de_la_base_lo_rechaza_la_base_sin_escribir_nada()
+    {
+        var id = await ModificacionAsync(-5);
+        var version = await VersionAsync(id);
+        DateOnly hoyDeLaBase;
+        await using (var lectura = Contexto(_usuario))
+            hoyDeLaBase = await lectura.Database.SqlQueryRaw<DateOnly>($"SELECT {HoyEnLaBase} AS \"Value\"").SingleAsync();
+        var onceYMediaUtcDeAnteayer = new DateTimeOffset(hoyDeLaBase.AddDays(-2).ToDateTime(new TimeOnly(23, 30)), TimeSpan.Zero);
+        CaeManager.Domain.Common.DiaDeNegocio.De(onceYMediaUtcDeAnteayer).Should().Be(hoyDeLaBase.AddDays(-1));
+
+        await using (var contexto = Contexto(_usuario))
+        {
+            var fallo = await FallaAsync(() => CambiarAsync(contexto, new RelojFijo(onceYMediaUtcDeAnteayer), id, version));
+            fallo.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            fallo.MessageText.Should().Contain("no se mueve a antes de hoy");
+        }
+
+        await using var comprobacion = Contexto(_usuario);
+        var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking().Where(a => a.ContratoAccesoId == _contrato).ToListAsync();
+        ajustes.Should().ContainSingle(a => a.Id == id).Which.VigenteHasta.Should().BeNull();
+        ajustes.Should().ContainSingle("el sustituto no entra si la base rechaza el fin");
+    }
+
+    private async Task<Guid> VersionAsync(Guid id)
+    {
+        await using var lectura = Contexto(_usuario);
+        return (await lectura.Set<AjusteRequisitoContrato>().AsNoTracking().SingleAsync(a => a.Id == id)).Version;
+    }
+
+    private async Task<CaeManager.Domain.Common.Result<Guid>> CambiarAsync(
+        CaeManagerDbContext contexto, TimeProvider reloj, Guid id, Guid version)
+    {
+        var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommandHandler(
+            new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, contexto,
+            new CaeManager.Infrastructure.Persistence.Repositories.TipoDocumentoRepository(contexto), new AlcanceDatosServiceFalso(),
+            new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto), contexto,
+            reloj, new AutorizacionInboundQuePermite());
+        return await handler.Handle(
+            new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.CambiarAjusteRequisitoContratoCommand(
+                id, new ValoresModificadosRequisito(null, null, 0, null), null, "Sin tolerancia", null, null, version),
+            CancellationToken.None);
+    }
+
+    /// <summary>
+    /// El <c>now()</c> de la transacción del Command, leído por la conexión del contexto: el mismo instante con que el
+    /// disparador calcula su día (<c>now()</c> es el inicio de la transacción). Falla si se lee fuera de una transacción, porque
+    /// entonces sería otro instante.
+    /// </summary>
+    private sealed class RelojDeLaTransaccion(CaeManagerDbContext contexto) : TimeProvider
+    {
+        public DateTimeOffset? Leido { get; private set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (contexto.Database.CurrentTransaction is null)
+                throw new InvalidOperationException("El reloj de la transacción se lee dentro de la transacción del Command.");
+            var ahora = contexto.Database.SqlQueryRaw<DateTime>("SELECT pg_catalog.now() AS \"Value\"").AsEnumerable().Single();
+            Leido = new DateTimeOffset(DateTime.SpecifyKind(ahora, DateTimeKind.Utc));
+            return Leido.Value;
+        }
+    }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
     {

@@ -61,8 +61,10 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// piloto Outbound: la línea Inbound del Tenant TCE (<see cref="LineaInboundDemoSeeder.ContratarLineaAsync"/>; en
 /// <c>ProductosContratados</c> cae_app_runtime solo lee), el marcador de Tenant TEC participante de los tres Tenants TEC
 /// (<see cref="ParticipanteTecDemoSeeder.MarcarTenantsTecAsync"/>; el trigger <c>proteger_es_participante_tec</c> se lo niega
-/// a cae_app_runtime) y el backfill de asignaciones (<see cref="AsignacionesOperativasBackfillSeeder"/>). Por eso el modo se
-/// lanza con el servicio <c>migrador</c>.
+/// a cae_app_runtime), con el CIF del Tenant propietario de esos tres Tenants
+/// (<see cref="ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync"/>, DN-1; en <c>CifsPropietarioTenant</c> solo inserta
+/// cae_app_aprovisionamiento y ningún rol de la aplicación la lee), y el backfill de asignaciones
+/// (<see cref="AsignacionesOperativasBackfillSeeder"/>). Por eso el modo se lanza con el servicio <c>migrador</c>.
 /// </para>
 ///
 /// <para>
@@ -273,14 +275,19 @@ public static class InboundDemoAdministrativa
         // Con la identidad de bootstrap, como en el arranque: la línea Inbound del Tenant TCE (D10 y DN-7) y, como en el
         // piloto Outbound, la delegación de soporte —apagada— y el backfill de asignaciones de los Tenants recién creados.
         // En el mismo contexto, el marcador de Tenant TEC participante (D3) de los tres Tenants TEC: el trigger
-        // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario. Y la confirmación,
-        // en nombre del Tenant TCE, de las asignaciones que el lote acaba de sembrar: nacen pendientes y cae_app_runtime no
-        // tiene UPDATE sobre su estado.
-        int tenantsTecMarcados, asignacionesConfirmadas;
+        // proteger_es_participante_tec solo deja ponerlo a cae_app_aprovisionamiento o a un superusuario. Y el CIF del Tenant
+        // propietario de esos tres Tenants (DN-1; en staging, decisión de Chris del 2026-12-05): en CifsPropietarioTenant solo
+        // inserta cae_app_aprovisionamiento, y ningún rol de la aplicación la lee, así que la autoverificación lo lee aquí.
+        // Y la confirmación, en nombre del Tenant TCE, de las asignaciones que el lote acaba de sembrar: nacen pendientes y
+        // cae_app_runtime no tiene UPDATE sobre su estado.
+        int tenantsTecMarcados, cifsDeclarados, asignacionesConfirmadas;
+        IReadOnlyDictionary<string, bool> cifsDelLote;
         await using (var dbContextBootstrap = crearContextoDeBootstrap())
         {
             await LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap, logger, cancellationToken);
             tenantsTecMarcados = await ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+            cifsDeclarados = await ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(dbContextBootstrap, logger, cancellationToken);
+            cifsDelLote = await ParticipanteTecDemoSeeder.CifsDelLoteAsync(dbContextBootstrap, cancellationToken);
             asignacionesConfirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
         }
         await DelegacionesSoporteSeeder.SeedAsync(dbContext, configuration, logger, cancellationToken);
@@ -288,7 +295,7 @@ public static class InboundDemoAdministrativa
             await AsignacionesOperativasBackfillSeeder.SeedAsync(dbContextBootstrap, logger, cancellationToken);
 
         dbContext.ChangeTracker.Clear();
-        var (tenants, medido, discrepancias) = await MedirAsync(dbContext, userManager, cuentas, cancellationToken);
+        var (tenants, medido, discrepancias) = await MedirAsync(dbContext, userManager, cuentas, cifsDelLote, cancellationToken);
 
         // Solo cuentas y Tenants, nunca contraseñas: es lo que se registra.
         logger.LogInformation(
@@ -296,7 +303,8 @@ public static class InboundDemoAdministrativa
             entorno.EnvironmentName, tenants.Count, cuentasSembradas.Count, cuentasSembradas.Count(c => c.ContrasenaEntregada), discrepancias.Count);
 
         return new Resultado(
-            pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0 || asignacionesConfirmadas > 0,
+            pendientes.Count > 0 || correosNuevos.Count > 0 || tenantsTecMarcados > 0 || cifsDeclarados > 0
+                || asignacionesConfirmadas > 0,
             tenants, cuentasSembradas, rutaFichero, medido, discrepancias);
     }
 
@@ -474,9 +482,13 @@ public static class InboundDemoAdministrativa
     /// <summary>
     /// Mide el lote con el contexto de tráfico, dentro del ámbito de cada Tenant propietario: una fila en el Tenant equivocado
     /// no se cuenta. Devuelve los Tenants, una línea de lo medido por Tenant y las discrepancias con lo que el lote declara.
+    /// El CIF del Tenant propietario no lo puede leer el contexto de tráfico: llega ya leído con la identidad de bootstrap
+    /// (<paramref name="cifsDelLote"/>, de <see cref="ParticipanteTecDemoSeeder.CifsDelLoteAsync"/>), y la discrepancia dice
+    /// si falta o es otro, nunca el valor.
     /// </summary>
     internal static async Task<(IReadOnlyList<(string Nombre, Guid Id)> Tenants, IReadOnlyList<string> Medido, IReadOnlyList<string> Discrepancias)> MedirAsync(
-        CaeManagerDbContext dbContext, UserManager<ApplicationUser> userManager, CuentasInboundDemo cuentas, CancellationToken cancellationToken)
+        CaeManagerDbContext dbContext, UserManager<ApplicationUser> userManager, CuentasInboundDemo cuentas,
+        IReadOnlyDictionary<string, bool> cifsDelLote, CancellationToken cancellationToken)
     {
         var existentes = await dbContext.Tenants
             .Where(t => InboundDemoSeeder.NombresTenants.Contains(t.Nombre))
@@ -508,6 +520,9 @@ public static class InboundDemoAdministrativa
             Esperar(nombre, "marcador de demo", tenant.DatosDemoCompletadosEnUtc is not null, true);
             Esperar(nombre, "marcador de Tenant TEC participante (D3)", marcadosComoTec.Contains(nombre),
                 ParticipanteTecDemoSeeder.NombresTenantsTec.Contains(nombre));
+            var cifMedido = cifsDelLote.TryGetValue(nombre, out var esElDeLaSiembra) ? (esElDeLaSiembra ? "el de la siembra" : "otro") : "ninguno";
+            Esperar(nombre, "CIF del Tenant propietario (DN-1)", cifMedido,
+                ParticipanteTecDemoSeeder.NombresTenantsTec.Contains(nombre) ? "el de la siembra" : "ninguno");
 
             using (AmbitoTenantExplicito.Establecer(tenant.Id))
             {

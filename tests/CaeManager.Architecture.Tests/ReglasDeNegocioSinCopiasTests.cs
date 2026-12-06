@@ -335,7 +335,7 @@ public class ReglasDeNegocioSinCopiasTests
         ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261202195442_AnadeAsignacionYCorteLecturaInbound.cs"] = 1,
         // Asignaciones confirmables, PR 1: la misma app_inbound_documentos_del_contrato reescrita con el filtro de la
         // asignación Confirmada (Up) y restaurada (Down) desde una sola plantilla, con la regla operativa idéntica.
-        ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261205190000_AnadeEstadoConfirmacionAsignaciones.cs"] = 1,
+        ["src/CaeManager.Migrations.PostgreSQL/Migrations/20261205210000_AnadeEstadoConfirmacionAsignaciones.cs"] = 1,
         // Gestión automática (segunda ronda de Codex sobre la PR #2072): la cabecera necesita saber si el Documento de la
         // Gestión ya está sustituido para no darla por abierta (GestionAutomatica.ResolverEstado). No filtra Documentos ni
         // pregunta si están en uso: la Gestión se lista igual, y la mitad «no eliminado» no aplica a esta pregunta.
