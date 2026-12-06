@@ -344,7 +344,11 @@
                                 else if (_preparacionErrores.Contains(context.Id)) { <p role="alert">@Textos["PreparacionError"]</p><button type="button" class="enlace-nombre-fila" @onclick="() => CargarPreparacionAsync(context.Id)">@Comunes["Reintentar"]</button> }
                                 else if (_preparaciones.GetValueOrDefault(context.Id) is { } preparacion)
                                 {
-                                    @if (context.TrabajadoresListos is { } preparados) { <p class="visitas-celda-secundaria">@Textos["PreparacionResumen", preparados, context.TotalTrabajadores]</p> }
+                                    @if (context.TrabajadoresListos is not null)
+                                    {
+                                        var preparados = preparacion.Trabajadores.Count(t => VisitaDetalle.EstaListo(t.Documentacion));
+                                        <p class="visitas-celda-secundaria">@Textos["PreparacionResumen", preparados, preparacion.Trabajadores.Count]</p>
+                                    }
                                     @foreach (var trabajador in preparacion.Trabajadores)
                                     {
                                         <div class="visitas-hijo">
