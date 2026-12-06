@@ -8897,6 +8897,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ContratoAccesoId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("DecididaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime?>("RetiradaEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -8920,10 +8928,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasIndex("TenantId", "ContratoAccesoId", "TrabajadorId")
                         .IsUnique()
                         .HasDatabaseName("IX_AsignacionesTrabajadorContrato_UnaVigente")
-                        .HasFilter("\"RetiradaEnUtc\" IS NULL");
+                        .HasFilter("\"RetiradaEnUtc\" IS NULL AND \"Estado\" <> 'Rechazada'");
 
                     b.ToTable("AsignacionesTrabajadorContratoAcceso", null, t =>
                         {
+                            t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_DecisionEntera", "(\"DecididaEnUtc\" IS NULL) = (\"Estado\" = 'PendienteDeConfirmar')");
+
+                            t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_Estado", "\"Estado\" IN ('PendienteDeConfirmar', 'Confirmada', 'Rechazada')");
+
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_RetiradaEntera", "(\"RetiradaEnUtc\" IS NULL) = (\"RetiradaPorUsuarioId\" IS NULL)");
 
                             t.HasCheckConstraint("CK_AsignacionesTrabajadorContrato_RetiradaNoAnterior", "\"RetiradaEnUtc\" IS NULL OR \"RetiradaEnUtc\" >= \"AsignadaEnUtc\"");
