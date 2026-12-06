@@ -14,7 +14,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
 /// Detalle de un contrato de acceso (tarjeta 11 de Inbound). Una lectura (<see cref="ObtenerContratoAccesoPorIdQuery"/>) y las
-/// acciones de B-05: renovar, fijar condiciones, finalizar, cancelar y eliminar. Cada acción lleva la <c>Version</c> leída, así
+/// acciones de B-05: renovar, fijar condiciones, finalizar y eliminar, más vincular con la Empresa contratista. Cada acción lleva la <c>Version</c> leída, así
 /// que un cambio concurrente la rechaza el backend y la pantalla enseña su mensaje. La autoridad es la de cada Command; los
 /// botones solo se ofrecen en los estados donde la transición tiene sentido (el dominio sigue siendo quien la decide).
 /// </summary>
@@ -69,18 +69,19 @@ public partial class ContratoAccesoDetalle
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
-    // Vincular con la Empresa contratista mientras el contrato no esté cerrado (maqueta de Vincular, n.º 1 y 2): un contrato sin vincular no
-    // se renueva ni se finaliza. La autoridad es la de VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
+    // Vincular con la Empresa contratista mientras el contrato no esté cerrado. Renovar y Finalizar siguen por estado, vinculado o no: el alta
+    // crea contratos Activos sin vincular y quitarlos dejaría un contrato ya empezado sin salida. La autoridad es la de
+    // VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
     private bool PuedeVincular =>
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
-    private bool PuedeRenovar => Vinculado && Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
+    private bool PuedeRenovar => Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
 
     // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
 
     // Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
-    private bool PuedeFinalizar => Vinculado && Estado == EstadoContratoAcceso.Activo && _fila is { } f && f.Contrato.FechaInicio <= DiaDeNegocio.Hoy();
+    private bool PuedeFinalizar => Estado == EstadoContratoAcceso.Activo && _fila is { } f && f.Contrato.FechaInicio <= DiaDeNegocio.Hoy();
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
     private bool PuedeEliminar =>
@@ -253,15 +254,19 @@ public partial class ContratoAccesoDetalle
             if (Vinculado)
                 return Estado == EstadoContratoAcceso.PendienteDeConfirmar ? Textos["VincTextoPendiente", empresa] : Textos["VincTextoVinculado", empresa];
             // Quien no puede escribir no ve el botón: la línea explica por qué (maqueta de Vincular, tablero 6).
-            return _puedeEscribir ? Textos["VincTextoSinVincular", empresa] : Textos["VincTextoSinPermiso", empresa];
+            if (!_puedeEscribir)
+                return Textos["VincTextoSinPermiso", empresa];
+            // «No puede confirmarlo» solo vale para un contrato Pendiente de confirmar: uno Activo, Suspendido o cerrado no tiene nada que confirmar.
+            return Estado == EstadoContratoAcceso.PendienteDeConfirmar ? Textos["VincTextoSinVincular", empresa] : Textos["VincTextoSinVincularNeutro", empresa];
         }
     }
 
     private async Task VinculadoAsync()
     {
         _vinculando = false;
+        var clave = Estado == EstadoContratoAcceso.PendienteDeConfirmar ? "ToastVinculado" : "ToastVinculadoSinConfirmar";
         ToastService.Mostrar(
-            Textos["ToastVinculado", _fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value, _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value],
+            Textos[clave, _fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value, _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value],
             TonoToast.Exito);
         await CargarAsync();
     }

@@ -59,6 +59,10 @@
                     </dl>
                     <p class="inbound-secundario">@Textos["VincExplicacion"]</p>
                     <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @Textos["VincAvisoUnaVezResto"]</span></p>
+                    @if (_atajoCaducado)
+                    {
+                        <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAtajoCaducado"]</span></p>
+                    }
                     @if (_enProgreso)
                     {
                         <p class="inbound-buscando" role="status"><Icono Nombre="pulso" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincBuscando"]</span></p>
@@ -71,7 +75,7 @@
     <Pie>
         @if (_fase == Fase.SinCoincidencia)
         {
-            <BotonCopiar Valor="@Cif" Texto="@Textos["VincBotonCopiarCif"]" Etiqueta="@Textos["VincBotonCopiarCif"]" MensajeExito="@Textos["VincCifCopiado"]" />
+            <BotonCopiar Valor="@Cif" Texto="@Textos["VincBotonCopiarCif"]" Etiqueta="@Textos["VincEtiquetaCif"]" MensajeExito="@Textos["VincCifCopiado"]" />
         }
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="CerrarAsync">@(EsResultado ? Textos["VincBotonCerrar"] : Textos["BotonCancelar"])</Boton>
         @if (TienePrincipal)
@@ -120,6 +124,7 @@
     private bool _preparando;
     private bool _hayError;
     private bool _eraVisible;
+    private bool _atajoCaducado;
     private ContratoReferenciaVinculoDto? _referencia;
     private string? _centroReferencia;
 
@@ -183,6 +188,7 @@
         _eraVisible = true;
         _fase = Fase.Confirmar;
         _hayError = false;
+        _atajoCaducado = false;
         _referencia = null;
         _centroReferencia = null;
         _preparando = true;
@@ -274,8 +280,9 @@
             _fase = Fase.Limite;
         else if (error.Equals(VincularComoEnContratoCommandHandler.SinReferencia))
         {
-            // La referencia dejó de valer (otra persona la cambió): se vincula por CIF.
+            // La referencia dejó de valer (otra persona la cambió): se vincula por CIF, y el diálogo lo dice para que no sorprenda.
             _referencia = null;
+            _atajoCaducado = true;
             _fase = Fase.Confirmar;
         }
         else

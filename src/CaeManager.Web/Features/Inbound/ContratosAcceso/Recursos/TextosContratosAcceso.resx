@@ -691,6 +691,18 @@
     <value>Prueba de nuevo más tarde.</value>
   </data>
   <data name="ToastVinculado" xml:space="preserve">
-    <value>Has vinculado el contrato de {0} con {1}. Ahora lo tiene que confirmar la Empresa contratista.</value>
+    <value>Has vinculado con {1} el contrato de {0}. Ahora lo tiene que confirmar la Empresa contratista.</value>
+  </data>
+  <data name="VincTextoSinVincularNeutro" xml:space="preserve">
+    <value>Este contrato todavía no está unido a la cuenta de {0} en TALVEG.</value>
+  </data>
+  <data name="ToastVinculadoSinConfirmar" xml:space="preserve">
+    <value>Has vinculado con {1} el contrato de {0}.</value>
+  </data>
+  <data name="VincAtajoCaducado" xml:space="preserve">
+    <value>El atajo ya no está disponible. Al vincular, TALVEG buscará la cuenta por el CIF.</value>
+  </data>
+  <data name="VincEtiquetaCif" xml:space="preserve">
+    <value>el CIF</value>
   </data>
 </root>

@@ -691,6 +691,18 @@
     <value>Prova-ho de nou més tard.</value>
   </data>
   <data name="ToastVinculado" xml:space="preserve">
-    <value>Has vinculat el contracte de {0} amb {1}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
+    <value>Has vinculat amb {1} el contracte de {0}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
+  </data>
+  <data name="VincTextoSinVincularNeutro" xml:space="preserve">
+    <value>Aquest contracte encara no està unit al compte de {0} a TALVEG.</value>
+  </data>
+  <data name="ToastVinculadoSinConfirmar" xml:space="preserve">
+    <value>Has vinculat amb {1} el contracte de {0}.</value>
+  </data>
+  <data name="VincAtajoCaducado" xml:space="preserve">
+    <value>La drecera ja no està disponible. En vincular, TALVEG cercarà el compte pel CIF.</value>
+  </data>
+  <data name="VincEtiquetaCif" xml:space="preserve">
+    <value>el CIF</value>
   </data>
 </root>

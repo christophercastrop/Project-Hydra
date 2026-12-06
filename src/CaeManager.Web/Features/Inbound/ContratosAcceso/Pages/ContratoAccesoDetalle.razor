@@ -1,6 +1,6 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, cancelar, eliminar). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente». *@
+   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente». *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -52,20 +52,17 @@
                     <span aria-hidden="true">·</span>
                     <span>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</span>
                     <span aria-hidden="true">·</span>
+                    <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
                     @if (PuedeVincular)
                     {
-                        @* «Sin vincular» es un indicador aparte del estado del contrato (maqueta de Vincular, n.º 1). *@
+                        @* «Sin vincular» es un indicador aparte del estado del contrato, no lo sustituye (maqueta de Vincular, n.º 1). *@
                         <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["VincSinVincular"]</Badge>
-                    }
-                    else
-                    {
-                        <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
                     }
                 </div>
             </Datos>
             <Acciones>
                 <SoloConEscritura>
-                    @* Un solo primario: «Vincular contrato» mientras no hay vínculo, «Renovar» cuando lo hay y el contrato se renueva. *@
+                    @* Un solo primario: «Vincular contrato» mientras no hay vínculo; si además se puede renovar, «Renovar» pasa a secundario. *@
                     @if (PuedeVincular || PuedeRenovar)
                     {
                         <Boton Variante="VarianteBoton.Primario" OnClick="AccionPrincipal">
@@ -75,6 +72,10 @@
                             }
                             @(PuedeVincular ? Textos["VincBotonVincular"] : Textos["AccionRenovar"])
                         </Boton>
+                    }
+                    @if (PuedeVincular && PuedeRenovar)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => _renovando = true">@Textos["AccionRenovar"]</Boton>
                     }
                     @if (PuedeEditarCondiciones)
                     {
