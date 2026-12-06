@@ -22,6 +22,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound;
+using CaeManager.Web.Features.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -762,6 +763,8 @@ public class ContratosAccesoPantallasTests : BunitContext
     [InlineData("es-ES", EstadoContratoAcceso.Cancelado)]
     [InlineData("ca-ES", EstadoContratoAcceso.Finalizado)]
     [InlineData("ca-ES", EstadoContratoAcceso.Cancelado)]
+    [InlineData("es-ES", EstadoContratoAcceso.Rechazado)]
+    [InlineData("ca-ES", EstadoContratoAcceso.Rechazado)]
     public void Un_contrato_cerrado_y_vinculado_no_enseña_el_aviso_de_corregir_el_vinculo(string cultura, EstadoContratoAcceso estado)
     {
         using var _ = new CulturaTemporal(cultura);
@@ -771,6 +774,38 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.FindAll("[data-pieza=vinculo-contrato] .inbound-aviso").Should().BeEmpty();
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().NotContainAny("Solo se vincula una vez", "Només es vincula una vegada");
+    }
+
+    [Fact]
+    public void Quien_solo_consulta_no_lee_una_salida_con_botones_que_no_ve_y_solo_se_le_dice_que_se_vincula_una_vez()
+    {
+        this.ConRolDeEscritura(Roles.Consulta);
+        Preparar(Contrato(EstadoContratoAcceso.Activo, fin: FinFuturo, vinculado: true));
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Finalizar");
+        cut.Find("[data-pieza=vinculo-contrato] .inbound-aviso").TextContent.Should().Contain("Solo se vincula una vez.").And.NotMatchRegex(NingunaSalida);
+    }
+
+    // El día de inicio es donde Finalizar (inicio <= hoy) y Eliminar (inicio > hoy) se separan: los límites se fijan con un «hoy» explícito.
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Activo, 0, SalidaDeCorreccion.Finalizar)]
+    [InlineData(EstadoContratoAcceso.Activo, 1, SalidaDeCorreccion.Eliminar)]
+    [InlineData(EstadoContratoAcceso.Activo, -1, SalidaDeCorreccion.Finalizar)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Rechazo)]
+    [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 1, SalidaDeCorreccion.Eliminar)]
+    [InlineData(EstadoContratoAcceso.Suspendido, 0, SalidaDeCorreccion.Ninguna)]
+    [InlineData(EstadoContratoAcceso.Suspendido, 1, SalidaDeCorreccion.Eliminar)]
+    [InlineData(EstadoContratoAcceso.Finalizado, 1, SalidaDeCorreccion.Cerrado)]
+    [InlineData(EstadoContratoAcceso.Cancelado, 0, SalidaDeCorreccion.Cerrado)]
+    [InlineData(EstadoContratoAcceso.Rechazado, 1, SalidaDeCorreccion.Cerrado)]
+    public void La_salida_para_corregir_un_vinculo_sigue_las_reglas_de_Finalizar_y_Eliminar_en_el_dia_de_inicio(
+        EstadoContratoAcceso estado, int diasHastaElInicio, SalidaDeCorreccion esperada)
+    {
+        var hoy = new DateOnly(2026, 12, 6);
+
+        ContratoAccesoUi.SalidaParaCorregir(estado, hoy.AddDays(diasHastaElInicio), hoy).Should().Be(esperada);
     }
 
     [Theory]

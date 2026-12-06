@@ -87,15 +87,17 @@ public partial class ContratoAccesoDetalle
     private bool PuedeEliminar => _fila is { } f && ContratoAccesoUi.PuedeEliminar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
 
     // El aviso de «solo se vincula una vez» manda a la salida que esta pantalla ofrece de verdad en el estado del contrato; con el
-    // contrato cerrado no se enseña (no hay nada que corregir).
+    // contrato en estado final no se enseña (no hay nada que corregir), y quien no puede escribir no ve los botones de esa salida: a esa persona
+    // solo se le dice que se vincula una vez.
     private string? TextoCorregirVinculo => _fila is { } f
         ? ContratoAccesoUi.SalidaParaCorregir(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy()) switch
         {
+            SalidaDeCorreccion.Cerrado => null,
+            _ when !_puedeEscribir => Textos["VincAvisoUnaVez"].Value,
             SalidaDeCorreccion.Finalizar => Textos["VincAvisoCorregir"].Value,
             SalidaDeCorreccion.Eliminar => Textos["VincAvisoCorregirEliminar"].Value,
             SalidaDeCorreccion.Rechazo => Textos["VincAvisoCorregirRechazo"].Value,
-            SalidaDeCorreccion.Ninguna => Textos["VincAvisoUnaVez"].Value,
-            _ => (string?)null,
+            _ => Textos["VincAvisoUnaVez"].Value,
         }
         : null;
 

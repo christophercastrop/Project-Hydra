@@ -141,11 +141,11 @@ public static class ContratoAccesoUi
     /// <summary>
     /// La salida que la pantalla ofrece de verdad para corregir un vínculo equivocado, según el estado del contrato: finalizarlo,
     /// eliminarlo (aún no ha empezado) o, si espera la confirmación de la Empresa contratista y no tiene ninguna de las dos, que ella
-    /// lo rechace (DecidirContratoAccesoTecCommand). Un contrato cerrado (Finalizado o Cancelado) no tiene nada que corregir.
+    /// lo rechace (DecidirContratoAccesoTecCommand). Un contrato en estado final (Finalizado, Cancelado o Rechazado) no tiene nada que corregir.
     /// </summary>
     public static SalidaDeCorreccion SalidaParaCorregir(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy)
     {
-        if (estado is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado)
+        if (estado is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
             return SalidaDeCorreccion.Cerrado;
         if (PuedeFinalizar(estado, inicio, hoy))
             return SalidaDeCorreccion.Finalizar;
@@ -162,7 +162,7 @@ public static class ContratoAccesoUi
 /// <summary>Cómo se corrige un vínculo equivocado desde la pantalla (ver <see cref="ContratoAccesoUi.SalidaParaCorregir"/>).</summary>
 public enum SalidaDeCorreccion
 {
-    /// <summary>El contrato está cerrado: no hay nada que corregir y el aviso no se enseña.</summary>
+    /// <summary>El contrato está en un estado final (Finalizado, Cancelado o Rechazado): no hay nada que corregir y el aviso no se enseña.</summary>
     Cerrado,
 
     /// <summary>«Finalizar» está disponible.</summary>
