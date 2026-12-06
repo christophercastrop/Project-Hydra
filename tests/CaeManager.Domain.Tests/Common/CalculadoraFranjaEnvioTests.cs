@@ -15,7 +15,7 @@ public class CalculadoraFranjaEnvioTests
     private static readonly CalendarioLaboralDestinatario DomingoYLunes = new([DayOfWeek.Sunday, DayOfWeek.Monday], []);
 
     [Theory]
-    [InlineData("2026-07-14T04:59:59.9999999Z", "2026-07-15T05:00:00Z")]
+    [InlineData("2026-07-14T04:59:59.9999999Z", "2026-07-14T05:00:00Z")]
     [InlineData("2026-07-14T05:00:00Z", "2026-07-14T05:00:00Z")]
     [InlineData("2026-07-14T16:59:59.9999999Z", "2026-07-14T16:59:59.9999999Z")]
     [InlineData("2026-07-14T17:00:00Z", "2026-07-15T05:00:00Z")]
@@ -32,9 +32,29 @@ public class CalculadoraFranjaEnvioTests
     [Fact]
     public void El_siguiente_dia_se_cuenta_desde_la_fecha_local_del_destinatario()
     {
-        // En Madrid ya son las 00:30 del miércoles 15, fuera de la franja.
+        // En Madrid ya son las 00:30 del miércoles 15 y la franja ha cerrado.
+        var resultado = CalculadoraFranjaEnvio.Calcular(Instante("2026-07-14T22:30:00Z"), new(0, 0), new(0, 15),
+            EntreSemana, Madrid, "es-ES", enviarAhora: false);
+
+        ComprobarResultado(resultado, "2026-07-15T22:00:00Z", "es-ES");
+    }
+
+    [Fact]
+    public void Una_redaccion_de_madrugada_en_miercoles_laborable_espera_a_la_apertura_del_mismo_dia()
+    {
+        // En Madrid son las 00:30 del miércoles 15 y la franja abre a las 07:00.
         var resultado = CalculadoraFranjaEnvio.Calcular(Instante("2026-07-14T22:30:00Z"), Apertura, Cierre,
             EntreSemana, Madrid, "es-ES", enviarAhora: false);
+
+        ComprobarResultado(resultado, "2026-07-15T05:00:00Z", "es-ES");
+    }
+
+    [Fact]
+    public void Una_redaccion_antes_de_la_apertura_en_festivo_espera_al_siguiente_dia_laborable()
+    {
+        var calendario = new CalendarioLaboralDestinatario(DiasEntreSemana, [new(2026, 7, 15)]);
+        var resultado = CalculadoraFranjaEnvio.Calcular(Instante("2026-07-14T22:30:00Z"), Apertura, Cierre,
+            calendario, Madrid, "es-ES", enviarAhora: false);
 
         ComprobarResultado(resultado, "2026-07-16T05:00:00Z", "es-ES");
     }
@@ -139,6 +159,17 @@ public class CalculadoraFranjaEnvioTests
         ComprobarResultado(resultado, "2026-10-25T00:30:00Z", "es-ES");
     }
 
+    [Fact]
+    public void Conserva_la_redaccion_si_la_primera_apertura_ya_paso_y_la_franja_sigue_abierta()
+    {
+        // Son las 02:15 de la segunda ocurrencia en Madrid.
+        const string redaccion = "2026-10-25T01:15:00Z";
+        var resultado = CalculadoraFranjaEnvio.Calcular(Instante(redaccion), new(2, 30), new(3, 0),
+            DomingoYLunes, Madrid, "es-ES", enviarAhora: false);
+
+        ComprobarResultado(resultado, redaccion, "es-ES");
+    }
+
     [Theory]
     [InlineData("2026-10-25T00:45:00Z")]
     [InlineData("2026-10-25T01:45:00Z")]
@@ -207,6 +238,15 @@ public class CalculadoraFranjaEnvioTests
             EntreSemana, TimeZoneInfo.Utc, "es-ES", enviarAhora: false);
 
         calcular.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Informa_si_la_conversion_a_Madrid_agota_el_rango_de_fechas()
+    {
+        var calcular = () => CalculadoraFranjaEnvio.Calcular(DateTimeOffset.MaxValue.AddMinutes(-30), Apertura,
+            Cierre, EntreSemana, Madrid, "es-ES", enviarAhora: false);
+
+        calcular.Should().ThrowExactly<InvalidOperationException>();
     }
 
     private static DateTimeOffset Instante(string valor) => DateTimeOffset.Parse(valor, CultureInfo.InvariantCulture);

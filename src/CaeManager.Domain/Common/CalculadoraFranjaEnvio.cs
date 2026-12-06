@@ -3,11 +3,20 @@ namespace CaeManager.Domain.Common;
 public readonly record struct ResultadoFranjaEnvio(DateTimeOffset EnviarDesdeUtc, string IdiomaCorreo);
 
 /// <summary>Calcula el primer instante elegible de envío de un correo a un destinatario.</summary>
+/// <remarks>
+/// Si el cambio de hora hace que la apertura sea inexistente, se usa el primer tick válido
+/// dentro de la franja. Si la apertura se repite, se usa su primera ocurrencia.
+/// Si el salto abarca toda la franja, se salta ese día.
+/// El instante de envío nunca es anterior al de redacción. Si la apertura calculada en UTC
+/// ya pasó, se conserva la redacción si aún está antes del cierre en UTC de ese mismo día.
+/// En otro caso, se sigue buscando en los siguientes días laborables.
+/// </remarks>
 public static class CalculadoraFranjaEnvio
 {
     /// <summary>
-    /// Usa la franja local diaria [apertura, cierre). Fuera de ella o en día no laborable,
-    /// busca la primera hora de la franja que exista a partir del siguiente día laborable local.
+    /// Usa la franja local diaria [apertura, cierre). Si la redacción es anterior a la apertura,
+    /// busca una apertura válida desde ese mismo día. Desde el cierre, busca a partir del día
+    /// siguiente. Solo considera días laborables para el destinatario.
     /// </summary>
     public static ResultadoFranjaEnvio Calcular(
         DateTimeOffset instanteRedaccion,
@@ -33,17 +42,25 @@ public static class CalculadoraFranjaEnvio
         if (horaLocal >= apertura && horaLocal < cierre && calendario.EsLaborable(fechaLocal))
             return new(instanteRedaccion.ToUniversalTime(), idiomaCorreo);
 
-        while (fechaLocal < DateOnly.MaxValue)
+        var primerDia = fechaLocal.DayNumber + (horaLocal < apertura ? 0 : 1);
+        for (var numeroDia = primerDia; numeroDia <= DateOnly.MaxValue.DayNumber; numeroDia++)
         {
-            fechaLocal = fechaLocal.AddDays(1);
-            if (!calendario.EsLaborable(fechaLocal))
+            var fechaCandidata = DateOnly.FromDayNumber(numeroDia);
+            if (!calendario.EsLaborable(fechaCandidata))
                 continue;
 
-            var aperturaLocal = fechaLocal.ToDateTime(apertura, DateTimeKind.Unspecified);
-            var cierreLocal = fechaLocal.ToDateTime(cierre, DateTimeKind.Unspecified);
+            var aperturaLocal = fechaCandidata.ToDateTime(apertura, DateTimeKind.Unspecified);
+            var cierreLocal = fechaCandidata.ToDateTime(cierre, DateTimeKind.Unspecified);
             var primeraHora = PrimeraHoraExistente(aperturaLocal, cierreLocal, zonaHorariaDestinatario);
-            if (primeraHora is { } hora)
-                return new(EnUtc(hora, zonaHorariaDestinatario), idiomaCorreo);
+            if (primeraHora is not { } hora)
+                continue;
+
+            var candidatoUtc = EnUtc(hora, zonaHorariaDestinatario);
+            if (candidatoUtc >= instanteRedaccion)
+                return new(candidatoUtc, idiomaCorreo);
+
+            if (fechaCandidata == fechaLocal && instanteRedaccion < EnUtc(cierreLocal, zonaHorariaDestinatario))
+                return new(instanteRedaccion.ToUniversalTime(), idiomaCorreo);
         }
 
         throw new InvalidOperationException("No queda ninguna fecha representable con una franja de envío válida.");
