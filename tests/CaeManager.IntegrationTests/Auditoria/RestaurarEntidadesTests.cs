@@ -7,17 +7,22 @@ using CaeManager.Application.Clientes.Commands.RestaurarCliente;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
 using CaeManager.Application.Empresas.Commands.RestaurarEmpresa;
 using CaeManager.Application.Gestiones.Commands.RestaurarGestion;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Proyectos.Commands.RestaurarProyecto;
 using CaeManager.Application.Subcontratas.Commands.RestaurarSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.RestaurarVerificacionExterna;
+using CaeManager.Application.Trabajadores.Commands.EliminarTrabajador;
 using CaeManager.Application.Trabajadores.Commands.RestaurarTrabajador;
 using CaeManager.Application.Vehiculos.Commands.RestaurarVehiculo;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Gestiones;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -378,6 +383,56 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         resultado.EsExitoso.Should().BeTrue();
         (await contextoRestaurar.Trabajadores.SingleAsync(t => t.Id == trabajadorId)).EstaEliminado.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_gestor_cae_con_cartera_universal_elimina_y_restaura_un_trabajador_con_la_empresa_empleadora_eliminada()
+    {
+        var gestorCaeId = Guid.NewGuid();
+        var usuario = new CurrentUserServiceFalso(gestorCaeId, Roles.GestorCae, tenantOrigenId: _tenant);
+        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        Guid empresaEmpleadoraId;
+        Guid trabajadorId;
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var empresaEmpleadora = new Empresa("Empresa empleadora S.L.", "B87654323");
+            var trabajador = Trabajador.DeEmpresa(empresaEmpleadora.Id, "Restaurar", "Trabajador", "77189989B");
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Raiz(_tenant, ServicioCae.Outbound, ahora, ahora);
+            contexto.Empresas.Add(empresaEmpleadora);
+            contexto.Trabajadores.Add(trabajador);
+            contexto.AsignacionesOperacion.Add(operacion);
+            contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, gestorCaeId, AmbitoAsignacion.Universal, ahora, null, ahora));
+            await contexto.SaveChangesAsync();
+
+            empresaEmpleadora.MarcarComoEliminado(gestorCaeId);
+            await contexto.SaveChangesAsync();
+            empresaEmpleadoraId = empresaEmpleadora.Id;
+            trabajadorId = trabajador.Id;
+        }
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var alcance = new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente());
+            var eliminar = new EliminarTrabajadorCommandHandler(
+                new TrabajadorRepository(contexto), new AsignacionRepository(contexto), alcance, contexto, usuario);
+            var resultadoBorrado = await eliminar.Handle(new EliminarTrabajadorCommand(trabajadorId), CancellationToken.None);
+            resultadoBorrado.EsExitoso.Should().BeTrue();
+        }
+
+        await using var contextoRestaurar = CrearContexto(_tenant);
+        var alcanceRestaurar = new AlcanceDatosService(contextoRestaurar, usuario, tenantActual, new SesionPrivilegiadaAusente());
+        (await alcanceRestaurar.TieneAccesoTotalAsync()).Should().BeFalse();
+        (await alcanceRestaurar.EmpresaParaGestionVisibleAsync(empresaEmpleadoraId)).Should().BeFalse();
+
+        var restaurar = new RestaurarTrabajadorCommandHandler(
+            contextoRestaurar, tenantActual, alcanceRestaurar,
+            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
+        var resultado = await restaurar.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        (await contextoRestaurar.Trabajadores.AnyAsync(t => t.Id == trabajadorId)).Should().BeTrue();
     }
 
     [Fact]
