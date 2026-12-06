@@ -45,9 +45,9 @@ public class CorregirRevisionIaDocumentoCommandHandler(
         // Como en la cola de Revisión IA, se comprueba la visibilidad antes de responder por el estado de la revisión.
         var visible = documento.TrabajadorId is { } trabajadorId
             ? await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
-            : (documento.EmpresaId is not null || documento.ClienteId is not null
-                || documento.VehiculoId is not null || documento.ProyectoId is not null)
-                && await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is null;
+            // Sin Trabajador, el Documento es de Empresa, Cliente empresarial, Vehículo o Proyecto: CK_Documentos_PropietarioXor
+            // exige exactamente un propietario. Esos ámbitos solo con visión total, como la cola.
+            : await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is null;
 
         if (!visible)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
