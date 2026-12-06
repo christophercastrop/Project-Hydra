@@ -35,11 +35,10 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     private readonly ComunicacionesQueryContextFalso _comunicaciones = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
-    private readonly FileStorageServiceFalso _almacen = new();
+    private FileStorageServiceFalso _almacen = new();
     private readonly Instruccion _instruccion = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly RouterContado _router = new();
-    private readonly AperturaPdfContada _aperturaPdf = new();
     private readonly Repositorio _repositorio;
     private readonly RelojFijo _reloj;
     private readonly AvisosTopeLecturaVegaAdjunto _avisos = new();
@@ -56,16 +55,16 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         _reloj = new RelojFijo(_ahora);
     }
 
-    private LecturaVegaAdjuntosEntrantesService Crear()
+    private LecturaVegaAdjuntosEntrantesService Crear(PresupuestoMemoriaDocumentos? presupuesto = null)
     {
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
         var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva, TopeDiarioPorTenant = _tope });
         var tenant = new Tenant(_tenant);
-        var presupuesto = new PresupuestoMemoriaDocumentos(
+        presupuesto ??= new PresupuestoMemoriaDocumentos(
             Options.Create(new OpcionesPresupuestoMemoriaDocumentos { MaximoBytes = _presupuestoBytes, EsperaMaxima = TimeSpan.FromMilliseconds(100) }),
             TimeProvider.System);
         var lector = new LectorVegaAdjunto(
-            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas, _aperturaPdf);
+            _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
         return new LecturaVegaAdjuntosEntrantesService(
             _comunicaciones, lector, _repositorio, opcionesLectura, opciones, _instruccion, tenant, _reloj, _avisos, _logger);
     }
@@ -97,71 +96,68 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         return adjunto;
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(LimitesArchivoSubido.TamanoMaximoBytes + 1)]
-    public async Task C0_corta_antes_de_abrir_el_PDF_y_de_llamar_a_la_IA_si_el_tamano_no_es_valido(int tamano)
+    [Fact]
+    public async Task C0_rechaza_un_adjunto_vacio_sin_llamar_a_la_IA()
     {
-        var contenido = new byte[tamano];
-        if (tamano > 0)
-            CabeceraPdf.CopyTo(contenido, 0);
+        await AdjuntoAsync(contenido: [], nombreArchivo: "adjunto", tipoContenido: "application/octet-stream");
+
+        await Crear().LeerPendientesAsync(default);
+
+        _router.Llamadas.Should().Be(0);
+        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
+    }
+
+    [Fact]
+    public async Task C0_rechaza_un_adjunto_demasiado_grande_sin_llamar_a_la_IA()
+    {
+        var contenido = new byte[LimitesArchivoSubido.TamanoMaximoBytes + 1];
+        CabeceraPdf.CopyTo(contenido, 0);
         await AdjuntoAsync(contenido: contenido);
 
         await Crear().LeerPendientesAsync(default);
 
-        _aperturaPdf.Llamadas.Should().Be(0);
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
     }
 
     [Fact]
-    public async Task C0_corta_antes_de_abrir_el_PDF_y_de_llamar_a_la_IA_si_la_firma_no_coincide()
+    public async Task C0_rechaza_una_firma_que_no_coincide_con_la_extension_sin_llamar_a_la_IA()
     {
-        await AdjuntoAsync(contenido: "Contenido sin firma PDF"u8.ToArray());
+        await AdjuntoAsync(contenido: [0xFF, 0xD8, 0xFF]);
 
         await Crear().LeerPendientesAsync(default);
 
-        _aperturaPdf.Llamadas.Should().Be(0);
-        _router.Llamadas.Should().Be(0);
-        _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0)]
-    public async Task C0_corta_antes_de_llamar_a_la_IA_si_el_PDF_no_abre_o_no_tiene_paginas(int? paginas)
-    {
-        _aperturaPdf.Paginas = paginas;
-        await AdjuntoAsync();
-
-        await Crear().LeerPendientesAsync(default);
-
-        _aperturaPdf.Llamadas.Should().Be(1);
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle().Which.MotivoFallo.Should().Be("Adjunto.ArchivoNoValido");
     }
 
     [Fact]
-    public async Task C0_llama_a_la_IA_una_vez_despues_de_abrir_un_PDF_valido()
+    public async Task C0_llama_al_router_con_la_sola_cabecera_de_un_PDF()
     {
-        var aperturasAlLlamarALaIa = 0;
-        _router.AlLlamar = () => aperturasAlLlamarALaIa = _aperturaPdf.Llamadas;
         await AdjuntoAsync(nombreArchivo: "reconocimiento.PDF");
 
         (await Crear().LeerPendientesAsync(default)).Should().Be(1);
 
         _router.Llamadas.Should().Be(1);
-        aperturasAlLlamarALaIa.Should().Be(1);
     }
 
     [Fact]
-    public async Task C0_llama_a_la_IA_con_una_imagen_de_formato_admitido_sin_intentar_abrirla_como_PDF()
+    public async Task C0_llama_al_router_con_una_imagen_JPEG_con_firma_valida()
     {
         await AdjuntoAsync(contenido: [0xFF, 0xD8, 0xFF], nombreArchivo: "imagen.jpg", tipoContenido: "image/jpeg");
 
         (await Crear().LeerPendientesAsync(default)).Should().Be(1);
 
-        _aperturaPdf.Llamadas.Should().Be(0);
+        _router.Llamadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task C0_deja_que_una_imagen_WebP_llegue_al_router()
+    {
+        await AdjuntoAsync(contenido: "RIFF\x04\0\0\0WEBP"u8.ToArray(), nombreArchivo: "imagen.webp", tipoContenido: "image/webp");
+
+        (await Crear().LeerPendientesAsync(default)).Should().Be(1);
+
         _router.Llamadas.Should().Be(1);
     }
 
@@ -506,12 +502,19 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task Una_excepcion_del_router_se_guarda_como_lectura_fallida()
+    public async Task Una_excepcion_del_router_devuelve_la_reserva_y_se_guarda_como_lectura_fallida()
     {
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        long reservadoDuranteElAnalisis = 0;
+        _router.AlLlamar = () => reservadoDuranteElAnalisis = presupuesto.Reservado;
         _router.Excepcion = new HttpRequestException("caído");
         await AdjuntoAsync();
 
-        await Crear().Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
+        await Crear(presupuesto).Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
+
+        _router.Llamadas.Should().Be(1);
+        reservadoDuranteElAnalisis.Should().Be(CabeceraPdf.Length * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis);
+        presupuesto.Reservado.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
             .Which.MotivoFallo.Should().Be(LecturaVegaAdjuntosEntrantesService.MotivoExcepcion);
     }
@@ -567,6 +570,24 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
 
         _router.Llamadas.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_apertura_espera_hueco_en_el_presupuesto_antes_de_llamar_al_router()
+    {
+        var presupuesto = new PresupuestoMemoriaDocumentos(
+            Options.Create(new OpcionesPresupuestoMemoriaDocumentos { EsperaMaxima = TimeSpan.FromMinutes(1) }), TimeProvider.System);
+        _almacen = new AlmacenQueEsperaMemoria(presupuesto);
+        await AdjuntoAsync();
+        using var ocupado = await presupuesto.ReservarAsync(presupuesto.Maximo);
+
+        var lectura = Crear(presupuesto).LeerPendientesAsync(default);
+
+        presupuesto.EnEspera.Should().Be(1);
+        _router.Llamadas.Should().Be(0);
+        ocupado.Dispose();
+        (await lectura.WaitAsync(TimeSpan.FromSeconds(5))).Should().Be(1);
+        _router.Llamadas.Should().Be(1);
     }
 
     [Fact]
@@ -714,16 +735,16 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         }
     }
 
-    private sealed class AperturaPdfContada : IAperturaAcotadaPdf
+    private sealed class AlmacenQueEsperaMemoria(PresupuestoMemoriaDocumentos presupuesto) : FileStorageServiceFalso, IFileStorageService
     {
-        public int? Paginas { get; set; } = 1;
-        public int Llamadas { get; private set; }
-
-        public Task<Result<int?>> ContarPaginasAsync(LecturaAlmacenadaParaAnalisis lectura, CancellationToken cancellationToken)
+        async Task<Stream> IFileStorageService.AbrirAsync(string identificador, CancellationToken cancellationToken)
         {
-            Llamadas++;
-            return Task.FromResult(Result.Exito(Paginas));
+            using var reserva = await presupuesto.ReservarAsync(1, cancellationToken);
+            return await base.AbrirAsync(identificador, cancellationToken);
         }
+
+        Task<Stream> IFileStorageService.AbrirHastaAsync(string identificador, long maximoBytes, CancellationToken cancellationToken) =>
+            throw new PresupuestoMemoriaAgotadoException();
     }
 
     private sealed class RouterContado : IDocumentAIRouterService

@@ -24,7 +24,7 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     public const int FactorMemoriaAnalisis = 4;
 
 
-    private ReservaMemoriaDocumentos? _reserva;
+    private readonly ReservaMemoriaDocumentos _reserva;
 
     private LecturaAlmacenadaParaAnalisis(byte[] contenido, ReservaMemoriaDocumentos reserva)
     {
@@ -36,10 +36,7 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     public byte[] Contenido { get; }
 
     /// <summary>Bytes que esta lectura descuenta ahora del presupuesto.</summary>
-    public long BytesReservados => _reserva?.Bytes ?? 0;
-
-    /// <summary>Transfiere la reserva a quien debe conservarla si un proceso aparte puede seguir usando la entrada.</summary>
-    public ReservaMemoriaDocumentos? CederReserva() => Interlocked.Exchange(ref _reserva, null);
+    public long BytesReservados => _reserva.Bytes;
 
     /// <summary>
     /// Abre el archivo, reserva su análisis y lo copia. Cierra siempre el flujo, y si algo falla después de reservar
@@ -50,12 +47,20 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     /// Sin hueco, al abrir o al reservar el análisis, o el flujo entrega más bytes que los reservados: es saturación
     /// transitoria o contenido fuera de lo declarado, y falla cerrado, sin dejar nada reservado.
     /// </exception>
-    public static async Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
+    public static Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
         IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LeerAsync(almacenamiento, presupuesto, archivoUrl, maximoBytes: null, cancellationToken);
+
+    /// <summary>Abre esperando la reserva del almacenamiento y, si hay tope, lo comprueba antes y durante la copia.</summary>
+    /// <exception cref="ArchivoAlmacenadoDemasiadoGrandeException">El contenido supera el tope de copia.</exception>
+    internal static async Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
+        IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl,
+        long? maximoBytes, CancellationToken cancellationToken)
     {
         await using var flujo = await almacenamiento.AbrirAsync(archivoUrl, cancellationToken);
-        return await CopiarReservandoAsync(flujo, presupuesto, LimitesArchivoSubido.TamanoMaximoBytes, FactorMemoriaAnalisis, tope: null, cancellationToken);
+        return await CopiarReservandoAsync(
+            flujo, presupuesto, maximoBytes ?? LimitesArchivoSubido.TamanoMaximoBytes, FactorMemoriaAnalisis, maximoBytes, cancellationToken);
     }
 
     /// <summary>
@@ -124,5 +129,5 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
         }
     }
 
-    public void Dispose() => CederReserva()?.Dispose();
+    public void Dispose() => _reserva.Dispose();
 }

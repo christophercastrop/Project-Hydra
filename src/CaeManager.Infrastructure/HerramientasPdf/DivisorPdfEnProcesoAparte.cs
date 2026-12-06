@@ -1,5 +1,3 @@
-using CaeManager.Application.Common;
-using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
@@ -21,35 +19,11 @@ public sealed class DivisorPdfEnProcesoAparte(
     OpcionesProcesoHerramientasPdf opciones,
     LimitadorProcesosAislados limitador,
     ILanzadorProcesoAislado lanzador,
-    ILogger<DivisorPdfEnProcesoAparte> logger) : IDivisorPdf, IAperturaAcotadaPdf
+    ILogger<DivisorPdfEnProcesoAparte> logger) : IDivisorPdf
 {
     private static readonly CodigosProcesoAparte Codigos = new(ErroresDivisorPdf.DemasiadoComplejo, ErroresDivisorPdf.Ilegible);
 
     private readonly EjecutorProcesoHerramientasPdf _ejecutor = new(opciones, limitador, lanzador, logger);
-
-    public async Task<Result<int?>> ContarPaginasAsync(LecturaAlmacenadaParaAnalisis lectura, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var apertura = await AbrirAsync(lectura.Contenido, cancellationToken);
-            if (apertura.EsFallido)
-                return Result.Exito<int?>(null);
-
-            using var pdf = apertura.Valor;
-            return Result.Exito<int?>(pdf.NumeroPaginas);
-        }
-        catch (EntradaPdfRetenidaException)
-        {
-            EntradaPdfRetenidaException.Retener(lectura.CederReserva());
-            cancellationToken.ThrowIfCancellationRequested();
-            throw new PresupuestoMemoriaAgotadoException();
-        }
-        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))
-        {
-            logger.LogError("No se pudo usar el proceso aparte para contar las páginas del PDF ({Excepcion}).", ex.GetType().Name);
-            return Result.Fallo<int?>(Error.Crear(ErroresDivisorPdf.FalloInterno, "No se pudo comprobar el PDF por un fallo interno."));
-        }
-    }
 
     public async Task<Result<IPdfParaDividir>> AbrirAsync(byte[] contenidoPdf, CancellationToken cancellationToken)
     {
