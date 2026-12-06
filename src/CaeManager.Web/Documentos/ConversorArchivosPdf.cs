@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using PdfSharp.Drawing;
@@ -38,7 +38,7 @@ public static class ConversorArchivosPdf
     /// estimación razonada, no un punto de ruptura comprobado.
     ///
     /// EL DEFECTO DE ORDEN (REC-176) Y LO QUE <see
-    /// cref="IntentarLeerRecuentoDePaginasSinAbrir"/> PROTEGE, Y LO QUE NO:
+    /// cref="IntentarLeerRecuentoDePaginasSinAbrir(byte[])"/> PROTEGE, Y LO QUE NO:
     /// medido (probe standalone, PDFsharp 6.2.4): abrir un PDF de 20 000
     /// páginas en blanco con <c>PdfReader.Open</c> tarda entre 217 y 380 ms
     /// según el <see cref="PdfDocumentOpenMode"/> — los cuatro modos
@@ -48,7 +48,7 @@ public static class ConversorArchivosPdf
     /// guarda original cortaba el coste de <c>AddPage</c> por debajo, no el
     /// de abrir/parsear el árbol de páginas declarado.
     ///
-    /// <see cref="IntentarLeerRecuentoDePaginasSinAbrir"/> cierra esa
+    /// <see cref="IntentarLeerRecuentoDePaginasSinAbrir(byte[])"/> cierra esa
     /// ventana SOLO para la forma "clásica" de PDF (trailer, Root, Pages y
     /// Count en texto plano, sin xref comprimida ni object streams): ahí
     /// lee el mismo <c>/Count</c> que PdfSharp leería, con el mismo
@@ -203,7 +203,16 @@ public static class ConversorArchivosPdf
     /// decisión de aceptar o rechazar un documento nunca cambia por su
     /// causa — solo cambia CUÁNDO se paga el coste de descubrirlo.
     /// </summary>
-    public static long? IntentarLeerRecuentoDePaginasSinAbrir(byte[] contenidoPdf)
+    public static long? IntentarLeerRecuentoDePaginasSinAbrir(byte[] contenidoPdf) =>
+        IntentarLeerRecuentoDePaginasSinAbrir(contenidoPdf, TimeoutBusquedaTextual);
+
+    /// <summary>
+    /// Igual que <see cref="IntentarLeerRecuentoDePaginasSinAbrir(byte[])"/>, con el plazo de búsqueda explícito.
+    /// El plazo de las expresiones regulares mide tiempo transcurrido, incluidas las pausas del hilo, así que la
+    /// prueba del recuento usa esta sobrecarga para comprobar la lectura sin depender del reloj (#209). Pública
+    /// solo para poder probarla (sin InternalsVisibleTo en CaeManager.Web); producción usa la de 200 ms.
+    /// </summary>
+    public static long? IntentarLeerRecuentoDePaginasSinAbrir(byte[] contenidoPdf, TimeSpan timeoutBusquedaTextual)
     {
         try
         {
@@ -217,22 +226,22 @@ public static class ConversorArchivosPdf
             var indiceTrailer = texto.LastIndexOf("trailer", StringComparison.Ordinal);
             if (indiceTrailer < 0) return null;
 
-            if (BuscarReferencia(texto, "/Root", indiceTrailer) is not (long numeroRoot, long generacionRoot))
+            if (BuscarReferencia(texto, "/Root", indiceTrailer, timeoutBusquedaTextual) is not (long numeroRoot, long generacionRoot))
                 return null;
 
-            var cuerpoRoot = BuscarUltimoCuerpoDeObjeto(texto, numeroRoot, generacionRoot);
+            var cuerpoRoot = BuscarUltimoCuerpoDeObjeto(texto, numeroRoot, generacionRoot, timeoutBusquedaTextual);
             if (cuerpoRoot is null) return null;
 
-            if (BuscarReferencia(cuerpoRoot, "/Pages", 0) is not (long numeroPages, long generacionPages))
+            if (BuscarReferencia(cuerpoRoot, "/Pages", 0, timeoutBusquedaTextual) is not (long numeroPages, long generacionPages))
                 return null;
 
-            var cuerpoPages = BuscarUltimoCuerpoDeObjeto(texto, numeroPages, generacionPages);
+            var cuerpoPages = BuscarUltimoCuerpoDeObjeto(texto, numeroPages, generacionPages, timeoutBusquedaTextual);
             if (cuerpoPages is null) return null;
             if (!cuerpoPages.Contains("/Type/Pages", StringComparison.Ordinal) &&
                 !cuerpoPages.Contains("/Type /Pages", StringComparison.Ordinal))
                 return null;
 
-            var coincidencia = Regex.Match(cuerpoPages, @"/Count\s+(\d+)", RegexOptions.None, TimeoutBusquedaTextual);
+            var coincidencia = Regex.Match(cuerpoPages, @"/Count\s+(\d+)", RegexOptions.None, timeoutBusquedaTextual);
             if (!coincidencia.Success) return null;
 
             // Un /Count que no cabe en long es, para cualquier tope razonable,
@@ -270,10 +279,11 @@ public static class ConversorArchivosPdf
     /// si no, la etiqueta buscada sería solo el PREFIJO de un nombre más
     /// largo (p.ej. "/Pages" dentro de "/PagesBackup"), y no la clave real.
     /// </summary>
-    private static (long numero, long generacion)? BuscarReferencia(string texto, string etiqueta, int desdeIndice)
+    private static (long numero, long generacion)? BuscarReferencia(
+        string texto, string etiqueta, int desdeIndice, TimeSpan timeoutBusquedaTextual)
     {
         var patron = Regex.Escape(etiqueta) + @"(?=[\s()<>\[\]{}/%]|$)\s+(\d+)\s+(\d+)\s+R";
-        var coincidencia = new Regex(patron, RegexOptions.None, TimeoutBusquedaTextual).Match(texto, desdeIndice);
+        var coincidencia = new Regex(patron, RegexOptions.None, timeoutBusquedaTextual).Match(texto, desdeIndice);
         if (!coincidencia.Success) return null;
 
         if (!long.TryParse(coincidencia.Groups[1].Value, out var numero)) return null;
@@ -287,9 +297,10 @@ public static class ConversorArchivosPdf
     /// el texto entre esa cabecera y el "endobj" que le sigue, o null si no
     /// se encuentra ninguna de las dos cosas.
     /// </summary>
-    private static string? BuscarUltimoCuerpoDeObjeto(string texto, long numero, long generacion)
+    private static string? BuscarUltimoCuerpoDeObjeto(
+        string texto, long numero, long generacion, TimeSpan timeoutBusquedaTextual)
     {
-        var patronCabecera = new Regex($@"(?<![0-9]){numero}\s+{generacion}\s+obj\b", RegexOptions.None, TimeoutBusquedaTextual);
+        var patronCabecera = new Regex($@"(?<![0-9]){numero}\s+{generacion}\s+obj\b", RegexOptions.None, timeoutBusquedaTextual);
 
         Match? ultimaCabecera = null;
         foreach (Match m in patronCabecera.Matches(texto))

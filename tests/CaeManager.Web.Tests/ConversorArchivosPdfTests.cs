@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Web.Documentos;
 using FluentAssertions;
@@ -75,31 +77,27 @@ public class ConversorArchivosPdfTests
         System.Text.Encoding.ASCII.GetString(pdf, 0, 5).Should().Be("%PDF-");
     }
 
-    // ── REC-176: el rechazo tiene que ocurrir SIN parsear el árbol de
-    // páginas completo, no solo "rechazar" ────────────────────────────────
-    //
-    // La trampa (documentada en el handoff de REC-176): un test que solo
-    // comprueba que un PDF de más páginas se rechaza PASA IGUAL con el
-    // código de antes de este incremento — la guarda tras PdfReader.Open ya
-    // rechazaba, solo que tarde. Los dos tests de abajo no miran el
-    // resultado (ya está cubierto arriba): miran que el rechazo ocurra sin
-    // que PdfSharp haya llegado a abrir el documento.
+    // REC-176 comprueba la lectura de /Count y el momento del rechazo por separado.
+    // La prueba de integración usa un PDF que PdfSharp no puede abrir.
 
-    /// <summary>
-    /// IntentarLeerRecuentoDePaginasSinAbrir en aislamiento total: no
-    /// intercambia nada con PdfSharp, así que si esto da el número correcto
-    /// para un PDF real generado por PdfSharp, es imposible que lo haya
-    /// sacado abriendo el documento — el método ni siquiera importa
-    /// PdfReader.
-    /// </summary>
     [Fact]
     public void IntentarLeerRecuentoDePaginasSinAbrir_lee_el_recuento_real_de_un_pdf_de_pdfsharp()
     {
         var pdf = CrearPdfConPaginas(2500);
 
-        var recuento = ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(pdf);
+        // Una pausa del hilo puede agotar el plazo de producción. Aquí comprobamos el recuento.
+        var recuento = ConversorArchivosPdf.IntentarLeerRecuentoDePaginasSinAbrir(pdf, Regex.InfiniteMatchTimeout);
 
         recuento.Should().Be(2500);
+    }
+
+    [Fact]
+    public void El_plazo_de_produccion_para_el_recuento_sin_abrir_es_de_200_ms()
+    {
+        var campo = typeof(ConversorArchivosPdf)
+            .GetField("TimeoutBusquedaTextual", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        ((TimeSpan)campo.GetValue(null)!).Should().Be(TimeSpan.FromMilliseconds(200));
     }
 
     [Fact]
