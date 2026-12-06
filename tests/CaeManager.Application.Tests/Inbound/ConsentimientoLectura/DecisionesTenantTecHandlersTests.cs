@@ -669,7 +669,8 @@ public class DecisionesTenantTecHandlersTests
 
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
             Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Asignaciones.FirstOrDefault(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.EstaVigente));
+            Task.FromResult(Asignaciones.FirstOrDefault(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.EstaVigente
+                && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada));
 
         public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Asignaciones.FirstOrDefault(a => a.Id == asignacionId));

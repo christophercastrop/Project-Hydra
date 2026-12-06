@@ -116,6 +116,7 @@ CrearDelegacionTenantCommand	cerrado-behavior	por el Tenant beneficiario en el b
 CrearDocumentoCommand	no-aplica
 CrearDocumentosDesdeDivisionCommand	no-aplica
 CrearEmpresaCommand	cerrado-datos	solo si la relaciona con Clientes empresariales (ILimiteTenantTecSegunDatos)
+CrearEquivalenciaDocumentalCommand	no-aplica
 CrearGestionesParaTrabajadorCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 CrearLineaWhatsAppCommand	no-aplica
@@ -357,6 +358,7 @@ RestaurarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas
 RetirarApoyoConcedidoCommand	abierto	baja (DN-7: las bajas se permiten)
 RetirarConexionPlataformaCaeCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)
 RetirarEncargoAdministracionCommand	abierto	baja (DN-7: las bajas se permiten)
+RetirarEquivalenciaDocumentalCommand	no-aplica
 RetirarLogoTenantCommand	no-aplica
 RetirarPlantillaRequisitosCommand	no-aplica
 RetirarPropuestaApoyoCarteraCommand	abierto	no da de alta nada de Outbound (rechaza, retira o revoca), DN-7
@@ -387,5 +389,6 @@ SuspenderTenantCommand	no-aplica
 ValidarContactoSeguridadCommand	no-aplica
 ValidarEvidenciaInboundCommand	no-aplica
 VerificarIdentidadSolicitudDerechoCommand	no-aplica
+VincularComoEnContratoCommand	no-aplica
 VincularConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 VincularTenantContratistaCommand	no-aplica

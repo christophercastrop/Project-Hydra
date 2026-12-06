@@ -11,7 +11,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// Tenant tiene un consentimiento de lectura vigente,
 /// ninguna revocación vigente para este Tenant lector y una confirmación vigente del par en Confirmado (B-09a2). Los
 /// Documentos de la Empresa propia salen con eso; los de un Trabajador, solo si el Tenant de la Empresa contratista lo
-/// asignó a este contrato y a su Centro y la asignación no está retirada. La autorización M1 ya no da lectura. Además, el
+/// asignó a este contrato y a su Centro, la asignación no está retirada y este Tenant lector la confirmó (Confirmada; una
+/// pendiente o rechazada no da lectura). La autorización M1 ya no da lectura. Además, el
 /// gate comercial DN-7: el Tenant lector, como Tenant beneficiario, tiene un Producto Contratado de la línea Inbound
 /// vigente; sin él no hay lectura (vacío o null). El Tenant lector y el usuario salen del contexto firmado de la conexión,
 /// nunca de un parámetro.

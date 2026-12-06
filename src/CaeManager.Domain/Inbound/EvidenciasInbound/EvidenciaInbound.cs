@@ -239,10 +239,3 @@ public enum ConclusionAptitud
     AptoConRestricciones = 1,
     NoApto = 2
 }
-
-public interface IEvidenciaInboundRepository
-{
-    Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
-
-    void Agregar(EvidenciaInbound evidencia);
-}

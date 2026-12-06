@@ -59,7 +59,7 @@ public sealed record ContratoQuienLeeDto(
 /// <param name="Nombre">Razón social de la Empresa propia única del Tenant TCE; null si no la hay. La pantalla pone un texto neutro.</param>
 /// <param name="RevocadaEnUtc">Desde cuándo tiene la lectura revocada; null si no tiene una revocación vigente. Se conserva
 /// aparte de <paramref name="Estado"/> para poder restablecerla.</param>
-/// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente a un
+/// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente y Confirmada a un
 /// contrato vinculado en vigor y a su mismo Centro (C4): los únicos cuyos Documentos lee o leería.</param>
 /// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
@@ -130,8 +130,9 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(c => new { c.TenantTceId, c.Estado })
             .ToListAsync(cancellationToken);
 
+        // C4: solo una asignación Confirmada por el Tenant TCE le da lectura; una pendiente o rechazada no cuenta aquí.
         var asignaciones = await contexto.AsignacionesTrabajadorContratoAcceso
-            .Where(a => a.RetiradaEnUtc == null)
+            .Where(a => a.RetiradaEnUtc == null && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
             .ToListAsync(cancellationToken);
 

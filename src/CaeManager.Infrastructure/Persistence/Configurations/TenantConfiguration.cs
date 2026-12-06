@@ -56,7 +56,7 @@ public class TenantConfiguration : IEntityTypeConfiguration<Tenant>
 
         // Tipo de Tenant (alta autónoma). Null en los Tenants anteriores: no se rellenan. El CIF del
         // Tenant propietario no va en esta tabla, que leen todos los roles: vive en CifsPropietarioTenant
-        // (CifPropietarioTenantConfiguration), cerrada.
+        // (CifPropietarioTenantConfiguration), que ningún rol de la aplicación lee.
         builder.Property(t => t.TipoTenant).HasConversion<string>().HasMaxLength(20);
 
         // Sin HasQueryFilter: Tenant no pertenece a ningún tenant (ver

@@ -198,18 +198,17 @@ public class NoAplicaRequisitoCommandsTests
     [Fact]
     public async Task Marcar_un_requisito_de_una_plantilla_fuera_de_cartera_responde_como_si_no_existiera()
     {
-        // Gestor CAE con el Cliente empresarial del contrato y su Centro en cartera, pero no el Centro de otro Cliente empresarial.
-        var plantillaAjena = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
-        var ajeno = Requisito(plantillaAjena, _formacion, OrigenRequisito.Convenio);
-        _plantillas.Plantillas.Add(plantillaAjena);
-        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
+        // Gestor CAE con el Cliente empresarial del contrato en cartera, pero no su Centro: ve el contrato y no la plantilla del
+        // Centro, aunque esa plantilla alcance al contrato.
+        var sinElCentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [Guid.NewGuid()]);
+        var conElCentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro]);
 
-        var resultado = await Marcar(cartera).Handle(Peticion(ajeno, null), CancellationToken.None);
+        var resultado = await Marcar(sinElCentro).Handle(Peticion(_convenio, null), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo);
         NadaGuardado();
-        (await Marcar(cartera).Handle(Peticion(_convenio, null), CancellationToken.None))
-            .EsExitoso.Should().BeTrue("la misma cartera ve la plantilla de su Centro");
+        (await Marcar(conElCentro).Handle(Peticion(_convenio, null), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("con el Centro en cartera ve la plantilla de su Centro");
     }
 
     [Fact]
@@ -431,7 +430,7 @@ public class NoAplicaRequisitoCommandsTests
     private MarcarNoAplicaRequisitoCommandHandler Marcar(
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, TimeProvider? reloj = null,
         ICurrentUserService? usuarioActual = null) =>
-        new(_contratos, _excepciones, _plantillasConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
+        new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
             usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
 
