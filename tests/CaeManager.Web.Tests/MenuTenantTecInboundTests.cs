@@ -37,7 +37,7 @@ public class MenuTenantTecInboundTests
     {
         var grupo = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true)).Single(g => g.Grupo.Id == GrupoTec);
 
-        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Contratos de acceso, Quién lee mis documentos, los carnés y Mis ingresos");
+        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Mis contratos de acceso, Quién lee mis documentos, los carnés y Mis ingresos");
         grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-mis-contratos-acceso", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos");
         grupo.Grupo.ClaveTitulo.Should().Be("MenuGrupoInboundTec", "el título se localiza: no es un literal de varias palabras");
         grupo.Enlaces.Should().OnlyContain(e => e.ClaveRotulo != null && e.RotuloEn(Rotulos) != e.ClaveRotulo,

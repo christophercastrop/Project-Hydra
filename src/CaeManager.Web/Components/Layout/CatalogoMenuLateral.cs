@@ -261,7 +261,7 @@ public static class CatalogoMenuLateral
         // contrato de acceso vinculado, en cualquier estado; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
         // Administrador, el rol que autorizan sus cinco
-        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Contratos de acceso, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
+        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Mis contratos de acceso, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
             c => c.EsTenantTecInbound && c.TieneAlgunRol(Roles.Administrador), ClaveTitulo: "MenuGrupoInboundTec"),
@@ -356,8 +356,8 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias), ClaveRotulo: "SeccionIncidencias"),
 
         // Inbound del Tenant beneficiario que recibe contratistas (el Tenant TCE del plan de pantallas). Las rutas son fijas: las
-        // páginas de «Documentos por validar» las crea otra línea de trabajo. Las entradas del Tenant TEC (Requerimientos y
-        // Quién lee mis documentos) cuelgan de su propio grupo, «inbound-tec», más abajo.
+        // páginas de «Documentos por validar» las crea otra línea de trabajo. Las cinco entradas del Tenant TEC (Requerimientos,
+        // Mis contratos de acceso, Quién lee mis documentos, los carnés y Mis ingresos) cuelgan de su propio grupo, «inbound-tec», más abajo.
         new("inbound-contratos", "inbound", "inbound/contratos", "solicitud", "MenuInboundContratos",
             ClaveRotulo: "MenuInboundContratos"),
         new("inbound-centros", "inbound", "inbound/centros", "asignaciones", "MenuInboundCentros",

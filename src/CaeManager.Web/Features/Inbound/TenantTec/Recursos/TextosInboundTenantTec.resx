@@ -772,7 +772,7 @@
     <value>Vigente</value>
   </data>
   <data name="McTitulo" xml:space="preserve">
-    <value>Contratos de acceso</value>
+    <value>Mis contratos de acceso</value>
   </data>
   <data name="McSubtitulo" xml:space="preserve">
     <value>Los contratos con los que tus Clientes te dan acceso a sus Centros. Solo un Administrador de tu Empresa contratista puede aceptarlos.</value>
