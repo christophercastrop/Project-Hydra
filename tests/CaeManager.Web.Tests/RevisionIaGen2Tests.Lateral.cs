@@ -398,8 +398,17 @@ public partial class RevisionIaGen2Tests
         await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
 
         IdsDelBloque(mediador).Should().Equal(cotejado.Id);
-        Renderizar(new MediadorFalso { Revisiones = [cotejado] })
-            .FindAll("[data-testid=revision-ia-titular-sin-cotejar]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_documento_de_trabajador_con_el_titular_cotejado_no_lleva_la_explicacion_del_titular_sin_cotejar()
+    {
+        var cotejado = Revision("Cotejado", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}" };
+
+        var cut = Renderizar(new MediadorFalso { Revisiones = [cotejado] });
+
+        cut.FindAll("[data-testid=revision-ia-titular-sin-cotejar]").Should().BeEmpty();
+        cut.Markup.Should().Contain(MotivosRevisionIa.TitularCotejado, "control positivo: la revisión está seleccionada y su motivo a la vista");
     }
 
     [Fact]
