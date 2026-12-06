@@ -19,12 +19,16 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// </list>
 /// <para>
 /// La referencia del atajo «vincular como en el contrato» (<see cref="ReferenciaDelAtajo"/>, DECISION_LOG 2026-12-06,
-/// «Solo vigentes») es la rama del contrato de este mismo criterio: el estado y la rama salen de las mismas expresiones, así
-/// que un contrato que puede servir de referencia es siempre uno que bloquea el CIF de su Empresa contratista. Mientras
-/// exista, la guarda del CIF no deja cambiarlo, y el Tenant TEC que se copia corresponde al CIF con que se vinculó la
-/// referencia. Dos residuales que esta regla no cubre: un CIF cambiado antes de que existiera la guarda (#198), y un contrato
-/// que el atajo anterior a esta regla (entre la #185 y la decisión del 2026-12-06) vinculó copiando el Tenant TEC de una
-/// referencia ya finalizada cuyo CIF se había corregido; ese contrato, si sigue vigente, sirve hoy de referencia.
+/// «Solo vigentes») es un subconjunto de este criterio: el mismo estado y solo la rama del contrato, sin la de participación.
+/// La rama de participación bloquea el CIF, pero no da referencia: el atajo copia el
+/// <see cref="ContratoAcceso.TenantContratistaId"/> del contrato, que es el de su Empresa contratista, y en un contrato de
+/// otra Empresa contratista sería el Tenant TEC de esa otra. Como el estado y la rama del contrato salen de las mismas
+/// expresiones, un contrato que puede servir de referencia es siempre uno que bloquea el CIF de su Empresa contratista.
+/// Mientras exista, la guarda del CIF no deja cambiarlo, y el Tenant TEC que se copia corresponde al CIF con que se vinculó
+/// la referencia. Dos residuales que esta regla no cubre: un CIF cambiado antes de que existiera la guarda (#198), y un
+/// contrato que el atajo anterior a esta regla (entre la #185 y la decisión del 2026-12-06) vinculó copiando el Tenant TEC
+/// de una referencia ya finalizada cuyo CIF se había corregido; ese contrato, si sigue vigente, sirve hoy de referencia. La
+/// consulta que los detecta en los datos, de solo lectura, está en la issue #206.
 /// </para>
 /// </summary>
 public static class ContratoVinculadoSinFinalizar

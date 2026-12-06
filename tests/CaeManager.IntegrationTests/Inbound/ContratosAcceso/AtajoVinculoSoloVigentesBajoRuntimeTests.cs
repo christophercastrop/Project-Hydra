@@ -177,9 +177,74 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await contexto.SaveChangesAsync(ct);
     }
 
-    private static VincularComoEnContratoCommandHandler Atajo(CaeManagerDbContext contexto) =>
+    /// <summary>
+    /// El otro sentido: el FOR SHARE del atajo dura hasta su COMMIT. El atajo toma la Empresa, lee la referencia vigente y se
+    /// detiene antes de escribir (en la elegibilidad, que va justo antes del UPDATE). Mientras, otra transacción finaliza la
+    /// referencia y confirma, y un cambio de CIF llega con su adaptador real: espera en el FOR UPDATE de la Empresa (lo ve
+    /// <c>pg_locks</c>). Al soltar el atajo, vincula y confirma; la guarda del CIF lee después, ve el contrato recién vinculado
+    /// (la referencia ya no cuenta) y recibe <c>bloqueado == true</c>, así que el CIF no cambia.
+    /// <para>
+    /// Si el bloqueo del atajo se tomara fuera de una transacción (en autocommit), se soltaría al momento: el cambio de CIF no
+    /// esperaría, vería la referencia finalizada y el contrato sin vincular, recibiría <c>bloqueado == false</c> y corregiría
+    /// el CIF, y el atajo vincularía después con el Tenant TEC del CIF anterior.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task El_cambio_de_CIF_espera_al_COMMIT_del_atajo_y_la_guarda_ve_el_contrato_que_vinculo()
+    {
+        var cifOriginal = await CifDeLaEmpresaContratistaAsync();
+        var elegibilidad = new ElegibilidadQueSeDetiene();
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        await using var edicion = Contexto(_propietario.Id, _administrador);
+        bool? bloqueadoRecibido = null;
+        Task<Result> cambio;
+        try
+        {
+            await elegibilidad.Detenida.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            await using (var propietario = Contexto(_propietario.Id))
+            {
+                var referencia = await propietario.ContratosAcceso.SingleAsync(c => c.Id == _referencia);
+                referencia.Finalizar(DiaDeNegocio.Hoy().AddDays(-1));
+                await propietario.SaveChangesAsync();
+            }
+
+            await edicion.Database.OpenConnectionAsync();
+            var pid = ((NpgsqlConnection)edicion.Database.GetDbConnection()).ProcessID;
+            cambio = new UsoCifEmpresaContratistaEnBase(edicion).EjecutarConContratosBloqueadosAsync(_empresaContratista, async (bloqueado, ct) =>
+            {
+                bloqueadoRecibido = bloqueado;
+                if (!bloqueado)
+                    await CorregirCifAsync(edicion, ct);
+                return Result.Exito();
+            });
+            await using var observadora = new NpgsqlConnection(_cadena);
+            await observadora.OpenAsync();
+            await EsperarAQueEspereAOtraTransaccionAsync(observadora, pid, cambio);
+        }
+        finally
+        {
+            // Pase lo que pase, el atajo no se queda con la transacción abierta y la base de la prueba se puede borrar.
+            elegibilidad.Soltar.TrySetResult();
+        }
+
+        (await atajo.WaitAsync(TimeSpan.FromSeconds(30))).EsExitoso.Should().BeTrue("leyó la referencia vigente con la Empresa bloqueada");
+        (await cambio.WaitAsync(TimeSpan.FromSeconds(30))).EsExitoso.Should().BeTrue();
+        bloqueadoRecibido.Should().BeTrue("la guarda lee después del COMMIT del atajo y ve el contrato que vinculó");
+        (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+        (await CifDeLaEmpresaContratistaAsync()).Should().Be(cifOriginal, "el Tenant TEC copiado corresponde a este CIF");
+    }
+
+    private static VincularComoEnContratoCommandHandler Atajo(CaeManagerDbContext contexto, ITenantTecDeReferenciaElegible? elegibilidad = null) =>
         new(new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new AutorizacionInboundQuePermite(),
-            new ElegibilidadQueAdmite(), new BloqueoEmpresaContratistaDelAtajoEnBase(contexto), new InvalidadorAlcanceInerte());
+            elegibilidad ?? new ElegibilidadQueAdmite(), new BloqueoEmpresaContratistaDelAtajoEnBase(contexto), new InvalidadorAlcanceInerte());
+
+    private async Task<string> CifDeLaEmpresaContratistaAsync()
+    {
+        await using var propietario = Contexto(_propietario.Id);
+        return await propietario.Empresas.Where(e => e.Id == _empresaContratista).Select(e => e.Cif).SingleAsync();
+    }
 
     private async Task<Guid?> TenantTecDelContratoAsync()
     {
@@ -224,6 +289,20 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     private sealed class ElegibilidadQueAdmite : ITenantTecDeReferenciaElegible
     {
         public Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    /// <summary>Admite, pero antes avisa y espera: detiene el atajo con la Empresa bloqueada y la referencia ya leída.</summary>
+    private sealed class ElegibilidadQueSeDetiene : ITenantTecDeReferenciaElegible
+    {
+        public TaskCompletionSource Detenida { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Soltar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default)
+        {
+            Detenida.TrySetResult();
+            await Soltar.Task;
+            return true;
+        }
     }
 
     private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado

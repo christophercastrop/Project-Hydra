@@ -403,6 +403,33 @@ public class VincularTenantContratistaCommandTests
             resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
     }
 
+    /// <summary>
+    /// La referencia del atajo es un subconjunto de la guarda del CIF: la rama del contrato, sin la de participación. Un
+    /// contrato vigente de otra Empresa contratista, vinculado con el Tenant TEC de esa otra Empresa, en el que la Empresa
+    /// contratista del atajo tiene una participación Activa y vinculada, bloquea el CIF de esta (la guarda lo ve), pero no
+    /// sirve de referencia: el atajo copiaría el Tenant TEC del contrato, que es el de la otra Empresa.
+    /// </summary>
+    [Fact]
+    public async Task Un_contrato_de_otra_Empresa_con_una_participacion_vinculada_bloquea_el_CIF_pero_no_es_referencia()
+    {
+        var tenantTecDeLaOtra = Guid.NewGuid();
+        var deLaOtra = Contrato(Guid.NewGuid(), tenantTecDeLaOtra, inicio: new DateOnly(2026, 2, 1));
+        var participacion = deLaOtra.AnadirParticipacion(_empresaContratista, new DateOnly(2026, 2, 15));
+        // El dominio solo refleja el vínculo en las participaciones de la primera Empresa contratista: aquí, a mano.
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(participacion, Guid.NewGuid());
+        participacion.Estado.Should().Be(EstadoParticipacionContrato.Activa);
+
+        var lista = new[] { deLaOtra }.AsQueryable();
+        lista.Any(ContratoVinculadoSinFinalizar.ConEmpresaContratista(_empresaContratista)).Should().BeTrue("la participación vinculada bloquea el CIF");
+        lista.Any(ContratoVinculadoSinFinalizar.ReferenciaDelAtajo(_empresaContratista)).Should().BeFalse("la rama de participación no da referencia");
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
+        _contrato.TenantContratistaId.Should().BeNull("nunca con el Tenant TEC de otra Empresa contratista");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     // El relevo de versiones dejó contratos Activos o Suspendidos con cierre real (su estado efectivo es Finalizado); ningún
     // método del dominio los crea hoy.
     private static void FijarCierreReal(ContratoAcceso contrato, DateOnly cierre) =>

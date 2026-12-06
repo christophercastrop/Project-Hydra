@@ -39,7 +39,8 @@ public static class ReferenciaVinculo
     /// <summary>
     /// Entre los contratos visibles para el actor (<see cref="ContratoAccesoAutorizacion.VisiblesAsync"/>), distintos de
     /// <paramref name="contratoId"/>, vinculados con <paramref name="empresaContratistaId"/> como Empresa contratista y no
-    /// finalizados (<see cref="ContratoVinculadoSinFinalizar.ReferenciaDelAtajo"/>, el mismo criterio que la guarda del CIF),
+    /// finalizados (<see cref="ContratoVinculadoSinFinalizar.ReferenciaDelAtajo"/>: la rama del contrato de la guarda del
+    /// CIF, sin la de participación, cuyo Tenant TEC sería el de otra Empresa contratista),
     /// el más reciente: el de fecha de inicio más tardía; a igual fecha, el creado después.
     /// </summary>
     public static async Task<ContratoAcceso?> MasRecienteAsync(

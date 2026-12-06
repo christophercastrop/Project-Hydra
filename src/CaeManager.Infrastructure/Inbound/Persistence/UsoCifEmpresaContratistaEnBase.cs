@@ -15,8 +15,11 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// <para>
 /// <b>Cambio de CIF bajo bloqueo</b> (<see cref="EjecutarConContratosBloqueadosAsync"/>). El vínculo por CIF
 /// (<c>app_inbound_vincular_contrato_por_cif</c>, migración <c>AnadeVinculoContratoPorCifInbound</c>) bloquea el contrato con
-/// FOR UPDATE antes de leer el CIF de su Empresa contratista, y el atajo «como en el contrato» escribe el contrato con un
-/// UPDATE. Aquí, dentro de la transacción del cambio de CIF y antes de comprobar nada, se toman:
+/// FOR UPDATE antes de leer el CIF de su Empresa contratista. El atajo «como en el contrato»
+/// (<see cref="BloqueoEmpresaContratistaDelAtajoEnBase"/>) toma la fila de la Empresa contratista con FOR SHARE dentro de su
+/// transacción, lee la referencia vigente y escribe el contrato con un UPDATE; el FOR SHARE dura hasta su COMMIT, así que el
+/// FOR UPDATE de abajo lo espera y la comprobación ve el contrato que el atajo acaba de vincular. Aquí, dentro de la
+/// transacción del cambio de CIF y antes de comprobar nada, se toman:
 /// <list type="number">
 /// <item>la fila de la Empresa con FOR UPDATE: un contrato de acceso o una participación nuevos de esa Empresa (FK
 /// compuesta a <c>Empresas</c>, que toma FOR KEY SHARE) esperan a que el cambio confirme, así que no aparece un contrato
@@ -25,8 +28,10 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// llegue después espera al COMMIT y entonces, en READ COMMITTED, lee el CIF nuevo; uno que llegó antes y aún no ha
 /// confirmado hace esperar a este bloqueo, y la comprobación, con una instantánea posterior, lo ve.</item>
 /// </list>
-/// Sin cambiar el esquema ni la función del vínculo. Un vínculo y un cambio de CIF no se bloquean en orden inverso (el
-/// vínculo no bloquea la Empresa), así que no hay interbloqueo entre ellos.
+/// Sin cambiar el esquema ni la función del vínculo. Ni el vínculo por CIF ni el atajo se bloquean con el cambio de CIF en
+/// orden inverso, así que no hay interbloqueo entre ellos: el vínculo por CIF no bloquea la Empresa (solo su contrato), y el
+/// atajo y el cambio de CIF empiezan los dos por la Empresa, de modo que uno espera al otro antes de tocar ningún contrato.
+/// Dos atajos sobre la misma Empresa no se esperan entre sí: FOR SHARE no choca con FOR SHARE.
 /// </para>
 /// <para>
 /// Con los bloqueos tomados invalida el alcance de datos (<see cref="IInvalidadorAlcance"/>, issue #2118): la espera puede
