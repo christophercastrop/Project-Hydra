@@ -176,7 +176,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Gestor_CAE_rechaza_una_Empresa_contraparte_visible_solo_para_lectura(bool hayDocumentoOperativo)
+    public async Task La_guarda_de_Empresa_consulta_el_alcance_de_gestion_y_no_el_de_lectura(bool hayDocumentoOperativo)
     {
         var escenario = await SembrarEscenarioAsync();
         await using var contexto = escenario.Contexto;
@@ -194,7 +194,8 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         (await contexto.Documentos.Operativos().AnyAsync(d =>
             d.EmpresaId == empresaContraparte.Id && d.TipoDocumentoId == tipoDocumento.Id)).Should().Be(hayDocumentoOperativo);
 
-        // El doble distingue los permisos de lectura y gestión para el rol Gestor CAE.
+        // El doble separa lectura y gestión para fijar qué alcance consulta la guarda. En el servicio real
+        // los dos solo difieren para el rol Cliente, que AutorizacionEscrituraBehavior ya corta antes de este handler.
         var alcance = new AlcanceDatosServiceFalso(clienteIds: [conversacion.ClienteId!.Value],
             empresaIds: [empresaContraparte.Id], empresaIdsParaGestion: []);
         (await alcance.EmpresaVisibleAsync(empresaContraparte.Id)).Should().BeTrue();
@@ -213,6 +214,17 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         almacenamiento.Aperturas.Should().Be(0);
         mediador.ComandoCrearRecibido.Should().BeNull();
         mediador.ComandoRenovarRecibido.Should().BeNull();
+
+        // Control positivo: con la Empresa en el alcance de gestión el mismo comando llega a Crear o Renovar.
+        var alcanceGestion = new AlcanceDatosServiceFalso(clienteIds: [conversacion.ClienteId!.Value],
+            empresaIds: [empresaContraparte.Id], empresaIdsParaGestion: [empresaContraparte.Id]);
+        var mediadorPermitido = new MediatorDocumentoFalso();
+        var permitido = await Handler(contexto, mediadorPermitido, almacenamiento, alcanceGestion, usuario).Handle(comando, CancellationToken.None);
+
+        permitido.EsExitoso.Should().BeTrue();
+        almacenamiento.Aperturas.Should().Be(1);
+        (mediadorPermitido.ComandoCrearRecibido is not null).Should().Be(!hayDocumentoOperativo);
+        (mediadorPermitido.ComandoRenovarRecibido is not null).Should().Be(hayDocumentoOperativo);
     }
 
     [Fact]
