@@ -11,9 +11,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
-/// Listado de contratos de acceso (tarjeta 13 de Inbound). Una sola lectura (<see cref="ObtenerContratosAccesoQuery"/>, sin
-/// paginar) y el resto en cliente: nombres con <see cref="ResolutorContratosAcceso"/>, filtros, franja de estados con sus
-/// recuentos y paginación. La autoridad es la de la Query y la de cada Command; la pantalla no la repite.
+/// Listado de contratos de acceso (tarjeta 13 de Inbound). La <see cref="ObtenerContratosAccesoQuery"/> da el listado completo
+/// y el subconjunto próximo a vencer. La pantalla resuelve los nombres, combina los filtros y calcula los recuentos y la paginación.
 /// </summary>
 public partial class ContratosAccesoLista
 {
@@ -26,6 +25,7 @@ public partial class ContratosAccesoLista
     [Inject] private ToastService ToastService { get; set; } = default!;
 
     private IReadOnlyList<ContratoAccesoFila> _todas = [];
+    private HashSet<Guid> _proximosAVencer = [];
     private IReadOnlyDictionary<Guid, ActividadDeContrato> _actividad = new Dictionary<Guid, ActividadDeContrato>();
     private IReadOnlyList<ContratoAccesoFila> _visibles = [];
     private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
@@ -75,6 +75,8 @@ public partial class ContratosAccesoLista
         {
             _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
             var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
+            _proximosAVencer = contratos.Count == 0 ? []
+                : (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true))).Select(c => c.Id).ToHashSet();
             _todas = await Resolutor.ResolverAsync(contratos);
             _actividad = await Actividad.ObtenerAsync(_todas.Select(f => f.Contrato.Id).ToList());
             _opcionesCentro = _todas
@@ -123,12 +125,8 @@ public partial class ContratosAccesoLista
 
     private bool CumpleTipo(ContratoAccesoFila f) => _tipo.Length == 0 || f.Contrato.Tipo?.ToString() == _tipo;
 
-    // «Vence en 30 días»: contrato vivo cuyo fin cae entre hoy y dentro de DiasDeAvisoDeVencimiento días.
     private bool CumplePendiente(ContratoAccesoFila f) =>
-        _pendiente != PendienteVence
-        || (f.Contrato.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
-            && f.Contrato.FechaFin is { } fin
-            && fin >= _hoy && fin.DayNumber - _hoy.DayNumber <= ContratoAccesoUi.DiasDeAvisoDeVencimiento);
+        _pendiente != PendienteVence || _proximosAVencer.Contains(f.Contrato.Id);
 
     private static ContratoAccesoVista Vista(ContratoAccesoDto c) => new(c.Estado, c.FechaInicio, c.FechaFin, c.FechaCierreReal);
 

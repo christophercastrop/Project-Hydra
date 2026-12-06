@@ -65,6 +65,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     private sealed class MediadorDePrueba : IMediator
     {
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [];
+        public IReadOnlyList<ContratoAccesoDto> ContratosProximosAVencer { get; init; } = [];
 
         public bool FallaLaLista { get; init; }
 
@@ -115,6 +116,7 @@ public class ContratosAccesoPantallasTests : BunitContext
             {
                 CotejarCifEmpresaContratistaQuery q => RespuestaCotejo(q.Cif),
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
+                ObtenerContratosAccesoQuery { SoloProximosAVencer: true } => (object)ContratosProximosAVencer,
                 ObtenerContratosAccesoQuery => (object)Contratos,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
@@ -202,6 +204,26 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().Contain("Dar de alta").And.Contain("Renovar").And.Contain("Editar");
         cut.Markup.Should().Contain("Pendiente de confirmar", "la franja de estados ofrece los estados de la maqueta");
         cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
+    }
+
+    [Fact]
+    public async Task El_filtro_de_vencimiento_usa_las_filas_de_la_consulta_y_conserva_el_total_del_listado()
+    {
+        var proximo = Contrato(fin: DiaDeNegocio.Hoy().AddDays(1));
+        var otro = proximo with { Id = Guid.NewGuid() };
+        var mediador = Preparar(new MediadorDePrueba { Contratos = [proximo, otro], ContratosProximosAVencer = [proximo] });
+        var cut = Cargada(Render<ContratosAccesoLista>());
+        cut.FindAll("tbody tr").Should().HaveCount(2);
+
+        var filtro = cut.FindComponents<PastillaFiltro>().Single(p => p.Instance.Etiqueta == "Pendiente").Instance;
+        await cut.InvokeAsync(() => filtro.ValorChanged.InvokeAsync(filtro.Opciones.Single().Valor));
+
+        mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().ContainSingle(q => q.SoloProximosAVencer && q.DiasParaVencer == 30);
+        cut.FindAll("tbody tr").Should().ContainSingle().Which.GetAttribute("data-contrato").Should().Be(proximo.Id.ToString());
+        cut.FindComponent<CabeceraListado>().Instance.Contador.Should().Be(2);
+
+        await cut.Find("button[aria-label='Quitar el filtro de pendiente']").ClickAsync(new MouseEventArgs());
+        cut.FindAll("tbody tr").Should().HaveCount(2);
     }
 
     [Fact]

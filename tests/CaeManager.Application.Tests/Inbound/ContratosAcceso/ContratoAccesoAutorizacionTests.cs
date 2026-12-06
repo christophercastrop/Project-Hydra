@@ -1005,6 +1005,65 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task El_filtro_de_vencimiento_respeta_los_bordes_del_dia_de_negocio_y_admite_otro_plazo()
+    {
+        // En Madrid ya es 7 de marzo, aunque el reloj UTC siga en el día 6.
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(new DateTimeOffset(2026, 3, 6, 23, 30, 0, TimeSpan.Zero)));
+        var hoy = new DateOnly(2026, 3, 7);
+        var contexto = new ContratosAccesoQueryContextFalso();
+        var contratos = new[] { -1, 0, 30, 31 }
+            .Select(dias => ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, hoy.AddDays(dias), null))
+            .ToArray();
+        contexto.ListaContratos.AddRange(contratos);
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+        var consulta = new ObtenerContratosAccesoQuery(SoloProximosAVencer: true);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Select(c => c.FechaFin)
+            .Should().BeEquivalentTo(new DateOnly?[] { hoy, hoy.AddDays(30) });
+        (await handler.Handle(consulta with { DiasParaVencer = 31 }, CancellationToken.None)).Select(c => c.FechaFin)
+            .Should().BeEquivalentTo(new DateOnly?[] { hoy, hoy.AddDays(30), hoy.AddDays(31) });
+        (await handler.Handle(consulta with { DiasParaVencer = 0 }, CancellationToken.None)).Select(c => c.FechaFin)
+            .Should().Equal(hoy);
+        (await handler.Handle(consulta with { DiasParaVencer = -1 }, CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_filtro_de_vencimiento_reproduce_el_filtro_web_y_respeta_la_cartera_por_Cliente_empresarial()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(DespuesDelInicio);
+        var hoy = Inicio.AddDays(5);
+        var fin = hoy.AddDays(10);
+        ContratoAcceso Crear(DateOnly? fechaFin, bool pendiente = false) =>
+            ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, Inicio, fechaFin, null, pendienteDeConfirmar: pendiente);
+
+        var activo = Crear(hoy);
+        var suspendido = Crear(hoy.AddDays(30));
+        suspendido.Suspender();
+        var finalizado = Crear(fin);
+        finalizado.Finalizar(hoy);
+        var suspendidoFinalizado = Crear(fin);
+        suspendidoFinalizado.Suspender();
+        suspendidoFinalizado.Finalizar(hoy, hoy);
+        var cancelado = ContratoAcceso.Crear(_cliente.Id, _centro.Id, _contratista.Id, hoy.AddDays(1), fin, null);
+        cancelado.Cancelar(hoy, tieneActividad: false);
+        var rechazado = Crear(fin, pendiente: true);
+        rechazado.RechazarPorTenantContratista();
+        var fueraDeCartera = ContratoAcceso.Crear(_otroCliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, fin, null);
+        var contexto = new ContratosAccesoQueryContextFalso();
+        contexto.ListaContratos.AddRange([activo, suspendido, finalizado, suspendidoFinalizado, cancelado, rechazado,
+            Crear(null), Crear(fin, pendiente: true), Crear(hoy.AddDays(-1)), Crear(hoy.AddDays(31)), fueraDeCartera]);
+        var handler = new ObtenerContratosAccesoQueryHandler(contexto, AlcanceSinAcceso(_cliente.Id), new PoliticaNotaInternaFalsa(true), new AutorizacionInboundQuePermite());
+
+        var listado = await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None);
+        var previstosPorLaWeb = listado.Where(c => c.Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido
+            && c.FechaFin is { } fechaFin && fechaFin >= hoy && fechaFin.DayNumber - hoy.DayNumber <= 30);
+        var resultado = await handler.Handle(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true), CancellationToken.None);
+
+        resultado.Select(c => c.Id).Should().Equal(previstosPorLaWeb.Select(c => c.Id));
+        resultado.Select(c => c.Id).Should().BeEquivalentTo([activo.Id, suspendido.Id]);
+    }
+
+    [Fact]
     public async Task El_filtro_por_Empresa_contratista_va_por_las_participaciones_activas_y_el_listado_las_trae_todas()
     {
         // IN-44, parte 2a. El contrato nace con _contratista; entra otra el mismo día de inicio y _contratista se retira ese
