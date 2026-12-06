@@ -4630,6 +4630,18 @@ public partial class ComunicacionesGen2Tests : BunitContext
     private MediadorControlado MediadorDeLaPagina => (MediadorControlado)Services.GetRequiredService<IMediator>();
 
     [Fact]
+    public async Task Abrir_Redactar_solo_pide_los_buzones_propios_y_generales()
+    {
+        var (cut, _) = await RenderizarConversacionAbiertaAsync();
+        var peticionesPrevias = MediadorDeLaPagina.Enviados.Count;
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Redactar correo").ClickAsync(new MouseEventArgs());
+
+        MediadorDeLaPagina.Enviados.Skip(peticionesPrevias).OfType<ObtenerConexionesIntegracionQuery>()
+            .Should().ContainSingle().Which.SoloPropiasYGenerales.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Enviar_Redactar_manda_el_comando_con_lo_escrito_y_cierra()
     {
         var (cut, _) = await RenderizarConversacionAbiertaAsync();

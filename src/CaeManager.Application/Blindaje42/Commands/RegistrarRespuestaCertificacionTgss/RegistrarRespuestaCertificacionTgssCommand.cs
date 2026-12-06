@@ -51,7 +51,9 @@ public class RegistrarRespuestaCertificacionTgssCommandHandler(
     public async Task<Result> Handle(RegistrarRespuestaCertificacionTgssCommand request, CancellationToken cancellationToken)
     {
         var solicitud = await repositorio.ObtenerPorIdAsync(request.SolicitudId, cancellationToken);
-        if (solicitud is null || !await alcanceDatos.ClienteVisibleAsync(solicitud.ClienteId, cancellationToken))
+        if (solicitud is null
+            || !await alcanceDatos.ClienteVisibleAsync(solicitud.ClienteId, cancellationToken)
+            || !await alcanceDatos.EmpresaParaGestionVisibleAsync(solicitud.EmpresaId, cancellationToken))
             return Result.Fallo(Error.Crear("CertificacionTgss.NoEncontrada", "No encontramos esta solicitud."));
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();

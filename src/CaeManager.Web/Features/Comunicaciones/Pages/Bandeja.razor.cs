@@ -2951,7 +2951,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         _redactarCuerpo = string.Empty;
         _redactarError = null;
 
-        var conexiones = await Mediator.Send(new ObtenerConexionesIntegracionQuery(), _ciclo.Token);
+        var conexiones = await Mediator.Send(new ObtenerConexionesIntegracionQuery(SoloPropiasYGenerales: true), _ciclo.Token);
         _conexionesRedactar = conexiones
             .Where(EsBuzonConectado)
             .ToList();

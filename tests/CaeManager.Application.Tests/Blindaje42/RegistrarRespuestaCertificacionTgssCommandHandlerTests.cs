@@ -57,6 +57,29 @@ public class RegistrarRespuestaCertificacionTgssCommandHandlerTests
     }
 
     [Fact]
+    public async Task No_registra_respuesta_ni_evidencia_fuera_del_ambito_de_gestion_de_la_empresa_contraparte()
+    {
+        var contexto = new Contexto();
+        var solicitud = new SolicitudCertificacionTgss(Guid.NewGuid(), Guid.NewGuid(), Hoy, Guid.NewGuid());
+        contexto.Repositorio.Agregar(solicitud);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [solicitud.ClienteId],
+            empresaIdsVisibles: [solicitud.EmpresaId], empresaIdsParaGestion: []);
+
+        var resultado = await contexto.CrearHandler(alcance).Handle(
+            new RegistrarRespuestaCertificacionTgssCommand(
+                solicitud.Id, ResultadoCertificacionTgss.SinDescubiertos, Hoy, "%PDF-"u8.ToArray(), "certificado.pdf"),
+            CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("CertificacionTgss.NoEncontrada");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta solicitud.");
+        solicitud.Resultado.Should().BeNull();
+        solicitud.EvidenciaArchivoRuta.Should().BeNull();
+        contexto.Almacenamiento.ArchivosGuardados.Should().Be(0);
+        contexto.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Registra_la_respuesta_y_la_evidencia()
     {
         var contexto = new Contexto();
