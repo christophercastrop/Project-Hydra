@@ -389,7 +389,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         var handler = new DecidirAsignacionTrabajadorCommandHandler(
             new PuertaQuePermite(), new AlcanceDatosServiceFalso(), new SinSesionPrivilegiada(), new ActorFijo(ActorAuditoria.Normal(_gestorTce)),
             new ContratoAccesoRepository(contexto), new DecisorAsignacionTrabajadorTceEnBase(contexto), auditoria,
-            new TransaccionDeComando(contexto));
+            new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
         return await accion(handler);
     }
 
