@@ -80,26 +80,14 @@ public class CrearCentroCommandHandler(
 
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
     {
-        // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
-        // Centro.ClienteId repunta contra Empresas desde F3b (CentroConfiguration):
-        // "Cliente" es una Empresa contraparte (Empresa.CrearComoCliente), Clientes
-        // queda congelada.
-        if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.ClienteId, cancellationToken))
+        // Resolver el Cliente empresarial antes de comprobar la Empresa vinculada.
+        if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.ClienteId, cancellationToken)
+            || !await alcanceDatos.ClienteVisibleAsync(request.ClienteId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.ClienteNoEncontrado", "No encontramos este Cliente."));
 
-        if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.EmpresaId, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Centro.EmpresaNoEncontrada", "No encontramos esta empresa."));
-
-        // Autoridad sobre ambas puntas, no solo existencia (auditoría Módulo
-        // 5, hallazgo crítico 5/9): un gestor podía crear un centro dentro de
-        // la cartera de OTRO gestor con solo conocer el Id de su cliente.
-        if (!await alcanceDatos.ClienteVisibleAsync(request.ClienteId, cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Centro.ClienteNoEncontrado", "No encontramos este Cliente."));
-
-        // Defensa en profundidad (REC-149): inalcanzable para el rol Cliente
-        // vía AutorizacionEscrituraBehavior; alcance de gestión como segunda
-        // barrera independiente.
-        if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
+        // REC-149: comprobar el ámbito de gestión sobre la Empresa vinculada.
+        if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.EmpresaId, cancellationToken)
+            || !await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.EmpresaNoEncontrada", "No encontramos esta empresa."));
 
         if (await repositorio.ExisteConNombreEnClienteAsync(request.ClienteId, request.Nombre, cancellationToken: cancellationToken))

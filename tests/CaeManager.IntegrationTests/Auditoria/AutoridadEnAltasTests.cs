@@ -63,6 +63,43 @@ public class AutoridadEnAltasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Crear_centro_resuelve_cada_referencia_antes_de_continuar()
+    {
+        await using var contexto = CrearContexto();
+        var clienteEmpresarial = Empresa.CrearComoCliente("Cliente Alta Centro S.A.", "B12345674", false, null, null);
+        var empresaVinculada = new Empresa("Empresa Alta Centro S.L.", "B87654323");
+        contexto.Empresas.AddRange(clienteEmpresarial, empresaVinculada);
+        await contexto.SaveChangesAsync();
+
+        var comando = new CrearCentroCommand(clienteEmpresarial.Id, Guid.NewGuid(), "Centro nuevo", null, null, null, null);
+        var sinCartera = CrearManejador(new AlcanceDatosServiceFalso(clienteIds: [], empresaIdsParaGestion: []));
+
+        var clienteEmpresarialAusente = await sinCartera.Handle(comando with { ClienteId = Guid.NewGuid() }, CancellationToken.None);
+        var clienteEmpresarialFueraDeCartera = await sinCartera.Handle(comando, CancellationToken.None);
+
+        clienteEmpresarialAusente.EsFallido.Should().BeTrue();
+        clienteEmpresarialFueraDeCartera.EsFallido.Should().BeTrue();
+        clienteEmpresarialAusente.Error.Codigo.Should().Be("Centro.ClienteNoEncontrado");
+        clienteEmpresarialFueraDeCartera.Error.Codigo.Should().Be(clienteEmpresarialAusente.Error.Codigo);
+        clienteEmpresarialFueraDeCartera.Error.Mensaje.Should().Be(clienteEmpresarialAusente.Error.Mensaje);
+
+        var conCartera = CrearManejador(new AlcanceDatosServiceFalso(clienteIds: [clienteEmpresarial.Id], empresaIdsParaGestion: []));
+        var empresaAusente = await conCartera.Handle(comando, CancellationToken.None);
+        var empresaFueraDeCartera = await conCartera.Handle(comando with { EmpresaId = empresaVinculada.Id }, CancellationToken.None);
+
+        empresaAusente.EsFallido.Should().BeTrue();
+        empresaFueraDeCartera.EsFallido.Should().BeTrue();
+        empresaAusente.Error.Codigo.Should().Be("Centro.EmpresaNoEncontrada");
+        empresaFueraDeCartera.Error.Codigo.Should().Be(empresaAusente.Error.Codigo);
+        empresaFueraDeCartera.Error.Mensaje.Should().Be(empresaAusente.Error.Mensaje);
+        (await contexto.Centros.CountAsync()).Should().Be(0);
+        (await contexto.TiposDocumentoCentros.CountAsync()).Should().Be(0);
+
+        CrearCentroCommandHandler CrearManejador(AlcanceDatosServiceFalso alcanceDatos) => new(
+            new CentroRepository(contexto), contexto, contexto, new TipoDocumentoCentroRepository(contexto), alcanceDatos, contexto);
+    }
+
+    [Fact]
     public async Task No_se_puede_incorporar_un_trabajador_a_una_empresa_fuera_de_la_cartera()
     {
         Guid empresaId;
@@ -120,6 +157,51 @@ public class AutoridadEnAltasTests : IAsyncLifetime
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Proyecto.CentroNoEncontrado");
+    }
+
+    [Fact]
+    public async Task Crear_proyecto_solo_informa_de_pertenencia_con_ambas_referencias_autorizadas()
+    {
+        await using var contexto = CrearContexto();
+        var clienteEmpresarialSolicitado = Empresa.CrearComoCliente("Cliente Solicitado Alta Proyecto S.A.", "B12345674", false, null, null);
+        var clienteEmpresarialDelCentro = Empresa.CrearComoCliente("Cliente del Centro Alta Proyecto S.A.", "B87654323", false, null, null);
+        var empresaVinculada = new Empresa("Empresa Alta Proyecto S.L.", "B12345682");
+        contexto.Empresas.AddRange(clienteEmpresarialSolicitado, clienteEmpresarialDelCentro, empresaVinculada);
+        await contexto.SaveChangesAsync();
+
+        var centro = new Centro(clienteEmpresarialDelCentro.Id, empresaVinculada.Id, "Centro Alta Proyecto");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+
+        var comando = new CrearProyectoCommand(clienteEmpresarialSolicitado.Id, centro.Id, "Proyecto nuevo", new DateOnly(2026, 1, 1), null, null);
+        var comandoConCentroAusente = comando with { CentroId = Guid.NewGuid() };
+
+        Guid[][] ambitosEfectivos = [[], [clienteEmpresarialSolicitado.Id], [clienteEmpresarialDelCentro.Id]];
+        foreach (var clientesEmpresarialesVisibles in ambitosEfectivos)
+        {
+            var manejador = CrearManejador(clientesEmpresarialesVisibles);
+            var centroAusente = await manejador.Handle(comandoConCentroAusente, CancellationToken.None);
+            var referenciaFueraDeCartera = await manejador.Handle(comando, CancellationToken.None);
+
+            centroAusente.EsFallido.Should().BeTrue();
+            referenciaFueraDeCartera.EsFallido.Should().BeTrue();
+            centroAusente.Error.Codigo.Should().Be("Proyecto.CentroNoEncontrado");
+            referenciaFueraDeCartera.Error.Codigo.Should().Be(centroAusente.Error.Codigo);
+            referenciaFueraDeCartera.Error.Mensaje.Should().Be(centroAusente.Error.Mensaje);
+        }
+
+        var autorizado = CrearManejador([clienteEmpresarialSolicitado.Id, clienteEmpresarialDelCentro.Id]);
+        var pertenenciaIncorrecta = await autorizado.Handle(comando, CancellationToken.None);
+
+        pertenenciaIncorrecta.EsFallido.Should().BeTrue();
+        pertenenciaIncorrecta.Error.Codigo.Should().Be("Proyecto.CentroNoPerteneceACliente");
+        pertenenciaIncorrecta.Error.Mensaje.Should().Be("Este centro no pertenece al Cliente seleccionado.");
+        (await contexto.Proyectos.CountAsync()).Should().Be(0);
+        (await contexto.ProyectosRequisitos.CountAsync()).Should().Be(0);
+
+        CrearProyectoCommandHandler CrearManejador(IReadOnlyList<Guid> clientesEmpresarialesVisibles) => new(
+            new ProyectoRepository(contexto), contexto, new AlcanceDatosServiceFalso(clienteIds: clientesEmpresarialesVisibles),
+            contexto, contexto, contexto, new ProyectoRequisitoRepository(contexto), contexto);
     }
 
     private CaeManagerDbContext CrearContexto()
