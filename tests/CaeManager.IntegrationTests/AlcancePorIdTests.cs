@@ -1,15 +1,18 @@
 ﻿using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
+using CaeManager.Application.Blindaje42.Commands.RegistrarRespuestaCertificacionTgss;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentacionBaseTrabajadores;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -119,6 +122,41 @@ public class AlcancePorIdTests : IAsyncLifetime
         var resultado = await handler.Handle(new ObtenerDocumentoPorIdQuery(documento.Id), default);
 
         resultado.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_empresa_contraparte_eliminada_impide_registrar_la_respuesta_tgss_incluso_con_acceso_total()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var empresa = new Empresa("Empresa contraparte con certificación TGSS");
+        var usuarioId = Guid.NewGuid();
+        var hoy = DiaDeNegocio.Hoy();
+        var solicitud = new SolicitudCertificacionTgss(empresa.Id, _clienteVisible.Id, hoy, usuarioId);
+        _dbContext.Empresas.Add(empresa);
+        _dbContext.SolicitudesCertificacionTgss.Add(solicitud);
+        await _dbContext.SaveChangesAsync();
+
+        var repositorio = new SolicitudCertificacionTgssRepository(_dbContext);
+        (await repositorio.ObtenerPorIdAsync(solicitud.Id)).Should().NotBeNull();
+
+        empresa.MarcarComoEliminado(usuarioId);
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        var handler = new RegistrarRespuestaCertificacionTgssCommandHandler(
+            repositorio, new AlcanceDatosServiceFalso(),
+            new CurrentUserServiceMutable { UsuarioId = usuarioId }, new AlmacenamientoConPdfMinimoFalso(), _dbContext);
+        var resultado = await handler.Handle(
+            new RegistrarRespuestaCertificacionTgssCommand(
+                solicitud.Id, ResultadoCertificacionTgss.SinDescubiertos, hoy, "%PDF-"u8.ToArray(), "certificado.pdf"),
+            CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("CertificacionTgss.NoEncontrada");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta solicitud.");
+        var persistida = await _dbContext.SolicitudesCertificacionTgss.AsNoTracking().SingleAsync(s => s.Id == solicitud.Id);
+        persistida.Resultado.Should().BeNull();
+        persistida.EvidenciaArchivoRuta.Should().BeNull();
     }
 
     public async Task DisposeAsync()
