@@ -117,8 +117,10 @@ public class MarcarNoAplicaRequisitoCommandHandler(
     /// <summary>
     /// El requisito, si es activo y su plantilla es visible para quien marca
     /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>) y alcanza al contrato
-    /// (<see cref="PlantillasQueAlcanzanContrato"/>); si no, nulo. Un requisito de vehículo o maquinaria se admite: el «No
-    /// aplica» vale también sobre uno concreto (B-16).
+    /// (<see cref="PlantillasQueAlcanzanContrato"/>); si no, nulo. Un requisito de vehículo o maquinaria se admite, para todo
+    /// el contrato o para uno concreto (B-16). Hoy la aptitud del Tenant TCE no resuelve requisitos de vehículo o maquinaria y la
+    /// lectura del Tenant TEC solo aplica el «No aplica» de todo el contrato: el de un vehículo o máquina concreto se guarda
+    /// pero aún no lo lee nadie.
     /// </summary>
     private async Task<RequisitoPlantilla?> RequisitoDelContratoAsync(
         ContratoAcceso contrato, Guid requisitoId, CancellationToken cancellationToken)

@@ -137,6 +137,19 @@ public class MarcarNoAplicaRequisitoDelContratoTests
     }
 
     [Fact]
+    public async Task Marcar_un_requisito_de_una_Actividad_que_aun_no_ha_empezado_se_admite()
+    {
+        // A diferencia de la selección de capas de la aptitud, alcanzar al contrato no mira si la Actividad vale hoy.
+        _contratosConsulta.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy.AddDays(5), Hoy));
+        var requisito = Requisito(PlantillaRequisitos.ParaActividad(_soldadura));
+
+        var resultado = await Marcar().Handle(Peticion(requisito), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Marcar_un_requisito_de_otro_contrato_con_esa_Actividad_responde_como_si_no_existiera()
     {
         // La Actividad la tiene otro contrato del mismo Tenant, no este.

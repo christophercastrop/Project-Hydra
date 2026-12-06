@@ -8,8 +8,9 @@ namespace CaeManager.Application.Inbound.Requisitos;
 /// <summary>
 /// Las plantillas que alcanzan a un contrato de acceso: una plantilla activa, la de su Centro, la de exigencias de su Cliente
 /// empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Una Actividad anulada no cuenta, porque no
-/// vale ningún día; una cerrada con último día sí, en cualquier fecha (criterio de L3): a diferencia de la resolución por capas
-/// (<c>ValoradorRequisitoInbound.CapasDeAsync</c>), no mira si la Actividad vale hoy. Lo usan los ajustes de requisito y el «No aplica» (B-16); la resolución por capas
+/// vale ningún día; una cerrada con último día o una que aún no ha empezado sí, en cualquier fecha: a diferencia de la
+/// selección de capas de la aptitud (<c>ValoradorRequisitoInbound.CapasPorContratoAsync</c> con <c>ActividadCuentaEn</c>, L3 de
+/// B15b-5), no mira si la Actividad vale hoy. Lo usan los ajustes de requisito y el «No aplica» (B-16); la resolución por capas
 /// conserva su propia copia (ver el atajo de abajo).
 /// </summary>
 internal static class PlantillasQueAlcanzanContrato
