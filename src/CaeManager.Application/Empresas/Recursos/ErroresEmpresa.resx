@@ -7,6 +7,7 @@
   <data name="CifDeBaja" xml:space="preserve"><value>Ya existe una empresa dada de baja con este CIF. Restáurala en lugar de crear otra o de reutilizar su CIF.</value></data>
   <data name="CifDeBajaEnImportacion" xml:space="preserve"><value>La fila de Clientes con CIF {0} coincide con una empresa dada de baja. Restáurala antes de importar.</value></data>
   <data name="CifDuplicado" xml:space="preserve"><value>Ya existe una empresa con este CIF.</value></data>
+  <data name="CifConContratoVinculado" xml:space="preserve"><value>No se puede cambiar el CIF: esta empresa tiene un contrato de acceso vinculado sin finalizar. Finaliza ese contrato y da de alta otro.</value></data>
   <data name="RazonSocialDeBaja" xml:space="preserve"><value>Ya existe una empresa dada de baja con esta razón social. Restáurala en lugar de crear otra.</value></data>
   <data name="RazonSocialDuplicada" xml:space="preserve"><value>Ya existe una empresa con esta razón social.</value></data>
 </root>

@@ -21,6 +21,20 @@ public static class DuplicadosEmpresa
     public static Error ErrorRazonSocialDuplicada(bool dadaDeBaja, string codigo = "Empresa.RazonSocialDuplicada") =>
         Crear(esRazonSocial: true, dadaDeBaja, codigo);
 
+    /// <summary>
+    /// <c>EditarEmpresaCommand</c> no cambia el CIF de la Empresa contratista de un contrato de acceso vinculado y no
+    /// finalizado (<see cref="IUsoCifEmpresaContratista"/>).
+    /// </summary>
+    public static Error ErrorCifConContratoVinculado() =>
+        Error.Crear("Empresa.CifConContratoVinculado", Textos.GetString("CifConContratoVinculado")!);
+
+    /// <summary>
+    /// El CIF tal como lo guarda <c>Empresa.EstablecerCif</c> y lo compara <see cref="ComprobarAsync"/>: recortado y en
+    /// mayúsculas, y <c>null</c> si está vacío.
+    /// </summary>
+    public static string? CifNormalizado(string? cif) =>
+        string.IsNullOrWhiteSpace(cif) ? null : cif.Trim().ToUpperInvariant();
+
     /// <summary>Error de la importación combinada: nombra el CIF de la fila para que se pueda localizar.</summary>
     public static Error ErrorDeBajaEnImportacion(string cif) =>
         Error.Crear("Empresa.CifDeBaja", string.Format(

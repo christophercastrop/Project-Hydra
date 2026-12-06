@@ -52,7 +52,8 @@ public class EditarEmpresaCommandHandler(
     IRelacionEmpresarialRepository relacionEmpresarialRepositorio,
     IEmpresasQueryContext empresasContext, IGuardDeCierreDeArista guardDeCierre,
     IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
-    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado)
+    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado,
+    IUsoCifEmpresaContratista? usoCifEmpresaContratista = null)
     : IRequestHandler<EditarEmpresaCommand, Result>
 {
     public async Task<Result> Handle(EditarEmpresaCommand request, CancellationToken cancellationToken)
@@ -75,6 +76,17 @@ public class EditarEmpresaCommandHandler(
 
         if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Empresa.CifDuplicado", cancellationToken) is { } duplicadoCif)
             return Result.Fallo(duplicadoCif);
+
+        // DECISION_LOG 2026-12-05: el vínculo de un contrato de acceso con el Tenant de su Empresa contratista se hizo por
+        // este CIF y no se deshace, así que no se cambia mientras haya uno vinculado y no finalizado. Solo se pregunta si el
+        // CIF cambia; sin el puerto registrado, falla cerrado.
+        if (DuplicadosEmpresa.CifNormalizado(request.Cif) != DuplicadosEmpresa.CifNormalizado(empresa.Cif))
+        {
+            var usoCif = usoCifEmpresaContratista ?? throw new InvalidOperationException(
+                $"{nameof(IUsoCifEmpresaContratista)} no está registrado: sin él no se puede decidir si el CIF de la empresa se puede cambiar.");
+            if (await usoCif.CifBloqueadoPorContratoVinculadoAsync(empresa.Id, cancellationToken))
+                return Result.Fallo(DuplicadosEmpresa.ErrorCifConContratoVinculado());
+        }
 
         empresa.Actualizar(request.RazonSocial, request.Cif, request.Cnae, request.ConvenioAplicable, request.EsActividadAnexoI);
 
