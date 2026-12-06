@@ -233,7 +233,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
                         omitidosEnEscritura.Add(new ItemImportacionDto("Clientes", fila.Fila, fila.RazonSocial, razonSocialOcupada.Mensaje));
                         continue;
                     }
-                    existente.ActualizarComoCliente(fila.RazonSocial, fila.Cif, fila.EsCritico, existente.Notas);
+                    // El CIF es la clave con la que se encontró la Empresa, así que se reescribe el suyo: la importación
+                    // nunca cambia un CIF (DECISION_LOG 2026-12-05, IUsoCifEmpresaContratista).
+                    existente.ActualizarComoCliente(fila.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
                     razonesSocialesEscritas.Add(existente.RazonSocial);
                     clientesActualizados++;
                 }
@@ -252,7 +254,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     // nacían invisibles para `asociacionesActuales`, que filtra
                     // por EsCritico != null: ninguna importación posterior
                     // podía volver a cerrarlas.
-                    existente.ActualizarComoCliente(existente.RazonSocial, fila.Cif, fila.EsCritico, existente.Notas);
+                    existente.ActualizarComoCliente(existente.RazonSocial, existente.Cif!, fila.EsCritico, existente.Notas);
                     clientesActualizados++;
                 }
 

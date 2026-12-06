@@ -44,7 +44,8 @@ public class EditarSubcontrataCommandHandler(
     IGuardDeCierreDeArista guardDeCierre,
     IAlcanceDatosService alcanceDatos,
     IUnitOfWork unitOfWork,
-    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado)
+    ITenantActual tenantActual, IOutboundCerradoTenantTec outboundCerrado,
+    IUsoCifEmpresaContratista? usoCifEmpresaContratista)
     : IRequestHandler<EditarSubcontrataCommand, Result>
 {
     public async Task<Result> Handle(EditarSubcontrataCommand request, CancellationToken cancellationToken)
@@ -64,6 +65,11 @@ public class EditarSubcontrataCommandHandler(
 
         if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Subcontrata.CifDuplicado", cancellationToken) is { } duplicadoCif)
             return Result.Fallo(duplicadoCif);
+
+        // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda, antes de tocar la
+        // Empresa: un rechazo no deja el CIF nuevo en memoria.
+        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, subcontrata, request.Cif, cancellationToken) is { } cifBloqueado)
+            return Result.Fallo(cifBloqueado);
 
         subcontrata.ActualizarComoSubcontrata(request.RazonSocial, request.Cif);
 

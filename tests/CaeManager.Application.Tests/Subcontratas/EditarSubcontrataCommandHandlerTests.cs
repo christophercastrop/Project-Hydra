@@ -26,7 +26,8 @@ public class EditarSubcontrataCommandHandlerTests
         var unitOfWork = new UnitOfWorkFalso();
         var handler = new EditarSubcontrataCommandHandler(
             repositorio, relacionEmpresarialRepositorio: null!, empresasContext: null!, guardDeCierre: null!,
-            new AlcanceDatosServiceFalso(), unitOfWork, tenantActual: null!, outboundCerrado: null!);
+            new AlcanceDatosServiceFalso(), unitOfWork, tenantActual: null!, outboundCerrado: null!,
+            usoCifEmpresaContratista: new CaeManager.Application.Tests.Empresas.UsoCifEmpresaContratistaEnMemoria());
 
         var resultado = await handler.Handle(
             new EditarSubcontrataCommand(Guid.NewGuid(), "Andamios del Sur S.L.", null, [], []), CancellationToken.None);
@@ -51,7 +52,8 @@ public class EditarSubcontrataCommandHandlerTests
         var handler = new EditarSubcontrataCommandHandler(
             repositorio, relacionEmpresarialRepositorio: null!, empresasContext: null!, guardDeCierre: null!,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [subcontrata.Id], subcontrataIdsParaGestion: []),
-            unitOfWork, tenantActual: null!, outboundCerrado: null!);
+            unitOfWork, tenantActual: null!, outboundCerrado: null!,
+            usoCifEmpresaContratista: new CaeManager.Application.Tests.Empresas.UsoCifEmpresaContratistaEnMemoria());
 
         var resultado = await handler.Handle(
             new EditarSubcontrataCommand(subcontrata.Id, "Otra razón social", null, [], [], subcontrata.Version),

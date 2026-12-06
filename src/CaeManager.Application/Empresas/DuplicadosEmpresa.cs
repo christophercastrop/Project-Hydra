@@ -21,6 +21,41 @@ public static class DuplicadosEmpresa
     public static Error ErrorRazonSocialDuplicada(bool dadaDeBaja, string codigo = "Empresa.RazonSocialDuplicada") =>
         Crear(esRazonSocial: true, dadaDeBaja, codigo);
 
+    /// <summary>
+    /// Ningún comando de edición cambia el CIF de la Empresa contratista de un contrato de acceso vinculado y no finalizado
+    /// (<see cref="IUsoCifEmpresaContratista"/>).
+    /// </summary>
+    public static Error ErrorCifConContratoVinculado() =>
+        Error.Crear("Empresa.CifConContratoVinculado", Textos.GetString("CifConContratoVinculado")!);
+
+    /// <summary>
+    /// La guarda del CIF (DECISION_LOG 2026-12-05) que comparten <c>EditarEmpresaCommand</c>, <c>EditarClienteCommand</c>
+    /// y <c>EditarSubcontrataCommand</c>: los tres escriben el CIF de la misma Empresa. Solo pregunta al puerto si el CIF
+    /// cambia, comparado con <see cref="CifNormalizado"/>; sin el puerto registrado, un cambio de CIF falla cerrado. Cada
+    /// handler la llama después de comprobar la cartera, la versión y los duplicados, y antes de escribir nada en la
+    /// Empresa, así que un rechazo no deja cambios que guardar.
+    /// </summary>
+    public static async Task<Error?> ComprobarCambioDeCifAsync(
+        IUsoCifEmpresaContratista? usoCifEmpresaContratista, Empresa empresa, string? cifNuevo,
+        CancellationToken cancellationToken)
+    {
+        if (CifNormalizado(cifNuevo) == CifNormalizado(empresa.Cif))
+            return null;
+
+        var usoCif = usoCifEmpresaContratista ?? throw new InvalidOperationException(
+            $"{nameof(IUsoCifEmpresaContratista)} no está registrado: sin él no se puede decidir si el CIF de la empresa se puede cambiar.");
+        return await usoCif.CifBloqueadoPorContratoVinculadoAsync(empresa.Id, cancellationToken)
+            ? ErrorCifConContratoVinculado()
+            : null;
+    }
+
+    /// <summary>
+    /// El CIF tal como lo guarda <c>Empresa.EstablecerCif</c> y lo compara <see cref="ComprobarAsync"/>: recortado y en
+    /// mayúsculas, y <c>null</c> si está vacío.
+    /// </summary>
+    public static string? CifNormalizado(string? cif) =>
+        string.IsNullOrWhiteSpace(cif) ? null : cif.Trim().ToUpperInvariant();
+
     /// <summary>Error de la importación combinada: nombra el CIF de la fila para que se pueda localizar.</summary>
     public static Error ErrorDeBajaEnImportacion(string cif) =>
         Error.Crear("Empresa.CifDeBaja", string.Format(
