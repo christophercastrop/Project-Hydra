@@ -238,6 +238,13 @@ asegurar_montaje_caddy() {
         echo "El Caddyfile con el que arrancaría Caddy ($fuente) no valida: no se recrea Caddy (sigue el anterior)." >&2
         return 1
     fi
+    # El `up` lee el .env de producción, que la guarda de correo de un relevo
+    # de staging no ha validado. Se valida antes en silencio: si Compose no lo
+    # puede interpretar, su error cita el valor y llegaría al log público.
+    if ! ( cd "$RAIZ_DESPLIEGUE/deploy/local" && docker compose -f docker-compose.produccion.yml config -q > /dev/null 2>&1 ); then
+        echo "No se pudo leer la configuración de producción (docker compose config; su error no se imprime porque puede citar el .env): no se recrea Caddy (sigue el anterior)." >&2
+        return 1
+    fi
     ( cd "$RAIZ_DESPLIEGUE/deploy/local" && docker compose -f docker-compose.produccion.yml up -d --no-deps --no-build caddy )
 }
 
@@ -715,8 +722,10 @@ desplegar() {
     # Capturados con su estado antes del mapfile: dentro de `< <(…)` un fallo de
     # `docker compose config` se perdía y se arrancaba solo parte de los servicios.
     local lista_servicios
-    if ! lista_servicios="$(docker compose "${args[@]}" config --services)"; then
-        echo "No se pudo leer la lista de servicios (docker compose config --services): no se arranca $cont_nueva." >&2
+    # stderr a /dev/null: si Compose no puede interpretar el .env, cita el valor
+    # en su error, y esta salida llega al log público del run.
+    if ! lista_servicios="$(docker compose "${args[@]}" config --services 2>/dev/null)"; then
+        echo "No se pudo leer la lista de servicios (docker compose config --services; su error no se imprime porque puede citar el .env): no se arranca $cont_nueva." >&2
         return 1
     fi
     mapfile -t servicios < <(printf '%s\n' "$lista_servicios")

@@ -1003,26 +1003,48 @@ verificar_secretos_de_stripe() {
 
 # Guion que guarda los logs de los contenedores en un fichero del VPS.
 VOLCADO_LOGS_GUION="${VOLCADO_LOGS_GUION:-/opt/talveg/deploy/volcado-logs.sh}"
+# Techo de cada llamada a Docker del diagnóstico: quien llama tiene el cerrojo.
+TECHO_DIAGNOSTICO_S="${TECHO_DIAGNOSTICO_S:-30}"
 
 # Relevo fallido (la versión nueva no quedó sirviendo). Todo lo que este guion
-# escribe llega al log del run de deploy.yml, que es PÚBLICO: aquí solo sale el
-# estado de cada contenedor (nombre, estado y la columna Status de Docker, que
-# lleva la salud: «Up 2 minutes (unhealthy)», «Exited (1) …»; sin variables de
-# entorno, imagen ni orden de arranque) y la ruta del volcado
-# de sus logs, que deploy/volcado-logs.sh deja en un fichero 0600 del VPS.
-# Nunca `docker logs` directo aquí: la app, la base de datos y Caddy registran
-# datos de Trabajadores de cualquier Tenant propietario y URIs con tokens de un
-# solo uso (decisión del 2026-12-06, condición c de la cabecera de deploy.yml).
-# `-a`: un contenedor que salió (el migrador, una ranura parada) también es
-# diagnóstico. Siempre devuelve 0; quien llama sale con 1 a continuación.
-# Argumentos: etiqueta del volcado y los argumentos de `docker compose`.
+# escribe llega al log del run de deploy.yml, que es PÚBLICO: aquí solo sale una
+# línea de estado por contenedor (nombre, estado, salud, código de salida y
+# reinicios, leídos con `docker inspect --format`; sin variables de entorno,
+# imagen ni orden de arranque) y la ruta del volcado de sus logs, que
+# deploy/volcado-logs.sh deja en un fichero 0600 del VPS. Nunca `docker logs`
+# directo aquí: la app, la base de datos y Caddy registran datos de
+# Trabajadores de cualquier Tenant propietario y URIs con tokens de un solo uso
+# (decisión del 2026-12-06, condición c de la cabecera de deploy.yml).
+#
+# El stderr de `docker compose` va a /dev/null: Compose carga el .env al leer
+# el proyecto y, si no lo puede interpretar (una comilla sin cerrar), cita el
+# valor en su error. `ps -a -q` (solo ids) existe en todas las versiones de
+# Compose v2, a diferencia de algunas plantillas de `ps --format`; `-a`: un
+# contenedor que salió (el migrador, una ranura parada) también es diagnóstico.
+# Siempre devuelve 0; quien llama sale con 1 a continuación.
+# Argumentos: etiqueta del volcado, contenedores que no son del proyecto y
+# también se vuelcan (el Caddy compartido, en staging; separados por espacios)
+# y los argumentos de `docker compose`.
 informar_relevo_fallido() {
-    local etiqueta="$1" nombres
-    shift
+    local etiqueta="$1" extra="$2" ids id linea nombre nombres=""
+    shift 2
     echo "=== Relevo fallido — estado de los contenedores ===" >&2
-    docker compose "$@" ps -a --format 'table {{.Name}}\t{{.State}}\t{{.Status}}' >&2 || true
-    nombres="$(docker compose "$@" ps -a --format '{{.Name}}' 2>/dev/null || true)"
-    # Sin comillas a propósito: un nombre por línea, y ninguno lleva espacios.
+    if ! ids="$(timeout "$TECHO_DIAGNOSTICO_S" docker compose "$@" ps -a -q 2>/dev/null)"; then
+        echo "(docker compose ps falló o superó ${TECHO_DIAGNOSTICO_S} s; su error no se imprime porque puede citar el .env)" >&2
+        ids=""
+    fi
+    # Sin comillas a propósito: un id o nombre por palabra, ninguno con espacios.
+    # shellcheck disable=SC2086
+    for id in $ids $extra; do
+        if ! linea="$(timeout "$TECHO_DIAGNOSTICO_S" docker inspect --format '{{.Name}} estado={{.State.Status}} salud={{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} salida={{.State.ExitCode}} reinicios={{.RestartCount}}' "$id" 2>/dev/null)"; then
+            echo "  ${id}: no se pudo inspeccionar" >&2
+            continue
+        fi
+        linea="${linea#/}"
+        echo "  $linea" >&2
+        nombre="${linea%% *}"
+        case " $nombres " in *" $nombre "*) ;; *) nombres="$nombres $nombre" ;; esac
+    done
     # shellcheck disable=SC2086
     bash "$VOLCADO_LOGS_GUION" "$etiqueta" $nombres < /dev/null >&2 \
         || echo "No se pudo ejecutar $VOLCADO_LOGS_GUION: los logs de los contenedores no se han guardado, y tampoco se imprimen aquí." >&2
@@ -1182,7 +1204,7 @@ volcar_diagnostico_si_falla() {
     # una imagen que ignora la guarda de correo: lo dice su ::error::. Ver la
     # cabecera de deploy/relevo-app.sh.
     if ! bash /opt/talveg/deploy/relevo-app.sh desplegar "$ENTORNO" "$SHA" < /dev/null; then
-        informar_relevo_fallido "${ENTORNO}-${SHA:0:7}" "${args[@]}"
+        informar_relevo_fallido "${ENTORNO}-${SHA:0:7}" "$([ "$ENTORNO" = staging ] && echo caemanager-caddy)" "${args[@]}"
         exit 1
     fi
 

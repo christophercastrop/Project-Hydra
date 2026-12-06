@@ -16,32 +16,47 @@
 # Uso: volcado-logs.sh <etiqueta> [<contenedor>...]
 #   Escribe `docker logs --tail $VOLCADO_LINEAS` de cada contenedor (su stdout
 #   y su stderr) en $DIR_VOLCADOS/<fecha UTC>-<etiqueta>-XXXXXX.log, con
-#   permisos 0600 dentro de un directorio 0700, conserva los
-#   $VOLCADOS_RETENIDOS ficheros más recientes de ese directorio y borra el
-#   resto (solo ficheros regulares con la forma de nombre de este guion, sin
-#   bajar a subdirectorios). Por su stdout sale SOLO la ruta y cómo leerla,
-#   nunca una línea de los logs.
+#   permisos 0600 dentro de un directorio 0700 del usuario que lo ejecuta (root
+#   en el VPS). Cada `docker logs` tiene un techo de $VOLCADO_TECHO_S segundos:
+#   quien llama tiene tomado el cerrojo de despliegue. Si el volcado quedó
+#   completo, conserva los $VOLCADOS_RETENIDOS más recientes y borra el resto
+#   (solo ficheros regulares con la forma de nombre de este guion, sin bajar a
+#   subdirectorios). Por su stdout sale SOLO la ruta y cómo leerla, o un aviso
+#   de que no se pudo guardar; nunca una línea de los logs.
 #
 #   Siempre sale con 0: quien llama ya está fallando y un volcado que no se
-#   pudo escribir no debe cambiar su resultado. Si no se puede crear el fichero,
-#   lo dice y no vuelca nada (en ningún caso cae al stdout).
+#   pudo escribir no debe cambiar su resultado.
 #
 # Variables (con sus valores reales por defecto; los tests las sustituyen):
-# DIR_VOLCADOS, VOLCADOS_RETENIDOS, VOLCADO_LINEAS.
+# DIR_VOLCADOS, VOLCADOS_RETENIDOS, VOLCADO_LINEAS, VOLCADO_TECHO_S.
 
+set +e
 set -uo pipefail
 
 DIR_VOLCADOS="${DIR_VOLCADOS:-/var/log/talveg/despliegues}"
 VOLCADOS_RETENIDOS="${VOLCADOS_RETENIDOS:-20}"
 VOLCADO_LINEAS="${VOLCADO_LINEAS:-300}"
+VOLCADO_TECHO_S="${VOLCADO_TECHO_S:-60}"
+
+# Entero positivo en base 10 (`08` no es octal, `00` no vale) o el valor por
+# defecto: un valor raro no puede convertir la rotación en «borrar todo».
+entero_positivo() {
+    local valor="$1" defecto="$2"
+    case "$valor" in ''|*[!0-9]*) echo "$defecto"; return ;; esac
+    [ "${#valor}" -le 6 ] || { echo "$defecto"; return; }
+    valor=$(( 10#$valor ))
+    [ "$valor" -gt 0 ] && echo "$valor" || echo "$defecto"
+}
 
 # Conserva los $VOLCADOS_RETENIDOS más recientes. El nombre empieza por la
 # fecha UTC en formato fijo, así que el orden de nombre es el cronológico.
 # `-type f` no sigue enlaces simbólicos y `-maxdepth 1` no baja de nivel: el
-# borrado no sale del directorio ni toca nada que no haya creado este guion.
+# borrado no sale del directorio ni toca nada que no tenga la forma exacta de
+# nombre de este guion. El fichero recién creado no se borra nunca.
 rotar_volcados() {
     local actual="$1" viejo
-    find "$DIR_VOLCADOS" -mindepth 1 -maxdepth 1 -type f -name '[0-9]*T[0-9]*Z-*.log' -printf '%f\n' 2>/dev/null \
+    find "$DIR_VOLCADOS" -mindepth 1 -maxdepth 1 -type f -regextype posix-extended \
+        -regex '.*/[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9._-]+-[A-Za-z0-9]{6}\.log' -printf '%f\n' 2>/dev/null \
         | LC_ALL=C sort -r | tail -n "+$(( VOLCADOS_RETENIDOS + 1 ))" \
         | while IFS= read -r viejo; do
             [ "$DIR_VOLCADOS/$viejo" = "$actual" ] && continue
@@ -50,36 +65,54 @@ rotar_volcados() {
     return 0
 }
 
+# El directorio tiene que ser una ruta canónica (ningún componente es un enlace
+# simbólico), del usuario que ejecuta y quedar en 0700.
+preparar_directorio() {
+    # Antes de crear nada (mkdir -p seguiría un padre simbólico) y después.
+    [ "$(readlink -m -- "$DIR_VOLCADOS" 2>/dev/null)" = "$DIR_VOLCADOS" ] || return 1
+    mkdir -p -- "$DIR_VOLCADOS" 2>/dev/null || return 1
+    [ "$(readlink -f -- "$DIR_VOLCADOS" 2>/dev/null)" = "$DIR_VOLCADOS" ] || return 1
+    [ -d "$DIR_VOLCADOS" ] && [ ! -L "$DIR_VOLCADOS" ] || return 1
+    [ "$(stat -c '%u' -- "$DIR_VOLCADOS" 2>/dev/null)" = "$(id -u)" ] || return 1
+    chmod 700 -- "$DIR_VOLCADOS" 2>/dev/null
+}
+
 volcar_logs_en_vps() {
-    local etiqueta="${1:-sin-etiqueta}" fichero contenedor
+    local etiqueta="${1:-sin-etiqueta}" fichero contenedor completo=1
     [ "$#" -gt 0 ] && shift
     etiqueta="${etiqueta//[^A-Za-z0-9._-]/_}"
-    case "$VOLCADOS_RETENIDOS" in ''|*[!0-9]*|0) VOLCADOS_RETENIDOS=20 ;; esac
-    case "$VOLCADO_LINEAS" in ''|*[!0-9]*|0) VOLCADO_LINEAS=300 ;; esac
+    VOLCADOS_RETENIDOS="$(entero_positivo "$VOLCADOS_RETENIDOS" 20)"
+    VOLCADO_LINEAS="$(entero_positivo "$VOLCADO_LINEAS" 300)"
+    VOLCADO_TECHO_S="$(entero_positivo "$VOLCADO_TECHO_S" 60)"
 
     # umask 077: el directorio (y /var/log/talveg, si no existía) nace 0700 y el
-    # fichero 0600. El chmod cubre un directorio que ya existiera con otros
-    # permisos; un enlace simbólico en su lugar se rechaza.
+    # fichero 0600 (mktemp ya lo crea así).
     umask 077
-    if ! mkdir -p -- "$DIR_VOLCADOS" 2>/dev/null || [ -L "$DIR_VOLCADOS" ] \
-        || ! chmod 700 -- "$DIR_VOLCADOS" 2>/dev/null \
+    if ! preparar_directorio \
         || ! fichero="$(mktemp --suffix=.log -- "$DIR_VOLCADOS/$(date -u +%Y%m%dT%H%M%SZ)-${etiqueta}-XXXXXX" 2>/dev/null)"; then
         echo "No se pudo crear el fichero de volcado en $DIR_VOLCADOS: los logs de los contenedores no se han guardado, y tampoco se imprimen aquí."
         return 0
     fi
 
     if [ "$#" -eq 0 ]; then
-        echo "(sin contenedores que volcar)" >> "$fichero" 2>/dev/null
+        { echo "(sin contenedores que volcar)" >> "$fichero"; } 2>/dev/null || completo=0
     fi
     for contenedor in "$@"; do
-        {
+        # El grupo exterior calla el error de Bash si no se puede abrir el
+        # fichero; si no se abre, `docker logs` ni siquiera se ejecuta.
+        { {
             echo "=== docker logs --tail $VOLCADO_LINEAS $contenedor ==="
-            docker logs --tail "$VOLCADO_LINEAS" "$contenedor" 2>&1 || echo "(docker logs $contenedor falló)"
-        } >> "$fichero" 2>&1 < /dev/null
+            timeout "$VOLCADO_TECHO_S" docker logs --tail "$VOLCADO_LINEAS" "$contenedor" 2>&1 \
+                || echo "(docker logs $contenedor falló o superó ${VOLCADO_TECHO_S} s)"
+        } >> "$fichero" 2>&1 < /dev/null; } 2>/dev/null || completo=0
     done
 
-    rotar_volcados "$fichero"
-    echo "Logs de los contenedores guardados en el VPS, fuera de este log: $fichero (permisos 0600). Para leerlos: ssh al VPS y less $fichero"
+    if [ "$completo" = 1 ]; then
+        rotar_volcados "$fichero"
+        echo "Logs de los contenedores guardados en el VPS, fuera de este log: $fichero (permisos 0600). Para leerlos: ssh al VPS y less $fichero"
+    else
+        echo "El volcado de los logs de los contenedores quedó INCOMPLETO (¿disco lleno?) en el VPS: $fichero (permisos 0600). No se ha rotado ningún volcado anterior. Para leerlo: ssh al VPS y less $fichero"
+    fi
     return 0
 }
 
