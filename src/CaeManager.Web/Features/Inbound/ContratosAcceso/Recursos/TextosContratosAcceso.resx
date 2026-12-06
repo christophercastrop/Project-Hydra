@@ -585,6 +585,12 @@
   <data name="VincAvisoCorregir" xml:space="preserve">
     <value>Solo se vincula una vez. Para corregirlo, finaliza este contrato y da de alta otro.</value>
   </data>
+  <data name="VincAvisoCorregirEliminar" xml:space="preserve">
+    <value>Solo se vincula una vez. Para corregirlo, elimina este contrato y da de alta otro.</value>
+  </data>
+  <data name="VincAvisoCorregirRechazo" xml:space="preserve">
+    <value>Solo se vincula una vez. Si la empresa no es la correcta, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  </data>
   <data name="VincRazonSocial" xml:space="preserve">
     <value>Razón social</value>
   </data>
@@ -639,6 +645,12 @@
   <data name="VincAvisoUnaVezResto" xml:space="preserve">
     <value>Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.</value>
   </data>
+  <data name="VincAvisoUnaVezRestoEliminar" xml:space="preserve">
+    <value>Si te equivocas, tendrás que eliminar este contrato y dar de alta otro.</value>
+  </data>
+  <data name="VincAvisoUnaVezRestoRechazo" xml:space="preserve">
+    <value>Si te equivocas, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  </data>
   <data name="VincBuscando" xml:space="preserve">
     <value>Buscando la cuenta con ese CIF…</value>
   </data>
@@ -678,6 +690,12 @@
   <data name="VincYaTexto" xml:space="preserve">
     <value>Solo se vincula una vez. Si hay que corregirlo, finaliza este contrato y da de alta otro.</value>
   </data>
+  <data name="VincYaTextoEliminar" xml:space="preserve">
+    <value>Solo se vincula una vez. Si hay que corregirlo, elimina este contrato y da de alta otro.</value>
+  </data>
+  <data name="VincYaTextoRechazo" xml:space="preserve">
+    <value>Solo se vincula una vez. Si la empresa no es la correcta, la Empresa contratista puede rechazar el contrato y después se da de alta otro.</value>
+  </data>
   <data name="VincLimiteSobretitulo" xml:space="preserve">
     <value>Límite alcanzado</value>
   </data>
@@ -691,13 +709,13 @@
     <value>Prueba de nuevo más tarde.</value>
   </data>
   <data name="ToastVinculado" xml:space="preserve">
-    <value>Has vinculado con {1} el contrato de {0}. Ahora lo tiene que confirmar la Empresa contratista.</value>
+    <value>Has vinculado el contrato de {0} con {1}. Ahora lo tiene que confirmar la Empresa contratista.</value>
   </data>
   <data name="VincTextoSinVincularNeutro" xml:space="preserve">
     <value>Este contrato todavía no está unido a la cuenta de {0} en TALVEG.</value>
   </data>
   <data name="ToastVinculadoSinConfirmar" xml:space="preserve">
-    <value>Has vinculado con {1} el contrato de {0}.</value>
+    <value>Has vinculado el contrato de {0} con {1}.</value>
   </data>
   <data name="VincAtajoCaducado" xml:space="preserve">
     <value>El atajo ya no está disponible. Al vincular, TALVEG buscará la cuenta por el CIF.</value>

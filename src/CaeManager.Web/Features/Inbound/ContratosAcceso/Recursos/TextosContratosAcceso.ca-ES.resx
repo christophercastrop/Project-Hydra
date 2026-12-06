@@ -585,6 +585,12 @@
   <data name="VincAvisoCorregir" xml:space="preserve">
     <value>Només es vincula una vegada. Per corregir-ho, finalitza aquest contracte i dona&apos;n d&apos;alta un altre.</value>
   </data>
+  <data name="VincAvisoCorregirEliminar" xml:space="preserve">
+    <value>Només es vincula una vegada. Per corregir-ho, elimina aquest contracte i dona&apos;n d&apos;alta un altre.</value>
+  </data>
+  <data name="VincAvisoCorregirRechazo" xml:space="preserve">
+    <value>Només es vincula una vegada. Si l&apos;empresa no és la correcta, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  </data>
   <data name="VincRazonSocial" xml:space="preserve">
     <value>Raó social</value>
   </data>
@@ -639,6 +645,12 @@
   <data name="VincAvisoUnaVezResto" xml:space="preserve">
     <value>Si t&apos;equivoques, hauràs de finalitzar aquest contracte i donar-ne d&apos;alta un altre.</value>
   </data>
+  <data name="VincAvisoUnaVezRestoEliminar" xml:space="preserve">
+    <value>Si t&apos;equivoques, hauràs d&apos;eliminar aquest contracte i donar-ne d&apos;alta un altre.</value>
+  </data>
+  <data name="VincAvisoUnaVezRestoRechazo" xml:space="preserve">
+    <value>Si t&apos;equivoques, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  </data>
   <data name="VincBuscando" xml:space="preserve">
     <value>Cercant el compte amb aquest CIF…</value>
   </data>
@@ -678,6 +690,12 @@
   <data name="VincYaTexto" xml:space="preserve">
     <value>Només es vincula una vegada. Si s&apos;ha de corregir, finalitza aquest contracte i dona&apos;n d&apos;alta un altre.</value>
   </data>
+  <data name="VincYaTextoEliminar" xml:space="preserve">
+    <value>Només es vincula una vegada. Si s&apos;ha de corregir, elimina aquest contracte i dona&apos;n d&apos;alta un altre.</value>
+  </data>
+  <data name="VincYaTextoRechazo" xml:space="preserve">
+    <value>Només es vincula una vegada. Si l&apos;empresa no és la correcta, l&apos;Empresa contractista pot rebutjar el contracte i després se&apos;n dona d&apos;alta un altre.</value>
+  </data>
   <data name="VincLimiteSobretitulo" xml:space="preserve">
     <value>Límit assolit</value>
   </data>
@@ -691,13 +709,13 @@
     <value>Prova-ho de nou més tard.</value>
   </data>
   <data name="ToastVinculado" xml:space="preserve">
-    <value>Has vinculat amb {1} el contracte de {0}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
+    <value>Has vinculat el contracte de {0} amb {1}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
   </data>
   <data name="VincTextoSinVincularNeutro" xml:space="preserve">
     <value>Aquest contracte encara no està unit al compte de {0} a TALVEG.</value>
   </data>
   <data name="ToastVinculadoSinConfirmar" xml:space="preserve">
-    <value>Has vinculat amb {1} el contracte de {0}.</value>
+    <value>Has vinculat el contracte de {0} amb {1}.</value>
   </data>
   <data name="VincAtajoCaducado" xml:space="preserve">
     <value>La drecera ja no està disponible. En vincular, TALVEG cercarà el compte pel CIF.</value>

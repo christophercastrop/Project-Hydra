@@ -113,9 +113,9 @@
                     <dt>@Textos["VincCuenta"]</dt><dd>@Textos["VincSinVincular"]</dd>
                 }
             </dl>
-            @if (Vinculado)
+            @if (Vinculado && TextoCorregirVinculo is { } textoCorregir)
             {
-                <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAvisoCorregir"]</span></p>
+                <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@textoCorregir</span></p>
             }
         </section>
 

@@ -81,11 +81,23 @@ public partial class ContratoAccesoDetalle
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
 
     // Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
-    private bool PuedeFinalizar => Estado == EstadoContratoAcceso.Activo && _fila is { } f && f.Contrato.FechaInicio <= DiaDeNegocio.Hoy();
+    private bool PuedeFinalizar => _fila is { } f && ContratoAccesoUi.PuedeFinalizar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
-    private bool PuedeEliminar =>
-        Estado == EstadoContratoAcceso.Cancelado || (_fila is { } f && f.Contrato.FechaInicio > DiaDeNegocio.Hoy());
+    private bool PuedeEliminar => _fila is { } f && ContratoAccesoUi.PuedeEliminar(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy());
+
+    // El aviso de «solo se vincula una vez» manda a la salida que esta pantalla ofrece de verdad en el estado del contrato; con el
+    // contrato cerrado no se enseña (no hay nada que corregir).
+    private string? TextoCorregirVinculo => _fila is { } f
+        ? ContratoAccesoUi.SalidaParaCorregir(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy()) switch
+        {
+            SalidaDeCorreccion.Finalizar => Textos["VincAvisoCorregir"].Value,
+            SalidaDeCorreccion.Eliminar => Textos["VincAvisoCorregirEliminar"].Value,
+            SalidaDeCorreccion.Rechazo => Textos["VincAvisoCorregirRechazo"].Value,
+            SalidaDeCorreccion.Ninguna => Textos["VincAvisoUnaVez"].Value,
+            _ => (string?)null,
+        }
+        : null;
 
     private string IconoPestana => _pestanaActiva switch
     {
@@ -199,6 +211,10 @@ public partial class ContratoAccesoDetalle
         }
     }
 
+    // Los Commands de vincular piden GestionarInbound (lado de gestión y rol con escritura, IAutorizacionInbound). La pantalla no tiene
+    // forma de preguntar esa capacidad sin una Query nueva, y las demás pantallas de Inbound resuelven la visibilidad con SoloConEscritura:
+    // quien ve esta ficha ya pasó LeerInbound (la Query devuelve null sin ella), así que el rol con escritura es lo que le falta a GestionarInbound.
+    // Es un filtro de presentación: la barrera es la del Command.
     private Task<bool> PuedeEscribirAsync() => SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
 
     /// <summary>

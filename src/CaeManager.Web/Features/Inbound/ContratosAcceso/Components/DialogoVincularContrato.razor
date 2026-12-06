@@ -28,7 +28,7 @@
                         <dt>@Textos["VincEsteContrato"]</dt><dd>@DatosContrato</dd>
                         <dt>@Textos["VincComoEn"]</dt><dd>@DatosReferencia</dd>
                     </dl>
-                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @Textos["VincAvisoUnaVezResto"]</span></p>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @RestoUnaVez</span></p>
                     <div><Boton Variante="VarianteBoton.Fantasma" Deshabilitado="Ocupado" OnClick="BuscarPorCif">@Textos["VincBotonBuscarPorCif"]</Boton></div>
                     <AvisoFormulario Mensaje="@MensajeError" EnPanel="true" />
                     break;
@@ -42,7 +42,7 @@
                     <dl class="inbound-vinculo-datos">
                         <dt>@Textos["VincEmpresaContratista"]</dt><dd>@Empresa</dd>
                     </dl>
-                    <p>@Textos["VincYaTexto"]</p>
+                    <p>@TextoYaVinculado</p>
                     break;
 
                 case Fase.Limite:
@@ -58,7 +58,7 @@
                         <dt>@Textos["VincVigencia"]</dt><dd>@Vigencia</dd>
                     </dl>
                     <p class="inbound-secundario">@Textos["VincExplicacion"]</p>
-                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @Textos["VincAvisoUnaVezResto"]</span></p>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @RestoUnaVez</span></p>
                     @if (_atajoCaducado)
                     {
                         <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAtajoCaducado"]</span></p>
@@ -153,6 +153,28 @@
         _referencia is { } r
             ? $"{_centroReferencia ?? Textos["CentroNoDisponible"].Value} · {ContratoAccesoUi.Rango(r.FechaInicio, r.FechaFin, Textos)}"
             : string.Empty;
+
+    // La salida para corregir un vínculo equivocado es la que la ficha ofrece de verdad en el estado del contrato (finalizar, eliminar o,
+    // si espera la confirmación y no tiene ninguna de las dos, el rechazo de la Empresa contratista): el texto no promete otra.
+    private SalidaDeCorreccion Salida => Fila is { } f
+        ? ContratoAccesoUi.SalidaParaCorregir(f.Contrato.Estado, f.Contrato.FechaInicio, DiaDeNegocio.Hoy())
+        : SalidaDeCorreccion.Ninguna;
+
+    private string? RestoUnaVez => Salida switch
+    {
+        SalidaDeCorreccion.Finalizar => Textos["VincAvisoUnaVezResto"].Value,
+        SalidaDeCorreccion.Eliminar => Textos["VincAvisoUnaVezRestoEliminar"].Value,
+        SalidaDeCorreccion.Rechazo => Textos["VincAvisoUnaVezRestoRechazo"].Value,
+        _ => null,
+    };
+
+    private string TextoYaVinculado => Salida switch
+    {
+        SalidaDeCorreccion.Finalizar => Textos["VincYaTexto"].Value,
+        SalidaDeCorreccion.Eliminar => Textos["VincYaTextoEliminar"].Value,
+        SalidaDeCorreccion.Rechazo => Textos["VincYaTextoRechazo"].Value,
+        _ => Textos["VincAvisoUnaVez"].Value,
+    };
 
     private string? MensajeError => _hayError ? $"{Textos["VincErrorTitulo"]}. {Textos["VincErrorTexto"]}" : null;
 
@@ -272,8 +294,14 @@
     // mensaje técnico del Command. Ninguno cambia el contrato.
     private async Task MostrarResultadoAsync(Error error)
     {
-        if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
+        if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia) && _fase != Fase.Atajo)
             _fase = Fase.SinCoincidencia;
+        else if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
+        {
+            // El atajo no busca por CIF: «sin coincidencia» es que la cuenta de la referencia ya no es elegible, y «no hay ninguna cuenta
+            // con el CIF» sería falso. Se trata como un atajo caducado y se cae a la búsqueda por CIF, que es la que decide.
+            CaducarAtajo();
+        }
         else if (error.Equals(VinculoTenantContratistaErrores.YaVinculado))
             _fase = Fase.YaVinculado;
         else if (error.Equals(CotejoCifErrores.LimiteSuperado))
@@ -281,14 +309,19 @@
         else if (error.Equals(VincularComoEnContratoCommandHandler.SinReferencia))
         {
             // La referencia dejó de valer (otra persona la cambió): se vincula por CIF, y el diálogo lo dice para que no sorprenda.
-            _referencia = null;
-            _atajoCaducado = true;
-            _fase = Fase.Confirmar;
+            CaducarAtajo();
         }
         else
         {
             _hayError = true;
             await OnFallo.InvokeAsync();
         }
+    }
+
+    private void CaducarAtajo()
+    {
+        _referencia = null;
+        _atajoCaducado = true;
+        _fase = Fase.Confirmar;
     }
 }
