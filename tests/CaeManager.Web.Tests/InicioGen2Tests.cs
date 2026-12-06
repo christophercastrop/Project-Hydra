@@ -19,6 +19,11 @@ using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Components.Inicio;
+using CaeManager.Web.Features.Inbound.TenantTec.Components;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using CaeManager.Web.Components.Workspace;
 using CaeManager.Web.Features.Bandeja.Components;
 using CaeManager.Web.Features.Dashboard.Pages;
@@ -101,6 +106,122 @@ public class InicioGen2Tests : BunitContext
         cut.FindAll(".dashboard-resumen").Should().NotBeEmpty();
     }
 
+    // ------------------------------------------------ punto de extensión del Inicio (ADR-013, opción a)
+
+    private sealed class SondaDeInicio : ComponentBase
+    {
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder b)
+        {
+            b.OpenElement(0, "p");
+            b.AddAttribute(1, "class", "sonda-de-inicio");
+            b.AddContent(2, "sonda");
+            b.CloseElement();
+        }
+    }
+
+    private sealed class SondaQueLanza : ComponentBase
+    {
+        protected override void OnInitialized() => throw new InvalidOperationException("componente caído (simulado)");
+    }
+
+    private sealed class AvisosDePrueba(params AvisoContratoTec[] avisos) : IAvisoContratoTenantTec
+    {
+        public bool Disponible => true;
+
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
+
+        public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+            Task.FromResult(ResultadoAccionTec.Hecho);
+    }
+
+    private static AvisoContratoTec AvisoPendiente() =>
+        new(Guid.NewGuid(), "Logística Delta Sur S.A.", "LD", null, null, 2, null, "Desde el 01/12/2026", null, null, [], null, null);
+
+    private void RegistrarAviso(params AvisoContratoTec[] avisos)
+    {
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDePrueba(avisos));
+        Services.AddLogging();
+        Services.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), 100));
+    }
+
+    private static IEnumerable<IElement> DialogosDelAviso(IRenderedComponent<Inicio> cut) =>
+        cut.FindAll("[role=dialog]").Where(d => d.TextContent.Contains("Logística Delta Sur S.A."));
+
+    [Fact]
+    public void Con_un_aviso_pendiente_el_Inicio_pinta_el_aviso_de_contrato_nuevo_sobre_su_contenido()
+    {
+        RegistrarAviso(AvisoPendiente());
+
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.Administrador);
+
+        DialogosDelAviso(cut).Should().ContainSingle();
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el aviso se suma al Inicio, no lo sustituye");
+    }
+
+    [Fact]
+    public void Sin_avisos_o_con_otro_papel_el_Inicio_no_cambia()
+    {
+        RegistrarAviso();
+
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.GestorCae);
+
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("control positivo: el Inicio se pintó");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_componente_registrado_que_lanza_deja_el_resto_del_Inicio_y_a_los_demas_componentes_pintados()
+    {
+        Services.AddSingleton(new ComponenteDeInicio(typeof(SondaQueLanza), 10));
+        Services.AddSingleton(new ComponenteDeInicio(typeof(SondaDeInicio), 20));
+        Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());
+
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
+
+        cut.FindAll("[data-limite-errores]").Should().HaveCount(1, "solo el componente caído se sustituye por el aviso de región");
+        cut.FindAll(".sonda-de-inicio").Should().ContainSingle("el componente siguiente sigue pintado");
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el resto del Inicio sigue pintado");
+    }
+
+    [Fact]
+    public void Los_componentes_registrados_se_pintan_por_Orden_y_sin_registrados_el_Inicio_no_pinta_nada_mas()
+    {
+        var sin = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
+        sin.FindAll(".sonda-de-inicio").Should().BeEmpty("control: sin registrados no hay nada que pintar");
+    }
+
+    [Fact]
+    public void Los_componentes_registrados_se_pintan_de_menor_a_mayor_Orden_con_independencia_del_registro()
+    {
+        Services.AddSingleton(new ComponenteDeInicio(typeof(SondaDeInicio), 20));
+        Services.AddSingleton(new ComponenteDeInicio(typeof(OtraSondaDeInicio), 5));
+
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
+
+        cut.FindAll(".sonda-de-inicio, .otra-sonda-de-inicio").Select(e => e.ClassList.First())
+            .Should().Equal("otra-sonda-de-inicio", "sonda-de-inicio");
+    }
+
+    private sealed class OtraSondaDeInicio : ComponentBase
+    {
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder b)
+        {
+            b.OpenElement(0, "p");
+            b.AddAttribute(1, "class", "otra-sonda-de-inicio");
+            b.CloseElement();
+        }
+    }
+
+    private sealed class AlertaMudaDeInicio : IAlertaOperativa
+    {
+        public void Emitir(string mensaje, NivelAlertaOperativa nivel) { }
+        public void CapturarExcepcion(Exception excepcion) { }
+        public void DejarMigaDePan(string mensaje) { }
+        public IDisposable IniciarAmbitoDeCaptura() => new Nada();
+        private sealed class Nada : IDisposable { public void Dispose() { } }
+    }
     // ------------------------------------------------ anillo: sin datos y bloqueos (P2.4)
 
     [Theory]

@@ -6,12 +6,14 @@
 @* El aviso de contrato nuevo (PLAN-B09 § aviso de contrato nuevo). Enseña uno a uno los Tenants TCE que esperan la
    confirmación del par; al confirmar uno pasa al siguiente, y «Más tarde» los deja para la próxima vez que se cargue.
    Quién lo recibe no se decide aquí: la Query solo da avisos al Administrador con cuenta del propio Tenant TEC (B9-2), y a
-   cualquier otro una lista vacía (o un fallo que el adaptador traduce a «sin avisos»), así que no se enseña nada. Lo engancha Requerimientos,
-   no Inicio: Inicio es del módulo Outbound y la arista Outbound -> Inbound está cerrada (ADR-013). Sin @key: tras una
+   cualquier otro una lista vacía (o un fallo que el adaptador traduce a «sin avisos»), así que no se enseña nada. Lo engancha el Inicio
+   por el punto de extensión del Núcleo (ComponenteDeInicio, registrado en InboundServicios): Inicio es del módulo Outbound y la
+   arista Outbound -> Inbound está cerrada (ADR-013). Un componente embebido no pasa por el [Authorize] de una página: la barrera es
+   la autoridad de la Query. Sin @key: tras una
    confirmación con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@(_visible && !Suprimido)" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@_visible"VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
 }
 
 @code {
@@ -19,12 +21,6 @@
     private int _indice;
     private bool _visible;
     private bool _respondido;
-
-    /// <summary>
-    /// Oculta el aviso sin desmontarlo, por ejemplo mientras la página tiene abierto otro diálogo: al volver se conserva
-    /// lo leído y el «Más tarde», sin repetir la Query.
-    /// </summary>
-    [Parameter] public bool Suprimido { get; set; }
 
     protected override async Task OnInitializedAsync()
     {

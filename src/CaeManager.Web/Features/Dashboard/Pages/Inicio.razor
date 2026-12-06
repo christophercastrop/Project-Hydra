@@ -3,6 +3,7 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize]
 @attribute [CaeManager.Web.Services.Autorizacion.AbiertaConPapelInbound]
+@using CaeManager.Web.Components.Inicio
 @using CaeManager.Web.Features.Bandeja
 @using CaeManager.Web.Features.Bandeja.Components
 @using CaeManager.Web.Features.Dashboard.Components
@@ -389,4 +390,8 @@
         }
     }
 </div>
+
+@* Punto de extensión del Núcleo: lo que cada módulo registra para el Inicio (el aviso de contrato nuevo, por ejemplo). Va
+   fuera de las ramas de arriba para que salga también con el panel cargando o en error. *@
+<ComponentesDeInicio />
 </LimiteDeErrores>

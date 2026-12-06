@@ -1,0 +1,11 @@
+@inject IEnumerable<ComponenteDeInicio> Registrados
+
+@* Pinta los componentes que los módulos registran para el Inicio (ComponenteDeInicio). Cada uno va dentro de su propio
+   LimiteDeErrores: uno que lanza al pintar o al cargar se sustituye por el aviso de región y no tumba el resto del Inicio.
+   Sin ningún componente registrado no pinta nada. OrderBy es estable: a igual Orden, el de registro. *@
+@foreach (var componente in Registrados.OrderBy(c => c.Orden))
+{
+    <LimiteDeErrores>
+        <DynamicComponent Type="componente.Componente" />
+    </LimiteDeErrores>
+}
