@@ -447,6 +447,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         cut.FindAll(".pulso-negocio").Should().ContainSingle();
         TextoPagina(cut).Should().NotContainEquivalentOf("automáticas").And.NotContainEquivalentOf("Automáticas vs manuales");
         CatalogoKpis.Todos.Select(k => k.Codigo).Should().NotContain("ia.automatico-vs-manual");
+        CatalogoKpis.Todos.Where(k => k.Categoria is CategoriaKpi.Ia or CategoriaKpi.Operativa or CategoriaKpi.Friccion)
+            .Should().OnlyContain(k => k.AlcanceTemporal == AlcanceTemporalKpi.Periodo, "por eso ninguna tarjeta de la pantalla lleva rótulo de alcance");
     }
 
     [Fact]
