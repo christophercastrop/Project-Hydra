@@ -78,16 +78,18 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         if (revision is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
+        // El alcance va antes que cualquier otra respuesta: una revisión fuera de la cartera del Gestor CAE responde
+        // «no encontrada», sin decir si ya se gestionó, si tiene fecha o de quién es el documento.
+        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        if (documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
+            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
+
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
 
         if (revision.FechaEmisionDetectada is null)
             return Result.Fallo(Error.Crear(
                 "RevisionIa.SinFechaDetectada", "La IA no detectó una fecha de emisión que aplicar — corrige el documento a mano."));
-
-        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
-        if (documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
-            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
         // El historial es inmutable: la lectura de la IA sobre un documento que otro ya sustituyó no se aplica.
         if (!DocumentoOperativo.Es(documento))

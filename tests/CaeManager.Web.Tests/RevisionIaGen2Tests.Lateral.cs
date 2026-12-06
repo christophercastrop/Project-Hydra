@@ -327,7 +327,7 @@ public partial class RevisionIaGen2Tests
 
     /// <summary>
     /// Ningún Documento de Trabajador entra en «Confirmar todos» mientras no exista un cotejo del titular del documento con
-    /// el Trabajador (decisión de Chris, 2026-12-05), aunque tenga 99 %, fecha detectada y ninguna alerta. El de Empresa que
+    /// el Trabajador (decisión de Chris, 2026-12-06), aunque tenga 99 %, fecha detectada y ninguna alerta. El de Empresa que
     /// cumple lo mismo sí entra, como siempre.
     /// </summary>
     [Fact]

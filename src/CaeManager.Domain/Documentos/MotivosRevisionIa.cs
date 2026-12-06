@@ -19,8 +19,9 @@ namespace CaeManager.Domain.Documentos;
 /// demás motivos para que el recorte a <see cref="RevisionIaDocumento.LongitudMaximaMotivo"/> no se las lleve.
 ///
 /// <b>Revisiones pendientes anteriores a esta regla.</b> Se reconocen las que ya llevan estos textos, que no cambiaron al
-/// pasar al catálogo. No las de lectura parcial: se crearon sin esa marca y no hay backfill, así que siguen siendo
-/// aceptables en bloque hasta que se reprocesen. Cambiar el texto de una alerta deja de reconocer las pendientes con el
+/// pasar al catálogo. No las de lectura parcial: se crearon sin esa marca y no hay backfill, así que el motivo no las
+/// saca del bloque hasta que se reprocesen. En la práctica tampoco entran: la lectura parcial solo la calcula la
+/// verificación de Documentos de Trabajador, y esos no entran en bloque (párrafo anterior). Cambiar el texto de una alerta deja de reconocer las pendientes con el
 /// texto antiguo; por eso los literales persistidos están fijados a mano en <c>MotivosRevisionIaTests</c>.
 /// </summary>
 public static class MotivosRevisionIa

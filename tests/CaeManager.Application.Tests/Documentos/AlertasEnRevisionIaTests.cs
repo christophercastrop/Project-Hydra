@@ -186,6 +186,26 @@ public class AlertasEnRevisionIaTests
         resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
     }
 
+    /// <summary>
+    /// El alcance se comprueba antes que el estado de la revisión: fuera de la cartera del Gestor CAE, una revisión ya
+    /// gestionada responde «no encontrada», igual que una pendiente. Con acceso, la misma revisión responde «ya gestionada»
+    /// (control positivo: la diferencia la pone solo el alcance).
+    /// </summary>
+    [Theory]
+    [InlineData(false, "RevisionIa.NoEncontrada")]
+    [InlineData(true, "RevisionIa.YaResuelta")]
+    public async Task Una_revision_ya_gestionada_solo_dice_que_lo_esta_a_quien_tiene_alcance(bool conAlcance, string codigoEsperado)
+    {
+        var escenario = new Escenario();
+        var (_, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
+        revision.Resolver();
+
+        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: conAlcance, trabajadorIdsVisibles: [])).Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigoEsperado);
+    }
+
     [Fact]
     public void La_lectura_parcial_se_persiste_como_motivo_con_las_paginas_sin_leer_y_cuenta_como_alerta()
     {
