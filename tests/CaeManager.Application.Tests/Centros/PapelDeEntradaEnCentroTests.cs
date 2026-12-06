@@ -491,6 +491,8 @@ public class PapelDeEntradaEnCentroTests
             Anotar("SubcontratasParaGestion", interno.ObtenerSubcontrataIdsParaGestionAsync(cancellationToken));
         public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) =>
             Anotar("SubcontrataEliminadaParaGestion", interno.SubcontrataEliminadaParaGestionVisibleAsync(subcontrataId, cancellationToken));
+        public Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default) =>
+            Anotar("VehiculoEliminadoVisible", interno.VehiculoEliminadoVisibleAsync(empresaId, empresaSubcontratistaId, cancellationToken));
         public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
             Anotar("TrabajadoresVisibles", interno.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken));
         public Task<IReadOnlyList<Guid>?> ObtenerVehiculoIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
