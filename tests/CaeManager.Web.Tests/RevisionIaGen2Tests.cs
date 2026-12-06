@@ -33,6 +33,9 @@ public partial class RevisionIaGen2Tests : BunitContext
         public Func<CorregirRevisionIaDocumentoCommand, Result>? AlCorregir { get; set; }
         public Func<AceptarDeteccionesIaEnBloqueCommand, Result<ResultadoAceptacionEnBloque>>? AlAceptarEnBloque { get; set; }
 
+        /// <summary>Si el visor puede abrir el archivo de la revisión; por defecto, sí.</summary>
+        public Func<ComprobarArchivoRevisionIaQuery, bool>? AlComprobarArchivo { get; set; }
+
         public async Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
@@ -44,6 +47,7 @@ public partial class RevisionIaGen2Tests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerRevisionesIaPendientesQuery => Revisiones,
+                ComprobarArchivoRevisionIaQuery c => AlComprobarArchivo?.Invoke(c) ?? true,
                 AplicarDeteccionIaDocumentoCommand c => AlAplicar?.Invoke(c) ?? Result.Exito(),
                 ResolverRevisionIaDocumentoCommand c => AlResolver?.Invoke(c) ?? Result.Exito(),
                 CorregirRevisionIaDocumentoCommand c => AlCorregir?.Invoke(c) ?? Result.Exito(),

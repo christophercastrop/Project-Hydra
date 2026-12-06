@@ -101,12 +101,18 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         new MediadorDirecto(new AplicarDeteccionIaDocumentoCommandHandler(
             new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext), _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: [_visible.Id]), _dbContext,
-            new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext)),
+            new CurrentUserServiceFalso(usuarioId: _usuarioId), new AlmacenamientoConPdfMinimoFalso(), new PublisherFalso(), _dbContext)),
         new DescarteDeContexto(_dbContext), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
+
+    /// <summary>
+    /// La clave de archivo de los Documentos sembrados: el almacén falso abre cualquiera, porque la aceptación exige que el
+    /// archivo se pueda abrir (sin archivo visible no hay «Aceptar»; esa regla la prueban los tests unitarios).
+    /// </summary>
+    private const string ArchivoDePrueba = "lectura-ia.pdf";
 
     private Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarAsync(
         Trabajador titular, TipoDocumento tipo, string motivo = "Confianza baja") =>
-        SembrarAsync(Documento.DeTrabajador(titular.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca), tipo, motivo);
+        SembrarAsync(Documento.DeTrabajador(titular.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba), tipo, motivo);
 
     /// <summary>
     /// Un Documento de Empresa: un Documento de Trabajador no entra en bloque mientras no exista un cotejo del titular del
@@ -114,7 +120,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     /// </summary>
     private Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarDeEmpresaAsync(
         TipoDocumento tipo, string motivo = "Confianza baja") =>
-        SembrarAsync(Documento.DeEmpresa(_empresa.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca), tipo, motivo);
+        SembrarAsync(Documento.DeEmpresa(_empresa.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba), tipo, motivo);
 
     private async Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarAsync(
         Documento documento, TipoDocumento tipo, string motivo)
@@ -232,7 +238,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     public async Task Un_documento_ya_sustituido_falla_en_el_bloque_y_no_se_toca()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var historial = Documento.DeEmpresa(_empresa.Id, _tipoEmpresaAutomatico.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca);
+        var historial = Documento.DeEmpresa(_empresa.Id, _tipoEmpresaAutomatico.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         var vigente = historial.NuevoDelMismoTitular(DiaDeNegocio.Hoy().AddDays(-3), VigenciaDocumento.NoCaduca, null, null, AutorVersionDocumento.Desconocido);
         _dbContext.Documentos.AddRange(historial, vigente);
         historial.SustituirPor(vigente, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);

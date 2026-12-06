@@ -4,6 +4,7 @@ using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.DocumentosIa;
 using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.TiposDocumento;
@@ -49,6 +50,9 @@ public class AlertasEnRevisionIaTests
         public AprobacionesFalsas Aprobaciones { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
 
+        /// <summary>El almacén del Tenant: cada Documento sembrado guarda aquí su archivo, salvo que se pida lo contrario.</summary>
+        public FileStorageServiceFalso Almacen { get; } = new();
+
         public Escenario() => _tipos.ListaTiposDocumento.Add(_tipo);
 
         /// <summary>
@@ -56,14 +60,25 @@ public class AlertasEnRevisionIaTests
         /// titular del documento con el Trabajador (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>),
         /// así que las pruebas de las alertas necesitan uno que sí pueda entrar.
         /// </summary>
+        /// <param name="archivo">
+        /// <see cref="ArchivoSembrado.EnAlmacen"/> por defecto; <see cref="ArchivoSembrado.FueraDelAlmacen"/> deja una clave que
+        /// el almacén no tiene (el visor responde 404) y <see cref="ArchivoSembrado.SinClave"/>, un Documento sin archivo.
+        /// </param>
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
-            string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false)
+            string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
+            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen)
         {
+            var archivoUrl = archivo switch
+            {
+                ArchivoSembrado.EnAlmacen => Almacen.GuardarAsync(new MemoryStream("%PDF-1.4\n%%EOF"u8.ToArray()), "lectura.pdf").Result,
+                ArchivoSembrado.FueraDelAlmacen => "no-esta-en-el-almacen.pdf",
+                _ => null
+            };
             var documento = deTrabajador
-                ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
+                ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl)
                 : deVehiculo
-                    ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
-                    : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
+                    ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl)
+                    : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl);
             Documentos.Agregar(documento);
             var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
             Revisiones.Agregar(revision);
@@ -73,7 +88,7 @@ public class AlertasEnRevisionIaTests
         public AplicarDeteccionIaDocumentoCommandHandler Individual(IAlcanceDatosService? alcance = null) => new(
             Revisiones, Documentos, Aprobaciones, new AuditoriaExtraccionIaRepositorioFalso(), _tipos,
             alcance ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
-            new PublisherFalso(), UnitOfWork);
+            Almacen, new PublisherFalso(), UnitOfWork);
 
         public AceptarDeteccionesIaEnBloqueCommandHandler Bloque() => new(
             new MediadorDirecto(Individual()), new DescarteFalso(), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
@@ -173,6 +188,71 @@ public class AlertasEnRevisionIaTests
         revision.Resuelta.Should().BeTrue();
         documento.FechaEmision.Should().Be(FechaLeida);
         escenario.Aprobaciones.Aprobaciones.Should().ContainSingle();
+    }
+
+    public enum ArchivoSembrado { EnAlmacen, FueraDelAlmacen, SinClave }
+
+    /// <summary>
+    /// Sin archivo visible no hay «Aceptar» (decisión de Chris, 2026-12-06): si el almacén no tiene el archivo del Documento
+    /// (o el Documento no tiene archivo), la aceptación falla sin tocar el Documento, la revisión ni las aprobaciones. Con el
+    /// archivo en el almacén, la misma revisión se acepta (control positivo: la diferencia la pone solo el archivo).
+    /// </summary>
+    [Theory]
+    [InlineData(ArchivoSembrado.FueraDelAlmacen, false)]
+    [InlineData(ArchivoSembrado.SinClave, false)]
+    [InlineData(ArchivoSembrado.EnAlmacen, true)]
+    public async Task De_una_en_una_solo_se_acepta_si_el_archivo_esta_en_el_almacen(ArchivoSembrado archivo, bool aceptada)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true, archivo: archivo);
+        var emision = documento.FechaEmision;
+
+        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(aceptada);
+        revision.Resuelta.Should().Be(aceptada);
+        documento.FechaEmision.Should().Be(aceptada ? FechaLeida : emision);
+        escenario.Aprobaciones.Aprobaciones.Should().HaveCount(aceptada ? 1 : 0);
+        if (!aceptada)
+        {
+            resultado.Error.Codigo.Should().Be(CodigosRevisionIa.CodigoArchivoNoDisponible);
+            escenario.UnitOfWork.VecesGuardado.Should().Be(0, "no se guarda nada");
+        }
+    }
+
+    /// <summary>En bloque, la revisión sin archivo falla con su motivo y no tumba la que va detrás.</summary>
+    [Fact]
+    public async Task En_bloque_la_revision_sin_archivo_falla_sin_tumbar_las_demas()
+    {
+        var escenario = new Escenario();
+        var sinArchivo = escenario.Sembrar("Confianza baja (62%)", archivo: ArchivoSembrado.FueraDelAlmacen);
+        var conArchivo = escenario.Sembrar("Confianza baja (62%)");
+
+        var resultado = await escenario.Bloque().Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([sinArchivo.Revision.Id, conArchivo.Revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: la que tiene archivo se acepta");
+        resultado.Valor.Resultados.Single(r => r.RevisionId == sinArchivo.Revision.Id).CodigoError
+            .Should().Be(CodigosRevisionIa.CodigoArchivoNoDisponible);
+        sinArchivo.Revision.Resuelta.Should().BeFalse();
+        conArchivo.Revision.Resuelta.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Un Command de escritura con cartera: fuera de la Asignación de Cartera del Gestor CAE responde «no encontrada» aunque
+    /// el archivo falte, sin decir si falta (el alcance va antes que el almacén).
+    /// </summary>
+    [Fact]
+    public async Task Fuera_de_cartera_no_revela_si_el_archivo_falta()
+    {
+        var escenario = new Escenario();
+        var (_, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true, archivo: ArchivoSembrado.FueraDelAlmacen);
+
+        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [])).Handle(
+            new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        revision.Resuelta.Should().BeFalse();
     }
 
     [Fact]

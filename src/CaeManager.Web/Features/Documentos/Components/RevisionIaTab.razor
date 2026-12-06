@@ -236,20 +236,36 @@
                                 </li>
                             }
                         </ul>
-                        <p id="consecuencia-aceptar-deteccion" class="revision-ia-consecuencia">
-                            @(seleccionada.FechaEmisionDetectada is null ? Textos["RevIaSiAceptasSinFecha"] : Textos["RevIaSiAceptasConFecha"])
-                        </p>
+                        @* Sin archivo visible no hay «Aceptar» (decisión de Chris, 2026-12-06): mientras no se sabe si el visor puede
+                           abrir el archivo, tampoco; si no puede, quedan «Corregir» y «Descartar». El servidor lo vuelve a comprobar. *@
+                        var archivo = Archivo(seleccionada);
+                        var archivoDisponible = archivo == EstadoArchivo.Disponible;
+                        @if (archivoDisponible)
+                        {
+                            <p id="consecuencia-aceptar-deteccion" class="revision-ia-consecuencia">
+                                @(seleccionada.FechaEmisionDetectada is null ? Textos["RevIaSiAceptasSinFecha"] : Textos["RevIaSiAceptasConFecha"])
+                            </p>
+                        }
+                        else if (archivo is { } sinAceptar)
+                        {
+                            <p class="revision-ia-consecuencia" data-testid="revision-ia-sin-archivo">
+                                @(sinAceptar == EstadoArchivo.NoDisponible ? Textos["RevIaSinArchivo"] : Textos["RevIaArchivoSinComprobar"])
+                            </p>
+                        }
                         <div class="revision-ia-acc">
                             <SoloConEscritura>
                                 <div class="revision-ia-botones">
-                                    <Boton
-                                        class="revision-ia-boton-aceptar" aria-describedby="consecuencia-aceptar-deteccion"
-                                        Variante="VarianteBoton.Primario"
-                                        Deshabilitado="@(seleccionada.FechaEmisionDetectada is null)"
-                                        Cargando="@(_procesandoId == seleccionada.Id)"
-                                        OnClick="() => AceptarDeteccionAsync(seleccionada.Id)">
-                                        @Textos["RevIaAceptar"]
-                                    </Boton>
+                                    @if (archivoDisponible)
+                                    {
+                                        <Boton
+                                            class="revision-ia-boton-aceptar" aria-describedby="consecuencia-aceptar-deteccion"
+                                            Variante="VarianteBoton.Primario"
+                                            Deshabilitado="@(seleccionada.FechaEmisionDetectada is null)"
+                                            Cargando="@(_procesandoId == seleccionada.Id)"
+                                            OnClick="() => AceptarDeteccionAsync(seleccionada.Id)">
+                                            @Textos["RevIaAceptar"]
+                                        </Boton>
+                                    }
                                     <Boton
                                         class="revision-ia-boton-corregir"
                                         Variante="VarianteBoton.Secundario"

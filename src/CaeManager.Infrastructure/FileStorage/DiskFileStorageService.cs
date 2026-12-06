@@ -316,6 +316,14 @@ public class DiskFileStorageService : IFileStorageService
     }
 
     /// <summary>
+    /// <see cref="IFileStorageService.ExisteAsync"/>: la misma condición con la que <see cref="AbrirAsync"/> responde «no
+    /// existe» (ruta segura del Tenant activo y fichero en disco), sin reservar memoria, leer ni descifrar.
+    /// </summary>
+    public Task<bool> ExisteAsync(string identificador, CancellationToken cancellationToken = default) =>
+        Task.FromResult(ResolverRutaSegura(identificador) is { } rutaCompleta
+            && _tenantActual.TenantId is not null && File.Exists(rutaCompleta));
+
+    /// <summary>
     /// <see cref="IFileStorageService.AbrirHastaAsync"/>: el tamaño en disco (el cifrado, que nunca es menor que el claro
     /// salvo por el margen del formato) decide antes de reservar, leer o descifrar; tras descifrar, el claro se vuelve a
     /// medir contra el tope. Mismo «no existe» que <see cref="AbrirAsync"/> para otro Tenant.

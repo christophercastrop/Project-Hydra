@@ -69,7 +69,13 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
         new(new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext),
             _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]), _dbContext,
-            new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext);
+            new CurrentUserServiceFalso(usuarioId: _usuarioId), new AlmacenamientoConPdfMinimoFalso(), new PublisherFalso(), _dbContext);
+
+    /// <summary>
+    /// La clave de archivo de los Documentos sembrados: el almacén falso abre cualquiera, porque la aceptación exige que el
+    /// archivo se pueda abrir (sin archivo visible no hay «Aceptar»; esa regla la prueban los tests unitarios).
+    /// </summary>
+    private const string ArchivoDePrueba = "lectura-ia.pdf";
 
     private CorregirRevisionIaDocumentoCommandHandler CrearHandlerCorreccion(IReadOnlyList<Guid>? trabajadorIds = null) =>
         new(new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
@@ -82,7 +88,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var fechaOriginal = DiaDeNegocio.Hoy().AddYears(-1);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
@@ -110,7 +116,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     private async Task<(Documento Historial, RevisionIaDocumento Revision)> SembrarHistorialConRevisionPendienteAsync()
     {
         var fechaOriginal = DiaDeNegocio.Hoy().AddYears(-1);
-        var historial = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca);
+        var historial = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         var vigente = historial.NuevoDelMismoTitular(DiaDeNegocio.Hoy().AddDays(-3), VigenciaDocumento.NoCaduca, null, null, AutorVersionDocumento.Desconocido);
         _dbContext.Documentos.AddRange(historial, vigente);
         historial.SustituirPor(vigente, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
@@ -162,7 +168,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var fechaOriginal = DiaDeNegocio.Hoy().AddYears(-1);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
 
         var fechaDetectada = DiaDeNegocio.Hoy();
@@ -189,7 +195,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     public async Task Usa_la_fecha_de_vencimiento_detectada_cuando_el_tipo_no_calcula_vigencia_automatica()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoManual.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoManual.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
@@ -210,7 +216,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     public async Task Falla_si_la_ia_no_detecto_fecha_de_emision()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
@@ -228,7 +234,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     public async Task Falla_si_la_revision_ya_estaba_resuelta()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
@@ -248,7 +254,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     public async Task Falla_como_no_encontrada_cuando_el_trabajador_no_es_visible()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, DiaDeNegocio.Hoy(), VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
@@ -269,7 +275,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         var fechaOriginal = DiaDeNegocio.Hoy().AddYears(-1);
-        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca);
+        var documento = Documento.DeTrabajador(_trabajador.Id, _tipoConVencimientoAutomatico.Id, fechaOriginal, VigenciaDocumento.NoCaduca, ArchivoDePrueba);
         _dbContext.Documentos.Add(documento);
         var revision = RevisionIaDocumento.Crear(documento.Id, 92, "Apto médico", fechaOriginal, null, true, "Confianza baja");
         _dbContext.RevisionesIaDocumento.Add(revision);

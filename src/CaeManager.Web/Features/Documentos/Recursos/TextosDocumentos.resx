@@ -265,6 +265,12 @@
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
     <value>Al aceptar, se aplicará la fecha de emisión detectada y se recalculará el vencimiento cuando el tipo de documento lo haga automáticamente.</value>
   </data>
+  <data name="RevIaArchivoSinComprobar" xml:space="preserve">
+    <value>No hemos podido comprobar si el archivo de este documento se puede abrir y sin verlo no se acepta la lectura. Vuelve a cargar la página, corrígela a mano o descarta la lectura.</value>
+  </data>
+  <data name="RevIaSinArchivo" xml:space="preserve">
+    <value>No se puede abrir el archivo de este documento y sin verlo no se acepta la lectura. Corrígela a mano o descarta la lectura.</value>
+  </data>
   <data name="RevIaSiAceptasSinFecha" xml:space="preserve">
     <value>No se puede aceptar: la IA no detectó una fecha de emisión que aplicar. Corrígelo a mano o descarta la lectura.</value>
   </data>

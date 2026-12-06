@@ -53,6 +53,22 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     private Guid? _procesandoId;
     private Guid? _revisionIdSeleccionada;
 
+    private enum EstadoArchivo
+    {
+        Disponible,
+        NoDisponible,
+        SinComprobar
+    }
+
+    /// <summary>
+    /// Si el visor puede abrir el archivo de cada revisión ya comprobada (<see cref="ComprobarArchivoRevisionIaQuery"/>):
+    /// sin entrada, aún no se sabe. Solo con <see cref="EstadoArchivo.Disponible"/> se enseña «Aceptar». Se vacía en cada
+    /// carga de la cola.
+    /// </summary>
+    private readonly Dictionary<Guid, EstadoArchivo> _estadoArchivo = [];
+    private readonly HashSet<Guid> _comprobandoArchivo = [];
+    private int _generacionArchivo;
+
     /// <summary>Con el avance automático apagado, al terminar una revisión no se elige otra: el Gestor CAE escoge la siguiente.</summary>
     private bool _sinSeleccion;
 
@@ -211,6 +227,7 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await AjustarFocoDelDesplegableAsync();
+        await ComprobarArchivoDeLaSeleccionadaAsync();
 
         if (!firstRender || _claveAvance is null)
         {
@@ -232,6 +249,51 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         {
             // Sin almacenamiento o sin circuito: el avance sigue activado, que es el valor por defecto de D-49.
         }
+    }
+
+    /// <summary>El estado del archivo de la revisión; <c>null</c> mientras no se sabe.</summary>
+    private EstadoArchivo? Archivo(RevisionIaDocumentoDto revision) =>
+        _estadoArchivo.TryGetValue(revision.Id, out var estado) ? estado : null;
+
+    /// <summary>
+    /// Pregunta una vez por revisión seleccionada si el visor puede abrir su archivo. Falla cerrado: si la pregunta falla,
+    /// «Aceptar» no aparece (lo que queda, «Corregir» y «Descartar», no lo necesita) y se dice que no se pudo comprobar, sin
+    /// reintentar hasta la siguiente carga. Una respuesta que llega después de recargar la cola se descarta y se vuelve a
+    /// preguntar.
+    /// </summary>
+    private async Task ComprobarArchivoDeLaSeleccionadaAsync()
+    {
+        if (RevisionSeleccionada is not { } revision || _estadoArchivo.ContainsKey(revision.Id) || !_comprobandoArchivo.Add(revision.Id))
+        {
+            return;
+        }
+
+        var generacion = _generacionArchivo;
+        EstadoArchivo estado;
+        try
+        {
+            estado = await Mediator.Send(new ComprobarArchivoRevisionIaQuery(revision.Id)) ? EstadoArchivo.Disponible : EstadoArchivo.NoDisponible;
+        }
+        catch (Exception)
+        {
+            estado = EstadoArchivo.SinComprobar;
+        }
+        finally
+        {
+            _comprobandoArchivo.Remove(revision.Id);
+        }
+
+        if (_dispose)
+        {
+            return;
+        }
+
+        if (generacion == _generacionArchivo)
+        {
+            _estadoArchivo[revision.Id] = estado;
+        }
+
+        StateHasChanged();
     }
 
     private async Task CambiarAvanceAsync(bool activado)
@@ -275,6 +337,10 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
             }
 
             _revisiones = revisiones;
+
+            // El archivo puede haber vuelto al almacén (o haberse ido) entre cargas: se vuelve a preguntar.
+            _estadoArchivo.Clear();
+            _generacionArchivo++;
 
             // Un filtro que se queda sin lecturas (se resolvió la última «Manual») vuelve a «Todas»: no hay pantalla vacía con
             // la cola aún llena.

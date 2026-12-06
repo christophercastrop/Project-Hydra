@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Proyectos;
@@ -58,6 +59,7 @@ public static class CodigosRevisionIa
     public const string CodigoVigenciaARevisarIndividualmente = "RevisionIa.VigenciaARevisarIndividualmente";
     public const string CodigoAlertaARevisarIndividualmente = "RevisionIa.AlertaARevisarIndividualmente";
     public const string CodigoTitularSinCotejarARevisarIndividualmente = "RevisionIa.TitularSinCotejarARevisarIndividualmente";
+    public const string CodigoArchivoNoDisponible = "RevisionIa.ArchivoNoDisponible";
 }
 
 public class AplicarDeteccionIaDocumentoCommandHandler(
@@ -69,6 +71,7 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IProyectosQueryContext proyectosContext,
     ICurrentUserService currentUserService,
+    IFileStorageService almacenamiento,
     IPublisher publisher, IUnitOfWork unitOfWork)
     : IRequestHandler<AplicarDeteccionIaDocumentoCommand, Result>
 {
@@ -117,6 +120,15 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoVigenciaARevisarIndividualmente,
                 "La vigencia de este tipo de documento la confirma el Gestor CAE: acepta esta lectura de una en una."));
+
+        // Sin archivo visible no hay «Aceptar» (decisión de Chris, 2026-12-06): si el visor no puede abrir el archivo del
+        // Documento, nadie ha visto de quién es ni qué dice. Lo impone el servidor, en la aceptación individual y en la de
+        // bloque, y no depende de lo que enseñe la interfaz. Va la última antes de escribir porque es la única que abre el
+        // almacén.
+        if (!await ArchivoEnAlmacen.SePuedeAbrirAsync(almacenamiento, documento.ArchivoUrl, cancellationToken))
+            return Result.Fallo(Error.Crear(
+                CodigosRevisionIa.CodigoArchivoNoDisponible,
+                "No se puede abrir el archivo de este documento y sin verlo no se acepta la lectura: corrígela a mano o descártala."));
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
