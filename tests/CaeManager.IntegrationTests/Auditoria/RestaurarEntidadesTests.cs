@@ -415,6 +415,13 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using (var contexto = CrearContexto(_tenant))
         {
             var alcance = new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente());
+            var idsTrabajadoresDelTenant = await contexto.Trabajadores.Select(t => t.Id).ToListAsync();
+            var idsTrabajadoresVisibles = await alcance.ObtenerTrabajadorIdsVisiblesAsync();
+            var alcanzaElTenantEntero = await alcance.AlcanzaElTenantEnteroAsync();
+            alcanzaElTenantEntero.Should().BeTrue();
+            (idsTrabajadoresVisibles is null || idsTrabajadoresDelTenant.All(idsTrabajadoresVisibles.Contains))
+                .Should().Be(alcanzaElTenantEntero);
+
             var eliminar = new EliminarTrabajadorCommandHandler(
                 new TrabajadorRepository(contexto), new AsignacionRepository(contexto), alcance, contexto, usuario);
             var resultadoBorrado = await eliminar.Handle(new EliminarTrabajadorCommand(trabajadorId), CancellationToken.None);
@@ -440,25 +447,47 @@ public class RestaurarEntidadesTests : IAsyncLifetime
     {
         // La autoridad se comprueba por el empleador (EmpresaId) persistido,
         // no por TrabajadorVisibleAsync — mismo motivo que en Centro.
+        var gestorCaeId = Guid.NewGuid();
+        var usuario = new CurrentUserServiceFalso(gestorCaeId, Roles.GestorCae, tenantOrigenId: _tenant);
+        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
         Guid trabajadorId;
         await using (var contexto = CrearContexto(_tenant))
         {
-            var empresa = new Empresa("Empresa Trabajador Fuera De Cartera S.L.", "B87654323");
-            contexto.Empresas.Add(empresa);
+            var empresaEmpleadora = Empresa.CrearComoContraparte("Empresa empleadora fuera de cartera S.L.", "B87654323");
+            var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial de la operación S.L.", "B12345674", false, null, null);
+            contexto.Empresas.AddRange(empresaEmpleadora, clienteEmpresarial);
             await contexto.SaveChangesAsync();
 
-            var trabajador = Trabajador.DeEmpresa(empresa.Id, "Fuera", "De Cartera", "77189989B");
+            var trabajador = Trabajador.DeEmpresa(empresaEmpleadora.Id, "Fuera", "De Cartera", "77189989B");
+            var ahora = DateTime.UtcNow;
+            var operacion = AsignacionOperacion.Interna(_tenant, ServicioCae.Outbound,
+                AmbitoAsignacion.DeRelacionCliente(clienteEmpresarial.Id), ahora, null, ahora);
             contexto.Trabajadores.Add(trabajador);
+            contexto.AsignacionesOperacion.Add(operacion);
+            contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, gestorCaeId, AmbitoAsignacion.Universal, ahora, null, ahora));
             await contexto.SaveChangesAsync();
+
+            var alcance = new AlcanceDatosService(contexto, usuario, tenantActual, new SesionPrivilegiadaAusente());
+            (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().Equal(clienteEmpresarial.Id);
+            var idsTrabajadoresDelTenant = await contexto.Trabajadores.Select(t => t.Id).ToListAsync();
+            idsTrabajadoresDelTenant.Should().Contain(trabajador.Id);
+            var idsTrabajadoresVisibles = await alcance.ObtenerTrabajadorIdsVisiblesAsync();
+            var alcanzaElTenantEntero = await alcance.AlcanzaElTenantEnteroAsync();
+            alcanzaElTenantEntero.Should().BeFalse();
+            (idsTrabajadoresVisibles is null || idsTrabajadoresDelTenant.All(idsTrabajadoresVisibles.Contains))
+                .Should().Be(alcanzaElTenantEntero);
+
             trabajador.MarcarComoEliminado(Guid.NewGuid());
             await contexto.SaveChangesAsync();
             trabajadorId = trabajador.Id;
         }
 
         await using var contextoRestaurar = CrearContexto(_tenant);
-        var alcance = new AlcanceDatosServiceFalso(empresaIds: [Guid.NewGuid()]);
+        var alcanceRestaurar = new AlcanceDatosService(contextoRestaurar, usuario, tenantActual, new SesionPrivilegiadaAusente());
         var handler = new RestaurarTrabajadorCommandHandler(
-            contextoRestaurar, new TenantActualAmbiental { TenantId = _tenant }, alcance, new CaeManager.Infrastructure.Persistence.Repositories.CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
+            contextoRestaurar, tenantActual, alcanceRestaurar,
+            new CatalogoTrabajadoresEmpresaRepository(contextoRestaurar), contextoRestaurar);
 
         var resultado = await handler.Handle(new RestaurarTrabajadorCommand(trabajadorId), CancellationToken.None);
 

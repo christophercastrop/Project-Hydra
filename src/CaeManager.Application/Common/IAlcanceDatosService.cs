@@ -60,8 +60,15 @@ public interface IAlcanceDatosService
     /// piden los actos de escritura que valen para todo el Tenant y no se pueden acotar a una cartera
     /// (reabrir un mes del Cuadro de dirección, las plantillas de requisitos por Actividad o por riesgo, y
     /// Confirmar el aviso del hueco de un buzón, que la pide al Gestor CAE y al Coordinador CAE, no al
-    /// Administrador). Quien no lo cumple no ve ese agregado ni hace ese acto. La implementación por
-    /// defecto, para los dobles de prueba, se queda en el acceso total: falla cerrado.
+    /// Administrador). Quien no lo cumple no ve ese agregado ni hace ese acto.
+    /// </para>
+    /// <para>
+    /// <c>RestaurarTrabajador</c> usa esta condición como atajo de la comprobación de cartera para una fila.
+    /// Coincide con el alcance universal de la baja: <see cref="ObtenerTrabajadorIdsVisiblesAsync"/> abarca
+    /// a todos los Trabajadores del Tenant propietario por ámbito efectivo <c>SinRestriccion</c> (devuelve
+    /// <see langword="null"/>) o <c>TenantEntero</c> (devuelve todos los Ids). Con un ámbito efectivo acotado,
+    /// la restauración comprueba el empleador persistido del Trabajador eliminado.
+    /// La implementación por defecto, para los dobles de prueba, se queda en el acceso total: falla cerrado.
     /// </para>
     /// </summary>
     Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) =>
