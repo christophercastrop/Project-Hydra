@@ -22,16 +22,17 @@ public sealed class AvisoPlataformaCae
 
     /// <param name="clasificacion">Clasificación automática del Mensaje.</param>
     /// <param name="proveedor">Proveedor de plataforma CAE identificado en la clasificación.</param>
+    /// <param name="asunto">El llamador proporciona el <see cref="Conversacion.Asunto"/>.</param>
     /// <param name="cuerpoTexto">Texto plano. El llamador convierte <see cref="Mensaje.CuerpoHtml"/> y conserva los saltos entre campos.</param>
     public static AvisoPlataformaCae? Analizar(
-        ClasificacionRuidoMensaje? clasificacion, ProveedorPlataformaCae? proveedor, string? cuerpoTexto)
+        ClasificacionRuidoMensaje? clasificacion, ProveedorPlataformaCae? proveedor, string? asunto, string? cuerpoTexto)
     {
         if (clasificacion is not { EsNotificacionAutomatica: true, ProveedorPlataformaCaeId: { } proveedorId } ||
             proveedorId == Guid.Empty)
             return null;
 
         var rechazo = proveedor is { Codigo: "egestiona" } && proveedor.Id == proveedorId
-            ? ParserRechazoEGestiona.Analizar(cuerpoTexto)
+            ? ParserRechazoEGestiona.Analizar(asunto, cuerpoTexto)
             : null;
         return new AvisoPlataformaCae(clasificacion.MensajeId, clasificacion.TenantId, proveedorId, rechazo);
     }

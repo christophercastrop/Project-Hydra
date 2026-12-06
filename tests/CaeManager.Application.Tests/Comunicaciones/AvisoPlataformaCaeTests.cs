@@ -10,6 +10,7 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class AvisoPlataformaCaeTests
 {
+    private const string AsuntoRechazo = "Documento rechazado";
     private const string Documento = "A1";
     private const string Trabajador = "Persona de prueba 01";
     private const string Centro = "Centro simulado 01";
@@ -23,24 +24,28 @@ public class AvisoPlataformaCaeTests
     {
         var mensajeId = Guid.NewGuid();
 
-        AvisoPlataformaCae.Analizar(null, _eGestiona, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, false, _eGestiona.Id), _eGestiona, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, true, null), _eGestiona, Cuerpo).Should().BeNull();
-        AvisoPlataformaCae.Analizar(new(mensajeId, true, Guid.Empty), _eGestiona, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(null, _eGestiona, AsuntoRechazo, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, false, _eGestiona.Id), _eGestiona, AsuntoRechazo, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, true, null), _eGestiona, AsuntoRechazo, Cuerpo).Should().BeNull();
+        AvisoPlataformaCae.Analizar(new(mensajeId, true, Guid.Empty), _eGestiona, AsuntoRechazo, Cuerpo).Should().BeNull();
     }
 
-    [Fact]
-    public void Conserva_el_mensaje_y_su_Tenant_propietario_en_un_aviso_sin_rechazo()
+    [Theory]
+    [InlineData(MotivoRuidoMensaje.ResumenSinCambios, null, "Documentos pendientes: 2")]
+    [InlineData(MotivoRuidoMensaje.Ninguno, "Documento pendiente de validar", Cuerpo)]
+    public void Conserva_el_mensaje_y_su_Tenant_propietario_en_un_aviso_sin_rechazo(
+        MotivoRuidoMensaje motivo, string? asunto, string cuerpo)
     {
-        var clasificacion = CrearClasificacion(MotivoRuidoMensaje.ResumenSinCambios);
+        var clasificacion = CrearClasificacion(motivo);
 
-        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, "Documentos pendientes: 2");
+        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, asunto, cuerpo);
 
         Assert.NotNull(aviso);
         aviso.MensajeId.Should().Be(clasificacion.MensajeId);
         aviso.TenantId.Should().Be(_tenantId);
         aviso.ProveedorPlataformaCaeId.Should().Be(_eGestiona.Id);
         aviso.Rechazo.Should().BeNull();
+        aviso.ProponerRechazo([CrearCandidata()]).Should().BeNull();
     }
 
     [Fact]
@@ -51,7 +56,7 @@ public class AvisoPlataformaCaeTests
 
         foreach (var proveedor in new[] { otraPlataforma, _eGestiona, null })
         {
-            var aviso = AvisoPlataformaCae.Analizar(clasificacion, proveedor, Cuerpo);
+            var aviso = AvisoPlataformaCae.Analizar(clasificacion, proveedor, AsuntoRechazo, Cuerpo);
 
             Assert.NotNull(aviso);
             aviso.ProveedorPlataformaCaeId.Should().Be(otraPlataforma.Id);
@@ -59,10 +64,12 @@ public class AvisoPlataformaCaeTests
         }
     }
 
-    [Fact]
-    public void Una_acreditacion_univoca_genera_el_comando_solo_al_confirmar()
+    [Theory]
+    [InlineData(AsuntoRechazo, Cuerpo)]
+    [InlineData(null, "Estado: Rechazado\n" + Cuerpo)]
+    public void Una_acreditacion_univoca_genera_el_comando_solo_al_confirmar(string? asunto, string cuerpo)
     {
-        var aviso = AnalizarAviso(Cuerpo);
+        var aviso = AnalizarAviso(cuerpo, asunto);
         var candidata = CrearCandidata();
 
         var propuesta = aviso.ProponerRechazo([
@@ -100,7 +107,7 @@ public class AvisoPlataformaCaeTests
     public void No_propone_rechazos_si_la_clasificacion_carece_de_Tenant_propietario()
     {
         var clasificacion = new ClasificacionRuidoMensaje(Guid.NewGuid(), true, _eGestiona.Id);
-        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, Cuerpo);
+        var aviso = AvisoPlataformaCae.Analizar(clasificacion, _eGestiona, AsuntoRechazo, Cuerpo);
 
         Assert.NotNull(aviso);
         aviso.Rechazo.Should().NotBeNull();
@@ -144,9 +151,9 @@ public class AvisoPlataformaCaeTests
         aviso.ProponerRechazo([CrearCandidata()]).Should().BeNull();
     }
 
-    private AvisoPlataformaCae AnalizarAviso(string cuerpo)
+    private AvisoPlataformaCae AnalizarAviso(string cuerpo, string? asunto = AsuntoRechazo)
     {
-        var aviso = AvisoPlataformaCae.Analizar(CrearClasificacion(), _eGestiona, cuerpo);
+        var aviso = AvisoPlataformaCae.Analizar(CrearClasificacion(), _eGestiona, asunto, cuerpo);
         Assert.NotNull(aviso);
         return aviso;
     }
