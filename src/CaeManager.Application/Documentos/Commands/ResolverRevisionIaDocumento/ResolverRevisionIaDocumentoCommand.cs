@@ -37,9 +37,6 @@ public class ResolverRevisionIaDocumentoCommandHandler(
         if (revision is null)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
-        if (revision.Resuelta)
-            return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
-
         var propietario = await dbContext.Documentos
             .Where(d => d.Id == revision.DocumentoId)
             .Select(d => new { d.TrabajadorId, d.EmpresaId, d.ClienteId })
@@ -55,6 +52,10 @@ public class ResolverRevisionIaDocumentoCommandHandler(
 
         if (!visible)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
+
+        // Tras el alcance: fuera de cartera, «ya resuelta» revelaría que la revisión existe y su estado.
+        if (revision.Resuelta)
+            return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         if (usuarioId is null)
