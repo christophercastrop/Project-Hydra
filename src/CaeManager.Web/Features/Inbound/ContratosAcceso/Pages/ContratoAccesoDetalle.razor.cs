@@ -253,6 +253,9 @@ public partial class ContratoAccesoDetalle
             var empresa = _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
             if (Vinculado)
                 return Estado == EstadoContratoAcceso.PendienteDeConfirmar ? Textos["VincTextoPendiente", empresa] : Textos["VincTextoVinculado", empresa];
+            // Un contrato cerrado ya no se vincula: no habla de una acción que no existe.
+            if (!PuedeVincular)
+                return Textos["VincTextoNoVinculado", empresa];
             // Quien no puede escribir no ve el botón: la línea explica por qué (maqueta de Vincular, tablero 6).
             if (!_puedeEscribir)
                 return Textos["VincTextoSinPermiso", empresa];

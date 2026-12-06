@@ -705,4 +705,7 @@
   <data name="VincEtiquetaCif" xml:space="preserve">
     <value>el CIF</value>
   </data>
+  <data name="VincTextoNoVinculado" xml:space="preserve">
+    <value>Este contrato no está unido a la cuenta de {0} en TALVEG.</value>
+  </data>
 </root>

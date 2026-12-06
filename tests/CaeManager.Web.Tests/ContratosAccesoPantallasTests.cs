@@ -675,7 +675,19 @@ public class ContratosAccesoPantallasTests : BunitContext
     {
         var cut = DetalleSinVincular(new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Cancelado, fin: FinFuturo, vinculado: false)] });
 
-        cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("todavía no está unido").And.NotContain("no puede confirmarlo");
+        var tarjeta = cut.Find("[data-pieza=vinculo-contrato]").TextContent;
+        tarjeta.Should().Contain("no está unido").And.NotContain("todavía").And.NotContain("no puede confirmarlo").And.NotContain("Gestor CAE con permiso");
+    }
+
+    [Fact]
+    public async Task Renovar_como_secundario_de_un_contrato_Activo_sin_vincular_abre_la_renovacion_y_no_el_vinculo()
+    {
+        var cut = DetalleSinVincular(new MediadorDePrueba { Contratos = [Contrato(fin: FinFuturo, vinculado: false)] });
+
+        await cut.FindAll("button.boton-secundario").First(b => b.TextContent.Trim() == "Renovar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Renovar contrato"));
+        cut.FindAll("[data-pieza=dialogo-vincular]").Should().BeEmpty();
     }
     [Fact]
     public async Task El_menu_de_un_contrato_sin_vincular_ya_no_ofrece_Cancelar_contrato()
@@ -709,7 +721,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         var es = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
         var ca = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
         var claves = recursos.GetResourceSet(es, createIfNotExists: true, tryParents: true)!.Cast<System.Collections.DictionaryEntry>()
-            .Select(e => (string)e.Key).Where(k => k.StartsWith("Vinc", StringComparison.Ordinal) || k == "ToastVinculado").ToList();
+            .Select(e => (string)e.Key).Where(k => k.StartsWith("Vinc", StringComparison.Ordinal) || k.StartsWith("ToastVinculado", StringComparison.Ordinal)).ToList();
 
         claves.Should().HaveCountGreaterThan(30);
         foreach (var cultura in new[] { es, ca })
