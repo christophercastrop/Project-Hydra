@@ -17,6 +17,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Xunit;
 
@@ -28,7 +29,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 /// rechaza un ClienteEmpresarialId que no sea el del Centro, y el listado traduce a SQL el criterio de vigencia. Al final,
 /// las participaciones de IN-44 (varias Empresas contratistas por contrato) bajo el mismo runtime.
 /// </summary>
-public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
+public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _propietario = new("Tenant propietario del Cliente empresarial");
@@ -1099,7 +1100,7 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
 
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, SaveChangesInterceptor? interceptorDeGuardado = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
@@ -1110,6 +1111,8 @@ public class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
                 new CurrentUserServiceFalso(usuario.Value, Roles.Administrador, tenantOrigenId: tenantId), BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
+        if (interceptorDeGuardado is not null)
+            opciones.AddInterceptors(interceptorDeGuardado);
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
