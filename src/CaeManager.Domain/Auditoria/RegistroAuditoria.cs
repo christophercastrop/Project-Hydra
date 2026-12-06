@@ -181,6 +181,18 @@ public class RegistroAuditoria : EntidadConTenant
     /// <summary>Como <see cref="AccionContratoAceptado"/>, para el rechazo, que es final (<c>TR_ContratosAcceso_RechazoFinal</c>).</summary>
     public const string AccionContratoRechazado = "ContratoRechazado";
 
+    /// <summary>
+    /// El Gestor CAE del Tenant TCE confirma la asignación de un Trabajador del Tenant TEC a su contrato de acceso
+    /// (asignaciones confirmables, PR 2). La transición la hace la función <c>SECURITY DEFINER</c>
+    /// <c>app_inbound_tce_decidir_asignacion</c> sobre una fila del Tenant TEC, que no guarda quién decidió (P-4): la fila de
+    /// auditoría la escribe la Application en el Tenant TCE, en la misma transacción, con el Actor real y la vía.
+    /// <see cref="EntidadId"/> es la asignación, de otro Tenant.
+    /// </summary>
+    public const string AccionAsignacionConfirmada = "AsignacionConfirmada";
+
+    /// <summary>Como <see cref="AccionAsignacionConfirmada"/>, para el rechazo, también después de confirmar.</summary>
+    public const string AccionAsignacionRechazada = "AsignacionRechazada";
+
     public string EntidadTipo { get; private set; } = string.Empty;
     public Guid EntidadId { get; private set; }
     public string Accion { get; private set; } = string.Empty;
