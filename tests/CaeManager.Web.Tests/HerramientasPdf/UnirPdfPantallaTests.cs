@@ -560,6 +560,9 @@ public sealed class UnirPdfPantallaTests : BunitContext
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
     }
 
+    /// <summary>Tope de espera de los tests de corte: por debajo del plazo de bUnit para llamadas JS pendientes, que no debe enmascararlos.</summary>
+    private static readonly TimeSpan TopeDelCorte = TimeSpan.FromSeconds(4);
+
     /// <summary>Un reloj cuyos temporizadores vencen en el acto: el plazo de la descarga pasa sin esperar un minuto real.</summary>
     private sealed class RelojQueVenceEnseguida : TimeProvider
     {
@@ -579,9 +582,12 @@ public sealed class UnirPdfPantallaTests : BunitContext
 
         PulsarBoton(cut, "Unir y descargar");
 
-        await reserva.Devuelta.WaitAsync(TimeSpan.FromSeconds(5));
+        // El tope (4 s) queda por debajo del plazo de bUnit para las llamadas JS sin resultado (10 s, ver PlazoDeEsperaDeLaSuite): si
+        // la pantalla perdiera su corte, la llamada pendiente no terminaría antes y este test fallaría, no pasaría por el de bUnit.
+        await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1);
-        descarga.Invocations.Should().ContainSingle("la descarga empezó y nunca terminó");
+        descarga.Invocations.Should().ContainSingle("la descarga empezó y nunca terminó")
+            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina por el corte de la pantalla");
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
     }
 
@@ -599,8 +605,10 @@ public sealed class UnirPdfPantallaTests : BunitContext
 
         await DisposeComponentsAsync();
 
-        await reserva.Devuelta.WaitAsync(TimeSpan.FromSeconds(5));
+        await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
+        descarga.Invocations.Should().ContainSingle()
+            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
     }
 
     [Fact]

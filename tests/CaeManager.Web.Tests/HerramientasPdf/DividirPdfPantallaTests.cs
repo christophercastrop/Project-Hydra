@@ -343,10 +343,14 @@ public sealed class DividirPdfPantallaTests : BunitContext
 
         await DisposeComponentsAsync();
 
-        var plazo = DateTime.UtcNow.AddSeconds(5);
+        // Tope de 4 s, por debajo del plazo de bUnit para llamadas JS pendientes (10 s, ver PlazoDeEsperaDeLaSuite): si Dispose no
+        // cancelara el ciclo, la llamada seguiría pendiente y este test fallaría, no pasaría por el plazo de bUnit.
+        var plazo = DateTime.UtcNow.AddSeconds(4);
         while (_presupuesto.Reservado > 0 && DateTime.UtcNow < plazo)
             await Task.Delay(20);
         _presupuesto.Reservado.Should().Be(0, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
+        pendiente.Invocations.Should().ContainSingle()
+            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
     }
 
     [Fact]
