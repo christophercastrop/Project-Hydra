@@ -36,9 +36,11 @@ name: Desplegar
 #      NO vuelcan `docker logs` al stderr del SSH: deploy/volcado-logs.sh
 #      guarda los de la app, la base de datos y Caddy en un fichero 0600 de
 #      /var/log/talveg/despliegues en el VPS (conserva los 20 últimos), y el
-#      log del run solo recibe el estado de los contenedores (nombre, estado y
-#      Status) y la ruta de ese fichero. Decisión de Chris del 2026-12-06
-#      (opción A, «fichero en el VPS»); lo fija deploy/volcado-logs.tests.sh.
+#      log del run solo recibe una línea de estado por contenedor (nombre,
+#      estado, salud, código de salida y reinicios) y la ruta de ese fichero;
+#      los errores de Compose, que pueden citar el .env, tampoco salen.
+#      Decisión de Chris del 2026-12-06 (opción A, «fichero en el VPS»); lo
+#      fija deploy/volcado-logs.tests.sh.
 #   5. El verde de CI que dispara este workflow sale de runners alojados
 #      mientras RUNNER_PESADO y RUNNER_LIGERO no existan. El riesgo residual
 #      del runner propio (ver «RUNNER LIGERO» en ci.yml) se aceptó para un

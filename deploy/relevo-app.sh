@@ -346,7 +346,8 @@ volcar_ranura_fallida() {
     local contenedor="$1" etiqueta="$2"
     bash "$VOLCADO_LOGS_GUION" "$etiqueta" "$contenedor" < /dev/null >&2 \
         || echo "No se pudo ejecutar $VOLCADO_LOGS_GUION: los logs de $contenedor no se han guardado, y tampoco se imprimen aquí." >&2
-    docker stop "$contenedor" > /dev/null 2>&1 || true
+    # Con techo: quien llama tiene el cerrojo de despliegue.
+    timeout -k 10 60 docker stop "$contenedor" > /dev/null 2>&1 || true
 }
 
 # Lee `docker compose config` por stdin y mira si <servicio> lleva <clave> con

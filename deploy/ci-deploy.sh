@@ -1029,20 +1029,23 @@ informar_relevo_fallido() {
     local etiqueta="$1" extra="$2" ids id linea nombre nombres=""
     shift 2
     echo "=== Relevo fallido — estado de los contenedores ===" >&2
-    if ! ids="$(timeout "$TECHO_DIAGNOSTICO_S" docker compose "$@" ps -a -q 2>/dev/null)"; then
+    if ! ids="$(timeout -k 10 "$TECHO_DIAGNOSTICO_S" docker compose "$@" ps -a -q 2>/dev/null)"; then
         echo "(docker compose ps falló o superó ${TECHO_DIAGNOSTICO_S} s; su error no se imprime porque puede citar el .env)" >&2
         ids=""
     fi
     # Sin comillas a propósito: un id o nombre por palabra, ninguno con espacios.
+    # Un contenedor que no se puede inspeccionar se vuelca igual, por su id.
     # shellcheck disable=SC2086
     for id in $ids $extra; do
-        if ! linea="$(timeout "$TECHO_DIAGNOSTICO_S" docker inspect --format '{{.Name}} estado={{.State.Status}} salud={{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} salida={{.State.ExitCode}} reinicios={{.RestartCount}}' "$id" 2>/dev/null)"; then
+        if linea="$(timeout -k 10 "$TECHO_DIAGNOSTICO_S" docker inspect --format '{{.Name}} estado={{.State.Status}} salud={{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} salida={{.State.ExitCode}} reinicios={{.RestartCount}}' "$id" 2>/dev/null)"; then
+            linea="${linea#/}"
+            echo "  $linea" >&2
+            nombre="${linea%% *}"
+        else
             echo "  ${id}: no se pudo inspeccionar" >&2
-            continue
+            nombre="${id//[^A-Za-z0-9_.-]/}"
         fi
-        linea="${linea#/}"
-        echo "  $linea" >&2
-        nombre="${linea%% *}"
+        [ -n "$nombre" ] || continue
         case " $nombres " in *" $nombre "*) ;; *) nombres="$nombres $nombre" ;; esac
     done
     # shellcheck disable=SC2086

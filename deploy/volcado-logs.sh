@@ -55,11 +55,14 @@ entero_positivo() {
 # nombre de este guion. El fichero recién creado no se borra nunca.
 rotar_volcados() {
     local actual="$1" viejo
+    # El actual cuenta siempre como uno de los retenidos (aunque empate en el
+    # segundo con otro o el reloj haya retrocedido): de los demás se conservan
+    # los $VOLCADOS_RETENIDOS - 1 más recientes.
     find "$DIR_VOLCADOS" -mindepth 1 -maxdepth 1 -type f -regextype posix-extended \
         -regex '.*/[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9._-]+-[A-Za-z0-9]{6}\.log' -printf '%f\n' 2>/dev/null \
-        | LC_ALL=C sort -r | tail -n "+$(( VOLCADOS_RETENIDOS + 1 ))" \
+        | grep -vxF -- "${actual##*/}" \
+        | LC_ALL=C sort -r | tail -n "+$VOLCADOS_RETENIDOS" \
         | while IFS= read -r viejo; do
-            [ "$DIR_VOLCADOS/$viejo" = "$actual" ] && continue
             rm -f -- "$DIR_VOLCADOS/$viejo"
         done
     return 0
@@ -99,11 +102,13 @@ volcar_logs_en_vps() {
     fi
     for contenedor in "$@"; do
         # El grupo exterior calla el error de Bash si no se puede abrir el
-        # fichero; si no se abre, `docker logs` ni siquiera se ejecuta.
+        # fichero; si no se abre, `docker logs` ni siquiera se ejecuta. Una
+        # cabecera que no se escribe, un `docker logs` que falla o vence su
+        # techo y una escritura fallida dejan el volcado como incompleto.
         { {
-            echo "=== docker logs --tail $VOLCADO_LINEAS $contenedor ==="
-            timeout "$VOLCADO_TECHO_S" docker logs --tail "$VOLCADO_LINEAS" "$contenedor" 2>&1 \
-                || echo "(docker logs $contenedor falló o superó ${VOLCADO_TECHO_S} s)"
+            echo "=== docker logs --tail $VOLCADO_LINEAS $contenedor ===" \
+                && { timeout -k 10 "$VOLCADO_TECHO_S" docker logs --tail "$VOLCADO_LINEAS" "$contenedor" 2>&1 \
+                    || { echo "(docker logs $contenedor falló o superó ${VOLCADO_TECHO_S} s)"; false; }; }
         } >> "$fichero" 2>&1 < /dev/null; } 2>/dev/null || completo=0
     done
 
