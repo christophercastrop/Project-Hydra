@@ -10,13 +10,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Centros.Queries.ObtenerVehiculosConActividadDeCentro;
 
 /// <summary>
-/// Respalda la pestaña "Vehículos" del Context Workspace de Centro.
-/// Vehiculo no tiene relación directa con Centro ni con Trabajador en el
-/// modelo (decisión ya tomada en Fase 29 de Project-Hydra-Negocio/tecnico/ROADMAP.md al no conectar
-/// Vehiculo con Visita, por el mismo motivo: no se sabe de antemano qué
-/// vehículo concreto usa cada trabajador). Se muestra como información
-/// contextual: los vehículos de las Empresas/Subcontratas que tienen al
-/// menos un Trabajador con asignación activa en este Centro.
+/// Respalda la pestaña «Vehículos» del Context Workspace del Centro de Trabajo.
+/// Para un Centro de Trabajo visible, devuelve los Vehículos de Empresas empleadoras
+/// con al menos un Trabajador con Asignación activa en ese Centro de Trabajo.
+/// Aplica el criterio de <see cref="AlcanceDatosServiceExtensions.VehiculoVisibleAsync"/>
+/// mediante el filtro por identificadores de Vehículos visibles.
 /// </summary>
 [AreaDelEncargo("Centros")]
 public record ObtenerVehiculosConActividadDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<VehiculoConActividadDto>>;
