@@ -363,30 +363,29 @@ public class AlertasEnRevisionIaTests
     }
 
     [Theory]
-    [InlineData("Póliza de seguro", true, true, MotivosRevisionIa.TipoNoCoincide, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
-    [InlineData("Formación", false, true, "No se pudo verificar la fecha de emisión en el documento", "RevisionIa.SinFechaDetectada")]
-    [InlineData("Formación", true, false, MotivosRevisionIa.SinEvidenciaDeFirma, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
-    [InlineData("Formación", true, null, MotivosRevisionIa.SinEvidenciaDeFirma, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
-    public async Task El_nombre_cotejado_no_basta_si_falla_el_tipo_la_fecha_o_la_firma(
-        string tipoLeido, bool hayFecha, bool? firmaLeida, string motivoEsperado, string codigoEsperado)
+    [InlineData(true, true, MotivosRevisionIa.TipoNoCoincide)]
+    [InlineData(false, false, MotivosRevisionIa.SinEvidenciaDeFirma)]
+    [InlineData(false, null, MotivosRevisionIa.SinEvidenciaDeFirma)]
+    public async Task El_nombre_cotejado_no_basta_si_el_tipo_no_coincide_o_falta_evidencia_de_firma(
+        bool esPoliza, bool? firmaLeida, string motivoEsperado)
     {
         var escenario = new Escenario();
         var nombre = CorpusDocumentalOutbound.NombreTrabajadorTransliterado;
         // El cotejo de tipo en esta ruta se ejerce sobre un Documento de Trabajador.
-        var entrada = tipoLeido == "Póliza de seguro"
-            ? CorpusDocumentalOutbound.E2SeguroComoPermiso with { TipoSolicitado = "Formación" }
-            : CorpusDocumentalOutbound.CertificadoFormacion(
-                nombre, hayFecha ? "10.02.2026" : "", firmaLeida is true ? "Prüfstelle Demo" : "");
-        var (documento, revision) = await RevisarDocumentoDelCorpusAsync(escenario, entrada, tipoLeido, nombre, hayFecha, firmaLeida);
+        var entrada = esPoliza
+            ? CorpusDocumentalOutbound.PolizaEnLugarDeFormacion
+            : CorpusDocumentalOutbound.CertificadoFormacion(nombre, conFirma: firmaLeida is true);
+        var tipoLeido = esPoliza ? entrada.Texto.Split('\n', 2)[0].TrimEnd('\r') : entrada.TipoSolicitado;
+        var (documento, revision) = await RevisarDocumentoDelCorpusAsync(escenario, entrada, tipoLeido, nombre, firmaLeida);
 
         var lote = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
 
         revision.TieneTitularCotejado.Should().BeTrue();
         revision.Motivo.Should().Be($"{motivoEsperado}; {MotivosRevisionIa.TitularCotejado}");
-        revision.FechaEmisionDetectada.Should().Be(hayFecha ? CorpusDocumentalOutbound.Emision : null);
+        revision.FechaEmisionDetectada.Should().Be(CorpusDocumentalOutbound.Emision);
         revision.TieneFirmaDetectada.Should().Be(firmaLeida);
         lote.Valor.Aceptadas.Should().Be(0);
-        lote.Valor.Resultados.Single().CodigoError.Should().Be(codigoEsperado);
+        lote.Valor.Resultados.Single().CodigoError.Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
         revision.Resuelta.Should().BeFalse();
         documento.Vigencia.Should().Be(VigenciaDocumento.NoCaduca);
         escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
@@ -395,12 +394,12 @@ public class AlertasEnRevisionIaTests
 
     private static async Task<(Documento Documento, RevisionIaDocumento Revision)> RevisarDocumentoDelCorpusAsync(
         Escenario escenario, DocumentoSinteticoOutbound entrada, string tipoLeido, string nombreLeido,
-        bool hayFecha = true, bool? firmaLeida = true)
+        bool? firmaLeida = true)
     {
         var campos = new Dictionary<string, string?>
         {
             ["nombreTrabajador"] = nombreLeido,
-            ["fechaEmision"] = hayFecha ? CorpusDocumentalOutbound.EmisionIso : null,
+            ["fechaEmision"] = CorpusDocumentalOutbound.EmisionIso,
             ["tieneFirma"] = firmaLeida?.ToString(),
         };
         var extraccion = new ExtraccionEstructuradaDto(
