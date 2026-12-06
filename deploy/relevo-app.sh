@@ -84,7 +84,8 @@
 # Variables (con sus valores reales por defecto; los tests las sustituyen):
 # RAIZ_DESPLIEGUE, DIR_RANURAS, CONTENEDOR_CADDY, DRENAJE_MAX_PRODUCCION,
 # DRENAJE_MAX_STAGING, DRENAJE_INTERVALO, RELEVO_ESPERA_SALUD,
-# RELEVO_INTENTOS_PARADA, RELEVO_ESPERA_PARADA, RELEVO_TOPE_STOP, RELEVO_TOPE_KILL.
+# RELEVO_INTENTOS_PARADA, RELEVO_ESPERA_PARADA, RELEVO_TOPE_STOP, RELEVO_TOPE_KILL,
+# VOLCADO_LOGS_GUION.
 
 set -euo pipefail
 
@@ -114,6 +115,9 @@ MODO_CORREO_CON_LISTA="SoloPermitidos"
 CLAVE_LISTA_CORREO="EnvioCorreo__DestinatariosPermitidos"
 MODO_CORREO_SIN_GUARDA="Abierto"
 GUION_RELEVO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+# Guarda los logs de una ranura fallida en un fichero del VPS (ver
+# volcar_ranura_fallida). Por defecto, el de al lado de este guion.
+VOLCADO_LOGS_GUION="${VOLCADO_LOGS_GUION:-$(dirname "$GUION_RELEVO")/volcado-logs.sh}"
 
 es_entorno() { [ "${1:-}" = staging ] || [ "${1:-}" = produccion ]; }
 prefijo() { [ "$1" = staging ] && echo caemanager-staging-app || echo caemanager-app; }
@@ -326,10 +330,15 @@ lanzar_drenaje() {
     fi
 }
 
+# La salida de este guion llega al log del run de deploy.yml (público) cuando
+# lo llama ci-deploy.sh: los logs de la ranura fallida van a un fichero 0600
+# del VPS (deploy/volcado-logs.sh) y aquí solo sale su ruta. Nunca
+# `docker logs` directo (decisión del 2026-12-06, condición c de la cabecera
+# de deploy.yml).
 volcar_ranura_fallida() {
-    local contenedor="$1"
-    echo "=== docker logs --tail 300 ${contenedor} ===" >&2
-    docker logs --tail 300 "$contenedor" >&2 || true
+    local contenedor="$1" etiqueta="$2"
+    bash "$VOLCADO_LOGS_GUION" "$etiqueta" "$contenedor" < /dev/null >&2 \
+        || echo "No se pudo ejecutar $VOLCADO_LOGS_GUION: los logs de $contenedor no se han guardado, y tampoco se imprimen aquí." >&2
     docker stop "$contenedor" > /dev/null 2>&1 || true
 }
 
@@ -714,7 +723,7 @@ desplegar() {
     if ! docker compose "${args[@]}" up -d --wait --wait-timeout "$RELEVO_ESPERA_SALUD" --no-build \
             "${servicios[@]}" "app-$nueva"; then
         echo "La ranura nueva $cont_nueva no llegó a sana: Caddy sigue en ${activa_:-<ninguna>}." >&2
-        volcar_ranura_fallida "$cont_nueva"
+        volcar_ranura_fallida "$cont_nueva" "${entorno}-${sha:0:7}-ranura"
         return 1
     fi
     if [ "$(docker inspect -f '{{.Config.Image}}' "$cont_nueva" 2>/dev/null || true)" != "caemanager:$sha" ]; then

@@ -152,7 +152,9 @@ YAML
     [ "${UPDATE_FALLA:-}" = "$nombre" ] && exit 1
     [ -d "$(c "$nombre")" ] && : > "$(c "$nombre")/sin_reinicio" ;;
   rm) rm -rf "$(c "$2")" ;;
-  logs) ;;
+  # Una línea por cada salida del contenedor: ninguna debe llegar a la salida
+  # del guion, solo al fichero del volcado.
+  logs) echo "LINEA_DE_LOG_CENTINELA $*"; echo "ERROR_DE_LOG_CENTINELA $*" >&2 ;;
 esac
 exit 0
 EOF
@@ -175,6 +177,8 @@ EOF
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" LOG="$TMP/log" ESTADO="$TMP/estado"
 export RAIZ_DESPLIEGUE="$TMP/raiz" DIR_RANURAS="$TMP/ranuras" DRENAJE_INTERVALO=0 RELEVO_ESPERA_PARADA=0
+# Las mutaciones corren una copia del guion fuera de deploy/: el volcado se fija aquí.
+export VOLCADO_LOGS_GUION="$AQUI/volcado-logs.sh" DIR_VOLCADOS="$TMP/volcados"
 mkdir -p "$RAIZ_DESPLIEGUE/deploy/local"
 { cat "$AQUI/local/Caddyfile"; echo "# MARCA_CHECKOUT"; } > "$RAIZ_DESPLIEGUE/deploy/local/Caddyfile"
 
@@ -446,11 +450,18 @@ comprobar "drenaje con el máximo de staging" si "$(contiene "drenar staging cae
 
 echo "desplegar: fallos"
 limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+rm -rf "$DIR_VOLCADOS"
 relevo COMPOSE_FALLA=1 -- desplegar produccion "$B"
 comprobar "la nueva no llega a sana: sale con 1" 1 "$codigo"
 comprobar "  Caddy sigue en la de antes y no se recarga" "to caemanager-app-azul:8080 0" "$(ranuras produccion) $(grep -c '^RECARGA' "$LOG")"
 comprobar "  sin drenaje" 0 "$(grep -c '^systemd-run' "$LOG")"
 comprobar "  vuelca los logs de la nueva" si "$(contiene "docker logs --tail 300 caemanager-app-verde" "$(log)")"
+volcado="$(find "$DIR_VOLCADOS" -maxdepth 1 -type f -name '*-produccion-bbbbbbb-ranura-*.log' 2>/dev/null | head -1)"
+comprobar "  los logs van a un fichero 0600 del VPS" "600 si" \
+  "$(stat -c '%a' "$volcado" 2>/dev/null || echo "<sin fichero>") $(grep -q 'LINEA_DE_LOG_CENTINELA logs --tail 300 caemanager-app-verde' "$volcado" 2>/dev/null && echo si || echo no)"
+comprobar "  y no salen por la salida del guion (llega al log público del run)" 0 \
+  "$(printf '%s\n' "$salida" | grep -c 'CENTINELA')"
+comprobar "  la salida da la ruta del volcado" si "$(contiene "$volcado" "$salida")"
 
 limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
 relevo COMPOSE_NO_CAMBIA=1 -- desplegar produccion "$B"
@@ -907,6 +918,12 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   comp_recarga() { [ "$(ranuras produccion)" != "to caemanager-app-azul:8080" ] && echo si || echo no; }
   mutar "no restaura el fichero si Caddy rechaza la conmutación" \
     's#^            escribir_ranuras "\$entorno" "\${antes\[0\]}" "\${antes\[1\]:-}"$#            :#' esc_recarga comp_recarga
+
+  esc_volcado() { limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+                  salida=$(COMPOSE_FALLA=1 bash "$1" desplegar produccion "$B" 2>&1); codigo=$?; }
+  comp_volcado() { printf '%s\n' "$salida" | grep -q 'CENTINELA' && echo si || echo no; }
+  mutar "la ranura fallida vuelca sus logs a la salida (log público del run)" \
+    's#^    bash "\$VOLCADO_LOGS_GUION" "\$etiqueta" "\$contenedor" < /dev/null >&2 \\$#    docker logs --tail 300 "$contenedor" >\&2; true \\#' esc_volcado comp_volcado
 
   esc_activa() { limpio; contenedor caemanager-app-azul "$A" true 0 0; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
                  timeout 20 bash "$1" drenar produccion caemanager-app-azul id-caemanager-app-azul 1800 > /dev/null 2>&1; }

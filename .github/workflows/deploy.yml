@@ -31,14 +31,14 @@ name: Desplegar
 #      antes de contactar con el VPS.
 #   4. Lo que sale en un run de este workflow es público: el log de cada job y
 #      el artefacto `imagen-despliegue` (la imagen se construye solo con el
-#      código, que ya es público, y la firma va a Rekor de todos modos). Ojo
-#      con el log: si un despliegue falla, deploy/ci-deploy.sh y
-#      deploy/relevo-app.sh vuelcan `docker logs --tail 300` de los
-#      contenedores del entorno al stderr del SSH, y ese texto queda en el log
-#      público del run (logs de la app, de la base de datos y de Caddy, con
-#      las excepciones de la app). Si
-#      eso es aceptable con datos reales, o el volcado debe quedarse en el
-#      VPS, está PENDIENTE de decisión de Chris antes de encender la variable.
+#      código, que ya es público, y la firma va a Rekor de todos modos). Por
+#      eso, si un despliegue falla, deploy/ci-deploy.sh y deploy/relevo-app.sh
+#      NO vuelcan `docker logs` al stderr del SSH: deploy/volcado-logs.sh
+#      guarda los de la app, la base de datos y Caddy en un fichero 0600 de
+#      /var/log/talveg/despliegues en el VPS (conserva los 20 últimos), y el
+#      log del run solo recibe el estado de los contenedores (nombre, estado y
+#      Status) y la ruta de ese fichero. Decisión de Chris del 2026-12-06
+#      (opción A, «fichero en el VPS»); lo fija deploy/volcado-logs.tests.sh.
 #   5. El verde de CI que dispara este workflow sale de runners alojados
 #      mientras RUNNER_PESADO y RUNNER_LIGERO no existan. El riesgo residual
 #      del runner propio (ver «RUNNER LIGERO» en ci.yml) se aceptó para un
@@ -82,8 +82,10 @@ name: Desplegar
 #      fichero encima: un ci-deploy.sh modificado deja el árbol sucio y el
 #      `git checkout --detach` de resolve-deploy-sha.sh aborta en el primer
 #      despliegue.
-#   c. Decidido qué hacer con el volcado de logs en el log público (punto 4
-#      de arriba).
+#   c. RESUELTA (2026-12-06): el volcado de logs de un despliegue fallido se
+#      queda en el VPS y no llega al log público (punto 4 de arriba). Surte
+#      efecto con el ci-deploy.sh del checkout de /opt/talveg, así que el
+#      commit de main del punto b tiene que traer ya este cambio.
 #
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #

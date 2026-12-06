@@ -2530,6 +2530,13 @@ jobs:
       - name: deploy/relevo-app.tests.sh
         run: bash deploy/relevo-app.tests.sh
 
+      # Condición c de deploy.yml: un despliegue o relevo fallido no escribe
+      # `docker logs` en el log (público) del run; van a un fichero 0600 del
+      # VPS. Con docker falso, la guarda de la clase entera sobre deploy/ y
+      # sus propias mutaciones.
+      - name: deploy/volcado-logs.tests.sh
+        run: bash deploy/volcado-logs.tests.sh
+
       - name: deploy/ci-deploy-secretos.tests.sh
         run: bash deploy/ci-deploy-secretos.tests.sh
 
