@@ -447,7 +447,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
         // Blazor quizá siga transfiriendo el MemoryStream un instante. Se acepta: la reserva es una cuenta del presupuesto, no
         // el búfer, y ese búfer (el PDF unido, con su tope) deja de estar referenciado en cuanto Blazor suelta el flujo.
         using var vencimiento = new CancellationTokenSource(PlazoDescarga, Reloj);
-        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(token, vencimiento.Token);
         try
         {
             _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", plazo.Token, "./js/descarga-pdf-unido.js");
@@ -539,6 +539,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
     public void Dispose()
     {
         _desechado = true;
+        _ciclo.Cancel();
         _almacen?.Dispose();
         _ciclo.Dispose();
         if (_modulo is not null)
