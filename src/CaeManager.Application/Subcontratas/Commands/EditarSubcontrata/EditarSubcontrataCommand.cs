@@ -52,7 +52,7 @@ public class EditarSubcontrataCommandHandler(
     {
         var subcontrata = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (subcontrata is null || !await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrata.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata."));
+            return Result.Fallo(NoEncontrada);
 
         if (ConcurrenciaOptimista.Verificar(subcontrata, request.Version, "esta subcontrata") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -73,8 +73,15 @@ public class EditarSubcontrataCommandHandler(
             usoCifEmpresaContratista, subcontrata, request.Cif, ct => EscribirAsync(request, subcontrata, ct), cancellationToken);
     }
 
+    private static Error NoEncontrada => Error.Crear("Subcontrata.NoEncontrada", "No encontramos esta subcontrata.");
+
     private async Task<Result> EscribirAsync(EditarSubcontrataCommand request, Empresa subcontrata, CancellationToken cancellationToken)
     {
+        // Bajo los bloqueos de un cambio de CIF el alcance llega sin memoizar: una Asignación de Cartera revocada mientras se
+        // esperaba ya no vale (issue #2118). Sin cambio de CIF repite la comprobación de arriba con lo memoizado.
+        if (!await alcanceDatos.SubcontrataParaGestionVisibleAsync(subcontrata.Id, cancellationToken))
+            return Result.Fallo(NoEncontrada);
+
         subcontrata.ActualizarComoSubcontrata(request.RazonSocial, request.Cif);
 
         var ahora = DateTime.UtcNow;

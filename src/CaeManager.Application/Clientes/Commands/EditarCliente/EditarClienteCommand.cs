@@ -63,7 +63,7 @@ public class EditarClienteCommandHandler(
     {
         var empresa = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (empresa is null || !await alcanceDatos.ClienteVisibleAsync(empresa.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente."));
+            return Result.Fallo(NoEncontrado);
 
         if (ConcurrenciaOptimista.Verificar(empresa, request.Version, "este Cliente") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -80,9 +80,15 @@ public class EditarClienteCommandHandler(
         // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda.
         return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, async ct =>
         {
+            // Bajo los bloqueos de un cambio de CIF el alcance llega sin memoizar: una Asignación de Cartera revocada mientras
+            // se esperaba ya no vale (issue #2118). Sin cambio de CIF repite la comprobación de arriba con lo memoizado.
+            if (!await alcanceDatos.ClienteVisibleAsync(empresa.Id, ct))
+                return Result.Fallo(NoEncontrado);
             empresa.ActualizarComoCliente(request.RazonSocial, request.Cif, request.EsCritico, request.Notas);
             await unitOfWork.SaveChangesAsync(ct);
             return Result.Exito();
         }, cancellationToken);
     }
+
+    private static Error NoEncontrado => Error.Crear("Cliente.NoEncontrado", "No encontramos este Cliente.");
 }

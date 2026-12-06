@@ -44,7 +44,15 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         typeof(ISerializacionAltasAcreditacionEmpresa),
         typeof(ILimiteEmpresaPropia),
         typeof(IBloqueoCarteraUsuario),
+        // Los bloqueos del cambio de CIF (la Empresa FOR UPDATE y sus contratos de acceso FOR SHARE).
+        typeof(IUsoCifEmpresaContratista),
     ];
+
+    private const string InvalidaElPuertoDelCif =
+        "Recibe IUsoCifEmpresaContratista: su implementación (UsoCifEmpresaContratistaEnBase) invalida el alcance en cuanto "
+        + "tiene los bloqueos del cambio de CIF, antes de la operación, y la operación del handler vuelve a comprobar la "
+        + "visibilidad de la Empresa editada al empezar. Lo fijan los tests de Application de los tres comandos de edición, "
+        + "con una Asignación de Cartera revocada al tomar el bloqueo.";
 
     private static readonly Type[] Alcances = [typeof(IAlcanceDatosService), typeof(IAutoridadAsignacionesService)];
 
@@ -56,6 +64,9 @@ public class RecomprobacionDeCarteraBajoCandadoTests
             + "organización entera y no depende de ninguna Asignación de Cartera. La cartera que decide bajo el candado "
             + "compartido es la del responsable, y ResponsableBuzonElegible la lee después de tomarlo, sin pasar por el "
             + "alcance memoizado del actor.",
+        ["CaeManager.Application.Empresas.Commands.EditarEmpresa.EditarEmpresaCommandHandler"] = InvalidaElPuertoDelCif,
+        ["CaeManager.Application.Clientes.Commands.EditarCliente.EditarClienteCommandHandler"] = InvalidaElPuertoDelCif,
+        ["CaeManager.Application.Subcontratas.Commands.EditarSubcontrata.EditarSubcontrataCommandHandler"] = InvalidaElPuertoDelCif,
     };
 
     /// <summary>

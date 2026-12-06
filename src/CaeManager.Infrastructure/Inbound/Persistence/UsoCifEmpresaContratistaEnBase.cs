@@ -28,8 +28,19 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// Sin cambiar el esquema ni la función del vínculo. Un vínculo y un cambio de CIF no se bloquean en orden inverso (el
 /// vínculo no bloquea la Empresa), así que no hay interbloqueo entre ellos.
 /// </para>
+/// <para>
+/// Con los bloqueos tomados invalida el alcance de datos (<see cref="IInvalidadorAlcance"/>, issue #2118): la espera puede
+/// ser larga (cualquier transacción que inserte hijos de la Empresa la tiene con FOR KEY SHARE) y la operación vuelve a
+/// comprobar la Asignación de Cartera sin la respuesta memoizada de antes de esperar.
+/// </para>
+/// <para>
+/// Residual declarado: una transacción que actualice un contrato en que la Empresa participa y después inserte otro hijo de
+/// la Empresa, a la vez que este cambio, cierra un ciclo de bloqueos; PostgreSQL deshace uno (40P01). Si es este, la
+/// estrategia de reintentos lo repetiría y el segundo intento se niega (500): repetir el cambio de CIF lo resuelve.
+/// </para>
 /// </summary>
-public sealed class UsoCifEmpresaContratistaEnBase(CaeManagerDbContext dbContext, ITransaccionDeComando? transaccion = null)
+public sealed class UsoCifEmpresaContratistaEnBase(
+    CaeManagerDbContext dbContext, ITransaccionDeComando? transaccion = null, IInvalidadorAlcance? invalidadorAlcance = null)
     : IUsoCifEmpresaContratista
 {
     public Task<bool> CifBloqueadoPorContratoVinculadoAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
@@ -68,6 +79,9 @@ public sealed class UsoCifEmpresaContratistaEnBase(CaeManagerDbContext dbContext
                 OR c."Id" IN (SELECT p."ContratoAccesoId" FROM "ParticipacionesContratoAcceso" p WHERE p."EmpresaContratistaId" = {empresaId})
                FOR SHARE OF c
             """, cancellationToken);
+
+        // Lo que la operación decida con la Asignación de Cartera, sin lo memoizado antes de la espera (issue #2118).
+        invalidadorAlcance?.Invalidar();
 
         // Después de los bloqueos: en READ COMMITTED esta lectura toma una instantánea nueva y ve el vínculo que confirmó mientras esperaba.
         var bloqueado = await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken);

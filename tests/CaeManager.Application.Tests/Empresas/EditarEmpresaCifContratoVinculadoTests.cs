@@ -257,6 +257,36 @@ public class EditarEmpresaCifContratoVinculadoTests
         (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
     }
 
+    /// <summary>Un contrato que se vincula mientras el cambio de CIF espera el bloqueo: la comprobación, posterior, lo ve.</summary>
+    [Fact]
+    public async Task Un_vinculo_que_confirma_mientras_se_espera_el_bloqueo_rechaza_el_cambio()
+    {
+        var contrato = ContratoAcceso.Crear(_clienteEmpresarialId, Guid.NewGuid(), _empresa.Id, Hoy.AddDays(-30), null, null);
+        var puerto = new UsoCifEmpresaContratistaEnMemoria(contrato) { AlBloquear = () => contrato.VincularTenantContratista(Guid.NewGuid()) };
+
+        var resultado = await Ejecutar(puerto, CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifConContratoVinculado");
+        _unidad.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Issue #2118: la Asignación de Cartera que dejaba ver la Empresa se revoca mientras el cambio de CIF espera el bloqueo;
+    /// bajo él se vuelve a comprobar y la Empresa ya no se encuentra. No se guarda nada.
+    /// </summary>
+    [Fact]
+    public async Task Una_Asignacion_de_Cartera_revocada_mientras_se_espera_el_bloqueo_no_deja_cambiar_el_CIF()
+    {
+        List<Guid> cartera = [_empresa.Id];
+        var puerto = new UsoCifEmpresaContratistaEnMemoria { AlBloquear = cartera.Clear };
+
+        var resultado = await Ejecutar(puerto, CifNuevo,
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: cartera));
+
+        resultado.Error!.Codigo.Should().Be("Empresa.NoEncontrada");
+        (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
+    }
+
     private Task<Result> Ejecutar(
         IUsoCifEmpresaContratista? puerto, string cif, string razonSocial = "Empresa contratista",
         AlcanceDatosServiceFalso? alcance = null, List<Guid>? clienteIds = null) =>

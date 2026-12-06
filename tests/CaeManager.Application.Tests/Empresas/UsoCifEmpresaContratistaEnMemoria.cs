@@ -18,6 +18,12 @@ public sealed class UsoCifEmpresaContratistaEnMemoria(params ContratoAcceso[] co
     /// <summary>Las Empresas por las que se ejecutó una operación bajo bloqueo.</summary>
     public List<Guid> Bloqueadas { get; } = [];
 
+    /// <summary>
+    /// Corre al tomar el bloqueo, antes de la operación: lo que cambia mientras el cambio de CIF espera (una Asignación de
+    /// Cartera revocada, un contrato que se vincula).
+    /// </summary>
+    public Action? AlBloquear { get; set; }
+
     /// <summary>Si en este momento corre una operación bajo el bloqueo.</summary>
     public bool DentroDelBloqueo { get; private set; }
 
@@ -40,6 +46,7 @@ public sealed class UsoCifEmpresaContratistaEnMemoria(params ContratoAcceso[] co
         Guid empresaId, Func<bool, CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
     {
         Bloqueadas.Add(empresaId);
+        AlBloquear?.Invoke();
         DentroDelBloqueo = true;
         try
         {

@@ -769,10 +769,24 @@ public class CaeManagerDbContext(
         }
         catch (DbUpdateException ex) when (EsRechazoDelDiaDeLaBaseEnAjustes(ex))
         {
+            // Queda en el log lo que antes era un 500: si se repite fuera de la medianoche, el día no es la causa (relojes
+            // desviados más de 5 minutos o una regla del disparador que el dominio dejó de reflejar).
+            AvisarRechazoDelDiaDeLaBase((Npgsql.PostgresException)ex.InnerException!);
             // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.Requisitos.AjusteRechazadoPorElDiaDeLaBaseException(ex);
         }
+    }
+
+    private void AvisarRechazoDelDiaDeLaBase(Npgsql.PostgresException rechazo)
+    {
+        var servicios = ((Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>)this).Instance;
+        if (servicios.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)) is not Microsoft.Extensions.Logging.ILoggerFactory fabrica)
+            return;
+        Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+            Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<CaeManagerDbContext>(fabrica),
+            "La base rechazó un ajuste de requisito con su día de negocio ({Mensaje}; {Contexto}); se responde DiaCambiado.",
+            rechazo.MessageText, rechazo.Where);
     }
 
     /// <summary>Función del disparador <c>TR_AjustesRequisitoContrato_RetirarConFecha</c> (migración <c>RetirarConFechaAjustesYActividadesContrato</c>).</summary>
