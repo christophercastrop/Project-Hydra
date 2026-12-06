@@ -764,13 +764,24 @@ public class ContratoAccesoTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(CondicionesContratoAcceso.NivelSubcontrataMaximo)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
     public void El_nivel_de_subcontrata_admite_de_cero_al_maximo(int nivel) =>
         new CondicionesContratoAcceso(null, null, nivel, null, null, null).NivelMaxSubcontrata.Should().Be(nivel);
 
+    // DECISION_LOG 3585: hasta 5 niveles, 3 por defecto. Literales a propósito: si alguien mueve la constante, esto lo dice.
+    [Fact]
+    public void El_nivel_de_subcontrata_llega_hasta_5_y_propone_3()
+    {
+        CondicionesContratoAcceso.NivelSubcontrataMaximo.Should().Be(5);
+        CondicionesContratoAcceso.NivelSubcontrataPorDefecto.Should().Be(3);
+        CondicionesContratoAcceso.SinFijar.NivelMaxSubcontrata.Should().BeNull("el valor por defecto no rellena el «sin fijar»");
+    }
+
     [Theory]
     [InlineData(-1)]
-    [InlineData(CondicionesContratoAcceso.NivelSubcontrataMaximo + 1)]
+    [InlineData(6)]
     public void El_nivel_de_subcontrata_fuera_de_rango_lanza(int nivel) =>
         FluentActions.Invoking(() => new CondicionesContratoAcceso(null, null, nivel, null, null, null))
             .Should().Throw<ArgumentException>().WithParameterName("nivelMaxSubcontrata");
