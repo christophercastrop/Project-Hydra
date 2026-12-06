@@ -97,7 +97,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_rechaza_un_adjunto_vacio_sin_llamar_a_la_IA()
+    public async Task ComprobacionLocal_rechaza_un_adjunto_vacio_sin_llamar_a_la_IA()
     {
         await AdjuntoAsync(contenido: [], nombreArchivo: "adjunto", tipoContenido: "application/octet-stream");
 
@@ -108,7 +108,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_rechaza_un_adjunto_demasiado_grande_sin_llamar_a_la_IA()
+    public async Task ComprobacionLocal_rechaza_un_adjunto_demasiado_grande_sin_llamar_a_la_IA()
     {
         var contenido = new byte[LimitesArchivoSubido.TamanoMaximoBytes + 1];
         CabeceraPdf.CopyTo(contenido, 0);
@@ -121,7 +121,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_rechaza_una_firma_que_no_coincide_con_la_extension_sin_llamar_a_la_IA()
+    public async Task ComprobacionLocal_rechaza_una_firma_que_no_coincide_con_la_extension_sin_llamar_a_la_IA()
     {
         await AdjuntoAsync(contenido: [0xFF, 0xD8, 0xFF]);
 
@@ -132,7 +132,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_llama_al_router_con_la_sola_cabecera_de_un_PDF()
+    public async Task ComprobacionLocal_llama_al_router_con_la_sola_cabecera_de_un_PDF()
     {
         await AdjuntoAsync(nombreArchivo: "reconocimiento.PDF");
 
@@ -142,7 +142,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_llama_al_router_con_una_imagen_JPEG_con_firma_valida()
+    public async Task ComprobacionLocal_llama_al_router_con_una_imagen_JPEG_con_firma_valida()
     {
         await AdjuntoAsync(contenido: [0xFF, 0xD8, 0xFF], nombreArchivo: "imagen.jpg", tipoContenido: "image/jpeg");
 
@@ -152,7 +152,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
     }
 
     [Fact]
-    public async Task C0_deja_que_una_imagen_WebP_llegue_al_router()
+    public async Task ComprobacionLocal_deja_que_una_imagen_WebP_llegue_al_router()
     {
         await AdjuntoAsync(contenido: "RIFF\x04\0\0\0WEBP"u8.ToArray(), nombreArchivo: "imagen.webp", tipoContenido: "image/webp");
 
