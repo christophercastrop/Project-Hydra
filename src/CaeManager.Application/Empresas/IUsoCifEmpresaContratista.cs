@@ -20,9 +20,11 @@ namespace CaeManager.Application.Empresas;
 /// <see cref="EjecutarConContratosBloqueadosAsync"/>: comprueba y guarda en una sola transacción, con la Empresa y sus
 /// contratos de acceso bloqueados, así que un vínculo por CIF concurrente espera a que el cambio de CIF confirme (y entonces
 /// lee el CIF nuevo) o el cambio espera al vínculo (y entonces lo ve y se rechaza). El atajo «como en el contrato»
-/// (<c>VincularComoEnContratoCommand</c>) también espera, pero no lee ningún CIF: copia el Tenant de la Empresa contratista
-/// de un contrato de referencia, que puede estar finalizado y vinculado por un CIF anterior. Ese caso no depende de la
-/// carrera (pasa igual uno detrás de otro) y no lo cierra esta guarda.
+/// (<c>VincularComoEnContratoCommand</c>) no lee ningún CIF: copia el Tenant de la Empresa contratista de un contrato de
+/// referencia. Por eso solo admite referencias vinculadas y no finalizadas, con el mismo estado que esta guarda y solo la
+/// rama del contrato, sin la de participación, que daría el Tenant TEC de otra Empresa contratista
+/// (<c>ContratoVinculadoSinFinalizar.ReferenciaDelAtajo</c>; DECISION_LOG 2026-12-06, «Solo vigentes»), y las relee con la Empresa bloqueada con FOR SHARE, que espera al FOR UPDATE
+/// de este cambio y lo hace esperar a él.
 /// </para>
 ///
 /// <para>

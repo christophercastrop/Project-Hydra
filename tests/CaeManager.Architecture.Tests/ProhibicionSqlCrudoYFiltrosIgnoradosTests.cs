@@ -687,6 +687,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // cae_app_runtime sin cambio de identidad ni IgnoreQueryFilters, y solo bloquea
         // filas del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 2,
+        // Atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06): FOR SHARE de la
+        // Empresa contratista antes de releer la referencia, frente al FOR UPDATE del cambio
+        // de CIF de arriba. Mismas razones: parametrizado, bajo la RLS de cae_app_runtime y
+        // solo sobre una fila del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoEmpresaContratistaDelAtajoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         // Intento sin espera del webhook (pg_try_advisory_xact_lock): devuelve un booleano, sin filas.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return (await dbContext.Database.SqlQuery<bool>(")] = 1,
 
