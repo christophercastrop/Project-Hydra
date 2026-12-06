@@ -331,7 +331,9 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         var cierres = new List<bool>();
         var cut = Pintar([Adj("A.pdf")], cierres.Add);
 
-        await cut.Find(".vz-pn").ClickAsync(new MouseEventArgs());
+        // bUnit no despacha un clic a un elemento que solo lleva stopPropagation y ningún manejador; se comprueba que el panel lo declara.
+        cut.Find(".vz-pn").GetAttributeNames()
+            .Should().Contain(a => a.Contains("onclick") && a.Contains("stoppropagation"));
         cierres.Should().BeEmpty();
 
         await cut.Find(".vz-ov").ClickAsync(new MouseEventArgs());
@@ -447,7 +449,7 @@ public class VisorDocumentoPantallaCompletaTests : BunitContext
         var cut = Pintar([Adj("A.pdf"), Adj("B.pdf")]);
 
         await cut.WaitForAssertionAsync(
-            () => JSInterop.VerifyFocusAsyncInvoke().ShouldBeElementReferenceTo(cut.Find(".vz-cola-n")), Plazo);
+            () => JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(cut.Find(".vz-cola-n")), Plazo);
     }
 
     [Fact]
