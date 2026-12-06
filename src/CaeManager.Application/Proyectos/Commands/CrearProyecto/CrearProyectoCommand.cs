@@ -46,7 +46,9 @@ public class CrearProyectoCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CrearProyectoCommand request, CancellationToken cancellationToken)
     {
-        // Comprobar el ámbito efectivo sobre el Cliente empresarial solicitado antes de resolver el Centro.
+        // Autoridad sobre el Cliente empresarial, no solo existencia (auditoría Módulo 5, hallazgo crítico 5/9), con el
+        // criterio de ProyectoAutorizacion. Va antes de resolver el Centro y su pertenencia: un Centro ausente o fuera de
+        // alcance da el mismo error, y CentroNoPerteneceACliente solo con ambas referencias autorizadas (auditoría 2026-12-06).
         if (!await ProyectoAutorizacion.VisibleAsync(request.ClienteId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Proyecto.CentroNoEncontrado", "No encontramos este centro."));
 

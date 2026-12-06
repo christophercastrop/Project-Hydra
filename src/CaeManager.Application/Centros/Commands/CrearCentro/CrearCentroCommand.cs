@@ -80,12 +80,17 @@ public class CrearCentroCommandHandler(
 
     public async Task<Result<Guid>> Handle(CrearCentroCommand request, CancellationToken cancellationToken)
     {
-        // Resolver el Cliente empresarial antes de comprobar la Empresa vinculada.
+        // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md. Centro.ClienteId
+        // repunta contra Empresas desde F3b (CentroConfiguration): "Cliente" es una Empresa contraparte
+        // (Empresa.CrearComoCliente), Clientes queda congelada. Autoridad sobre ambas puntas, no solo existencia
+        // (auditoría Módulo 5, hallazgo crítico 5/9). Existencia y alcance de cada referencia van juntos y en orden:
+        // una referencia ausente y una fuera de alcance dan el mismo error, sin oráculo de existencia (auditoría 2026-12-06).
         if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.ClienteId, cancellationToken)
             || !await alcanceDatos.ClienteVisibleAsync(request.ClienteId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.ClienteNoEncontrado", "No encontramos este Cliente."));
 
-        // REC-149: comprobar el ámbito de gestión sobre la Empresa vinculada.
+        // Defensa en profundidad (REC-149): inalcanzable para el rol Cliente vía AutorizacionEscrituraBehavior;
+        // alcance de gestión como segunda barrera independiente.
         if (!await empresasContext.Empresas.AnyAsync(e => e.Id == request.EmpresaId, cancellationToken)
             || !await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
             return Result.Fallo<Guid>(Error.Crear("Centro.EmpresaNoEncontrada", "No encontramos esta empresa."));
