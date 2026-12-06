@@ -61,7 +61,7 @@ public class MotivosRevisionIaTests
         "El CIF del documento (B99999999) no coincide con el del propietario (B12345674).",
         "Lectura parcial: 26 página(s) sin leer; un «no apto», una restricción o un dato que figure solo en ellas no se habrá detectado",
         "El nombre leído en el documento no es el del Trabajador",
-        "No se leyó en el documento el nombre de su titular",
+        "No se leyó en el documento el nombre de la persona a la que se refiere",
         "El tipo detectado no coincide con el nombre ni los alias del tipo de documento",
         "La fecha de emisión introducida no coincide con la detectada en el documento",
         "No hay evidencia de firma en el documento",

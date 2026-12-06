@@ -1,10 +1,9 @@
-using System.Globalization;
-using System.Text;
+using CaeManager.Domain.Trabajadores.CotejoTitular;
 
 namespace CaeManager.Domain.Documentos;
 
 /// <summary>Resultado de cotejar el nombre leído en un Documento de Trabajador con el Trabajador al que se subió.</summary>
-public enum ResultadoCotejoTitular
+public enum ResultadoCotejoNombreTitular
 {
     Coincide,
     NoCoincide,
@@ -12,64 +11,49 @@ public enum ResultadoCotejoTitular
 }
 
 /// <summary>
-/// Cotejo determinista, sin IA, del titular de un Documento de Trabajador: el nombre que leyó la IA frente al nombre
-/// oficial (Nombre y Apellidos) y el alias del Trabajador (decisión de Chris, 2026-12-06: alerta de titular). Es una
-/// alerta, no una verificación de identidad: que coincida no prueba que el documento sea de esa persona (la identidad la
-/// fija el DNI); que no coincida, o que no se lea ningún nombre, saca la lectura de «Confirmar todos».
+/// Alerta de titular de la Revisión IA (decisión de Chris, 2026-12-06): el nombre que leyó la IA frente al nombre oficial
+/// (Nombre y Apellidos) y el alias del Trabajador, sin IA. Es una alerta, no una verificación de identidad: que coincida
+/// no prueba que el documento sea de esa persona (la identidad la fija el DNI); que no coincida, o que no se lea ningún
+/// nombre, saca la lectura de «Confirmar todos».
 ///
-/// <b>Normalización</b> (casos del piloto, 2026-12-06): se compara por palabras, no por la cadena, y sin importar el
-/// orden, las mayúsculas, las tildes, los guiones ni la coma de «APELLIDOS, NOMBRE». Las diéresis alemanas valen igual
-/// escritas como diéresis, transliteradas (ä→ae, ö→oe, ü→ue, ß→ss) o sin ellas («MUELLER SCHMIDT, JUERGEN» y
-/// «Muller Schmidt Jurgen» son Jürgen Müller-Schmidt). Las partículas «de», «del» y «von» no cuentan. Fuera de eso,
-/// coinciden solo si tienen exactamente las mismas palabras: un nombre leído con una palabra de más o de menos que el
-/// oficial no coincide con él (para eso está el alias). En la duda, alerta: el coste de un falso positivo es que la
-/// lectura se acepte de una en una.
+/// <b>Normalización:</b> la común de Trabajadores, <see cref="NormalizadorNombrePersona"/> (mayúsculas, tildes,
+/// diéresis alemanas con y sin transliterar, ß, partículas, guiones, comas y apóstrofos). <b>Regla:</b> se compara palabra
+/// a palabra y sin importar el orden; coincide si las palabras leídas y las del nombre oficial (o las del alias) casan
+/// una a una, sin ninguna de más ni de menos. Un nombre leído vacío, con dígitos o con iniciales no prueba nada:
+/// «sin nombre leído». Un nombre oficial o un alias que no se pueden normalizar (anonimizado, iniciales) no casan con
+/// nada. En la duda, alerta: el coste de un falso positivo es que la lectura se acepte de una en una.
+///
+/// No usa la fecha de nacimiento: la decisión del 2026-12-06 coteja el nombre y el alias. El cotejo con fecha de
+/// nacimiento (<see cref="CotejoTitularTrabajador"/>) es otra regla y no se aplica aquí.
 /// </summary>
 public static class CotejoTitularDocumento
 {
-    private static readonly HashSet<string> Particulas = new(StringComparer.Ordinal) { "DE", "DEL", "VON" };
-
-    public static ResultadoCotejoTitular Cotejar(string? nombreLeido, string nombreOficial, string? alias)
+    public static ResultadoCotejoNombreTitular Cotejar(string? nombreLeido, string nombreOficial, string? alias)
     {
-        var leido = Formas(nombreLeido);
-        if (leido.Transliterada.Length == 0)
-            return ResultadoCotejoTitular.SinNombreLeido;
+        var leido = NormalizadorNombrePersona.Normalizar(nombreLeido);
+        if (!leido.EsCotejable)
+            return ResultadoCotejoNombreTitular.SinNombreLeido;
 
-        return Coinciden(leido, Formas(nombreOficial)) || (alias is not null && Coinciden(leido, Formas(alias)))
-            ? ResultadoCotejoTitular.Coincide
-            : ResultadoCotejoTitular.NoCoincide;
+        return Casan(leido, NormalizadorNombrePersona.Normalizar(nombreOficial))
+            || (alias is not null && Casan(leido, NormalizadorNombrePersona.Normalizar(alias)))
+            ? ResultadoCotejoNombreTitular.Coincide
+            : ResultadoCotejoNombreTitular.NoCoincide;
     }
 
-    private static bool Coinciden(FormasNombre a, FormasNombre b) =>
-        b.Transliterada.Length > 0
-        && (a.Transliterada.SequenceEqual(b.Transliterada, StringComparer.Ordinal)
-            || a.SinDiacriticos.SequenceEqual(b.SinDiacriticos, StringComparer.Ordinal));
-
-    private sealed record FormasNombre(string[] Transliterada, string[] SinDiacriticos);
-
-    private static FormasNombre Formas(string? nombre)
+    private static bool Casan(NombrePersonaNormalizado leido, NombrePersonaNormalizado esperado)
     {
-        if (string.IsNullOrWhiteSpace(nombre))
-            return new FormasNombre([], []);
+        if (!esperado.EsCotejable || leido.Palabras.Count != esperado.Palabras.Count)
+            return false;
 
-        var mayusculas = nombre.Normalize(NormalizationForm.FormC).ToUpperInvariant().Replace("ß", "SS").Replace("ẞ", "SS");
-        var transliterada = mayusculas.Replace("Ä", "AE").Replace("Ö", "OE").Replace("Ü", "UE");
-        return new FormasNombre(Palabras(transliterada), Palabras(mayusculas));
-    }
-
-    private static string[] Palabras(string texto)
-    {
-        var sinDiacriticos = new StringBuilder(texto.Length);
-        foreach (var caracter in texto.Normalize(NormalizationForm.FormD))
+        var disponibles = esperado.Palabras.ToList();
+        foreach (var palabra in leido.Palabras)
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(caracter) != UnicodeCategory.NonSpacingMark)
-                sinDiacriticos.Append(char.IsLetterOrDigit(caracter) ? caracter : ' ');
+            var indice = disponibles.FindIndex(palabra.Casa);
+            if (indice < 0)
+                return false;
+            disponibles.RemoveAt(indice);
         }
 
-        return sinDiacriticos.ToString()
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(palabra => !Particulas.Contains(palabra))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
+        return true;
     }
 }

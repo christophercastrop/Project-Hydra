@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
@@ -53,6 +53,8 @@ public class VerificacionIaTardiaBajoRuntimeTests
         (await LeerAprobacionesComoPropietarioAsync(arnes, documentoId)).Should().BeEmpty(
             "la IA nunca aprueba: ni siquiera cuando todo coincide");
         (await ContarRevisionesComoPropietarioAsync(arnes, documentoId)).Should().Be(1);
+        (await LeerMotivoComoPropietarioAsync(arnes, documentoId)).Should().Contain(MotivosRevisionIa.TitularCotejado,
+            "el servicio, con la identidad de runtime, encuentra al Trabajador y el nombre leído es el suyo");
     }
 
     [Fact]
@@ -350,6 +352,16 @@ public class VerificacionIaTardiaBajoRuntimeTests
         return filas;
     }
 
+    private static async Task<string> LeerMotivoComoPropietarioAsync(ArnesDeArranqueRuntime arnes, Guid documentoId)
+    {
+        await using var conexion = new NpgsqlConnection(arnes.CadenaPropietario);
+        await conexion.OpenAsync();
+        await using var consulta = conexion.CreateCommand();
+        consulta.CommandText = """SELECT "Motivo" FROM "RevisionesIaDocumento" WHERE "DocumentoId" = @documento;""";
+        consulta.Parameters.AddWithValue("documento", documentoId);
+        return (string)(await consulta.ExecuteScalarAsync())!;
+    }
+
     private static async Task<long> ContarRevisionesComoPropietarioAsync(ArnesDeArranqueRuntime arnes, Guid documentoId)
     {
         await using var conexion = new NpgsqlConnection(arnes.CadenaPropietario);
@@ -376,7 +388,7 @@ public class VerificacionIaTardiaBajoRuntimeTests
             Llamadas++;
             if (durante is not null)
                 await durante();
-            return Result.Exito(new MetadatosDocumentoExtraidosDto("Apto médico", Emision, null, true, 99, null, new ContrasteTextoDocumentoDto(false, false, [Emision])));
+            return Result.Exito(new MetadatosDocumentoExtraidosDto("Apto médico", Emision, null, true, 99, null, new ContrasteTextoDocumentoDto(false, false, [Emision]), NombreTitularDetectado: "GÓMEZ, ANA"));
         }
     }
 

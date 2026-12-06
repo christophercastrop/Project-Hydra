@@ -45,8 +45,11 @@ public class Trabajador : EntidadBase
     /// como "Pancho Villa") — solo para que las búsquedas por nombre lo
     /// encuentren también, y para que la alerta de titular de la Revisión IA
     /// no salte cuando el documento trae ese nombre
-    /// (<see cref="CaeManager.Domain.Documentos.CotejoTitularDocumento"/>); nunca se usa para
-    /// verificar identidad, eso lo hace siempre el <see cref="Dni"/>.
+    /// (<see cref="CaeManager.Domain.Documentos.CotejoTitularDocumento"/>):
+    /// un documento a nombre del alias puede entrar en la aceptación en bloque
+    /// de la Revisión IA, así que guardar un alias es afirmar que ese nombre es
+    /// el de esta persona. Nunca se usa para verificar identidad, eso lo hace
+    /// siempre el <see cref="Dni"/>.
     /// </summary>
     public string? Alias { get; private set; }
 

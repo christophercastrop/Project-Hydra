@@ -42,7 +42,7 @@ public static class MotivosRevisionIa
     public const string FirmaNoCuadraConElContenido = "La firma digital no cuadra con el contenido: el documento fue alterado después de firmarse.";
     public const string CertificadoEnNegativo = "El certificado está emitido EN NEGATIVO — declara que la empresa no está al corriente.";
     public const string TitularNoCoincide = "El nombre leído en el documento no es el del Trabajador";
-    public const string TitularNoLeido = "No se leyó en el documento el nombre de su titular";
+    public const string TitularNoLeido = "No se leyó en el documento el nombre de la persona a la que se refiere";
 
     /// <summary>Mismos textos que antes de ser alertas: las revisiones pendientes que ya los llevan también se reconocen.</summary>
     public const string TipoNoCoincide = "El tipo detectado no coincide con el nombre ni los alias del tipo de documento";

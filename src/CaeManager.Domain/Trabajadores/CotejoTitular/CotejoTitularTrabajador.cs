@@ -1,6 +1,7 @@
 namespace CaeManager.Domain.Trabajadores.CotejoTitular;
 
-// shortcut: sin consumidor hasta OB-1, que lo conecta en ComputarMotivos tras SP-0
+// shortcut: sin consumidor. La alerta de titular de la Revisión IA (decisión del 2026-12-06) coteja solo nombre y alias
+// con NormalizadorNombrePersona (CotejoTitularDocumento); la fecha de nacimiento de OB-1 está sin decidir
 /// <summary>
 /// Cotejo determinista del titular de un documento (nombre y fecha de nacimiento leídos) frente al
 /// <see cref="Trabajador"/> al que se asigna. Pieza común de Trabajadores (IN-1); la IA solo lee los campos, la

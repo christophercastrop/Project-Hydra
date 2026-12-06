@@ -1,4 +1,4 @@
-﻿using CaeManager.Application.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
@@ -311,9 +311,9 @@ public class VerificacionIaDocumentoService(
         var cotejo = titular is null
             ? CotejoTitularDocumento.Cotejar(extraido.NombreTitularDetectado, string.Empty, null)
             : CotejoTitularDocumento.Cotejar(extraido.NombreTitularDetectado, titular.NombreOficial, titular.Alias);
-        if (cotejo == ResultadoCotejoTitular.NoCoincide)
+        if (cotejo == ResultadoCotejoNombreTitular.NoCoincide)
             motivos.Add(MotivosRevisionIa.TitularNoCoincide);
-        else if (cotejo == ResultadoCotejoTitular.SinNombreLeido)
+        else if (cotejo == ResultadoCotejoNombreTitular.SinNombreLeido)
             motivos.Add(MotivosRevisionIa.TitularNoLeido);
 
         var tipoLeido = !string.IsNullOrWhiteSpace(extraido.TipoDetectado);
@@ -340,7 +340,7 @@ public class VerificacionIaDocumentoService(
         if (extraido.FechaEmisionDetectada is null)
             motivos.Add("No se pudo verificar la fecha de emisión en el documento");
 
-        if (cotejo == ResultadoCotejoTitular.Coincide)
+        if (cotejo == ResultadoCotejoNombreTitular.Coincide)
             motivos.Add(MotivosRevisionIa.TitularCotejado);
 
         return motivos;
