@@ -56,8 +56,8 @@ public class MarcarNoAplicaRequisitoCommandValidator : AbstractValidator<MarcarN
 public class MarcarNoAplicaRequisitoCommandHandler(
     IContratoAccesoRepository contratos, IExcepcionRequisitoRepository excepciones,
     IPlantillasRequisitosQueryContext plantillasContext, IContratosAccesoQueryContext contratosContext,
-    IDocumentosQueryContext documentosContext, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, ICurrentUserService currentUserService, TimeProvider reloj,
-    IAutorizacionInbound autorizacionInbound)
+    IDocumentosQueryContext documentosContext, IAlcanceDatosService alcanceDatos, ITransaccionDeComando transaccion,
+    IUnitOfWork unitOfWork, ICurrentUserService currentUserService, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<MarcarNoAplicaRequisitoCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(MarcarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
@@ -65,6 +65,22 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
 
+        var id = Guid.Empty;
+        // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto.
+        var resultado = await transaccion.EjecutarAsync(async ct =>
+        {
+            var marcado = await MarcarAsync(request, ct);
+            if (marcado.EsFallido)
+                return Result.Fallo(marcado.Error);
+            id = marcado.Valor;
+            return Result.Exito();
+        }, cancellationToken);
+
+        return resultado.EsFallido ? Result.Fallo<Guid>(resultado.Error) : Result.Exito(id);
+    }
+
+    private async Task<Result<Guid>> MarcarAsync(MarcarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
+    {
         var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
@@ -97,9 +113,9 @@ public class MarcarNoAplicaRequisitoCommandHandler(
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.NoPermitido(ex.Message));
         }
 
-        // Q12 sobre los vigentes hoy de este contrato y este requisito: uno retirado con fin hoy sigue vigente hasta mañana.
-        // shortcut: la base no impide dos «No aplica» vigentes creados por dos peticiones simultáneas; se cierra con una
-        // exclusión por periodo (TenantId, ContratoAccesoId, RequisitoId, sujeto, daterange) en una PR de esquema.
+        // Q12 sobre los vigentes hoy de este contrato y este requisito: uno retirado con fin hoy sigue vigente hasta mañana. Dos
+        // peticiones simultáneas pasan las dos esta lectura; la segunda en guardar choca con la exclusión por periodo
+        // EX_ExcepcionesRequisito_UnNoAplicaVigente (migración ExcluyeDosNoAplicaVigentes) y responde el mismo duplicado.
         var vigentes = (await plantillasContext.ExcepcionesRequisito.AsNoTracking()
                 .Where(e => e.ContratoAccesoId == contrato.Id && e.RequisitoId == requisito.Id)
                 .ToListAsync(cancellationToken))
@@ -109,7 +125,14 @@ public class MarcarNoAplicaRequisitoCommandHandler(
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
 
         excepciones.Agregar(excepcion);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (RetirarConFechaContrato.EsSolape(ex))
+        {
+            return Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
+        }
 
         return Result.Exito(excepcion.Id);
     }

@@ -14,7 +14,8 @@ public static class RetirarConFechaContrato
     /// <summary>
     /// Si el guardado chocó con una restricción de exclusión sobre el periodo: dos ajustes de la misma clave, o dos veces la
     /// misma Actividad, que valdrían a la vez algún día en el contrato (migración
-    /// <c>RetirarConFechaAjustesYActividadesContrato</c>). El dominio no lo ve porque mira una sola fila; quien lo atrapa lo
+    /// <c>RetirarConFechaAjustesYActividadesContrato</c>), o dos «No aplica» del mismo requisito y sujeto (migración
+    /// <c>ExcluyeDosNoAplicaVigentes</c>). El dominio no lo ve porque mira una sola fila; quien lo atrapa lo
     /// responde como error de negocio, no como un 500. Las tablas de estas escrituras no tienen otra restricción de exclusión,
     /// así que no hace falta el nombre de la restricción, que Application no ve (no depende de Npgsql).
     /// </summary>

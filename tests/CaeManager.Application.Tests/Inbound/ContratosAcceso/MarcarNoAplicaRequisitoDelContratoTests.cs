@@ -264,7 +264,8 @@ public class MarcarNoAplicaRequisitoDelContratoTests
 
     private MarcarNoAplicaRequisitoCommandHandler Marcar(AlcanceDatosServiceFalso? alcance = null) =>
         new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(),
-            _unitOfWork, new CurrentUserServiceFalso(_usuario), new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
+            new TransaccionDeComandoFalsa(), _unitOfWork, new CurrentUserServiceFalso(_usuario), new RelojFijo(Ahora),
+            new AutorizacionInboundQuePermite());
 
     private MarcarNoAplicaRequisitoCommand Peticion(RequisitoPlantilla requisito) =>
         new(_contrato.Id, requisito.Id, null, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", _respaldo.Id);

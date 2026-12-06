@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
@@ -18,6 +19,7 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -44,6 +46,7 @@ public class NoAplicaRequisitoCommandsTests
     private readonly DocumentosQueryContextFalso _documentos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly ContratoAcceso _contrato;
     private readonly TipoDocumento _formacion;
     private readonly TipoDocumento _prevencion;
@@ -134,6 +137,43 @@ public class NoAplicaRequisitoCommandsTests
         var resultado = await Marcar().Handle(Peticion(_convenio, trabajador), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+    }
+
+    [Fact]
+    public async Task Marcar_que_choca_con_la_exclusion_por_periodo_responde_el_duplicado_y_deshace_la_transaccion()
+    {
+        // Otra petición simultánea guardó antes el mismo requisito y sujeto: esta pasó la lectura de Q12 y choca al guardar.
+        _unitOfWork.ExcepcionAlGuardar = Solape();
+
+        var resultado = await Marcar().Handle(Peticion(_convenio, Guid.NewGuid()), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.Duplicado.Codigo);
+        _transaccion.Deshechas.Should().Be(1);
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Marcar_con_otro_error_de_base_no_lo_responde_como_duplicado()
+    {
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("único", new ExcepcionPostgres("23505"));
+
+        var marcar = () => Marcar().Handle(Peticion(_convenio, null), CancellationToken.None);
+
+        await marcar.Should().ThrowAsync<DbUpdateException>();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Editar_que_choca_con_la_exclusion_por_periodo_responde_el_duplicado_y_deshace_la_transaccion()
+    {
+        var excepcion = Existente(Hoy);
+        _unitOfWork.ExcepcionAlGuardar = Solape();
+
+        var resultado = await Editar().Handle(Edicion(excepcion, null), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.Duplicado.Codigo);
+        _transaccion.Deshechas.Should().Be(1);
+        _transaccion.Confirmadas.Should().Be(0);
     }
 
     [Fact]
@@ -430,13 +470,15 @@ public class NoAplicaRequisitoCommandsTests
     private MarcarNoAplicaRequisitoCommandHandler Marcar(
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, TimeProvider? reloj = null,
         ICurrentUserService? usuarioActual = null) =>
-        new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
-            usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
+        new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(),
+            _transaccion, _unitOfWork, usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
 
     private EditarNoAplicaRequisitoCommandHandler Editar(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
-        new(_excepciones, _contratos, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, new RelojFijo(Ahora),
-            autorizacion ?? new AutorizacionInboundQuePermite());
+        new(_excepciones, _contratos, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _transaccion, _unitOfWork,
+            new RelojFijo(Ahora), autorizacion ?? new AutorizacionInboundQuePermite());
+
+    private static DbUpdateException Solape() => new("exclusión", new ExcepcionPostgres("23P01"));
 
     private AlcanceDatosServiceFalso FueraDeCartera() => new(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]);
 
@@ -510,6 +552,11 @@ public class NoAplicaRequisitoCommandsTests
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {
         public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+    }
+
+    private sealed class ExcepcionPostgres(string sqlState) : DbException
+    {
+        public override string? SqlState { get; } = sqlState;
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
