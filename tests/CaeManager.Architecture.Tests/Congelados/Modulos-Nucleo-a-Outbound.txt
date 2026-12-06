@@ -33,7 +33,6 @@ Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeCentro.ObtenerTrabajad
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommand :: -> Outbound = 1
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommandHandler :: -> Outbound = 10
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.DeshacerSubidaDesdeExtensionCommandHandler :: -> Outbound = 6
-Application.Documentos.Commands.CorregirRevisionIaDocumento.CorregirRevisionIaDocumentoCommandHandler :: -> Outbound = 1
 Application.Documentos.Commands.CrearDocumento.CrearDocumentoCommandHandler :: -> Outbound = 7
 Application.Documentos.Commands.EliminarDocumento.EliminarDocumentoCommandHandler :: -> Outbound = 1
 Application.Documentos.Commands.EliminarDocumentos.EliminarDocumentosCommand :: -> Outbound = 1

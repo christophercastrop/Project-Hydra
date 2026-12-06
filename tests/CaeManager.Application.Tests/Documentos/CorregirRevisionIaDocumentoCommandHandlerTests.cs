@@ -3,7 +3,6 @@ using CaeManager.Application.Documentos.Commands.CorregirRevisionIaDocumento;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.DocumentosIa;
-using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -162,12 +161,75 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(AmbitoAplicacion.Vehiculo)]
+    [InlineData(AmbitoAplicacion.Proyecto)]
+    [InlineData(AmbitoAplicacion.Trabajador)]
+    public async Task Solo_corrige_documentos_visibles_segun_la_regla_de_la_cola(AmbitoAplicacion ambito)
+    {
+        var tipo = new TipoDocumento("Certificado", 12, true, 1, ambito, RequisitoDocumental.Si);
+        var fechaOriginal = new DateOnly(2025, 1, 1);
+        var propietarioId = Guid.NewGuid();
+        var documento = ambito switch
+        {
+            AmbitoAplicacion.Vehiculo => Documento.DeVehiculo(propietarioId, tipo.Id, fechaOriginal, VigenciaDocumento.NoCaduca),
+            AmbitoAplicacion.Proyecto => Documento.DeProyecto(propietarioId, tipo.Id, fechaOriginal, VigenciaDocumento.NoCaduca),
+            AmbitoAplicacion.Trabajador => Documento.DeTrabajador(propietarioId, tipo.Id, fechaOriginal, VigenciaDocumento.NoCaduca),
+            _ => throw new ArgumentOutOfRangeException(nameof(ambito))
+        };
+        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        var auditoria = AuditoriaExtraccionIa.Crear(new string('a', AuditoriaExtraccionIa.LongitudHash),
+            "Certificado", "prueba", 1, null, null, 2, 65, null, documento.Id);
+        revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+        var documentos = new DocumentoRepositorioFalso();
+        documentos.Agregar(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+        var unitOfWork = new UnitOfWorkFalso();
+        var aprobaciones = new AprobacionesFalsas();
+        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
+        auditorias.Agregar(auditoria);
+        var fechaCorregida = new DateOnly(2026, 2, 10);
+        var comando = new CorregirRevisionIaDocumentoCommand(revision.Id, fechaCorregida);
+
+        Task<Result> CorregirCon(IAlcanceDatosService alcance) =>
+            CrearHandler(new RevisionesFalsas(revision), documentos, tipos, unitOfWork,
+                aprobaciones: aprobaciones, auditorias: auditorias, alcance: alcance).Handle(comando, CancellationToken.None);
+
+        var carteraAcotada = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            trabajadorIdsVisibles: [Guid.NewGuid()], vehiculoIdsVisibles: [propietarioId]);
+        var denegada = await CorregirCon(carteraAcotada);
+
+        denegada.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        documento.FechaEmision.Should().Be(fechaOriginal);
+        documento.Vigencia.Should().Be(VigenciaDocumento.NoCaduca);
+        revision.Resuelta.Should().BeFalse();
+        auditoria.DecisionHumana.Should().BeNull();
+        aprobaciones.Aprobaciones.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+
+        var visibilidadPermitida = documento.TrabajadorId is { } trabajadorId
+            ? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [trabajadorId])
+            : new AlcanceDatosServiceFalso();
+        var corregida = await CorregirCon(visibilidadPermitida);
+        var denegadaTrasResolver = await CorregirCon(carteraAcotada);
+
+        corregida.EsExitoso.Should().BeTrue();
+        denegadaTrasResolver.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        documento.FechaEmision.Should().Be(fechaCorregida);
+        documento.FechaVencimiento.Should().Be(fechaCorregida.AddMonths(12));
+        revision.Resuelta.Should().BeTrue();
+        auditoria.DecisionHumana.Should().Be(DecisionHumanaIa.DescartadaManual);
+        aprobaciones.Aprobaciones.Should().ContainSingle();
+        unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
     private static CorregirRevisionIaDocumentoCommandHandler CrearHandler(
         RevisionesFalsas revisiones, DocumentoRepositorioFalso documentos, TiposDocumentoQueryContextFalso tipos,
         UnitOfWorkFalso unitOfWork, bool sinUsuario = false, AprobacionesFalsas? aprobaciones = null,
         AuditoriaExtraccionIaRepositorioFalso? auditorias = null, IAlcanceDatosService? alcance = null) =>
         new(revisiones, documentos, aprobaciones ?? new AprobacionesFalsas(), auditorias ?? new AuditoriaExtraccionIaRepositorioFalso(), tipos,
-            alcance ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CurrentUserServiceFalso(sinUsuario ? null : Guid.NewGuid()),
+            alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(sinUsuario ? null : Guid.NewGuid()),
             new PublisherFalso(), unitOfWork);
 
     private sealed class RevisionesFalsas(params RevisionIaDocumento[] revisiones) : IRevisionIaDocumentoRepository

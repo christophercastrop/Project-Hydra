@@ -87,7 +87,7 @@ public class AlertasEnRevisionIaTests
         /// </param>
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
             string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
-            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null)
+            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null)
         {
             var archivoUrl = archivo switch
             {
@@ -97,11 +97,12 @@ public class AlertasEnRevisionIaTests
             };
             var fechaEmision = new DateOnly(2025, 1, 1);
             var vigencia = VigenciaDocumento.NoCaduca;
-            var documento = (deTrabajador, deVehiculo, proyectoId) switch
+            var documento = (deTrabajador, deVehiculo, proyectoId, clienteEmpresarialId) switch
             {
-                (true, _, _) => Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
-                (_, true, _) => Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
-                (_, _, Guid id) => Documento.DeProyecto(id, _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (true, _, _, _) => Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, true, _, _) => Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, _, Guid id, _) => Documento.DeProyecto(id, _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, _, _, Guid id) => Documento.DeCliente(id, _tipo.Id, fechaEmision, vigencia, archivoUrl),
                 _ => Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl)
             };
             Documentos.Agregar(documento);
@@ -399,23 +400,33 @@ public class AlertasEnRevisionIaTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public async Task Aceptar_una_revision_de_vehiculo_o_proyecto_requiere_vision_total(bool deVehiculo, bool enBloque)
+    [InlineData(AmbitoAplicacion.Vehiculo, false)]
+    [InlineData(AmbitoAplicacion.Proyecto, false)]
+    [InlineData(AmbitoAplicacion.Cliente, false)]
+    [InlineData(AmbitoAplicacion.Empresa, false)]
+    [InlineData(AmbitoAplicacion.Vehiculo, true)]
+    [InlineData(AmbitoAplicacion.Proyecto, true)]
+    [InlineData(AmbitoAplicacion.Cliente, true)]
+    [InlineData(AmbitoAplicacion.Empresa, true)]
+    public async Task Aceptar_una_revision_de_empresa_cliente_empresarial_vehiculo_o_proyecto_requiere_vision_total(
+        AmbitoAplicacion ambito, bool enBloque)
     {
         var escenario = new Escenario();
         var clienteEmpresarialId = Guid.NewGuid();
-        var proyecto = deVehiculo ? null : Proyecto.Crear(clienteEmpresarialId, Guid.NewGuid(), "Reforma", FechaLeida, null, null);
+        var proyecto = ambito == AmbitoAplicacion.Proyecto
+            ? Proyecto.Crear(clienteEmpresarialId, Guid.NewGuid(), "Reforma", FechaLeida, null, null)
+            : null;
         var proyectos = new ProyectosQueryContextFalso();
         if (proyecto is not null) proyectos.ListaProyectos.Add(proyecto);
-        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deVehiculo: deVehiculo, proyectoId: proyecto?.Id);
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)",
+            deVehiculo: ambito == AmbitoAplicacion.Vehiculo, proyectoId: proyecto?.Id,
+            clienteEmpresarialId: ambito == AmbitoAplicacion.Cliente ? clienteEmpresarialId : null);
         var (_, auditoria) = VincularAuditoria(revision, escenario.Auditorias);
         var fechaEmision = documento.FechaEmision;
         var vigencia = documento.Vigencia;
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
             trabajadorIdsVisibles: [Guid.NewGuid()], clienteIdsVisibles: [clienteEmpresarialId],
+            empresaIdsParaGestion: documento.EmpresaId is { } empresaId ? [empresaId] : [],
             vehiculoIdsVisibles: documento.VehiculoId is { } vehiculoId ? [vehiculoId] : []);
 
         (await cartera.DocumentoVisibleAsync(documento, proyectos)).Should().BeTrue("la regla por propietario permitiría aceptarla");
