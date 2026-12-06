@@ -868,6 +868,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // inserta por GuardarAsync, como RegistroExportacionService; no lee ni modifica la auditoría.
         ("ConsentimientoLectura.DecidirContratoAccesoTecCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         ("ConsentimientoLectura.DecidirTenantTceCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
+        // Confirmar o rechazar una asignación del Tenant TEC (asignaciones confirmables, PR 2): la base no audita la
+        // transición de app_inbound_tce_decidir_asignacion y la fila del Tenant TEC no guarda quién decidió (P-4), así que el
+        // handler escribe la fila de RegistroAuditoria (AsignacionConfirmada o AsignacionRechazada) en el Tenant TCE, dentro
+        // de la misma ITransaccionDeComando. Solo inserta por GuardarAsync; no lee ni modifica la auditoría.
+        ("ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.

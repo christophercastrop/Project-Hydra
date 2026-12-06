@@ -201,6 +201,25 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     /// <summary>
+    /// La decisión del Tenant TCE sobre una asignación (<c>app_inbound_tce_decidir_asignacion</c>, asignaciones confirmables,
+    /// PR 2) escribe en una fila del Tenant TEC. La función comprueba el Tenant del contexto, la línea Inbound y que la
+    /// asignación sea del contrato nombrado; la capacidad <c>GestionarInbound</c>, el lado de gestión, la impersonación y la
+    /// cartera del contrato los comprueba el único handler que la pide. Otro consumidor decidiría fuera de cartera o sin auditoría.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_de_la_decision_pide_la_decision_sobre_una_asignacion()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.DecisorAsignacionTrabajadorTceEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor decidiría asignaciones sin la capacidad, la cartera ni la auditoría del Tenant TCE");
+    }
+
+    /// <summary>
     /// El predicado del atajo (<c>app_inbound_tenant_tec_elegible_para_contrato</c>) dice si el Tenant TEC de un contrato del
     /// Tenant del contexto sigue siendo elegible: un bit sobre el estado de otro Tenant. La capacidad, el lado de gestión y la
     /// cartera los comprueba el único handler que lo pide, antes de llamar.

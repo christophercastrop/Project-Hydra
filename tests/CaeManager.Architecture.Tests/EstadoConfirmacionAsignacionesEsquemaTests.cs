@@ -73,7 +73,7 @@ public class EstadoConfirmacionAsignacionesEsquemaTests
             .And.Contain("IF OLD.\"Estado\" <> 'PendienteDeConfirmar' AND NEW.\"Estado\" = 'PendienteDeConfirmar' THEN")
             .And.Contain("IF OLD.\"Estado\" = 'Rechazada' AND NEW.\"Estado\" = 'Confirmada' THEN")
             .And.NotContain("IF OLD.\"Estado\" = 'Confirmada' AND NEW.\"Estado\" = 'Rechazada'",
-                "Confirmada → Rechazada queda abierta hasta que la PR 2 decida")
+                "Confirmada → Rechazada se permite: la PR 2 lo decidió (rechazar después de confirmar corta la lectura C4 en el acto)")
             .And.NotContain("GRANT", "el UPDATE del runtime sigue siendo solo de las dos columnas de la retirada")
             .And.NotContain("SECURITY DEFINER SET search_path TO 'pg_catalog', 'pg_temp' AS $$ BEGIN IF TG_OP");
         Normalizar(AnadeEstadoConfirmacionAsignaciones.RestauraSinEstado).Should().NotContain("PendienteDeConfirmar");

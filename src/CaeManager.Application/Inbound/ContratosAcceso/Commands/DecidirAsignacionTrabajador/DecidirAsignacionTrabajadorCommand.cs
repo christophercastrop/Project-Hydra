@@ -1,0 +1,211 @@
+using System.Text.Json;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using FluentValidation;
+using MediatR;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+
+/// <summary>
+/// Lo que el Gestor CAE del Tenant TCE decide sobre una asignación. <see cref="SinDecidir"/> es el valor por defecto a
+/// propósito: una petición que pierda el campo no confirma ni rechaza nada.
+/// </summary>
+public enum DecisionAsignacionTrabajador
+{
+    SinDecidir = 0,
+    Confirmar = 1,
+    Rechazar = 2,
+}
+
+/// <summary>Cómo quedó la asignación.</summary>
+public enum ResultadoDecisionAsignacionTrabajador
+{
+    /// <summary>Confirmada: el Tenant TCE lee los Documentos de ese Trabajador por ese contrato (C4), con las demás condiciones.</summary>
+    Confirmada,
+
+    /// <summary>Rechazada, estuviera pendiente o confirmada: no da lectura.</summary>
+    Rechazada,
+
+    /// <summary>Ya estaba así: no se escribió nada, tampoco auditoría.</summary>
+    SinCambios,
+}
+
+/// <summary>
+/// El Gestor CAE del Tenant TCE confirma o rechaza la asignación de un Trabajador del Tenant TEC a uno de sus contratos de
+/// acceso (asignaciones confirmables, PR 2; DECISION_LOG 2026-12-05, D2 a D4). Solo una asignación Confirmada da lectura al
+/// Tenant TCE (C4). Se puede rechazar después de confirmar; una Rechazada no se confirma (el Tenant TEC asigna otra vez).
+/// Confirmar la que supera el cupo de Trabajadores del contrato responde <see cref="DecisionAsignacionTrabajadorErrores.SuperaCupo"/>
+/// sin escribir, salvo con <paramref name="SuperarCupo"/>, la confirmación explícita (D4: avisa, no bloquea). El rechazo
+/// no lleva motivo en la v1 (D2). Pedir el estado que ya tiene responde <see cref="ResultadoDecisionAsignacionTrabajador.SinCambios"/>.
+/// </summary>
+/// <param name="ContratoAccesoId">El contrato de acceso del Tenant TCE: sobre él se comprueba la cartera, y la asignación tiene que ser suya.</param>
+/// <param name="AsignacionId">La asignación, del Tenant TEC.</param>
+[AreaDelEncargo("ContratosAcceso")]
+public record DecidirAsignacionTrabajadorCommand(
+    Guid ContratoAccesoId, Guid AsignacionId, DecisionAsignacionTrabajador Decision, bool SuperarCupo = false)
+    : ICommand<ResultadoDecisionAsignacionTrabajador>, IComandoInbound;
+
+public class DecidirAsignacionTrabajadorCommandValidator : AbstractValidator<DecidirAsignacionTrabajadorCommand>
+{
+    public DecidirAsignacionTrabajadorCommandValidator()
+    {
+        RuleFor(c => c.ContratoAccesoId).NotEmpty();
+        RuleFor(c => c.AsignacionId).NotEmpty();
+        RuleFor(c => c.Decision).Must(d => d is DecisionAsignacionTrabajador.Confirmar or DecisionAsignacionTrabajador.Rechazar);
+    }
+}
+
+/// <summary>Errores de la decisión sobre una asignación. Los ve el Gestor CAE del Tenant TCE: sin jerga interna.</summary>
+public static class DecisionAsignacionTrabajadorErrores
+{
+    /// <summary>Un único error para «no existe», «fuera de cartera», «de otro contrato» y «de otro Tenant»: no sirve de oráculo.</summary>
+    public static readonly Error NoEncontrada = Error.Crear(
+        "AsignacionTrabajador.NoEncontrada", "No encontramos esta asignación entre las de tus contratos de acceso.");
+
+    public static readonly Error SuperaCupo = Error.Crear(
+        "AsignacionTrabajador.SuperaCupo",
+        "Confirmar a este trabajador supera el cupo de trabajadores del contrato de acceso. Si quieres superarlo, confírmalo de forma expresa.");
+
+    public static readonly Error YaRechazada = Error.Crear(
+        "AsignacionTrabajador.YaRechazada",
+        "Esta asignación ya está rechazada y no se puede confirmar: la empresa contratista tiene que volver a asignar al trabajador.");
+
+    public static readonly Error Retirada = Error.Crear(
+        "AsignacionTrabajador.Retirada", "La empresa contratista ya retiró esta asignación.");
+
+    public static readonly Error DecisionSinIndicar = Error.Crear(
+        "AsignacionTrabajador.DecisionSinIndicar", "Indica si confirmas o rechazas la asignación.");
+
+    /// <summary>Bajo impersonación o con una Sesión Privilegiada de plataforma no se decide en nombre del Tenant TCE (D3).</summary>
+    public static readonly Error SinActuarEnNombreDeOtro = Error.Crear(
+        "AsignacionTrabajador.SinActuarEnNombreDeOtro",
+        "Esta decisión solo la puede tomar una persona con su propia cuenta, no en nombre de otra ni desde un acceso de soporte.");
+}
+
+/// <summary>
+/// Autoridad, en este orden y antes de leer nada que filtre existencia: la capacidad <see cref="CapacidadInbound.GestionarInbound"/>;
+/// el lado de gestión (un usuario de portal se rechaza igual que sin capacidad); ninguna Sesión Privilegiada de plataforma,
+/// revalidada, y ninguna impersonación (Usuario simulado distinto del Actor real), como D3; y la cartera, por el Cliente
+/// empresarial del contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), con el mismo error para un contrato
+/// fuera de cartera que para una asignación que no existe. La cartera va aquí porque la base no conoce las Asignaciones de
+/// Cartera; la autoridad de Tenant, la línea Inbound, el vínculo de la asignación con el contrato y el cupo los comprueba la
+/// función (<see cref="IDecisorAsignacionTrabajadorTce"/>), que no se fía de la aplicación. La transición y su fila de
+/// auditoría en el Tenant TCE van en una sola transacción: si la auditoría no se guarda, la asignación no cambia. La fila
+/// del Tenant TEC no guarda quién decidió (P-4).
+/// </summary>
+public class DecidirAsignacionTrabajadorCommandHandler(
+    IAutorizacionInbound autorizacionInbound,
+    IAlcanceDatosService alcanceDatos,
+    ISesionPrivilegiadaActual sesionPrivilegiada,
+    IActorAuditoria actorAuditoria,
+    IContratoAccesoRepository repositorio,
+    IDecisorAsignacionTrabajadorTce decisor,
+    IRegistroAccesoDatoSensibleRepository auditoria,
+    ITransaccionDeComando transaccion)
+    : IRequestHandler<DecidirAsignacionTrabajadorCommand, Result<ResultadoDecisionAsignacionTrabajador>>
+{
+    public async Task<Result<ResultadoDecisionAsignacionTrabajador>> Handle(
+        DecidirAsignacionTrabajadorCommand request, CancellationToken cancellationToken)
+    {
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(AutorizacionInboundErrores.SinCapacidad);
+        if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (await sesionPrivilegiada.RevalidarAsync(cancellationToken) is not null)
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro);
+        var actor = await actorAuditoria.ObtenerAsync();
+        if (actor.UsuarioSimuladoId is { } simulado && simulado != actor.ActorRealUsuarioId)
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro);
+
+        // También aquí, y no solo en el validador: un valor por defecto no decide nada.
+        if (request.Decision is not (DecisionAsignacionTrabajador.Confirmar or DecisionAsignacionTrabajador.Rechazar))
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(DecisionAsignacionTrabajadorErrores.DecisionSinIndicar);
+
+        var contrato = await repositorio.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
+            return Result.Fallo<ResultadoDecisionAsignacionTrabajador>(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+
+        var confirmar = request.Decision == DecisionAsignacionTrabajador.Confirmar;
+        var decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
+        var resultado = await transaccion.EjecutarAsync(async ct =>
+        {
+            var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
+            switch (respuesta)
+            {
+                case RespuestaDecisionAsignacion.Confirmada:
+                case RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo:
+                case RespuestaDecisionAsignacion.Rechazada:
+                case RespuestaDecisionAsignacion.RechazadaTrasConfirmar:
+                    await AuditoriaDecisionAsignacionTce.RegistrarAsync(auditoria, actorAuditoria, contrato.Id, request.AsignacionId, respuesta, ct);
+                    decidido = confirmar ? ResultadoDecisionAsignacionTrabajador.Confirmada : ResultadoDecisionAsignacionTrabajador.Rechazada;
+                    return Result.Exito();
+                case RespuestaDecisionAsignacion.SinCambios:
+                    decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
+                    return Result.Exito();
+                case RespuestaDecisionAsignacion.SuperaCupo:
+                    return Result.Fallo(DecisionAsignacionTrabajadorErrores.SuperaCupo);
+                case RespuestaDecisionAsignacion.YaRechazada:
+                    return Result.Fallo(DecisionAsignacionTrabajadorErrores.YaRechazada);
+                case RespuestaDecisionAsignacion.Retirada:
+                    return Result.Fallo(DecisionAsignacionTrabajadorErrores.Retirada);
+                case RespuestaDecisionAsignacion.Denegado:
+                    return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+                default:
+                    return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+            }
+        }, cancellationToken);
+
+        return resultado.EsFallido
+            ? Result.Fallo<ResultadoDecisionAsignacionTrabajador>(resultado.Error)
+            : Result.Exito(decidido);
+    }
+}
+
+/// <summary>
+/// La fila de auditoría de una decisión sobre una asignación (<see cref="RegistroAuditoria.AccionAsignacionConfirmada"/> y
+/// <see cref="RegistroAuditoria.AccionAsignacionRechazada"/>), en el Tenant TCE que decide. Mismo criterio dual que la de la
+/// decisión del contrato en el Tenant TEC: autor y Actor real por separado. Sin datos del Trabajador ni del Tenant TEC: la
+/// asignación y el contrato bastan para atribuirla. Con <c>SuperandoCupo</c> si se confirmó por encima del cupo (D4).
+/// </summary>
+internal static class AuditoriaDecisionAsignacionTce
+{
+    private const string EntidadAsignacion = "AsignacionTrabajadorContratoAcceso";
+
+    public static async Task RegistrarAsync(
+        IRegistroAccesoDatoSensibleRepository repositorio, IActorAuditoria actorAuditoria, Guid contratoAccesoId,
+        Guid asignacionId, RespuestaDecisionAsignacion respuesta, CancellationToken cancellationToken)
+    {
+        var actor = await actorAuditoria.ObtenerAsync();
+        var (accion, antes, despues) = respuesta switch
+        {
+            RespuestaDecisionAsignacion.Confirmada or RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo =>
+                (RegistroAuditoria.AccionAsignacionConfirmada, "PendienteDeConfirmar", "Confirmada"),
+            RespuestaDecisionAsignacion.RechazadaTrasConfirmar =>
+                (RegistroAuditoria.AccionAsignacionRechazada, "Confirmada", "Rechazada"),
+            _ => (RegistroAuditoria.AccionAsignacionRechazada, "PendienteDeConfirmar", "Rechazada"),
+        };
+
+        await repositorio.GuardarAsync(new RegistroAuditoria(
+            EntidadAsignacion,
+            asignacionId,
+            accion,
+            datosAntes: JsonSerializer.Serialize(new { Estado = antes, ContratoAccesoId = contratoAccesoId }),
+            datosDespues: JsonSerializer.Serialize(new
+            {
+                Estado = despues,
+                ContratoAccesoId = contratoAccesoId,
+                SuperandoCupo = respuesta == RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo,
+            }),
+            usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
+            tipoActor: (TipoActorAuditoria)actor.ResolverTipoActor(),
+            actorRealUsuarioId: actor.ActorRealUsuarioId,
+            viaAcceso: (TipoViaAccesoAuditoria)actor.Via,
+            viaAccesoId: actor.ViaAccesoId), cancellationToken);
+    }
+}

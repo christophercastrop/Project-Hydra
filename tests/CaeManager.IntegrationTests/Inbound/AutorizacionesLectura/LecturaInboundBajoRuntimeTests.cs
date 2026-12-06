@@ -616,6 +616,10 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_vincular_contrato_por_cif"] = "p_contrato uuid, p_version uuid",
             // Predicado del atajo (DN-1 (a)): solo el contrato de referencia; devuelve un booleano.
             ["app_inbound_tenant_tec_elegible_para_contrato"] = "p_referencia uuid",
+            // Asignaciones confirmables, PR 2: la decisión del Tenant TCE sobre una asignación de su contrato y el cupo que lee el
+            // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
+            ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
+            ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
         };
         var auxiliares = new[]
         {
@@ -717,6 +721,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
     [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
+    [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
+    [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

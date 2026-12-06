@@ -1,6 +1,6 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, cancelar, eliminar). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente». *@
+   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente». *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -53,13 +53,29 @@
                     <span>@ContratoAccesoUi.Rango(contrato.FechaInicio, contrato.FechaFin, Textos)</span>
                     <span aria-hidden="true">·</span>
                     <Badge Tono="ContratoAccesoUi.Tono(contrato.Estado)" Tamano="TamanoBadge.Pequeno">@Textos[ContratoAccesoUi.ClaveEstado(contrato.Estado)]</Badge>
+                    @if (PuedeVincular)
+                    {
+                        @* «Sin vincular» es un indicador aparte del estado del contrato, no lo sustituye (maqueta de Vincular, n.º 1). *@
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["VincSinVincular"]</Badge>
+                    }
                 </div>
             </Datos>
             <Acciones>
                 <SoloConEscritura>
-                    @if (PuedeRenovar)
+                    @* Un solo primario: «Vincular contrato» mientras no hay vínculo; si además se puede renovar, «Renovar» pasa a secundario. *@
+                    @if (PuedeVincular || PuedeRenovar)
                     {
-                        <Boton Variante="VarianteBoton.Primario" OnClick="() => _renovando = true">@Textos["AccionRenovar"]</Boton>
+                        <Boton Variante="VarianteBoton.Primario" OnClick="AccionPrincipal">
+                            @if (PuedeVincular)
+                            {
+                                <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
+                            }
+                            @(PuedeVincular ? Textos["VincBotonVincular"] : Textos["AccionRenovar"])
+                        </Boton>
+                    }
+                    @if (PuedeVincular && PuedeRenovar)
+                    {
+                        <Boton Variante="VarianteBoton.Secundario" OnClick="() => _renovando = true">@Textos["AccionRenovar"]</Boton>
                     }
                     @if (PuedeEditarCondiciones)
                     {
@@ -69,22 +85,39 @@
                     {
                         <Boton Variante="VarianteBoton.Secundario" OnClick="() => PedirAccion(AccionContrato.Finalizar)">@Textos["BotonFinalizar"]</Boton>
                     }
-                    @if (PuedeCancelar || PuedeEliminar)
+                    @* Un vínculo no se deshace (n.º 4): «Cancelar contrato» ya no está en el menú. *@
+                    @if (PuedeEliminar)
                     {
                         <MenuAcciones ConBorde="true" EtiquetaAccesible="@Textos["MenuMasAcciones"]">
-                            @if (PuedeCancelar)
-                            {
-                                <ItemMenuAccion Destructivo="true" OnClick="() => PedirAccion(AccionContrato.Cancelar)">@Textos["BotonCancelarContrato"]</ItemMenuAccion>
-                            }
-                            @if (PuedeEliminar)
-                            {
-                                <ItemMenuAccion Destructivo="true" OnClick="() => PedirAccion(AccionContrato.Eliminar)">@Textos["BotonEliminar"]</ItemMenuAccion>
-                            }
+                            <ItemMenuAccion Destructivo="true" OnClick="() => PedirAccion(AccionContrato.Eliminar)">@Textos["BotonEliminar"]</ItemMenuAccion>
                         </MenuAcciones>
                     }
                 </SoloConEscritura>
             </Acciones>
         </CabeceraIdentidad>
+
+        <section class="inbound-vinculo" aria-labelledby="vinculo-titulo" data-pieza="vinculo-contrato">
+            <div class="inbound-vinculo-cabecera">
+                <h2 id="vinculo-titulo">@Textos["VincTarjetaTitulo"]</h2>
+                <Badge Tono="TonoBadge.Neutro">@EstadoVinculo</Badge>
+            </div>
+            <p class="inbound-secundario">@TextoVinculo</p>
+            <dl class="inbound-vinculo-datos">
+                <dt>@Textos["VincRazonSocial"]</dt><dd>@(_fila.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value)</dd>
+                @if (!string.IsNullOrWhiteSpace(_fila.EmpresaCif))
+                {
+                    <dt>@Textos["VincCif"]</dt><dd>@_fila.EmpresaCif</dd>
+                }
+                @if (!Vinculado)
+                {
+                    <dt>@Textos["VincCuenta"]</dt><dd>@Textos["VincSinVincular"]</dd>
+                }
+            </dl>
+            @if (Vinculado && TextoCorregirVinculo is { } textoCorregir)
+            {
+                <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@textoCorregir</span></p>
+            }
+        </section>
 
         @* Cuatro indicadores de la maqueta. Los que no tienen backend (B-17 Trabajadores, B-19 subcontratas, B-11 Requerimientos,
            B-15 lo que entra en el Centro) enseñan «—» y no una cifra inventada. *@
@@ -140,6 +173,9 @@
 {
     <DialogoRenovarContrato Visible="_renovando" VisibleChanged="v => _renovando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
                             FinActual="@f.Contrato.FechaFin" Empresa="@f.EmpresaNombre" OnRenovado="RenovadoAsync" OnFallo="RefrescarTrasFalloAsync" />
+
+    <DialogoVincularContrato Visible="_vinculando" VisibleChanged="v => _vinculando = v" ContratoId="@f.Contrato.Id" Version="@f.Contrato.Version"
+                             Fila="@f" OnVinculado="VinculadoAsync" OnFallo="RefrescarTrasFalloAsync" OnActualizar="CargarAsync" />
 
     <EditarCondicionesContratoDrawer Visible="_editandoCondiciones" VisibleChanged="v => _editandoCondiciones = v" Contrato="@f.Contrato"
                                      OnGuardado="CondicionesGuardadasAsync" OnFallo="RefrescarTrasFalloAsync" />

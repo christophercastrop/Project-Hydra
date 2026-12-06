@@ -1,0 +1,297 @@
+using System.Text.Json;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// La decisión del Tenant TCE sobre una asignación de un Trabajador del Tenant TEC (asignaciones confirmables, PR 2), con la
+/// función de la base sustituida por un doble que anota la llamada (<see cref="IDecisorAsignacionTrabajadorTce"/>): sin
+/// capacidad, desde el portal, bajo impersonación o con Sesión Privilegiada, fuera de cartera y sin decisión no se llama a la
+/// función ni se audita; cada respuesta de la función se traduce, y solo una transición deja auditoría en el Tenant TCE, en
+/// la misma transacción. Qué hace la función bajo <c>cae_app_runtime</c> (cupo, concurrencia, el Tenant TEC que no se
+/// autoconfirma, C4) lo mide la integración, solo en CI (<c>DecisionAsignacionesTceBajoRuntimeTests</c>).
+/// </summary>
+public class DecidirAsignacionTrabajadorCommandTests
+{
+    private readonly Guid _clienteEmpresarial = Guid.NewGuid();
+    private readonly Guid _asignacion = Guid.NewGuid();
+    private readonly Guid _usuario = Guid.NewGuid();
+    private readonly ContratoAccesoRepositorioFalso _repositorio = new();
+    private readonly DecisorFalso _decisor = new();
+    private readonly AuditoriaFalsa _auditoria = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
+    private readonly ContratoAcceso _contrato;
+
+    public DecidirAsignacionTrabajadorCommandTests()
+    {
+        _contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        _contrato.VincularTenantContratista(Guid.NewGuid());
+        _repositorio.Agregar(_contrato);
+    }
+
+    private DecidirAsignacionTrabajadorCommandHandler Handler(
+        AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null,
+        ISesionPrivilegiadaActual? sesion = null, ActorAuditoria? actor = null) =>
+        new(autorizacion ?? new AutorizacionInboundQuePermite(), alcance ?? new AlcanceDatosServiceFalso(),
+            sesion ?? new SesionFija(null), new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)), _repositorio, _decisor,
+            _auditoria, _transaccion);
+
+    private DecidirAsignacionTrabajadorCommand Confirmar(bool superarCupo = false) =>
+        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar, superarCupo);
+
+    private DecidirAsignacionTrabajadorCommand Rechazar() =>
+        new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Rechazar);
+
+    private void AssertNadaLlamadoNiAuditado()
+    {
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Ejecutadas.Should().Be(0);
+    }
+
+    // ── Autoridad, antes de leer nada ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Sin_GestionarInbound_o_desde_el_portal_no_llama_a_la_funcion()
+    {
+        var sinCapacidad = await Handler(autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
+            .Handle(Confirmar(), CancellationToken.None);
+        var portal = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: null, ladoDeGestion: false))
+            .Handle(Confirmar(), CancellationToken.None);
+
+        sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        AssertNadaLlamadoNiAuditado();
+    }
+
+    [Fact]
+    public async Task Bajo_impersonacion_o_con_Sesion_Privilegiada_no_decide()
+    {
+        var simulado = ActorAuditoria.Normal(_usuario) with { UsuarioSimuladoId = Guid.NewGuid() };
+        var sesion = new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            default(CaeManager.Domain.Plataforma.CapacidadPrivilegio), null);
+
+        var impersonando = await Handler(actor: simulado).Handle(Confirmar(), CancellationToken.None);
+        var privilegiada = await Handler(sesion: new SesionFija(sesion)).Handle(Rechazar(), CancellationToken.None);
+
+        impersonando.Error.Should().Be(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro);
+        privilegiada.Error.Should().Be(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro);
+        AssertNadaLlamadoNiAuditado();
+    }
+
+    [Fact]
+    public async Task Fuera_de_cartera_responde_como_una_asignacion_que_no_existe_y_no_llama_a_la_funcion()
+    {
+        var fueraDeCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
+            .Handle(Confirmar(), CancellationToken.None);
+        var contratoInexistente = await Handler()
+            .Handle(new DecidirAsignacionTrabajadorCommand(Guid.NewGuid(), _asignacion, DecisionAsignacionTrabajador.Confirmar), CancellationToken.None);
+
+        fueraDeCartera.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+        contratoInexistente.Error.Should().Be(fueraDeCartera.Error);
+        AssertNadaLlamadoNiAuditado();
+
+        _decisor.Respuesta = RespuestaDecisionAsignacion.NoEncontrada;
+        var deLaFuncion = await Handler().Handle(Confirmar(), CancellationToken.None);
+        deLaFuncion.Error.Should().Be(fueraDeCartera.Error, "la función tampoco distingue de otro contrato o de otro Tenant");
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_la_cartera_del_Cliente_empresarial_del_contrato_si_decide()
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+
+        var resultado = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]))
+            .Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, false));
+    }
+
+    [Fact]
+    public async Task Sin_decision_no_llama_a_la_funcion()
+    {
+        var resultado = await Handler()
+            .Handle(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.DecisionSinIndicar);
+        AssertNadaLlamadoNiAuditado();
+        new DecidirAsignacionTrabajadorCommandValidator()
+            .Validate(new DecidirAsignacionTrabajadorCommand(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.SinDecidir))
+            .IsValid.Should().BeFalse();
+    }
+
+    // ── Cupo (D4) ───────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Superar_el_cupo_sin_confirmacion_explicita_no_escribe_y_lo_dice()
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.SuperaCupo;
+
+        var resultado = await Handler().Handle(Confirmar(superarCupo: false), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.SuperaCupo);
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, false));
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Con_la_confirmacion_explicita_confirma_por_encima_del_cupo_y_la_auditoria_lo_dice()
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo;
+
+        var resultado = await Handler().Handle(Confirmar(superarCupo: true), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, true, true));
+        var registro = _auditoria.Registros.Should().ContainSingle().Which;
+        registro.Accion.Should().Be(RegistroAuditoria.AccionAsignacionConfirmada);
+        JsonDocument.Parse(registro.DatosDespues!).RootElement.GetProperty("SuperandoCupo").GetBoolean().Should().BeTrue();
+    }
+
+    // ── Transiciones y auditoría ───────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Confirmada, true, "AsignacionConfirmada", "PendienteDeConfirmar", "Confirmada")]
+    [InlineData(RespuestaDecisionAsignacion.Rechazada, false, "AsignacionRechazada", "PendienteDeConfirmar", "Rechazada")]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false, "AsignacionRechazada", "Confirmada", "Rechazada")]
+    public async Task Una_transicion_deja_una_fila_de_auditoria_en_el_Tenant_TCE_con_el_actor_y_sin_datos_del_Trabajador(
+        RespuestaDecisionAsignacion respuesta, bool confirmar, string accion, string antes, string despues)
+    {
+        _decisor.Respuesta = respuesta;
+
+        var resultado = await Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(confirmar ? ResultadoDecisionAsignacionTrabajador.Confirmada : ResultadoDecisionAsignacionTrabajador.Rechazada);
+        _transaccion.Ejecutadas.Should().Be(1);
+        _transaccion.Deshechas.Should().Be(0);
+        var registro = _auditoria.Registros.Should().ContainSingle().Which;
+        registro.Accion.Should().Be(accion);
+        registro.EntidadTipo.Should().Be("AsignacionTrabajadorContratoAcceso");
+        registro.EntidadId.Should().Be(_asignacion);
+        registro.UsuarioId.Should().Be(_usuario);
+        registro.ActorRealUsuarioId.Should().Be(_usuario);
+        var antesJson = JsonDocument.Parse(registro.DatosAntes!).RootElement;
+        var despuesJson = JsonDocument.Parse(registro.DatosDespues!).RootElement;
+        antesJson.GetProperty("Estado").GetString().Should().Be(antes);
+        despuesJson.GetProperty("Estado").GetString().Should().Be(despues);
+        despuesJson.GetProperty("ContratoAccesoId").GetGuid().Should().Be(_contrato.Id);
+        despuesJson.GetProperty("SuperandoCupo").GetBoolean().Should().BeFalse();
+        registro.DatosDespues.Should().NotContain("Trabajador");
+    }
+
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Confirmada, true)]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false)]
+    public async Task Si_la_auditoria_no_se_guarda_la_transaccion_se_deshace_y_el_error_sube(
+        RespuestaDecisionAsignacion respuesta, bool confirmar)
+    {
+        _decisor.Respuesta = respuesta;
+        _auditoria.Falla = true;
+
+        await FluentActions.Awaiting(() => Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _decisor.Llamadas.Should().ContainSingle("la función ya decidió dentro de la transacción");
+        _transaccion.Ejecutadas.Should().Be(1);
+        _transaccion.Deshechas.Should().Be(1, "sin fila de auditoría no hay decisión");
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Pedir_el_estado_que_ya_tiene_es_idempotente_y_no_audita(bool confirmar)
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.SinCambios;
+
+        var resultado = await Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.SinCambios);
+        _auditoria.Registros.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Retirada, "AsignacionTrabajador.Retirada")]
+    [InlineData(RespuestaDecisionAsignacion.YaRechazada, "AsignacionTrabajador.YaRechazada")]
+    [InlineData(RespuestaDecisionAsignacion.NoEncontrada, "AsignacionTrabajador.NoEncontrada")]
+    [InlineData(RespuestaDecisionAsignacion.Denegado, "Inbound.SinCapacidad")]
+    public async Task Una_retirada_una_rechazada_que_se_quiere_confirmar_o_la_negativa_de_la_base_no_escriben(
+        RespuestaDecisionAsignacion respuesta, string codigo)
+    {
+        _decisor.Respuesta = respuesta;
+
+        var resultado = await Handler().Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo == "Inbound.SinCapacidad" ? AutorizacionInboundErrores.SinCapacidad.Codigo : codigo);
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Rechazar_pasa_la_decision_y_nunca_la_confirmacion_del_cupo_por_omision()
+    {
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Rechazada;
+
+        await Handler().Handle(Rechazar(), CancellationToken.None);
+
+        _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, false, false));
+    }
+
+    private sealed class DecisorFalso : IDecisorAsignacionTrabajadorTce
+    {
+        public RespuestaDecisionAsignacion Respuesta { get; set; } = RespuestaDecisionAsignacion.NoEncontrada;
+        public List<(Guid Contrato, Guid Asignacion, bool Confirmar, bool SuperarCupo)> Llamadas { get; } = [];
+
+        public Task<RespuestaDecisionAsignacion> DecidirAsync(
+            Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add((contratoAccesoId, asignacionId, confirmar, superarCupo));
+            return Task.FromResult(Respuesta);
+        }
+    }
+
+    private sealed class AuditoriaFalsa : IRegistroAccesoDatoSensibleRepository
+    {
+        public List<RegistroAuditoria> Registros { get; } = [];
+
+        /// <summary>Si es cierto, guardar lanza, como una base que no acepta la fila.</summary>
+        public bool Falla { get; set; }
+
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
+        {
+            if (Falla)
+                throw new InvalidOperationException("Auditoría caída (simulada).");
+            Registros.Add(registro);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class SesionFija(SesionPrivilegiadaActiva? revalidar) : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) => Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) => Task.FromResult(revalidar);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
+    private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(capacidad == concedida);
+    }
+}

@@ -195,6 +195,12 @@
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contracte d&apos;accés rebutjat</value>
   </data>
+  <data name="Accion_AsignacionConfirmada" xml:space="preserve">
+    <value>Assignació de treballador confirmada</value>
+  </data>
+  <data name="Accion_AsignacionRechazada" xml:space="preserve">
+    <value>Assignació de treballador rebutjada</value>
+  </data>
   <data name="ExcelHoja" xml:space="preserve">
     <value>Auditoria</value>
   </data>
