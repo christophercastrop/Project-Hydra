@@ -29,25 +29,27 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
 {
     public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> Handle(
         ObtenerSugerenciasVisitaCorreoPendientesQuery request, CancellationToken cancellationToken) =>
-        await CalcularAsync(await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
+        await CalcularAsync(await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
+            aplicarVisibilidadDeSesion: true, cancellationToken);
 
     /// <summary>
-    /// Las sugerencias con el alcance de Centros ya resuelto. <see cref="Handle"/> lo resuelve para el
-    /// usuario de la sesión; un trabajo de fondo no tiene usuario, y por <see cref="IAlcanceDatosService"/>
-    /// obtendría una lista vacía, así que llama aquí con <paramref name="centroIdsVisibles"/> a <c>null</c>:
-    /// el Tenant entero, ya acotado por <see cref="AmbitoTenantExplicito"/> y por RLS, también las
-    /// sugerencias sin Centro resuelto, igual que las ve quien tiene acceso total. Es un parámetro de este
-    /// método, y la Query no lleva ningún campo de alcance, para que ninguna sesión de usuario pueda pedirlo.
+    /// Entrada del trabajo de fondo, que no tiene sesión de usuario. Con <paramref name="centroIdsVisibles"/>
+    /// a <c>null</c> lee el Tenant entero, acotado por <see cref="AmbitoTenantExplicito"/> y RLS,
+    /// incluidas las sugerencias sin Centro resuelto.
     /// </summary>
-    public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
-        IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
+        IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken) =>
+        CalcularAsync(centroIdsVisibles, aplicarVisibilidadDeSesion: false, cancellationToken);
+
+    private async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
+        IReadOnlyList<Guid>? centroIdsVisibles, bool aplicarVisibilidadDeSesion, CancellationToken cancellationToken)
     {
         var consulta =
             from sugerencia in comunicacionesContext.SugerenciasVisitaCorreo
             where !sugerencia.Resuelta
             join mensaje in comunicacionesContext.Mensajes on sugerencia.MensajeId equals mensaje.Id
             join conversacion in comunicacionesContext.Conversaciones on mensaje.ConversacionId equals conversacion.Id
-            select new { sugerencia, conversacion.Canal };
+            select new { sugerencia, conversacion };
 
         // Sin Centro resuelto no hay forma de acotar por cartera — se
         // excluye en vez de mostrarla a todo el mundo (fail closed, mismo
@@ -56,6 +58,19 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
             consulta = consulta.Where(x => x.sugerencia.CentroId != null && centroIdsVisibles.Contains(x.sugerencia.CentroId.Value));
 
         var pendientes = await consulta.ToListAsync(cancellationToken);
+        if (aplicarVisibilidadDeSesion)
+        {
+            // shortcut: una comprobación por conversación candidata, agrupar las comprobaciones de buzón si crece el volumen de pendientes
+            var conversacionesVisibles = new HashSet<Guid>();
+            foreach (var conversacion in pendientes.Select(p => p.conversacion).DistinctBy(c => c.Id))
+            {
+                if (await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
+                    conversacionesVisibles.Add(conversacion.Id);
+            }
+
+            pendientes.RemoveAll(p => !conversacionesVisibles.Contains(p.conversacion.Id));
+        }
+
         if (pendientes.Count == 0) return [];
 
         var centroIds = pendientes.Where(p => p.sugerencia.CentroId is not null).Select(p => p.sugerencia.CentroId!.Value).Distinct().ToList();
@@ -68,11 +83,11 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
 
                 return new SugerenciaVisitaCorreoPendienteDto(
                     p.sugerencia.Id,
-                    p.sugerencia.CentroId,
+                    aplicarVisibilidadDeSesion && centro is null ? null : p.sugerencia.CentroId,
                     centro?.Nombre,
                     p.sugerencia.FechaInicioSugerida,
                     p.sugerencia.Resumen,
-                    p.Canal,
+                    p.conversacion.Canal,
                     p.sugerencia.CreadaEnUtc,
                     ClienteId: centro?.ClienteId,
                     ClienteNombre: centro?.ClienteNombre);

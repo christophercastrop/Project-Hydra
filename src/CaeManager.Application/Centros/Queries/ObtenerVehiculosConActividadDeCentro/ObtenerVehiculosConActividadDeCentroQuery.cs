@@ -49,8 +49,11 @@ public class ObtenerVehiculosConActividadDeCentroQueryHandler(IAsignacionesQuery
         if (empresaIds.Count == 0 && subcontrataIds.Count == 0)
             return [];
 
+        var vehiculoIdsVisibles = await alcanceDatos.ObtenerVehiculoIdsVisiblesAsync(cancellationToken);
+
         return await (
             from vehiculo in vehiculosContext.Vehiculos
+            where vehiculoIdsVisibles == null || vehiculoIdsVisibles.Contains(vehiculo.Id)
             where (vehiculo.EmpresaId != null && empresaIds.Contains(vehiculo.EmpresaId.Value))
                || (vehiculo.SubcontrataId != null && subcontrataIds.Contains(vehiculo.SubcontrataId.Value))
             join empresa in empresasContext.Empresas on vehiculo.EmpresaId equals empresa.Id into empresasCoincidentes

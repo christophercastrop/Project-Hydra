@@ -73,7 +73,8 @@ public class SentenciasDeLaBandejaGestorTests
         var s = new EscenarioSugerencias(this);
 
         var resultado = await s.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
-            centroIdsVisibles: [_enCartera.Id, _conClienteOculto.Id])).Handle(new(), CancellationToken.None);
+            centroIdsVisibles: [_enCartera.Id, _conClienteOculto.Id], clienteIdsVisibles: [_clienteVisible.Id]))
+            .Handle(new(), CancellationToken.None);
 
         resultado.Should().BeEquivalentTo(new[]
         {
@@ -85,7 +86,7 @@ public class SentenciasDeLaBandejaGestorTests
     }
 
     [Fact]
-    public async Task Sugerencia_de_un_Centro_de_otro_Tenant_sin_nombre_ni_Cliente()
+    public async Task Sugerencia_de_un_Centro_de_otro_Tenant_sin_Id_ni_nombre_ni_Cliente_empresarial()
     {
         var s = new EscenarioSugerencias(this);
 
@@ -100,6 +101,29 @@ public class SentenciasDeLaBandejaGestorTests
             s.Esperada(s.SinCentro, centro: null, cliente: null),
         });
         _idas.Idas.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Las_sugerencias_de_un_Centro_en_cartera_respetan_el_buzon_y_el_ancla_del_hilo(
+        bool tieneAccesoTotal)
+    {
+        var s = new EscenarioSugerencias(this);
+        var buzonPropio = Guid.NewGuid();
+        var buzonAjeno = Guid.NewGuid();
+        var propia = s.Sembrar(_enCartera.Id, buzonPropio);
+        var ajena = s.Sembrar(_enCartera.Id, buzonAjeno);
+        var deEmpresaContraparte = s.Sembrar(_enCartera.Id, empresaContraparteId: Guid.NewGuid());
+        var handler = s.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: tieneAccesoTotal,
+            centroIdsVisibles: [_enCartera.Id], clienteIdsVisibles: [_clienteVisible.Id],
+            empresaIdsParaGestion: tieneAccesoTotal ? null : [], conexionesIntegracionAjenas: [buzonAjeno]));
+
+        var resultado = await handler.Handle(new(), CancellationToken.None);
+
+        resultado.Should().Contain(sugerencia => sugerencia.Id == propia.Id && sugerencia.CentroId == _enCartera.Id);
+        resultado.Should().NotContain(sugerencia => sugerencia.Id == ajena.Id);
+        resultado.Any(sugerencia => sugerencia.Id == deEmpresaContraparte.Id).Should().Be(tieneAccesoTotal);
     }
 
     private sealed class EscenarioSugerencias
@@ -124,9 +148,13 @@ public class SentenciasDeLaBandejaGestorTests
         public SugerenciaVisitaCorreo DeOtroTenant { get; }
         public SugerenciaVisitaCorreo SinCentro { get; }
 
-        private SugerenciaVisitaCorreo Sembrar(Guid? centroId)
+        public SugerenciaVisitaCorreo Sembrar(Guid? centroId, Guid? buzonId = null, Guid? empresaContraparteId = null)
         {
-            var conversacion = new Conversacion("Pide visita el lunes");
+            var clienteEmpresarialId = centroId is not null && empresaContraparteId is null ? _t._clienteVisible.Id : (Guid?)null;
+            var conversacion = new Conversacion("Pide visita el lunes", clienteId: clienteEmpresarialId, empresaId: empresaContraparteId);
+            if (buzonId is { } id)
+                conversacion.AsociarConexion(id, Guid.NewGuid().ToString());
+
             var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
             var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, centroId, DiaDeNegocio.Hoy().AddDays(1), null, "Pide visita", 90, 90, 90);
             _comunicaciones.ListaConversaciones.Add(conversacion);
@@ -139,7 +167,7 @@ public class SentenciasDeLaBandejaGestorTests
             new(_comunicaciones, _t._centros, _t._empresas, alcance);
 
         public SugerenciaVisitaCorreoPendienteDto Esperada(SugerenciaVisitaCorreo s, Centro? centro, Empresa? cliente) => new(
-            s.Id, s.CentroId, centro?.Nombre, s.FechaInicioSugerida, s.Resumen, CanalConversacion.Correo, s.CreadaEnUtc,
+            s.Id, centro?.Id, centro?.Nombre, s.FechaInicioSugerida, s.Resumen, CanalConversacion.Correo, s.CreadaEnUtc,
             ClienteId: cliente?.Id, ClienteNombre: cliente?.RazonSocial);
     }
 
