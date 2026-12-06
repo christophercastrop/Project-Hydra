@@ -35,7 +35,8 @@ name: Desplegar
 #      con el log: si un despliegue falla, deploy/ci-deploy.sh y
 #      deploy/relevo-app.sh vuelcan `docker logs --tail 300` de los
 #      contenedores del entorno al stderr del SSH, y ese texto queda en el log
-#      público del run (accesos de Caddy con IP y excepciones de la app). Si
+#      público del run (logs de la app, de la base de datos y de Caddy, con
+#      las excepciones de la app). Si
 #      eso es aceptable con datos reales, o el volcado debe quedarse en el
 #      VPS, está PENDIENTE de decisión de Chris antes de encender la variable.
 #   5. El verde de CI que dispara este workflow sale de runners alojados
@@ -58,8 +59,8 @@ name: Desplegar
 #
 # Qué enciende la variable: todos los jobs (`imagen`, `escanear-imagen`,
 # `staging` y, tras la aprobación, `aprobacion-produccion` y `produccion`).
-# La enciende Chris, y SOLO cuando estén hechas las dos cosas que no viven en
-# este repositorio:
+# La enciende Chris, y SOLO cuando estén hechas las tres cosas que no viven en
+# este repositorio (a, b y c):
 #
 #   a. Los secretos de arriba, cargados, y la mitad pública de cada clave en
 #      /root/.ssh/authorized_keys con SU argumento: `--clave staging` para
@@ -81,6 +82,8 @@ name: Desplegar
 #      fichero encima: un ci-deploy.sh modificado deja el árbol sucio y el
 #      `git checkout --detach` de resolve-deploy-sha.sh aborta en el primer
 #      despliegue.
+#   c. Decidido qué hacer con el volcado de logs en el log público (punto 4
+#      de arriba).
 #
 # --- Qué dispara este workflow, y por qué así -------------------------------
 #
