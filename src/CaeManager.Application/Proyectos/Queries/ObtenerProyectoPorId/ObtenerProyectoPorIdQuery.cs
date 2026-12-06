@@ -33,8 +33,8 @@ public record ProyectoDetalleDto(
     TipoProyecto Tipo = TipoProyecto.Obra);
 
 public class ObtenerProyectoPorIdQueryHandler(
-    ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos,
-    IPoliticaNotaInterna politicaNotaInterna)
+    ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext,
+    IDetalleProyectoQueryContext proyectosContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
     : IRequestHandler<ObtenerProyectoPorIdQuery, ProyectoDetalleDto?>
 {
     public async Task<ProyectoDetalleDto?> Handle(ObtenerProyectoPorIdQuery request, CancellationToken cancellationToken)
@@ -52,7 +52,8 @@ public class ObtenerProyectoPorIdQueryHandler(
             .Where(c => c.Id == proyecto.CentroId).Select(c => c.Nombre).FirstAsync(cancellationToken);
 
         var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
-        var tecnicos = proyectosContext.ProyectosTecnicos.Where(pt => pt.ProyectoId == proyecto.Id && pt.FechaBaja == null);
+        var tecnicos = proyectosContext.ProyectosTecnicosConTrabajador
+            .Where(pt => pt.ProyectoId == proyecto.Id && pt.FechaBaja == null);
         if (trabajadorIdsVisibles is not null)
             tecnicos = tecnicos.Where(pt => trabajadorIdsVisibles.Contains(pt.TrabajadorId));
 

@@ -26,9 +26,10 @@ public class RepartoDeCarteraPorClienteRetiradoTests
     /// <c>AsignacionOperacion</c> acotada por Cliente empresarial tampoco tiene productor).
     ///
     /// <para>
-    /// Las lecturas que nombran o cuentan a los técnicos de un Proyecto ya cruzan con
-    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c> (2026-12-07), así que no dependen de esta ausencia: bajo una
-    /// operación acotada un Gestor CAE ve el Proyecto y solo a los técnicos de su ámbito
+    /// La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos derivados,
+    /// los participantes de Eventos en Centro 360 y la baja de técnico cruzan con
+    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>. Bajo una Asignación de Operación acotada, un Gestor CAE
+    /// puede ver el Proyecto y solo recibe a los técnicos de su ámbito efectivo
     /// (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>).
     /// </para>
     /// </summary>
@@ -51,10 +52,9 @@ public class RepartoDeCarteraPorClienteRetiradoTests
             "ámbito nombra DeRelacionCliente; ningún productor la llama. Si necesitas dar alcance a un Gestor " +
             "CAE, es la cartera del Tenant entero por un acto explícito (IAsignacionesOperativasWriter." +
             "AsegurarCarteraTenantEnteroAsync, CatalogoIncorporacionCartera), no una cartera por Cliente " +
-            "empresarial. Si de verdad vas a añadir un productor de ámbitos por Cliente empresarial, antes cruza " +
-            "con ObtenerTrabajadorIdsVisiblesAsync las lecturas que nombran a los técnicos de un Proyecto " +
-            "(ObtenerProyectosQuery y ObtenerTecnicosProyectoQuery): bajo una operación acotada nombrarían a " +
-            "Trabajadores fuera del alcance (TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests). " +
+            "empresarial. La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos " +
+            "derivados, los participantes de Eventos en Centro 360 y la baja de técnico ya cruzan con " +
+            "ObtenerTrabajadorIdsVisiblesAsync. " +
             "Control positivo incluido: la definición tiene que aparecer, o el escaneo no mira");
     }
 

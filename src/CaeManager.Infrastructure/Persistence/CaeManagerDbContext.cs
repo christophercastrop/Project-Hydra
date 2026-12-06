@@ -79,7 +79,7 @@ public class CaeManagerDbContext(
         ITrabajadoresQueryContext, ITiposDocumentoQueryContext, IDocumentosQueryContext, IDocumentosIaQueryContext,
         INotificacionesQueryContext, IAsignacionesQueryContext, IVisitasQueryContext, IVehiculosQueryContext,
         IConfiguracionQueryContext, IAuditoriaQueryContext, ITenantsQueryContext,
-        IFacturacionQueryContext, IProyectosQueryContext, IRequisitosEventoQueryContext, IRetencionQueryContext,
+        IFacturacionQueryContext, IDetalleProyectoQueryContext, IRequisitosEventoQueryContext, IRetencionQueryContext,
         IIncidenciasQueryContext, IComunicacionesQueryContext, IApiKeysQueryContext, IIntegracionesQueryContext,
         IGestionesQueryContext, IProveedoresPlataformaCaeQueryContext, IReclamacionesQueryContext,
         ITelemetriaQueryContext, CaeManager.Application.Contactos.IContactosAgendaQueryContext,
@@ -322,6 +322,13 @@ public class CaeManagerDbContext(
     IQueryable<Proyecto> IProyectosQueryContext.Proyectos => Proyectos;
     public DbSet<ProyectoTecnico> ProyectosTecnicos => Set<ProyectoTecnico>();
     IQueryable<ProyectoTecnico> IProyectosQueryContext.ProyectosTecnicos => ProyectosTecnicos;
+
+    IQueryable<ProyectoTecnico> IDetalleProyectoQueryContext.ProyectosTecnicosConTrabajador => ProyectosTecnicosConTrabajador;
+    internal IQueryable<ProyectoTecnico> ProyectosTecnicosConTrabajador =>
+        from tecnico in ProyectosTecnicos
+        join trabajador in Trabajadores on tecnico.TrabajadorId equals trabajador.Id
+        select tecnico;
+
     public DbSet<ProyectoRequisito> ProyectosRequisitos => Set<ProyectoRequisito>();
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();

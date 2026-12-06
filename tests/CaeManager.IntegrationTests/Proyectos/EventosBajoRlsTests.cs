@@ -263,6 +263,24 @@ public class EventosBajoRlsTests : IAsyncLifetime
         filas.Select(f => f.TrabajadorId).Should().Equal(_asignadoYVoluntario);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Centro_solo_muestra_por_Evento_al_Trabajador_visible(bool participanteVisible)
+    {
+        IReadOnlyList<Guid> trabajadorIds = participanteVisible
+            ? [_asignadoYVoluntario, _voluntarioProximo]
+            : [_asignadoYVoluntario];
+        var alcance = new AlcanceDatosServiceFalso(centroIds: [_estadio], trabajadorIds: trabajadorIds);
+        var filas = await new ObtenerTrabajadoresAsignadosDeCentroQueryHandler(_runtime, _runtime, _runtime, _runtime, alcance, _runtime)
+            .Handle(new ObtenerTrabajadoresAsignadosDeCentroQuery(_estadio), CancellationToken.None);
+
+        filas.Select(f => f.TrabajadorId).Should().BeEquivalentTo(trabajadorIds);
+        filas.Single(f => f.TrabajadorId == _asignadoYVoluntario).EventoNombre.Should().BeNull();
+        if (participanteVisible)
+            filas.Single(f => f.TrabajadorId == _voluntarioProximo).EventoNombre.Should().Be("Jornada 3");
+    }
+
     /// <summary>El último día del evento todavía es vigente: quien entra por él figura en el Centro hasta ese día incluido.</summary>
     [Fact]
     public async Task El_voluntario_de_un_evento_que_termina_hoy_aun_figura_en_el_Centro()

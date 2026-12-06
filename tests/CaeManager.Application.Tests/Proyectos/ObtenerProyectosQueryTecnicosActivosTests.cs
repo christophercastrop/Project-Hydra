@@ -1,6 +1,8 @@
 using CaeManager.Application.Proyectos;
+using CaeManager.Application.Proyectos.Queries.ObtenerProyectoPorId;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectos;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
@@ -23,24 +25,32 @@ public class ObtenerProyectosQueryTecnicosActivosTests
     private static readonly Guid EmpresaId = Guid.NewGuid();
     private static readonly DateOnly Inicio = new(2026, 3, 12);
 
-    private sealed class ProyectosContextoAsincrono : IProyectosQueryContext
+    private sealed class ProyectosContextoAsincrono(TrabajadoresQueryContextFalso trabajadores) : IDetalleProyectoQueryContext
     {
         public List<Proyecto> ListaProyectos { get; } = [];
         public List<ProyectoTecnico> ListaProyectosTecnicos { get; } = [];
 
         public IQueryable<Proyecto> Proyectos => new TestAsyncQueryable<Proyecto>(ListaProyectos.AsQueryable());
         public IQueryable<ProyectoTecnico> ProyectosTecnicos => new TestAsyncQueryable<ProyectoTecnico>(ListaProyectosTecnicos.AsQueryable());
+        public IQueryable<ProyectoTecnico> ProyectosTecnicosConTrabajador =>
+            from tecnico in ProyectosTecnicos
+            join trabajador in trabajadores.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
+            select tecnico;
     }
 
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
-    private readonly ProyectosContextoAsincrono _proyectos = new();
+    private readonly ProyectosContextoAsincrono _proyectos;
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
 
-    public ObtenerProyectosQueryTecnicosActivosTests() => _empresas.ListaEmpresas.Add(ClienteEmpresarial);
+    public ObtenerProyectosQueryTecnicosActivosTests()
+    {
+        _proyectos = new(_trabajadores);
+        _empresas.ListaEmpresas.Add(ClienteEmpresarial);
+    }
 
-    private ObtenerProyectosQueryHandler Handler() =>
-        new(_centros, _empresas, _proyectos, _trabajadores, new AlcanceDatosServiceFalso(), new CalculoDocumentalFalso());
+    private ObtenerProyectosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
+        new(_centros, _empresas, _proyectos, _trabajadores, alcance ?? new AlcanceDatosServiceFalso(), new CalculoDocumentalFalso());
 
     private Proyecto NuevoProyecto(string nombre, DateOnly? inicio = null)
     {
@@ -82,6 +92,36 @@ public class ObtenerProyectosQueryTecnicosActivosTests
                 new TecnicoActivoListaDto(paula.Id, "Paula Campos Lara"));
         lista.Single(p => p.Id == incendios.Id).TecnicosActivos
             .Should().Equal(new TecnicoActivoListaDto(oscar.Id, "Óscar Ferrer Pons"));
+    }
+
+    [Fact]
+    public async Task El_listado_y_el_detalle_solo_cuentan_a_los_tecnicos_activos_y_visibles()
+    {
+        var proyecto = NuevoProyecto("Reforma nave");
+        var paula = NuevoTrabajador("Paula", "Campos Lara", "60005002A");
+        var activoOculto = NuevoTrabajador("Iker", "Sanz", "87654321X");
+        var bajaOculta = NuevoTrabajador("Leo", "Mas", "11111111H");
+        var bajaVisible = NuevoTrabajador("Carla", "Molina Ríos", "60005105Z");
+        var historicaOculta = new ProyectoTecnico(proyecto.Id, bajaOculta.Id, Inicio);
+        var historicaVisible = new ProyectoTecnico(proyecto.Id, bajaVisible.Id, Inicio);
+        historicaOculta.DarDeBaja(Inicio.AddDays(1));
+        historicaVisible.DarDeBaja(Inicio.AddDays(1));
+        _proyectos.ListaProyectosTecnicos.AddRange([
+            new ProyectoTecnico(proyecto.Id, paula.Id, Inicio),
+            new ProyectoTecnico(proyecto.Id, activoOculto.Id, Inicio),
+            historicaOculta, historicaVisible]);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [ClienteId], trabajadorIdsVisibles: [paula.Id, bajaVisible.Id]);
+
+        var lista = await Handler(alcance).Handle(new ObtenerProyectosQuery(ClienteId), CancellationToken.None);
+        var detalle = await new ObtenerProyectoPorIdQueryHandler(
+                _centros, _empresas, new DocumentosQueryContextFalso(), _proyectos, alcance, PoliticaNotaInternaPruebas.Con("GestorCae"))
+            .Handle(new ObtenerProyectoPorIdQuery(proyecto.Id), CancellationToken.None);
+
+        var fila = lista.Elementos.Should().ContainSingle().Which;
+        fila.TecnicosActivos.Should().Equal(new TecnicoActivoListaDto(paula.Id, "Paula Campos Lara"));
+        detalle.Should().NotBeNull();
+        detalle!.TecnicosActivos.Should().Be(1);
     }
 
     [Fact]

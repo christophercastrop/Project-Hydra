@@ -16,6 +16,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -194,6 +195,7 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
 
         lectura.NombradosEnLaLista.Should().BeEquivalentTo(LosTresTecnicos);
         lectura.NombradosEnElPanel.Should().BeEquivalentTo(LosTresTecnicos);
+        lectura.TecnicosActivosEnDetalle.Should().Be(LosTresTecnicos.Length);
 
         // Lista explícita, no null: la cartera es autoridad de Operación. Si fuera null, el «dentro
         // del alcance» de abajo no estaría midiendo nada.
@@ -263,6 +265,31 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         // Control positivo: el técnico del otro Tenant existe y su propio Tenant lo ve.
         await using var siembra = ContextoDeSiembra(_otroPropietario.Id);
         (await siembra.ProyectosTecnicos.CountAsync(pt => pt.ProyectoId == _proyectoDelOtroTenant)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_detalle_y_el_repositorio_excluyen_al_tecnico_si_su_Trabajador_tiene_baja_logica()
+    {
+        Guid asignacionOculta;
+        await using (var siembra = ContextoDeSiembra(_propietario.Id))
+        {
+            asignacionOculta = await siembra.ProyectosTecnicos
+                .Where(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeSubcontrataSinAsignacion)
+                .Select(pt => pt.Id).SingleAsync();
+            var trabajador = await siembra.Trabajadores.SingleAsync(t => t.Id == _tecnicoDeSubcontrataSinAsignacion);
+            trabajador.MarcarComoEliminado(_administrador);
+            await siembra.SaveChangesAsync();
+        }
+
+        var lectura = await LeerAsync(_administrador, Roles.Administrador, _propietario.Id);
+
+        lectura.TrabajadoresVisibles.Should().BeNull();
+        lectura.NombradosEnLaLista.Should().BeEquivalentTo([_tecnicoDeLaEmpresaPropia, _tecnicoDeSubcontrataAsignadoAOtroCliente]);
+        lectura.TecnicosActivosEnDetalle.Should().Be(lectura.NombradosEnLaLista.Count);
+
+        await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
+        (await contexto.ProyectosTecnicos.AnyAsync(pt => pt.Id == asignacionOculta && pt.FechaBaja == null)).Should().BeTrue();
+        (await new ProyectoTecnicoRepository(contexto).ObtenerPorIdAsync(asignacionOculta)).Should().BeNull();
     }
 
     [Fact]

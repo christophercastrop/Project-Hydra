@@ -74,6 +74,27 @@ public class ObtenerTecnicosProyectoQueryAlcanceTests
     }
 
     [Fact]
+    public async Task Un_Proyecto_visible_excluye_activos_y_bajas_de_Trabajadores_fuera_del_ambito()
+    {
+        var activoOculto = Trabajador.DeEmpresa(Guid.NewGuid(), "Iker", "Sanz", "87654321X");
+        var bajaOculta = Trabajador.DeEmpresa(Guid.NewGuid(), "Leo", "Mas", "11111111H");
+        _trabajadores.ListaTrabajadores.AddRange([activoOculto, bajaOculta]);
+        var historicaVisible = new ProyectoTecnico(_proyecto.Id, _tecnico.Id, Inicio.AddDays(-10));
+        historicaVisible.DarDeBaja(Inicio.AddDays(-5));
+        var historicaOculta = new ProyectoTecnico(_proyecto.Id, bajaOculta.Id, Inicio.AddDays(-10));
+        historicaOculta.DarDeBaja(Inicio.AddDays(-5));
+        _proyectos.ListaProyectosTecnicos.AddRange([
+            new ProyectoTecnico(_proyecto.Id, activoOculto.Id, Inicio), historicaVisible, historicaOculta]);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [ClienteId], trabajadorIdsVisibles: [_tecnico.Id]);
+
+        var tecnicos = await PedirAsync(_proyecto.Id, alcance);
+
+        tecnicos.Select(t => (t.TrabajadorId, t.EstaActivo)).Should()
+            .Equal((_tecnico.Id, true), (_tecnico.Id, false));
+    }
+
+    [Fact]
     public async Task Sin_ningun_Cliente_empresarial_en_el_alcance_no_se_nombra_a_nadie()
     {
         var tecnicos = await PedirAsync(

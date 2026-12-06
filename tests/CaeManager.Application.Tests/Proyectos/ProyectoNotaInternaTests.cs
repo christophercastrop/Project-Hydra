@@ -24,10 +24,11 @@ public class ProyectoNotaInternaTests
     private const string Nota = "Entrar por la puerta de carga.";
 
     /// <summary>Proyectos con proveedor asíncrono: el handler usa <c>FirstOrDefaultAsync</c>.</summary>
-    private sealed class ProyectosAsincronos(Proyecto proyecto) : IProyectosQueryContext
+    private sealed class ProyectosAsincronos(Proyecto proyecto) : IDetalleProyectoQueryContext
     {
         public IQueryable<Proyecto> Proyectos => new TestAsyncQueryable<Proyecto>(new[] { proyecto }.AsQueryable());
         public IQueryable<ProyectoTecnico> ProyectosTecnicos => new TestAsyncQueryable<ProyectoTecnico>(Array.Empty<ProyectoTecnico>().AsQueryable());
+        public IQueryable<ProyectoTecnico> ProyectosTecnicosConTrabajador => ProyectosTecnicos;
     }
 
     private static async Task<ProyectoDetalleDto?> LeerAsync(string? rol, SesionPrivilegiadaActiva? sesion = null)
