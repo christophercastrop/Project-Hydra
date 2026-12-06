@@ -21,8 +21,8 @@ namespace CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloqu
 /// <see cref="AplicarDeteccionIaDocumentoCommand.SoloSinAlertaDeterminista"/>: una revisión con alerta determinista o
 /// lectura parcial falla con <see cref="CodigosRevisionIa.CodigoAlertaARevisarIndividualmente"/>, aunque se envíe a mano
 /// y sea cual sea su confianza, porque aquí nadie llega a ver su motivo. Son alertas, entre otras, la de titular (el
-/// nombre leído no es el del Trabajador o no se leyó), el tipo que no coincide, la fecha introducida que no coincide y la
-/// falta de evidencia de firma. Y un Documento de Trabajador sin la marca de titular cotejado
+/// nombre leído no es el del Trabajador o no se leyó), el tipo que no coincide o que no se leyó, la fecha introducida que
+/// no coincide y la falta de evidencia de firma. Y un Documento de Trabajador sin la marca de titular cotejado
 /// (<see cref="CaeManager.Domain.Documentos.RevisionIaDocumento.TieneTitularCotejado"/>, las revisiones anteriores al cotejo) falla con
 /// <see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/> aunque se envíe a mano y se acepta de
 /// uno en uno (si además tiene alerta, falla antes por la alerta, con su código: el rechazo es el mismo).

@@ -408,8 +408,8 @@ public partial class RevisionIaGen2Tests
     public async Task Un_documento_de_trabajador_sin_tipo_leido_no_entra_en_el_bloque_aunque_el_titular_este_cotejado()
     {
         var motivoCotejado = $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}";
-        var sinTipo = Revision("SinTipo", 96, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid())
-            with { TipoDetectado = null, Motivo = $"{MotivosRevisionIa.TipoNoLeido}; {MotivosRevisionIa.TitularCotejado}" };
+        var motivoSinTipo = $"{MotivosRevisionIa.TipoNoLeido}; {MotivosRevisionIa.TitularCotejado}";
+        var sinTipo = Revision("SinTipo", 96, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { TipoDetectado = null, Motivo = motivoSinTipo };
         var cotejado = Revision("Cotejado", 96, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = motivoCotejado };
         var mediador = new MediadorFalso { Revisiones = [sinTipo, cotejado] };
         var cut = Renderizar(mediador);
