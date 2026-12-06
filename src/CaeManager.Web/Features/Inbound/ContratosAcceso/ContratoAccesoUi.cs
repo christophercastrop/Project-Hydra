@@ -127,9 +127,55 @@ public static class ContratoAccesoUi
 
     public static string Fecha(DateOnly? fecha) => MascaraFecha.Formatear(fecha);
 
+    /// <summary>
+    /// Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
+    /// La regla es del detalle (el botón «Finalizar»); está aquí para que los textos del vínculo no prometan otra salida.
+    /// </summary>
+    public static bool PuedeFinalizar(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy) =>
+        estado == EstadoContratoAcceso.Activo && inicio <= hoy;
+
+    /// <summary>DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.</summary>
+    public static bool PuedeEliminar(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy) =>
+        estado == EstadoContratoAcceso.Cancelado || inicio > hoy;
+
+    /// <summary>
+    /// La salida que la pantalla ofrece de verdad para corregir un vínculo equivocado, según el estado del contrato: finalizarlo,
+    /// eliminarlo (aún no ha empezado) o, si espera la confirmación de la Empresa contratista y no tiene ninguna de las dos, que ella
+    /// lo rechace (DecidirContratoAccesoTecCommand). Un contrato en estado final (Finalizado, Cancelado o Rechazado) no tiene nada que corregir.
+    /// </summary>
+    public static SalidaDeCorreccion SalidaParaCorregir(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy)
+    {
+        if (estado is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
+            return SalidaDeCorreccion.Cerrado;
+        if (PuedeFinalizar(estado, inicio, hoy))
+            return SalidaDeCorreccion.Finalizar;
+        if (PuedeEliminar(estado, inicio, hoy))
+            return SalidaDeCorreccion.Eliminar;
+        return estado == EstadoContratoAcceso.PendienteDeConfirmar ? SalidaDeCorreccion.Rechazo : SalidaDeCorreccion.Ninguna;
+    }
+
     /// <summary>«N de cupo» / «Sin límite» según el cupo de Trabajadores del contrato.</summary>
     public static string TextoCupo(int? cupo, IStringLocalizer<TextosContratosAcceso> textos) =>
         cupo is { } n ? textos["CupoLimitado", n].Value : textos["CupoSinLimite"].Value;
+}
+
+/// <summary>Cómo se corrige un vínculo equivocado desde la pantalla (ver <see cref="ContratoAccesoUi.SalidaParaCorregir"/>).</summary>
+public enum SalidaDeCorreccion
+{
+    /// <summary>El contrato está en un estado final (Finalizado, Cancelado o Rechazado): no hay nada que corregir y el aviso no se enseña.</summary>
+    Cerrado,
+
+    /// <summary>«Finalizar» está disponible.</summary>
+    Finalizar,
+
+    /// <summary>«Eliminar» está disponible (el contrato no ha empezado).</summary>
+    Eliminar,
+
+    /// <summary>Espera la confirmación y no se puede finalizar ni eliminar: la Empresa contratista puede rechazarlo.</summary>
+    Rechazo,
+
+    /// <summary>Ninguna de las anteriores: el texto dice solo que se vincula una vez.</summary>
+    Ninguna,
 }
 
 /// <summary>Los campos de un contrato que usa la presentación, para que no dependa de si viene de la fila o del detalle.</summary>
