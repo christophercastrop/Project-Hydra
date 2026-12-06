@@ -256,11 +256,21 @@ public class DecidirAsignacionTrabajadorCommandTests
         new(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]),
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []));
 
+    /// <summary>
+    /// Todas las respuestas de la función salvo la negativa de la base: con la cartera retirada durante la espera, ninguna
+    /// distingue «ya estaba así», «ya rechazada», «retirada» o «supera el cupo» de «no existe».
+    /// </summary>
     [Theory]
     [InlineData(RespuestaDecisionAsignacion.Confirmada, true)]
+    [InlineData(RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo, true)]
+    [InlineData(RespuestaDecisionAsignacion.Rechazada, false)]
     [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false)]
+    [InlineData(RespuestaDecisionAsignacion.SinCambios, true)]
+    [InlineData(RespuestaDecisionAsignacion.SinCambios, false)]
     [InlineData(RespuestaDecisionAsignacion.SuperaCupo, true)]
+    [InlineData(RespuestaDecisionAsignacion.YaRechazada, true)]
     [InlineData(RespuestaDecisionAsignacion.Retirada, true)]
+    [InlineData(RespuestaDecisionAsignacion.NoEncontrada, true)]
     public async Task Con_la_cartera_retirada_mientras_la_funcion_espera_el_bloqueo_responde_no_encontrada_y_deshace_sin_auditar(
         RespuestaDecisionAsignacion respuesta, bool confirmar)
     {
@@ -277,6 +287,25 @@ public class DecidirAsignacionTrabajadorCommandTests
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Deshechas.Should().Be(1, "la decisión de la función se deshace con la transacción");
         _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Con la negativa de la base (42501) la transacción queda abortada en PostgreSQL: el handler responde sin capacidad sin
+    /// volver a leer el alcance, que en una transacción abortada fallaría (25P02) y daría un error en vez de la respuesta.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_negativa_de_la_base_responde_sin_capacidad_sin_volver_a_leer_la_cartera()
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Denegado;
+        _decisor.AlDecidir = alcance.Revocar;
+
+        var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        alcance.Invalidaciones.Should().Be(0, "después de la negativa no se toca el alcance");
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
     }
 
     [Fact]

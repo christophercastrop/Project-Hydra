@@ -380,17 +380,86 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     /// la base y la transacción con la auditoría real.
     /// </summary>
     private async Task<TResultado> HandlerAsync<TResultado>(
-        Func<DecidirAsignacionTrabajadorCommandHandler, Task<TResultado>> accion, bool auditoriaQueFalla = false)
+        Func<DecidirAsignacionTrabajadorCommandHandler, Task<TResultado>> accion, bool auditoriaQueFalla = false,
+        CarteraQueSeRetiraAlDecidir? cartera = null)
     {
         await using var contexto = Contexto(_tce.Id, _gestorTce);
         IRegistroAccesoDatoSensibleRepository auditoria = auditoriaQueFalla
             ? new AuditoriaQueFalla()
             : new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
+        IDecisorAsignacionTrabajadorTce decisor = new DecisorAsignacionTrabajadorTceEnBase(contexto);
+        if (cartera is not null)
+            decisor = new DecisorQueRetiraLaCartera(decisor, cartera);
         var handler = new DecidirAsignacionTrabajadorCommandHandler(
-            new PuertaQuePermite(), new AlcanceDatosServiceFalso(), new SinSesionPrivilegiada(), new ActorFijo(ActorAuditoria.Normal(_gestorTce)),
-            new ContratoAccesoRepository(contexto), new DecisorAsignacionTrabajadorTceEnBase(contexto), auditoria,
+            new PuertaQuePermite(), (IAlcanceDatosService?)cartera ?? new AlcanceDatosServiceFalso(), new SinSesionPrivilegiada(),
+            new ActorFijo(ActorAuditoria.Normal(_gestorTce)), new ContratoAccesoRepository(contexto), decisor, auditoria,
             new TransaccionDeComando(contexto), new InvalidadorAlcanceInerte());
         return await accion(handler);
+    }
+
+    /// <summary>
+    /// La Asignación de Cartera se retira mientras la función espera los bloqueos, con el handler real bajo el runtime: la
+    /// función ya confirmó dentro de la transacción, la recomprobación de la cartera falla y la transacción se deshace con
+    /// <c>RollbackAsync</c> (no por excepción, como en el caso de la auditoría). La asignación sigue sin confirmar, sin
+    /// auditoría y sin lectura para el Tenant TCE.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_cartera_se_retira_mientras_la_funcion_decide_la_confirmacion_se_deshace_sin_auditar()
+    {
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+        var cartera = new CarteraQueSeRetiraAlDecidir();
+
+        var resultado = await HandlerAsync(h => h.Handle(confirmar, default), cartera: cartera);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+        cartera.Retirada.Should().BeTrue("la función llegó a ejecutarse antes de la recomprobación");
+        var (estado, decidida) = await EstadoAsync(_ana);
+        estado.Should().Be("PendienteDeConfirmar", "la confirmación de la función se deshace con la transacción");
+        decidida.Should().BeNull();
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+        await LeeAsync([_deEmpresa]);
+    }
+
+    /// <summary>Cartera con todo visible hasta que la función decide; después, vacía (la del Gestor CAE retirada).</summary>
+    private sealed class CarteraQueSeRetiraAlDecidir : IAlcanceDatosService
+    {
+        private readonly AlcanceDatosServiceFalso _antes = new();
+        private readonly AlcanceDatosServiceFalso _despues = new(clienteIds: [], centroIds: [], empresaIds: [], subcontrataIds: [],
+            trabajadorIds: [], vehiculoIds: [], empresaIdsParaGestion: [], subcontrataIdsParaGestion: [], centroIdsParaGestion: []);
+
+        public bool Retirada { get; private set; }
+
+        public void Retirar() => Retirada = true;
+
+        private IAlcanceDatosService Actual => Retirada ? _despues : _antes;
+
+        public Task<bool> TieneAccesoTotalAsync(CancellationToken cancellationToken = default) => Actual.TieneAccesoTotalAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        public Task<bool> OperaDesdeElLadoDeGestionAsync(CancellationToken cancellationToken = default) => Actual.OperaDesdeElLadoDeGestionAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerCentroIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerCentroIdsParaGestionAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerEmpresaIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsParaGestionAsync(CancellationToken cancellationToken = default) => Actual.ObtenerSubcontrataIdsParaGestionAsync(cancellationToken);
+        public Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) => Actual.SubcontrataEliminadaParaGestionVisibleAsync(subcontrataId, cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerTrabajadorIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        public Task<IReadOnlyList<Guid>?> ObtenerVehiculoIdsVisiblesAsync(CancellationToken cancellationToken = default) => Actual.ObtenerVehiculoIdsVisiblesAsync(cancellationToken);
+        public Task<bool> ConexionIntegracionVisibleAsync(Guid conexionIntegracionId, CancellationToken cancellationToken = default) => Actual.ConexionIntegracionVisibleAsync(conexionIntegracionId, cancellationToken);
+    }
+
+    /// <summary>La función real; justo después, con sus bloqueos tomados, otra transacción retira la cartera.</summary>
+    private sealed class DecisorQueRetiraLaCartera(IDecisorAsignacionTrabajadorTce real, CarteraQueSeRetiraAlDecidir cartera)
+        : IDecisorAsignacionTrabajadorTce
+    {
+        public async Task<RespuestaDecisionAsignacion> DecidirAsync(
+            Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
+        {
+            var respuesta = await real.DecidirAsync(contratoAccesoId, asignacionId, confirmar, superarCupo, cancellationToken);
+            respuesta.Should().Be(RespuestaDecisionAsignacion.Confirmada, "la función tiene que haber escrito para que el test mida el rollback");
+            cartera.Retirar();
+            return respuesta;
+        }
     }
 
     /// <summary>Filas de auditoría de decisiones sobre asignaciones en un Tenant; con asignación y acción, solo las de esa
