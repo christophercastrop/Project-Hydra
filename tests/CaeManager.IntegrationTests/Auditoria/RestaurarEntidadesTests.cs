@@ -939,8 +939,11 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         (await contextoRestaurar.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Un_gestor_cae_que_no_puede_eliminar_el_vehiculo_tampoco_puede_restaurarlo_ni_distinguirlo_de_un_id_inexistente()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_gestor_cae_que_no_puede_eliminar_el_vehiculo_tampoco_puede_restaurarlo_ni_distinguirlo_de_un_id_inexistente(
+        bool deEmpresaSubcontratista)
     {
         var gestorConCartera = Guid.NewGuid();
         var gestorDeOtroClienteEmpresarial = Guid.NewGuid();
@@ -949,11 +952,25 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         {
             var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del vehículo", "B12345674", false, null, null);
             var otroClienteEmpresarial = Empresa.CrearComoCliente("Otro cliente empresarial", "B87654323", false, null, null);
-            var subcontratista = Empresa.CrearComoSubcontrata("Empresa subcontratista", null, "Gestionada");
-            var vehiculo = Vehiculo.DeSubcontrata(subcontratista.Id, "Camión", "Modelo", "1234ABC");
-            contexto.Empresas.AddRange(clienteEmpresarial, otroClienteEmpresarial, subcontratista);
-            contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Migrar(
-                subcontratista.Id, clienteEmpresarial.Id, DateTime.UtcNow, DateTime.UtcNow));
+            var empresa = deEmpresaSubcontratista
+                ? Empresa.CrearComoSubcontrata("Empresa subcontratista", null, "Gestionada")
+                : Empresa.CrearComoContraparte("Empresa contraparte del vehículo", "B10380194");
+            contexto.Empresas.AddRange(clienteEmpresarial, otroClienteEmpresarial, empresa);
+            await contexto.SaveChangesAsync();
+
+            var vehiculo = deEmpresaSubcontratista
+                ? Vehiculo.DeSubcontrata(empresa.Id, "Camión", "Modelo", "1234ABC")
+                : Vehiculo.DeEmpresa(empresa.Id, "Camión", "Modelo", "1234ABC");
+            if (deEmpresaSubcontratista)
+            {
+                contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Migrar(
+                    empresa.Id, clienteEmpresarial.Id, DateTime.UtcNow, DateTime.UtcNow));
+            }
+            else
+            {
+                contexto.Centros.Add(new Centro(clienteEmpresarial.Id, empresa.Id, "Centro de Trabajo del vehículo"));
+            }
+
             contexto.Vehiculos.Add(vehiculo);
             AsignarCartera(contexto, gestorConCartera, clienteEmpresarial.Id);
             AsignarCartera(contexto, gestorDeOtroClienteEmpresarial, otroClienteEmpresarial.Id);
@@ -985,6 +1002,7 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         var alcanceAutorizado = AlcanceDelGestor(contextoAutorizado, UsuarioGestor(gestorConCartera), tenant);
         var restaurarAutorizado = new RestaurarVehiculoCommandHandler(contextoAutorizado, tenant, alcanceAutorizado, contextoAutorizado);
         (await restaurarAutorizado.Handle(new RestaurarVehiculoCommand(vehiculoId), default)).EsExitoso.Should().BeTrue();
+        (await contextoAutorizado.Vehiculos.AnyAsync(v => v.Id == vehiculoId)).Should().BeTrue();
     }
 
     private void AsignarCartera(CaeManagerDbContext contexto, Guid gestor, Guid? clienteEmpresarialId = null)
