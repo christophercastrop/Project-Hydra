@@ -51,8 +51,10 @@ public class RecomprobacionDeCarteraBajoCandadoTests
     private const string InvalidaElPuertoDelCif =
         "Recibe IUsoCifEmpresaContratista: su implementación (UsoCifEmpresaContratistaEnBase) invalida el alcance en cuanto "
         + "tiene los bloqueos del cambio de CIF, antes de la operación, y la operación del handler vuelve a comprobar la "
-        + "visibilidad de la Empresa editada al empezar. Lo fijan los tests de Application de los tres comandos de edición, "
-        + "con una Asignación de Cartera revocada al tomar el bloqueo.";
+        + "visibilidad de la Empresa editada al empezar. Los tests de Application de los tres comandos de edición fijan esa "
+        + "segunda comprobación dentro de la operación, con una Asignación de Cartera revocada al tomar el bloqueo; la "
+        + "invalidación del adaptador no la fija ningún test: sin transacción ambiente la hace ya TransaccionDeComando "
+        + "antes del BEGIN, y con ella (hoy sin llamantes) depende de la línea del adaptador.";
 
     private static readonly Type[] Alcances = [typeof(IAlcanceDatosService), typeof(IAutoridadAsignacionesService)];
 
