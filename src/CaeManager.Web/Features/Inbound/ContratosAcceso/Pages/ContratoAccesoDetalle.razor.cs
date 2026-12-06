@@ -284,9 +284,10 @@ public partial class ContratoAccesoDetalle
     {
         _vinculando = false;
         var clave = Estado == EstadoContratoAcceso.PendienteDeConfirmar ? "ToastVinculado" : "ToastVinculadoSinConfirmar";
-        ToastService.Mostrar(
-            Textos[clave, _fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value, _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value],
-            TonoToast.Exito);
+        // La razón social suele acabar en punto («S.L.») y la frase también: no se enseña «S.L..» (la maqueta, tablero 4, lleva un solo punto).
+        var texto = Textos[clave, _fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value, _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value].Value
+            .Replace("..", ".", StringComparison.Ordinal);
+        ToastService.Mostrar(texto, TonoToast.Exito);
         await CargarAsync();
     }
     private async Task CondicionesGuardadasAsync()
