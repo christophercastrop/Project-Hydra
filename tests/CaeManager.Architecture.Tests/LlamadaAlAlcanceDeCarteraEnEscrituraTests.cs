@@ -235,6 +235,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
+        "ContratosAcceso.VincularComoEnContratoCommandHandler",
         "ContratosAcceso.VincularTenantContratistaCommandHandler",
 
         // Control de acceso (Inbound AF-01): los Centros que se asignan salen del alcance de quien asigna.
