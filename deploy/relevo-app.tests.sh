@@ -93,7 +93,11 @@ case "$1" in
     esac ;;
   compose)
     case "$*" in
+      *" config -q")   # validación silenciosa antes de recrear Caddy
+        [ "${CONFIG_Q_FALLA:-0}" = 1 ] && { echo "failed to read .env: unterminated quoted value Clave=SECRETO_CENTINELA" >&2; exit 1; }
+        exit 0 ;;
       *" config --services"*)
+        [ "${SERVICIOS_FALLA:-0}" = 1 ] && { echo "failed to read .env: unterminated quoted value Clave=SECRETO_CENTINELA" >&2; exit 1; }
         case "$*" in *staging*) printf 'migrador\ndb\nseq\n' ;; *) printf 'migrador\ndb\ncaddy\nseq\n' ;; esac ;;
       *" config")   # configuración efectiva: la forma real la mide compose-techos-memoria.tests.sh
         if [ "${CONFIG_FALLA:-0}" = 1 ]; then echo "línea ilegible: SECRETO_CENTINELA" >&2; exit 1; fi
@@ -152,7 +156,9 @@ YAML
     [ "${UPDATE_FALLA:-}" = "$nombre" ] && exit 1
     [ -d "$(c "$nombre")" ] && : > "$(c "$nombre")/sin_reinicio" ;;
   rm) rm -rf "$(c "$2")" ;;
-  logs) ;;
+  # Una línea por cada salida del contenedor: ninguna debe llegar a la salida
+  # del guion, solo al fichero del volcado.
+  logs) echo "LINEA_DE_LOG_CENTINELA $*"; echo "ERROR_DE_LOG_CENTINELA $*" >&2 ;;
 esac
 exit 0
 EOF
@@ -175,6 +181,8 @@ EOF
 chmod +x "$TMP/bin/"*
 export PATH="$TMP/bin:$PATH" LOG="$TMP/log" ESTADO="$TMP/estado"
 export RAIZ_DESPLIEGUE="$TMP/raiz" DIR_RANURAS="$TMP/ranuras" DRENAJE_INTERVALO=0 RELEVO_ESPERA_PARADA=0
+# Las mutaciones corren una copia del guion fuera de deploy/: el volcado se fija aquí.
+export VOLCADO_LOGS_GUION="$AQUI/volcado-logs.sh" DIR_VOLCADOS="$TMP/volcados"
 mkdir -p "$RAIZ_DESPLIEGUE/deploy/local"
 { cat "$AQUI/local/Caddyfile"; echo "# MARCA_CHECKOUT"; } > "$RAIZ_DESPLIEGUE/deploy/local/Caddyfile"
 
@@ -435,6 +443,18 @@ comprobar "no valida: no se recrea Caddy, no se arranca ranura y sigue el conten
   "$(grep -c 'no-deps --no-build caddy' "$LOG") $(grep -c ' app-azul IMAGEN_TAG' "$LOG") $(en_marcha caemanager-app)"
 comprobar "  y el despliegue falla" si "$([ "$codigo" -ne 0 ] && echo si || echo no)"
 
+echo "transición: el .env de producción se valida en silencio antes de recrear Caddy"
+limpio; contenedor caemanager-app "$C"; echo "/etc/caddy/Caddyfile /data" > "$ESTADO/c/caemanager-caddy/montajes"
+relevo CONFIG_Q_FALLA=1 -- desplegar produccion "$A"
+comprobar "no se lee: no se recrea Caddy, falla, y el error de Compose (cita el .env) no sale" "0 si 0" \
+  "$(grep -c 'no-deps --no-build caddy' "$LOG") $([ "$codigo" -ne 0 ] && echo si || echo no) $(printf '%s\n' "$salida" | grep -c 'SECRETO_CENTINELA')"
+
+echo "desplegar: la lista de servicios ilegible no saca el error de Compose"
+limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+relevo SERVICIOS_FALLA=1 -- desplegar produccion "$B"
+comprobar "sale con 1, sin up y sin el error de Compose" "1 0 0" \
+  "$codigo $(grep -c ' up -d --wait' "$LOG") $(printf '%s\n' "$salida" | grep -c 'SECRETO_CENTINELA')"
+
 echo "desplegar: staging"
 limpio; contenedor caemanager-staging-app-verde "$A"; fichero staging "to caemanager-staging-app-verde:8080"; fichero produccion "to caemanager-app-azul:8080"
 relevo -- desplegar staging "$B"
@@ -446,11 +466,20 @@ comprobar "drenaje con el máximo de staging" si "$(contiene "drenar staging cae
 
 echo "desplegar: fallos"
 limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+rm -rf "$DIR_VOLCADOS"
 relevo COMPOSE_FALLA=1 -- desplegar produccion "$B"
 comprobar "la nueva no llega a sana: sale con 1" 1 "$codigo"
 comprobar "  Caddy sigue en la de antes y no se recarga" "to caemanager-app-azul:8080 0" "$(ranuras produccion) $(grep -c '^RECARGA' "$LOG")"
 comprobar "  sin drenaje" 0 "$(grep -c '^systemd-run' "$LOG")"
 comprobar "  vuelca los logs de la nueva" si "$(contiene "docker logs --tail 300 caemanager-app-verde" "$(log)")"
+volcado="$(find "$DIR_VOLCADOS" -maxdepth 1 -type f -name '*-produccion-bbbbbbb-ranura-*.log' 2>/dev/null | head -1)"
+comprobar "  los logs van a un fichero 0600 del VPS" "600 si" \
+  "$(stat -c '%a' "$volcado" 2>/dev/null || echo "<sin fichero>") $(grep -q 'LINEA_DE_LOG_CENTINELA logs --tail 300 caemanager-app-verde' "$volcado" 2>/dev/null && echo si || echo no)"
+comprobar "  y no salen por la salida del guion (llega al log público del run)" 0 \
+  "$(printf '%s\n' "$salida" | grep -c 'CENTINELA')"
+comprobar "  la salida da la ruta del volcado" si "$(contiene "$volcado" "$salida")"
+comprobar "  por defecto, el volcado-logs.sh de al lado del guion" 1 \
+  "$(grep -cxF 'VOLCADO_LOGS_GUION="${VOLCADO_LOGS_GUION:-$(dirname "$GUION_RELEVO")/volcado-logs.sh}"' "$GUION")"
 
 limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
 relevo COMPOSE_NO_CAMBIA=1 -- desplegar produccion "$B"
@@ -907,6 +936,21 @@ if [ -z "${RELEVO_GUION:-}" ]; then
   comp_recarga() { [ "$(ranuras produccion)" != "to caemanager-app-azul:8080" ] && echo si || echo no; }
   mutar "no restaura el fichero si Caddy rechaza la conmutación" \
     's#^            escribir_ranuras "\$entorno" "\${antes\[0\]}" "\${antes\[1\]:-}"$#            :#' esc_recarga comp_recarga
+
+  esc_volcado() { limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+                  salida=$(COMPOSE_FALLA=1 bash "$1" desplegar produccion "$B" 2>&1); codigo=$?; }
+  comp_volcado() { printf '%s\n' "$salida" | grep -q 'CENTINELA' && echo si || echo no; }
+  mutar "la ranura fallida vuelca sus logs a la salida (log público del run)" \
+    's#^    bash "\$VOLCADO_LOGS_GUION" "\$etiqueta" "\$contenedor" < /dev/null >&2 \\$#    docker logs --tail 300 "$contenedor" >\&2; true \\#' esc_volcado comp_volcado
+
+  esc_servicios() { limpio; contenedor caemanager-app-azul "$A"; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
+                    salida=$(SERVICIOS_FALLA=1 bash "$1" desplegar produccion "$B" 2>&1); codigo=$?; }
+  mutar "el error de config --services sale por la salida" \
+    's#config --services 2>/dev/null)"; then$#config --services)"; then#' esc_servicios comp_volcado
+  esc_config_q() { limpio; contenedor caemanager-app "$C"; echo "/etc/caddy/Caddyfile /data" > "$ESTADO/c/caemanager-caddy/montajes"
+                   salida=$(CONFIG_Q_FALLA=1 bash "$1" desplegar produccion "$A" 2>&1); codigo=$?; }
+  mutar "el error de config -q (transición de Caddy) sale por la salida" \
+    's#config -q > /dev/null 2>&1 ); then$#config -q ); then#' esc_config_q comp_volcado
 
   esc_activa() { limpio; contenedor caemanager-app-azul "$A" true 0 0; fichero produccion "to caemanager-app-azul:8080"; fichero staging "to caemanager-staging-app-azul:8080"
                  timeout 20 bash "$1" drenar produccion caemanager-app-azul id-caemanager-app-azul 1800 > /dev/null 2>&1; }

@@ -1001,6 +1001,59 @@ verificar_secretos_de_stripe() {
     return 0
 }
 
+# Guion que guarda los logs de los contenedores en un fichero del VPS.
+VOLCADO_LOGS_GUION="${VOLCADO_LOGS_GUION:-/opt/talveg/deploy/volcado-logs.sh}"
+# Techo de cada llamada a Docker del diagnóstico: quien llama tiene el cerrojo.
+TECHO_DIAGNOSTICO_S="${TECHO_DIAGNOSTICO_S:-30}"
+
+# Relevo fallido (la versión nueva no quedó sirviendo). Todo lo que este guion
+# escribe llega al log del run de deploy.yml, que es PÚBLICO: aquí solo sale una
+# línea de estado por contenedor (nombre, estado, salud, código de salida y
+# reinicios, leídos con `docker inspect --format`; sin variables de entorno,
+# imagen ni orden de arranque) y la ruta del volcado de sus logs, que
+# deploy/volcado-logs.sh deja en un fichero 0600 del VPS. Nunca `docker logs`
+# directo aquí: la app, la base de datos y Caddy registran datos de
+# Trabajadores de cualquier Tenant propietario y URIs con tokens de un solo uso
+# (decisión del 2026-12-06, condición c de la cabecera de deploy.yml).
+#
+# El stderr de `docker compose` va a /dev/null: Compose carga el .env al leer
+# el proyecto y, si no lo puede interpretar (una comilla sin cerrar), cita el
+# valor en su error. `ps -a -q` (solo ids) existe en todas las versiones de
+# Compose v2, a diferencia de algunas plantillas de `ps --format`; `-a`: un
+# contenedor que salió (el migrador, una ranura parada) también es diagnóstico.
+# Siempre devuelve 0; quien llama sale con 1 a continuación.
+# Argumentos: etiqueta del volcado, contenedores que no son del proyecto y
+# también se vuelcan (el Caddy compartido, en staging; separados por espacios)
+# y los argumentos de `docker compose`.
+informar_relevo_fallido() {
+    local etiqueta="$1" extra="$2" ids id linea nombre nombres=""
+    shift 2
+    echo "=== Relevo fallido — estado de los contenedores ===" >&2
+    if ! ids="$(timeout -k 10 "$TECHO_DIAGNOSTICO_S" docker compose "$@" ps -a -q 2>/dev/null)"; then
+        echo "(docker compose ps falló o superó ${TECHO_DIAGNOSTICO_S} s; su error no se imprime porque puede citar el .env)" >&2
+        ids=""
+    fi
+    # Sin comillas a propósito: un id o nombre por palabra, ninguno con espacios.
+    # Un contenedor que no se puede inspeccionar se vuelca igual, por su id.
+    # shellcheck disable=SC2086
+    for id in $ids $extra; do
+        if linea="$(timeout -k 10 "$TECHO_DIAGNOSTICO_S" docker inspect --format '{{.Name}} estado={{.State.Status}} salud={{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} salida={{.State.ExitCode}} reinicios={{.RestartCount}}' "$id" 2>/dev/null)"; then
+            linea="${linea#/}"
+            echo "  $linea" >&2
+            nombre="${linea%% *}"
+        else
+            echo "  ${id}: no se pudo inspeccionar" >&2
+            nombre="${id//[^A-Za-z0-9_.-]/}"
+        fi
+        [ -n "$nombre" ] || continue
+        case " $nombres " in *" $nombre "*) ;; *) nombres="$nombres $nombre" ;; esac
+    done
+    # shellcheck disable=SC2086
+    bash "$VOLCADO_LOGS_GUION" "$etiqueta" $nombres < /dev/null >&2 \
+        || echo "No se pudo ejecutar $VOLCADO_LOGS_GUION: los logs de los contenedores no se han guardado, y tampoco se imprimen aquí." >&2
+    return 0
+}
+
 main() {
 exigir_modo_permitido_para_clave "$@" || exit 1
 
@@ -1116,15 +1169,15 @@ cd /opt/talveg/deploy/local
 # moría por OOM en cada despliegue. La imagen llega construida y firmada desde
 # el runner (ver recibir_imagen_firmada) y aquí solo se carga.
 
-# Volcar logs y estado del contenedor app si el despliegue no llega a sano —
+# Capturar logs y estado de los contenedores si el despliegue no llega a sano —
 # auditoria de colas, 2026-08-30: un fallo de "is unhealthy" solo dejaba esa
 # frase en el log de CI, sin la excepcion real que la causo. El job de
 # despliegue no tiene forma de leerlos despues (el contenedor puede haberse
 # reiniciado o el proceso ya no existir), asi que hay que capturarlos AQUI,
-# en el momento del fallo, para que salgan por el mismo canal que ya llega al
-# log de GitHub Actions — mismo criterio que el PR #372 aplico a los logs de
-# E2E. compose ps primero: dice que contenedor exacto fallo (podria no ser
-# "app") antes de intentar volcar el suyo.
+# en el momento del fallo. Desde el 2026-12-06 los logs NO salen por el canal
+# que llega al log de GitHub Actions (público): van a un fichero 0600 del VPS
+# y el run solo recibe el estado de los contenedores y la ruta. Ver
+# informar_relevo_fallido y deploy/volcado-logs.sh.
 volcar_diagnostico_si_falla() {
     local fichero_compose="$1" env_file="${2:-}"
     local args=(-f "$fichero_compose")
@@ -1154,12 +1207,7 @@ volcar_diagnostico_si_falla() {
     # una imagen que ignora la guarda de correo: lo dice su ::error::. Ver la
     # cabecera de deploy/relevo-app.sh.
     if ! bash /opt/talveg/deploy/relevo-app.sh desplegar "$ENTORNO" "$SHA" < /dev/null; then
-        echo "=== Relevo fallido — estado de los contenedores ===" >&2
-        docker compose "${args[@]}" ps >&2 || true
-        for contenedor in $(docker compose "${args[@]}" ps --format '{{.Name}}' 2>/dev/null || true); do
-            echo "=== docker logs --tail 300 ${contenedor} ===" >&2
-            docker logs --tail 300 "$contenedor" >&2 || true
-        done
+        informar_relevo_fallido "${ENTORNO}-${SHA:0:7}" "$([ "$ENTORNO" = staging ] && echo caemanager-caddy)" "${args[@]}"
         exit 1
     fi
 
