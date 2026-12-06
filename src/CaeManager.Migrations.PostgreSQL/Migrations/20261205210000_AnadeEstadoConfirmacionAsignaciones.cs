@@ -20,9 +20,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// la retirada: no recibe UPDATE sobre <c>Estado</c> ni sobre <c>DecididaEnUtc</c>. El disparador rechaza, para cualquier
     /// rol, un alta que no nazca PendienteDeConfirmar y sin fecha de decisión, que una asignación ya decidida vuelva a
     /// pendiente y que una Rechazada pase a Confirmada: el rechazo no se deshace, la lectura solo se reabre con una asignación
-    /// nueva. Confirmada → Rechazada queda permitida a propósito: si el Tenant TCE puede rechazar después de confirmar lo
-    /// decide la PR 2, y entonces este disparador se ajusta. La transición la escribirá la función del Tenant TCE (PR 2), que
-    /// corre como propietario.
+    /// nueva. Confirmada → Rechazada queda permitida a propósito: la PR 2 (<c>AnadeDecisionAsignacionesTce</c>) decidió que
+    /// el Tenant TCE puede rechazar después de confirmar, lo que corta la lectura C4 en el acto, así que este disparador no
+    /// cambia. Las transiciones las escribe la función del Tenant TCE de esa migración, que corre como propietario.
     /// </para>
     /// <para>
     /// <b>C4.</b> <c>app_inbound_documentos_del_contrato</c> y el recuento de <c>app_inbound_autorizacion_del_contrato</c> exigen
@@ -73,7 +73,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             .ReplaceLineEndings("\n");
 
         // El disparador de AnadeAsignacionYCorteLecturaInbound, con las reglas del estado cuando conEstado: nace pendiente, no
-        // vuelve a pendiente y una Rechazada no pasa a Confirmada. Confirmada → Rechazada queda abierta hasta la PR 2.
+        // vuelve a pendiente y una Rechazada no pasa a Confirmada. Confirmada → Rechazada se permite (lo decidió la PR 2).
         private static string Disparador(bool conEstado) =>
             $$"""
             CREATE OR REPLACE FUNCTION public.asignacion_trabajador_contrato_inmutable() RETURNS trigger

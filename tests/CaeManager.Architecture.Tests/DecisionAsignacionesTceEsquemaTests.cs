@@ -53,6 +53,8 @@ public class DecisionAsignacionesTceEsquemaTests
 
         funcion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
             .And.Contain("WHERE rolname = current_user AND (rolsuper OR rolbypassrls)")
+            // El mensaje común que fija LecturaInboundBajoRuntimeTests.Sin_propietario_que_evita_rls_la_lectura_falla_cerrada (CI).
+            .And.Contain("no evita la RLS").And.Contain("Tenant propietario")
             .And.Contain("IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN")
             .And.Contain("USING ERRCODE = '42501'");
     }
