@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
+using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Tests.Clientes;
@@ -10,6 +11,7 @@ using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.DocumentosIa;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -290,6 +292,37 @@ public class AlertasEnRevisionIaTests
             new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigoEsperado);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Descartar_fuera_de_cartera_no_revela_el_estado_ni_guarda_cambios(bool? resuelta)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
+        if (resuelta is true) revision.Resolver();
+
+        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
+        var auditoria = AuditoriaExtraccionIa.Crear(
+            new string('a', AuditoriaExtraccionIa.LongitudHash), "Formación", "prueba", 1, null, null, 2, 65, null, documento.Id);
+        auditorias.Agregar(auditoria);
+        revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+        var handler = new ResolverRevisionIaDocumentoCommandHandler(
+            escenario.Revisiones, escenario.Documentos, escenario.Aprobaciones, auditorias,
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []),
+            new ProyectosQueryContextFalso(), new CurrentUserServiceFalso(Guid.NewGuid()), escenario.UnitOfWork);
+
+        var revisionId = resuelta.HasValue ? revision.Id : Guid.NewGuid();
+        var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revisionId), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta revisión.");
+        revision.Resuelta.Should().Be(resuelta is true);
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

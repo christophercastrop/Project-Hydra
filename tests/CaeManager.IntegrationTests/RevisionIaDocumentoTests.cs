@@ -18,10 +18,9 @@ using Xunit;
 namespace CaeManager.IntegrationTests;
 
 /// <summary>
-/// ObtenerRevisionesIaPendientesQuery/ResolverRevisionIaDocumentoCommand
-/// (Issue #19) dependen de IApplicationDbContext para resolver el
-/// Trabajador dueño del Documento y su alcance de cartera — mismo criterio
-/// que AlcancePorIdTests: SQLite real, no fakes de contexto.
+/// ObtenerRevisionesIaPendientesQuery y ResolverRevisionIaDocumentoCommand (Issue #19).
+/// Comprueba la visibilidad de las revisiones según la Asignación de Cartera
+/// con el contexto y los repositorios reales sobre SQLite.
 /// </summary>
 public class RevisionIaDocumentoTests : IAsyncLifetime
 {
@@ -140,9 +139,9 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
         await _dbContext.SaveChangesAsync();
         var alcance = new AlcanceDatosServiceFalso(trabajadorIds: visionTotal ? null : [_trabajadorVisible.Id]);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
-            new RevisionIaDocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            alcance, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
+            new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext),
+            new AprobacionDocumentoRepository(_dbContext), new AuditoriaExtraccionIaRepository(_dbContext),
+            alcance, _dbContext, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
 
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
@@ -156,9 +155,9 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
     {
         var alcance = new AlcanceDatosServiceFalso(trabajadorIds: [_trabajadorVisible.Id]);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
-            new RevisionIaDocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            alcance, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
+            new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext),
+            new AprobacionDocumentoRepository(_dbContext), new AuditoriaExtraccionIaRepository(_dbContext),
+            alcance, _dbContext, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
 
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionVisible.Id), CancellationToken.None);
 
@@ -183,9 +182,9 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
 
         var alcance = new AlcanceDatosServiceFalso(trabajadorIds: [_trabajadorVisible.Id]);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
-            new RevisionIaDocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            alcance, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
+            new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext),
+            new AprobacionDocumentoRepository(_dbContext), new AuditoriaExtraccionIaRepository(_dbContext),
+            alcance, _dbContext, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
 
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionVisible.Id), CancellationToken.None);
 
@@ -200,9 +199,9 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
     {
         var alcance = new AlcanceDatosServiceFalso(trabajadorIds: [_trabajadorVisible.Id]);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
-            new RevisionIaDocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            alcance, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
+            new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext),
+            new AprobacionDocumentoRepository(_dbContext), new AuditoriaExtraccionIaRepository(_dbContext),
+            alcance, _dbContext, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
 
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionAjena.Id), CancellationToken.None);
 
@@ -219,9 +218,9 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
 
         var alcance = new AlcanceDatosServiceFalso(trabajadorIds: [_trabajadorVisible.Id]);
         var handler = new ResolverRevisionIaDocumentoCommandHandler(
-            new RevisionIaDocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            alcance, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
+            new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext),
+            new AprobacionDocumentoRepository(_dbContext), new AuditoriaExtraccionIaRepository(_dbContext),
+            alcance, _dbContext, new CurrentUserServiceFalso(usuarioId: _usuarioIdDePrueba), _dbContext);
 
         var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(_revisionVisible.Id), CancellationToken.None);
 
