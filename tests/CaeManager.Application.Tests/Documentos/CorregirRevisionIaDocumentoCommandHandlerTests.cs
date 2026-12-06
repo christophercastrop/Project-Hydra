@@ -122,6 +122,22 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
     }
 
     [Fact]
+    public async Task Una_revision_resuelta_cuyo_documento_no_existe_responde_no_encontrada()
+    {
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 65, null, null, null, null, "Confianza baja");
+        revision.Resolver();
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var resultado = await CrearHandler(new RevisionesFalsas(revision), new DocumentoRepositorioFalso(),
+            new TiposDocumentoQueryContextFalso(), unitOfWork).Handle(
+            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada", "sin Documento legible no hay alcance que confirme el estado");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta revisión.");
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Dentro_de_cartera_una_revision_ya_resuelta_responde_ya_resuelta_y_no_muta()
     {
         var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
