@@ -179,7 +179,7 @@
                         <span class="descripcion-kpi">@kpi.Descripcion</span>
                     </AccionesHeader>
                     <ChildContent>
-                        @* Los dos alcances de la tarjeta —organizativo y temporal— antes
+                        @* El alcance temporal de la tarjeta antes
                            de la cifra: lo que la tarjeta mide, y sobre qué. *@
                         @if (AvisoAlcanceKpi(kpi) is { } avisoAlcance)
                         {
@@ -300,36 +300,6 @@
                                         }
                                     </tbody>
                                 </table>
-                            }
-                        }
-                        else if (kpi.Codigo == CatalogoKpis.AutomaticoVsManual)
-                        {
-                            @if (TotalAprobaciones == 0)
-                            {
-                                <p class="texto-vacio-seccion">@Textos["VacioAutomaticasManuales"]</p>
-                            }
-                            else
-                            {
-                                <div class="barra-comparativa" role="img" aria-label="@Textos["AriaBarraComparativa", PorcentajeAutomatica, PorcentajeManual].Value">
-                                    @if (PorcentajeAutomatica > 0)
-                                    {
-                                        <div class="barra-comparativa-segmento barra-comparativa-automatica" style="width:@(PorcentajeAutomatica)%"></div>
-                                    }
-                                    @if (PorcentajeManual > 0)
-                                    {
-                                        <div class="barra-comparativa-segmento barra-comparativa-manual" style="width:@(PorcentajeManual)%"></div>
-                                    }
-                                </div>
-                                <ul class="barra-comparativa-leyenda">
-                                    <li class="barra-comparativa-item">
-                                        <span class="barra-comparativa-punto barra-comparativa-automatica"></span>
-                                        @Textos["LeyendaAutomaticas", _estadisticasAprobacion!.Automaticas, PorcentajeAutomatica]
-                                    </li>
-                                    <li class="barra-comparativa-item">
-                                        <span class="barra-comparativa-punto barra-comparativa-manual"></span>
-                                        @Textos["LeyendaManuales", _estadisticasAprobacion.Manuales, PorcentajeManual]
-                                    </li>
-                                </ul>
                             }
                         }
                     </ChildContent>

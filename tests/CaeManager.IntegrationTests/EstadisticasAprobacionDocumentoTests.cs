@@ -14,8 +14,8 @@ using Xunit;
 namespace CaeManager.IntegrationTests;
 
 /// <summary>
-/// ObtenerEstadisticasAprobacionDocumentoQuery (gráfico de Dashboard
-/// "gestiones automáticas vs manuales") depende de IApplicationDbContext
+/// ObtenerEstadisticasAprobacionDocumentoQuery (total del pulso del cuadro de mando; el reparto
+/// automáticas/manuales se retiró del cuadro de mando en SP-0c) depende de IApplicationDbContext
 /// para unir AprobacionDocumento con Documento/Trabajador y aplicar
 /// alcance de cartera — mismo criterio que RevisionIaDocumentoTests.
 /// </summary>
