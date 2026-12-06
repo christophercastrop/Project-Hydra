@@ -1,0 +1,287 @@
+@* Vincular un contrato de acceso con la cuenta de la Empresa contratista (maqueta «Vincular», decisiones del 2026-12-05).
+   El Gestor CAE no escribe ningún identificador: razón social y CIF salen del contrato y la búsqueda por CIF la hace
+   VincularTenantContratistaCommand. Si ya hay otro contrato vinculado con la misma Empresa contratista se ofrece el atajo
+   VincularComoEnContratoCommand, que no busca ni gasta límite. La autoridad es la de cada Command: aquí solo se muestra el
+   resultado que devuelven. Un solo primario por fase, por eso el botón principal es uno y cambia de rótulo. *@
+@using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+
+<Modal Visible="Visible" VisibleChanged="CerrarDesdeModalAsync" Titulo="@Titulo" Sobretitulo="@Sobretitulo"
+       Ancho="@(EsResultado ? AnchoModal.Mediano : AnchoModal.Pequeno)" CerrarAlHacerClicFuera="!Ocupado">
+    <ChildContent>
+        <div class="inbound-vinculo-cuerpo" data-pieza="dialogo-vincular" data-fase="@_fase">
+            @switch (_fase)
+            {
+                case Fase.Atajo:
+                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincAtajoAviso"]</span></p>
+                    <dl class="inbound-vinculo-datos">
+                        <dt>@Textos["VincRazonSocial"]</dt><dd>@Empresa</dd>
+                        <dt>@Textos["VincCif"]</dt><dd>@Cif</dd>
+                        <dt>@Textos["VincEsteContrato"]</dt><dd>@DatosContrato</dd>
+                        <dt>@Textos["VincComoEn"]</dt><dd>@DatosReferencia</dd>
+                    </dl>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @Textos["VincAvisoUnaVezResto"]</span></p>
+                    <div><Boton Variante="VarianteBoton.Fantasma" Deshabilitado="Ocupado" OnClick="BuscarPorCif">@Textos["VincBotonBuscarPorCif"]</Boton></div>
+                    <AvisoFormulario Mensaje="@MensajeError" EnPanel="true" />
+                    break;
+
+                case Fase.SinCoincidencia:
+                    <p class="inbound-aviso" role="note"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincSinCoincAviso", Empresa]</span></p>
+                    <p>@Textos["VincSinCoincPide", Empresa, Cif]</p>
+                    break;
+
+                case Fase.YaVinculado:
+                    <dl class="inbound-vinculo-datos">
+                        <dt>@Textos["VincEmpresaContratista"]</dt><dd>@Empresa</dd>
+                    </dl>
+                    <p>@Textos["VincYaTexto"]</p>
+                    break;
+
+                case Fase.Limite:
+                    <p class="inbound-aviso" role="note"><Icono Nombre="reloj" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincLimiteAviso"]</span></p>
+                    <p>@Textos["VincLimiteTexto"]</p>
+                    break;
+
+                default:
+                    <dl class="inbound-vinculo-datos">
+                        <dt>@Textos["VincRazonSocial"]</dt><dd>@Empresa</dd>
+                        <dt>@Textos["VincCif"]</dt><dd>@Cif</dd>
+                        <dt>@Textos["VincContrato"]</dt><dd>@DatosContrato</dd>
+                        <dt>@Textos["VincVigencia"]</dt><dd>@Vigencia</dd>
+                    </dl>
+                    <p class="inbound-secundario">@Textos["VincExplicacion"]</p>
+                    <p class="inbound-aviso" role="note"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["VincAvisoUnaVez"]</strong> @Textos["VincAvisoUnaVezResto"]</span></p>
+                    @if (_enProgreso)
+                    {
+                        <p class="inbound-buscando" role="status"><Icono Nombre="pulso" Tamano="TamanoIcono.Pequeno" /><span>@Textos["VincBuscando"]</span></p>
+                    }
+                    <AvisoFormulario Mensaje="@MensajeError" EnPanel="true" />
+                    break;
+            }
+        </div>
+    </ChildContent>
+    <Pie>
+        @if (_fase == Fase.SinCoincidencia)
+        {
+            <BotonCopiar Valor="@Cif" Texto="@Textos["VincBotonCopiarCif"]" Etiqueta="@Textos["VincBotonCopiarCif"]" MensajeExito="@Textos["VincCifCopiado"]" />
+        }
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="Ocupado" OnClick="CerrarAsync">@(EsResultado ? Textos["VincBotonCerrar"] : Textos["BotonCancelar"])</Boton>
+        @if (TienePrincipal)
+        {
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" Deshabilitado="_preparando" OnClick="PulsarPrincipalAsync">
+                @if (_fase != Fase.YaVinculado)
+                {
+                    <Icono Nombre="conectar" Tamano="TamanoIcono.Pequeno" />
+                }
+                @(_fase == Fase.YaVinculado ? Textos["VincBotonActualizar"] : Textos["VincBotonVincular"])
+            </Boton>
+        }
+    </Pie>
+</Modal>
+
+@code {
+    private enum Fase
+    {
+        Confirmar,
+        Atajo,
+        SinCoincidencia,
+        YaVinculado,
+        Limite,
+    }
+
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public Guid ContratoId { get; set; }
+
+    /// <summary>La <c>Version</c> leída: si otra persona cambió el contrato, el Command lo rechaza y el padre la vuelve a leer (<see cref="OnFallo"/>).</summary>
+    [Parameter] public Guid Version { get; set; }
+
+    [Parameter] public ContratoAccesoFila? Fila { get; set; }
+
+    /// <summary>Se invoca cuando el contrato quedó vinculado: el padre avisa y vuelve a leer la ficha.</summary>
+    [Parameter] public EventCallback OnVinculado { get; set; }
+
+    /// <summary>Se invoca cuando el Command devolvió un error que deja el contrato como estaba: el padre vuelve a leerlo (Version vigente).</summary>
+    [Parameter] public EventCallback OnFallo { get; set; }
+
+    /// <summary>«Actualizar la ficha» del resultado «ya vinculado»: el padre recarga el contrato con su vínculo.</summary>
+    [Parameter] public EventCallback OnActualizar { get; set; }
+
+    private Fase _fase = Fase.Confirmar;
+    private bool _enProgreso;
+    private bool _preparando;
+    private bool _hayError;
+    private bool _eraVisible;
+    private ContratoReferenciaVinculoDto? _referencia;
+    private string? _centroReferencia;
+
+    private bool Ocupado => _enProgreso || _preparando;
+
+    private bool EsResultado => _fase is Fase.SinCoincidencia or Fase.YaVinculado or Fase.Limite;
+
+    private bool TienePrincipal => _fase is Fase.Confirmar or Fase.Atajo or Fase.YaVinculado;
+
+    private string Empresa => Fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
+
+    private string Cif => Fila?.EmpresaCif ?? string.Empty;
+
+    private string Vigencia => Fila is { } f ? ContratoAccesoUi.Rango(f.Contrato.FechaInicio, f.Contrato.FechaFin, Textos) : string.Empty;
+
+    private string DatosContrato
+    {
+        get
+        {
+            var centro = Fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value;
+            return Fila?.Contrato.Tipo is { } tipo ? $"{centro} · {Textos[ContratoAccesoUi.ClaveTipo(tipo)]}" : centro;
+        }
+    }
+
+    private string DatosReferencia =>
+        _referencia is { } r
+            ? $"{_centroReferencia ?? Textos["CentroNoDisponible"].Value} · {ContratoAccesoUi.Rango(r.FechaInicio, r.FechaFin, Textos)}"
+            : string.Empty;
+
+    private string? MensajeError => _hayError ? $"{Textos["VincErrorTitulo"]}. {Textos["VincErrorTexto"]}" : null;
+
+    private string Sobretitulo => _fase switch
+    {
+        Fase.SinCoincidencia => Textos["VincSinCoincSobretitulo"],
+        Fase.YaVinculado => Textos["VincYaSobretitulo"],
+        Fase.Limite => Textos["VincLimiteSobretitulo"],
+        _ => Textos["VincSobretitulo"],
+    };
+
+    private string Titulo => _fase switch
+    {
+        Fase.Atajo => Textos["VincAtajoTitulo", Empresa],
+        Fase.SinCoincidencia => Textos["VincSinCoincTitulo", Cif],
+        Fase.YaVinculado => Textos["VincYaTitulo"],
+        Fase.Limite => Textos["VincLimiteTitulo"],
+        _ => Textos["VincTitulo", Empresa],
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Visible)
+        {
+            _eraVisible = false;
+            return;
+        }
+
+        if (_eraVisible)
+            return;
+
+        // Cada apertura empieza limpia: el resultado y el error de la vez anterior no se arrastran.
+        _eraVisible = true;
+        _fase = Fase.Confirmar;
+        _hayError = false;
+        _referencia = null;
+        _centroReferencia = null;
+        _preparando = true;
+        try
+        {
+            if (await Mediator.Send(new ObtenerContratosReferenciaVinculoQuery(ContratoId)) is { } referencia)
+            {
+                var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+                _centroReferencia = centros.FirstOrDefault(c => c.Id == referencia.CentroId)?.Nombre;
+                _referencia = referencia;
+                _fase = Fase.Atajo;
+            }
+        }
+        catch (Exception)
+        {
+            // Sin atajo: se vincula por CIF, que es el camino de siempre.
+        }
+        finally
+        {
+            _preparando = false;
+        }
+    }
+
+    private Task CerrarDesdeModalAsync(bool visible) => !visible && Ocupado ? Task.CompletedTask : VisibleChanged.InvokeAsync(visible);
+
+    private Task CerrarAsync() => Ocupado ? Task.CompletedTask : VisibleChanged.InvokeAsync(false);
+
+    private void BuscarPorCif()
+    {
+        if (Ocupado)
+            return;
+        _fase = Fase.Confirmar;
+        _hayError = false;
+    }
+
+    private async Task PulsarPrincipalAsync()
+    {
+        if (_fase == Fase.YaVinculado)
+        {
+            await VisibleChanged.InvokeAsync(false);
+            await OnActualizar.InvokeAsync();
+            return;
+        }
+
+        await VincularAsync();
+    }
+
+    private async Task VincularAsync()
+    {
+        if (Ocupado)
+            return;
+
+        _enProgreso = true;
+        _hayError = false;
+        try
+        {
+            Result resultado = _fase == Fase.Atajo
+                ? await Mediator.Send(new VincularComoEnContratoCommand(ContratoId, Version))
+                : await Mediator.Send(new VincularTenantContratistaCommand(ContratoId, Version));
+
+            if (resultado.EsExitoso)
+            {
+                await VisibleChanged.InvokeAsync(false);
+                await OnVinculado.InvokeAsync();
+                return;
+            }
+
+            await MostrarResultadoAsync(resultado.Error);
+        }
+        catch (Exception)
+        {
+            _hayError = true;
+        }
+        finally
+        {
+            _enProgreso = false;
+        }
+    }
+
+    // Tres resultados propios («sin coincidencia», «ya vinculado» y el límite) y el resto como error genérico, sin repetir el
+    // mensaje técnico del Command. Ninguno cambia el contrato.
+    private async Task MostrarResultadoAsync(Error error)
+    {
+        if (error.Equals(VinculoTenantContratistaErrores.SinCoincidencia))
+            _fase = Fase.SinCoincidencia;
+        else if (error.Equals(VinculoTenantContratistaErrores.YaVinculado))
+            _fase = Fase.YaVinculado;
+        else if (error.Equals(CotejoCifErrores.LimiteSuperado))
+            _fase = Fase.Limite;
+        else if (error.Equals(VincularComoEnContratoCommandHandler.SinReferencia))
+        {
+            // La referencia dejó de valer (otra persona la cambió): se vincula por CIF.
+            _referencia = null;
+            _fase = Fase.Confirmar;
+        }
+        else
+        {
+            _hayError = true;
+            await OnFallo.InvokeAsync();
+        }
+    }
+}

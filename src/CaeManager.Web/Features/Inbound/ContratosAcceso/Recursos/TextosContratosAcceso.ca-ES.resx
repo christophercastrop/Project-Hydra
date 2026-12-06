@@ -234,9 +234,6 @@
   <data name="ToastFinalizado" xml:space="preserve">
     <value>Contracte finalitzat</value>
   </data>
-  <data name="ToastCancelado" xml:space="preserve">
-    <value>Contracte cancel·lat</value>
-  </data>
   <data name="ToastEliminado" xml:space="preserve">
     <value>Contracte eliminat</value>
   </data>
@@ -278,9 +275,6 @@
   </data>
   <data name="BotonFinalizar" xml:space="preserve">
     <value>Finalitzar</value>
-  </data>
-  <data name="BotonCancelarContrato" xml:space="preserve">
-    <value>Cancel·lar contracte</value>
   </data>
   <data name="ErrorAccion" xml:space="preserve">
     <value>No s&apos;ha pogut completar l&apos;acció. Torna-ho a provar.</value>
@@ -368,12 +362,6 @@
   </data>
   <data name="FinalizarMensaje" xml:space="preserve">
     <value>El contracte de {0} acabarà avui ({1}) i deixarà de donar accés al Centre. No es pot desfer.</value>
-  </data>
-  <data name="CancelarContratoTitulo" xml:space="preserve">
-    <value>Cancel·lar contracte</value>
-  </data>
-  <data name="CancelarContratoMensaje" xml:space="preserve">
-    <value>El contracte de {0} no arribarà a començar. Només es cancel·la un contracte que encara no ha començat i no té activitat.</value>
   </data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contracte</value>
@@ -569,5 +557,140 @@
   </data>
   <data name="AltaBotonDescartarEmpresa" xml:space="preserve">
     <value>Descartar el que has escrit</value>
+  </data>
+  <data name="VincTarjetaTitulo" xml:space="preserve">
+    <value>Vincle amb l&apos;Empresa contractista</value>
+  </data>
+  <data name="VincSinVincular" xml:space="preserve">
+    <value>Sense vincular</value>
+  </data>
+  <data name="VincPendiente" xml:space="preserve">
+    <value>Pendent de confirmar per l&apos;Empresa contractista</value>
+  </data>
+  <data name="VincVinculado" xml:space="preserve">
+    <value>Vinculat</value>
+  </data>
+  <data name="VincTextoSinVincular" xml:space="preserve">
+    <value>Aquest contracte encara no està unit al compte de {0} a TALVEG. Fins que el vinculis, l&apos;Empresa contractista no el pot confirmar.</value>
+  </data>
+  <data name="VincTextoSinPermiso" xml:space="preserve">
+    <value>Aquest contracte encara no està unit al compte de {0} a TALVEG. El vincula un Gestor CAE amb permís de gestió.</value>
+  </data>
+  <data name="VincTextoPendiente" xml:space="preserve">
+    <value>El contracte està unit al compte de {0} a TALVEG. Queda «Pendent de confirmar» fins que l&apos;Empresa contractista el confirmi des del seu costat.</value>
+  </data>
+  <data name="VincTextoVinculado" xml:space="preserve">
+    <value>El contracte està unit al compte de {0} a TALVEG.</value>
+  </data>
+  <data name="VincAvisoCorregir" xml:space="preserve">
+    <value>Només es vincula una vegada. Per corregir-ho, finalitza aquest contracte i dona&apos;n d&apos;alta un altre.</value>
+  </data>
+  <data name="VincRazonSocial" xml:space="preserve">
+    <value>Raó social</value>
+  </data>
+  <data name="VincCif" xml:space="preserve">
+    <value>CIF</value>
+  </data>
+  <data name="VincCuenta" xml:space="preserve">
+    <value>Compte a TALVEG</value>
+  </data>
+  <data name="VincContrato" xml:space="preserve">
+    <value>Contracte</value>
+  </data>
+  <data name="VincVigencia" xml:space="preserve">
+    <value>Vigència</value>
+  </data>
+  <data name="VincEsteContrato" xml:space="preserve">
+    <value>Aquest contracte</value>
+  </data>
+  <data name="VincComoEn" xml:space="preserve">
+    <value>Com en</value>
+  </data>
+  <data name="VincEmpresaContratista" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="VincBotonVincular" xml:space="preserve">
+    <value>Vincular contracte</value>
+  </data>
+  <data name="VincBotonActualizar" xml:space="preserve">
+    <value>Actualitza la fitxa</value>
+  </data>
+  <data name="VincBotonCopiarCif" xml:space="preserve">
+    <value>Copia el CIF</value>
+  </data>
+  <data name="VincBotonBuscarPorCif" xml:space="preserve">
+    <value>Cerca pel CIF</value>
+  </data>
+  <data name="VincBotonCerrar" xml:space="preserve">
+    <value>Tanca</value>
+  </data>
+  <data name="VincSobretitulo" xml:space="preserve">
+    <value>Vincular a l&apos;Empresa contractista</value>
+  </data>
+  <data name="VincTitulo" xml:space="preserve">
+    <value>Vincular aquest contracte a {0}?</value>
+  </data>
+  <data name="VincExplicacion" xml:space="preserve">
+    <value>Aquestes dades surten del contracte i no s&apos;escriuen aquí. TALVEG cerca el compte de l&apos;Empresa contractista amb aquest CIF.</value>
+  </data>
+  <data name="VincAvisoUnaVez" xml:space="preserve">
+    <value>Només es vincula una vegada.</value>
+  </data>
+  <data name="VincAvisoUnaVezResto" xml:space="preserve">
+    <value>Si t&apos;equivoques, hauràs de finalitzar aquest contracte i donar-ne d&apos;alta un altre.</value>
+  </data>
+  <data name="VincBuscando" xml:space="preserve">
+    <value>Cercant el compte amb aquest CIF…</value>
+  </data>
+  <data name="VincErrorTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut vincular el contracte</value>
+  </data>
+  <data name="VincErrorTexto" xml:space="preserve">
+    <value>No s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="VincAtajoTitulo" xml:space="preserve">
+    <value>{0} ja està vinculada en un altre contracte</value>
+  </data>
+  <data name="VincAtajoAviso" xml:space="preserve">
+    <value>Pots unir aquest contracte al mateix compte, sense tornar a cercar-lo pel CIF.</value>
+  </data>
+  <data name="VincSinCoincSobretitulo" xml:space="preserve">
+    <value>Sense coincidència</value>
+  </data>
+  <data name="VincSinCoincTitulo" xml:space="preserve">
+    <value>No hi ha cap compte amb el CIF {0}</value>
+  </data>
+  <data name="VincSinCoincAviso" xml:space="preserve">
+    <value>{0} encara no té compte a TALVEG amb aquest CIF. El contracte continua sense vincular.</value>
+  </data>
+  <data name="VincSinCoincPide" xml:space="preserve">
+    <value>Demana a {0} que creï el seu compte a TALVEG amb el CIF {1}. Quan el tingui, torna a vincular aquest contracte.</value>
+  </data>
+  <data name="VincCifCopiado" xml:space="preserve">
+    <value>CIF copiat al porta-retalls.</value>
+  </data>
+  <data name="VincYaSobretitulo" xml:space="preserve">
+    <value>Ja vinculat</value>
+  </data>
+  <data name="VincYaTitulo" xml:space="preserve">
+    <value>Aquest contracte ja està vinculat</value>
+  </data>
+  <data name="VincYaTexto" xml:space="preserve">
+    <value>Només es vincula una vegada. Si s&apos;ha de corregir, finalitza aquest contracte i dona&apos;n d&apos;alta un altre.</value>
+  </data>
+  <data name="VincLimiteSobretitulo" xml:space="preserve">
+    <value>Límit assolit</value>
+  </data>
+  <data name="VincLimiteTitulo" xml:space="preserve">
+    <value>Has assolit el límit de consultes</value>
+  </data>
+  <data name="VincLimiteAviso" xml:space="preserve">
+    <value>TALVEG limita quantes vegades pot cercar un compte per CIF cada persona i cada organització. El contracte continua sense vincular.</value>
+  </data>
+  <data name="VincLimiteTexto" xml:space="preserve">
+    <value>Prova-ho de nou més tard.</value>
+  </data>
+  <data name="ToastVinculado" xml:space="preserve">
+    <value>Has vinculat el contracte de {0} amb {1}. Ara l&apos;ha de confirmar l&apos;Empresa contractista.</value>
   </data>
 </root>

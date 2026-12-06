@@ -234,9 +234,6 @@
   <data name="ToastFinalizado" xml:space="preserve">
     <value>Contrato finalizado</value>
   </data>
-  <data name="ToastCancelado" xml:space="preserve">
-    <value>Contrato cancelado</value>
-  </data>
   <data name="ToastEliminado" xml:space="preserve">
     <value>Contrato eliminado</value>
   </data>
@@ -278,9 +275,6 @@
   </data>
   <data name="BotonFinalizar" xml:space="preserve">
     <value>Finalizar</value>
-  </data>
-  <data name="BotonCancelarContrato" xml:space="preserve">
-    <value>Cancelar contrato</value>
   </data>
   <data name="ErrorAccion" xml:space="preserve">
     <value>No se pudo completar la acción. Inténtalo de nuevo.</value>
@@ -368,12 +362,6 @@
   </data>
   <data name="FinalizarMensaje" xml:space="preserve">
     <value>El contrato de {0} terminará hoy ({1}) y dejará de dar acceso al Centro. No se puede deshacer.</value>
-  </data>
-  <data name="CancelarContratoTitulo" xml:space="preserve">
-    <value>Cancelar contrato</value>
-  </data>
-  <data name="CancelarContratoMensaje" xml:space="preserve">
-    <value>El contrato de {0} no llegará a empezar. Solo se cancela un contrato que aún no ha empezado y no tiene actividad.</value>
   </data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contrato</value>
@@ -569,5 +557,140 @@
   </data>
   <data name="AltaBotonDescartarEmpresa" xml:space="preserve">
     <value>Descartar lo escrito</value>
+  </data>
+  <data name="VincTarjetaTitulo" xml:space="preserve">
+    <value>Vínculo con la Empresa contratista</value>
+  </data>
+  <data name="VincSinVincular" xml:space="preserve">
+    <value>Sin vincular</value>
+  </data>
+  <data name="VincPendiente" xml:space="preserve">
+    <value>Pendiente de confirmar por la Empresa contratista</value>
+  </data>
+  <data name="VincVinculado" xml:space="preserve">
+    <value>Vinculado</value>
+  </data>
+  <data name="VincTextoSinVincular" xml:space="preserve">
+    <value>Este contrato todavía no está unido a la cuenta de {0} en TALVEG. Hasta que lo vincules, la Empresa contratista no puede confirmarlo.</value>
+  </data>
+  <data name="VincTextoSinPermiso" xml:space="preserve">
+    <value>Este contrato todavía no está unido a la cuenta de {0} en TALVEG. Lo vincula un Gestor CAE con permiso de gestión.</value>
+  </data>
+  <data name="VincTextoPendiente" xml:space="preserve">
+    <value>El contrato está unido a la cuenta de {0} en TALVEG. Queda «Pendiente de confirmar» hasta que la Empresa contratista lo confirme desde su lado.</value>
+  </data>
+  <data name="VincTextoVinculado" xml:space="preserve">
+    <value>El contrato está unido a la cuenta de {0} en TALVEG.</value>
+  </data>
+  <data name="VincAvisoCorregir" xml:space="preserve">
+    <value>Solo se vincula una vez. Para corregirlo, finaliza este contrato y da de alta otro.</value>
+  </data>
+  <data name="VincRazonSocial" xml:space="preserve">
+    <value>Razón social</value>
+  </data>
+  <data name="VincCif" xml:space="preserve">
+    <value>CIF</value>
+  </data>
+  <data name="VincCuenta" xml:space="preserve">
+    <value>Cuenta en TALVEG</value>
+  </data>
+  <data name="VincContrato" xml:space="preserve">
+    <value>Contrato</value>
+  </data>
+  <data name="VincVigencia" xml:space="preserve">
+    <value>Vigencia</value>
+  </data>
+  <data name="VincEsteContrato" xml:space="preserve">
+    <value>Este contrato</value>
+  </data>
+  <data name="VincComoEn" xml:space="preserve">
+    <value>Como en</value>
+  </data>
+  <data name="VincEmpresaContratista" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="VincBotonVincular" xml:space="preserve">
+    <value>Vincular contrato</value>
+  </data>
+  <data name="VincBotonActualizar" xml:space="preserve">
+    <value>Actualizar la ficha</value>
+  </data>
+  <data name="VincBotonCopiarCif" xml:space="preserve">
+    <value>Copiar el CIF</value>
+  </data>
+  <data name="VincBotonBuscarPorCif" xml:space="preserve">
+    <value>Buscar por el CIF</value>
+  </data>
+  <data name="VincBotonCerrar" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="VincSobretitulo" xml:space="preserve">
+    <value>Vincular a la Empresa contratista</value>
+  </data>
+  <data name="VincTitulo" xml:space="preserve">
+    <value>¿Vincular este contrato a {0}?</value>
+  </data>
+  <data name="VincExplicacion" xml:space="preserve">
+    <value>Estos datos salen del contrato y no se escriben aquí. TALVEG busca la cuenta de la Empresa contratista con ese CIF.</value>
+  </data>
+  <data name="VincAvisoUnaVez" xml:space="preserve">
+    <value>Solo se vincula una vez.</value>
+  </data>
+  <data name="VincAvisoUnaVezResto" xml:space="preserve">
+    <value>Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.</value>
+  </data>
+  <data name="VincBuscando" xml:space="preserve">
+    <value>Buscando la cuenta con ese CIF…</value>
+  </data>
+  <data name="VincErrorTitulo" xml:space="preserve">
+    <value>No se ha podido vincular el contrato</value>
+  </data>
+  <data name="VincErrorTexto" xml:space="preserve">
+    <value>No se ha cambiado nada. Vuelve a intentarlo.</value>
+  </data>
+  <data name="VincAtajoTitulo" xml:space="preserve">
+    <value>{0} ya está vinculada en otro contrato</value>
+  </data>
+  <data name="VincAtajoAviso" xml:space="preserve">
+    <value>Puedes unir este contrato a la misma cuenta, sin volver a buscarla por el CIF.</value>
+  </data>
+  <data name="VincSinCoincSobretitulo" xml:space="preserve">
+    <value>Sin coincidencia</value>
+  </data>
+  <data name="VincSinCoincTitulo" xml:space="preserve">
+    <value>No hay ninguna cuenta con el CIF {0}</value>
+  </data>
+  <data name="VincSinCoincAviso" xml:space="preserve">
+    <value>{0} todavía no tiene cuenta en TALVEG con ese CIF. El contrato sigue sin vincular.</value>
+  </data>
+  <data name="VincSinCoincPide" xml:space="preserve">
+    <value>Pide a {0} que cree su cuenta en TALVEG con el CIF {1}. Cuando la tenga, vuelve a vincular este contrato.</value>
+  </data>
+  <data name="VincCifCopiado" xml:space="preserve">
+    <value>CIF copiado al portapapeles.</value>
+  </data>
+  <data name="VincYaSobretitulo" xml:space="preserve">
+    <value>Ya vinculado</value>
+  </data>
+  <data name="VincYaTitulo" xml:space="preserve">
+    <value>Este contrato ya está vinculado</value>
+  </data>
+  <data name="VincYaTexto" xml:space="preserve">
+    <value>Solo se vincula una vez. Si hay que corregirlo, finaliza este contrato y da de alta otro.</value>
+  </data>
+  <data name="VincLimiteSobretitulo" xml:space="preserve">
+    <value>Límite alcanzado</value>
+  </data>
+  <data name="VincLimiteTitulo" xml:space="preserve">
+    <value>Has alcanzado el límite de consultas</value>
+  </data>
+  <data name="VincLimiteAviso" xml:space="preserve">
+    <value>TALVEG limita cuántas veces puede buscar una cuenta por CIF cada persona y cada organización. El contrato sigue sin vincular.</value>
+  </data>
+  <data name="VincLimiteTexto" xml:space="preserve">
+    <value>Prueba de nuevo más tarde.</value>
+  </data>
+  <data name="ToastVinculado" xml:space="preserve">
+    <value>Has vinculado el contrato de {0} con {1}. Ahora lo tiene que confirmar la Empresa contratista.</value>
   </data>
 </root>

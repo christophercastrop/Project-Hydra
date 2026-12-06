@@ -1,4 +1,3 @@
-using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
@@ -25,7 +24,6 @@ public partial class ContratoAccesoDetalle
     {
         Ninguna,
         Finalizar,
-        Cancelar,
         Eliminar,
     }
 
@@ -50,6 +48,8 @@ public partial class ContratoAccesoDetalle
     private bool _noEncontrado;
     private bool _errorCarga;
     private bool _renovando;
+    private bool _vinculando;
+    private bool _puedeEscribir;
     private bool _editandoCondiciones;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
@@ -67,18 +67,20 @@ public partial class ContratoAccesoDetalle
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
 
-    private bool PuedeRenovar => Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
+    private bool Vinculado => _fila?.Contrato.Vinculado == true;
+
+    // Vincular con la Empresa contratista mientras el contrato no esté cerrado (maqueta de Vincular, n.º 1 y 2): un contrato sin vincular no
+    // se renueva ni se finaliza. La autoridad es la de VincularTenantContratistaCommand; la pantalla solo ofrece el botón a quien escribe.
+    private bool PuedeVincular =>
+        !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
+
+    private bool PuedeRenovar => Vinculado && Estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && _fila?.Contrato.FechaFin is not null;
 
     // FijarCondiciones solo en un contrato Pendiente de confirmar o Activo (comentario de FijarCondicionesContratoAccesoCommand).
     private bool PuedeEditarCondiciones => Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo;
 
     // Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
-    private bool PuedeFinalizar => Estado == EstadoContratoAcceso.Activo && _fila is { } f && f.Contrato.FechaInicio <= DiaDeNegocio.Hoy();
-
-    // Cancelar es para un contrato Pendiente de confirmar o Activo que aún no empezó (el dominio lo exige); uno que ya empezó se finaliza.
-    private bool PuedeCancelar =>
-        Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo
-        && _fila is { } f && f.Contrato.FechaInicio > DiaDeNegocio.Hoy();
+    private bool PuedeFinalizar => Vinculado && Estado == EstadoContratoAcceso.Activo && _fila is { } f && f.Contrato.FechaInicio <= DiaDeNegocio.Hoy();
 
     // DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.
     private bool PuedeEliminar =>
@@ -111,7 +113,6 @@ public partial class ContratoAccesoDetalle
     private string TituloAccion => _accion switch
     {
         AccionContrato.Finalizar => Textos["FinalizarTitulo"],
-        AccionContrato.Cancelar => Textos["CancelarContratoTitulo"],
         _ => Textos["EliminarTitulo"],
     };
 
@@ -123,7 +124,6 @@ public partial class ContratoAccesoDetalle
             return _accion switch
             {
                 AccionContrato.Finalizar => Textos["FinalizarMensaje", empresa, ContratoAccesoUi.Fecha(DiaDeNegocio.Hoy())],
-                AccionContrato.Cancelar => Textos["CancelarContratoMensaje", empresa],
                 _ => Textos["EliminarMensaje", empresa],
             };
         }
@@ -132,7 +132,6 @@ public partial class ContratoAccesoDetalle
     private string TextoConfirmarAccion => _accion switch
     {
         AccionContrato.Finalizar => Textos["BotonFinalizar"],
-        AccionContrato.Cancelar => Textos["BotonCancelarContrato"],
         _ => Textos["BotonEliminar"],
     };
 
@@ -180,9 +179,10 @@ public partial class ContratoAccesoDetalle
             }
 
             _actividad = (await Actividad.ObtenerAsync([contrato.Id])).TryGetValue(contrato.Id, out var actividad) ? actividad : null;
+            _puedeEscribir = await PuedeEscribirAsync();
 
             // ?editar=true solo abre la edición a quien puede escribir: la autoridad es la del Command, pero la pantalla no ofrece lo que no puede ejecutar.
-            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && await PuedeEscribirAsync())
+            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir)
             {
                 _editarYaAbierto = true;
                 _editandoCondiciones = true;
@@ -233,6 +233,38 @@ public partial class ContratoAccesoDetalle
         await CargarAsync();
     }
 
+    private void AccionPrincipal()
+    {
+        if (PuedeVincular)
+            _vinculando = true;
+        else
+            _renovando = true;
+    }
+
+    private string EstadoVinculo => !Vinculado
+        ? Textos["VincSinVincular"]
+        : Estado == EstadoContratoAcceso.PendienteDeConfirmar ? Textos["VincPendiente"] : Textos["VincVinculado"];
+
+    private string TextoVinculo
+    {
+        get
+        {
+            var empresa = _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
+            if (Vinculado)
+                return Estado == EstadoContratoAcceso.PendienteDeConfirmar ? Textos["VincTextoPendiente", empresa] : Textos["VincTextoVinculado", empresa];
+            // Quien no puede escribir no ve el botón: la línea explica por qué (maqueta de Vincular, tablero 6).
+            return _puedeEscribir ? Textos["VincTextoSinVincular", empresa] : Textos["VincTextoSinPermiso", empresa];
+        }
+    }
+
+    private async Task VinculadoAsync()
+    {
+        _vinculando = false;
+        ToastService.Mostrar(
+            Textos["ToastVinculado", _fila?.CentroNombre ?? Textos["CentroNoDisponible"].Value, _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value],
+            TonoToast.Exito);
+        await CargarAsync();
+    }
     private async Task CondicionesGuardadasAsync()
     {
         _editandoCondiciones = false;
@@ -265,7 +297,6 @@ public partial class ContratoAccesoDetalle
             Result resultado = _accion switch
             {
                 AccionContrato.Finalizar => await Mediator.Send(new CerrarContratoAccesoCommand(contrato.Id, DiaDeNegocio.Hoy(), contrato.Version)),
-                AccionContrato.Cancelar => await Mediator.Send(new CancelarContratoAccesoCommand(contrato.Id, contrato.Version)),
                 _ => await Mediator.Send(new EliminarContratoAccesoCommand(contrato.Id, contrato.Version)),
             };
 
@@ -285,7 +316,7 @@ public partial class ContratoAccesoDetalle
                 return;
             }
 
-            ToastService.Mostrar(hecha == AccionContrato.Finalizar ? Textos["ToastFinalizado"] : Textos["ToastCancelado"], TonoToast.Exito);
+            ToastService.Mostrar(Textos["ToastFinalizado"], TonoToast.Exito);
             await CargarAsync();
         }
         catch (Exception)
