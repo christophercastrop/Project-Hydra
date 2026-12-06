@@ -28,7 +28,7 @@ public sealed class InboundTenantTecTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
-        // Requerimientos engancha el aviso de contrato nuevo; sin backend no pinta nada y no estorba a las pruebas de la lista.
+        // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 
@@ -727,64 +727,23 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Markup.Should().Contain("No se ha podido registrar tu respuesta.");
     }
 
-    [Fact]
-    public void Requerimientos_pinta_el_aviso_de_contrato_nuevo_cuando_hay_avisos()
-    {
-        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
-        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
-        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble([Aviso()]));
-
-        var cut = Render<Requerimientos>();
-
-        cut.FindAll("tbody tr").Should().HaveCount(3, "el aviso se pinta sobre la lista, no en su lugar");
-        DialogosDelAviso(cut).Should().ContainSingle().Which.TextContent.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Requerimientos_no_pinta_el_aviso_sin_avisos_ni_si_la_lectura_falla(bool falla)
+    public void Requerimientos_ya_no_pinta_el_aviso_de_contrato_nuevo_ni_lee_los_avisos(bool enLaRutaDeSubir)
     {
+        // El aviso sale en el Inicio por el punto de extensión (ComponenteDeInicio); aquí no se pinta, para no abrir dos Modales.
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
-        Services.AddScoped<IAvisoContratoTenantTec>(_ => new AvisosDoble(falla: falla));
+        var avisos = new AvisosDoble([Aviso()]);
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
 
-        var cut = Render<Requerimientos>();
+        var cut = enLaRutaDeSubir
+            ? Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId))
+            : Render<Requerimientos>();
 
-        cut.FindAll("tbody tr").Should().HaveCount(3, "control positivo: la página se pintó");
+        (enLaRutaDeSubir ? cut.FindAll("[role=dialog]") : cut.FindAll("tbody tr")).Should().NotBeEmpty("control positivo: la página se pintó");
         DialogosDelAviso(cut).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Requerimientos_en_la_ruta_de_subir_no_pinta_el_aviso_encima_del_drawer()
-    {
-        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
-        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
-        var avisos = new AvisosDoble([Aviso()]);
-        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
-
-        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
-
-        cut.FindAll("[role=dialog]").Should().ContainSingle(d => d.TextContent.Contains("Subir documento"), "control positivo: el drawer de subida está abierto");
-        DialogosDelAviso(cut).Should().BeEmpty("el aviso abriría su Modal a la vez que el drawer de subida");
-    }
-
-    [Fact]
-    public void Requerimientos_al_volver_de_la_ruta_de_subir_conserva_el_Mas_tarde_sin_volver_a_leer()
-    {
-        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
-        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
-        var avisos = new AvisosDoble([Aviso()]);
-        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
-        var cut = Render<Requerimientos>();
-
-        DialogosDelAviso(cut).Single().QuerySelectorAll("button").First(b => b.TextContent.Trim() == "Más tarde").Click();
-        cut.WaitForAssertion(() => DialogosDelAviso(cut).Should().BeEmpty("control positivo: «Más tarde» lo cerró"));
-
-        cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
-        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
-
-        DialogosDelAviso(cut).Should().BeEmpty("el router reutiliza la página: el «Más tarde» se conserva al volver de subir");
-        avisos.Lecturas.Should().Be(1, "el aviso no se desmonta en la ruta de subir y no repite la Query");
+        avisos.Lecturas.Should().Be(0);
     }
 }

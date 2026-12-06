@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
@@ -10,8 +12,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// El aviso de contrato nuevo con datos reales (B-09b, PLAN-B09 § aviso de contrato nuevo): lee los Tenants TCE que esperan
 /// la confirmación del par por <see cref="ObtenerAvisosContratoNuevoQuery"/> y confirma con <see cref="DecidirTenantTceCommand"/>.
 /// La autoridad la deciden los handlers (solo un Administrador con cuenta del propio Tenant TEC, B9-2); aquí solo se traduce.
-/// Quien no es ese Administrador recibe una lista vacía; el fallo que aún puede llegar (sin ParticipanteTec, o el encargo no
-/// pleno) se trata también como «sin avisos»: no es un error que registrar, es que esa persona no decide el par.
+/// El Inicio monta el aviso para todos los usuarios, así que quien no tiene ParticipanteTec ni llega a preguntar (un filtro de
+/// presentación, no la barrera). Al resto, quien no es ese Administrador recibe una lista vacía, y el fallo que aún puede llegar
+/// (el encargo no pleno) se trata también como «sin avisos».
 /// </summary>
 /// <remarks>
 /// La lectura vinculada de los contratos (<c>app_inbound_tec_contratos_vinculados</c>) da el Tenant TCE, el Centro y las
@@ -19,13 +22,22 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// cupo del Centro, sus requisitos y los documentos pedidos quedan en null, y el aviso no los enseña antes que inventarlos.
 /// Deuda terminológica: <c>clienteEmpresarialId</c> lleva aquí el <c>TenantTceId</c>, como en <see cref="QuienLeeTenantTecConBackend"/>.
 /// </remarks>
-public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
+public sealed class AvisoContratoTenantTecConBackend(IMediator mediator, IAutorizacionInbound autorizacion, PuertaAccesoDatos puerta, IStringLocalizer<TextosInboundTenantTec> textos)
     : IAvisoContratoTenantTec
 {
     public bool Disponible => true;
 
     public async Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
     {
+        // Filtro de presentación, no la barrera: el Inicio monta el aviso para todos los usuarios, y la Query responde SinCapacidad a quien no es
+        // Administrador del lado TEC, un fallo que LoggingBehavior cuenta en la ventana de salud operativa. Quien no pasa aquí no pregunta;
+        // la autoridad sigue siendo la de la Query (y la del Command al confirmar), que repite la comprobación.
+        // Por la PuertaAccesoDatos: el Inicio encadena sus Queries sobre el DbContext del circuito mientras este componente carga, y con un
+        // Tenant seleccionado la capacidad lee de la base (el rol por operación) fuera de MediatR. Sin la puerta, dos operaciones en vuelo
+        // sobre el mismo contexto ("A second operation was started") podrían tumbar el panel del Inicio.
+        if (!await puerta.EjecutarAsync(() => autorizacion.TieneAsync(CapacidadInbound.ParticipanteTec, ct), ct))
+            return [];
+
         var avisos = await mediator.Send(new ObtenerAvisosContratoNuevoQuery(), ct);
         return avisos.EsExitoso ? avisos.Valor.Select(Traducir).ToList() : [];
     }
