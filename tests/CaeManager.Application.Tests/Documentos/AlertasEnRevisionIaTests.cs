@@ -56,7 +56,8 @@ public class AlertasEnRevisionIaTests
         /// titular del documento con el Trabajador (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>),
         /// así que las pruebas de las alertas necesitan uno que sí pueda entrar.
         /// </summary>
-        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(string motivo, bool deTrabajador = false, bool deVehiculo = false)
+        public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
+            string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false)
         {
             var documento = deTrabajador
                 ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
@@ -64,7 +65,7 @@ public class AlertasEnRevisionIaTests
                     ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca)
                     : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
             Documentos.Agregar(documento);
-            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", FechaLeida, null, true, motivo);
+            var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
@@ -188,19 +189,24 @@ public class AlertasEnRevisionIaTests
 
     /// <summary>
     /// El alcance se comprueba antes que el estado de la revisión: fuera de la cartera del Gestor CAE, una revisión ya
-    /// gestionada responde «no encontrada», igual que una pendiente. Con acceso, la misma revisión responde «ya gestionada»
-    /// (control positivo: la diferencia la pone solo el alcance).
+    /// gestionada o sin fecha leída responde «no encontrada», igual que una pendiente. Con acceso, la misma revisión
+    /// responde con su estado (control positivo: la diferencia la pone solo el alcance).
     /// </summary>
     [Theory]
-    [InlineData(false, "RevisionIa.NoEncontrada")]
-    [InlineData(true, "RevisionIa.YaResuelta")]
-    public async Task Una_revision_ya_gestionada_solo_dice_que_lo_esta_a_quien_tiene_alcance(bool conAlcance, string codigoEsperado)
+    [InlineData(false, true, "RevisionIa.NoEncontrada")]
+    [InlineData(true, true, "RevisionIa.YaResuelta")]
+    [InlineData(false, false, "RevisionIa.NoEncontrada")]
+    [InlineData(true, false, "RevisionIa.SinFechaDetectada")]
+    public async Task El_estado_de_una_revision_solo_se_dice_a_quien_tiene_alcance(bool conAlcance, bool yaGestionada, string codigoEsperado)
     {
         var escenario = new Escenario();
-        var (_, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
-        revision.Resolver();
+        var (_, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true, sinFechaLeida: !yaGestionada);
+        if (yaGestionada) revision.Resolver();
 
-        var resultado = await escenario.Individual(new AlcanceDatosServiceFalso(tieneAccesoTotal: conAlcance, trabajadorIdsVisibles: [])).Handle(
+        // Sin alcance, ningún Trabajador visible; con alcance, sin restricción (null), como un rol de visión total.
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: conAlcance, trabajadorIdsVisibles: conAlcance ? null : Array.Empty<Guid>());
+        var resultado = await escenario.Individual(alcance).Handle(
             new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigoEsperado);
