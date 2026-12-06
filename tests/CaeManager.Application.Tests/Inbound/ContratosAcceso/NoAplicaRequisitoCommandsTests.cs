@@ -431,7 +431,7 @@ public class NoAplicaRequisitoCommandsTests
     private MarcarNoAplicaRequisitoCommandHandler Marcar(
         AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null, TimeProvider? reloj = null,
         ICurrentUserService? usuarioActual = null) =>
-        new(_contratos, _excepciones, _plantillasConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
+        new(_contratos, _excepciones, _plantillasConsulta, _contratosConsulta, _documentos, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork,
             usuarioActual ?? new CurrentUserServiceFalso(_usuario), reloj ?? new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
 
