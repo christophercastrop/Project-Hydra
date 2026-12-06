@@ -4,7 +4,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 
 /// <param name="Notas">Solo para quien lee la «Nota interna» (<c>IPoliticaNotaInterna</c>), igual que las notas de Proyecto; null para el resto.</param>
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
-/// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo.</param>
+/// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo y al Suspendido finalizado (que conserva la columna en Suspendido para no dar acceso).</param>
 /// <param name="CupoTrabajadores">Null = sin límite; igual en <paramref name="CupoSubcontratas"/>.</param>
 /// <param name="Vinculado">Si el contrato ya está vinculado con el Tenant TEC (DN-1): solo el sí o el no, nunca el identificador del Tenant TEC.</param>
 /// <param name="EmpresaContratistaId">La de la primera participación (columna de compatibilidad de IN-44): no cambia aunque se

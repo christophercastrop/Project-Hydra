@@ -241,8 +241,10 @@ public class ContratoAccesoTests
         ["Rechazar"] = ([EstadoContratoAcceso.PendienteDeConfirmar], EstadoContratoAcceso.Rechazado, c => c.RechazarPorTenantContratista()),
         ["Suspender"] = ([EstadoContratoAcceso.Activo], EstadoContratoAcceso.Suspendido, c => c.Suspender()),
         ["Reanudar"] = ([EstadoContratoAcceso.Suspendido], EstadoContratoAcceso.Activo, c => c.Reanudar()),
-        ["Finalizar"] = ([EstadoContratoAcceso.Activo], EstadoContratoAcceso.Finalizado,
-            c => c.Finalizar(Inicio.AddDays(10))),
+        // Desde Suspendido, ya empezado (DECISION_LOG 2026-12-06): el estado efectivo es Finalizado aunque la columna siga en
+        // Suspendido (lo prueba Finalizar_un_Suspendido_ya_empezado_lo_cierra_sin_devolverle_el_acceso).
+        ["Finalizar"] = ([EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido], EstadoContratoAcceso.Finalizado,
+            c => c.Finalizar(Inicio.AddDays(10), Inicio.AddDays(10))),
         ["Cancelar"] = ([EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo], EstadoContratoAcceso.Cancelado,
             c => c.Cancelar(Inicio.AddDays(-1), tieneActividad: false)),
     };
@@ -267,7 +269,7 @@ public class ContratoAccesoTests
         if (permitidos.Contains(desde))
         {
             ejecutar(contrato);
-            contrato.Estado.Should().Be(hacia);
+            contrato.EstadoEfectivo.Should().Be(hacia);
         }
         else
         {

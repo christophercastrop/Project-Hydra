@@ -176,7 +176,11 @@ public enum SalidaDeCorreccion
     /// <summary>Espera la confirmación y no se puede finalizar ni eliminar: la Empresa contratista puede rechazarlo.</summary>
     Rechazo,
 
-    /// <summary>Ninguna de las anteriores: el texto dice solo que se vincula una vez.</summary>
+    /// <summary>
+    /// Ninguna de las anteriores: el texto dice solo que se vincula una vez. Desde que un Suspendido ya empezado se finaliza
+    /// (DECISION_LOG 2026-12-06) ningún estado conocido llega aquí; se conserva como salida segura para un estado nuevo, que no
+    /// prometerá una salida que la pantalla no ofrezca.
+    /// </summary>
     Ninguna,
 }
 

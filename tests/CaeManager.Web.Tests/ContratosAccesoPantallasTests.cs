@@ -308,7 +308,8 @@ public class ContratosAccesoPantallasTests : BunitContext
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
-        cut.Markup.Should().Contain("Finalizar contrato");
+        cut.Markup.Should().Contain("Finalizar contrato").And.Contain("dejará de dar acceso al Centro")
+            .And.NotContain("está suspendido", "el mensaje del Suspendido no vale para un Activo");
         await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle());
@@ -846,11 +847,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         await AbrirDialogoDelContratoAsync(cut);
 
-        var aviso = cut.FindAll("[data-pieza=dialogo-vincular] .inbound-aviso").Single().TextContent;
-        if (esperado.Length > 0)
-            aviso.Should().Contain(esperado);
-        else
-            aviso.Should().NotMatchRegex(NingunaSalida, "sin salida que ofrecer, el aviso solo dice que se vincula una vez");
+        cut.FindAll("[data-pieza=dialogo-vincular] .inbound-aviso").Single().TextContent.Should().Contain(esperado);
     }
 
     [Theory]
@@ -877,11 +874,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular]").GetAttribute("data-fase").Should().Be("YaVinculado"));
-        var texto = cut.Find("[data-pieza=dialogo-vincular] p:not(.inbound-aviso)").TextContent;
-        if (esperado.Length > 0)
-            texto.Should().Contain(esperado);
-        else
-            texto.Should().NotMatchRegex(NingunaSalida).And.Contain(cultura == "es-ES" ? "Solo se vincula una vez." : "Només es vincula una vegada.");
+        cut.Find("[data-pieza=dialogo-vincular] p:not(.inbound-aviso)").TextContent.Should().Contain(esperado);
     }
 
     [Fact]

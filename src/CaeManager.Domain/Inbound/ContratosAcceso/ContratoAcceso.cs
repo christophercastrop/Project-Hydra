@@ -44,7 +44,7 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// consultas y que repite la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> de la lectura entre Tenants, que
 /// desde IN-44, parte 2b3, exige además una participación vigente. Las
 /// guardas y lo que se muestra usan <see cref="EstadoEfectivo"/>, que trata como Finalizado el contrato que cerró la
-/// versión anterior durante el relevo. Renovar, Cancelar, Finalizar y Fijar condiciones dejan su acción de negocio en la
+/// versión anterior durante el relevo y el Suspendido finalizado, que conserva la columna en Suspendido. Renovar, Cancelar, Finalizar y Fijar condiciones dejan su acción de negocio en la
 /// fila de auditoría (<see cref="IAccionAuditoriaPropia"/>, plan backend Inbound § 7).
 /// </para>
 ///
