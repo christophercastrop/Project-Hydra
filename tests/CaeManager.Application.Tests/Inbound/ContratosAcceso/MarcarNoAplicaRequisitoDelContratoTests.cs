@@ -197,13 +197,17 @@ public class MarcarNoAplicaRequisitoDelContratoTests
         return plantilla;
     }
 
-    // Un requisito N2 de convenio: el único nivel que admite «No aplica» además del N3.
+    // Un requisito N2 de convenio o, en la plantilla de exigencias del Cliente empresarial, una exigencia N3: los dos niveles
+    // que admiten «No aplica».
     private RequisitoPlantilla Requisito(PlantillaRequisitos plantilla)
     {
-        var requisito = plantilla.AnadirRequisito(_formacion, new RequisitoBase("b16c-convenio", "Base convenio", "Convenio", NivelExigencia.N2),
+        var exigencia = plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial;
+        var requisito = plantilla.AnadirRequisito(
+            _formacion,
+            exigencia ? null : new RequisitoBase("b16c-convenio", "Base convenio", "Convenio", NivelExigencia.N2),
             new AtributosRequisito(
-                OrigenRequisito.Convenio, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
-                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+                exigencia ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.Convenio, ModoVigenciaRequisito.Fija, 12, null, true, null,
+                DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
         _plantillas.Plantillas.Add(plantilla);
         return requisito;
     }
