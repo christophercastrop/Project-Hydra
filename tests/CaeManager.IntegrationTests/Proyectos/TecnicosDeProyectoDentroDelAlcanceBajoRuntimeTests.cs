@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Proyectos.Queries.ObtenerProyectoPorId;
 using CaeManager.Application.Proyectos.Queries.ObtenerProyectos;
 using CaeManager.Application.Proyectos.Queries.ObtenerTecnicosProyecto;
 using CaeManager.Domain.Asignaciones;
@@ -24,28 +25,14 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Proyectos;
 
 /// <summary>
-/// <b>A quien se le nombra un técnico de Proyecto, ese Trabajador está dentro de su alcance.</b>
-/// Las dos lecturas que nombran técnicos (<see cref="ObtenerProyectosQuery"/>, la fila del listado, y
-/// <see cref="ObtenerTecnicosProyectoQuery"/>, el panel y la página del Proyecto) no cruzan con
-/// <c>ObtenerTrabajadorIdsVisiblesAsync</c>, y hoy no hace falta: quien ve un Proyecto tiene alcance
-/// total dentro del Tenant propietario (Administrador, Dirección CAE, Consulta) o una Asignación de
-/// Cartera, que es siempre sobre el Tenant entero (D-7) y alcanza a todos sus Trabajadores, también
-/// al de una Subcontrata sin ninguna Asignación a un Centro.
+/// El listado y el panel del Proyecto solo nombran a Trabajadores dentro del ámbito efectivo del
+/// usuario. El recuento del detalle usa el mismo filtro, también bajo una Asignación de Operación
+/// acotada a un Cliente empresarial (D-7).
 ///
 /// <para>
 /// Contra PostgreSQL real, autenticando como <c>cae_app_runtime</c> —RLS siempre aplica— con el
 /// <see cref="TenantRlsConnectionInterceptor"/> real, y con el <see cref="AlcanceDatosService"/> y los
 /// handlers de producción.
-/// </para>
-///
-/// <para>
-/// <b>Hueco declarado, con su control positivo.</b> El modelo admite una Asignación de Operación
-/// acotada a un Cliente empresarial, y bajo ella un Gestor CAE ve el Proyecto de ese Cliente pero no
-/// a un técnico de Subcontrata sin Asignación en sus Centros: ahí las dos lecturas sí lo nombrarían.
-/// Ningún código de producción crea esa operación (<c>RepartoDeCarteraPorClienteRetiradoTests</c>);
-/// el último test la fabrica a mano para demostrar que este instrumento ve la diferencia. Quien
-/// añada un productor de operaciones acotadas tiene que cruzar antes las dos lecturas con
-/// <c>ObtenerTrabajadorIdsVisiblesAsync</c> y dar la vuelta a ese test.
 /// </para>
 /// </summary>
 public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
@@ -155,8 +142,8 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
             contexto.AsignacionesOperadorDelegadoConRevocadas.Add(
                 new AsignacionOperadorDelegado(delegacion.Id, _gestorExterno, Roles.GestorCae));
 
-            // Lo que el producto NO crea (control positivo del último test): una operación acotada
-            // al Cliente empresarial A, con la cartera universal de un Gestor CAE colgando de ella.
+            // Una Asignación de Operación acotada al Cliente empresarial A con la Asignación de
+            // Cartera del Tenant entero de un Gestor CAE.
             var acotada = AsignacionOperacion.Interna(
                 _propietario.Id, ServicioCae.Outbound, AmbitoAsignacion.DeRelacionCliente(clienteA.Id), ahora.AddDays(-1), null, ahora);
             contexto.AsignacionesOperacion.Add(acotada);
@@ -234,6 +221,7 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
 
         lectura.NombradosEnLaLista.Should().BeEquivalentTo(LosTresTecnicos);
         lectura.NombradosEnElPanel.Should().BeEquivalentTo(LosTresTecnicos);
+        lectura.TecnicosActivosEnDetalle.Should().Be(LosTresTecnicos.Length);
         lectura.TrabajadoresVisibles.Should().BeNull("sin restricción dentro del Tenant propietario");
     }
 
@@ -277,10 +265,8 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         (await siembra.ProyectosTecnicos.CountAsync(pt => pt.ProyectoId == _proyectoDelOtroTenant)).Should().Be(1);
     }
 
-    // ── Control positivo: el instrumento ve a un técnico fuera de alcance ─
-
     [Fact]
-    public async Task Hueco_declarado_bajo_una_operacion_acotada_a_un_Cliente_empresarial_si_se_nombraria_a_un_tecnico_fuera_del_alcance()
+    public async Task Una_operacion_acotada_conserva_el_Proyecto_y_solo_nombra_y_cuenta_al_Trabajador_visible()
     {
         var lectura = await LeerAsync(_gestorBajoOperacionAcotada, Roles.GestorCae, _propietario.Id);
 
@@ -289,11 +275,9 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         lectura.ProyectosEnLaLista.Should().Equal(_proyectoA);
         lectura.TrabajadoresVisibles.Should().BeEquivalentTo([_tecnicoDeLaEmpresaPropia]);
 
-        Guid[] fueraDelAlcance = [_tecnicoDeSubcontrataSinAsignacion, _tecnicoDeSubcontrataAsignadoAOtroCliente];
-        lectura.NombradosEnLaLista.Except(lectura.TrabajadoresVisibles!).Should().BeEquivalentTo(fueraDelAlcance,
-            "es el estado que ningún código de producción crea; si este test cambia de color porque las " +
-            "lecturas ya cruzan con ObtenerTrabajadorIdsVisiblesAsync, dale la vuelta: el hueco está cerrado");
-        lectura.NombradosEnElPanel.Except(lectura.TrabajadoresVisibles!).Should().BeEquivalentTo(fueraDelAlcance);
+        lectura.NombradosEnLaLista.Should().Equal(_tecnicoDeLaEmpresaPropia);
+        lectura.NombradosEnElPanel.Should().Equal(_tecnicoDeLaEmpresaPropia);
+        lectura.TecnicosActivosEnDetalle.Should().Be(1);
     }
 
     // ── Arnés ─────────────────────────────────────────────────────────────
@@ -302,9 +286,10 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         IReadOnlyList<Guid> ProyectosEnLaLista,
         IReadOnlyList<Guid> NombradosEnLaLista,
         IReadOnlyList<Guid> NombradosEnElPanel,
-        IReadOnlyList<Guid>? TrabajadoresVisibles);
+        IReadOnlyList<Guid>? TrabajadoresVisibles,
+        int? TecnicosActivosEnDetalle);
 
-    /// <summary>Las dos lecturas que nombran técnicos y el alcance de Trabajadores, con la misma cuenta.</summary>
+    /// <summary>Las lecturas del Proyecto y el ámbito efectivo de Trabajadores, con la misma cuenta.</summary>
     private async Task<Lectura> LeerAsync(Guid usuarioId, string rol, Guid tenantOrigen)
     {
         await using var contexto = ContextoRuntime(usuarioId, rol, tenantOrigen);
@@ -314,12 +299,16 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
             .Handle(new ObtenerProyectosQuery(_clienteA), CancellationToken.None)).Elementos;
         var panel = await new ObtenerTecnicosProyectoQueryHandler(contexto, contexto, alcance)
             .Handle(new ObtenerTecnicosProyectoQuery(_proyectoA), CancellationToken.None);
+        var detalle = await new ObtenerProyectoPorIdQueryHandler(
+                contexto, contexto, contexto, contexto, alcance, PoliticaNotaInternaPruebas.Con(rol))
+            .Handle(new ObtenerProyectoPorIdQuery(_proyectoA), CancellationToken.None);
 
         return new Lectura(
             lista.Select(p => p.Id).ToList(),
             lista.SelectMany(p => p.TecnicosActivos).Select(t => t.TrabajadorId).ToList(),
             panel.Select(t => t.TrabajadorId).ToList(),
-            await alcance.ObtenerTrabajadorIdsVisiblesAsync());
+            await alcance.ObtenerTrabajadorIdsVisiblesAsync(),
+            detalle?.TecnicosActivos);
     }
 
     private AlcanceDatosService Alcance(CaeManagerDbContext contexto, Guid usuarioId, string rol, Guid tenantOrigen) =>

@@ -51,8 +51,12 @@ public class ObtenerProyectoPorIdQueryHandler(
         var centroNombre = await centrosContext.Centros
             .Where(c => c.Id == proyecto.CentroId).Select(c => c.Nombre).FirstAsync(cancellationToken);
 
-        var tecnicosActivos = await proyectosContext.ProyectosTecnicos
-            .CountAsync(pt => pt.ProyectoId == proyecto.Id && pt.FechaBaja == null, cancellationToken);
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var tecnicos = proyectosContext.ProyectosTecnicos.Where(pt => pt.ProyectoId == proyecto.Id && pt.FechaBaja == null);
+        if (trabajadorIdsVisibles is not null)
+            tecnicos = tecnicos.Where(pt => trabajadorIdsVisibles.Contains(pt.TrabajadorId));
+
+        var tecnicosActivos = await tecnicos.CountAsync(cancellationToken);
         var documentosGestionados = await documentosContext.Documentos
             .CountAsync(d => d.ProyectoId == proyecto.Id, cancellationToken);
 

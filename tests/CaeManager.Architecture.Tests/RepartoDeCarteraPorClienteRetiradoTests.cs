@@ -26,10 +26,10 @@ public class RepartoDeCarteraPorClienteRetiradoTests
     /// <c>AsignacionOperacion</c> acotada por Cliente empresarial tampoco tiene productor).
     ///
     /// <para>
-    /// De esto depende que las lecturas que nombran a los técnicos de un Proyecto no necesiten cruzar con
-    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>: bajo una operación acotada un Gestor CAE vería el Proyecto y
-    /// no a todos sus técnicos (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>). Quien añada el
-    /// productor cruza antes esas lecturas.
+    /// Las lecturas que nombran o cuentan a los técnicos de un Proyecto ya cruzan con
+    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c> (2026-12-07), así que no dependen de esta ausencia: bajo una
+    /// operación acotada un Gestor CAE ve el Proyecto y solo a los técnicos de su ámbito
+    /// (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>).
     /// </para>
     /// </summary>
     private const string FabricaDelAmbito = "DeRelacionCliente";
