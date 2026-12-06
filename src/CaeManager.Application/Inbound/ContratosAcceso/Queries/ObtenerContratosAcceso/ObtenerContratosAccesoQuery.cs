@@ -12,9 +12,18 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContrato
 /// <param name="EmpresaContratistaId">Solo los contratos en los que esta Empresa contratista tiene una participación activa
 /// (IN-44): una retirada o anulada ya no cuenta, aunque siga siendo la del contrato en la columna de compatibilidad.</param>
 /// <param name="SoloVigentesEn">Solo los vigentes ese día, con el criterio de <see cref="ContratoAcceso.EstaVigenteEn"/>.</param>
+/// <param name="SoloProximosAVencer">Solo los Activos o Suspendidos sin cierre real cuyo fin contratado cae desde hoy
+/// hasta <paramref name="DiasParaVencer"/> días después, ambos incluidos. Hoy es el día de negocio de Europe/Madrid.</param>
+/// <param name="DiasParaVencer">Plazo del filtro de vencimiento, 30 días por defecto. Cero incluye solo hoy.
+/// Un plazo negativo da un resultado vacío.</param>
 [AreaDelEncargo("ContratosAcceso")]
-public record ObtenerContratosAccesoQuery(Guid? CentroId = null, Guid? EmpresaContratistaId = null, DateOnly? SoloVigentesEn = null)
-    : IRequest<IReadOnlyList<ContratoAccesoDto>>;
+public record ObtenerContratosAccesoQuery(
+    Guid? CentroId = null, Guid? EmpresaContratistaId = null, DateOnly? SoloVigentesEn = null,
+    bool SoloProximosAVencer = false, int DiasParaVencer = ObtenerContratosAccesoQuery.DiasDeAvisoDeVencimiento)
+    : IRequest<IReadOnlyList<ContratoAccesoDto>>
+{
+    public const int DiasDeAvisoDeVencimiento = 30;
+}
 
 /// <summary>
 /// Listado acotado por el mismo alcance que <c>ObtenerContratoAccesoPorIdQuery</c>: los Clientes empresariales visibles
@@ -43,6 +52,18 @@ public class ObtenerContratosAccesoQueryHandler(
         if (request.SoloVigentesEn is { } fecha)
             consulta = consulta.Where(ContratoAcceso.EstaVigenteEn(fecha));
 
+        var hoy = DiaDeNegocio.Hoy();
+        if (request.SoloProximosAVencer)
+        {
+            if (request.DiasParaVencer < 0)
+                return [];
+
+            var hasta = hoy.AddDays(Math.Min(request.DiasParaVencer, DateOnly.MaxValue.DayNumber - hoy.DayNumber));
+            // Un Activo o Suspendido con cierre real tiene estado efectivo Finalizado.
+            consulta = consulta.Where(c => c.FechaFin >= hoy && c.FechaFin <= hasta && c.FechaCierreReal == null
+                && (c.Estado == EstadoContratoAcceso.Activo || c.Estado == EstadoContratoAcceso.Suspendido));
+        }
+
         // ContratoAccesoDto.Desde necesita las participaciones cargadas; la navegación no tiene AutoInclude.
         var contratos = await consulta
             .Include(c => c.Participaciones)
@@ -50,7 +71,6 @@ public class ObtenerContratosAccesoQueryHandler(
             .ToListAsync(cancellationToken);
 
         var conNotaInterna = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
-        var hoy = DiaDeNegocio.Hoy();
 
         return contratos
             .Select(c => ContratoAccesoDto.Desde(c, hoy, conNotaInterna))

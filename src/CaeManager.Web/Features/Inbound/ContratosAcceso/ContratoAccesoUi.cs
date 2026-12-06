@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -11,9 +12,6 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 /// </summary>
 public static class ContratoAccesoUi
 {
-    /// <summary>Días de antelación con los que la vigencia avisa «Vence en N días» (maqueta de Contratos de acceso).</summary>
-    public const int DiasDeAvisoDeVencimiento = 30;
-
     /// <summary>Opciones de los formularios, expuestas aquí para que el markup no itere genéricos.</summary>
     public static IReadOnlyList<TipoContratoAcceso> Tipos { get; } = Enum.GetValues<TipoContratoAcceso>();
 
@@ -114,7 +112,7 @@ public static class ContratoAccesoUi
         {
             < 0 => textos["VigenciaTermino", Fecha(fin)].Value,
             0 => textos["VigenciaTerminaHoy"].Value,
-            <= DiasDeAvisoDeVencimiento => textos["VigenciaVenceEn", dias].Value,
+            <= ObtenerContratosAccesoQuery.DiasDeAvisoDeVencimiento => textos["VigenciaVenceEn", dias].Value,
             _ => textos["VigenciaEnVigor"].Value,
         };
     }
