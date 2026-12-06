@@ -162,6 +162,43 @@ public class EditarClienteYSubcontrataCifContratoVinculadoTests
         resultado.EsExitoso.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(Cliente)]
+    [InlineData(Subcontrata)]
+    public async Task Cambiar_el_CIF_comprueba_y_guarda_bajo_el_bloqueo_de_los_contratos(string comando)
+    {
+        var empresa = Editable(comando);
+        var puerto = new UsoCifEmpresaContratistaEnMemoria();
+        var guardadoBajoBloqueo = false;
+        _unidad.AlGuardar = () => guardadoBajoBloqueo = puerto.DentroDelBloqueo;
+
+        var resultado = await Ejecutar(comando, empresa, puerto, CifNuevo);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error?.Mensaje);
+        puerto.Bloqueadas.Should().Equal([empresa.Id]);
+        puerto.PreguntasSinBloqueo.Should().Be(0, "una comprobación sin bloqueo deja pasar un vínculo concurrente");
+        guardadoBajoBloqueo.Should().BeTrue("el guardado va en la misma transacción que la comprobación");
+    }
+
+    /// <summary>Issue #2118: la Asignación de Cartera se revoca mientras el cambio de CIF espera el bloqueo.</summary>
+    [Theory]
+    [InlineData(Cliente, "Cliente.NoEncontrado")]
+    [InlineData(Subcontrata, "Subcontrata.NoEncontrada")]
+    public async Task Una_Asignacion_de_Cartera_revocada_mientras_se_espera_el_bloqueo_no_deja_cambiar_el_CIF(string comando, string codigo)
+    {
+        var empresa = Editable(comando);
+        List<Guid> cartera = [empresa.Id];
+        var puerto = new UsoCifEmpresaContratistaEnMemoria { AlBloquear = cartera.Clear };
+        var alcance = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: cartera, subcontrataIdsVisibles: cartera, subcontrataIdsParaGestion: cartera);
+
+        var resultado = await Ejecutar(comando, empresa, puerto, CifNuevo, alcance: alcance);
+
+        resultado.Error!.Codigo.Should().Be(codigo);
+        (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
+        empresa.Cif.Should().Be(CifActual);
+    }
+
     private Empresa Editable(string comando)
     {
         var empresa = comando == Cliente
