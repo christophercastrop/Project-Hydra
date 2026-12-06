@@ -59,6 +59,31 @@ public sealed class AlmacenEnDiscoAbrirHastaTests : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// <see cref="DiskFileStorageService.ExisteAsync"/> (la Revisión IA no deja aceptar sin archivo): dice lo mismo que
+    /// AbrirAsync sobre «no existe» —clave ausente, de otro Tenant o sin Tenant— sin reservar memoria ni descifrar.
+    /// </summary>
+    [Fact]
+    public async Task Existe_responde_como_abrir_sin_reservar_memoria()
+    {
+        var id = await GuardarAsync();
+        var tenantPropio = _tenant.TenantId;
+
+        (await _almacen.ExisteAsync(id)).Should().BeTrue();
+        _presupuesto.Reservas.Should().Be(0, "ni reserva, ni lee, ni descifra");
+        (await _almacen.ExisteAsync($"{id.Split('/')[0]}/no-existe.pdf")).Should().BeFalse("una clave que el almacén no tiene");
+        await _almacen.Invoking(a => a.AbrirAsync($"{id.Split('/')[0]}/no-existe.pdf")).Should()
+            .ThrowAsync<FileNotFoundException>("control: es la misma clave que AbrirAsync da por inexistente");
+
+        _tenant.TenantId = Guid.NewGuid();
+        (await _almacen.ExisteAsync(id)).Should().BeFalse("la clave es de otro Tenant");
+        _tenant.TenantId = null;
+        (await _almacen.ExisteAsync(id)).Should().BeFalse("sin Tenant activo");
+
+        _tenant.TenantId = tenantPropio;
+        (await _almacen.ExisteAsync(id)).Should().BeTrue("control: con su Tenant vuelve a existir");
+    }
+
     [Fact]
     public async Task Un_archivo_que_pasa_del_tope_se_rechaza_por_su_tamano_antes_de_reservar_memoria()
     {

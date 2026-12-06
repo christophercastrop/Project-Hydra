@@ -43,6 +43,24 @@ public interface IFileStorageService
     }
 
     /// <summary>
+    /// ¿Está la clave en el almacén del Tenant activo? Es exactamente lo contrario de que <see cref="AbrirAsync"/> lance
+    /// <see cref="FileNotFoundException"/> (no existe o no es del Tenant activo), pero la implementación real lo responde sin
+    /// reservar memoria, leer ni descifrar. Esta implementación por defecto, que solo usan los dobles de prueba, abre y cierra.
+    /// </summary>
+    async Task<bool> ExisteAsync(string identificador, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var flujo = await AbrirAsync(identificador, cancellationToken);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Borra el archivo de forma definitiva. Existe para la supresión por
     /// retención (Project-Hydra-Negocio/tecnico/RGPD-TRATAMIENTO-DATOS.md § 5): el dato personal de un
     /// Documento está dentro del PDF, así que limpiar la fila sin borrar el

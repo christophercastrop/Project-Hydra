@@ -79,8 +79,27 @@ public partial class RevisionIaGen2Tests
         });
 
         cut.WaitForAssertion(() => cut.FindAll("[data-testid=revision-ia-sin-archivo]").Should().ContainSingle());
+        cut.Find("[data-testid=revision-ia-sin-archivo]").TextContent.Should().Contain("No hemos podido comprobar",
+            "un fallo de la comprobación no se presenta como archivo ausente");
         TextosDeBotones(cut).Should().NotContain(TextoAceptar);
         Boton(cut, "Corregir a mano…");
+    }
+
+    [Fact]
+    public async Task Cada_carga_de_la_cola_vuelve_a_preguntar_por_el_archivo()
+    {
+        var revision = Revision("Recargada", 97, Vence);
+        var disponible = true;
+        var mediador = new MediadorFalso { Revisiones = [revision], AlComprobarArchivo = _ => disponible };
+        var cut = Renderizar(mediador);
+        cut.WaitForAssertion(() => Boton(cut, TextoAceptar));
+
+        disponible = false;
+        await InvocarPrivadoAsync(cut, "CargarAsync", true);
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-testid=revision-ia-sin-archivo]").Should().ContainSingle());
+        TextosDeBotones(cut).Should().NotContain(TextoAceptar, "el archivo se fue del almacén entre una carga y otra");
+        mediador.Enviadas.OfType<ComprobarArchivoRevisionIaQuery>().Should().HaveCount(2);
     }
 
     [Fact]

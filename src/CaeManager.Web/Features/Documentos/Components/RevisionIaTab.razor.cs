@@ -53,12 +53,21 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     private Guid? _procesandoId;
     private Guid? _revisionIdSeleccionada;
 
+    private enum EstadoArchivo
+    {
+        Disponible,
+        NoDisponible,
+        SinComprobar
+    }
+
     /// <summary>
     /// Si el visor puede abrir el archivo de cada revisión ya comprobada (<see cref="ComprobarArchivoRevisionIaQuery"/>):
-    /// sin entrada, aún no se sabe, y «Aceptar» no se enseña. Se vacía en cada carga de la cola.
+    /// sin entrada, aún no se sabe. Solo con <see cref="EstadoArchivo.Disponible"/> se enseña «Aceptar». Se vacía en cada
+    /// carga de la cola.
     /// </summary>
-    private readonly Dictionary<Guid, bool> _archivoDisponible = [];
+    private readonly Dictionary<Guid, EstadoArchivo> _estadoArchivo = [];
     private readonly HashSet<Guid> _comprobandoArchivo = [];
+    private int _generacionArchivo;
 
     /// <summary>Con el avance automático apagado, al terminar una revisión no se elige otra: el Gestor CAE escoge la siguiente.</summary>
     private bool _sinSeleccion;
@@ -242,29 +251,32 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
         }
     }
 
-    /// <summary><c>true</c> o <c>false</c> si ya se comprobó el archivo de la revisión; <c>null</c> mientras no se sabe.</summary>
-    private bool? ArchivoDisponible(RevisionIaDocumentoDto revision) =>
-        _archivoDisponible.TryGetValue(revision.Id, out var disponible) ? disponible : null;
+    /// <summary>El estado del archivo de la revisión; <c>null</c> mientras no se sabe.</summary>
+    private EstadoArchivo? Archivo(RevisionIaDocumentoDto revision) =>
+        _estadoArchivo.TryGetValue(revision.Id, out var estado) ? estado : null;
 
     /// <summary>
     /// Pregunta una vez por revisión seleccionada si el visor puede abrir su archivo. Falla cerrado: si la pregunta falla,
-    /// se trata como archivo no disponible y «Aceptar» no aparece (lo que queda, «Corregir» y «Descartar», no lo necesita).
+    /// «Aceptar» no aparece (lo que queda, «Corregir» y «Descartar», no lo necesita) y se dice que no se pudo comprobar, sin
+    /// reintentar hasta la siguiente carga. Una respuesta que llega después de recargar la cola se descarta y se vuelve a
+    /// preguntar.
     /// </summary>
     private async Task ComprobarArchivoDeLaSeleccionadaAsync()
     {
-        if (RevisionSeleccionada is not { } revision || _archivoDisponible.ContainsKey(revision.Id) || !_comprobandoArchivo.Add(revision.Id))
+        if (RevisionSeleccionada is not { } revision || _estadoArchivo.ContainsKey(revision.Id) || !_comprobandoArchivo.Add(revision.Id))
         {
             return;
         }
 
-        bool disponible;
+        var generacion = _generacionArchivo;
+        EstadoArchivo estado;
         try
         {
-            disponible = await Mediator.Send(new ComprobarArchivoRevisionIaQuery(revision.Id));
+            estado = await Mediator.Send(new ComprobarArchivoRevisionIaQuery(revision.Id)) ? EstadoArchivo.Disponible : EstadoArchivo.NoDisponible;
         }
         catch (Exception)
         {
-            disponible = false;
+            estado = EstadoArchivo.SinComprobar;
         }
         finally
         {
@@ -276,7 +288,11 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
             return;
         }
 
-        _archivoDisponible[revision.Id] = disponible;
+        if (generacion == _generacionArchivo)
+        {
+            _estadoArchivo[revision.Id] = estado;
+        }
+
         StateHasChanged();
     }
 
@@ -323,7 +339,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
             _revisiones = revisiones;
 
             // El archivo puede haber vuelto al almacén (o haberse ido) entre cargas: se vuelve a preguntar.
-            _archivoDisponible.Clear();
+            _estadoArchivo.Clear();
+            _generacionArchivo++;
 
             // Un filtro que se queda sin lecturas (se resolvió la última «Manual») vuelve a «Todas»: no hay pantalla vacía con
             // la cola aún llena.

@@ -238,21 +238,24 @@
                         </ul>
                         @* Sin archivo visible no hay «Aceptar» (decisión de Chris, 2026-12-06): mientras no se sabe si el visor puede
                            abrir el archivo, tampoco; si no puede, quedan «Corregir» y «Descartar». El servidor lo vuelve a comprobar. *@
-                        var archivoDisponible = ArchivoDisponible(seleccionada);
-                        @if (archivoDisponible == true)
+                        var archivo = Archivo(seleccionada);
+                        var archivoDisponible = archivo == EstadoArchivo.Disponible;
+                        @if (archivoDisponible)
                         {
                             <p id="consecuencia-aceptar-deteccion" class="revision-ia-consecuencia">
                                 @(seleccionada.FechaEmisionDetectada is null ? Textos["RevIaSiAceptasSinFecha"] : Textos["RevIaSiAceptasConFecha"])
                             </p>
                         }
-                        else if (archivoDisponible == false)
+                        else if (archivo is { } sinAceptar)
                         {
-                            <p class="revision-ia-consecuencia" data-testid="revision-ia-sin-archivo">@Textos["RevIaSinArchivo"]</p>
+                            <p class="revision-ia-consecuencia" data-testid="revision-ia-sin-archivo">
+                                @(sinAceptar == EstadoArchivo.NoDisponible ? Textos["RevIaSinArchivo"] : Textos["RevIaArchivoSinComprobar"])
+                            </p>
                         }
                         <div class="revision-ia-acc">
                             <SoloConEscritura>
                                 <div class="revision-ia-botones">
-                                    @if (archivoDisponible == true)
+                                    @if (archivoDisponible)
                                     {
                                         <Boton
                                             class="revision-ia-boton-aceptar" aria-describedby="consecuencia-aceptar-deteccion"
