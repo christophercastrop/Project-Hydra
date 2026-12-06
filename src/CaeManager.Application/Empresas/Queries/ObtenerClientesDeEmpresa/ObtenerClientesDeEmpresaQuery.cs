@@ -16,14 +16,11 @@ public record ObtenerClientesDeEmpresaQuery(Guid EmpresaId) : IRequest<IReadOnly
 public record ClienteDeEmpresaDto(Guid Id, string RazonSocial, string? Cif);
 
 /// <summary>
-/// F4.2b: repuntado de <c>EmpresaCliente</c> a <c>RelacionEmpresarial</c>.
-/// Aquí el lado fijado es la proveedora y el ambiguo la contraparte:
-/// <c>RelacionEmpresarial.ClienteId</c> contiene un Cliente real en las
-/// shapes Empresa→Cliente y Subcontrata→Cliente, pero una <b>Empresa
-/// propia</b> en la shape Subcontrata→Empresa. Como el alcance de Empresa
-/// (lectura o gestión, ver <c>ObtenerEmpresaIdsVisiblesAsync</c>) no comprueba
-/// tipo bajo acceso total, sin filtrar por <c>EsCritico != null</c> una
-/// Empresa propia podría acabar listada como "Cliente de la Empresa".
+/// Exige permiso de gestión sobre la Empresa proveedora (REC-153) y devuelve solo los
+/// Clientes empresariales vigentes visibles para el usuario, con el mismo criterio que
+/// <c>EditarEmpresaCommand</c>. Una lista de visibilidad nula indica acceso total.
+/// El discriminador legacy <c>EsCritico != null</c> excluye a las Empresas propias
+/// que figuran como contraparte en una Relación Empresarial con una Empresa subcontratista.
 /// </summary>
 public class ObtenerClientesDeEmpresaQueryHandler(IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerClientesDeEmpresaQuery, IReadOnlyList<ClienteDeEmpresaDto>>
@@ -31,16 +28,15 @@ public class ObtenerClientesDeEmpresaQueryHandler(IEmpresasQueryContext empresas
     public async Task<IReadOnlyList<ClienteDeEmpresaDto>> Handle(
         ObtenerClientesDeEmpresaQuery request, CancellationToken cancellationToken)
     {
-        // Alcance de GESTIÓN, no de lectura (REC-153): esto expone la cartera
-        // COMERCIAL de la contratista —qué otros Clientes tiene—, que no es
-        // documentación del propio Cliente. Con el alcance de lectura
-        // (ObtenerEmpresaIdsVisiblesAsync) como puerta, un usuario de portal
-        // (rol Cliente) veía qué otros clientes tiene su contratista solo por
-        // tenerla en su propia cartera de lectura.
         if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
             return [];
 
-        return await ClientesVigentesDeEmpresas.De(empresasContext, [request.EmpresaId])
+        var clientes = ClientesVigentesDeEmpresas.De(empresasContext, [request.EmpresaId]);
+        var clientesVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        if (clientesVisibles is not null)
+            clientes = clientes.Where(c => clientesVisibles.Contains(c.ClienteEmpresarialId));
+
+        return await clientes
             .OrderBy(f => f.RazonSocial)
             .Select(f => new ClienteDeEmpresaDto(f.ClienteEmpresarialId, f.RazonSocial, f.Cif))
             .ToListAsync(cancellationToken);
