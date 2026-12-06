@@ -32,7 +32,10 @@ public class FileStorageServiceFalso : IFileStorageService
         if (ExcepcionAlAbrir is not null)
             throw ExcepcionAlAbrir;
 
-        return Task.FromResult<Stream>(new MemoryStream(_archivos[identificador]));
+        // Como el almacén real: una clave que no tiene es FileNotFoundException (IFileStorageService.AbrirAsync).
+        return _archivos.TryGetValue(identificador, out var contenido)
+            ? Task.FromResult<Stream>(new MemoryStream(contenido))
+            : throw new FileNotFoundException("No encontramos el archivo solicitado.");
     }
 
     /// <summary>Si se informa, <see cref="EliminarAsync"/> la lanza sin borrar: para probar la limpieza best-effort que solo avisa.</summary>

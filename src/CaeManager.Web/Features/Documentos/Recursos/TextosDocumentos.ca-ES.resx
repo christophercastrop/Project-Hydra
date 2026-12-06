@@ -265,6 +265,9 @@
   <data name="RevIaSiAceptasConFecha" xml:space="preserve">
     <value>En acceptar, s&apos;aplicarà la data d&apos;emissió detectada i es recalcularà el venciment quan el tipus de document ho faci automàticament.</value>
   </data>
+  <data name="RevIaSinArchivo" xml:space="preserve">
+    <value>No es pot obrir el fitxer d&apos;aquest document i sense veure&apos;l no s&apos;accepta la lectura. Corregeix-la a mà o descarta la lectura.</value>
+  </data>
   <data name="RevIaSiAceptasSinFecha" xml:space="preserve">
     <value>No es pot acceptar: la IA no ha detectat cap data d&apos;emissió que aplicar. Corregeix-ho a mà o descarta la lectura.</value>
   </data>
