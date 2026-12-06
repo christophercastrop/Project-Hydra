@@ -62,6 +62,18 @@ public class ParticipanteTecDemoSeederTests
     }
 
     [Fact]
+    public void El_CIF_declarado_de_cada_Tenant_TEC_es_el_determinista_de_la_siembra()
+    {
+        foreach (var (nombreTenant, _, indice) in InboundDemoSeeder.TenantsTec)
+            ParticipanteTecDemoSeeder.CifDeclaradoDe(nombreTenant).Should().Be(InboundDemoSeeder.CifDeTec(indice), nombreTenant);
+
+        ParticipanteTecDemoSeeder.NombresTenantsTec.Select(ParticipanteTecDemoSeeder.CifDeclaradoDe).Should().OnlyHaveUniqueItems(
+            "DM-5: un CIF por Tenant entre todos los Tenants");
+        var tce = () => ParticipanteTecDemoSeeder.CifDeclaradoDe(InboundDemoSeeder.NombreTenantTce);
+        tce.Should().Throw<InvalidOperationException>("el Tenant TCE no es un Tenant TEC de la siembra y no recibe CIF");
+    }
+
+    [Fact]
     public void Solo_marca_los_tres_Tenants_TEC_de_la_siembra_Inbound_y_nunca_el_Tenant_TCE()
     {
         ParticipanteTecDemoSeeder.NombresTenantsTec.Should().BeEquivalentTo(

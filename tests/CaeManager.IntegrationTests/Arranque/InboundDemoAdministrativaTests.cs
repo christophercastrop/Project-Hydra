@@ -229,9 +229,14 @@ public class InboundDemoAdministrativaTests(InboundDemoAdministrativaFixture fix
 /// Aquí se prueba la mitad que depende de la base: que la negativa lanza, con su motivo, y no escribe.
 /// </para>
 /// <para>
-/// Y los controles negativos de la autoverificación: sin la línea Inbound del Tenant TCE, o sin el marcador de Tenant TEC
-/// participante en un Tenant TEC, <c>MedirAsync</c> da la discrepancia e <see cref="InboundDemoAdministrativa.Informar"/>
-/// devuelve 1.
+/// Y los controles negativos de la autoverificación: sin la línea Inbound del Tenant TCE, sin el marcador de Tenant TEC
+/// participante en un Tenant TEC, sin el CIF del Tenant propietario en un Tenant TEC o con un CIF en el Tenant TCE,
+/// <c>MedirAsync</c> da la discrepancia, sin el valor del CIF, e <see cref="InboundDemoAdministrativa.Informar"/> devuelve 1.
+/// </para>
+/// <para>
+/// Y las negativas del núcleo que declara el CIF (<see cref="ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync"/>), con
+/// la identidad de bootstrap: un Tenant TEC sin marcador de datos de demo, un nombre de Tenant TEC repetido y un CIF
+/// determinista ya declarado en otro Tenant se niegan sin escribir ninguna fila.
 /// </para>
 /// </summary>
 public class InboundDemoAdministrativaNegativasTests
@@ -374,13 +379,14 @@ public class InboundDemoAdministrativaNegativasTests
             });
             borradas.Should().Be(1, "control: se borra la línea Inbound que la siembra contrató, y solo esa");
 
+            var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
             IReadOnlyList<string> medido, discrepancias;
             using (var ambito = arnes.Servicios.CreateScope())
             {
                 var sp = ambito.ServiceProvider;
                 (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
                     sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                    InboundDemoAdministrativa.CuentasDe(Dominio), CancellationToken.None);
+                    InboundDemoAdministrativa.CuentasDe(Dominio), cifsDelLote, CancellationToken.None);
             }
 
             discrepancias.Should().ContainSingle("solo falta la línea Inbound")
@@ -430,13 +436,14 @@ public class InboundDemoAdministrativaNegativasTests
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.EsParticipanteTec, false)));
             desmarcados.Should().Be(1, "control: se quita el marcador de un Tenant TEC que la siembra marcó, y solo de ese");
 
+            var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
             IReadOnlyList<string> medido, discrepancias;
             using (var ambito = arnes.Servicios.CreateScope())
             {
                 var sp = ambito.ServiceProvider;
                 (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
                     sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
-                    InboundDemoAdministrativa.CuentasDe(Dominio), CancellationToken.None);
+                    InboundDemoAdministrativa.CuentasDe(Dominio), cifsDelLote, CancellationToken.None);
             }
 
             discrepancias.Should().ContainSingle("solo falta el marcador de Tenant TEC participante")
@@ -460,6 +467,244 @@ public class InboundDemoAdministrativaNegativasTests
         {
             Directory.Delete(directorio, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// DN-1 en un lote ya sembrado sin el CIF del Tenant propietario: sin la fila de un Tenant TEC, la autoverificación da
+    /// «medido ninguno, esperado el de la siembra», sin el valor del CIF, e <see cref="InboundDemoAdministrativa.Informar"/>
+    /// devuelve 1; repetir la orden lo vuelve a declarar, cuenta como escritura y el lote vuelve a cuadrar.
+    /// </summary>
+    [Fact]
+    public async Task Sin_el_CIF_de_un_Tenant_TEC_la_autoverificacion_da_la_discrepancia_y_repetir_la_orden_lo_declara()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var resultado = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            resultado.Discrepancias.Should().BeEmpty("control positivo: recién sembrado, el lote cuadra");
+
+            // Superusuario: ningún rol de la aplicación borra en CifsPropietarioTenant; la identidad de bootstrap sí.
+            var moncayo = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantMoncayo);
+            var borradas = await arnes.ComoBootstrapAsync(async b =>
+            {
+                using (AmbitoTenantExplicito.Establecer(moncayo))
+                    return await b.CifsPropietarioTenant.Where(c => c.TenantId == moncayo).ExecuteDeleteAsync();
+            });
+            borradas.Should().Be(1, "control: se borra la fila del CIF que la siembra declaró para el Tenant TEC, y solo esa");
+
+            var (medido, discrepancias) = await MedirAsync(arnes);
+
+            discrepancias.Should().ContainSingle("solo falta el CIF del Tenant propietario de un Tenant TEC")
+                .Which.Should().Contain(InboundDemoSeeder.NombreTenantMoncayo).And.Contain("CIF del Tenant propietario")
+                .And.Contain("medido ninguno, esperado el de la siembra");
+            NoContieneNingunCif(discrepancias.Concat(medido));
+
+            using var salida = new StringWriter();
+            using var errores = new StringWriter();
+            InboundDemoAdministrativa.Informar(resultado with { Medido = medido, Discrepancias = discrepancias }, "Production", salida, errores)
+                .Should().Be(1, "un lote que no cuadra termina el modo con 1");
+            NoContieneNingunCif([salida.ToString(), errores.ToString()]);
+
+            var reanudacion = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            reanudacion.Escribio.Should().BeTrue("esta ejecución ha vuelto a declarar el CIF del Tenant TEC");
+            reanudacion.Discrepancias.Should().BeEmpty("la repetición vuelve a declarar el CIF y el lote cuadra");
+            (await CifsDeclaradosAsync(arnes)).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Un CIF del Tenant propietario en el Tenant TCE, que la siembra no declara: la autoverificación da «medido otro,
+    /// esperado ninguno», sin el valor del CIF, e <see cref="InboundDemoAdministrativa.Informar"/> devuelve 1.
+    /// </summary>
+    [Fact]
+    public async Task Un_CIF_en_el_Tenant_TCE_da_la_discrepancia_sin_el_valor()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var resultado = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            resultado.Discrepancias.Should().BeEmpty("control positivo: recién sembrado, el lote cuadra");
+
+            var tce = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            var cifDelTce = DatosPruebaSeeder.GenerarCifValido(9_912_346);
+            await arnes.ComoBootstrapAsync(async b =>
+            {
+                using (AmbitoTenantExplicito.Establecer(tce))
+                {
+                    b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(tce, cifDelTce));
+                    return await b.SaveChangesAsync();
+                }
+            });
+            (await CifsDeclaradosAsync(arnes)).Should().Contain(InboundDemoSeeder.NombreTenantTce,
+                "control positivo: el Tenant TCE tiene ahora un CIF del Tenant propietario");
+
+            var (medido, discrepancias) = await MedirAsync(arnes);
+
+            discrepancias.Should().ContainSingle("solo sobra el CIF del Tenant TCE")
+                .Which.Should().Contain(InboundDemoSeeder.NombreTenantTce).And.Contain("CIF del Tenant propietario")
+                .And.Contain("medido otro, esperado ninguno");
+            NoContieneNingunCif(discrepancias.Concat(medido), cifDelTce);
+
+            using var salida = new StringWriter();
+            using var errores = new StringWriter();
+            InboundDemoAdministrativa.Informar(resultado with { Medido = medido, Discrepancias = discrepancias }, "Production", salida, errores)
+                .Should().Be(1, "un lote que no cuadra termina el modo con 1");
+            NoContieneNingunCif([salida.ToString(), errores.ToString()], cifDelTce);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Hallazgo 3 de la ronda 2: el núcleo comprueba los tres Tenants TEC uno a uno antes de escribir en ninguno. Con uno sin
+    /// marcador de datos de demo se niega con ese motivo y no declara el CIF de los otros dos.
+    /// </summary>
+    [Fact]
+    public async Task Un_Tenant_TEC_sin_marcador_de_demo_no_deja_declarar_ningun_CIF()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: false);
+
+        var declarar = () => arnes.ComoBootstrapAsync(b =>
+            ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(b, NullLogger.Instance, CancellationToken.None));
+
+        await declarar.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*«{InboundDemoSeeder.NombreTenantSomontano}» no tiene el marcador de datos de demo*");
+        (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("la negativa va antes de escribir en ninguno de los tres");
+    }
+
+    /// <summary>
+    /// Hallazgo 3 de la ronda 2 (y 2 de la ronda 3): <c>Tenants.Nombre</c> no es único. Con los tres Tenants TEC de la demo,
+    /// todos con marcador, y uno de ellos repetido, el núcleo se niega con el motivo del nombre repetido, que nombra el Tenant
+    /// y cuántos hay, sin el valor del CIF, y no escribe ninguna fila. Tomar el primero con ese nombre, o contar filas,
+    /// declararía el CIF en uno de los dos sin decir nada.
+    /// </summary>
+    [Fact]
+    public async Task Un_nombre_de_Tenant_TEC_repetido_no_deja_declarar_ningun_CIF()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        (await arnes.ComoBootstrapAsync(b => b.Tenants.CountAsync(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo
+                && t.DatosDemoCompletadosEnUtc != null)))
+            .Should().Be(2, "control: el Tenant TEC repetido está dos veces, las dos con marcador; los otros dos, una");
+
+        var declarar = () => arnes.ComoBootstrapAsync(b =>
+            ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(b, NullLogger.Instance, CancellationToken.None));
+
+        var negativa = (await declarar.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"Hay 2 Tenants con el nombre «{InboundDemoSeeder.NombreTenantMoncayo}»*")).Which;
+        NoContieneNingunCif([negativa.Message]);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("la negativa va antes de escribir en ninguno de los tres");
+    }
+
+    /// <summary>
+    /// Hallazgo 4 de la ronda 2: un CIF determinista de la demo ya declarado como el de otro Tenant chocaría con el índice
+    /// único de <c>Cif</c> (23505) a mitad del lote. El núcleo lo comprueba antes, se niega con un mensaje que nombra el
+    /// Tenant de la demo que choca y qué hacer, sin el valor del CIF, y no escribe ninguna fila.
+    /// </summary>
+    [Fact]
+    public async Task Un_CIF_de_la_demo_ya_declarado_en_otro_Tenant_se_niega_sin_escribir_y_sin_el_valor()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        var ajeno = await CrearTenantAsync(arnes, "Tenant ajeno con el CIF de la demo (prueba)", conMarcador: false);
+        var cifDeRibera = ParticipanteTecDemoSeeder.CifDeclaradoDe(InboundDemoSeeder.NombreTenantRibera);
+        await arnes.ComoBootstrapAsync(async b =>
+        {
+            using (AmbitoTenantExplicito.Establecer(ajeno))
+            {
+                b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(ajeno, cifDeRibera));
+                return await b.SaveChangesAsync();
+            }
+        });
+
+        var declarar = () => arnes.ComoBootstrapAsync(b =>
+            ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(b, NullLogger.Instance, CancellationToken.None));
+
+        var negativa = (await declarar.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*«{InboundDemoSeeder.NombreTenantRibera}»*{ajeno}*")).Which;
+        NoContieneNingunCif([negativa.Message]);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEquivalentTo(["Tenant ajeno con el CIF de la demo (prueba)"],
+            "la negativa va antes de escribir: ninguno de los tres Tenants TEC tiene CIF, y el ajeno conserva el suyo");
+    }
+
+    /// <summary>
+    /// Ronda 3, hallazgo ALTA: con CIF pendientes, el núcleo escribe sobre el contexto de bootstrap real
+    /// (<see cref="FabricaContextoDeBootstrap.Crear"/>, con <c>EnableRetryOnFailure</c>, el mismo del arranque de Development,
+    /// de la vía administrativa y del arnés). Una transacción abierta fuera de la estrategia de ejecución lanzaría «does not
+    /// support user-initiated transactions»; dentro, como en <c>PilotoOutboundSeeder</c>, declara los tres CIF de una vez.
+    /// </summary>
+    [Fact]
+    public async Task Con_CIF_pendientes_el_nucleo_los_declara_sobre_el_contexto_de_bootstrap_con_reintentos()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
+        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("control: los tres CIF están pendientes");
+
+        int declarados;
+        using (var ambito = arnes.Servicios.CreateScope())
+        await using (var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear())
+        {
+            bootstrap.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeTrue(
+                "control del instrumento: el contexto de bootstrap real reintenta, que es lo que rechaza una transacción abierta fuera de la estrategia");
+            declarados = await ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(bootstrap, NullLogger.Instance, CancellationToken.None);
+        }
+
+        declarados.Should().Be(3);
+        (await CifsDeclaradosAsync(arnes)).Should().BeEquivalentTo(ParticipanteTecDemoSeeder.NombresTenantsTec);
+        var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
+        cifsDelLote.Should().HaveCount(3).And.OnlyContain(c => c.Value, "cada Tenant TEC tiene el CIF determinista de la siembra");
+    }
+
+    /// <summary>La autoverificación sobre la base de <paramref name="arnes"/>, con el CIF leído con la identidad de bootstrap.</summary>
+    private static async Task<(IReadOnlyList<string> Medido, IReadOnlyList<string> Discrepancias)> MedirAsync(ArnesPilotoOutbound arnes)
+    {
+        var cifsDelLote = await arnes.ComoBootstrapAsync(b => ParticipanteTecDemoSeeder.CifsDelLoteAsync(b, CancellationToken.None));
+        using var ambito = arnes.Servicios.CreateScope();
+        var sp = ambito.ServiceProvider;
+        var (_, medido, discrepancias) = await InboundDemoAdministrativa.MedirAsync(
+            sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
+            InboundDemoAdministrativa.CuentasDe(Dominio), cifsDelLote, CancellationToken.None);
+        return (medido, discrepancias);
+    }
+
+    /// <summary>Los nombres de los Tenants con fila en <c>CifsPropietarioTenant</c>, con la identidad de bootstrap.</summary>
+    private static Task<List<string>> CifsDeclaradosAsync(ArnesPilotoOutbound arnes) =>
+        arnes.ComoBootstrapAsync(b => b.CifsPropietarioTenant
+            .Join(b.Tenants, c => c.TenantId, t => t.Id, (c, t) => t.Nombre)
+            .ToListAsync());
+
+    /// <summary>Ningún texto lleva el valor de un CIF de la demo (ni <paramref name="otros"/>), en bruto o normalizado.</summary>
+    private static void NoContieneNingunCif(IEnumerable<string> textos, params string[] otros)
+    {
+        var cifs = ParticipanteTecDemoSeeder.NombresTenantsTec.Select(ParticipanteTecDemoSeeder.CifDeclaradoDe).Concat(otros)
+            .SelectMany(c => new[] { c, ValidadorIdentificacion.Normalizar(c) })
+            .Distinct()
+            .ToList();
+        cifs.Should().NotBeEmpty("control del instrumento: hay CIF que buscar");
+        foreach (var texto in textos)
+            foreach (var cif in cifs)
+                texto.Should().NotContain(cif, "lo que la autoverificación y la negativa dicen nunca lleva el valor del CIF");
     }
 
     /// <summary>

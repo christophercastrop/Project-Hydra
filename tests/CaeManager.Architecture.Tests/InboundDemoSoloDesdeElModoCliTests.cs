@@ -5,10 +5,12 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// La siembra administrativa de la demo Inbound llama a tres núcleos SIN la guarda de Development de la siembra local:
-/// <c>InboundDemoSeeder.SembrarLoteInboundAsync</c> (el lote, con el contexto de tráfico) y
-/// <c>LineaInboundDemoSeeder.ContratarLineaAsync</c> (la línea Inbound del Tenant TCE, con la identidad de bootstrap) y
-/// <c>ParticipanteTecDemoSeeder.MarcarTenantsTecAsync</c> (el marcador de Tenant TEC participante, con la misma identidad). Es lo
+/// La siembra administrativa de la demo Inbound llama a cuatro núcleos SIN la guarda de Development de la siembra local:
+/// <c>InboundDemoSeeder.SembrarLoteInboundAsync</c> (el lote, con el contexto de tráfico),
+/// <c>LineaInboundDemoSeeder.ContratarLineaAsync</c> (la línea Inbound del Tenant TCE, con la identidad de bootstrap),
+/// <c>ParticipanteTecDemoSeeder.MarcarTenantsTecAsync</c> (el marcador de Tenant TEC participante, con la misma identidad) y
+/// <c>ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync</c> (el CIF del Tenant propietario, DN-1, con la misma identidad;
+/// en staging por decisión de Chris del 2026-12-05). Es lo
 /// que la hace posible en staging, que arranca como <c>Production</c>, y por eso sigue siendo correcta solo mientras se alcance
 /// desde el modo de CLI <c>--sembrar-demo-inbound</c> de <c>Program.cs</c>, que termina el proceso antes del arranque normal.
 /// Este trinquete vigila quién llama a cada núcleo, dónde está la llamada y en qué orden, y que ninguno de los ficheros del
@@ -36,6 +38,7 @@ public class InboundDemoSoloDesdeElModoCliTests
     [InlineData("SembrarLoteInboundAsync(", "InboundDemoSeeder.cs")]
     [InlineData("ContratarLineaAsync(", "LineaInboundDemoSeeder.cs")]
     [InlineData("MarcarTenantsTecAsync(", "ParticipanteTecDemoSeeder.cs")]
+    [InlineData("DeclararCifsTenantsTecAsync(", "ParticipanteTecDemoSeeder.cs")]
     public void Los_nucleos_sin_guarda_de_Development_solo_los_llaman_la_siembra_local_y_la_administrativa(string metodo, string propietario)
     {
         var llamadores = FicherosDeCodigo()
@@ -51,10 +54,53 @@ public class InboundDemoSoloDesdeElModoCliTests
             "si fuera público, otro ensamblado podría sembrar sin pasar por las guardas de la siembra local ni por el modo de CLI");
     }
 
+    /// <summary>
+    /// El CIF del Tenant propietario de la demostración (DN-1) se escribe con la identidad de bootstrap y sin guarda de
+    /// Development en el núcleo, como el marcador (decisión de Chris del 2026-12-05: también se siembra en staging). Sus dos
+    /// únicos llamadores en <c>src</c> son <c>ParticipanteTecDemoSeeder.SeedAsync</c>, después de su guarda de Development, y
+    /// la vía administrativa, dentro de su bloque de bootstrap. A diferencia del barrido con paréntesis de arriba, aquí se
+    /// cuenta la palabra sin comentarios, para que un grupo de métodos (<c>Func&lt;…&gt; f = DeclararCifsTenantsTecAsync;</c>)
+    /// o un <c>nameof</c> también cuenten como llamador.
+    /// </summary>
+    [Fact]
+    public void El_nucleo_del_CIF_de_la_demostracion_solo_lo_llaman_SeedAsync_y_la_via_administrativa()
+    {
+        const string Nucleo = "DeclararCifsTenantsTecAsync";
+        var palabra = new Regex(@"\b" + Nucleo + @"\b");
+
+        var apariciones = FicherosDeCodigo()
+            .Select(f => (Fichero: Relativa(f), Veces: palabra.Matches(SinComentarios(Texto(f))).Count))
+            .Where(a => a.Veces > 0)
+            .Select(a => $"{a.Fichero}: {a.Veces}")
+            .ToList();
+
+        apariciones.Should().BeEquivalentTo(
+            [
+                "src/CaeManager.Infrastructure/Persistence/Seed/ParticipanteTecDemoSeeder.cs: 2",
+                "src/CaeManager.Infrastructure/Persistence/Seed/InboundDemoAdministrativa.cs: 1",
+            ],
+            "la declaración, la llamada de SeedAsync y la de la vía administrativa: otro llamador sería un camino a escribir " +
+            "con bootstrap sin revisar");
+
+        var propietario = SinComentarios(Texto(Path.Combine(Seed(), "ParticipanteTecDemoSeeder.cs")));
+        propietario.Should().MatchRegex(@"internal static async Task<int> " + Nucleo + @"\(",
+            "si fuera público, otro ensamblado podría declarar CIF sin pasar por la siembra local ni por el modo de CLI");
+        var (cuerpoSeedAsync, _) = BloqueDe(propietario, "public static async Task SeedAsync(");
+        palabra.Matches(cuerpoSeedAsync).Count.Should().Be(1, "la llamada de la siembra local está dentro de SeedAsync");
+
+        var administrativa = SinComentarios(Texto(Path.Combine(Seed(), "InboundDemoAdministrativa.cs")));
+        var (bloqueBootstrap, _) = BloqueDe(administrativa, "await using (var dbContextBootstrap = crearContextoDeBootstrap())");
+        bloqueBootstrap.Should().Contain("ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap,",
+            "control positivo: es el bloque de bootstrap del marcador");
+        palabra.Matches(bloqueBootstrap).Count.Should().Be(1,
+            "la llamada de la vía administrativa está dentro de su bloque de bootstrap, junto al marcador");
+    }
+
     [Theory]
     [InlineData("InboundDemoSeeder.cs", "public static async Task SeedAsync(", "RechazarFueraDeDevelopment(configuration, entorno);", "SembrarLoteInboundAsync(")]
     [InlineData("LineaInboundDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "ContratarLineaAsync(")]
     [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "MarcarTenantsTecAsync(")]
+    [InlineData("ParticipanteTecDemoSeeder.cs", "public static async Task SeedAsync(", "if (!entorno.IsDevelopment())", "DeclararCifsTenantsTecAsync(")]
     [InlineData("LineaInboundDemoSeeder.cs", "public static async Task SeedVolumenAsync(", "if (!entorno.IsDevelopment())", "ContratarLineaDeTenantAsync(")]
     public void La_siembra_local_sigue_llamando_al_nucleo_despues_de_su_guarda_de_Development(
         string fichero, string metodo, string guarda, string nucleo)
@@ -142,7 +188,9 @@ public class InboundDemoSoloDesdeElModoCliTests
 
     /// <summary>
     /// Cada escritura usa la identidad que le toca: lo que vive bajo RLS (el lote y la delegación de soporte) con el contexto
-    /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante y el backfill con el de bootstrap, que además se sondea antes de escribir nada.
+    /// de tráfico, y solo la línea Inbound, el marcador de Tenant TEC participante, el CIF del Tenant propietario de los tres
+    /// Tenants TEC (<c>DeclararCifsTenantsTecAsync</c>), su lectura para la autoverificación (<c>CifsDelLoteAsync</c>) y el
+    /// backfill con el de bootstrap, que además se sondea antes de escribir nada.
     /// Cruzar una llamada (el lote entero por bootstrap, por ejemplo) compila igual y saltaría la RLS en staging.
     /// </summary>
     [Fact]
@@ -154,12 +202,15 @@ public class InboundDemoSoloDesdeElModoCliTests
         siembra.Should().Contain("DelegacionesSoporteSeeder.SeedAsync(dbContext,");
         siembra.Should().Contain("LineaInboundDemoSeeder.ContratarLineaAsync(dbContextBootstrap,");
         siembra.Should().Contain("ParticipanteTecDemoSeeder.MarcarTenantsTecAsync(dbContextBootstrap,");
+        siembra.Should().Contain("ParticipanteTecDemoSeeder.DeclararCifsTenantsTecAsync(dbContextBootstrap,");
+        siembra.Should().Contain("ParticipanteTecDemoSeeder.CifsDelLoteAsync(dbContextBootstrap,");
         siembra.Should().Contain("AsignacionesOperativasBackfillSeeder.SeedAsync(dbContextBootstrap,");
-        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
+        foreach (var llamada in new[] { "SembrarLoteInboundAsync(", "DelegacionesSoporteSeeder.SeedAsync(", "ContratarLineaAsync(", "MarcarTenantsTecAsync(", "DeclararCifsTenantsTecAsync(", "CifsDelLoteAsync(", "AsignacionesOperativasBackfillSeeder.SeedAsync(" })
             Regex.Matches(siembra, Regex.Escape(llamada)).Count.Should().Be(1, $"{llamada} se llama una sola vez, con el contexto fijado arriba");
 
         Regex.Matches(siembra, Regex.Escape("crearContextoDeBootstrap()")).Count.Should().Be(3,
-            "la sonda previa a escribir y los dos usos acotados (línea Inbound con el marcador de Tenant TEC participante, y backfill); ninguno más");
+            "la sonda previa a escribir y los dos usos acotados (línea Inbound con el marcador de Tenant TEC participante, el CIF " +
+            "del Tenant propietario de los tres Tenants TEC y su lectura para la autoverificación; y backfill); ninguno más");
         siembra.IndexOf("CanConnectAsync(", StringComparison.Ordinal).Should()
             .BeLessThan(siembra.IndexOf("EscribirCredencialesAsync(", StringComparison.Ordinal),
                 "la identidad de bootstrap se comprueba antes de escribir el fichero y la primera cuenta");
