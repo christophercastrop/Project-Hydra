@@ -64,11 +64,13 @@ public class DecisionAsignacionesTceEsquemaTests
             .Contain("v_tce := public.app_ctx_tenant_id();")
             .And.Contain("WHERE pc.\"TenantId\" = v_tce AND pc.\"Linea\" = 'Inbound'")
             .And.Contain("current_setting('transaction_isolation') <> 'read committed'")
-            .And.Contain("WHERE c.\"Id\" = p_contrato AND c.\"TenantId\" = v_tce AND NOT c.\"EstaEliminado\" FOR UPDATE;")
+            .And.Contain("WHERE c.\"Id\" = p_contrato AND c.\"TenantId\" = v_tce AND NOT c.\"EstaEliminado\" FOR NO KEY UPDATE;")
             .And.Contain("IF NOT FOUND OR v_tec IS NULL OR v_tec = v_tce THEN RETURN 'NoEncontrada';")
             .And.Contain("WHERE a.\"Id\" = p_asignacion AND a.\"TenantId\" = v_tec AND a.\"TenantTceId\" = v_tce AND a.\"ContratoAccesoId\" = p_contrato AND a.\"CentroId\" = v_centro FOR UPDATE;");
-        Decidir.IndexOf("FOR UPDATE", StringComparison.Ordinal).Should()
-            .BeLessThan(Decidir.IndexOf("pg_catalog.count(*)", StringComparison.Ordinal), "el contrato se bloquea antes de contar el cupo");
+        Decidir.IndexOf("FOR NO KEY UPDATE;", StringComparison.Ordinal).Should().BeGreaterThan(-1)
+            .And.BeLessThan(Decidir.IndexOf("pg_catalog.count(*)", StringComparison.Ordinal), "el contrato se bloquea antes de contar el cupo");
+        Regex.Matches(Decidir, "FOR NO KEY UPDATE").Should().ContainSingle(
+            "solo el contrato: NO KEY no choca con el FOR KEY SHARE de las claves foráneas que lo nombran");
     }
 
     [Fact]

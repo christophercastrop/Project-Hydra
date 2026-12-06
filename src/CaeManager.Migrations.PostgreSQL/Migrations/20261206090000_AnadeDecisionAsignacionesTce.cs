@@ -28,7 +28,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Centro actual y de Trabajadores no eliminados ni anonimizados, el mismo criterio que el recuento de
     /// <c>app_inbound_autorizacion_del_contrato</c>; NULL es sin límite. Confirmar la que lo supera no escribe y responde
     /// <c>SuperaCupo</c>, salvo con <c>p_superar_cupo</c>, que confirma y responde <c>ConfirmadaSuperandoCupo</c> para que la
-    /// auditoría lo diga: avisa y exige confirmación explícita, no bloquea. El contrato se bloquea con FOR UPDATE antes de
+    /// auditoría lo diga: avisa y exige confirmación explícita, no bloquea. El contrato se bloquea con FOR NO KEY UPDATE antes de
     /// contar, así que dos confirmaciones del mismo contrato se esperan y la segunda cuenta la primera; y solo corre en READ
     /// COMMITTED (25000 si no), porque con una instantánea de transacción la segunda contaría sin la primera.
     /// </para>
@@ -99,12 +99,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
 
                 -- Solo un contrato del Tenant del contexto: el filtro explícito sustituye a la RLS que este propietario evita. El
-                -- bloqueo serializa las decisiones del mismo contrato para el recuento del cupo.
+                -- bloqueo serializa las decisiones del mismo contrato para el recuento del cupo; NO KEY porque no hace falta
+                -- más: no choca con el FOR KEY SHARE de las claves foráneas que lo nombran (dar de alta una asignación del
+                -- contrato no espera a una decisión) y sí con otra decisión del mismo contrato.
                 SELECT c."TenantContratistaId", c."CentroId", c."CupoTrabajadores"
                   INTO v_tec, v_centro, v_cupo
                   FROM public."ContratosAcceso" c
                  WHERE c."Id" = p_contrato AND c."TenantId" = v_tce AND NOT c."EstaEliminado"
-                   FOR UPDATE;
+                   FOR NO KEY UPDATE;
                 IF NOT FOUND OR v_tec IS NULL OR v_tec = v_tce THEN
                     RETURN 'NoEncontrada';
                 END IF;

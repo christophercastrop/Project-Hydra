@@ -1,6 +1,9 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
@@ -13,13 +16,16 @@ using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
 
@@ -47,6 +53,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     private const string Pagador = "cus_PagadorDecisionAsignacionesTce";
 
     private Guid _contrato;
+    private Guid _propiaTce;
+    private Guid _contratistaEnTce;
     private Guid _deOtroTce;
     private Guid _ana;
     private Guid _luis;
@@ -79,6 +87,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             contexto.ProductosContratados.Add(LineaInboundVigente());
             await contexto.SaveChangesAsync();
             _contrato = contrato.Id;
+            (_propiaTce, _contratistaEnTce) = (propia.Id, contratistaLocal.Id);
         }
 
         await using (var contexto = Contexto(_otroTce.Id))
@@ -292,6 +301,144 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await segunda).Should().Be(RespuestaDecisionAsignacion.SuperaCupo, "cuenta la confirmación de la primera");
         (await EstadoAsync(_luis)).Estado.Should().Be("PendienteDeConfirmar");
         (await CupoTecAsync(_tec.Id, _adminTec, _contrato)).Should().Be(new CupoLeido(1, 1));
+    }
+
+    /// <summary>
+    /// «Sin fila de auditoría no hay decisión», con el handler real bajo el runtime: la auditoría falla después de que la
+    /// función ya confirmó dentro de la transacción, y la asignación vuelve a quedar sin confirmar. Sin el fallo, la
+    /// transición deja exactamente una fila en el Tenant TCE, con su Gestor CAE como Actor real, y ninguna en el Tenant TEC.
+    /// </summary>
+    [Fact]
+    public async Task El_handler_audita_en_el_Tenant_TCE_y_si_la_auditoria_falla_la_asignacion_no_cambia()
+    {
+        var confirmar = new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar);
+
+        await FluentActions.Awaiting(() => HandlerAsync(h => h.Handle(confirmar, default), auditoriaQueFalla: true))
+            .Should().ThrowAsync<InvalidOperationException>();
+        var (estado, decidida) = await EstadoAsync(_ana);
+        estado.Should().Be("PendienteDeConfirmar", "sin fila de auditoría la confirmación se deshace");
+        decidida.Should().BeNull();
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+        await LeeAsync([_deEmpresa]);
+
+        (await HandlerAsync(h => h.Handle(confirmar, default))).Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        (await EstadoAsync(_ana)).Estado.Should().Be("Confirmada");
+        (await AuditoriasAsync(_tce.Id)).Should().Be(1);
+        (await AuditoriasAsync(_tce.Id, _ana, RegistroAuditoria.AccionAsignacionConfirmada)).Should().Be(1,
+            "la fila es de la asignación, con la acción y el Gestor CAE como Actor real");
+        (await AuditoriasAsync(_tec.Id)).Should().Be(0, "la fila del Tenant TEC no guarda quién decidió (P-4) ni recibe auditoría");
+        await LeeAsync([_deEmpresa, _deAna]);
+
+        (await HandlerAsync(h => h.Handle(confirmar, default))).Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.SinCambios);
+        (await AuditoriasAsync(_tce.Id)).Should().Be(1, "una decisión repetida no audita");
+    }
+
+    [Fact]
+    public async Task Sin_la_linea_Inbound_vigente_del_Tenant_TCE_la_base_niega_sin_cambiar_ni_auditar()
+    {
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ProductosContratados" SET "Estado" = 'Finalizado', "VigenteHastaUtc" = now() WHERE "TenantId" = @id""", _tce.Id);
+
+        (await FluentActions.Awaiting(() => DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true))
+            .Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await HandlerAsync(h => h.Handle(new DecidirAsignacionTrabajadorCommand(_contrato, _ana, DecisionAsignacionTrabajador.Confirmar), default)))
+            .Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo, "la base es la segunda barrera aunque la aplicación deje pasar");
+        (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
+        (await AuditoriasAsync(_tce.Id)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_asignacion_de_un_Centro_anterior_o_de_un_contrato_sin_vincular_no_se_decide()
+    {
+        Guid nuevoCentro, sinVincular;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var centro = new Centro(_propiaTce, _propiaTce, "Centro nuevo del contrato");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(_propiaTce, centro.Id, _contratistaEnTce, _hoy.AddDays(-1), null, null);
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+            (nuevoCentro, sinVincular) = (centro.Id, contrato.Id);
+        }
+
+        // Un contrato del Tenant TCE sin vincular con ningún Tenant TEC no decide nada.
+        (await DecidirAsync(_tce.Id, _gestorTce, sinVincular, _ana, confirmar: true)).Should().Be("NoEncontrada");
+
+        // El contrato cambia de Centro: la asignación de Ana nombra el anterior, ya no daría lectura (C4) y tampoco se decide.
+        await EjecutarComoPropietarioAsync(
+            """UPDATE public."ContratosAcceso" SET "CentroId" = @centro WHERE "Id" = @id""", _contrato, ("centro", nuevoCentro));
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("NoEncontrada");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: false)).Should().Be("NoEncontrada");
+        (await EstadoAsync(_ana)).Estado.Should().Be("PendienteDeConfirmar");
+    }
+
+    /// <summary>
+    /// El handler real sobre el contexto del Gestor CAE del Tenant TCE. La capacidad, la Sesión Privilegiada, la
+    /// impersonación y la cartera las prueban <c>DecidirAsignacionTrabajadorCommandTests</c>; aquí se dejan pasar para medir
+    /// la base y la transacción con la auditoría real.
+    /// </summary>
+    private async Task<TResultado> HandlerAsync<TResultado>(
+        Func<DecidirAsignacionTrabajadorCommandHandler, Task<TResultado>> accion, bool auditoriaQueFalla = false)
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        IRegistroAccesoDatoSensibleRepository auditoria = auditoriaQueFalla
+            ? new AuditoriaQueFalla()
+            : new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance);
+        var handler = new DecidirAsignacionTrabajadorCommandHandler(
+            new PuertaQuePermite(), new AlcanceDatosServiceFalso(), new SinSesionPrivilegiada(), new ActorFijo(ActorAuditoria.Normal(_gestorTce)),
+            new ContratoAccesoRepository(contexto), new DecisorAsignacionTrabajadorTceEnBase(contexto), auditoria,
+            new TransaccionDeComando(contexto));
+        return await accion(handler);
+    }
+
+    /// <summary>Filas de auditoría de decisiones sobre asignaciones en un Tenant; con asignación y acción, solo las de esa
+    /// asignación, con esa acción y con el Gestor CAE del Tenant TCE como Actor real.</summary>
+    private async Task<int> AuditoriasAsync(Guid tenant, Guid? asignacion = null, string? accion = null)
+    {
+        await using var contexto = Contexto(tenant);
+        var filas = contexto.RegistrosAuditoria.Where(r => r.TenantId == tenant
+            && (r.Accion == RegistroAuditoria.AccionAsignacionConfirmada || r.Accion == RegistroAuditoria.AccionAsignacionRechazada));
+        if (asignacion is { } id)
+            filas = filas.Where(r => r.EntidadId == id && r.Accion == accion && r.ActorRealUsuarioId == _gestorTce);
+        return await filas.CountAsync();
+    }
+
+    private async Task EjecutarComoPropietarioAsync(string sql, Guid id, (string Nombre, Guid Valor)? otro = null)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        comando.Parameters.AddWithValue("id", id);
+        if (otro is { } p)
+            comando.Parameters.AddWithValue(p.Nombre, p.Valor);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+    }
+
+    private sealed class AuditoriaQueFalla : IRegistroAccesoDatoSensibleRepository
+    {
+        public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Auditoría caída (simulada).");
+    }
+
+    private sealed class PuertaQuePermite : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
     }
 
     private async Task<string> DecidirAsync(Guid tenant, Guid usuario, Guid contrato, Guid asignacion, bool confirmar, bool superarCupo = false)

@@ -191,6 +191,24 @@ public class DecidirAsignacionTrabajadorCommandTests
     }
 
     [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Confirmada, true)]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false)]
+    public async Task Si_la_auditoria_no_se_guarda_la_transaccion_se_deshace_y_el_error_sube(
+        RespuestaDecisionAsignacion respuesta, bool confirmar)
+    {
+        _decisor.Respuesta = respuesta;
+        _auditoria.Falla = true;
+
+        await FluentActions.Awaiting(() => Handler().Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _decisor.Llamadas.Should().ContainSingle("la función ya decidió dentro de la transacción");
+        _transaccion.Ejecutadas.Should().Be(1);
+        _transaccion.Deshechas.Should().Be(1, "sin fila de auditoría no hay decisión");
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Pedir_el_estado_que_ya_tiene_es_idempotente_y_no_audita(bool confirmar)
@@ -247,8 +265,13 @@ public class DecidirAsignacionTrabajadorCommandTests
     {
         public List<RegistroAuditoria> Registros { get; } = [];
 
+        /// <summary>Si es cierto, guardar lanza, como una base que no acepta la fila.</summary>
+        public bool Falla { get; set; }
+
         public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
         {
+            if (Falla)
+                throw new InvalidOperationException("Auditoría caída (simulada).");
             Registros.Add(registro);
             return Task.CompletedTask;
         }
