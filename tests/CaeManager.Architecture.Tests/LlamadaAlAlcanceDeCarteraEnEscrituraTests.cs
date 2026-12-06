@@ -231,6 +231,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler",
         // B-16: el «No aplica» se marca y se edita con la autoridad del contrato al que pertenece.
         "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
+        // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
+        "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
