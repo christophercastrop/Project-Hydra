@@ -32,6 +32,21 @@ public class RouterExtraccionMetadatosDocumentoIaServiceTests
         resultado.Valor.ConfianzaGeneral.Should().Be(95);
     }
 
+    /// <summary>El nombre del trabajador que leyó la IA llega a la verificación para la alerta de titular; vacío es «no leído».</summary>
+    [Theory]
+    [InlineData("  MUELLER SCHMIDT, JUERGEN ", "MUELLER SCHMIDT, JUERGEN")]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public async Task Lee_el_nombre_del_trabajador_y_trata_el_vacio_como_no_leido(string? leido, string? esperado)
+    {
+        var router = new DocumentAIRouterServiceFalso(Result.Exito(new ExtraccionEstructuradaDto(
+            "A1", new Dictionary<string, string?> { ["nombreTrabajador"] = leido }, 98, null)));
+
+        var resultado = await new RouterExtraccionMetadatosDocumentoIaService(router).ExtraerAsync([1, 2, 3], "A1");
+
+        resultado.Valor.NombreTitularDetectado.Should().Be(esperado);
+    }
+
     [Fact]
     public async Task Propaga_las_paginas_sin_leer_de_una_lectura_parcial()
     {

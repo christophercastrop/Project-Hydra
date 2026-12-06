@@ -56,6 +56,9 @@ public record RevisionIaDocumentoDto(
 {
     /// <summary>Misma regla que <c>RevisionIaDocumento.TieneAlertaDeterminista</c>: la interfaz la refleja, el servidor la impone.</summary>
     public bool TieneAlertaDeterminista => MotivosRevisionIa.ContieneAlerta(Motivo);
+
+    /// <summary>Misma regla que <c>RevisionIaDocumento.TieneTitularCotejado</c>: sin ella, un Documento de Trabajador no entra en bloque.</summary>
+    public bool TieneTitularCotejado => MotivosRevisionIa.ContieneTitularCotejado(Motivo);
 }
 
 /// <summary>Una revisión IA pendiente y el Documento al que pertenece (la fila de la cola de Revisión IA).</summary>

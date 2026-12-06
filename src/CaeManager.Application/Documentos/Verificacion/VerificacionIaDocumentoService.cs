@@ -1,9 +1,10 @@
-﻿using CaeManager.Application.Common;
+using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Cumplimiento;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
@@ -63,6 +64,7 @@ namespace CaeManager.Application.Documentos.Verificacion;
 /// </summary>
 public class VerificacionIaDocumentoService(
     IDocumentosQueryContext documentosContext, ITiposDocumentoQueryContext tiposDocumentoContext,
+    ITrabajadoresQueryContext trabajadoresContext,
     IFileStorageService almacenamiento,
     IExtraccionMetadatosDocumentoIaService extraccion,
     IRevisionIaDocumentoRepository revisionRepositorio,
@@ -166,7 +168,14 @@ public class VerificacionIaDocumentoService(
         }
 
         var extraido = resultadoExtraccion.Valor;
-        var motivos = ComputarMotivos(documento, tipoDocumento, extraido);
+
+        // El Trabajador al que se subió el Documento, para la alerta de titular. Si no se encuentra, no hay con quién
+        // cotejar y la lectura sale con alerta (falla cerrado).
+        var titular = await trabajadoresContext.Trabajadores
+            .Where(t => t.Id == documento.TrabajadorId)
+            .Select(t => new TitularEsperado(t.Nombre + " " + t.Apellidos, t.Alias))
+            .FirstOrDefaultAsync(cancellationToken);
+        var motivos = ComputarMotivos(documento, tipoDocumento, extraido, titular);
 
         // Las entidades se construyen fuera de la transacción: si la
         // estrategia de reintentos repite la operación, volver a Agregar la
@@ -174,7 +183,7 @@ public class VerificacionIaDocumentoService(
         var revision = RevisionIaDocumento.Crear(
             documentoId, extraido.ConfianzaGeneral, extraido.TipoDetectado,
             extraido.FechaEmisionDetectada, extraido.FechaVencimientoDetectada, extraido.TieneFirma,
-            motivos.Count == 0 ? "Propuesta lista para confirmación humana" : string.Join("; ", motivos));
+            ComponerMotivo(motivos));
 
         // La comprobación que decide y la escritura, en la misma transacción
         // y con la fila del Documento bloqueada: una decisión manual
@@ -261,11 +270,22 @@ public class VerificacionIaDocumentoService(
     /// <summary>
     /// La IA solo propone: toda lectura requiere confirmación humana. El contraste,
     /// la confianza y las discrepancias aportan motivos; el tipo detectado se coteja
-    /// con el nombre y los alias del catálogo. Las alertas deterministas
+    /// con el nombre y los alias del catálogo, y el nombre leído con el Trabajador
+    /// (<see cref="CotejoTitularDocumento"/>; <paramref name="titular"/> null = no hay
+    /// con quién cotejar, que cuenta como «no coincide»). Las alertas deterministas
     /// (<see cref="MotivosRevisionIa"/>) van primero: el motivo persistido se recorta
-    /// por el final, y de ellas depende que la revisión no se acepte en bloque.
+    /// por el final, y de ellas depende que la revisión no se acepte en bloque. Entre
+    /// ellas, primero las que la pantalla no enseña en otro sitio: el tipo, la fecha y la
+    /// firma también salen en la comparación campo a campo de la Revisión IA, el nombre
+    /// leído no. La marca <see cref="MotivosRevisionIa.TitularCotejado"/> va la última:
+    /// si el recorte se la lleva, la revisión no entra en bloque.
+    ///
+    /// Todo Documento que llega aquí es de Trabajador (<see cref="ProcesarDocumentoAsync"/>)
+    /// y se trata como nominativo: sin nombre leído, alerta. Sin tipo leído, también
+    /// (<see cref="MotivosRevisionIa.TipoNoLeido"/>): sin tipo no hay con qué cotejar el del catálogo.
     /// </summary>
-    internal static List<string> ComputarMotivos(Documento documento, TipoDocumento tipoDocumento, MetadatosDocumentoExtraidosDto extraido)
+    internal static List<string> ComputarMotivos(
+        Documento documento, TipoDocumento tipoDocumento, MetadatosDocumentoExtraidosDto extraido, TitularEsperado? titular)
     {
         var motivos = new List<string>();
 
@@ -289,26 +309,49 @@ public class VerificacionIaDocumentoService(
                 motivos.Add(MotivosRevisionIa.FechaEmisionNoEscrita);
         }
 
-        if (extraido.ConfianzaGeneral < UmbralConfianzaBaja)
-            motivos.Add($"Confianza baja ({extraido.ConfianzaGeneral}%)");
+        var cotejo = titular is null
+            ? CotejoTitularDocumento.Cotejar(extraido.NombreTitularDetectado, string.Empty, null)
+            : CotejoTitularDocumento.Cotejar(extraido.NombreTitularDetectado, titular.NombreOficial, titular.Alias);
+        if (cotejo == ResultadoCotejoNombreTitular.NoCoincide)
+            motivos.Add(MotivosRevisionIa.TitularNoCoincide);
+        else if (cotejo == ResultadoCotejoNombreTitular.SinNombreLeido)
+            motivos.Add(MotivosRevisionIa.TitularNoLeido);
 
-        if (string.IsNullOrWhiteSpace(extraido.TipoDetectado))
-            motivos.Add("No se pudo determinar el tipo real del documento");
-        else if (!string.Equals(extraido.TipoDetectado.Trim(), tipoDocumento.Nombre.Trim(), StringComparison.OrdinalIgnoreCase)
+        var tipoLeido = !string.IsNullOrWhiteSpace(extraido.TipoDetectado);
+        if (tipoLeido
+            && !string.Equals(extraido.TipoDetectado!.Trim(), tipoDocumento.Nombre.Trim(), StringComparison.OrdinalIgnoreCase)
             && !tipoDocumento.Aliases.Any(a => string.Equals(extraido.TipoDetectado.Trim(), a.Texto.Trim(), StringComparison.OrdinalIgnoreCase)))
-            motivos.Add("El tipo detectado no coincide con el nombre ni los alias del tipo de documento");
+            motivos.Add(MotivosRevisionIa.TipoNoCoincide);
+        else if (!tipoLeido)
+            motivos.Add(MotivosRevisionIa.TipoNoLeido);
 
-        if (extraido.FechaEmisionDetectada is not { } fechaDetectada)
-            motivos.Add("No se pudo verificar la fecha de emisión en el documento");
-        else if (fechaDetectada != documento.FechaEmision)
-            motivos.Add("La fecha de emisión introducida no coincide con la detectada en el documento");
+        if (extraido.FechaEmisionDetectada is { } fechaDetectada && fechaDetectada != documento.FechaEmision)
+            motivos.Add(MotivosRevisionIa.FechaIntroducidaNoCoincide);
 
         // null y false se tratan igual a propósito: "no hay firma" y "no se
         // sabe si hay firma" son ambos ausencia de prueba de firma, y ninguno
         // de los dos puede sostener una aprobación sin revisión.
         if (extraido.TieneFirma is not true)
-            motivos.Add("No hay evidencia de firma en el documento");
+            motivos.Add(MotivosRevisionIa.SinEvidenciaDeFirma);
+
+        if (extraido.ConfianzaGeneral < UmbralConfianzaBaja)
+            motivos.Add($"Confianza baja ({extraido.ConfianzaGeneral}%)");
+
+        if (extraido.FechaEmisionDetectada is null)
+            motivos.Add("No se pudo verificar la fecha de emisión en el documento");
+
+        if (cotejo == ResultadoCotejoNombreTitular.Coincide)
+            motivos.Add(MotivosRevisionIa.TitularCotejado);
 
         return motivos;
     }
+
+    /// <summary>El texto que se persiste: sin otro motivo que la marca del titular, la propuesta lista y la marca.</summary>
+    internal static string ComponerMotivo(IReadOnlyList<string> motivos) =>
+        motivos.All(m => m == MotivosRevisionIa.TitularCotejado)
+            ? string.Join("; ", motivos.Prepend("Propuesta lista para confirmación humana"))
+            : string.Join("; ", motivos);
 }
+
+/// <summary>El nombre oficial («Nombre Apellidos») y el alias del Trabajador al que se subió el Documento.</summary>
+public sealed record TitularEsperado(string NombreOficial, string? Alias);

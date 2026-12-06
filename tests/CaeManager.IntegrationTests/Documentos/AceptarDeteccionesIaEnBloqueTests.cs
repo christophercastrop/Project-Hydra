@@ -115,8 +115,9 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         SembrarAsync(Documento.DeTrabajador(titular.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca, ArchivoDePrueba), tipo, motivo);
 
     /// <summary>
-    /// Un Documento de Empresa: un Documento de Trabajador no entra en bloque mientras no exista un cotejo del titular del
-    /// documento con el Trabajador, así que lo que sí debe aceptarse en bloque se siembra de Empresa.
+    /// Un Documento de Empresa: un Documento de Trabajador solo entra en bloque si su motivo lleva la marca de titular
+    /// cotejado (<see cref="MotivosRevisionIa.TitularCotejado"/>), así que lo que debe aceptarse en bloque sin ella se
+    /// siembra de Empresa.
     /// </summary>
     private Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarDeEmpresaAsync(
         TipoDocumento tipo, string motivo = "Confianza baja") =>
@@ -232,6 +233,33 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         (await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == deTrabajador.Auditoria.Id)).DecisionHumana.Should().BeNull();
         (await _dbContext.Documentos.SingleAsync(d => d.Id == deTrabajador.Documento.Id)).FechaEmision.Should().Be(emision);
         (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == deEmpresa.Revision.Id)).Resuelta.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Alerta de titular (decisión de Chris, 2026-12-06, paso 2; caso C1 del piloto): el A1 de otra persona, del tipo
+    /// correcto, con fecha y firma, falla en el bloque y no se toca. El Documento de Trabajador cuyo nombre leído es el del
+    /// Trabajador (marca de titular cotejado) vuelve a entrar en el bloque.
+    /// </summary>
+    [Fact]
+    public async Task En_el_bloque_el_documento_de_otra_persona_falla_y_el_del_trabajador_cotejado_entra()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var deOtraPersona = await SembrarAsync(_visible, _tipoAutomatico, MotivosRevisionIa.TitularNoCoincide);
+        var cotejado = await SembrarAsync(_visible, _tipoAutomatico, $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}");
+        var emision = deOtraPersona.Documento.FechaEmision;
+
+        var resultado = await CrearBloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
+            [deOtraPersona.Revision.Id, cotejado.Revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: el Documento de Trabajador cotejado se acepta tras el que falla");
+        resultado.Valor.Resultados.Single(r => r.RevisionId == deOtraPersona.Revision.Id).CodigoError
+            .Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
+
+        _dbContext.ChangeTracker.Clear();
+        (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == deOtraPersona.Revision.Id)).Resuelta.Should().BeFalse();
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == deOtraPersona.Documento.Id)).Should().BeFalse();
+        (await _dbContext.Documentos.SingleAsync(d => d.Id == deOtraPersona.Documento.Id)).FechaEmision.Should().Be(emision);
+        (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == cotejado.Revision.Id)).Resuelta.Should().BeTrue();
     }
 
     [Fact]
