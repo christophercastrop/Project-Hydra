@@ -363,6 +363,9 @@
   <data name="FinalizarMensaje" xml:space="preserve">
     <value>El contrato de {0} terminará hoy ({1}) y dejará de dar acceso al Centro. No se puede deshacer.</value>
   </data>
+  <data name="FinalizarMensajeSuspendido" xml:space="preserve">
+    <value>El contrato de {0} está suspendido: terminará hoy ({1}) y no volverá a dar acceso al Centro. No se puede deshacer.</value>
+  </data>
   <data name="EliminarTitulo" xml:space="preserve">
     <value>Eliminar contrato</value>
   </data>

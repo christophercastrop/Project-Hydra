@@ -329,16 +329,35 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().NotContain("Renovar").And.NotContain("Finalizar");
     }
 
+    // DECISION_LOG 2026-12-06: un Suspendido ya empezado se finaliza como un Activo (un vínculo equivocado tiene salida).
     [Fact]
-    public void Un_contrato_Suspendido_se_renueva_pero_no_se_finaliza_ni_se_cancela()
+    public async Task Un_contrato_Suspendido_ya_empezado_se_renueva_y_se_finaliza_sin_prometer_que_deja_de_dar_acceso()
     {
-        Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: new DateOnly(2099, 12, 31)));
-
+        var mediador = Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: new DateOnly(2099, 12, 31)));
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
 
         var botones = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
-        botones.Should().Contain("Renovar").And.NotContain("Finalizar", "Finalizar solo vale en un contrato Activo");
+        botones.Should().Contain("Renovar").And.Contain("Finalizar");
         cut.Markup.Should().NotContain("Más acciones del contrato", "sin Cancelar ni Eliminar posibles no hay menú vacío");
+
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
+        cut.Markup.Should().Contain("Finalizar contrato").And.Contain("está suspendido").And.Contain("no volverá a dar acceso al Centro")
+            .And.NotContain("dejará de dar acceso", "un Suspendido ya no da acceso");
+        await cut.FindAll("button").Last(b => b.TextContent.Trim() == "Finalizar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CerrarContratoAccesoCommand>().Should().ContainSingle()
+            .Which.Should().Match<CerrarContratoAccesoCommand>(c => c.Id == ContratoId && c.Version == VersionContrato));
+    }
+
+    [Fact]
+    public void Un_contrato_Suspendido_que_aun_no_ha_empezado_no_se_finaliza()
+    {
+        Preparar(Contrato(EstadoContratoAcceso.Suspendido, fin: new DateOnly(2099, 12, 31), inicio: new DateOnly(2098, 1, 1)));
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Renovar")
+            .And.NotContain("Finalizar", "antes del inicio un Suspendido no se finaliza: se elimina");
     }
 
     // Toda esta clase pulsa con ClickAsync y cambia con ChangeAsync, nunca con Click() ni Change(): los síncronos de
@@ -741,11 +760,12 @@ public class ContratosAccesoPantallasTests : BunitContext
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro", "finaliz|elimin")]
-    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Solo se vincula una vez.", NingunaSalida)]
+    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "finaliza este contrato y da de alta otro", "elimin|rechaz")]
+    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, false, "elimina este contrato y da de alta otro", "finaliz|rechaz")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "elimina aquest contracte i dona'n d'alta un altre", "finalitz|rebutj")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre", "finalitz|elimin")]
-    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Només es vincula una vegada.", NingunaSalida)]
+    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "finalitza aquest contracte i dona'n d'alta un altre", "elimin|rebutj")]
     public void Un_contrato_vinculado_dice_como_corregirlo_con_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado, string prohibido)
     {
@@ -795,7 +815,8 @@ public class ContratosAccesoPantallasTests : BunitContext
     [InlineData(EstadoContratoAcceso.Activo, -1, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 0, SalidaDeCorreccion.Rechazo)]
     [InlineData(EstadoContratoAcceso.PendienteDeConfirmar, 1, SalidaDeCorreccion.Eliminar)]
-    [InlineData(EstadoContratoAcceso.Suspendido, 0, SalidaDeCorreccion.Ninguna)]
+    [InlineData(EstadoContratoAcceso.Suspendido, 0, SalidaDeCorreccion.Finalizar)]
+    [InlineData(EstadoContratoAcceso.Suspendido, -1, SalidaDeCorreccion.Finalizar)]
     [InlineData(EstadoContratoAcceso.Suspendido, 1, SalidaDeCorreccion.Eliminar)]
     [InlineData(EstadoContratoAcceso.Finalizado, 1, SalidaDeCorreccion.Cerrado)]
     [InlineData(EstadoContratoAcceso.Cancelado, 0, SalidaDeCorreccion.Cerrado)]
@@ -812,11 +833,11 @@ public class ContratosAccesoPantallasTests : BunitContext
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si te equivocas, tendrás que eliminar este contrato y dar de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si te equivocas, la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "")]
+    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si te equivocas, tendrás que finalizar este contrato y dar de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si t'equivoques, hauràs d'eliminar aquest contracte i donar-ne d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "Si t'equivoques, l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "")]
+    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si t'equivoques, hauràs de finalitzar aquest contracte i donar-ne d'alta un altre.")]
     public async Task El_dialogo_de_vincular_avisa_de_la_salida_que_hay_para_corregir_un_vinculo_equivocado(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)
     {
@@ -836,11 +857,11 @@ public class ContratosAccesoPantallasTests : BunitContext
     [InlineData("es-ES", EstadoContratoAcceso.Activo, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si hay que corregirlo, elimina este contrato y da de alta otro.")]
     [InlineData("es-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "la Empresa contratista puede rechazar el contrato y después se da de alta otro.")]
-    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "")]
+    [InlineData("es-ES", EstadoContratoAcceso.Suspendido, true, "Si hay que corregirlo, finaliza este contrato y da de alta otro.")]
     [InlineData("ca-ES", EstadoContratoAcceso.Activo, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, false, "Si s'ha de corregir, elimina aquest contracte i dona'n d'alta un altre.")]
     [InlineData("ca-ES", EstadoContratoAcceso.PendienteDeConfirmar, true, "l'Empresa contractista pot rebutjar el contracte i després se'n dona d'alta un altre.")]
-    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "")]
+    [InlineData("ca-ES", EstadoContratoAcceso.Suspendido, true, "Si s'ha de corregir, finalitza aquest contracte i dona'n d'alta un altre.")]
     public async Task El_resultado_ya_vinculado_manda_a_la_salida_que_la_pantalla_ofrece(
         string cultura, EstadoContratoAcceso estado, bool empezado, string esperado)
     {
@@ -864,7 +885,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public async Task Un_contrato_Suspendido_sin_vincular_ofrece_Vincular_y_Renovar_pero_no_Finalizar()
+    public async Task Un_contrato_Suspendido_ya_empezado_sin_vincular_ofrece_Vincular_Renovar_y_Finalizar()
     {
         var mediador = new MediadorDePrueba { Contratos = [Contrato(EstadoContratoAcceso.Suspendido, fin: FinFuturo, vinculado: false)] };
         mediador.AlVincular = () => mediador.Contratos = [Contrato(EstadoContratoAcceso.Suspendido, fin: FinFuturo, vinculado: true)];
@@ -872,7 +893,7 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.FindAll("button.boton-primario").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Vincular contrato");
         var botones = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
-        botones.Should().Contain("Renovar").And.NotContain("Finalizar");
+        botones.Should().Contain("Renovar").And.Contain("Finalizar");
         cut.Find("[data-pieza=datos-contrato]").TextContent.Should().Contain("Suspendido").And.Contain("Sin vincular");
         cut.Find("[data-pieza=vinculo-contrato]").TextContent.Should().Contain("todavía no está unido").And.NotContain("no puede confirmarlo");
 
@@ -884,7 +905,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.WaitForAssertion(() => Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje).Should().ContainSingle()
             .Which.Should().Be("Has vinculado el contrato de Planta Zaragoza Norte con Montajes Moncayo S.L.", "un Suspendido no espera confirmación"));
         cut.WaitForAssertion(() => cut.FindAll("button.boton-primario").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Renovar"));
-        cut.Find("[data-pieza=vinculo-contrato] .inbound-aviso").TextContent.Should().Contain("Solo se vincula una vez.").And.NotMatchRegex(NingunaSalida);
+        cut.Find("[data-pieza=vinculo-contrato] .inbound-aviso").TextContent.Should().Contain("finaliza este contrato y da de alta otro");
     }
 
     [Theory]

@@ -11,9 +11,12 @@ using MediatR;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 
 /// <summary>
-/// Finaliza el contrato (Activo → Finalizado) con su cierre real. Conserva el nombre de M1; un Finalizado no se reabre
-/// (D-21). Un Suspendido responde <c>ContratoAcceso.TransicionNoPermitida</c>: finalizarlo con un cierre de hoy o futuro
-/// le devolvería el acceso que la suspensión retiró (<c>ContratoAcceso.Finalizar</c>). La cascada a asignaciones y subcontratas llega con <c>FinalizarContratoAccesoCommand</c> (B-18).
+/// Finaliza el contrato con su cierre real, desde Activo o desde Suspendido ya empezado (DECISION_LOG 2026-12-06):
+/// <c>ContratoAcceso.Finalizar</c>, con el día de negocio de Europe/Madrid como «hoy». Un Suspendido finalizado no
+/// recupera el acceso que la suspensión le retiró (conserva el estado Suspendido con el cierre real, que se muestra
+/// Finalizado). Un Suspendido que aún no ha empezado responde <c>ContratoAcceso.TransicionNoPermitida</c>: su baja es
+/// Eliminar. Conserva el nombre de M1; un Finalizado no se reabre (D-21). El hecho <c>ContratoAccesoFinalizado</c> es el
+/// mismo desde los dos estados, y la cascada a asignaciones y subcontratas que cuelgue de él llega con B-18.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record CerrarContratoAccesoCommand(Guid Id, DateOnly FechaCierre, Guid Version = default) : ICommand, IComandoInbound;
@@ -28,7 +31,7 @@ public class CerrarContratoAccesoCommandValidator : AbstractValidator<CerrarCont
 
 public class CerrarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork, IAutorizacionInbound autorizacionInbound,
-    IBandejaSalidaEventos bandejaSalida)
+    IBandejaSalidaEventos bandejaSalida, TimeProvider reloj)
     : IRequestHandler<CerrarContratoAccesoCommand, Result>
 {
     public async Task<Result> Handle(CerrarContratoAccesoCommand request, CancellationToken cancellationToken)
@@ -51,7 +54,7 @@ public class CerrarContratoAccesoCommandHandler(
 
         try
         {
-            contrato.Finalizar(request.FechaCierre);
+            contrato.Finalizar(request.FechaCierre, DiaDeNegocio.Hoy(reloj));
         }
         catch (ArgumentException ex)
         {

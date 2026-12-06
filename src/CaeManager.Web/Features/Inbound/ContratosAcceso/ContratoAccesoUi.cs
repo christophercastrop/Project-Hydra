@@ -128,11 +128,13 @@ public static class ContratoAccesoUi
     public static string Fecha(DateOnly? fecha) => MascaraFecha.Formatear(fecha);
 
     /// <summary>
-    /// Finalizar solo desde Activo y con el contrato ya empezado (el cierre no puede ser anterior al inicio); un Suspendido no se finaliza.
-    /// La regla es del detalle (el botón «Finalizar»); está aquí para que los textos del vínculo no prometan otra salida.
+    /// Finalizar desde Activo o Suspendido y con el contrato ya empezado (el cierre no puede ser anterior al inicio; DECISION_LOG
+    /// 2026-12-06: un Suspendido ya empezado también se finaliza, para que un vínculo equivocado tenga salida). Un Suspendido que no
+    /// ha empezado no se finaliza: se elimina. Es la regla de <c>ContratoAcceso.Finalizar</c>, que es la autoridad. La regla es del
+    /// detalle (el botón «Finalizar»); está aquí para que los textos del vínculo no prometan otra salida.
     /// </summary>
     public static bool PuedeFinalizar(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy) =>
-        estado == EstadoContratoAcceso.Activo && inicio <= hoy;
+        estado is EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido && inicio <= hoy;
 
     /// <summary>DN1 (DECISION_LOG): un contrato solo se elimina si está Cancelado o no ha empezado.</summary>
     public static bool PuedeEliminar(EstadoContratoAcceso estado, DateOnly inicio, DateOnly hoy) =>
