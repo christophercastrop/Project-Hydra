@@ -680,6 +680,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Mismas razones que el de cartera: no toca filas y exige transacción.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
+        // Cambio de CIF de una Empresa (defecto B de Inbound): FOR UPDATE de la Empresa
+        // y FOR SHARE de sus contratos de acceso antes de releer si hay uno vinculado.
+        // EF Core no expresa FOR UPDATE/FOR SHARE; va parametrizado, corre bajo la RLS de
+        // cae_app_runtime sin cambio de identidad ni IgnoreQueryFilters, y solo bloquea
+        // filas del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 2,
         // Intento sin espera del webhook (pg_try_advisory_xact_lock): devuelve un booleano, sin filas.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return (await dbContext.Database.SqlQuery<bool>(")] = 1,
 

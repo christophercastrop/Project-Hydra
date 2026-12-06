@@ -70,7 +70,7 @@ public class CifEmpresaContratistaPorPuertoTests
     public void Los_tres_comandos_de_edicion_reciben_el_puerto_y_pasan_por_la_guarda()
     {
         var grafo = new GrafoDeLlamadasIl(Produccion);
-        var guarda = typeof(DuplicadosEmpresa).GetMethod(nameof(DuplicadosEmpresa.ComprobarCambioDeCifAsync))!;
+        var guarda = typeof(DuplicadosEmpresa).GetMethod(nameof(DuplicadosEmpresa.EscribirConGuardaDeCifAsync))!;
 
         grafo.QueReferencian(guarda).Select(m => Exterior(m.DeclaringType!)).Distinct()
             .Should().BeEquivalentTo(ComandosDeEdicion);

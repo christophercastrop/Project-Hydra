@@ -30,23 +30,29 @@ public static class DuplicadosEmpresa
 
     /// <summary>
     /// La guarda del CIF (DECISION_LOG 2026-12-05) que comparten <c>EditarEmpresaCommand</c>, <c>EditarClienteCommand</c>
-    /// y <c>EditarSubcontrataCommand</c>: los tres escriben el CIF de la misma Empresa. Solo pregunta al puerto si el CIF
-    /// cambia, comparado con <see cref="CifNormalizado"/>; sin el puerto registrado, un cambio de CIF falla cerrado. Cada
-    /// handler la llama después de comprobar la cartera, la versión y los duplicados, y antes de escribir nada en la
-    /// Empresa, así que un rechazo no deja cambios que guardar.
+    /// y <c>EditarSubcontrataCommand</c>: los tres escriben el CIF de la misma Empresa. Cada handler la llama después de
+    /// comprobar la cartera, la versión y los duplicados, y le pasa en <paramref name="escribir"/> todo lo que escribe, el
+    /// guardado incluido.
+    /// <para>
+    /// Si el CIF no cambia (comparado con <see cref="CifNormalizado"/>), no pregunta al puerto y escribe como siempre. Si
+    /// cambia, escribe dentro de <see cref="IUsoCifEmpresaContratista.EjecutarConContratosBloqueadosAsync"/>: la comprobación
+    /// y el guardado van en la misma transacción, con la Empresa y sus contratos de acceso bloqueados, así que un vínculo no
+    /// puede colarse entre las dos. Con un contrato vinculado y no finalizado no escribe nada. Sin el puerto registrado, un
+    /// cambio de CIF falla cerrado.
+    /// </para>
     /// </summary>
-    public static async Task<Error?> ComprobarCambioDeCifAsync(
+    public static Task<Result> EscribirConGuardaDeCifAsync(
         IUsoCifEmpresaContratista? usoCifEmpresaContratista, Empresa empresa, string? cifNuevo,
-        CancellationToken cancellationToken)
+        Func<CancellationToken, Task<Result>> escribir, CancellationToken cancellationToken)
     {
         if (CifNormalizado(cifNuevo) == CifNormalizado(empresa.Cif))
-            return null;
+            return escribir(cancellationToken);
 
         var usoCif = usoCifEmpresaContratista ?? throw new InvalidOperationException(
             $"{nameof(IUsoCifEmpresaContratista)} no está registrado: sin él no se puede decidir si el CIF de la empresa se puede cambiar.");
-        return await usoCif.CifBloqueadoPorContratoVinculadoAsync(empresa.Id, cancellationToken)
-            ? ErrorCifConContratoVinculado()
-            : null;
+        return usoCif.EjecutarConContratosBloqueadosAsync(empresa.Id, (bloqueado, ct) => bloqueado
+            ? Task.FromResult(Result.Fallo(ErrorCifConContratoVinculado()))
+            : escribir(ct), cancellationToken);
     }
 
     /// <summary>
