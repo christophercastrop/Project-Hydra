@@ -193,6 +193,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     public async Task El_cambio_de_CIF_espera_al_COMMIT_del_atajo_y_la_guarda_ve_el_contrato_que_vinculo()
     {
         var cifOriginal = await CifDeLaEmpresaContratistaAsync();
+        cifOriginal.Should().NotBeNullOrEmpty();
         var elegibilidad = new ElegibilidadQueSeDetiene();
         await using var contexto = Contexto(_propietario.Id, _administrador);
         var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
@@ -240,7 +241,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         new(new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new AutorizacionInboundQuePermite(),
             elegibilidad ?? new ElegibilidadQueAdmite(), new BloqueoEmpresaContratistaDelAtajoEnBase(contexto), new InvalidadorAlcanceInerte());
 
-    private async Task<string> CifDeLaEmpresaContratistaAsync()
+    private async Task<string?> CifDeLaEmpresaContratistaAsync()
     {
         await using var propietario = Contexto(_propietario.Id);
         return await propietario.Empresas.Where(e => e.Id == _empresaContratista).Select(e => e.Cif).SingleAsync();
