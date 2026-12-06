@@ -668,6 +668,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IPlantillaCredencialRepository, CaeManager.Infrastructure.Inbound.Persistence.PlantillaCredencialRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IConfiguracionInboundTenantRepository, CaeManager.Infrastructure.Inbound.Persistence.ConfiguracionInboundTenantRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IEquivalenciaDocumentalRepository, CaeManager.Infrastructure.Inbound.Persistence.EquivalenciaDocumentalRepository>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Retencion.IRetencionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
