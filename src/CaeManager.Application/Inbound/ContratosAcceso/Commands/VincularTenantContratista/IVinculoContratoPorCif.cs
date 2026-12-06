@@ -1,0 +1,43 @@
+namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+
+/// <summary>
+/// El vínculo del contrato de acceso con el Tenant TEC por el CIF de su Empresa contratista (DN-1 (b), decisión de Chris del
+/// 2026-12-05), por la función <c>app_inbound_vincular_contrato_por_cif</c> de la migración
+/// <c>AnadeVinculoContratoPorCifInbound</c>. La función toma el Tenant TCE y el Usuario del contexto firmado, el CIF del propio
+/// contrato, exige la línea Inbound, cuenta los límites del cotejo de CIF, deja su traza y escribe el vínculo: el
+/// identificador del Tenant TEC no sale de la base. La implementación la llama fuera de toda transacción, como el cotejo.
+/// <para>
+/// No comprueba la capacidad ni la cartera del Gestor CAE: eso lo hace el único consumidor,
+/// <see cref="VincularTenantContratistaCommandHandler"/>, antes de llamar.
+/// </para>
+/// </summary>
+public interface IVinculoContratoPorCif
+{
+    /// <param name="version">La Version del contrato que el Gestor CAE tenía delante: otra da <see cref="ResultadoVinculoPorCif.ConflictoVersion"/>.</param>
+    Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Qué respondió la función, sin más detalle del que ella misma da. Nunca el Tenant TEC.</summary>
+public enum ResultadoVinculoPorCif
+{
+    /// <summary>El contrato ha quedado vinculado con el Tenant TEC del CIF de su Empresa contratista.</summary>
+    Vinculado,
+
+    /// <summary>
+    /// Una sola forma para «el CIF no es de ningún Tenant TEC que participe», «la Empresa contratista no tiene CIF» y «el
+    /// contrato no es de este Tenant»: la función no las distingue y la aplicación tampoco.
+    /// </summary>
+    SinCoincidencia,
+
+    /// <summary>El contrato ya estaba vinculado: el vínculo se escribe una sola vez.</summary>
+    YaVinculado,
+
+    /// <summary>El contrato cambió desde que el Gestor CAE lo leyó (otra Version).</summary>
+    ConflictoVersion,
+
+    /// <summary>Uno de los dos límites del cotejo de CIF (54000), compartidos con el vínculo: no dice si había coincidencia.</summary>
+    LimiteSuperado,
+
+    /// <summary>La función lo negó (42501): sin contexto firmado o sin la línea Inbound vigente.</summary>
+    Denegado,
+}

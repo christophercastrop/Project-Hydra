@@ -161,13 +161,15 @@ public sealed class AvisoContratoTenantTecSinBackend : IAvisoContratoTenantTec
 public static class InboundTenantTecServiceCollectionExtensions
 {
     /// <summary>
-    /// Registra los servicios de las pantallas del Tenant TEC. Los requerimientos ya leen datos reales (demo Inbound, P1,
+    /// Registra los servicios de las pantallas del Tenant TEC. «Contratos de acceso» (confirmar al Tenant TCE y aceptar un
+    /// contrato) lee de ObtenerQuienLeeQuery y decide con los Commands de B-09b, PR 2. Los requerimientos ya leen datos reales (demo Inbound, P1,
     /// lectura inversa X-2) y la subida a un requerimiento ya guarda el documento (P2, sin el filtro de contenido de salud de
     /// B-20), los carnés de los Trabajadores salen de la lectura entre Tenants de AF-04 y «Quién lee mis documentos», del
     /// consentimiento único (B-09b, PR 1), y el aviso de contrato nuevo, de la confirmación del par (B-09b).
     /// </summary>
     public static IServiceCollection AddInboundTenantTec(this IServiceCollection servicios)
     {
+        servicios.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
         servicios.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         servicios.AddScoped<ICarnesTenantTec, CarnesTenantTecConBackend>();
         servicios.AddScoped<IIngresosTenantTec, IngresosTenantTecConBackend>();

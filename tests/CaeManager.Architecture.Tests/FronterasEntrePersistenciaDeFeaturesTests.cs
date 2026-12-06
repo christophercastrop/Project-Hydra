@@ -904,6 +904,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegenerarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
+        // Las credenciales de un contrato de acceso (pantallas del Gestor CAE): solo lectura. Los Trabajadores salen de las
+        // evidencias del contrato (H5) y su acceso hoy del mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos,
+        // evidencias, plantillas y tipos).
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         // Comprobar la credencial en el Centro (AF-05b): solo lectura. El Centro asignado a la portería (ControlAcceso), el
         // mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos, evidencias, plantillas y tipos) y la razón social
         // de la Empresa contratista del contrato que la proyección cita.
@@ -1000,6 +1007,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
+        // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
+        ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
         // Ajustes de requisito por contrato (B15b-5): la autoridad es la del contrato de acceso que se ajusta, y una inclusión o
         // una modificación se acredita con un Tipo de documento del catálogo propio, como un requisito de plantilla.
         ("Requisitos.AcabarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),

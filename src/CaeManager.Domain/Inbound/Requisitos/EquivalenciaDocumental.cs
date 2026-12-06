@@ -1,5 +1,6 @@
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
 
 namespace CaeManager.Domain.Inbound.Requisitos;
 
@@ -10,7 +11,11 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 ///
 /// <para>
 /// Solo cubre un requisito del mismo sujeto (un documento de Trabajador no acredita a la Empresa contratista) y nunca el
-/// suyo propio. No se borra: se retira con <see cref="Activa"/>. En la resolución por capas
+/// suyo propio. Nunca recae en un requisito de nivel N1 (<see cref="NivelExigencia.N1"/>, el nivel de origen del requisito, no
+/// su <see cref="RequisitoPlantilla.Origen"/>): es una exigencia legal y no se sustituye por otro tipo de documento (Chris,
+/// 2026-12-05); lo impone <see cref="Crear"/> y el Command lo devuelve como error propio. La base no lo repite con un CHECK,
+/// de modo que un requisito que sube a N1 con una equivalencia activa la conserva. No se borra: se retira con
+/// <see cref="Activa"/>. En la resolución por capas
 /// (<see cref="ResolucionRequisitosPorCapas"/>, B-15) una activa cubre el requisito al que apunta como su propio tipo, y solo
 /// ese nivel: si otra capa pide el mismo tipo sin la equivalencia, ese nivel sigue pidiendo el tipo propio.
 /// </para>
@@ -28,10 +33,22 @@ public sealed class EquivalenciaDocumental : EntidadBase
     {
     }
 
+    /// <summary>
+    /// Si el requisito admite equivalencias: todo el que no es de nivel N1. Es la misma pregunta que le hace el Command para
+    /// devolver su error propio y que <see cref="Crear"/> impone, para que no haya dos reglas.
+    /// </summary>
+    public static bool AdmiteEquivalencias(RequisitoPlantilla requisito)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        return requisito.NivelOrigen != NivelExigencia.N1;
+    }
+
     public static EquivalenciaDocumental Crear(TipoDocumento tipo, RequisitoPlantilla requisito)
     {
         ArgumentNullException.ThrowIfNull(tipo);
         ArgumentNullException.ThrowIfNull(requisito);
+        if (!AdmiteEquivalencias(requisito))
+            throw new InvalidOperationException("Un requisito legal (N1) no admite equivalencias: no se sustituye por otro documento.");
         if (!requisito.Activo)
             throw new InvalidOperationException("Un requisito retirado no recibe equivalencias.");
         if (tipo.Archivado)

@@ -1,5 +1,7 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
-using CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
@@ -8,73 +10,260 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// El vínculo del contrato de acceso con el Tenant de la Empresa contratista: misma autoridad que el resto
-/// del contrato (la cartera del Cliente empresarial), nunca el propio Tenant, y una sola vez.
+/// El vínculo del contrato de acceso con el Tenant TEC (DN-1, decisión de Chris del 2026-12-05): por el CIF de su Empresa
+/// contratista, resuelto en la base (<see cref="IVinculoContratoPorCif"/>, aquí un doble que anota si se le llamó), o copiado
+/// de otro contrato del mismo Tenant TCE (atajo). Misma autoridad en los dos: capacidad, lado de gestión y cartera del
+/// Cliente empresarial, con el mismo error fuera de cartera que para un contrato que no existe. Qué hace la función bajo
+/// <c>cae_app_runtime</c> lo mide la integración (<c>VinculoContratoPorCifBajoRuntimeTests</c>), solo en CI.
 /// </summary>
 public class VincularTenantContratistaCommandTests
 {
-    private readonly Guid _tenantPropio = Guid.NewGuid();
     private readonly Guid _clienteEmpresarial = Guid.NewGuid();
+    private readonly Guid _empresaContratista = Guid.NewGuid();
     private readonly ContratoAccesoRepositorioFalso _repositorio = new();
+    private readonly ContratosAccesoQueryContextFalso _contexto = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
     private readonly ContratoAcceso _contrato;
 
     public VincularTenantContratistaCommandTests()
     {
-        _contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
-        _repositorio.Agregar(_contrato);
+        _contrato = Contrato(_empresaContratista);
     }
 
-    private VincularTenantContratistaCommandHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_repositorio, alcance ?? new AlcanceDatosServiceFalso(), new TenantActualFijo(_tenantPropio), _unitOfWork, new AutorizacionInboundQuePermite());
+    private ContratoAcceso Contrato(Guid empresaContratista, Guid? tenantTec = null, DateOnly? inicio = null)
+    {
+        var contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), empresaContratista, inicio ?? new DateOnly(2026, 3, 1), null, null);
+        if (tenantTec is { } tenant)
+            contrato.VincularTenantContratista(tenant);
+        _repositorio.Agregar(contrato);
+        _contexto.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    private static AlcanceDatosServiceFalso FueraDeCartera() => new(tieneAccesoTotal: false, clienteIdsVisibles: []);
+
+    private static AlcanceDatosServiceFalso Portal() => new(tieneAccesoTotal: false, clienteIdsVisibles: null, ladoDeGestion: false);
+
+    private VincularTenantContratistaCommandHandler PorCif(
+        VinculoFalso vinculo, AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_repositorio, alcance ?? new AlcanceDatosServiceFalso(), autorizacion ?? new AutorizacionInboundQuePermite(), vinculo);
+
+    private readonly ElegibilidadFalsa _elegibilidad = new(elegible: true);
+
+    private VincularComoEnContratoCommandHandler Atajo(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+        new(_repositorio, _contexto, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite(),
+            _elegibilidad);
+
+    [Theory]
+    [InlineData(ResultadoVinculoPorCif.Vinculado, null)]
+    [InlineData(ResultadoVinculoPorCif.SinCoincidencia, "ContratoAcceso.SinCoincidenciaCif")]
+    [InlineData(ResultadoVinculoPorCif.YaVinculado, "ContratoAcceso.TenantContratistaYaVinculado")]
+    [InlineData(ResultadoVinculoPorCif.ConflictoVersion, ConcurrenciaOptimista.CodigoConflicto)]
+    [InlineData(ResultadoVinculoPorCif.LimiteSuperado, "CotejoCif.LimiteSuperado")]
+    [InlineData(ResultadoVinculoPorCif.Denegado, "Inbound.SinCapacidad")]
+    public async Task Traduce_la_respuesta_de_la_funcion_y_le_pasa_el_contrato_y_su_Version(ResultadoVinculoPorCif respuesta, string? error)
+    {
+        var vinculo = new VinculoFalso(respuesta);
+
+        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        vinculo.Llamadas.Should().Equal((_contrato.Id, _contrato.Version));
+        if (error is null)
+            resultado.EsExitoso.Should().BeTrue();
+        else
+            resultado.Error.Codigo.Should().Be(error == "Inbound.SinCapacidad" ? AutorizacionInboundErrores.SinCapacidad.Codigo : error);
+    }
 
     [Fact]
-    public async Task Vincula_el_Tenant_de_la_Empresa_contratista_y_guarda()
+    public async Task Sin_capacidad_o_desde_el_portal_no_llama_a_la_funcion()
     {
-        var tenantContratista = Guid.NewGuid();
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
 
-        var resultado = await Handler().Handle(
-            new VincularTenantContratistaCommand(_contrato.Id, tenantContratista, _contrato.Version), CancellationToken.None);
+        var sinCapacidad = await PorCif(vinculo, autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
+            .Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
+        var portal = await PorCif(vinculo, Portal()).Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
+
+        sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        vinculo.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Fuera_de_cartera_responde_como_si_el_contrato_no_existiera_y_no_llama_a_la_funcion()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+
+        var fueraDeCartera = await PorCif(vinculo, FueraDeCartera()).Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
+        var inexistente = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(Guid.NewGuid()), CancellationToken.None);
+
+        fueraDeCartera.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        fueraDeCartera.Error.Should().Be(inexistente.Error);
+        vinculo.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Ya_vinculado_u_otra_Version_se_responden_sin_cotejar()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
+
+        var yaVinculado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(vinculado.Id), CancellationToken.None);
+        var otraVersion = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
+
+        yaVinculado.Error.Codigo.Should().Be("ContratoAcceso.TenantContratistaYaVinculado");
+        otraVersion.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        vinculo.Llamadas.Should().BeEmpty("ni cuentan para los límites del cotejo ni dejan traza");
+    }
+
+    [Fact]
+    public async Task Sin_Version_en_la_peticion_pasa_a_la_funcion_la_Version_leida()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+
+        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.Empty), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
-        _contrato.TenantContratistaId.Should().Be(tenantContratista);
+        _contrato.Version.Should().NotBe(Guid.Empty, "si la Version leída fuera vacía, el test no distinguiría las dos");
+        vinculo.Llamadas.Should().Equal((_contrato.Id, _contrato.Version));
+    }
+
+    [Fact]
+    public async Task Ya_vinculado_con_otra_Version_es_ya_vinculado_y_no_conflicto()
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
+        var otraVersion = Guid.NewGuid();
+        vinculado.Version.Should().NotBe(otraVersion);
+
+        var porCif = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(vinculado.Id, otraVersion), CancellationToken.None);
+        var atajo = await Atajo().Handle(new VincularComoEnContratoCommand(vinculado.Id, otraVersion), CancellationToken.None);
+
+        porCif.Error.Should().Be(VinculoTenantContratistaErrores.YaVinculado, "maqueta de Vincular, n.º 14: resultado propio, antes que la Version");
+        atajo.Error.Should().Be(VinculoTenantContratistaErrores.YaVinculado);
+        vinculo.Llamadas.Should().BeEmpty();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_atajo_copia_el_Tenant_TEC_del_contrato_vinculado_mas_reciente_con_la_misma_Empresa_contratista()
+    {
+        var antiguo = Guid.NewGuid();
+        var reciente = Guid.NewGuid();
+        Contrato(_empresaContratista, antiguo, new DateOnly(2025, 1, 1));
+        var referencia = Contrato(_empresaContratista, reciente, new DateOnly(2026, 1, 1));
+
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _contrato.TenantContratistaId.Should().Be(reciente, "maqueta de Vincular, n.º 3: con varios contratos, el más reciente");
+        _elegibilidad.Consultas.Should().Equal(referencia.Id);
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
     [Fact]
-    public async Task Fuera_de_cartera_responde_como_si_el_contrato_no_existiera()
+    public async Task El_atajo_con_un_Tenant_TEC_de_referencia_que_ya_no_es_elegible_responde_sin_coincidencia_y_no_escribe()
     {
-        var fueraDeCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
-            .Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
-        var inexistente = await Handler()
-            .Handle(new VincularTenantContratistaCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
+        var referencia = Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+        var noElegible = new ElegibilidadFalsa(elegible: false);
+        var handler = new VincularComoEnContratoCommandHandler(
+            _repositorio, _contexto, new AlcanceDatosServiceFalso(), _unitOfWork, new AutorizacionInboundQuePermite(), noElegible);
 
-        fueraDeCartera.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
-        fueraDeCartera.Error.Should().Be(inexistente.Error);
+        var resultado = await handler.Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.SinCoincidencia,
+            "la misma respuesta que daría el vínculo por CIF para ese Tenant TEC, sin decir por qué");
+        noElegible.Consultas.Should().Equal(referencia.Id);
         _contrato.TenantContratistaId.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
-    public async Task No_vincula_el_propio_Tenant()
+    public async Task El_atajo_no_usa_otra_Empresa_contratista_ni_un_contrato_sin_vincular_o_fuera_de_cartera()
     {
-        var resultado = await Handler().Handle(new VincularTenantContratistaCommand(_contrato.Id, _tenantPropio), CancellationToken.None);
+        Contrato(Guid.NewGuid(), Guid.NewGuid()); // vinculado, pero con otra Empresa contratista
+        Contrato(_empresaContratista); // misma Empresa contratista, sin vincular
+        // Un contrato de otro Tenant TCE no llega aquí: lo excluye la RLS, que no existe en este doble. Lo mide la integración
+        // (VinculoContratoPorCifBajoRuntimeTests, el predicado del atajo con una referencia de otro Tenant TCE).
+        // Fuera de cartera: de otro Cliente empresarial.
+        var otroCliente = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), _empresaContratista, new DateOnly(2026, 3, 1), null, null);
+        otroCliente.VincularTenantContratista(Guid.NewGuid());
+        _repositorio.Agregar(otroCliente);
+        _contexto.ListaContratos.Add(otroCliente);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]);
 
-        resultado.Error.Codigo.Should().Be("ContratoAcceso.TenantContratistaPropio");
+        var resultado = await Atajo(cartera).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var contratoFuera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
+        contratoFuera.Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
         _contrato.TenantContratistaId.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
-    public async Task Un_contrato_ya_vinculado_no_cambia_de_Tenant()
+    public async Task El_atajo_sin_capacidad_desde_el_portal_ya_vinculado_o_con_otra_Version_no_escribe()
     {
-        var primero = Guid.NewGuid();
-        _contrato.VincularTenantContratista(primero);
+        Contrato(_empresaContratista, Guid.NewGuid());
+        var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
 
-        var resultado = await Handler().Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
+        var sinCapacidad = await Atajo(autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
+            .Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var otraVersion = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
+        var yaVinculado = await Atajo().Handle(new VincularComoEnContratoCommand(vinculado.Id), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("ContratoAcceso.TenantContratistaYaVinculado");
-        _contrato.TenantContratistaId.Should().Be(primero);
+        sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        otraVersion.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        yaVinculado.Error.Should().Be(VinculoTenantContratistaErrores.YaVinculado, "maqueta de Vincular, n.º 14: resultado propio");
+        _contrato.TenantContratistaId.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_referencia_del_atajo_es_la_que_usaria_el_Command_y_nada_fuera_de_cartera_o_desde_el_portal()
+    {
+        Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2025, 1, 1));
+        var reciente = Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+        Contrato(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        ObtenerContratosReferenciaVinculoQueryHandler Query(AlcanceDatosServiceFalso alcance) =>
+            new(_contexto, alcance, new AutorizacionInboundQuePermite());
+
+        var referencia = await Query(new AlcanceDatosServiceFalso()).Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato.Id), CancellationToken.None);
+        var deUnVinculado = await Query(new AlcanceDatosServiceFalso()).Handle(new ObtenerContratosReferenciaVinculoQuery(reciente.Id), CancellationToken.None);
+        var fueraDeCartera = await Query(FueraDeCartera()).Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato.Id), CancellationToken.None);
+        var portal = await Query(Portal()).Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato.Id), CancellationToken.None);
+
+        referencia!.Id.Should().Be(reciente.Id);
+        deUnVinculado.Should().BeNull();
+        fueraDeCartera.Should().BeNull();
+        portal.Should().BeNull();
+    }
+    private sealed class VinculoFalso(ResultadoVinculoPorCif respuesta) : IVinculoContratoPorCif
+    {
+        public List<(Guid, Guid)> Llamadas { get; } = [];
+
+        public Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add((contratoAccesoId, version));
+            return Task.FromResult(respuesta);
+        }
+    }
+
+    private sealed class ElegibilidadFalsa(bool elegible) : ITenantTecDeReferenciaElegible
+    {
+        public List<Guid> Consultas { get; } = [];
+
+        public Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default)
+        {
+            Consultas.Add(contratoReferenciaId);
+            return Task.FromResult(elegible);
+        }
+    }
+
+    private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(capacidad == concedida);
     }
 }

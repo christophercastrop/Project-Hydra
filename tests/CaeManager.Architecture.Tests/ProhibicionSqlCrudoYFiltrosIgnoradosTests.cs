@@ -227,12 +227,30 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/CotejoCifInboundEnBase.cs",
             """filas = await dbContext.Database.SqlQuery<FilaCotejo>($"SELECT * FROM app_inbound_empresa_por_cif({cifNormalizado})").ToListAsync(cancellationToken);""")] = 1,
 
+        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif de la migración
+        // AnadeVinculoContratoPorCifInbound. El CIF de otro Tenant está en CifsPropietarioTenant, cerrada a la aplicación; la función toma
+        // el Tenant TCE, el Usuario y el CIF de la base, y solo devuelve un texto enumerado. El contrato y su Version van parametrizados por EF.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/VinculoContratoPorCifEnBase.cs",
+            """.SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")""")] = 1,
+
+        // Predicado del atajo «como en el contrato más reciente» (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato de la
+        // migración AnadeVinculoContratoPorCifInbound. El estado del Tenant TEC es de otro Tenant y RLS lo oculta, como debe; la
+        // función toma el Tenant TCE del contexto firmado y solo devuelve un booleano. El contrato de referencia va parametrizado por EF.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/TenantTecDeReferenciaElegibleEnBase.cs",
+            """.SqlQuery<bool>($"SELECT app_inbound_tenant_tec_elegible_para_contrato({contratoReferenciaId}) AS \"Value\"")""")] = 1,
+
         // Lectura inversa X-2 de Inbound (demo P1): app_inbound_tec_requerimientos() de la migración
         // AnadeLecturaRequerimientosTec. Los requisitos son del Tenant TCE y RLS los oculta, como debe, a la conexión del
         // Tenant TEC; la función SECURITY DEFINER toma el Tenant TEC del contexto firmado y solo devuelve los de contratos de
         // acceso Activos y vinculados con la línea Inbound vigente del Tenant TCE (D10). Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorRequerimientosTecEnBase.cs",
             """.SqlQuery<FilaRequisito>($"SELECT * FROM app_inbound_tec_requerimientos()")""")] = 1,
+
+        // Señal sin datos X-3 (B-12): app_inbound_senalar(p_tipo, p_id) de la migración AnadeSenalesInbound. La señal es del
+        // Tenant TCE y el runtime no tiene INSERT sobre SenalesInbound; la función SECURITY DEFINER toma el Tenant TEC del
+        // contexto firmado y calcula los Tenants TCE con la condición de X-1. El tipo y el id del Documento, parametrizados por EF.
+        [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
+            """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({DocumentoSubido}, {documentoId})", cancellationToken);""")] = 1,
 
         // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos() de la migración AnadeLecturaVeredictosTec.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
