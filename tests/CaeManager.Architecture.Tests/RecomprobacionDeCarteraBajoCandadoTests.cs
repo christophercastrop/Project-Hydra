@@ -46,6 +46,8 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         typeof(IBloqueoCarteraUsuario),
         // Los bloqueos del cambio de CIF (la Empresa FOR UPDATE y sus contratos de acceso FOR SHARE).
         typeof(IUsoCifEmpresaContratista),
+        // El FOR SHARE de la Empresa contratista del atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06).
+        typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo),
     ];
 
     private const string InvalidaElPuertoDelCif =
@@ -86,6 +88,7 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         "RestaurarClienteCommandHandler",
         "RestaurarSubcontrataCommandHandler",
         "ReasignadorCarteraCliente",
+        "VincularComoEnContratoCommandHandler",
     ];
 
     [Fact]

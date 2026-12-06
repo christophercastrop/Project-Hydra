@@ -3,6 +3,8 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -50,9 +52,12 @@ public class VincularTenantContratistaCommandTests
 
     private readonly ElegibilidadFalsa _elegibilidad = new(elegible: true);
 
-    private VincularComoEnContratoCommandHandler Atajo(AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null) =>
+    private readonly BloqueoEmpresaFalso _bloqueo = new();
+
+    private VincularComoEnContratoCommandHandler Atajo(
+        IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null, ITenantTecDeReferenciaElegible? elegibilidad = null) =>
         new(_repositorio, _contexto, alcance ?? new AlcanceDatosServiceFalso(), _unitOfWork, autorizacion ?? new AutorizacionInboundQuePermite(),
-            _elegibilidad);
+            elegibilidad ?? _elegibilidad, _bloqueo, alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
     [Theory]
     [InlineData(ResultadoVinculoPorCif.Vinculado, null)]
@@ -166,10 +171,7 @@ public class VincularTenantContratistaCommandTests
     {
         var referencia = Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
         var noElegible = new ElegibilidadFalsa(elegible: false);
-        var handler = new VincularComoEnContratoCommandHandler(
-            _repositorio, _contexto, new AlcanceDatosServiceFalso(), _unitOfWork, new AutorizacionInboundQuePermite(), noElegible);
-
-        var resultado = await handler.Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var resultado = await Atajo(elegibilidad: noElegible).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(VinculoTenantContratistaErrores.SinCoincidencia,
             "la misma respuesta que daría el vínculo por CIF para ese Tenant TEC, sin decir por qué");
@@ -239,6 +241,135 @@ public class VincularTenantContratistaCommandTests
         deUnVinculado.Should().BeNull();
         fueraDeCartera.Should().BeNull();
         portal.Should().BeNull();
+    }
+    // ── «Solo vigentes» (DECISION_LOG 2026-12-06): la referencia del atajo, vinculada y no finalizada, leída bajo el bloqueo ──
+
+    private Task<ContratoReferenciaVinculoDto?> ReferenciaQueEnsenaLaPantalla(Guid contrato) =>
+        new ObtenerContratosReferenciaVinculoQueryHandler(_contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerContratosReferenciaVinculoQuery(contrato), CancellationToken.None);
+
+    private ContratoAcceso ReferenciaEnEstadoFinal(string estado, DateOnly inicio)
+    {
+        var contrato = ContratoAcceso.Crear(
+            _clienteEmpresarial, Guid.NewGuid(), _empresaContratista, inicio, null, null, pendienteDeConfirmar: estado == "Rechazado");
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        switch (estado)
+        {
+            case "Finalizado": contrato.Finalizar(inicio.AddDays(30)); break;
+            case "Cancelado": contrato.Cancelar(inicio.AddDays(-1), tieneActividad: false); break;
+            case "Rechazado": contrato.RechazarPorTenantContratista(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(estado), estado, null);
+        }
+        contrato.EstadoEfectivo.ToString().Should().Be(estado, "el doble tiene que dejar el estado que nombra");
+        _repositorio.Agregar(contrato);
+        _contexto.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    [Theory]
+    [InlineData("Finalizado")]
+    [InlineData("Cancelado")]
+    [InlineData("Rechazado")]
+    public async Task Con_una_referencia_en_estado_final_el_atajo_no_copia_el_vinculo_y_la_pantalla_no_lo_ofrece(string estado)
+    {
+        ReferenciaEnEstadoFinal(estado, new DateOnly(2026, 1, 1));
+
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var referencia = await ReferenciaQueEnsenaLaPantalla(_contrato.Id);
+
+        resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia,
+            "sin referencia vigente se busca por CIF: el CIF pudo corregirse después de que terminara (#198)");
+        referencia.Should().BeNull();
+        _contrato.TenantContratistaId.Should().BeNull();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_varias_referencias_vigentes_el_atajo_copia_la_mas_reciente_y_salta_una_finalizada_posterior()
+    {
+        Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2025, 1, 1));
+        var suspendida = Guid.NewGuid();
+        var vigente = Contrato(_empresaContratista, suspendida, new DateOnly(2026, 1, 1));
+        vigente.Suspender();
+        ReferenciaEnEstadoFinal("Finalizado", new DateOnly(2026, 6, 1));
+
+        var referencia = await ReferenciaQueEnsenaLaPantalla(_contrato.Id);
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        referencia!.Id.Should().Be(vigente.Id, "la pantalla enseña la referencia que usará el Command");
+        resultado.EsExitoso.Should().BeTrue();
+        _contrato.TenantContratistaId.Should().Be(suspendida, "Suspendido sin cierre real no es un estado final");
+        _elegibilidad.Consultas.Should().Equal(vigente.Id);
+        _bloqueo.Empresas.Should().Equal(_empresaContratista);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_la_referencia_se_finaliza_mientras_espera_el_bloqueo_responde_sin_referencia_y_no_escribe()
+    {
+        var referencia = Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+        _bloqueo.AlTomarElBloqueo = () => referencia.Finalizar(new DateOnly(2026, 2, 1));
+
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia,
+            "la referencia se lee después de tomar el bloqueo, no antes");
+        _bloqueo.Empresas.Should().Equal(_empresaContratista);
+        _contrato.TenantContratistaId.Should().BeNull();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Con_la_cartera_revocada_al_tomar_el_bloqueo_responde_como_fuera_de_cartera_y_no_escribe()
+    {
+        Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+        var alcance = new AlcanceMemoizadoRevocableFalso(new AlcanceDatosServiceFalso(), FueraDeCartera());
+        _bloqueo.AlTomarElBloqueo = alcance.Revocar;
+
+        var resultado = await Atajo(alcance).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado, "la cartera se comprueba otra vez bajo el bloqueo (issue #2118)");
+        alcance.Invalidaciones.Should().Be(1);
+        _contrato.TenantContratistaId.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_capacidad_desde_el_portal_fuera_de_cartera_o_inexistente_no_toma_el_bloqueo()
+    {
+        Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
+
+        var sinCapacidad = await Atajo(autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
+            .Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var fueraDeCartera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var inexistente = await Atajo().Handle(new VincularComoEnContratoCommand(Guid.NewGuid()), CancellationToken.None);
+
+        sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        fueraDeCartera.Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
+        inexistente.Error.Should().Be(fueraDeCartera.Error);
+        _bloqueo.Empresas.Should().BeEmpty("no se bloquea la Empresa de un contrato que el actor no puede vincular");
+        _contrato.TenantContratistaId.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Ejecuta la operación en el acto; <see cref="AlTomarElBloqueo"/> simula lo que confirmó otra transacción mientras se esperaba.</summary>
+    private sealed class BloqueoEmpresaFalso : IBloqueoEmpresaContratistaDelAtajo
+    {
+        public List<Guid> Empresas { get; } = [];
+
+        public Action? AlTomarElBloqueo { get; set; }
+
+        public Task<Result> EjecutarConEmpresaBloqueadaAsync(
+            Guid empresaContratistaId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Empresas.Add(empresaContratistaId);
+            AlTomarElBloqueo?.Invoke();
+            return operacion(cancellationToken);
+        }
     }
     private sealed class VinculoFalso(ResultadoVinculoPorCif respuesta) : IVinculoContratoPorCif
     {

@@ -1,0 +1,235 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// DECISION_LOG 2026-12-06, «Solo vigentes»: el atajo «vincular como en el contrato» (<see cref="VincularComoEnContratoCommandHandler"/>)
+/// bajo <c>cae_app_runtime</c> con contexto firmado, con su adaptador real (<see cref="BloqueoEmpresaContratistaDelAtajoEnBase"/>),
+/// el repositorio y la consulta de EF. Solo copia el Tenant TEC de una referencia vinculada y no finalizada, y la lee con la
+/// Empresa contratista bloqueada con FOR SHARE, que espera al FOR UPDATE del cambio de CIF (<see cref="UsoCifEmpresaContratistaEnBase"/>).
+/// <para>
+/// La elegibilidad del Tenant TEC de la referencia es aquí un doble que admite: el Tenant TEC es un identificador sin Tenant
+/// detrás. La función <c>app_inbound_tenant_tec_elegible_para_contrato</c> la mide <c>VinculoContratoPorCifBajoRuntimeTests</c>.
+/// </para>
+/// </summary>
+public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
+{
+    private const string CifCorregido = "B12345674";
+
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _propietario = new("Tenant propietario de los contratos");
+    private readonly Guid _administrador = Guid.NewGuid();
+    private readonly Guid _tenantTecDeLaReferencia = Guid.NewGuid();
+    private Guid _empresaContratista;
+    private Guid _referencia;
+    private Guid _contrato;
+
+    public async Task InitializeAsync()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        await using var contexto = Contexto(_propietario.Id);
+        await contexto.Database.MigrateAsync();
+        contexto.Tenants.Add(_propietario);
+        var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = _administrador,
+            TenantId = _propietario.Id,
+            UserName = $"{_administrador:N}@caemanager.local",
+            NormalizedUserName = $"{_administrador:N}@CAEMANAGER.LOCAL",
+            Email = $"{_administrador:N}@caemanager.local",
+            NormalizedEmail = $"{_administrador:N}@CAEMANAGER.LOCAL",
+            NombreCompleto = "Administrador",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _administrador, RoleId = roles[Roles.Administrador] });
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
+        var contratista = new Empresa("Empresa contratista", "B10380194");
+        contexto.Empresas.AddRange(cliente, contratista);
+        var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
+        contexto.Centros.Add(centro);
+        await contexto.SaveChangesAsync();
+
+        var referencia = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-30), null, null);
+        referencia.VincularTenantContratista(_tenantTecDeLaReferencia);
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-10), null, null);
+        contexto.ContratosAcceso.AddRange(referencia, contrato);
+        await contexto.SaveChangesAsync();
+        _empresaContratista = contratista.Id;
+        _referencia = referencia.Id;
+        _contrato = contrato.Id;
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Control_con_la_referencia_vigente_el_atajo_copia_su_Tenant_TEC()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+    }
+
+    /// <summary>
+    /// El caso del defecto: la referencia termina, el CIF de la Empresa contratista se corrige (ya nada lo bloquea) y el atajo
+    /// sobre el otro contrato no vincula con el Tenant TEC de antes de la corrección. La pantalla tampoco lo ofrece.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_referencia_finalizada_y_el_CIF_corregido_el_atajo_no_vincula_con_el_Tenant_TEC_anterior()
+    {
+        await using (var propietario = Contexto(_propietario.Id))
+        {
+            var referencia = await propietario.ContratosAcceso.SingleAsync(c => c.Id == _referencia);
+            referencia.Finalizar(DiaDeNegocio.Hoy().AddDays(-1));
+            await propietario.SaveChangesAsync();
+        }
+        await using (var edicion = Contexto(_propietario.Id, _administrador))
+        {
+            var cambio = await new UsoCifEmpresaContratistaEnBase(edicion).EjecutarConContratosBloqueadosAsync(_empresaContratista, async (bloqueado, ct) =>
+            {
+                bloqueado.Should().BeFalse("la única referencia vinculada está finalizada: la guarda del CIF lo deja corregir");
+                await CorregirCifAsync(edicion, ct);
+                return Result.Exito();
+            });
+            cambio.EsExitoso.Should().BeTrue();
+        }
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var enPantalla = await new ObtenerContratosReferenciaVinculoQueryHandler(contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+
+        enPantalla.Should().BeNull("sin referencia vigente la pantalla no ofrece el atajo");
+        resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
+        (await TenantTecDelContratoAsync()).Should().BeNull("hay que buscar por el CIF corregido");
+    }
+
+    /// <summary>
+    /// Concurrencia: una transacción con los bloqueos del cambio de CIF (FOR UPDATE de la Empresa) finaliza la referencia y
+    /// corrige el CIF sin confirmar. El atajo que llega entonces espera a su COMMIT en el FOR SHARE de la Empresa (lo ve
+    /// <c>pg_locks</c>) y lee la referencia después: ya no está vigente y no vincula. Sin el bloqueo habría leído la referencia
+    /// todavía vigente, sin la finalización sin confirmar, y habría vinculado con el Tenant TEC del CIF anterior.
+    /// </summary>
+    [Fact]
+    public async Task El_atajo_espera_al_FOR_UPDATE_de_un_cambio_de_CIF_en_curso_y_despues_no_vincula()
+    {
+        await using var edicion = Contexto(_propietario.Id, _administrador);
+        var bloqueosTomados = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var soltar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cambio = new UsoCifEmpresaContratistaEnBase(edicion).EjecutarConContratosBloqueadosAsync(_empresaContratista, async (_, ct) =>
+        {
+            var referencia = await edicion.ContratosAcceso.SingleAsync(c => c.Id == _referencia, ct);
+            referencia.Finalizar(DiaDeNegocio.Hoy().AddDays(-1));
+            await CorregirCifAsync(edicion, ct);
+            bloqueosTomados.SetResult();
+            await soltar.Task;
+            return Result.Exito();
+        });
+        await bloqueosTomados.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        await contexto.Database.OpenConnectionAsync();
+        var pid = ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
+        var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        await using (var observadora = new NpgsqlConnection(_cadena))
+        {
+            await observadora.OpenAsync();
+            await EsperarAQueEspereAOtraTransaccionAsync(observadora, pid, atajo);
+        }
+
+        soltar.SetResult();
+        (await cambio.WaitAsync(TimeSpan.FromSeconds(30))).EsExitoso.Should().BeTrue();
+        (await atajo.WaitAsync(TimeSpan.FromSeconds(30))).Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia,
+            "la referencia se lee después de la espera y la finalización ya está confirmada");
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    private async Task CorregirCifAsync(CaeManagerDbContext contexto, CancellationToken ct)
+    {
+        var empresa = await contexto.Empresas.SingleAsync(e => e.Id == _empresaContratista, ct);
+        empresa.Actualizar(empresa.RazonSocial, CifCorregido, empresa.Cnae, empresa.ConvenioAplicable, empresa.EsActividadAnexoI);
+        await contexto.SaveChangesAsync(ct);
+    }
+
+    private static VincularComoEnContratoCommandHandler Atajo(CaeManagerDbContext contexto) =>
+        new(new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(), contexto, new AutorizacionInboundQuePermite(),
+            new ElegibilidadQueAdmite(), new BloqueoEmpresaContratistaDelAtajoEnBase(contexto), new InvalidadorAlcanceInerte());
+
+    private async Task<Guid?> TenantTecDelContratoAsync()
+    {
+        await using var propietario = Contexto(_propietario.Id);
+        return await propietario.ContratosAcceso.Where(c => c.Id == _contrato).Select(c => c.TenantContratistaId).SingleAsync();
+    }
+
+    private static async Task EsperarAQueEspereAOtraTransaccionAsync(NpgsqlConnection observadora, int pid, Task esperando)
+    {
+        // Sondeo del catálogo, no un tiempo fijo: termina en cuanto la conexión espera a que la otra transacción confirme.
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            if (esperando.IsCompleted)
+            {
+                await esperando; // propaga el error, si lo hubo
+                throw new InvalidOperationException("Terminó sin esperar a la otra transacción: no la bloqueaba.");
+            }
+            await using (var espera = new NpgsqlCommand(
+                             $"SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted AND pid = {pid}", observadora))
+                if ((long)(await espera.ExecuteScalarAsync())! >= 1)
+                    return;
+            DateTime.UtcNow.Should().BeBefore(limite, "la conexión no llegó a esperar a la otra transacción");
+            await Task.Delay(20);
+        }
+    }
+
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            usuario is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (usuario is not null)
+            opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
+                new CurrentUserServiceFalso(usuario.Value, Roles.Administrador, tenantOrigenId: tenantId), BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class ElegibilidadQueAdmite : ITenantTecDeReferenciaElegible
+    {
+        public Task<bool> EsElegibleAsync(Guid contratoReferenciaId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}

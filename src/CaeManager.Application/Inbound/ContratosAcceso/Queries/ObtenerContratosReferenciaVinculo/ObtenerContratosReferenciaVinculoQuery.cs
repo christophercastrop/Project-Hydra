@@ -9,9 +9,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContrato
 
 /// <summary>
 /// El contrato que usaría el atajo «vincular como en otro contrato» (DN-1 (a)) para un contrato aún sin vincular: el más
-/// reciente de los vinculados con la misma Empresa contratista en la cartera de quien pregunta (<see cref="ReferenciaVinculo"/>,
-/// la misma regla que <see cref="VincularComoEnContratoCommand"/>). Null si no hay, si el contrato no existe, está fuera de
-/// cartera o ya está vinculado. Nunca lleva el Tenant TEC.
+/// reciente de los vinculados y no finalizados con la misma Empresa contratista en la cartera de quien pregunta
+/// (<see cref="ReferenciaVinculo"/>, la misma regla que <see cref="VincularComoEnContratoCommand"/>; DECISION_LOG 2026-12-06,
+/// «Solo vigentes»). Null si no hay, si el contrato no existe, está fuera de cartera o ya está vinculado: sin referencia, la
+/// pantalla no ofrece el atajo. Nunca lleva el Tenant TEC.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerContratosReferenciaVinculoQuery(Guid ContratoAccesoId) : IRequest<ContratoReferenciaVinculoDto?>;
