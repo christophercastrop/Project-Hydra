@@ -127,9 +127,13 @@ public class InicioGen2Tests : BunitContext
     private sealed class AvisosDePrueba(params AvisoContratoTec[] avisos) : IAvisoContratoTenantTec
     {
         public bool Disponible => true;
+        public int Lecturas { get; private set; }
 
-        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
+        public Task<IReadOnlyList<AvisoContratoTec>> PendientesAsync(CancellationToken ct = default)
+        {
+            Lecturas++;
+            return Task.FromResult<IReadOnlyList<AvisoContratoTec>>(avisos);
+        }
 
         public Task<ResultadoAccionTec> ConfirmarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
             Task.FromResult(ResultadoAccionTec.Hecho);
@@ -160,50 +164,90 @@ public class InicioGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Sin_avisos_o_con_otro_papel_el_Inicio_no_cambia()
+    public void Sin_avisos_el_Inicio_no_cambia_y_el_componente_si_se_monto()
     {
-        RegistrarAviso();
+        var avisos = new AvisosDePrueba();
+        Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+        Services.AddLogging();
+        Services.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), 100));
 
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } }, rol: Roles.GestorCae);
 
-        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("control positivo: el Inicio se pintó");
+        avisos.Lecturas.Should().Be(1, "control positivo: ComponentesDeInicio montó el componente registrado");
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el Inicio se pintó como siempre");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Un_componente_registrado_que_lanza_deja_el_resto_del_Inicio_y_a_los_demas_componentes_pintados()
+    public void El_aviso_sale_tambien_mientras_el_panel_carga()
     {
-        Services.AddSingleton(new ComponenteDeInicio(typeof(SondaQueLanza), 10));
+        RegistrarAviso(AvisoPendiente());
+        var mediador = new MediadorDeInicio();
+        mediador.Retenidas[1] = new TaskCompletionSource<BandejaAgrupadaDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var cut = Renderizar(mediador, rol: Roles.Administrador);
+
+        cut.FindAll(".esqueleto").Should().NotBeEmpty("control positivo: el panel sigue cargando");
+        DialogosDelAviso(cut).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(typeof(SondaQueLanza))]
+    [InlineData(typeof(SondaQueLanzaTrasUnAwait))]
+    public void Un_componente_registrado_que_lanza_deja_el_resto_del_Inicio_y_a_los_demas_componentes_pintados(Type queLanza)
+    {
+        Services.AddSingleton(new ComponenteDeInicio(queLanza, 10));
         Services.AddSingleton(new ComponenteDeInicio(typeof(SondaDeInicio), 20));
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         Services.AddSingleton<IAlertaOperativa>(new AlertaMudaDeInicio());
 
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
 
-        cut.FindAll("[data-limite-errores]").Should().HaveCount(1, "solo el componente caído se sustituye por el aviso de región");
+        cut.WaitForAssertion(() => cut.FindAll("[data-limite-errores]").Should().HaveCount(1, "solo el componente caído se sustituye por el aviso de región"));
         cut.FindAll(".sonda-de-inicio").Should().ContainSingle("el componente siguiente sigue pintado");
         cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("el resto del Inicio sigue pintado");
     }
 
     [Fact]
-    public void Los_componentes_registrados_se_pintan_por_Orden_y_sin_registrados_el_Inicio_no_pinta_nada_mas()
+    public void Sin_componentes_registrados_el_Inicio_no_pinta_nada_mas()
     {
-        var sin = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
-        sin.FindAll(".sonda-de-inicio").Should().BeEmpty("control: sin registrados no hay nada que pintar");
+        var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
+
+        cut.FindAll(".dashboard-resumen").Should().NotBeEmpty("control positivo: el Inicio se pintó");
+        cut.FindAll("[data-limite-errores]").Should().BeEmpty();
     }
 
     [Fact]
-    public void Los_componentes_registrados_se_pintan_de_menor_a_mayor_Orden_con_independencia_del_registro()
+    public void Los_componentes_registrados_se_pintan_de_menor_a_mayor_Orden_y_a_igual_Orden_en_el_de_registro()
     {
         Services.AddSingleton(new ComponenteDeInicio(typeof(SondaDeInicio), 20));
         Services.AddSingleton(new ComponenteDeInicio(typeof(OtraSondaDeInicio), 5));
+        Services.AddSingleton(new ComponenteDeInicio(typeof(TerceraSondaDeInicio), 20));
 
         var cut = Renderizar(new MediadorDeInicio { Kpis = KpisACero() with { TrabajadoresActivos = 1 } });
 
-        cut.FindAll(".sonda-de-inicio, .otra-sonda-de-inicio").Select(e => e.ClassList.First())
-            .Should().Equal("otra-sonda-de-inicio", "sonda-de-inicio");
+        cut.FindAll(".sonda-de-inicio, .otra-sonda-de-inicio, .tercera-sonda-de-inicio").Select(e => e.ClassList.First())
+            .Should().Equal("otra-sonda-de-inicio", "sonda-de-inicio", "tercera-sonda-de-inicio");
     }
 
+    private sealed class SondaQueLanzaTrasUnAwait : ComponentBase
+    {
+        protected override async Task OnInitializedAsync()
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("componente caído tras un await (simulado)");
+        }
+    }
+
+    private sealed class TerceraSondaDeInicio : ComponentBase
+    {
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder b)
+        {
+            b.OpenElement(0, "p");
+            b.AddAttribute(1, "class", "tercera-sonda-de-inicio");
+            b.CloseElement();
+        }
+    }
     private sealed class OtraSondaDeInicio : ComponentBase
     {
         protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder b)

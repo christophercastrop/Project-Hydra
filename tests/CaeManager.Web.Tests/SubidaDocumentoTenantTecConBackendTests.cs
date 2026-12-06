@@ -31,7 +31,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
-        // Requerimientos engancha el aviso de contrato nuevo; sin backend no pinta nada y no estorba a las pruebas de la lista.
+        // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
         Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 

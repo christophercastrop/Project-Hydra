@@ -8,6 +8,8 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisos
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Web.Components.Inicio;
+using CaeManager.Web.Features.Inbound;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -37,8 +39,14 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         Services.AddLogging();
     }
 
-    private AvisoContratoTenantTecConBackend Adaptador(MediatorFalso mediador) =>
-        new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+    private AvisoContratoTenantTecConBackend Adaptador(MediatorFalso mediador, bool participanteTec = true) =>
+        new(mediador, new PuertaTec(participanteTec), Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+
+    private sealed class PuertaTec(bool participanteTec) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(participanteTec && capacidad == CapacidadInbound.ParticipanteTec);
+    }
 
     private static AvisoContratoNuevoDto Dto(Guid tce, string? nombre, params ContratoAvisoDto[] contratos) => new(tce, nombre, contratos);
 
@@ -77,6 +85,31 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
 
         avisos[1].Cliente.Should().NotBeNullOrWhiteSpace("un Tenant TCE sin razón social única sale con el texto neutro");
         avisos[1].Vigencia.Should().Be("Desde el 15/12/2026");
+    }
+
+    [Fact]
+    public async Task Sin_ParticipanteTec_no_pregunta_a_la_Query_y_devuelve_sin_avisos()
+    {
+        // El Inicio monta el aviso para todos los usuarios: quien no es Administrador del lado TEC no debe provocar un fallo
+        // SinCapacidad por carga (LoggingBehavior lo cuenta en la ventana de salud operativa).
+        var mediador = new MediatorFalso { Avisos = [Dto(Tce, "Logística Delta Sur S.A.", Contrato(Guid.NewGuid(), "Planta Norte", new DateOnly(2026, 12, 1), null))] };
+
+        (await Adaptador(mediador, participanteTec: false).PendientesAsync()).Should().BeEmpty();
+        mediador.Lecturas.Should().Be(0, "sin la capacidad ni se pregunta");
+
+        (await Adaptador(mediador).PendientesAsync()).Should().ContainSingle("control positivo: con la capacidad sí se pregunta");
+        mediador.Lecturas.Should().Be(1);
+    }
+
+    [Fact]
+    public void El_aviso_se_registra_como_componente_del_Inicio_de_Inbound()
+    {
+        var servicios = new ServiceCollection();
+
+        InboundServicios.Registrar(servicios);
+
+        servicios.Where(d => d.ServiceType == typeof(ComponenteDeInicio)).Select(d => d.ImplementationInstance).OfType<ComponenteDeInicio>()
+            .Should().ContainSingle(c => c.Componente == typeof(AvisoContratoNuevoAlInicio));
     }
 
     [Theory]
@@ -148,7 +181,7 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         Botones(dialogo).Should().Contain(["Más tarde", "Confirmar"]).And.NotContain("Rechazar");
     }
 
-    // ---- Aviso que engancha Requerimientos ----------------------------------------------------------------------------------
+    // ---- Aviso que engancha el Inicio ----------------------------------------------------------------------------------
 
     [Fact]
     public void Al_entrar_se_confirma_aviso_a_aviso_y_Mas_tarde_los_deja_para_la_proxima_vez()
@@ -221,11 +254,15 @@ public sealed class AvisoContratoTenantTecConBackendTests : BunitContext
         public Result<DecisionTenantTceDto> Resultado { get; init; } =
             Result.Exito(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 0));
         public List<object> Enviados { get; } = [];
+        public int Lecturas { get; private set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerAvisosContratoNuevoQuery)
+            {
+                Lecturas++;
                 return Task.FromResult((TResponse)(object)(Lectura ?? Result.Exito(Avisos)));
+            }
             Enviados.Add(request);
             return Task.FromResult((TResponse)(object)Resultado);
         }

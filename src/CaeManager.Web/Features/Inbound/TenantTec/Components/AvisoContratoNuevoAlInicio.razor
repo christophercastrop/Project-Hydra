@@ -13,7 +13,7 @@
    confirmación con éxito el modal no guarda estado propio (_error vuelve a null y _enviando se libera). *@
 @if (_indice < _pendientes.Count)
 {
-    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@_visible"VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
+    <AvisoContratoNuevo Aviso="_pendientes[_indice]" Visible="@_visible" VisibleChanged="AlCambiarVisible" OnConfirmado="AlConfirmar" />
 }
 
 @code {

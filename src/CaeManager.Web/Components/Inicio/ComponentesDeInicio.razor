@@ -2,10 +2,15 @@
 
 @* Pinta los componentes que los módulos registran para el Inicio (ComponenteDeInicio). Cada uno va dentro de su propio
    LimiteDeErrores: uno que lanza al pintar o al cargar se sustituye por el aviso de región y no tumba el resto del Inicio.
-   Sin ningún componente registrado no pinta nada. OrderBy es estable: a igual Orden, el de registro. *@
-@foreach (var componente in Registrados.OrderBy(c => c.Orden))
+   Sin ningún componente registrado no pinta nada. OrderBy es estable: a igual Orden, el de registro. Solo con el circuito interactivo:
+   Inicio se prerenderiza, y un componente pintado en estático lanzaría sus lecturas dos veces y enseñaría (el aviso, un Modal) botones
+   que no responden hasta que conecta el circuito. *@
+@if (RendererInfo.IsInteractive)
 {
-    <LimiteDeErrores>
-        <DynamicComponent Type="componente.Componente" />
-    </LimiteDeErrores>
+    @foreach (var componente in Registrados.OrderBy(c => c.Orden))
+    {
+        <LimiteDeErrores>
+            <DynamicComponent Type="componente.Componente" />
+        </LimiteDeErrores>
+    }
 }
