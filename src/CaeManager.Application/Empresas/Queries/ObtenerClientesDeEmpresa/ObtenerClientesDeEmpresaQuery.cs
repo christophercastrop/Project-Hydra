@@ -20,7 +20,7 @@ public record ClienteDeEmpresaDto(Guid Id, string RazonSocial, string? Cif);
 /// Antes de REC-153, un usuario del portal con el rol <c>Cliente</c> podía verla con solo tener
 /// la Empresa en su alcance de lectura. Devuelve solo los Clientes empresariales vigentes
 /// visibles para el usuario, con el mismo criterio que <c>EditarEmpresaCommand</c>.
-/// Con acceso total, <c>ObtenerClienteIdsVisiblesAsync</c> devuelve <c>null</c> y el discriminador
+/// Con acceso total, <c>ClientesEmpresarialesVisiblesAsync</c> devuelve <c>null</c> y el discriminador
 /// legacy <c>EsCritico != null</c> es el único filtro de tipo. Así se evita listar como Cliente
 /// empresarial a la Empresa propia que figura como contraparte de una Empresa subcontratista
 /// en la Relación Empresarial.
@@ -35,7 +35,7 @@ public class ObtenerClientesDeEmpresaQueryHandler(IEmpresasQueryContext empresas
             return [];
 
         var clientes = ClientesVigentesDeEmpresas.De(empresasContext, [request.EmpresaId]);
-        var clientesVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
         if (clientesVisibles is not null)
             clientes = clientes.Where(c => clientesVisibles.Contains(c.ClienteEmpresarialId));
 
@@ -60,7 +60,7 @@ internal sealed class ClienteVigenteDeEmpresa
 /// y la contraparte es un Cliente empresarial (<c>EsCritico != null</c>). Se usa en la pestaña
 /// «Clientes» de Empresa 360 y en el filtro y la agrupación «Por Cliente» de /empresas
 /// (<c>ObtenerEmpresasQueryHandler</c>). El llamador aplica el alcance de GESTIÓN de las Empresas
-/// (REC-153) y acota los Clientes empresariales con <c>ObtenerClienteIdsVisiblesAsync</c>.
+/// (REC-153) y acota los Clientes empresariales con <c>ClientesEmpresarialesVisiblesAsync</c>.
 /// La proyección usa una clase con inicializador para que EF pueda ordenar después.
 /// </summary>
 internal static class ClientesVigentesDeEmpresas
