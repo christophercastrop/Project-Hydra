@@ -6,11 +6,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.Requisitos;
 
 /// <summary>
-/// Las plantillas que alcanzan a un contrato de acceso, con el criterio de la resolución por capas
-/// (<c>ValoradorRequisitoInbound.CapasDeAsync</c>): una plantilla activa, la de su Centro, la de exigencias de su Cliente
+/// Las plantillas que alcanzan a un contrato de acceso: una plantilla activa, la de su Centro, la de exigencias de su Cliente
 /// empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Una Actividad anulada no cuenta, porque no
-/// vale ningún día; una cerrada con último día sí (criterio de L3). Es el único sitio de Application con este criterio: lo
-/// usan los ajustes de requisito y el «No aplica» (B-16).
+/// vale ningún día; una cerrada con último día sí, en cualquier fecha (criterio de L3): a diferencia de la resolución por capas
+/// (<c>ValoradorRequisitoInbound.CapasDeAsync</c>), no mira si la Actividad vale hoy. Lo usan los ajustes de requisito y el «No aplica» (B-16); la resolución por capas
+/// conserva su propia copia (ver el atajo de abajo).
 /// </summary>
 internal static class PlantillasQueAlcanzanContrato
 {

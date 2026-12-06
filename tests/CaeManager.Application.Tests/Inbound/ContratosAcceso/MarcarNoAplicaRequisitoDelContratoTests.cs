@@ -169,7 +169,44 @@ public class MarcarNoAplicaRequisitoDelContratoTests
     }
 
     [Fact]
-    public async Task Marcar_fuera_de_cartera_un_requisito_que_alcanza_al_contrato_responde_no_encontrado_sin_guardar()
+    public async Task Marcar_un_requisito_de_un_riesgo_Validado_de_otro_contrato_responde_como_si_no_existiera()
+    {
+        // El riesgo lo tiene Validado otro contrato del mismo Tenant, no este.
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        var riesgo = RiesgoContrato.Proponer(otro.Id, _altura, _usuario);
+        riesgo.Validar(_usuario, Ahora.UtcDateTime);
+        _contratosConsulta.ListaRiesgos.Add(riesgo);
+        var requisito = Requisito(PlantillaRequisitos.ParaRiesgo(_altura));
+
+        var resultado = await Marcar().Handle(Peticion(requisito), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Marcar_un_requisito_de_vehiculo_o_maquina_de_una_plantilla_que_alcanza_al_contrato_se_admite()
+    {
+        // B-16 admite el «No aplica» sobre un vehículo o máquina: Marcar no excluye esa Entidad, a diferencia de los ajustes.
+        var plataforma = new TipoDocumento("Inspección periódica de la plataforma elevadora", 12, aplicaVencimientoAutomatico: true,
+            orden: 2, AmbitoAplicacion.Vehiculo);
+        var plantilla = PlantillaRequisitos.ParaCentro(_centro);
+        var requisito = plantilla.AnadirRequisito(plataforma, new RequisitoBase("b16c-vehiculo", "Base vehículo", "Convenio", NivelExigencia.N2),
+            new AtributosRequisito(
+                OrigenRequisito.Convenio, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        _plantillas.Plantillas.Add(plantilla);
+        requisito.Entidad.Should().Be(EntidadRequisito.VehiculoOMaquina);
+        var maquina = Guid.NewGuid();
+
+        var resultado = await Marcar().Handle(Peticion(requisito) with { SujetoId = maquina }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _plantillasConsulta.Excepciones.Should().ContainSingle().Which.SujetoId.Should().Be(maquina);
+    }
+
+    [Fact]
+    public async Task Marcar_sin_el_Cliente_empresarial_del_contrato_en_cartera_responde_no_encontrado_sin_guardar()
     {
         var requisito = Requisito(ConActividad(PlantillaRequisitos.ParaActividad(_soldadura)));
         var fueraDeCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]);
