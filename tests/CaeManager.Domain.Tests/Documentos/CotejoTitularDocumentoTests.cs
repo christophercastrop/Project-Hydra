@@ -80,11 +80,14 @@ public class CotejoTitularDocumentoTests
     public void Apellidos_delante_con_nombre_de_pila_compuesto_coincide() =>
         CotejoTitularDocumento.Cotejar("GARCIA LOPEZ, MARIA JOSE", "María José García López", null).Should().Be(ResultadoCotejoNombreTitular.Coincide);
 
-    /// <summary>El alias también exige el orden.</summary>
+    /// <summary>
+    /// El alias también exige el orden. «Luis Pablo Pérez» no es ningún giro de «Pablo Luis Pérez» («Pérez Pablo Luis» sí
+    /// lo sería: es la forma con el apellido delante).
+    /// </summary>
     [Fact]
     public void El_alias_en_otro_orden_no_coincide()
     {
-        CotejoTitularDocumento.Cotejar("Pérez Pablo Luis", "Pablo Ejemplo Pérez", "Pablo Luis Pérez").Should().Be(ResultadoCotejoNombreTitular.NoCoincide);
+        CotejoTitularDocumento.Cotejar("Luis Pablo Pérez", "Pablo Ejemplo Pérez", "Pablo Luis Pérez").Should().Be(ResultadoCotejoNombreTitular.NoCoincide);
         CotejoTitularDocumento.Cotejar("PEREZ, PABLO LUIS", "Pablo Ejemplo Pérez", "Pablo Luis Pérez")
             .Should().Be(ResultadoCotejoNombreTitular.Coincide, "control positivo: el alias con los apellidos delante sí coincide");
     }
