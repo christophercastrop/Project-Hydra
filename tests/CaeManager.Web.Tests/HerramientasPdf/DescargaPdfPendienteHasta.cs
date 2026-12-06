@@ -41,9 +41,11 @@ internal sealed class DescargaPdfPendienteHasta : IJSRuntime
         InvokeAsync<TValue>(identifier, CancellationToken.None, args);
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-        identifier == "import" && args is [ModuloDescarga]
-            ? new ValueTask<TValue>((TValue)(object)new Modulo(this))
-            : _resto.InvokeAsync<TValue>(identifier, cancellationToken, args);
+        identifier != "import" || args is not [ModuloDescarga]
+            ? _resto.InvokeAsync<TValue>(identifier, cancellationToken, args)
+            : cancellationToken.IsCancellationRequested
+                ? ValueTask.FromCanceled<TValue>(cancellationToken) // como Blazor: un import con el token ya cancelado no llega al módulo
+                : new ValueTask<TValue>((TValue)(object)new Modulo(this));
 
     private sealed class Modulo(DescargaPdfPendienteHasta descarga) : IJSObjectReference
     {
