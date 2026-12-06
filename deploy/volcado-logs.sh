@@ -18,17 +18,19 @@
 #   y su stderr) en $DIR_VOLCADOS/<fecha UTC>-<etiqueta>-XXXXXX.log, con
 #   permisos 0600 dentro de un directorio 0700 del usuario que lo ejecuta (root
 #   en el VPS). Cada `docker logs` tiene un techo de $VOLCADO_TECHO_S segundos:
-#   quien llama tiene tomado el cerrojo de despliegue. Si el volcado quedó
-#   completo, conserva los $VOLCADOS_RETENIDOS más recientes y borra el resto
-#   (solo ficheros regulares con la forma de nombre de este guion, sin bajar a
-#   subdirectorios). Por su stdout sale SOLO la ruta y cómo leerla, o un aviso
-#   de que no se pudo guardar; nunca una línea de los logs.
+#   quien llama tiene tomado el cerrojo de despliegue. Conserva el volcado
+#   actual y los anteriores más recientes hasta $VOLCADOS_RETENIDOS en total,
+#   incluidos los incompletos (solo ficheros regulares con la forma de nombre
+#   de este guion, sin bajar a subdirectorios). Por su stdout sale SOLO la ruta,
+#   cómo leerla y un aviso si quedó incompleto o no se pudo guardar; nunca una
+#   línea de los logs.
 #
 #   Siempre sale con 0: quien llama ya está fallando y un volcado que no se
 #   pudo escribir no debe cambiar su resultado.
 #
 # Variables (con sus valores reales por defecto; los tests las sustituyen):
 # DIR_VOLCADOS, VOLCADOS_RETENIDOS, VOLCADO_LINEAS, VOLCADO_TECHO_S.
+# VOLCADO_LISTADO_INCOMPLETO=1 indica que quien llama no pudo listar los contenedores.
 
 set +e
 set -uo pipefail
@@ -82,6 +84,7 @@ preparar_directorio() {
 
 volcar_logs_en_vps() {
     local etiqueta="${1:-sin-etiqueta}" fichero contenedor completo=1
+    [ "${VOLCADO_LISTADO_INCOMPLETO:-0}" = 1 ] && completo=0
     [ "$#" -gt 0 ] && shift
     etiqueta="${etiqueta//[^A-Za-z0-9._-]/_}"
     VOLCADOS_RETENIDOS="$(entero_positivo "$VOLCADOS_RETENIDOS" 20)"
@@ -112,11 +115,11 @@ volcar_logs_en_vps() {
         } >> "$fichero" 2>&1 < /dev/null; } 2>/dev/null || completo=0
     done
 
+    rotar_volcados "$fichero"
     if [ "$completo" = 1 ]; then
-        rotar_volcados "$fichero"
         echo "Logs de los contenedores guardados en el VPS, fuera de este log: $fichero (permisos 0600). Para leerlos: ssh al VPS y less $fichero"
     else
-        echo "El volcado de los logs de los contenedores quedó INCOMPLETO (¿disco lleno?) en el VPS: $fichero (permisos 0600). No se ha rotado ningún volcado anterior. Para leerlo: ssh al VPS y less $fichero"
+        echo "El volcado de los logs de los contenedores quedó INCOMPLETO en el VPS: $fichero (permisos 0600). Para leerlo: ssh al VPS y less $fichero"
     fi
     return 0
 }

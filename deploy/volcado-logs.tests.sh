@@ -88,6 +88,15 @@ comprobar "docker logs va bajo timeout, con SIGKILL de respaldo" 1 "$(grep -cE '
 comprobar "ninguna línea de los logs sale por la salida" 0 "$(centinelas "$salida")"
 comprobar "la salida da la ruta y cómo leerla" si "$(dice "$f (permisos 0600). Para leerlos: ssh al VPS y less $f" "$salida")"
 
+echo "volcado-logs.sh: valores por defecto"
+comprobar "por defecto, el directorio es /var/log/talveg/despliegues" /var/log/talveg/despliegues \
+  "$(env -u DIR_VOLCADOS bash -c 'source "$1"; printf "%s\n" "$DIR_VOLCADOS"' _ "$GUION_VOLCADO")"
+D14="$TMP/v14"; mkdir -p "$D14"
+for i in {01..20}; do : > "$D14/20200101T000000Z-viejo-aaaa$i.log"; done
+env -u VOLCADOS_RETENIDOS DIR_VOLCADOS="$D14" bash "$GUION_VOLCADO" nuevo c > /dev/null 2>&1
+comprobar "por defecto, se retienen 20 volcados, incluido el nuevo" "20 1" \
+  "$(volcados "$D14" | wc -l | tr -d ' ') $(volcados "$D14" | grep -c -- '-nuevo-')"
+
 echo "volcado-logs.sh: directorio existente con permisos abiertos"
 D2="$TMP/v2"; mkdir -p "$D2"; chmod 755 "$D2"
 salida="$(DIR_VOLCADOS="$D2" bash "$GUION_VOLCADO" staging-abc x 2>&1)"
@@ -115,17 +124,18 @@ comprobar "directorio imposible: sale con 0, sin centinelas y avisando" "0 0 si"
 
 echo "volcado-logs.sh: escritura fallida a mitad"
 if [ "$(id -u)" != 0 ]; then
-  D6="$TMP/v6"; mkdir -p "$D6"; : > "$D6/20200101T000000Z-viejo-aaaaaa.log"
-  salida="$(ROMPER_VOLCADO=1 DIR_VOLCADOS="$D6" VOLCADOS_RETENIDOS=1 bash "$GUION_VOLCADO" e c1 c2 2>&1)"; codigo=$?
-  comprobar "lo anuncia como INCOMPLETO, sin centinelas y sin rotar" "0 0 si si" \
-    "$codigo $(centinelas "$salida") $(dice "quedó INCOMPLETO" "$salida") $([ -f "$D6/20200101T000000Z-viejo-aaaaaa.log" ] && echo si || echo no)"
+  salida="$(ROMPER_VOLCADO=1 DIR_VOLCADOS="$TMP/v6" bash "$GUION_VOLCADO" e c1 c2 2>&1)"; codigo=$?
+  comprobar "lo anuncia como INCOMPLETO, sin centinelas" "0 0 si" \
+    "$codigo $(centinelas "$salida") $(dice "quedó INCOMPLETO" "$salida")"
 else
   echo "  (se omite: como root, chmod 000 no impide escribir)"
 fi
 D12="$TMP/v12"; mkdir -p "$D12"; : > "$D12/20200101T000000Z-viejo-aaaaaa.log"
 salida="$(LOGS_FALLA=1 DIR_VOLCADOS="$D12" VOLCADOS_RETENIDOS=1 bash "$GUION_VOLCADO" e c1 2>&1)"; codigo=$?
-comprobar "un docker logs que falla deja el volcado INCOMPLETO y sin rotar" "0 0 si si" \
-  "$codigo $(centinelas "$salida") $(dice "quedó INCOMPLETO" "$salida") $([ -f "$D12/20200101T000000Z-viejo-aaaaaa.log" ] && echo si || echo no)"
+comprobar "un docker logs que falla deja el volcado INCOMPLETO" "0 0 si" \
+  "$codigo $(centinelas "$salida") $(dice "quedó INCOMPLETO" "$salida")"
+comprobar "un volcado incompleto rota los antiguos y conserva el actual" "1 1" \
+  "$(volcados "$D12" | wc -l | tr -d ' ') $(volcados "$D12" | grep -c -- '-e-')"
 
 echo "volcado-logs.sh: rotación acotada al directorio"
 D4="$TMP/v4"; mkdir -p "$D4/sub"
@@ -174,9 +184,11 @@ comprobar "un extra que ya es del proyecto no se vuelca dos veces" 3 "$(grep -c 
 D8="$TMP/v8"; informar "$D8" "caemanager-caddy" IDS_PROYECTO="caemanager-staging-db"
 comprobar "staging: el Caddy compartido, de otro proyecto, también se vuelca" "1 1" \
   "$(grep -c '^LINEA_DE_LOG_CENTINELA caemanager-staging-db ' "$(volcados "$D8" | head -1)" 2>/dev/null) $(grep -c '^LINEA_DE_LOG_CENTINELA caemanager-caddy ' "$(volcados "$D8" | head -1)" 2>/dev/null)"
-informar "$TMP/v9" "" PS_FALLA=1
+informar "$TMP/v9" "caemanager-caddy" PS_FALLA=1
 comprobar "un error de Compose (puede citar el .env) no sale; se avisa y se sigue" "0 0 si" \
   "$codigo $(centinelas "$salida") $(dice "docker compose ps falló" "$salida")"
+comprobar "un listado fallido de Compose deja el volcado INCOMPLETO aunque se vuelque el extra" "si 1" \
+  "$(dice "quedó INCOMPLETO" "$salida") $(grep -c '^LINEA_DE_LOG_CENTINELA caemanager-caddy ' "$(volcados "$TMP/v9" | head -1)" 2>/dev/null)"
 informar "$TMP/v10" "no-existe"
 comprobar "un contenedor que no se puede inspeccionar no imprime el error de docker y se vuelca igual" "0 si 1" \
   "$(centinelas "$salida") $(dice "no-existe: no se pudo inspeccionar" "$salida") $(grep -c '^LINEA_DE_LOG_CENTINELA no-existe ' "$(volcados "$TMP/v10" | head -1)" 2>/dev/null)"
@@ -198,18 +210,33 @@ echo "la clase entera: nada de lo que corre en el VPS o abre SSH escribe logs, .
 # workflow, y los dos workflows que abren SSH. Fuera de líneas de comentario,
 # no puede aparecer ninguna forma de `docker … logs`, `journalctl`, los logs
 # en disco de Docker, `cat` de un .env, `set -x`/xtrace, ni `env`/`printenv`
-# sin argumentos. Excepciones: dos textos que solo nombran la orden (tabla de
-# la PR). volcado-logs.sh es la única excepción de fichero: escribe al suyo.
+# sin argumentos. Las excepciones se comparan con la línea ya unida.
+# volcado-logs.sh es la única excepción de fichero: escribe al suyo.
 EXCEPCIONES_CLASE="$TMP/excepciones"
 cat > "$EXCEPCIONES_CLASE" <<'EOF'
         echo "Drenaje de $contenedor lanzado (máx. ${max} s): journalctl -u $(unidad_drenaje "$entorno")"
             recargar_caddy || echo "::warning::tampoco se pudo recargar Caddy con las ranuras anteriores: revisa 'docker logs $CONTENEDOR_CADDY'." >&2
-            || detener "no se pudo recargar Caddy con las ranuras de $entorno: revisa 'docker logs caemanager-caddy'."
+        bash "$RELEVO_APP" recargar "$entorno" < /dev/null             || detener "no se pudo recargar Caddy con las ranuras de $entorno: revisa 'docker logs caemanager-caddy'."
     elif ! MOTIVO_MUESTREO="$(evaluar_cierre "$(cat "$DIR_SALIDA/muestreo.log" 2>/dev/null)" "$SEGUNDOS_MUESTREO" "$INTERVALO_MUESTREO_S" "$BASE_S" pleno)"; then
 EOF
 guarda_clase() {
   local linea contenido
-  grep -nHiE '(docker[^#]*[[:space:]]logs([[:space:]]|$)|journalctl|/var/lib/docker/containers|(^|[[:space:];&|(])(cat|tail|head|less|more|zcat)[[:space:]][^|;&]*\.(env|log)([^A-Za-z0-9]|$)|set[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*x|xtrace|(^|[[:space:];&|(])(env|printenv)[[:space:]]*($|[|;&>)]))' "$@" 2>/dev/null \
+  # Une las continuaciones antes de buscar, conservando el número de la primera línea.
+  awk '
+    function emitir() {
+      if (tolower(contenido) ~ /(docker[^#]*[[:space:]]logs([[:space:]]|$)|journalctl|\/var\/lib\/docker\/containers|(^|[[:space:];&|(])(cat|tail|head|less|more|zcat)[[:space:]][^|;&]*\.(env|log)([^A-Za-z0-9]|$)|set[[:space:]]+(-[a-z]+[[:space:]]+)*-[a-z]*x|xtrace|(^|[[:space:];&|(])(env|printenv)[[:space:]]*($|[|;&>)]))/)
+        print archivo ":" inicio ":" contenido
+      inicio = 0
+    }
+    FNR == 1 && inicio { emitir() }
+    { sub(/\r$/, "") }
+    !inicio && /^[[:space:]]*#/ { next }
+    !inicio { archivo = FILENAME; inicio = FNR; contenido = "" }
+    { contenido = contenido $0 }
+    /(^|[^\\])(\\\\)*\\$/ { sub(/\\$/, "", contenido); next }
+    { emitir() }
+    END { if (inicio) emitir() }
+  ' "$@" 2>/dev/null \
     | while IFS= read -r linea; do
         contenido="${linea#*:}"; contenido="${contenido#*:}"
         [[ "$contenido" =~ ^[[:space:]]*# ]] && continue
@@ -236,9 +263,11 @@ cat > "$TMP/control.sh" <<'EOF'
   set -e -x
   tail -n 50 /var/log/talveg-drenaje-produccion.log
   echo "revisa 'docker logs x'"; docker logs app >&2
-  # docker logs en un comentario no cuenta
+  # docker logs en un comentario no cuenta aunque acabe en \
+  docker \
+    logs x
 EOF
-comprobar "control positivo: la guarda ve las 13 formas prohibidas y no el comentario" 13 \
+comprobar "control positivo: la guarda ve las 14 formas prohibidas, incluida la continuación, y no el comentario" 14 \
   "$(guarda_clase "$TMP/control.sh" | wc -l | tr -d ' ')"
 comprobar "ningún fichero de la clase las usa" "" "$(guarda_clase "${GUIONES[@]}")"
 comprobar "en volcado-logs.sh, docker logs solo dentro del bloque redirigido al fichero" 1 \
@@ -267,6 +296,14 @@ if [ -z "${VOLCADO_GUION_PRUEBA:-}" ] && [ -z "${CI_DEPLOY_PRUEBA:-}" ]; then
     's#^    umask 077$#    umask 022#' VOLCADO_GUION_PRUEBA "el directorio es 0700, también el padre que no existía"
   mutar "la rotación borra todo" "$AQUI/volcado-logs.sh" \
     's#tail -n "+\$VOLCADOS_RETENIDOS"#tail -n +1#' VOLCADO_GUION_PRUEBA "conserva los 3 más recientes, el nuevo incluido"
+  mutar "la rotación solo se hace si el volcado está completo" "$AQUI/volcado-logs.sh" \
+    's#^    rotar_volcados "\$fichero"$#    [ "$completo" = 1 ] \&\& rotar_volcados "$fichero"#' \
+    VOLCADO_GUION_PRUEBA "un volcado incompleto rota los antiguos y conserva el actual"
+  mutar "cambia el directorio por defecto" "$AQUI/volcado-logs.sh" \
+    's#/var/log/talveg/despliegues#/var/log/talveg/otro#g' VOLCADO_GUION_PRUEBA "por defecto, el directorio es /var/log/talveg/despliegues"
+  mutar "cambia la retención por defecto" "$AQUI/volcado-logs.sh" \
+    's#^VOLCADOS_RETENIDOS=.*#VOLCADOS_RETENIDOS="${VOLCADOS_RETENIDOS:-19}"#' \
+    VOLCADO_GUION_PRUEBA "por defecto, se retienen 20 volcados, incluido el nuevo"
   mutar "el actual no cuenta entre los retenidos (reloj atrasado: quedan 4)" "$AQUI/volcado-logs.sh" \
     's#^        | grep -vxF -- "\${actual\#\#\*/}" \\$#        | cat \\#' VOLCADO_GUION_PRUEBA "con el reloj atrasado se conservan exactamente 3"
   mutar "un docker logs fallido se da por bueno" "$AQUI/volcado-logs.sh" \
@@ -284,8 +321,10 @@ if [ -z "${VOLCADO_GUION_PRUEBA:-}" ] && [ -z "${CI_DEPLOY_PRUEBA:-}" ]; then
   mutar "una escritura fallida se anuncia como completa" "$AQUI/volcado-logs.sh" \
     's#^    if \[ "\$completo" = 1 \]; then$#    if true; then#' VOLCADO_GUION_PRUEBA "lo anuncia como INCOMPLETO"
   mutar "ci-deploy vuelve a volcar docker logs al stderr" "$FUENTE_CI_DEPLOY" \
-    's#^    bash "\$VOLCADO_LOGS_GUION" "\$etiqueta" \$nombres < /dev/null >&2 \\$#    for n in $nombres; do docker logs --tail 300 "$n" >\&2; done; true \\#' \
+    's#^    VOLCADO_LISTADO_INCOMPLETO="\$listado_incompleto" bash "\$VOLCADO_LOGS_GUION" "\$etiqueta" \$nombres < /dev/null >&2 \\$#    for n in $nombres; do docker logs --tail 300 "$n" >\&2; done; true \\#' \
     CI_DEPLOY_PRUEBA "ninguna línea de docker logs en la salida"
+  mutar "ci-deploy da por completo el listado fallido" "$FUENTE_CI_DEPLOY" \
+    '/^        listado_incompleto=1$/d' CI_DEPLOY_PRUEBA "un listado fallido de Compose deja el volcado INCOMPLETO aunque se vuelque el extra"
   mutar "ci-deploy deja pasar el error de Compose" "$FUENTE_CI_DEPLOY" \
     's#docker compose "\$@" ps -a -q 2>/dev/null)#docker compose "$@" ps -a -q)#' \
     CI_DEPLOY_PRUEBA "un error de Compose (puede citar el .env) no sale"

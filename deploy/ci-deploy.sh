@@ -1026,12 +1026,13 @@ TECHO_DIAGNOSTICO_S="${TECHO_DIAGNOSTICO_S:-30}"
 # también se vuelcan (el Caddy compartido, en staging; separados por espacios)
 # y los argumentos de `docker compose`.
 informar_relevo_fallido() {
-    local etiqueta="$1" extra="$2" ids id linea nombre nombres=""
+    local etiqueta="$1" extra="$2" ids id linea nombre nombres="" listado_incompleto=0
     shift 2
     echo "=== Relevo fallido — estado de los contenedores ===" >&2
     if ! ids="$(timeout -k 10 "$TECHO_DIAGNOSTICO_S" docker compose "$@" ps -a -q 2>/dev/null)"; then
         echo "(docker compose ps falló o superó ${TECHO_DIAGNOSTICO_S} s; su error no se imprime porque puede citar el .env)" >&2
         ids=""
+        listado_incompleto=1
     fi
     # Sin comillas a propósito: un id o nombre por palabra, ninguno con espacios.
     # Un contenedor que no se puede inspeccionar se vuelca igual, por su id.
@@ -1049,7 +1050,7 @@ informar_relevo_fallido() {
         case " $nombres " in *" $nombre "*) ;; *) nombres="$nombres $nombre" ;; esac
     done
     # shellcheck disable=SC2086
-    bash "$VOLCADO_LOGS_GUION" "$etiqueta" $nombres < /dev/null >&2 \
+    VOLCADO_LISTADO_INCOMPLETO="$listado_incompleto" bash "$VOLCADO_LOGS_GUION" "$etiqueta" $nombres < /dev/null >&2 \
         || echo "No se pudo ejecutar $VOLCADO_LOGS_GUION: los logs de los contenedores no se han guardado, y tampoco se imprimen aquí." >&2
     return 0
 }
