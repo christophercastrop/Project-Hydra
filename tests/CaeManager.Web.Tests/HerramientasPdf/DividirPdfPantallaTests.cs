@@ -350,7 +350,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
             await Task.Delay(20);
         _presupuesto.Reservado.Should().Be(0, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
         pendiente.Invocations.Should().ContainSingle()
-            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
+            .Which.CancellationToken.Should().Match<CancellationToken?>(t => t != null && t.Value.IsCancellationRequested, "la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
     }
 
     [Fact]

@@ -587,7 +587,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1);
         descarga.Invocations.Should().ContainSingle("la descarga empezó y nunca terminó")
-            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina por el corte de la pantalla");
+            .Which.CancellationToken.Should().Match<CancellationToken?>(t => t != null && t.Value.IsCancellationRequested, "la llamada pendiente termina por el corte de la pantalla");
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
     }
 
@@ -608,7 +608,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
         descarga.Invocations.Should().ContainSingle()
-            .Which.CancellationToken.IsCancellationRequested.Should().BeTrue("la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
+            .Which.CancellationToken.Should().Match<CancellationToken?>(t => t != null && t.Value.IsCancellationRequested, "la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
     }
 
     [Fact]
