@@ -121,6 +121,33 @@ public class ResolverDeteccionAusenteCommandHandlerTests
         resultado.Error.Codigo.Should().Be("Deteccion.YaResuelta");
     }
 
+    [Fact]
+    public async Task Una_deteccion_resuelta_fuera_de_cartera_responde_como_una_inexistente()
+    {
+        var empresaId = Guid.NewGuid();
+        var trabajador = Trabajador.DeEmpresa(empresaId, "Pedro", "Gomez Ruiz", "77189989B");
+        var deteccion = DeteccionTrabajador.Ausente(Guid.NewGuid(), empresaId, trabajador.Id, trabajador.Nombre, trabajador.Apellidos, trabajador.Dni!);
+        deteccion.Resolver("Mantenido");
+        var deteccionRepositorio = new DeteccionTrabajadorRepositorioFalso();
+        deteccionRepositorio.Agregar(deteccion);
+        var trabajadorRepositorio = new TrabajadorRepositorioFalso();
+        trabajadorRepositorio.Agregar(trabajador);
+        var unitOfWork = new UnitOfWorkFalso();
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: [Guid.NewGuid()]);
+        var handler = new ResolverDeteccionAusenteCommandHandler(deteccionRepositorio, trabajadorRepositorio,
+            new AsignacionRepositorioFalso(), alcance, new CurrentUserServiceFalso(Guid.NewGuid()), unitOfWork);
+
+        var fueraDeCartera = await handler.Handle(new ResolverDeteccionAusenteCommand(deteccion.Id, Desactivar: true), CancellationToken.None);
+        var inexistente = await handler.Handle(new ResolverDeteccionAusenteCommand(Guid.NewGuid(), Desactivar: true), CancellationToken.None);
+
+        inexistente.Error.Codigo.Should().Be("Deteccion.NoEncontrada");
+        fueraDeCartera.Error.Should().Be(inexistente.Error);
+        deteccion.Resuelta.Should().BeTrue();
+        deteccion.AccionTomada.Should().Be("Mantenido");
+        trabajador.EstaEliminado.Should().BeFalse();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     /// <summary>
     /// La rama que antes mentía. El repositorio real lee de un conjunto con el
     /// filtro global de borrado lógico, así que un trabajador ya dado de baja

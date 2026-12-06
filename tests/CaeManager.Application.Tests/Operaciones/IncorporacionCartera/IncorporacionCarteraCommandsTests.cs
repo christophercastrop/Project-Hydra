@@ -714,7 +714,6 @@ public class IncorporacionCarteraCommandsTests
     }
 
     [Theory]
-    [InlineData("GestorCae")]
     [InlineData("DireccionCae")]
     [InlineData("Consulta")]
     public async Task Nadie_mas_revoca_la_de_otro(string rol)
@@ -728,6 +727,25 @@ public class IncorporacionCarteraCommandsTests
         resultado.Error.Codigo.Should().Be("SolicitudCartera.SinPermiso");
         solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
         _catalogo.TenantsAlRetirar.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Revocar_la_incorporacion_aceptada_de_otro_Gestor_CAE_responde_como_si_no_existiera()
+    {
+        var solicitud = Aceptada();
+        var handler = Revocar(Como(Guid.NewGuid(), "GestorCae"));
+
+        var existente = await handler.Handle(new RevocarIncorporacionCarteraCommand(solicitud.Id), CancellationToken.None);
+        var inexistente = await handler.Handle(new RevocarIncorporacionCarteraCommand(Guid.NewGuid()), CancellationToken.None);
+
+        inexistente.Error.Codigo.Should().Be("SolicitudCartera.NoEncontrada");
+        existente.Error.Should().Be(inexistente.Error);
+        solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
+        solicitud.RevocadaPorUsuarioId.Should().BeNull();
+        _catalogo.CarterasVigentes.Should().Contain(solicitud.AsignacionCarteraId!.Value);
+        _catalogo.TenantsAlRetirar.Should().BeEmpty();
+        _catalogo.TenantsAlGuardar.Should().BeEmpty();
+        _notificaciones.Notificaciones.Should().BeEmpty();
     }
 
     [Fact]

@@ -54,14 +54,14 @@ public class ResolverDeteccionAusenteCommandHandler(
         if (deteccion is null || deteccion.Tipo != TipoDeteccion.Ausente || deteccion.TrabajadorExistenteId is null)
             return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.NoEncontrada", "No encontramos esta detección."));
 
-        if (deteccion.Resuelta)
-            return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.YaResuelta", "Esta detección ya fue gestionada."));
-
         // Defensa en profundidad (REC-149): inalcanzable para el rol Cliente
         // vía AutorizacionEscrituraBehavior; alcance de gestión como segunda
         // barrera independiente.
         if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(deteccion.EmpresaId, cancellationToken))
             return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.NoEncontrada", "No encontramos esta detección."));
+
+        if (deteccion.Resuelta)
+            return Result.Fallo<ResultadoResolucionAusente>(Error.Crear("Deteccion.YaResuelta", "Esta detección ya fue gestionada."));
 
         if (!request.Desactivar)
         {

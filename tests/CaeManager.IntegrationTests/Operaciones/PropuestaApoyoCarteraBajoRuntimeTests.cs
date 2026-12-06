@@ -572,7 +572,7 @@ public class PropuestaApoyoCarteraBajoRuntimeTests : IAsyncLifetime
 
         // Otro Gestor CAE con cartera en ese Tenant no retira lo que concedió el principal vigente.
         (await Terminar(_gestorC, Roles.GestorCae, _operador.Id, new RetirarApoyoConcedidoCommand(propuestaId)))
-            .Error.Should().Be(ErroresPropuestaApoyo.SoloRetirasLoQueConcediste);
+            .Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
         (await CarteraDeAsync(_gestorB)).Estado.Should().Be(EstadoAsignacion.Vigente);
 
         // Quien lo concedió deja de ser el principal: ya no decide quién entra.
@@ -598,7 +598,7 @@ public class PropuestaApoyoCarteraBajoRuntimeTests : IAsyncLifetime
         var propuestaId = await ApoyoAceptadoAsync();
 
         (await Terminar(_coordinadorAjeno, Roles.CoordinadorCae, _operador.Id, new RevocarApoyoCarteraCommand(propuestaId)))
-            .Error.Should().Be(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo);
+            .Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado);
         (await CarteraDeAsync(_gestorB)).Estado.Should().Be(EstadoAsignacion.Vigente);
 
         // La jerarquía es la de Identity en el momento de revocar: el apoyo cambia de equipo, y
@@ -606,7 +606,7 @@ public class PropuestaApoyoCarteraBajoRuntimeTests : IAsyncLifetime
         await CambiarCoordinadorAsync(_gestorB, _coordinadorAjeno);
         await CambiarCoordinadorAsync(_gestorA, null);
         (await Terminar(_coordinador, Roles.CoordinadorCae, _operador.Id, new RevocarApoyoCarteraCommand(propuestaId)))
-            .Error.Should().Be(ErroresPropuestaApoyo.ApoyoFueraDeTuEquipo, "ya no le reporta ninguno de los dos");
+            .Error.Should().Be(ErroresPropuestaApoyo.ApoyoNoEncontrado, "ya no le reporta ninguno de los dos");
         (await CarteraDeAsync(_gestorB)).Estado.Should().Be(EstadoAsignacion.Vigente);
 
         // Con el Workspace operativo derivado del Tenant propietario como Tenant activo, la revocación
