@@ -479,6 +479,33 @@ public class RetirarConFechaCommandsTests
         _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(new DateOnly(2026, 6, 12));
     }
 
+    /// <summary>
+    /// En la primera hora de Madrid en invierno (23:00 a 00:00 UTC, UTC+1) el día es ya el siguiente, también la noche en que
+    /// cambia la hora: hoy es el día de Madrid, el ajuste acaba ese día y el sustituto empieza al siguiente. El disparador de la
+    /// base calcula su día igual, con <c>now()</c> en Europe/Madrid.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-12-05T23:00:05Z", "2026-12-06")]
+    [InlineData("2026-12-05T23:59:59Z", "2026-12-06")]
+    [InlineData("2026-10-25T23:30:00Z", "2026-10-26")]
+    [InlineData("2026-10-24T22:30:00Z", "2026-10-25")]
+    [InlineData("2026-03-28T23:30:00Z", "2026-03-29")]
+    [InlineData("2026-12-05T22:59:59Z", "2026-12-05")]
+    public async Task Cambiar_uno_en_vigor_en_la_frontera_del_dia_cuenta_el_dia_de_Madrid(string instanteUtc, string hoyEnMadrid)
+    {
+        var instante = DateTimeOffset.Parse(instanteUtc, System.Globalization.CultureInfo.InvariantCulture);
+        var hoy = DateOnly.Parse(hoyEnMadrid, System.Globalization.CultureInfo.InvariantCulture);
+        var contrato = Empezado();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 3, 1));
+
+        var resultado = await Cambiar(Acotado(), new RelojFijo(instante)).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(hoy);
+        _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(hoy.AddDays(1));
+    }
+
     // ── Estado y fin del contrato ────────────────────────────────────────────────────
 
     private ContratoAcceso Cancelado()

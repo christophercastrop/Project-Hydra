@@ -8,8 +8,10 @@ namespace CaeManager.Infrastructure.Persistence.Configurations;
 /// CIF o NIF del Tenant propietario (alta autónoma), en su propia tabla y no en <c>Tenants</c>, que leen
 /// los tres roles de la aplicación: el NIF de una persona física es un dato personal (DA-11). La migración
 /// que la crea le pone RLS con FORCE, ninguna política y ningún permiso para los roles de la aplicación,
-/// como <c>SolicitudesAlta</c>: solo una identidad que evite la RLS (superusuario o <c>BYPASSRLS</c>) la lee
-/// o la escribe; con FORCE, el rol propietario sin esa marca tampoco.
+/// como <c>SolicitudesAlta</c>; <c>DeclaraCifPropietarioPorAprovisionamiento</c> (DN-1, 2026-12-05) le abre
+/// una sola vía: INSERT a <c>cae_app_aprovisionamiento</c>, solo de la fila del Tenant del contexto firmado.
+/// Ningún rol de la aplicación la lee, la actualiza ni la borra; la leen funciones SECURITY DEFINER y las
+/// identidades que evitan la RLS (con FORCE, el rol propietario sin <c>BYPASSRLS</c> tampoco).
 /// <para>
 /// El índice único sobre <c>Cif</c> aplica DM-5 en la base: un solo Tenant propietario por CIF entre
 /// todos los Tenants. Un Tenant sin fila no tiene CIF declarado y no compite por la unicidad.

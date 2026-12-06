@@ -6,7 +6,7 @@ namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 /// Consentimiento único de lectura documental (CA-22, D-5; B-09a): el Tenant TEC, Tenant propietario de sus Documentos, deja
 /// que los lean todos los Tenants TCE con los que tenga un contrato de acceso en TALVEG, también los futuros. No incluye
 /// ninguna conexión por API. Esta fila sola no da lectura: cuentan además <see cref="RevocacionLecturaTenantTce"/>, el
-/// contrato de acceso y los Trabajadores asignados. El Tenant TCE nunca la ve (RLS); solo sabe si lee por
+/// contrato de acceso y los Trabajadores asignados con la asignación Confirmada por el Tenant TCE. El Tenant TCE nunca la ve (RLS); solo sabe si lee por
 /// <c>app_inbound_tce_tenants_tec_con_lectura()</c>.
 /// <para>
 /// Solo añade: la única transición es <see cref="Revocar"/>, global, una vez y definitiva; volver a consentir es otra fila.

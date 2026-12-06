@@ -3,12 +3,21 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 /// <summary>
+/// Si el Tenant TCE ha confirmado la asignación (asignaciones confirmables, DECISION_LOG 2026-12-05). La asignación nace
+/// <see cref="PendienteDeConfirmar"/>; solo una <see cref="Confirmada"/> da lectura al Tenant TCE (C4). El Tenant TEC no la
+/// decide: el runtime no tiene UPDATE sobre la columna y un disparador rechaza cualquier alta que no nazca pendiente.
+/// </summary>
+public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmada, Rechazada }
+
+/// <summary>
 /// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
 /// B-09a2). La decide el Tenant TEC, su Tenant propietario; el Tenant TCE nunca la ve (RLS). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
-/// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato; sin asignación, solo los de la Empresa
-/// propia.
+/// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
+/// <see cref="EstadoAsignacionTrabajadorContrato.Confirmada"/> (C4); pendiente o rechazada, no le da lectura. Sin asignación
+/// Confirmada, solo los de la Empresa propia. Estando pendiente, el Tenant TEC sí ve los requerimientos del contrato y sube
+/// (D5).
 /// <para>
 /// <see cref="TenantTceId"/>, <see cref="ContratoAccesoId"/> y <see cref="CentroId"/> son de otro Tenant: sin FK posible, y la
 /// asignación no comprueba que existan. Una fila inventada nunca da lectura: las funciones de lectura exigen que el contrato
@@ -16,8 +25,12 @@ namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 /// de este Tenant (FK compuesta).
 /// </para>
 /// <para>
-/// Solo añade: la única transición es <see cref="Retirar"/>, una vez; volver a asignar es otra fila. Un índice único filtrado
-/// (una vigente por contrato y Trabajador) y un disparador lo repiten en la base.
+/// Solo añade. El Tenant TEC tiene una única transición, <see cref="Retirar"/>, una vez; volver a asignar es otra fila. El
+/// <see cref="Estado"/> lo cambia solo el Tenant TCE (PendienteDeConfirmar → Confirmada o Rechazada), nunca de vuelta a
+/// pendiente, y una Rechazada no pasa a Confirmada: para reabrir la lectura hay que asignar otra vez. Un índice único
+/// filtrado (una vigente y no Rechazada por contrato y Trabajador, así que una Rechazada no impide volver a asignar) y un
+/// disparador lo repiten en la base, salvo el paso Confirmada → Rechazada, que la base deja abierto a propósito hasta que la
+/// PR 2 decida si el Tenant TCE puede rechazar después de confirmar (entonces el disparador se ajusta).
 /// </para>
 /// </summary>
 public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
@@ -43,6 +56,16 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
     public Guid? RetiradaPorUsuarioId { get; private set; }
 
     public DateTime? RetiradaEnUtc { get; private set; }
+
+    /// <summary>
+    /// La decisión del Tenant TCE sobre la asignación. Nace <see cref="EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar"/>;
+    /// la transición la escribe el Tenant TCE por su función de la base, nunca el Tenant TEC. Quién del Tenant TCE decidió no
+    /// se guarda aquí (P-4): va a la auditoría del Tenant TCE.
+    /// </summary>
+    public EstadoAsignacionTrabajadorContrato Estado { get; private set; } = EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar;
+
+    /// <summary>Cuándo decidió el Tenant TCE; null mientras está pendiente (CHECK <c>CK_AsignacionesTrabajadorContrato_DecisionEntera</c>).</summary>
+    public DateTime? DecididaEnUtc { get; private set; }
 
     public bool EstaVigente => RetiradaEnUtc is null;
 
@@ -81,7 +104,7 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
         };
     }
 
-    /// <summary>Retira la asignación: el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato. Una sola vez.</summary>
+    /// <summary>Retira la asignación: si estaba Confirmada, el Tenant TCE deja de leer los Documentos de ese Trabajador por ese contrato. Una sola vez.</summary>
     public void Retirar(Guid retiradaPorUsuarioId, DateTime ahoraUtc)
     {
         if (retiradaPorUsuarioId == Guid.Empty)

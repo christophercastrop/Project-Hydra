@@ -30,7 +30,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 ///
 /// <para>
 /// <b>No dice a quién se aplica cada requisito.</b> Eso lo decide quien llama con los datos propios del Tenant TEC (los
-/// Trabajadores con una asignación vigente al contrato de acceso y a su Centro, C4 de B-09a2). Solo lo consumen
+/// Trabajadores con una asignación vigente al contrato de acceso y a su Centro, en cualquier estado de confirmación: D5, a
+/// diferencia de C4, que para la lectura del Tenant TCE exige la Confirmada). Solo lo consumen
 /// <see cref="ObtenerRequerimientosTecQueryHandler"/> y la subida a un requerimiento (demo P2,
 /// <c>SubirDocumentoRequerimientoTecCommandHandler</c>), que revalida el tipo y el sujeto con esa Query
 /// (<c>ConsumidoresDelLectorInboundAcotadosTests</c>).
