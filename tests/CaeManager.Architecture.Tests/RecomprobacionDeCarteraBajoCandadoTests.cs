@@ -48,6 +48,9 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         typeof(IUsoCifEmpresaContratista),
         // El FOR SHARE de la Empresa contratista del atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06).
         typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo),
+        // La función de la decisión del Tenant TCE sobre una asignación bloquea el contrato y la asignación dentro de la
+        // transacción del Command: la cartera se vuelve a comprobar después de llamarla.
+        typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce),
     ];
 
     private const string InvalidaElPuertoDelCif =
@@ -89,6 +92,7 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         "RestaurarSubcontrataCommandHandler",
         "ReasignadorCarteraCliente",
         "VincularComoEnContratoCommandHandler",
+        "DecidirAsignacionTrabajadorCommandHandler",
     ];
 
     [Fact]

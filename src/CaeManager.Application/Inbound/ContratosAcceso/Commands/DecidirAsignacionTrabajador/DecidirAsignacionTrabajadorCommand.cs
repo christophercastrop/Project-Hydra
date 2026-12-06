@@ -97,6 +97,16 @@ public static class DecisionAsignacionTrabajadorErrores
 /// función (<see cref="IDecisorAsignacionTrabajadorTce"/>), que no se fía de la aplicación. La transición y su fila de
 /// auditoría en el Tenant TCE van en una sola transacción: si la auditoría no se guarda, la asignación no cambia. La fila
 /// del Tenant TEC no guarda quién decidió (P-4).
+/// <para>
+/// <b>La cartera, otra vez bajo el bloqueo de la función.</b> La función bloquea el contrato y la asignación hasta el COMMIT
+/// y puede esperar a otra decisión del mismo contrato. Después de la función, en la misma transacción y con esos bloqueos
+/// tomados, se invalida el alcance memoizado (<see cref="IInvalidadorAlcance"/>) y se vuelve a comprobar la cartera del
+/// Cliente empresarial del contrato: si se retiró mientras se esperaba, la respuesta es
+/// <see cref="DecisionAsignacionTrabajadorErrores.NoEncontrada"/> y la transacción se deshace sin auditoría. Como la
+/// comprobación va dentro de la operación, un reintento de la estrategia de ejecución la repite también, con el alcance que
+/// <see cref="ITransaccionDeComando"/> descarta al empezar cada intento (issue #2118). No cierra la carrera entre esta
+/// comprobación y el COMMIT: quien retira una Asignación de Cartera no toma estos bloqueos.
+/// </para>
 /// </summary>
 public class DecidirAsignacionTrabajadorCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -106,7 +116,8 @@ public class DecidirAsignacionTrabajadorCommandHandler(
     IContratoAccesoRepository repositorio,
     IDecisorAsignacionTrabajadorTce decisor,
     IRegistroAccesoDatoSensibleRepository auditoria,
-    ITransaccionDeComando transaccion)
+    ITransaccionDeComando transaccion,
+    IInvalidadorAlcance invalidadorAlcance)
     : IRequestHandler<DecidirAsignacionTrabajadorCommand, Result<ResultadoDecisionAsignacionTrabajador>>
 {
     public async Task<Result<ResultadoDecisionAsignacionTrabajador>> Handle(
@@ -136,6 +147,17 @@ public class DecidirAsignacionTrabajadorCommandHandler(
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
             var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
+
+            // Con la negativa de la base la transacción queda abortada en PostgreSQL: no se lee nada más y se deshace.
+            if (respuesta == RespuestaDecisionAsignacion.Denegado)
+                return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+            // Bajo los bloqueos que la función acaba de tomar, sin el alcance memoizado de antes de la espera: una cartera
+            // retirada mientras tanto responde como una asignación que no existe, sea cual sea la respuesta de la función.
+            invalidadorAlcance.Invalidar();
+            if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
+                return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+
             switch (respuesta)
             {
                 case RespuestaDecisionAsignacion.Confirmada:
@@ -154,8 +176,6 @@ public class DecidirAsignacionTrabajadorCommandHandler(
                     return Result.Fallo(DecisionAsignacionTrabajadorErrores.YaRechazada);
                 case RespuestaDecisionAsignacion.Retirada:
                     return Result.Fallo(DecisionAsignacionTrabajadorErrores.Retirada);
-                case RespuestaDecisionAsignacion.Denegado:
-                    return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
                 default:
                     return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
             }

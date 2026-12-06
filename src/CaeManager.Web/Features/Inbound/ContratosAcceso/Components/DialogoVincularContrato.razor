@@ -1,6 +1,6 @@
 @* Vincular un contrato de acceso con la cuenta de la Empresa contratista (maqueta «Vincular», decisiones del 2026-12-05).
    El Gestor CAE no escribe ningún identificador: razón social y CIF salen del contrato y la búsqueda por CIF la hace
-   VincularTenantContratistaCommand. Si ya hay otro contrato vinculado con la misma Empresa contratista se ofrece el atajo
+   VincularTenantContratistaCommand. Si ya hay otro contrato vinculado y no finalizado con la misma Empresa contratista se ofrece el atajo
    VincularComoEnContratoCommand, que no busca ni gasta límite. La autoridad es la de cada Command: aquí solo se muestra el
    resultado que devuelven. Un solo primario por fase, por eso el botón principal es uno y cambia de rótulo. *@
 @using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
