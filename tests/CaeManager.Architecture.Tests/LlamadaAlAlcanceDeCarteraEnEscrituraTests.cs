@@ -41,8 +41,8 @@ namespace CaeManager.Architecture.Tests;
 /// estados async, lambdas, funciones locales, servicios de Application, Infrastructure o Web—,
 /// un método de <see cref="IAlcanceDatosService"/> que responda a la cartera
 /// (<see cref="MetodosQueComprueban"/>: las listas de Ids visibles y sus extensiones por entidad).
-/// <c>TieneAccesoTotalAsync</c> y <c>AlcanzaElTenantEnteroAsync</c> expresan acceso al Tenant propietario
-/// entero. La restauración de un Trabajador puede usar el segundo como atajo de cartera para una fila.
+/// <c>TieneAccesoTotalAsync</c> expresa el acceso total al Tenant; <c>AlcanzaElTenantEnteroAsync</c>, las ramas
+/// operativas del Tenant entero (autoridad de Operación, no de Propiedad). La restauración de un Trabajador puede usar el segundo como atajo de cartera para una fila.
 /// Una llamada por interfaz cuenta solo si <b>todas</b> sus implementaciones llegan, y hay al menos
 /// una. El control positivo del instrumento vive en
 /// <see cref="El_grafo_de_IL_distingue_llamar_de_depender"/>, con tipos sintéticos.
@@ -1179,8 +1179,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     ///
     /// <para>
     /// Fuera: <see cref="IAlcanceDatosService.TieneAccesoTotalAsync"/> y
-    /// <see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/> (expresan acceso al Tenant propietario
-    /// entero, que puede bastar para una fila como en la restauración de un Trabajador),
+    /// <see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/> (el primero, acceso total al Tenant;
+    /// el segundo, las ramas operativas del Tenant entero, que puede bastar para una fila como en la restauración de un Trabajador),
     /// <see cref="IAlcanceDatosService.OperaDesdeElLadoDeGestionAsync"/>
     /// (distingue al rol Cliente y no deniega nada por sí solo) y
     /// <see cref="IAlcanceDatosService.ConexionIntegracionVisibleAsync"/> (propiedad de un buzón personal,
