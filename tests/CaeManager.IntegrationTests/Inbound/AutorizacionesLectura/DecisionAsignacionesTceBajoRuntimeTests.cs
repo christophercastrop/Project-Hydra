@@ -231,7 +231,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tec.Id, _adminTec))
         {
             var directo = await FluentActions.Awaiting(() => contexto.Database.ExecuteSqlRawAsync(
-                    $"""UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Confirmada', "DecididaEnUtc" = now() WHERE "Id" = '{_ana}'"""))
+                    """UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Confirmada', "DecididaEnUtc" = now() WHERE "Id" = {0}""",
+                    _ana))
                 .Should().ThrowAsync<PostgresException>();
             directo.Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         }
