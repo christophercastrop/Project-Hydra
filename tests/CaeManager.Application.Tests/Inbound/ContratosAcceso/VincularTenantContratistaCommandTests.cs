@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Tests.Clientes;
@@ -355,6 +356,57 @@ public class VincularTenantContratistaCommandTests
         _contrato.TenantContratistaId.Should().BeNull();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
+
+    /// <summary>
+    /// La frontera de «vigente» del atajo es la de la guarda del CIF: para un contrato vinculado por su Empresa contratista y
+    /// sin participaciones, <see cref="ContratoVinculadoSinFinalizar.ReferenciaDelAtajo"/> y
+    /// <see cref="ContratoVinculadoSinFinalizar.ConEmpresaContratista"/> dicen lo mismo, y lo que dicen es «estado efectivo no
+    /// final». Incluye los dos bordes: Pendiente de confirmar vale; Activo o Suspendido con cierre real (dato del relevo) no.
+    /// </summary>
+    [Theory]
+    [InlineData("PendienteDeConfirmar", true)]
+    [InlineData("Activo", true)]
+    [InlineData("Suspendido", true)]
+    [InlineData("ActivoConCierreReal", false)]
+    [InlineData("SuspendidoConCierreReal", false)]
+    [InlineData("Finalizado", false)]
+    [InlineData("Cancelado", false)]
+    [InlineData("Rechazado", false)]
+    public async Task La_referencia_del_atajo_tiene_la_misma_frontera_que_la_guarda_del_CIF(string caso, bool vigente)
+    {
+        var inicio = new DateOnly(2026, 1, 1);
+        var referencia = ContratoAcceso.Crear(
+            _clienteEmpresarial, Guid.NewGuid(), _empresaContratista, inicio, null, null,
+            pendienteDeConfirmar: caso is "PendienteDeConfirmar" or "Rechazado");
+        referencia.VincularTenantContratista(Guid.NewGuid());
+        switch (caso)
+        {
+            case "Suspendido": referencia.Suspender(); break;
+            case "ActivoConCierreReal": FijarCierreReal(referencia, inicio.AddDays(30)); break;
+            case "SuspendidoConCierreReal": referencia.Suspender(); FijarCierreReal(referencia, inicio.AddDays(30)); break;
+            case "Finalizado": referencia.Finalizar(inicio.AddDays(30)); break;
+            case "Cancelado": referencia.Cancelar(inicio.AddDays(-1), tieneActividad: false); break;
+            case "Rechazado": referencia.RechazarPorTenantContratista(); break;
+        }
+        _repositorio.Agregar(referencia);
+        _contexto.ListaContratos.Add(referencia);
+        var esFinal = referencia.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado;
+        esFinal.Should().Be(!vigente, "el caso tiene que dejar el estado efectivo que nombra");
+
+        var lista = new[] { referencia }.AsQueryable();
+        lista.Any(ContratoVinculadoSinFinalizar.ReferenciaDelAtajo(_empresaContratista)).Should().Be(vigente);
+        lista.Any(ContratoVinculadoSinFinalizar.ConEmpresaContratista(_empresaContratista)).Should().Be(vigente, "la misma frontera que la guarda del CIF");
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        if (vigente)
+            resultado.EsExitoso.Should().BeTrue();
+        else
+            resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
+    }
+
+    // El relevo de versiones dejó contratos Activos o Suspendidos con cierre real (su estado efectivo es Finalizado); ningún
+    // método del dominio los crea hoy.
+    private static void FijarCierreReal(ContratoAcceso contrato, DateOnly cierre) =>
+        typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, cierre);
 
     /// <summary>Ejecuta la operación en el acto; <see cref="AlTomarElBloqueo"/> simula lo que confirmó otra transacción mientras se esperaba.</summary>
     private sealed class BloqueoEmpresaFalso : IBloqueoEmpresaContratistaDelAtajo

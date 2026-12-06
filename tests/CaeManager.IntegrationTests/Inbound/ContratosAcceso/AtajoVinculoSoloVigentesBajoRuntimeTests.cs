@@ -65,10 +65,10 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
             ConcurrencyStamp = Guid.NewGuid().ToString()
         });
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _administrador, RoleId = roles[Roles.Administrador] });
-        var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
         var contratista = new Empresa("Empresa contratista", "B10380194");
         contexto.Empresas.AddRange(cliente, contratista);
-        var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
+        var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del Cliente empresarial");
         contexto.Centros.Add(centro);
         await contexto.SaveChangesAsync();
 
