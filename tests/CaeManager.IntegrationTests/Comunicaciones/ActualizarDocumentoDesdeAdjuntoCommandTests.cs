@@ -121,7 +121,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Gestor_CAE_solo_aplica_el_adjunto_a_Trabajadores_dentro_de_su_cartera(bool hayDocumentoOperativo)
+    public async Task Gestor_CAE_aplica_el_adjunto_al_Trabajador_de_estructura_propia_y_rechaza_al_Trabajador_fuera_de_cartera(bool hayDocumentoOperativo)
     {
         var escenario = await SembrarEscenarioAsync();
         await using var contexto = escenario.Contexto;
@@ -171,6 +171,48 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         almacenamiento.Aperturas.Should().Be(1);
         (mediadorDentro.ComandoCrearRecibido is not null).Should().Be(!hayDocumentoOperativo);
         (mediadorDentro.ComandoRenovarRecibido is not null).Should().Be(hayDocumentoOperativo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gestor_CAE_rechaza_una_Empresa_contraparte_visible_solo_para_lectura(bool hayDocumentoOperativo)
+    {
+        var escenario = await SembrarEscenarioAsync();
+        await using var contexto = escenario.Contexto;
+        var conversacion = await contexto.Conversaciones.SingleAsync(c => c.Id == escenario.ConversacionId);
+        var empresaContraparte = Empresa.CrearComoContraparte("Empresa contraparte de solo lectura", "B10380244");
+        var tipoDocumento = new TipoDocumento("Seguro de responsabilidad civil", 12, true, 1, AmbitoAplicacion.Empresa);
+        contexto.Empresas.Add(empresaContraparte);
+        contexto.TiposDocumento.Add(tipoDocumento);
+
+        if (hayDocumentoOperativo)
+            contexto.Documentos.Add(Documento.DeEmpresa(empresaContraparte.Id, tipoDocumento.Id,
+                new DateOnly(2026, 7, 1), VigenciaDocumento.VenceEl(new DateOnly(2027, 7, 1))));
+        await contexto.SaveChangesAsync();
+
+        (await contexto.Documentos.Operativos().AnyAsync(d =>
+            d.EmpresaId == empresaContraparte.Id && d.TipoDocumentoId == tipoDocumento.Id)).Should().Be(hayDocumentoOperativo);
+
+        // El doble distingue los permisos de lectura y gestión para el rol Gestor CAE.
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [conversacion.ClienteId!.Value],
+            empresaIds: [empresaContraparte.Id], empresaIdsParaGestion: []);
+        (await alcance.EmpresaVisibleAsync(empresaContraparte.Id)).Should().BeTrue();
+        (await alcance.EmpresaParaGestionVisibleAsync(empresaContraparte.Id)).Should().BeFalse();
+
+        var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.GestorCae, tenantOrigenId: _tenant);
+        var almacenamiento = AlmacenamientoConAdjuntoSembrado();
+        var mediador = new MediatorDocumentoFalso();
+        var comando = new ActualizarDocumentoDesdeAdjuntoCommand(escenario.AdjuntoId, tipoDocumento.Id,
+            null, empresaContraparte.Id, new DateOnly(2026, 8, 1), null, null);
+
+        var resultado = await Handler(contexto, mediador, almacenamiento, alcance, usuario).Handle(comando, CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Adjunto.DestinoNoValido");
+        almacenamiento.Aperturas.Should().Be(0);
+        mediador.ComandoCrearRecibido.Should().BeNull();
+        mediador.ComandoRenovarRecibido.Should().BeNull();
     }
 
     [Fact]
