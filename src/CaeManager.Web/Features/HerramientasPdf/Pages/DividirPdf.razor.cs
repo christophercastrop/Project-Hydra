@@ -867,6 +867,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
     public void Dispose()
     {
         _desechado = true;
+        _ciclo.Cancel();
         _vistas?.Dispose();
         _almacen?.Dispose();
         _ciclo.Dispose();
