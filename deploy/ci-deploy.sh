@@ -738,8 +738,9 @@ muestreo_memoria() {
 # refs/heads/main, emitido por GitHub, y ejecutado sobre el mismo SHA que se va a
 # desplegar. Quien solo tenga la clave SSH no puede producir esa firma.
 #
-# Desde el 2026-12-04 ESTE repositorio es christophercastrop/Project-Hydra (el
-# código se trasladó el 2026-11-30 y HydraProyect/Project-Hydra está bloqueado).
+# ESTE repositorio es christophercastrop/Project-Hydra: el código se trasladó
+# allí el 2026-11-30 (HydraProyect/Project-Hydra está bloqueado), y el
+# 2026-12-04 se decidió volver a desplegar desde él.
 # Una firma emitida por el workflow de cualquier otro repositorio, también el de
 # HydraProyect, se rechaza. Cambiar estas dos líneas no surte efecto hasta que
 # el VPS tenga esta copia del fichero: ver la limitación conocida de la cabecera

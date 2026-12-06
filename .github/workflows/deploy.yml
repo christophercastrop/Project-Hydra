@@ -8,7 +8,7 @@ name: Desplegar
 # jobs saltados. El 2026-12-04 Chris decidió volver a desplegar desde GitHub
 # con environments protegidos («Activar GitHub», DECISION_LOG eec55d7), lo que
 # revisa la opción A de DECISION_LOG 5a6f320 (producción a mano y sin secretos
-# de producción aquí); lo confirmó el 2026-12-06.
+# de producción aquí).
 #
 # Estado del repositorio que este workflow da por hecho:
 #
@@ -35,7 +35,14 @@ name: Desplegar
 #      con el log: si un despliegue falla, deploy/ci-deploy.sh y
 #      deploy/relevo-app.sh vuelcan `docker logs --tail 300` de los
 #      contenedores del entorno al stderr del SSH, y ese texto queda en el log
-#      público del run.
+#      público del run (accesos de Caddy con IP y excepciones de la app). Si
+#      eso es aceptable con datos reales, o el volcado debe quedarse en el
+#      VPS, está PENDIENTE de decisión de Chris antes de encender la variable.
+#   5. El verde de CI que dispara este workflow sale de runners alojados
+#      mientras RUNNER_PESADO y RUNNER_LIGERO no existan. El riesgo residual
+#      del runner propio (ver «RUNNER LIGERO» en ci.yml) se aceptó para un
+#      repositorio privado con solo ramas propias: con el repositorio público,
+#      hay que revisarlo antes de volver a poner esas variables.
 #
 # De dónde sale cada secreto (solo nombres; los valores los carga Chris):
 #
@@ -54,7 +61,12 @@ name: Desplegar
 # La enciende Chris, y SOLO cuando estén hechas las dos cosas que no viven en
 # este repositorio:
 #
-#   a. Los secretos de arriba, cargados.
+#   a. Los secretos de arriba, cargados, y la mitad pública de cada clave en
+#      /root/.ssh/authorized_keys con SU argumento: `--clave staging` para
+#      VPS_SSH_KEY_STAGING y `--clave produccion` para VPS_SSH_KEY_PRODUCCION.
+#      Una clave de staging sin `--clave` cae en el modo de compatibilidad,
+#      que admite producción: como secreto de repositorio, la usaría cualquier
+#      workflow de main sin aprobación, el mismo agujero que VPS_SSH_KEY.
 #   b. El checkout de /opt/talveg en el VPS, movido a mano a un commit de main
 #      que ya traiga el deploy/ci-deploy.sh con la identidad nueva. El comando
 #      forzado ejecuta la copia que hay en disco en /opt/talveg (ver la
@@ -163,6 +175,8 @@ name: Desplegar
 #
 # --- La clave SSH -----------------------------------------------------------
 #
+# (Sección anterior a D6: hoy son dos claves, ver la sección siguiente y la
+# cabecera; en el repositorio personal VPS_SSH_KEY no se carga.)
 # La clave SSH (secrets.VPS_SSH_KEY) es de un par dedicado, restringido en el
 # propio VPS (ver /root/.ssh/authorized_keys, entrada con "command=") a solo
 # poder ejecutar /opt/talveg/deploy/ci-deploy.sh — ese script decide, por el
@@ -345,8 +359,9 @@ name: Desplegar
 # `permissions: {}` a nivel de workflow: el `GITHUB_TOKEN` sale sin ningún
 # permiso. Medido línea a línea antes de fijarlo (evidencia en el handoff
 # HO-120-01): este workflow no usa `actions/checkout`, no llama a la API de
-# GitHub con `gh` ni con `actions/github-script`, y su único secreto es
-# `secrets.VPS_SSH_KEY` — que no es el `GITHUB_TOKEN` y no depende de
+# GitHub con `gh` ni con `actions/github-script`, y sus secretos son las
+# claves SSH y los de aplicación del environment `produccion` (ver la
+# cabecera) — que no son el `GITHUB_TOKEN` y no dependen de
 # `permissions:`. La comprobación de la punta de `main` (más abajo) tampoco
 # lo necesita: usa `git ls-remote` anónimo por HTTPS, válido SOLO mientras el
 # repositorio sea público (lo es de nuevo desde el 2026-12-02; en privado
@@ -547,8 +562,8 @@ jobs:
 
       - name: Obtener el código del SHA exacto
         # `git fetch` anónimo por el SHA, no actions/checkout: el GITHUB_TOKEN
-        # de este job no tiene `contents: read` (ver la cabecera). Daba por hecho
-        # un repositorio público; en el privado falla. `test` del final: lo que se construye es
+        # de este job no tiene `contents: read` (ver la cabecera). Da por hecho
+        # un repositorio público, como lo es hoy; en uno privado falla. `test` del final: lo que se construye es
         # exactamente SHA_DESPLEGADO, no otra cosa que se llame igual.
         run: |
           set -euo pipefail
@@ -755,7 +770,7 @@ jobs:
     # 2026-12-02), cualquiera puede abrir una PR desde la rama `main` de
     # su fork, y el run de CI de esa PR lleva `head_branch` = `main`. Sin
     # `workflow_run.event == 'push'`, ese run verde activaría este workflow,
-    # que sí tiene acceso a `secrets.VPS_SSH_KEY` aunque el de la PR no lo
+    # que sí tiene acceso a la clave SSH de staging aunque el de la PR no lo
     # tuviera — el riesgo clásico de `workflow_run`. No llegaría a desplegar
     # nada (resolve-deploy-sha.sh rechaza un SHA que no sea ancestro real de
     # `origin/main`), pero bastaría para hacer que el workflow contacte con el
