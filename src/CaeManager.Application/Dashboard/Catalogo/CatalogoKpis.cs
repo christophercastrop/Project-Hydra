@@ -168,6 +168,7 @@ public static class CatalogoKpis
         [
             .. KpisPorDefecto, PalancaIa
         ],
-        _ => KpisPorDefecto
-    };
+        // Administrador y Consulta también entran en Indicadores de IA y BPO: sin un KPI de las categorías
+        // visibles de esa pantalla, su selección por defecto quedaría vacía (y sin pulso).
+        _ => [.. KpisPorDefecto, ConfianzaMediaIa]    };
 }

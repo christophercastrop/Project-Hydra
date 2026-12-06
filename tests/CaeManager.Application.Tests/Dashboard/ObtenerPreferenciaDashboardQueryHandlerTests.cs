@@ -80,4 +80,25 @@ public class ObtenerPreferenciaDashboardQueryHandlerTests
         CatalogoKpis.KpisPorDefectoPorRol(rol).Should().OnlyContain(c => CatalogoKpis.Todos.Any(k => k.Codigo == c),
             "un conjunto por defecto que nombra un KPI inexistente se filtraría en silencio en la página");
     }
+
+    /// <summary>
+    /// «Indicadores de IA y BPO» solo pinta las categorías Ia, Operativa y Fricción. Un conjunto por defecto sin
+    /// ninguno de ellos deja la pantalla vacía y sin pulso para quien no personalizó nada (Administrador y Consulta
+    /// llegan a ella y no tienen rama propia).
+    /// </summary>
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    [InlineData("CoordinadorCae")]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    [InlineData(null)]
+    public void El_conjunto_por_defecto_de_cada_rol_incluye_algun_KPI_visible_en_Indicadores_de_IA_y_BPO(string? rol)
+    {
+        CategoriaKpi[] visibles = [CategoriaKpi.Ia, CategoriaKpi.Operativa, CategoriaKpi.Friccion];
+
+        CatalogoKpis.KpisPorDefectoPorRol(rol)
+            .Select(c => CatalogoKpis.Todos.Single(k => k.Codigo == c))
+            .Should().Contain(k => visibles.Contains(k.Categoria));
+    }
 }

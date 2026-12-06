@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -414,9 +414,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var cut = Renderizar(new Escenario()).Cut;
 
         Disparador(cut.Find(".pulso-negocio-frase")).Should().Be("459 verificaciones de IA resueltas en total en la organización activa.");
-        cut.FindAll(".aviso-alcance-kpi").Select(Texto).Should().OnlyContain(
-            a => !a.Contains("Solo la organización activa"),
-            "las tarjetas que quedan salen del fan-out por organización");
+        cut.FindAll(".aviso-alcance-kpi").Should().BeEmpty("las tarjetas que quedan salen del fan-out por organización y son todas del periodo");
     }
 
     [Fact]
@@ -793,7 +791,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
     }
 
     [Fact]
-    public void Cada_tarjeta_dice_su_alcance_temporal_cuando_no_es_el_periodo()
+    public void Las_tarjetas_del_periodo_no_llevan_rotulo_de_alcance()
     {
         var cut = Renderizar(new Escenario()).Cut;
 
