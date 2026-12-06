@@ -33,7 +33,7 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 /// <para>
 /// Solo lee los adjuntos ingeridos en <see cref="VentanaDeLectura"/> (por <see cref="AdjuntoMensaje.FechaIngestaUtc"/>)
 /// y aún pendientes de reparto, que no son una imagen en línea (<see cref="AdjuntoMensaje.IsInline"/>). Los adjuntos que
-/// superan C0 se envían al proveedor sin usar la caché documental.
+/// superan la comprobación local previa se envían al proveedor sin usar la caché documental.
 /// </para>
 ///
 /// <para>

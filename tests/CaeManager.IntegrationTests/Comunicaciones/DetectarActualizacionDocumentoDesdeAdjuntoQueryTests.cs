@@ -20,7 +20,7 @@ namespace CaeManager.IntegrationTests.Comunicaciones;
 /// llamada a IA externa sobre adjuntos de conversación queda apagada por
 /// defecto (<see cref="ExtraccionDocumentoAdjuntoOptions"/>). Las pruebas fijan las
 /// condiciones de acceso y del interruptor y, con la extracción activa, el rechazo
-/// local de C0 y la reserva de memoria durante el análisis.
+/// local previo y la reserva de memoria durante el análisis.
 /// </summary>
 public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifetime
 {
