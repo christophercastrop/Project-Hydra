@@ -39,15 +39,15 @@ public class ResolverRevisionIaDocumentoCommandHandler(
 
         var propietario = await dbContext.Documentos
             .Where(d => d.Id == revision.DocumentoId)
-            .Select(d => new { d.TrabajadorId, d.EmpresaId, d.ClienteId })
+            .Select(d => new { d.TrabajadorId, d.EmpresaId, d.ClienteId, d.VehiculoId, d.ProyectoId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // Mismo alcance que la bandeja (ObtenerRevisionesIaPendientesQuery):
-        // documento de Trabajador ⇒ cartera; documento de Empresa o de Cliente
-        // empresarial (validación oficial) ⇒ solo roles de visión total.
+        // Como en la cola de Revisión IA: visibilidad por cartera para Documentos de Trabajador
+        // y visión total para Documentos de Empresa, Cliente empresarial, Vehículo o Proyecto.
         var visible = propietario?.TrabajadorId is { } trabajadorId
             ? await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
-            : (propietario?.EmpresaId is not null || propietario?.ClienteId is not null)
+            : (propietario?.EmpresaId is not null || propietario?.ClienteId is not null
+                || propietario?.VehiculoId is not null || propietario?.ProyectoId is not null)
                 && await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is null;
 
         if (!visible)

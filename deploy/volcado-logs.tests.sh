@@ -259,6 +259,7 @@ cat > "$TMP/control.sh" <<'EOF'
   cat /opt/talveg/deploy/local/.env
   set -x
   set -o xtrace
+env
   env | sort
   set -e -x
   tail -n 50 /var/log/talveg-drenaje-produccion.log
@@ -267,7 +268,7 @@ cat > "$TMP/control.sh" <<'EOF'
   docker \
     logs x
 EOF
-comprobar "control positivo: la guarda ve las 14 formas prohibidas, incluida la continuación, y no el comentario" 14 \
+comprobar "control positivo: la guarda ve las 15 formas prohibidas, incluidas la de columna 0 y la continuación, y no el comentario" 15 \
   "$(guarda_clase "$TMP/control.sh" | wc -l | tr -d ' ')"
 comprobar "ningún fichero de la clase las usa" "" "$(guarda_clase "${GUIONES[@]}")"
 comprobar "en volcado-logs.sh, docker logs solo dentro del bloque redirigido al fichero" 1 \
