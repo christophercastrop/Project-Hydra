@@ -442,7 +442,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
             "Confianza media de extracción IA", "Coste IA del mes", "Tiempo medio de procesamiento IA",
             "Índice de palanca IA", "Falsos avisos con tiempo", "Tiempo bloqueado por el Cliente");
         cut.FindAll(".tarjeta-kpi .tarjeta-titulo").Select(Texto).Should().Equal(
-            "Distribución por tramo de antelación", "Horas de gestión por Cliente", "Urgencias por atribución");
+            "Horas de gestión por Cliente", "Distribución por tramo de antelación", "Urgencias por atribución");
         cut.FindAll(".barra-comparativa").Should().BeEmpty();
         cut.FindAll(".pulso-negocio").Should().ContainSingle();
         TextoPagina(cut).Should().NotContainEquivalentOf("automáticas").And.NotContainEquivalentOf("Automáticas vs manuales");
