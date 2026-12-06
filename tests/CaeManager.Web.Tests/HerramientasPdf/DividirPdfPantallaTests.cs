@@ -332,25 +332,22 @@ public sealed class DividirPdfPantallaTests : BunitContext
     [Fact]
     public async Task Si_la_pantalla_se_desecha_durante_la_descarga_la_reserva_se_devuelve()
     {
-        var descarga = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
-        var pendiente = descarga.SetupVoid("descargarPdf", _ => true);
+        var pendiente = DescargaPdfPendienteHasta.Instalar(this);
         var cut = Renderizar();
         await SubirAsync(cut);
 
         Pulsar(cut, "Descargar 3 PDF");
-        cut.WaitForAssertion(() => pendiente.Invocations.Should().ContainSingle());
+        cut.WaitForAssertion(() => pendiente.Llamadas.Should().ContainSingle());
         _presupuesto.Reservado.Should().BeGreaterThan(0, "el tramo en curso tiene su reserva mientras el navegador lo recibe");
 
         await DisposeComponentsAsync();
 
-        // Tope de 4 s, por debajo del plazo de bUnit para llamadas JS pendientes (10 s, ver PlazoDeEsperaDeLaSuite): si Dispose no
-        // cancelara el ciclo, la llamada seguiría pendiente y este test fallaría, no pasaría por el plazo de bUnit.
+        // La llamada pendiente solo acaba por cancelación (DescargaPdfPendienteHasta): si Dispose no cancelara el ciclo, la reserva
+        // no se devolvería y este test fallaría tras el tope de 4 s, sin pasar por el plazo de bUnit.
         var plazo = DateTime.UtcNow.AddSeconds(4);
         while (_presupuesto.Reservado > 0 && DateTime.UtcNow < plazo)
             await Task.Delay(20);
         _presupuesto.Reservado.Should().Be(0, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
-        pendiente.Invocations.Should().ContainSingle()
-            .Which.CancellationToken.Should().Match<CancellationToken?>(t => t != null && t.Value.IsCancellationRequested, "la llamada pendiente termina porque Dispose cancela el ciclo, no por el plazo de bUnit");
     }
 
     [Fact]
