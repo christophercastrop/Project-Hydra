@@ -52,7 +52,8 @@ public class InboundVolumenGuardasTests
         // Con el contexto, el gestor de usuarios y el almacén de usuarios nulos: cualquier acceso a ellos antes de rechazar el
         // entorno sería una NullReferenceException y no la negativa.
         var siembra = () => InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(true, true), new Entorno(entorno),
+            NullLogger.Instance);
 
         await siembra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
     }
@@ -66,11 +67,68 @@ public class InboundVolumenGuardasTests
     {
         var resultado = default(ResultadoSiembraVolumenInbound);
         var siembra = async () => resultado = await InboundVolumenSeeder.SeedAsync(
-            dbContext: null!, userManager: null!, userStore: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
+            dbContext: null!, userManager: null!, userStore: null!, almacen: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno),
             NullLogger.Instance);
 
         await siembra.Should().NotThrowAsync();
         resultado.Should().BeNull("inerte: no devuelve nada ni toca la base");
+    }
+
+    // La línea Inbound del Tenant TCE de volumen, con el rol propietario (DECISION_LOG 2026-12-05, opción (a)): solo en
+    // Development y con las dos claves. El marcador de demo y la fila escrita los prueba LineaInboundVolumenSeederTests en la
+    // suite de integración.
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task Fuera_de_Development_la_linea_Inbound_de_volumen_lanza_antes_de_tocar_la_base(string entorno)
+    {
+        // Con el contexto de bootstrap nulo: cualquier acceso a él antes de rechazar el entorno sería una NullReferenceException.
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(true, true), new Entorno(entorno), NullLogger.Instance);
+
+        await linea.Should().ThrowAsync<InvalidOperationException>().WithMessage("*solo puede activarse en Development*");
+    }
+
+    [Theory]
+    [InlineData("Production", false, true)]
+    [InlineData("Production", true, false)]
+    [InlineData("Development", false, true)]
+    [InlineData("Development", true, false)]
+    [InlineData("Development", false, false)]
+    public async Task Sin_las_dos_claves_la_linea_Inbound_de_volumen_es_inerte_en_cualquier_entorno(string entorno, bool datosPrueba, bool volumen)
+    {
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(datosPrueba, volumen), new Entorno(entorno), NullLogger.Instance);
+
+        await linea.Should().NotThrowAsync("inerte: no toca la base, que aquí es nula");
+    }
+
+    [Fact]
+    public async Task Sin_la_clave_de_volumen_la_linea_es_inerte_aunque_este_activa_la_de_la_siembra_Inbound()
+    {
+        // Las claves de la siembra Inbound no abren la línea del Tenant TCE de volumen: cada línea, sus dos claves.
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DatosPrueba:Activo"] = "true",
+            [InboundDemoSeeder.ClaveConfiguracion] = "true",
+        }).Build();
+
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, configuracion, new Entorno("Development"), NullLogger.Instance);
+
+        await linea.Should().NotThrowAsync("inerte: no toca la base, que aquí es nula");
+    }
+
+    [Fact]
+    public async Task En_Development_con_las_dos_claves_la_linea_Inbound_de_volumen_si_llega_a_leer_la_base()
+    {
+        // Control del instrumento: las pruebas de arriba pasarían también si la línea cerrara todas las puertas. Con el entorno
+        // y las dos claves pasa de las guardas y usa el contexto, que aquí es nulo.
+        var linea = () => LineaInboundDemoSeeder.SeedVolumenAsync(
+            dbContextBootstrap: null!, Configuracion(true, true), new Entorno("Development"), NullLogger.Instance);
+
+        await linea.Should().ThrowAsync<NullReferenceException>();
     }
 
     [Fact]

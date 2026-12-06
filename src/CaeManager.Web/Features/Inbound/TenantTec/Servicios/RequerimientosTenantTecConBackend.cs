@@ -8,8 +8,8 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>
 /// Requerimientos del Tenant TEC con datos reales (demo Inbound, P1): la pantalla recibe lo que calcula
-/// <see cref="ObtenerRequerimientosTecQuery"/> (requisito de la lectura inversa X-2 × sujeto asignado × documento vigente
-/// propio). Sin veredictos todavía (P0b): un requerimiento está «Pendiente de subir» o, si hay documento vigente propio del
+/// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
+/// × sujeto asignado × documento vigente propio). Sin veredictos todavía (P0b): un requerimiento está «Pendiente de subir» o, si hay documento vigente propio del
 /// tipo, «Pendiente de validar»; nunca Validado, Rechazado ni Incompleto, y sin motivo. Sin historial ni lectura automática.
 /// Los errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
@@ -48,13 +48,15 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             conDocumento,
             f.EsAptitudMedica,
             Lectura: [],
-            [new NivelRequerimientoTec(NivelDe(f.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)],
+            // «Cubre N niveles»: un requerimiento por tipo de documento y sujeto, con un nivel por cada capa que lo pide.
+            f.Niveles.Select(n => new NivelRequerimientoTec(NivelDe(n.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)).ToList(),
             Historial: []);
     }
 
     /// <summary>
-    /// Nombre visible de la capa de plantilla que pide el requisito. Las cuatro capas que devuelve la lectura X-2 tienen texto
-    /// propio; una capa que no se conozca se enseña con un texto genérico, nunca con el valor interno.
+    /// Nombre visible de la capa que pide el requisito. Las cuatro capas de plantilla que devuelve la lectura X-2 y el requisito
+    /// incluido en el contrato con «Incluir» («Exigencia del contrato», decisión del 2026-12-03) tienen texto propio; una capa
+    /// que no se conozca se enseña con un texto genérico, nunca con el valor interno.
     /// </summary>
     private string NivelDe(string capa) => capa switch
     {
@@ -62,6 +64,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
         "PorRiesgo" => textos["NivelRiesgo"].Value,
         "DeCentro" => textos["NivelCentro"].Value,
         "ExigenciasClienteEmpresarial" => textos["NivelClienteEmpresarial"].Value,
+        RequisitoTecDto.CapaExigenciaContrato => textos["NivelExigenciaContrato"].Value,
         _ => textos["NivelOtro"].Value,
     };
 

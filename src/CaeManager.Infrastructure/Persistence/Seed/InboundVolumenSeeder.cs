@@ -5,6 +5,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -45,17 +46,23 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// tipos repetidos entre las dos capas (los que ejercitan «Cubre N niveles»). En cada Tenant TEC: su Usuario único, la Empresa
 /// propia, 40 Trabajadores con su documentación, su consentimiento de lectura (revocado en uno de ellos), su confirmación del
 /// Tenant TCE y las asignaciones de sus Trabajadores a cada contrato y a su Centro: las piezas del consentimiento único (B-09a2),
-/// con las mismas entidades de dominio que usan los Commands del Tenant TEC. No concede autorizaciones de lectura M1, que ya no
-/// dan lectura. Y, en el Tenant TCE otra vez, las evidencias de los documentos que el plan da por validados o rechazados.
+/// con las mismas entidades de dominio que usan los Commands del Tenant TEC. Con el consentimiento vigente, el Tenant TEC lleva
+/// además una autorización de lectura M1 por contrato (con los Trabajadores asignados), como la de la siembra Inbound: ya no da
+/// lectura entre Tenants, pero el menú y Requerimientos del Tenant TEC aún la leen hasta B-09b (shortcut: quitar con B-09b, sin
+/// perder el consentimiento ni las asignaciones, que son las que sostienen la lectura). A cada documento de un Tenant TEC se le
+/// adjunta el PDF de prueba de <see cref="InboundDemoPdf"/> por el camino de la subida real, así que Validar lo encuentra y el
+/// Tenant TEC puede descargarlo. Y, en el Tenant TCE otra vez, las evidencias de los documentos que el plan da por validados o
+/// rechazados.
 /// </para>
 ///
 /// <para>
 /// <b>Lo que no hace, y por qué.</b> No contrata la línea Inbound del Producto Contratado: en esa tabla la identidad de la
-/// aplicación solo lee y escribirla con el rol propietario es una frontera cerrada a la siembra de demo (decisión del 2026-11-16);
-/// sin la línea, el Gestor CAE de Development no abre la cola (el gate DN-7 de la lectura entre Tenants) hasta que un Actor de
-/// Plataforma TALVEG la contrate, como en cualquier Tenant TCE. No siembra tipos de documento que revelen salud (la aptitud médica
-/// y su evidencia de solo conclusión) ni adjunta archivos a los documentos originales: la cola se lista y la aptitud se evalúa,
-/// pero Validar un documento de esta siembra no encuentra su archivo.
+/// aplicación solo lee. La contrata aparte <see cref="LineaInboundDemoSeeder.SeedVolumenAsync"/>, con el contexto de bootstrap y
+/// las mismas garantías que la de la siembra Inbound (DECISION_LOG 2026-12-05, opción (a), que amplía la del 2026-11-16: solo en
+/// Development, con el marcador de demo y las dos claves), llamada desde el arranque justo después de esta siembra; sin la
+/// línea, la Gestora CAE de Development no abre la cola (el gate DN-7 de la lectura entre Tenants). No siembra
+/// tipos de documento que revelen salud (la aptitud médica y su evidencia de solo conclusión). Tampoco da archivo a las copias
+/// que guardan las evidencias en el Tenant TCE: su referencia es determinista y sin fichero detrás.
 /// </para>
 ///
 /// <para>
@@ -64,7 +71,10 @@ public sealed record ResultadoSiembraVolumenInbound(Guid TenantTceId, IReadOnlyL
 /// escribir nada, y también si uno de sus nombres de Tenant ya existe sin el marcador de datos de demo. Nunca contra staging ni
 /// producción. Idempotente por artefacto: el Tenant TCE entero va en una transacción y se da por sembrado si tiene historial de
 /// vigencia de contratos (el primero lleva un cambio de fin, y nada lo edita ni lo borra); cada Tenant TEC, en la suya, si existe su primer Trabajador; y las evidencias, en otra, si el Tenant TCE tiene
-/// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada.
+/// alguna. Una pasada cortada deja lo que ya estaba entero y la siguiente completa el resto, sin duplicar nada. Las autorizaciones
+/// M1 de un Tenant TEC y los archivos de sus documentos son pasos propios: las M1, en su transacción, solo si el Tenant TEC no
+/// tiene ninguna; los archivos, solo para el documento que aún no tiene (una base ya sembrada antes los recibe en la pasada
+/// siguiente, sin resembrar).
 /// </para>
 ///
 /// <para>
@@ -153,6 +163,7 @@ public static class InboundVolumenSeeder
         CaeManagerDbContext dbContext,
         UserManager<ApplicationUser> userManager,
         IUserStore<ApplicationUser> userStore,
+        IFileStorageService almacen,
         IConfiguration configuration,
         IHostEnvironment entorno,
         ILogger logger,
@@ -267,6 +278,17 @@ public static class InboundVolumenSeeder
                     await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
                         c => new ConstructorTec(dbContext, hoy, tec, tceId, contratoPorNotas, logger).ConstruirAsync(c), cancellationToken);
                 dbContext.ChangeTracker.Clear();
+
+                // shortcut: M1 solo para el menú y Requerimientos del Tenant TEC, quitar con B-09b. Con el consentimiento vigente: el
+                // Tenant TEC que lo revocó no conserva lo que el menú lee.
+                if (PerfilVolumenInbound.ConsentimientoVigente(tec.Indice))
+                    await EnUnaTransaccionAsync(dbContext, logger, tec.RazonSocial,
+                        c => ConcederLecturaM1Async(dbContext, hoy, tec, tceId, contratoPorNotas, logger, c), cancellationToken);
+                dbContext.ChangeTracker.Clear();
+
+                // Después de que el Tenant TEC esté sembrado: su documento original lleva archivo, sin el cual Validar no lo encuentra.
+                await InboundDemoSeeder.AdjuntarArchivosDePruebaAsync(dbContext, almacen, tec.Id, cancellationToken);
+                dbContext.ChangeTracker.Clear();
             }
 
         // ── Tenant TCE: evidencias ───────────────────────────────────────────────────────────────────────────────
@@ -334,6 +356,52 @@ public static class InboundVolumenSeeder
             return contratos.GroupBy(c => c.Notas)
                 .ToDictionary(g => g.Key, g => g.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).Select(c => new ContratoSembrado(c.Id, c.CentroId)).First());
         }
+    }
+
+    /// <summary>
+    /// Las autorizaciones de lectura M1 de un Tenant TEC, una por contrato suyo y con los Trabajadores que el plan le asigna: lo
+    /// que leen el menú y Requerimientos del Tenant TEC hasta B-09b (shortcut: quitar con B-09b). Como en la siembra Inbound, ya no
+    /// dan lectura entre Tenants: esa la sostienen el consentimiento y las asignaciones de <see cref="ConstructorTec"/>. Se
+    /// concede en el ámbito del Tenant TEC, por su Usuario único, y solo si el Tenant TEC está sembrado y no tiene ninguna
+    /// autorización suya todavía; un contrato que no se reencuentra por sus Notas se omite y se avisa.
+    /// </summary>
+    private static async Task ConcederLecturaM1Async(
+        CaeManagerDbContext db, DateOnly hoy, TenantTecDeVolumen tec, Guid tceId,
+        IReadOnlyDictionary<string, ContratoSembrado> contratoPorNotas, ILogger logger, CancellationToken cancellationToken)
+    {
+        var porDni = (await db.Trabajadores.AsNoTracking().Select(t => new { t.Id, t.Dni }).ToListAsync(cancellationToken))
+            .Where(t => t.Dni != null)
+            .ToDictionary(t => t.Dni!, t => t.Id);
+        string Dni(int trabajador) => DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(tec.Indice, trabajador));
+
+        if (!porDni.ContainsKey(Dni(0)) || await db.AutorizacionesLecturaDocumental.AnyAsync(cancellationToken))
+            return;
+
+        var desde = hoy.AddDays(-DiasDeAntiguedad);
+        var desdeUtc = desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var omitidos = 0;
+        foreach (var contrato in PerfilVolumenInbound.Contratos.Where(c => c.Tec == tec.Indice))
+        {
+            if (!contratoPorNotas.TryGetValue(PerfilVolumenInbound.NotasDelContrato(contrato.Indice), out var sembrado))
+            {
+                omitidos++;
+                continue;
+            }
+
+            var autorizacion = AutorizacionLecturaDocumental.Conceder(
+                tceId, sembrado.Id, incluyeDocumentosEmpresa: true, desde, vigenciaHasta: null, tec.UsuarioUnicoId, desdeUtc);
+            db.AutorizacionesLecturaDocumental.Add(autorizacion);
+            foreach (var trabajador in contrato.Trabajadores)
+                if (porDni.TryGetValue(Dni(trabajador), out var trabajadorId))
+                    db.AutorizacionesLecturaTrabajadores.Add(autorizacion.AsignarTrabajador(trabajadorId));
+        }
+
+        if (omitidos > 0)
+            logger.LogWarning(
+                "La siembra de volumen Inbound omite las autorizaciones M1 de {Omitidos} contratos de {Tec}: no encuentra su contrato por las Notas.",
+                omitidos, tec.RazonSocial);
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>

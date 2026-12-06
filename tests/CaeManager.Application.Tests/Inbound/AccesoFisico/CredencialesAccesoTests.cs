@@ -149,7 +149,7 @@ public class CredencialesAccesoTests
         var emitir = await Emitir().Handle(new EmitirCredencialCommand(_tenantContratista, otroTrabajador), CancellationToken.None);
         var propia = _repositorio.Credenciales.Single();
         var ajena = CredencialAcceso.Emitir(
-            new CredencialAcceso.Sujeto(_tenantContratista, otroTrabajador, "Luis Gómez", "11111111H"), _usuario, Ahora.UtcDateTime);
+            new CredencialAcceso.Sujeto(_tenantContratista, otroTrabajador, "Luis Gómez", "11111111H"), _usuario, Ahora.UtcDateTime, serieAnterior: null);
         _repositorio.Agregar(ajena);
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(ajena.Id), CancellationToken.None);
         var revocar = await Revocar().Handle(
@@ -211,7 +211,7 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
-    public async Task Tras_revocar_se_puede_emitir_otra_en_serie_uno()
+    public async Task Tras_revocar_se_puede_emitir_otra_con_la_serie_siguiente()
     {
         var primera = await EmitidaAsync();
         (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None))
@@ -223,7 +223,8 @@ public class CredencialesAccesoTests
         _repositorio.Credenciales.Should().HaveCount(2);
         _repositorio.Credenciales.Count(c => c.Estado == EstadoCredencialAcceso.Emitida).Should().Be(1,
             "el índice único parcial limita las Emitidas, no el histórico");
-        _repositorio.Credenciales.Single(c => c.Id == segunda.Valor).Serie.Should().Be(1);
+        _repositorio.Credenciales.Single(c => c.Id == segunda.Valor).Serie.Should().Be(2,
+            "decisiones n.º 12 y 13: la credencial nueva no repite la serie de la revocada");
     }
 
     [Fact]
@@ -319,6 +320,33 @@ public class CredencialesAccesoTests
         credencial.RevocadaEnUtc.Should().Be(Ahora.AddHours(2).UtcDateTime);
     }
 
+    /// <summary>Decisiones n.º 12 y 13: un carné perdido se revoca y se emite uno nuevo con otra serie, nunca la de uno anterior.</summary>
+    [Fact]
+    public async Task Tras_revocar_la_emision_siguiente_es_otra_fila_con_la_serie_siguiente()
+    {
+        var primera = await EmitidaAsync();
+        primera.Serie.Should().Be(1, "la primera credencial del Trabajador en el Tenant TCE");
+        (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        var segunda = await EmitidaAsync();
+
+        segunda.Id.Should().NotBe(primera.Id);
+        segunda.Serie.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Tras_regenerar_y_revocar_la_emision_siguiente_supera_la_serie_mas_alta()
+    {
+        var primera = await EmitidaAsync();
+        (await Regenerar().Handle(new RegenerarCredencialCommand(primera.Id), CancellationToken.None)).Valor.Should().Be(2);
+        await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None);
+
+        var segunda = await EmitidaAsync();
+
+        segunda.Serie.Should().Be(3, "la serie 2 la llevó el carné perdido");
+    }
+
     [Fact]
     public async Task Revocar_dos_veces_o_fuera_de_la_cartera_no_cambia_nada()
     {
@@ -402,6 +430,16 @@ public class CredencialesAccesoTests
             Task.FromResult(Credenciales.FirstOrDefault(c =>
                 c.TenantOrigenId == tenantOrigenId && c.TrabajadorOrigenId == trabajadorOrigenId
                 && c.Estado == EstadoCredencialAcceso.Emitida));
+
+        public Task<int?> ObtenerUltimaSerieDelTrabajadorAsync(
+            Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Credenciales
+                .Where(c => c.TenantOrigenId == tenantOrigenId && c.TrabajadorOrigenId == trabajadorOrigenId)
+                .Max(c => (int?)c.Serie));
+
+        public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(
+            IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Los comandos leen la credencial que modifican, con seguimiento.");
 
         public void Agregar(CredencialAcceso credencial) => Credenciales.Add(credencial);
     }

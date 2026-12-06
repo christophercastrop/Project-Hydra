@@ -28,9 +28,15 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// distinguen por el país de la Empresa contratista, sus Actividades y riesgos y sus «No aplica» y ajustes: lo que sale en uno
 /// y no en otro lo decide la regla, no el contrato.
 /// <para>
-/// Fuera de este corte: la fusión «Cubre N niveles», el «Incluir» y las equivalencias. «Nunca un No aplica sobre un N1» no se
+/// Fuera de esta prueba: la fusión «Cubre N niveles», que la función no hace; el «Incluir» y las equivalencias, que devuelve desde
+/// el segundo corte de X-2 (<c>LecturaRequerimientosTecConInclusionesYEquivalencias</c>) y prueba
+/// <c>RequerimientosTecParidadConResolucionPorCapasTests</c>. «Nunca un No aplica sobre un N1» no se
 /// siembra: el CHECK y la FK compuesta de <c>ExcepcionesRequisito</c> lo impiden (lo prueba <c>RequisitosOla1BajoRuntimeTests</c>);
 /// la guarda de la función la fija <c>LecturaRequerimientosTecTests</c>.
+/// </para>
+/// <para>
+/// B15b-5 (<c>RetirarConFechaAjustesYActividadesContrato</c>): una Actividad del contrato cuenta si está vigente hoy y no está
+/// anulada, y un ajuste anulado no cuenta aunque sus fechas cubran hoy.
 /// </para>
 /// </summary>
 public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
@@ -46,6 +52,10 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         ModoVigencia = ModoVigenciaRequisito.Fija,
         VigenciaMeses = 12,
     };
+
+    /// <summary>Las Actividades del contrato de España con periodo o cierre (B15b-5), por la clave de su requisito.</summary>
+    private static readonly string[] ActividadesConPeriodo =
+        ["actividad anulada", "actividad cerrada", "actividad cierra luego", "actividad futura"];
 
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");
@@ -110,6 +120,9 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         var altura = RiesgoCatalogo.Nuevo("x2-caida-altura", "Caída en altura");
         var electrico = RiesgoCatalogo.Nuevo("x2-electrico", "Riesgo eléctrico");
         contexto.CatalogoActividades.AddRange(soldadura, pintura);
+        // B15b-5: Actividades del contrato de España anulada, ya cerrada, que se cierra más adelante y que aún no ha empezado.
+        var conPeriodo = ActividadesConPeriodo.ToDictionary(c => c, c => new ActividadCatalogo($"x2-{c.Replace(' ', '-')}", c));
+        contexto.CatalogoActividades.AddRange(conPeriodo.Values);
         contexto.CatalogoRiesgos.AddRange(altura, electrico);
 
         var tipos = new Dictionary<string, TipoDocumento>();
@@ -127,7 +140,10 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         }
 
         foreach (var clave in new[] { "centro", "actividad", "otra actividad", "riesgo validado", "riesgo propuesto", "no aplica todos",
-                     "no aplica sujeto", "no aplica futuro", "modificado", "modificado futuro", "n1 endurece", "n1 relaja", "n1 incomparable" })
+                     "no aplica sujeto", "no aplica futuro", "modificado", "modificado futuro", "n1 endurece", "n1 relaja", "n1 incomparable",
+                     "modificado anulado", "incluido anulado" })
+            Tipo(clave);
+        foreach (var clave in ActividadesConPeriodo)
             Tipo(clave);
         foreach (var clave in new[] { "nacional", "extranjero", "respaldo" })
             Tipo(clave, AmbitoAplicacion.Empresa);
@@ -148,6 +164,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Pedir(deCentro, "extranjero", Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
         Pedir(deCentro, "modificado", Basicos with { ToleranciaDias = 10 });
         Pedir(deCentro, "modificado futuro", Basicos);
+        Pedir(deCentro, "modificado anulado", Basicos);
         Pedir(deCentro, "n1 endurece", N1Fija with { ToleranciaDias = 15 }, bases["endurece"]);
         Pedir(deCentro, "n1 relaja", N1Fija with { VigenciaMeses = 6 }, bases["relaja"]);
         Pedir(deCentro, "n1 incomparable", N1Fija, bases["incomparable"]);
@@ -160,6 +177,12 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         var deElectrico = PlantillaRequisitos.ParaRiesgo(electrico);
         Pedir(deElectrico, "riesgo propuesto", Basicos);
         contexto.PlantillasRequisitos.AddRange(deCentro, deSoldadura, dePintura, deAltura, deElectrico);
+        foreach (var (clave, actividad) in conPeriodo)
+        {
+            var dePeriodo = PlantillaRequisitos.ParaActividad(actividad);
+            Pedir(dePeriodo, clave, Basicos);
+            contexto.PlantillasRequisitos.Add(dePeriodo);
+        }
 
         ContratoAcceso Contrato(string? pais)
         {
@@ -185,6 +208,10 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         riesgoValidado.Validar(_usuarioTce, DateTime.UtcNow);
         contexto.ActividadesContrato.AddRange(
             ActividadContrato.Anadir(espana.Id, soldadura, _usuarioTce), ActividadContrato.Anadir(francia.Id, pintura, _usuarioTce));
+        var actividadesConPeriodo = conPeriodo.ToDictionary(p => p.Key, p => ActividadContrato.Anadir(espana.Id, p.Value, _usuarioTce));
+        contexto.ActividadesContrato.AddRange(actividadesConPeriodo.Values);
+        // El inicio aún no lo fija el dominio (B15b-5 es solo esquema): dentro de dos días, el margen de la medianoche.
+        contexto.Entry(actividadesConPeriodo["actividad futura"]).Property(a => a.VigenteDesde).CurrentValue = _hoy.AddDays(2);
         contexto.RiesgosContrato.AddRange(riesgoValidado, RiesgoContrato.Proponer(espana.Id, electrico, _usuarioTce));
 
         // «No aplica» y ajustes, todos del contrato de España.
@@ -205,26 +232,52 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
                 _hoy.AddDays(desdeDias), null, _hoy);
         var relaja = Modificar("n1 relaja", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 3, null, null));
         var incomparable = Modificar("n1 incomparable", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, null));
+        var modificadoAnulado = Modificar("modificado anulado", new ValoresModificadosRequisito(null, null, null, false));
+        var incluidoAnulado = AjusteRequisitoContrato.Incluir(espana.Id, tipos["incluido anulado"], new AtributosInclusionRequisito(
+                ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Todos, false, null,
+                AmbitoDocumentoRequisito.GeneralTec), "Exigencia del contrato", _usuarioTce, _hoy.AddDays(-2), null, _hoy);
+        _requisitos["incluido anulado"] = incluidoAnulado.Id;
         contexto.AjustesRequisitoContrato.AddRange(
             Modificar("modificado", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, false)),
             Modificar("n1 endurece", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 5, true)),
             // Empieza dentro de dos días (el margen de la medianoche entre now() y DiaDeNegocio.Hoy()): hoy no cuenta.
             Modificar("modificado futuro", new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, null, false), desdeDias: 2),
-            relaja, incomparable);
+            relaja, incomparable, modificadoAnulado, incluidoAnulado);
         await contexto.SaveChangesAsync();
 
         // El dominio rechaza al crear un «Modificar» que relaja un N1; la lectura lo ignora igual si llega a la base (un requisito
-        // que sube a N1 después). Se fuerza con la identidad propietaria, que no pasa por el dominio.
+        // que sube a N1 después). Se fuerza con la identidad propietaria, que no pasa por el dominio. Desde B15b-5 la base
+        // tampoco deja cambiar los valores de un ajuste ya empezado (D-1 a) ni anularlo: se quita su disparador solo para
+        // forzar esos valores y para dejar dos ajustes anulados cuyas fechas cubren hoy, el estado de uno anulado antes de empezar
+        // cuando llega su día. Las Actividades se cierran con la transición normal, que el disparador sí admite.
         await using var propietario = new NpgsqlConnection(_cadena);
         await propietario.OpenAsync();
         await using var forzar = new NpgsqlCommand(
             """
+            ALTER TABLE "AjustesRequisitoContrato" DISABLE TRIGGER "TR_AjustesRequisitoContrato_RetirarConFecha";
             UPDATE "AjustesRequisitoContrato" SET "VigenciaMeses" = 24, "BloqueaAcceso" = false WHERE "Id" = @relaja;
             UPDATE "AjustesRequisitoContrato" SET "ModoVigencia" = 'LaPoneElDocumento', "VigenciaMeses" = NULL WHERE "Id" = @incomparable;
+            UPDATE "AjustesRequisitoContrato"
+               SET "AnuladoEnUtc" = now(), "AnuladoPorUsuarioId" = @usuario, "MotivoAnulacion" = 'Ya no hace falta'
+             WHERE "Id" IN (@modificadoAnulado, @incluidoAnulado);
+            ALTER TABLE "AjustesRequisitoContrato" ENABLE TRIGGER "TR_AjustesRequisitoContrato_RetirarConFecha";
+            UPDATE "ActividadesContrato"
+               SET "CerradaEnUtc" = now(), "CerradaPorUsuarioId" = @usuario, "MotivoCierre" = 'Fin de los trabajos',
+                   "VigenteHasta" = CASE "Id" WHEN @cerrada THEN @ayer WHEN @cierraLuego THEN @luego END
+             WHERE "Id" IN (@anulada, @cerrada, @cierraLuego);
             """, propietario);
         forzar.Parameters.AddWithValue("relaja", relaja.Id);
         forzar.Parameters.AddWithValue("incomparable", incomparable.Id);
-        await forzar.ExecuteNonQueryAsync();
+        forzar.Parameters.AddWithValue("usuario", _usuarioTce);
+        forzar.Parameters.AddWithValue("modificadoAnulado", modificadoAnulado.Id);
+        forzar.Parameters.AddWithValue("incluidoAnulado", incluidoAnulado.Id);
+        forzar.Parameters.AddWithValue("anulada", actividadesConPeriodo["actividad anulada"].Id);
+        forzar.Parameters.AddWithValue("cerrada", actividadesConPeriodo["actividad cerrada"].Id);
+        forzar.Parameters.AddWithValue("cierraLuego", actividadesConPeriodo["actividad cierra luego"].Id);
+        // Dos días de margen a cada lado: el día de la función sale de now() en Madrid.
+        forzar.Parameters.AddWithValue("ayer", _hoy.AddDays(-2));
+        forzar.Parameters.AddWithValue("luego", _hoy.AddDays(2));
+        (await forzar.ExecuteNonQueryAsync()).Should().Be(7, "dos «Modificar» forzados, dos ajustes anulados y tres Actividades cerradas");
 
         (_espana, _francia, _sinPais) = (espana.Id, francia.Id, sinPais.Id);
     }
@@ -336,6 +389,27 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             VigenciaMesesAdicional = (int?)null,
         }, "entre «Lo pone el documento» y «Fija» ninguna es más exigente: cuentan las dos");
         Fila(filas, _francia, "n1 endurece").ModoVigenciaAdicional.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task B15b5_una_Actividad_del_contrato_cuenta_si_esta_vigente_hoy_y_no_esta_anulada()
+    {
+        var claves = Claves(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana);
+
+        claves.Should().Contain("actividad", "abierta y sin inicio, vale desde el inicio del contrato")
+            .And.Contain("actividad cierra luego", "cerrada con un fin que aún no ha llegado, vale hoy")
+            .And.NotContain("actividad anulada", "cerrada sin fin, no vale ningún día")
+            .And.NotContain("actividad cerrada", "su fin ya pasó")
+            .And.NotContain("actividad futura", "aún no ha empezado");
+    }
+
+    [Fact]
+    public async Task B15b5_un_ajuste_anulado_no_cuenta_aunque_sus_fechas_cubran_hoy()
+    {
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+
+        Fila(filas, _espana, "modificado anulado").BloqueaAcceso.Should().BeTrue("anulado, el «Modificar» no quita el bloqueo del requisito");
+        filas.Should().NotContain(f => f.RequisitoId == _requisitos["incluido anulado"], "un «Incluir» anulado no se pide");
     }
 
     [Fact]

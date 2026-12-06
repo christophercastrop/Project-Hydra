@@ -49,7 +49,9 @@
          aggressive queda descartado (rompio 15-16 tests por corrida). Sigue SIN saberse que codigo retiene los hilos
          durante un episodio. Plan: migrar los WaitFor* a sus variantes async con tests async Task (varias PR por
          carpetas, #2171); al terminar se QUITA este suelo. Efecto asumido mientras tanto: un test que dependiera de
-         un hilo libre del pool ya no lo delataria por intermitencia. -->
+         un hilo libre del pool ya no lo delataria por intermitencia.
+         Segunda mitigacion de #2171 (PlazoDeEsperaDeLaSuite.cs): el plazo por defecto de los WaitFor* sube a 10 s, de modo que un
+         hilo del pool tardio ya no caduca con «Check count: 0» y tampoco se delata por intermitencia. Se QUITA junto al suelo. -->
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.MinThreads" Value="64" />
   </ItemGroup>
 

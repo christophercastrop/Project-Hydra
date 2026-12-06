@@ -57,6 +57,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // lectura que deja su fila de auditoría, como las de credenciales y exportaciones, por el repositorio de las
         // lecturas auditadas de Domain/Auditoria (guarda solo esa fila y falla cerrado con cambios ajenos pendientes).
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IRegistroAccesoDatoSensibleRepository"),
+        // Rotación de la clave de firma de credenciales (O0-2): la fila de auditoría de plataforma la escribe el plano de
+        // Plataforma, por su escritor propio (IPlataformaWriter), no la feature CredencialesAcceso.
+        ("CredencialesAcceso.RotarClaveFirmaCredencialesCommandHandler", "IPlataformaWriter"),
         // El contacto de seguridad cuelga del Tenant beneficiario (decisión del propietario del 2026-10-26: no
         // existe la entidad Cliente comercial TALVEG), así que su entidad y su repositorio viven en Domain/Tenants;
         // la Feature ContactosSeguridad es solo la superficie de commands y queries sobre ese agregado.
@@ -865,6 +868,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // inserta por GuardarAsync, como RegistroExportacionService; no lee ni modifica la auditoría.
         ("ConsentimientoLectura.DecidirContratoAccesoTecCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         ("ConsentimientoLectura.DecidirTenantTceCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
+        // Confirmar o rechazar una asignación del Tenant TEC (asignaciones confirmables, PR 2): la base no audita la
+        // transición de app_inbound_tce_decidir_asignacion y la fila del Tenant TEC no guarda quién decidió (P-4), así que el
+        // handler escribe la fila de RegistroAuditoria (AsignacionConfirmada o AsignacionRechazada) en el Tenant TCE, dentro
+        // de la misma ITransaccionDeComando. Solo inserta por GuardarAsync; no lee ni modifica la auditoría.
+        ("ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler", "IRegistroAccesoDatoSensibleRepository"),
         // Requerimientos del Tenant TEC (demo Inbound, P1): cruza los requisitos de la lectura inversa X-2 con los
         // Trabajadores asignados y la Empresa propia, con los tipos del catálogo propio del mismo nombre (D1), sus documentos
         // vigentes y los umbrales de vigencia. Todo es del propio Tenant TEC; lo de otro Tenant llega solo por X-2.
@@ -873,6 +881,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "ITiposDocumentoQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConfiguracionQueryContext"),
+        // B-09b: los Trabajadores sujetos de un requerimiento son los de la asignación vigente al contrato de acceso y a su
+        // Centro, en cualquier estado de confirmación (D5; la lectura del Tenant TCE, C4, exige además la Confirmada), no los
+        // de la autorización M1. Solo lee las asignaciones del propio Tenant TEC; no escribe.
+        ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConsentimientoLecturaQueryContext"),
         // Carné del Trabajador del Tenant TEC (AF-04): las credenciales llegan solo por la lectura entre Tenants
         // ILectorCredencialesTec; el nombre, el puesto y la razón social de la Empresa salen del propio Trabajador y de su
         // Empresa en el Tenant TEC activo, no de la instantánea del Tenant TCE. Solo lectura, del propio Tenant.
@@ -898,6 +910,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegenerarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
+        // Las credenciales de un contrato de acceso (pantallas del Gestor CAE): solo lectura. Los Trabajadores salen de las
+        // evidencias del contrato (H5) y su acceso hoy del mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos,
+        // evidencias, plantillas y tipos).
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IContratosAccesoQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "ITiposDocumentoQueryContext"),
         // Comprobar la credencial en el Centro (AF-05b): solo lectura. El Centro asignado a la portería (ControlAcceso), el
         // mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos, evidencias, plantillas y tipos) y la razón social
         // de la Empresa contratista del contrato que la proyección cita.
@@ -958,6 +977,22 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerReclamacionRequisitosInboundQueryHandler", "IEmpresasQueryContext"),
+        // Simulador «qué se le pedirá» (IN-08): la misma resolución de requisitos que la aptitud (plantillas y tipos), y el Cliente
+        // empresarial del Centro cuando el contrato es hipotético y todavía no existe. El catálogo base, solo lectura: el fundamento
+        // del requisito que adopta cada nivel (la base normativa cuando el requisito de la plantilla no cita ninguna) y, en un
+        // contrato hipotético, que cada Actividad y riesgo sigan activos, como al añadirlos a un contrato.
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ITiposDocumentoQueryContext"),
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICentrosQueryContext"),
+        ("ContratosAcceso.ObtenerQueSeLePediraInboundQueryHandler", "ICatalogoBaseQueryContext"),
+        // «No aplica» de un requisito en un contrato (B-16): escribe la excepción (Requisitos), lee el requisito de una plantilla
+        // visible al que apunta y los «No aplica» vigentes del contrato (Q12), y comprueba que el documento de respaldo es un
+        // Documento operativo del Cliente empresarial del contrato (D-23). Todo es del Tenant TCE; no lee nada de otro Tenant.
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
+        ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
+        ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
@@ -978,6 +1013,20 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
+        // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
+        ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),
+        // Ajustes de requisito por contrato (B15b-5): la autoridad es la del contrato de acceso que se ajusta, y una inclusión o
+        // una modificación se acredita con un Tipo de documento del catálogo propio, como un requisito de plantilla.
+        ("Requisitos.AcabarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.AnularAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
+        ("Requisitos.CambiarAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratoAccesoRepository"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "IContratosAccesoQueryContext"),
+        ("Requisitos.CrearAjusteRequisitoContratoCommandHandler", "ITipoDocumentoRepository"),
+        // Actividades del contrato de acceso (B15b-5): la Actividad que se añade es del catálogo base, solo por su Id.
+        ("ContratosAcceso.AnadirActividadContratoCommandHandler", "ICatalogoBaseQueryContext"),
         // «¿Es alguno de estos?» (D-28): compara con los Tipos de documento y sus alias y con el catálogo base.
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.BuscarRequisitosParecidosQueryHandler", "ITiposDocumentoQueryContext"),

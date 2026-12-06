@@ -44,7 +44,19 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         typeof(ISerializacionAltasAcreditacionEmpresa),
         typeof(ILimiteEmpresaPropia),
         typeof(IBloqueoCarteraUsuario),
+        // Los bloqueos del cambio de CIF (la Empresa FOR UPDATE y sus contratos de acceso FOR SHARE).
+        typeof(IUsoCifEmpresaContratista),
+        // El FOR SHARE de la Empresa contratista del atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06).
+        typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo),
     ];
+
+    private const string InvalidaElPuertoDelCif =
+        "Recibe IUsoCifEmpresaContratista: su implementación (UsoCifEmpresaContratistaEnBase) invalida el alcance en cuanto "
+        + "tiene los bloqueos del cambio de CIF, antes de la operación, y la operación del handler vuelve a comprobar la "
+        + "visibilidad de la Empresa editada al empezar. Los tests de Application de los tres comandos de edición fijan esa "
+        + "segunda comprobación dentro de la operación, con una Asignación de Cartera revocada al tomar el bloqueo; la "
+        + "invalidación del adaptador no la fija ningún test: sin transacción ambiente la hace ya TransaccionDeComando "
+        + "antes del BEGIN, y con ella (hoy sin llamantes) depende de la línea del adaptador.";
 
     private static readonly Type[] Alcances = [typeof(IAlcanceDatosService), typeof(IAutoridadAsignacionesService)];
 
@@ -56,6 +68,9 @@ public class RecomprobacionDeCarteraBajoCandadoTests
             + "organización entera y no depende de ninguna Asignación de Cartera. La cartera que decide bajo el candado "
             + "compartido es la del responsable, y ResponsableBuzonElegible la lee después de tomarlo, sin pasar por el "
             + "alcance memoizado del actor.",
+        ["CaeManager.Application.Empresas.Commands.EditarEmpresa.EditarEmpresaCommandHandler"] = InvalidaElPuertoDelCif,
+        ["CaeManager.Application.Clientes.Commands.EditarCliente.EditarClienteCommandHandler"] = InvalidaElPuertoDelCif,
+        ["CaeManager.Application.Subcontratas.Commands.EditarSubcontrata.EditarSubcontrataCommandHandler"] = InvalidaElPuertoDelCif,
     };
 
     /// <summary>
@@ -73,6 +88,7 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         "RestaurarClienteCommandHandler",
         "RestaurarSubcontrataCommandHandler",
         "ReasignadorCarteraCliente",
+        "VincularComoEnContratoCommandHandler",
     ];
 
     [Fact]

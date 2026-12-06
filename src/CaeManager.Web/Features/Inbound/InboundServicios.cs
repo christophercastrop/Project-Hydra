@@ -1,9 +1,11 @@
+using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
+using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Features.Inbound;
@@ -19,7 +21,7 @@ public static class InboundServicios
     public static IServiceCollection Registrar(IServiceCollection servicios)
     {
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
-        servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorAutorizacionConcedida>();
+        servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroNoDisponible>();
@@ -29,6 +31,7 @@ public static class InboundServicios
         servicios.AddScoped<IServicioNoAplica, ServicioNoAplicaSinBackend>();
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoSinBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
+        servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
         return servicios;
     }
 }

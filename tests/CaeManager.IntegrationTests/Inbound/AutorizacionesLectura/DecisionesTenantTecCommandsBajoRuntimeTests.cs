@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTraba
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
@@ -188,6 +189,39 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue("control: el par confirmado acepta el contrato");
+        var primera = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+        primera.EsExitoso.Should().BeTrue();
+
+        // El rechazo lo escribe la identidad propietaria, como el disparador admite: esta prueba mide la reasignación del
+        // Tenant TEC, no la decisión del Tenant TCE, que prueba DecisionAsignacionesTceBajoRuntimeTests con su función.
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var rechazar = new NpgsqlCommand(
+                """UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Rechazada', "DecididaEnUtc" = now() WHERE "Id" = @id""",
+                conexion);
+            rechazar.Parameters.AddWithValue("id", primera.Valor);
+            (await rechazar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        var segunda = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+        segunda.EsExitoso.Should().BeTrue(
+            "una Rechazada no ocupa el hueco: ni el repositorio la toma por vigente ni el índice UnaVigente la cuenta");
+        segunda.Valor.Should().NotBe(primera.Valor, "volver a asignar es otra fila, que nace pendiente");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
+    }
+
+    [Fact]
     public async Task Decidir_un_contrato_acepta_un_Pendiente_y_su_rechazo_es_final()
     {
         var aceptado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
@@ -236,6 +270,36 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         var (total, vigentes) = await ConfirmacionesAsync(_tec.Id, _usuarioTec);
         (total, vigentes).Should().Be((3, 1), "cada decisión sustituye a la anterior y deja historia");
+    }
+
+    /// <summary>
+    /// El aviso de contrato nuevo bajo el runtime: cada Tenant TEC ve solo su par sin decidir y sus contratos que esperan;
+    /// el Gestor CAE del Tenant TEC y el Administrador de otro Tenant que opera el Tenant TEC (B9-2) no lo reciben, y al
+    /// confirmar el par el aviso desaparece sin tocar el de OTRO_TEC.
+    /// </summary>
+    [Fact]
+    public async Task El_aviso_de_contrato_nuevo_es_del_par_sin_decidir_de_cada_Tenant_TEC_y_se_va_al_decidirlo()
+    {
+        var deTec = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        deTec.Valor.Should().ContainSingle().Which.TenantTceId.Should().Be(_tce.Id);
+        deTec.Valor[0].Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo([_pendiente, _otroPendiente],
+            "el contrato de OTRO_TEC no es del par de TEC");
+
+        var deOtro = await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+        deOtro.Valor.Should().ContainSingle().Which.Contratos.Select(c => c.ContratoAccesoId).Should().Equal([_conOtroTec]);
+
+        (await EjecutarAsync(_tec.Id, _gestorTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default), Roles.GestorCae))
+            .Valor.Should().BeEmpty("un Gestor CAE del Tenant TEC no decide el par");
+        (await EjecutarAsync(_tec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default),
+                tenantDeLaSesion: _otroTec.Id))
+            .Valor.Should().BeEmpty("quien opera el Tenant TEC desde otro Tenant no decide el par (B9-2)");
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue();
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
+            .Valor.Should().BeEmpty("el par ya está decidido y sus contratos ya no esperan");
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)))
+            .Valor.Should().ContainSingle("el par de OTRO_TEC sigue sin decidir");
     }
 
     [Fact]
@@ -433,6 +497,10 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
                 new LectorContratosVinculadosTecEnBase(C), new DecisionesTenantTecRepository(C), new DecisorContratoAccesoTecEnBase(C),
                 Auditoria(), new TransaccionDeComando(C), C, C, TimeProvider.System);
 
+        public ObtenerAvisosContratoNuevoQueryHandler Avisos() =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new LectorContratosVinculadosTecEnBase(C), C);
+
         public AsignarTrabajadorContratoAccesoCommandHandler Asignar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
                 new LectorContratosVinculadosTecEnBase(C), C, new DecisionesTenantTecRepository(C), C, C, TimeProvider.System);
@@ -487,6 +555,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
     private async Task LeeAsync(Guid[] esperados, string motivo)
     {
+        // Lo que el Command asignó nace pendiente: se lee tras la confirmación del Tenant TCE (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
         await using var contexto = Contexto(_tce.Id, _usuarioTce);
         var lector = new LectorDocumentosInboundEnBase(contexto);
         (await lector.DocumentosAutorizadosAsync(_pendiente)).Select(d => d.DocumentoId).Should().BeEquivalentTo(esperados, motivo);

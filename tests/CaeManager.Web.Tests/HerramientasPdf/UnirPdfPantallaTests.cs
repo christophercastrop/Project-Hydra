@@ -560,6 +560,9 @@ public sealed class UnirPdfPantallaTests : BunitContext
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
     }
 
+    /// <summary>Tope de espera de los tests de corte: sobra para devolver una reserva y, si el corte falta, hace fallar el test en segundos.</summary>
+    private static readonly TimeSpan TopeDelCorte = TimeSpan.FromSeconds(4);
+
     /// <summary>Un reloj cuyos temporizadores vencen en el acto: el plazo de la descarga pasa sin esperar un minuto real.</summary>
     private sealed class RelojQueVenceEnseguida : TimeProvider
     {
@@ -571,17 +574,18 @@ public sealed class UnirPdfPantallaTests : BunitContext
     public async Task Si_el_navegador_no_lee_el_PDF_unido_a_tiempo_la_descarga_se_corta_y_la_reserva_se_devuelve_una_vez()
     {
         // Pasar un token propio a la llamada JS anula su plazo por defecto: sin el de la pantalla, la reserva viviría lo que el circuito.
+        // La llamada pendiente solo acaba por cancelación (DescargaPdfPendienteHasta), no por el plazo de bUnit.
         Services.AddSingleton<TimeProvider>(new RelojQueVenceEnseguida());
         var reserva = UnirConReserva();
-        var descarga = _descarga.SetupVoid("descargarPdf", _ => true);
+        var descarga = DescargaPdfPendienteHasta.Instalar(this);
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
         PulsarBoton(cut, "Unir y descargar");
 
-        await reserva.Devuelta.WaitAsync(TimeSpan.FromSeconds(5));
+        await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1);
-        descarga.Invocations.Should().ContainSingle("la descarga empezó y nunca terminó");
+        descarga.Llamadas.Should().ContainSingle("la descarga empezó y nunca terminó");
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));
     }
 
@@ -589,20 +593,19 @@ public sealed class UnirPdfPantallaTests : BunitContext
     public async Task Si_la_pantalla_se_desecha_durante_la_descarga_la_reserva_del_PDF_unido_se_devuelve_una_vez()
     {
         var reserva = UnirConReserva();
-        var descarga = _descarga.SetupVoid("descargarPdf", _ => true);
+        var descarga = DescargaPdfPendienteHasta.Instalar(this);
         var cut = Renderizar();
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
         PulsarBoton(cut, "Unir y descargar");
-        cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
+        cut.WaitForAssertion(() => descarga.Llamadas.Should().ContainSingle());
         reserva.Desechada.Should().Be(0);
 
         await DisposeComponentsAsync();
 
-        await reserva.Devuelta.WaitAsync(TimeSpan.FromSeconds(5));
+        await reserva.Devuelta.WaitAsync(TopeDelCorte);
         reserva.Desechada.Should().Be(1, "la descarga se corta con la pantalla y nadie más devolvería la reserva");
     }
-
     [Fact]
     public async Task Al_unir_se_descarga_se_dice_que_no_se_guarda_y_se_puede_empezar_de_nuevo()
     {

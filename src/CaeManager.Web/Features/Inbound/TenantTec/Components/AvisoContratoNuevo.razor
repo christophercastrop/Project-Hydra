@@ -6,36 +6,48 @@
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject ILogger<AvisoContratoNuevo> Registro
 
-@* Aviso de contratos de acceso nuevos desde la última sesión del Tenant TEC. Es un componente suelto: no está enganchado al
-   flujo de inicio de sesión (quien lo engancha decide dónde y cuándo se muestra). Confirmar y Rechazar son de B-09
-   (confirmación por Tenant TCE nuevo). *@
+@* Aviso de contratos de acceso de un Cliente empresarial cuyo par con el Tenant TEC está sin decidir. Quien lo engancha decide
+   dónde y cuándo se muestra (AvisoContratoNuevoAlInicio, desde el Inicio). Confirmar confirma el par con
+   DecidirTenantTceCommand (B-09b); el aviso no ofrece Rechazar (ver el shortcut del pie). *@
 @if (Aviso is { } a)
 {
     <Modal Visible="Visible" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
-           Sobretitulo="@Textos["AvSobretitulo"]"
            Titulo="@(a.Contratos == 1 ? Textos["AvTituloUno", a.Cliente] : Textos["AvTitulo", a.Cliente, a.Contratos])"
-           Subtitulo="@Textos["AvFechaPor", PresentacionTenantTec.Fecha(a.Fecha), a.Por]"
+           Subtitulo="@(a is { Fecha: { } fecha, Por: { } por } ? Textos["AvFechaPor", PresentacionTenantTec.Fecha(fecha), por].Value : null)"
            Aviso="@(_error is null ? null : AvisoDeError)">
         <ChildContent>
             <div class="av-cuerpo">
                 <div class="av-insignia">
                     <span class="av-iniciales" aria-hidden="true">@a.Iniciales</span>
-                    <Badge Tono="@(a.EsClienteNuevo ? TonoBadge.Advertencia : TonoBadge.Exito)">@(a.EsClienteNuevo ? Textos["AvPendiente"] : Textos["AvActivos"])</Badge>
+                    <Badge Tono="TonoBadge.Advertencia">@Textos["AvPendiente"]</Badge>
                 </div>
 
-                @if (a.EsClienteNuevo)
-                {
-                    <div role="note" class="av-nota">
-                        <span>@Textos["AvNotaA"]<strong>@Textos["AvNotaB"]</strong>@Textos["AvNotaC"]</span>
-                    </div>
-                }
+                <div role="note" class="av-nota">
+                    <span><strong>@Textos["AvNotaB"]</strong>@Textos["AvNotaC"]</span>
+                </div>
 
-                <dl class="av-resumen">
-                    <div><dt>@Textos["AvTipo"]</dt><dd>@a.Tipo</dd></div>
-                    <div><dt>@Textos["AvVigencia"]</dt><dd>@a.Vigencia</dd></div>
-                    <div><dt>@Textos["AvActividades"]</dt><dd>@a.Actividades</dd></div>
-                    <div><dt>@Textos["AvEntran"]</dt><dd>@a.Entran</dd></div>
-                </dl>
+                @* Lo que la lectura vinculada no da (null) no se enseña: una fila vacía o un cero afirmarían algo falso. *@
+                @if (a.Tipo is not null || a.Vigencia is not null || a.Actividades is not null || a.Entran is not null)
+                {
+                    <dl class="av-resumen">
+                        @if (a.Tipo is not null)
+                        {
+                            <div><dt>@Textos["AvTipo"]</dt><dd>@a.Tipo</dd></div>
+                        }
+                        @if (a.Vigencia is not null)
+                        {
+                            <div><dt>@Textos["AvVigencia"]</dt><dd>@a.Vigencia</dd></div>
+                        }
+                        @if (a.Actividades is not null)
+                        {
+                            <div><dt>@Textos["AvActividades"]</dt><dd>@a.Actividades</dd></div>
+                        }
+                        @if (a.Entran is not null)
+                        {
+                            <div><dt>@Textos["AvEntran"]</dt><dd>@a.Entran</dd></div>
+                        }
+                    </dl>
+                }
 
                 <div class="av-centros">
                     @foreach (var centro in a.Centros)
@@ -43,9 +55,15 @@
                         <section class="av-centro">
                             <div class="av-centro-cabecera">
                                 <h3 class="det-titulo">@centro.Nombre</h3>
-                                <span class="det-sub">@Textos["AvRequisitos", centro.Requisitos]</span>
+                                @if (centro.Requisitos is { } requisitos)
+                                {
+                                    <span class="det-sub">@Textos["AvRequisitos", requisitos]</span>
+                                }
                             </div>
-                            <span class="det-sub">@Textos["AvCentroLinea", centro.Direccion, centro.Cupo]</span>
+                            @if (centro is { Direccion: { } direccion, Cupo: { } cupo })
+                            {
+                                <span class="det-sub">@Textos["AvCentroLinea", direccion, cupo]</span>
+                            }
                             <div class="av-propios">
                                 @foreach (var propio in centro.Propios)
                                 {
@@ -57,26 +75,25 @@
                 </div>
 
                 <ul class="av-mensajes">
-                    <li>@TextoDocumentos(a)</li>
+                    @if (TextoDocumentos(a) is { } documentos)
+                    {
+                        <li>@documentos</li>
+                    }
                     <li>@Textos["AvAsignaA"]<strong>@Textos["AvAsignaB"]</strong>@Textos["AvAsignaC"]</li>
-                    <li>@Textos["AvSubeA"]<strong>@Textos["AvSubeB"]</strong>@Textos["AvSubeC"]</li>
+                    @* Sin Centros con nombre, «estos Centros» no señalaría ninguno. *@
+                    @if (a.Centros.Count > 0)
+                    {
+                        <li>@Textos["AvSubeA"]<strong>@Textos["AvSubeB"]</strong>@Textos["AvSubeC"]</li>
+                    }
                 </ul>
             </div>
         </ChildContent>
         <Pie>
-            @if (a.EsClienteNuevo)
-            {
-                <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_enviando" OnClick="() => ResponderAsync(a, confirmar: false)">@Textos["Rechazar"]</Boton>
+            @{
+                // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
             }
             <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enviando" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["MasTarde"]</Boton>
-            @if (a.EsClienteNuevo)
-            {
-                <Boton Variante="VarianteBoton.Primario" Cargando="_enviando" OnClick="() => ResponderAsync(a, confirmar: true)">@Textos["Confirmar"]</Boton>
-            }
-            else
-            {
-                <Boton Variante="VarianteBoton.Secundario" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Continuar"]</Boton>
-            }
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enviando" OnClick="() => ConfirmarAsync(a)">@Textos["Confirmar"]</Boton>
         </Pie>
     </Modal>
 }
@@ -89,17 +106,16 @@
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
-    /// <summary>La persona ha confirmado (<c>true</c>) o rechazado (<c>false</c>) al Cliente empresarial nuevo.</summary>
-    [Parameter] public EventCallback<bool> OnRespondido { get; set; }
+    /// <summary>La persona ha confirmado el par con el Tenant TCE del aviso.</summary>
+    [Parameter] public EventCallback OnConfirmado { get; set; }
 
     private RenderFragment AvisoDeError => @<span role="alert">@_error</span>;
 
-    private string TextoDocumentos(AvisoContratoTec a) =>
-        a.EsClienteNuevo
-            ? Textos["AvDocsNuevo", a.DocumentosAportados, a.DocumentosPedidos, a.Cliente]
-            : Textos["AvDocsConocido", a.DocumentosAportados, a.DocumentosPedidos, a.Cliente];
+    private string? TextoDocumentos(AvisoContratoTec a) =>
+        a is not { DocumentosAportados: { } aportados, DocumentosPedidos: { } pedidos } ? null
+        : Textos["AvDocsNuevo", aportados, pedidos, a.Cliente].Value;
 
-    private async Task ResponderAsync(AvisoContratoTec aviso, bool confirmar)
+    private async Task ConfirmarAsync(AvisoContratoTec aviso)
     {
         if (_enviando)
         {
@@ -110,12 +126,10 @@
         _error = null;
         try
         {
-            var resultado = confirmar
-                ? await Avisos.ConfirmarAsync(aviso.ClienteEmpresarialId)
-                : await Avisos.RechazarAsync(aviso.ClienteEmpresarialId);
+            var resultado = await Avisos.ConfirmarAsync(aviso.ClienteEmpresarialId);
             if (resultado == ResultadoAccionTec.Hecho)
             {
-                await OnRespondido.InvokeAsync(confirmar);
+                await OnConfirmado.InvokeAsync();
                 await VisibleChanged.InvokeAsync(false);
             }
             else
@@ -125,7 +139,7 @@
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Registro.LogError(excepcion, "No se ha podido registrar la respuesta al contrato nuevo del Cliente empresarial {ClienteEmpresarialId}.", aviso.ClienteEmpresarialId);
+            Registro.LogError(excepcion, "No se ha podido registrar la confirmación del Cliente empresarial {ClienteEmpresarialId}.", aviso.ClienteEmpresarialId);
             _error = Textos["AvError"];
         }
         finally

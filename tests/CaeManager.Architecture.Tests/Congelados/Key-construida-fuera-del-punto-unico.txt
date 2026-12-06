@@ -11,7 +11,7 @@ src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"desde-{_gener
 src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"hasta-{_generacionFiltros}") = 1
 src/CaeManager.Web/Components/DesignSystem/CampoTexto.razor :: _generacionValor = 1
 src/CaeManager.Web/Components/Workspace/ContextWorkspace.razor :: (frame.Tipo, frame.EntidadId) = 1
-src/CaeManager.Web/Features/Comunicaciones/Pages/Bandeja.razor :: _intentosCambioEstado = 1
+src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor :: IntentosCambioEstado = 1
 src/CaeManager.Web/Features/Documentos/Components/DocumentoWorkspacePanel.razor :: titular = 1
 src/CaeManager.Web/Features/Documentos/Pages/Documentos.razor :: _orden.Version = 1
 src/CaeManager.Web/Features/Gestiones/Pages/Gestiones.razor :: _orden.Version = 1

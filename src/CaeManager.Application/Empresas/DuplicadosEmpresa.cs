@@ -21,6 +21,47 @@ public static class DuplicadosEmpresa
     public static Error ErrorRazonSocialDuplicada(bool dadaDeBaja, string codigo = "Empresa.RazonSocialDuplicada") =>
         Crear(esRazonSocial: true, dadaDeBaja, codigo);
 
+    /// <summary>
+    /// Ningún comando de edición cambia el CIF de la Empresa contratista de un contrato de acceso vinculado y no finalizado
+    /// (<see cref="IUsoCifEmpresaContratista"/>).
+    /// </summary>
+    public static Error ErrorCifConContratoVinculado() =>
+        Error.Crear("Empresa.CifConContratoVinculado", Textos.GetString("CifConContratoVinculado")!);
+
+    /// <summary>
+    /// La guarda del CIF (DECISION_LOG 2026-12-05) que comparten <c>EditarEmpresaCommand</c>, <c>EditarClienteCommand</c>
+    /// y <c>EditarSubcontrataCommand</c>: los tres escriben el CIF de la misma Empresa. Cada handler la llama después de
+    /// comprobar la cartera, la versión y los duplicados, y le pasa en <paramref name="escribir"/> todo lo que escribe, el
+    /// guardado incluido.
+    /// <para>
+    /// Si el CIF no cambia (comparado con <see cref="CifNormalizado"/>), no pregunta al puerto y escribe como siempre. Si
+    /// cambia, escribe dentro de <see cref="IUsoCifEmpresaContratista.EjecutarConContratosBloqueadosAsync"/>: la comprobación
+    /// y el guardado van en la misma transacción, con la Empresa y sus contratos de acceso bloqueados, así que un vínculo no
+    /// puede colarse entre las dos. Con un contrato vinculado y no finalizado no escribe nada. Sin el puerto registrado, un
+    /// cambio de CIF falla cerrado.
+    /// </para>
+    /// </summary>
+    public static Task<Result> EscribirConGuardaDeCifAsync(
+        IUsoCifEmpresaContratista? usoCifEmpresaContratista, Empresa empresa, string? cifNuevo,
+        Func<CancellationToken, Task<Result>> escribir, CancellationToken cancellationToken)
+    {
+        if (CifNormalizado(cifNuevo) == CifNormalizado(empresa.Cif))
+            return escribir(cancellationToken);
+
+        var usoCif = usoCifEmpresaContratista ?? throw new InvalidOperationException(
+            $"{nameof(IUsoCifEmpresaContratista)} no está registrado: sin él no se puede decidir si el CIF de la empresa se puede cambiar.");
+        return usoCif.EjecutarConContratosBloqueadosAsync(empresa.Id, (bloqueado, ct) => bloqueado
+            ? Task.FromResult(Result.Fallo(ErrorCifConContratoVinculado()))
+            : escribir(ct), cancellationToken);
+    }
+
+    /// <summary>
+    /// El CIF tal como lo guarda <c>Empresa.EstablecerCif</c> y lo compara <see cref="ComprobarAsync"/>: recortado y en
+    /// mayúsculas, y <c>null</c> si está vacío.
+    /// </summary>
+    public static string? CifNormalizado(string? cif) =>
+        string.IsNullOrWhiteSpace(cif) ? null : cif.Trim().ToUpperInvariant();
+
     /// <summary>Error de la importación combinada: nombra el CIF de la fila para que se pueda localizar.</summary>
     public static Error ErrorDeBajaEnImportacion(string cif) =>
         Error.Crear("Empresa.CifDeBaja", string.Format(

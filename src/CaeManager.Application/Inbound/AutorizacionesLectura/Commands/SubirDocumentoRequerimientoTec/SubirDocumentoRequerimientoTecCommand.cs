@@ -4,6 +4,7 @@ using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -11,22 +12,28 @@ using CaeManager.Domain.Documentos;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 
 /// <summary>
 /// El Tenant TEC sube el documento que le pide un Tenant TCE para un requerimiento concreto (demo Inbound, P2). El
-/// requerimiento no se guarda: es el trío (<paramref name="ContratoAccesoId"/>, <paramref name="RequisitoId"/>, sujeto) que
-/// calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícito y se revalida en el servidor. El
+/// requerimiento no se guarda: es la clave (<paramref name="ContratoAccesoId"/>, <paramref name="TipoDocumentoId"/>, sujeto)
+/// que calcula <see cref="ObtenerRequerimientosTecQuery"/>, y aquí se recibe explícita y se revalida en el servidor
+/// (clave por tipo de documento, decisión del 2026-12-03). <paramref name="TipoDocumentoId"/> es el tipo del catálogo del
+/// Tenant TCE (<see cref="RequerimientoTecDto.TipoDocumentoId"/>): un documento cubre todos los niveles que lo piden. El
 /// documento es un Documento propio del Tenant TEC (su Tenant propietario), con el tipo de su catálogo del mismo nombre
 /// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
 /// Tenant TEC tiene consentimiento vigente, confirmó al Tenant TCE y, para un Trabajador, lo asignó al contrato y a su
-/// Centro (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no basta para que se lea.
+/// Centro y el Tenant TCE confirmó esa asignación (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no
+/// basta para que se lea. Con la asignación pendiente de confirmar, el Tenant TEC sí sube (D5), pero el Tenant TCE aún no lo
+/// lee.
 ///
 /// <para>
-/// <b>Qué se revalida.</b> El requisito sale de la lectura inversa X-2 del contrato (que ya aplica D10: contrato Activo y
-/// vinculado y línea Inbound vigente del Tenant TCE) y pide un documento general del Tenant TEC; el sujeto es uno de los
-/// que la propia Query asigna a ese requisito (D8), así que las reglas de asignación no se copian aquí. El tipo propio es el
+/// <b>Qué se revalida.</b> El tipo lo pide hoy algún nivel de la lectura inversa X-2 de ese contrato (que ya aplica D10:
+/// contrato Activo y vinculado y línea Inbound vigente del Tenant TCE); el sujeto es uno de los que la propia Query asigna a
+/// ese tipo en ese contrato (D8), así que las reglas de asignación, la máscara y el «No aplica» no se copian aquí; y ninguno
+/// de los niveles que el requerimiento cubre para ese sujeto pide un documento específico. El tipo propio es el
 /// único tipo no archivado del catálogo con ese nombre exacto y el ámbito del sujeto; si no hay exactamente uno, falla, sin
 /// buscar por parecido. Aquí se escribe, así que el criterio es más estrecho que el de la Query, que para leer el estado
 /// cuenta también los tipos archivados y no mira el ámbito: un documento de un tipo archivado sigue cubriendo el
@@ -42,6 +49,12 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
+/// <b>Señal (B-12).</b> Solo si la creación o la renovación tienen éxito, se emite la señal sin datos
+/// <c>DocumentoSubido</c> con el id resultante (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que pueden leer
+/// ese Documento por X-1, que calcula la función, y nunca al Tenant TEC. Si la señal falla, la subida no se deshace.
+/// </para>
+///
+/// <para>
 /// Lado del Tenant TEC (DN-2). A diferencia de Conceder, Asignar, Retirar y Revocar autorización de lectura, que exigen
 /// una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03), subir el Documento lo hace su Administrador
 /// propio o el Administrador del Operador CAE externo que lo opera en Outbound. Por eso no lleva <see cref="IComandoInbound"/>
@@ -53,7 +66,7 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 [AreaDelEncargo("AutorizacionesLectura")]
 public record SubirDocumentoRequerimientoTecCommand(
     Guid ContratoAccesoId,
-    Guid RequisitoId,
+    Guid TipoDocumentoId,
     SujetoRequerimientoTec Sujeto,
     Guid SujetoId,
     DateOnly FechaEmision,
@@ -66,7 +79,7 @@ public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<
     public SubirDocumentoRequerimientoTecCommandValidator()
     {
         RuleFor(c => c.ContratoAccesoId).NotEmpty();
-        RuleFor(c => c.RequisitoId).NotEmpty();
+        RuleFor(c => c.TipoDocumentoId).NotEmpty();
         RuleFor(c => c.SujetoId).NotEmpty();
         RuleFor(c => c.Sujeto).IsInEnum();
         RuleFor(c => c.ArchivoUrl).NotEmpty().WithMessage("Elige el archivo del documento.");
@@ -116,7 +129,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     ILectorRequerimientosTec lector,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IDocumentosQueryContext documentosContext,
-    ISender mediator)
+    ISender mediator,
+    ISenalizadorInbound senalizador,
+    ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
 {
     private const string AmbitoGeneralTec = "GeneralTec";
@@ -129,35 +144,39 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
 
-        // X-2 (D10): el requisito se pide hoy por este contrato de acceso al Tenant TEC del contexto firmado.
-        var requisito = (await lector.RequisitosAsync(cancellationToken))
-            .FirstOrDefault(r => r.ContratoAccesoId == request.ContratoAccesoId && r.RequisitoId == request.RequisitoId);
-        if (requisito is null)
+        // X-2 (D10): algún nivel de este contrato de acceso pide hoy ese tipo al Tenant TEC del contexto firmado. Un tipo que
+        // solo pide otro contrato no sale aquí.
+        if (!(await lector.RequisitosAsync(cancellationToken))
+                .Any(r => r.ContratoAccesoId == request.ContratoAccesoId && r.TipoDocumentoId == request.TipoDocumentoId))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
-        // Un documento general no cubre un requisito específico del Tenant TCE o del Centro (la Query lo deja pendiente):
-        // subirlo no movería el requerimiento, así que falla cerrado.
-        if (!string.Equals(requisito.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal))
-            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
-
-        // D8: el trío tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado.
+        // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
+        // máscara de contratación y el «No aplica» de cada nivel ya aplicados).
         var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken);
-        if (!filas.Any(f => f.ContratoAccesoId == request.ContratoAccesoId && f.RequisitoId == request.RequisitoId
-                            && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId))
+        var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
+                                                      && f.TipoDocumentoId == request.TipoDocumentoId
+                                                      && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
+        if (requerimiento is null)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+
+        // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
+        // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
+        if (requerimiento.Niveles.Any(n => !string.Equals(n.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal)))
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
         // D1: el tipo propio por el nombre exacto del catálogo del Tenant TCE. La base compara con su intercalación; el
         // emparejamiento exacto (ordinal), el archivado y el ámbito se deciden en memoria.
+        var nombreTipo = requerimiento.TipoDocumentoNombre;
         var ambito = request.Sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
         var delNombre = (await tiposDocumentoContext.TiposDocumento
-                .Where(t => t.Nombre == requisito.TipoDocumentoNombre)
+                .Where(t => t.Nombre == nombreTipo)
                 .ToListAsync(cancellationToken))
-            .Where(t => string.Equals(t.Nombre, requisito.TipoDocumentoNombre, StringComparison.Ordinal))
+            .Where(t => string.Equals(t.Nombre, nombreTipo, StringComparison.Ordinal))
             .ToList();
         var tipos = delNombre.Where(t => !t.Archivado && t.AmbitoAplicacion == ambito).ToList();
         if (tipos.Count != 1)
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(
-                requisito.TipoDocumentoNombre, tipos.Count, existeNoUtilizable: delNombre.Count > tipos.Count));
+                nombreTipo, tipos.Count, existeNoUtilizable: delNombre.Count > tipos.Count));
 
         var tipo = tipos[0];
 
@@ -166,9 +185,34 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible);
 
         var vigente = await DocumentoVigenteAsync(tipo.Id, request, cancellationToken);
-        return vigente is { } anterior
+        var resultado = vigente is { } anterior
             ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
             : await mediator.Send(Alta(tipo.Id, request), cancellationToken);
+
+        if (resultado.EsExitoso)
+            await SenalarAsync(resultado.Valor);
+        return resultado;
+    }
+
+    /// <summary>
+    /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
+    /// señal es un aviso idempotente y no el dato, así que un fallo no deshace la subida: se registra con el id del Documento,
+    /// que no es un dato personal, y nada más. Va sin el token de la petición: la subida ya está confirmada y, si el usuario cierra
+    /// la pestaña, cancelarlo perdería la señal de un Documento que ya existe (mismo criterio que el trabajo posterior de
+    /// <c>DescartarHuerfanoAsync</c>).
+    /// </summary>
+    private async Task SenalarAsync(Guid documentoId)
+    {
+        try
+        {
+            await senalizador.SenalarDocumentoSubidoAsync(documentoId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta la siguiente subida de ese Documento;
+            // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
+            logger.LogWarning(ex, "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha.", documentoId);
+        }
     }
 
     /// <summary>

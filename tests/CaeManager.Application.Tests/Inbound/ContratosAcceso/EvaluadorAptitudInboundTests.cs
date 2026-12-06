@@ -442,10 +442,12 @@ public class EvaluadorAptitudInboundTests
     private RequisitoPlantilla FormacionDelCentro() =>
         _plantillas.Plantillas.Single(p => p.Tipo == TipoPlantillaRequisitos.DeCentro).Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
 
-    private AjusteRequisitoContrato Modificar(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores)
+    private AjusteRequisitoContrato Modificar(
+        RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores, DateOnly? hechoEl = null)
     {
         var ajuste = AjusteRequisitoContrato.Modificar(
-            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1));
+            _contrato.Id, requisito, tipo, valores, "Trabajos en altura", _usuario, new DateOnly(2026, 11, 1), null,
+            hechoEl ?? new DateOnly(2026, 11, 1));
         _plantillasConsulta.Ajustes.Add(ajuste);
         return ajuste;
     }
@@ -469,6 +471,83 @@ public class EvaluadorAptitudInboundTests
         var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
         fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
         fila.Requisito.Should().Be(carne.Nombre);
+    }
+
+    /// <summary>
+    /// B15b-5 L3: la aptitud del Tenant TCE solo cuenta una Actividad del contrato que vale en él el día que se valora (hoy,
+    /// 17/11/2026; el contrato empezó el 01/01/2026), como la lectura del Tenant TEC. Los dos bordes son inclusivos.
+    /// </summary>
+    [Theory]
+    [InlineData("anulada", false)]
+    [InlineData("cerrada ayer", false)]
+    [InlineData("empieza mañana", false)]
+    [InlineData("cerrada hoy", true)]
+    [InlineData("empieza hoy", true)]
+    public async Task Solo_cuenta_una_Actividad_del_contrato_que_vale_el_dia_que_se_valora(string caso, bool cuenta)
+    {
+        var actividad = new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios");
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        var carne = Tipo("Carné de montador de andamios", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios,
+            SensibilidadDocumental.DatosPersonales);
+        Requisito(plantilla, carne, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var pilar = PilarAcreditada();
+        _contratos.ListaActividades.Add(ActividadDelContrato(actividad, caso));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(cuenta ? EstadoAptitudInbound.NoApto : EstadoAptitudInbound.Apto,
+            cuenta ? "la Actividad vale hoy y pide un carné que Pilar no tiene" : "la Actividad no vale hoy en el contrato");
+        if (cuenta)
+            fila.Requisito.Should().Be(carne.Nombre);
+    }
+
+    [Fact]
+    public void Una_Actividad_no_cuenta_en_un_contrato_que_aun_no_ha_empezado()
+    {
+        var hoy = new DateOnly(2026, 11, 17);
+        var futuro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 12, 1), null, null);
+        var sinPrimerDia = ActividadContrato.Anadir(futuro.Id, new ActividadCatalogo("izado-de-cargas", "Izado de cargas"), _usuario);
+
+        sinPrimerDia.EstaVigenteEn(hoy).Should().BeTrue("su ventana propia no tiene límites");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: false).Should()
+            .BeFalse("antes de que empiece el contrato no vale nada en él");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, new DateOnly(2026, 12, 1), ignorarInicioDelContrato: false)
+            .Should().BeTrue("desde el día en que empieza el contrato");
+        ValoradorRequisitoInbound.ActividadCuentaEn(sinPrimerDia, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeTrue("el simulador «qué se le pedirá» valora las Actividades de un contrato futuro en su inicio");
+        var conPrimerDiaAlInicio = ActividadContrato.Anadir(
+            futuro, new ActividadCatalogo("montaje-de-andamios", "Montaje de andamios"), _usuario, futuro.FechaInicio, hoy);
+        ValoradorRequisitoInbound.ActividadCuentaEn(conPrimerDiaAlInicio, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeTrue("tiene el mismo primer día efectivo que la que no tiene primer día propio");
+        ValoradorRequisitoInbound.ActividadCuentaEn(conPrimerDiaAlInicio, futuro, hoy, ignorarInicioDelContrato: false).Should()
+            .BeFalse();
+        var despuesDelInicio = ActividadContrato.Anadir(
+            futuro, new ActividadCatalogo("izado-tardio", "Izado tardío"), _usuario, futuro.FechaInicio.AddDays(3), hoy);
+        ValoradorRequisitoInbound.ActividadCuentaEn(despuesDelInicio, futuro, hoy, ignorarInicioDelContrato: true).Should()
+            .BeFalse("IN-08 no enseña Actividades que empiezan después de la fecha de valoración");
+    }
+
+    private ActividadContrato ActividadDelContrato(ActividadCatalogo actividad, string caso)
+    {
+        static DateTime A(int dia) => new(2026, 11, dia, 9, 0, 0, DateTimeKind.Utc);
+        switch (caso)
+        {
+            case "anulada":
+                // Hecha el 10/11 para empezar el 15/11 y anulada el mismo 10/11, antes de empezar; sin anular, hoy valdría.
+                var anulada = ActividadContrato.Anadir(_contrato, actividad, _usuario, new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 10));
+                anulada.Anular(_contrato, "Ya no se hará", _usuario, A(10));
+                return anulada;
+            case "cerrada ayer":
+            case "cerrada hoy":
+                var dia = caso == "cerrada hoy" ? 17 : 16;
+                var cerrada = ActividadContrato.Anadir(_contrato.Id, actividad, _usuario);
+                cerrada.Cerrar(_contrato, new DateOnly(2026, 11, dia), "Fin de los trabajos", _usuario, A(dia));
+                return cerrada;
+            default:
+                var desde = new DateOnly(2026, 11, caso == "empieza hoy" ? 17 : 18);
+                return ActividadContrato.Anadir(_contrato, actividad, _usuario, desde, new DateOnly(2026, 11, 17));
+        }
     }
 
     [Fact]
@@ -542,6 +621,22 @@ public class EvaluadorAptitudInboundTests
         _plantillas.Plantillas.Add(exigencias);
         (await Evaluar(pilar)).Trabajadores.Single().Dto.Requisito
             .Should().Be(_formacion.Nombre, "el ajuste sustituye solo su nivel (decisión 2)");
+    }
+
+    [Fact]
+    public async Task Un_Modificar_anulado_que_dejaba_de_bloquear_no_quita_el_bloqueo()
+    {
+        // B15b-5: hecho el 30/10/2026 para empezar el 01/11/2026 y anulado el 31/10/2026, antes de empezar; sin anular, hoy
+        // quitaría el bloqueo de la formación.
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        Modificar(FormacionDelCentro(), _formacion, new ValoresModificadosRequisito(null, null, null, false), hechoEl: new DateOnly(2026, 10, 30))
+            .Anular("Ya no hace falta", _usuario, new DateTime(2026, 10, 31, 9, 0, 0, DateTimeKind.Utc));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Single().Dto;
+
+        fila.Estado.Should().Be(EstadoAptitudInbound.NoApto, "la aptitud del Tenant TCE no aplica un ajuste anulado, como la lectura del Tenant TEC");
+        fila.Requisito.Should().Be(_formacion.Nombre);
     }
 
     [Fact]

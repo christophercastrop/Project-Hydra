@@ -21,8 +21,8 @@ namespace CaeManager.Web.Components.Layout;
 /// ve una lista ajena.</param>
 /// <param name="LineaInboundVigente">El Producto Contratado del Tenant beneficiario tiene activa la línea Inbound
 /// (<see cref="ILineaInboundVigente"/>). Es el gate de la sección «Inbound»; sin la línea no hay grupo.</param>
-/// <param name="EsTenantTecInbound">El Tenant activo, como Tenant propietario, tiene al menos una autorización de lectura documental
-/// concedida (vigente y sin revocar; <see cref="IEsTenantTecInbound"/>, decisión D6 de la demo de Inbound). Es el gate del grupo
+/// <param name="EsTenantTecInbound">El Tenant activo, como Tenant TEC, tiene al menos un contrato de acceso vinculado, en cualquier
+/// estado (<see cref="IEsTenantTecInbound"/>; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6). Es el gate del grupo
 /// «Mis Clientes», independiente de <paramref name="LineaInboundVigente"/>: el Tenant TEC no necesita la línea.</param>
 public sealed record ContextoMenuLateral(
     ClaimsPrincipal Usuario,
@@ -256,12 +256,12 @@ public static class CatalogoMenuLateral
         new("inbound-config", "Configuración", AbiertoPorDefecto: true,
             c => c.LineaInboundVigente && c.TieneAlgunRol(RolesDeGestionDocumental), Linea: LineaMenu.Inbound),
 
-        // «Mis Clientes» (demo de Inbound, pieza P4; decisión D6 del 2026-11-17): el menú del Tenant TEC, la Empresa
-        // contratista que autoriza la lectura de sus documentos. Gate propio e independiente de la línea Inbound
-        // (ContextoMenuLateral.EsTenantTecInbound: al menos una autorización de lectura documental concedida como Tenant propietario, y
+        // «Mis Clientes» (demo de Inbound, pieza P4): el menú del Tenant TEC, la Empresa contratista que autoriza la lectura de
+        // sus documentos. Gate propio e independiente de la línea Inbound (ContextoMenuLateral.EsTenantTecInbound: al menos un
+        // contrato de acceso vinculado, en cualquier estado; bloqueo de usabilidad n.º 4, opción A, que sustituye a D6, y
         // la capacidad ParticipanteTec de B-03 en la Query): el Tenant TEC no tiene Producto Contratado de Inbound. Solo el
-        // Administrador, el rol que autorizan sus cuatro
-        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
+        // Administrador, el rol que autorizan sus cinco
+        // páginas ([Authorize(Roles = Administrador)] en Requerimientos, en Mis contratos de acceso, en Quién lee mis documentos, en los carnés y en Mis ingresos). Sin línea de producto
         // (SinLinea): no es de la sección «Valida», y así no lleva ese rótulo ni cuenta como una segunda línea.
         new("inbound-tec", "MenuGrupoInboundTec", AbiertoPorDefecto: true,
             c => c.EsTenantTecInbound && c.TieneAlgunRol(Roles.Administrador), ClaveTitulo: "MenuGrupoInboundTec"),
@@ -356,8 +356,8 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(CatalogoSeccionesMenu.RolesDeIncidencias), ClaveRotulo: "SeccionIncidencias"),
 
         // Inbound del Tenant beneficiario que recibe contratistas (el Tenant TCE del plan de pantallas). Las rutas son fijas: las
-        // páginas de «Documentos por validar» las crea otra línea de trabajo. Las entradas del Tenant TEC (Requerimientos y
-        // Quién lee mis documentos) cuelgan de su propio grupo, «inbound-tec», más abajo.
+        // páginas de «Documentos por validar» las crea otra línea de trabajo. Las cinco entradas del Tenant TEC (Requerimientos,
+        // Mis contratos de acceso, Quién lee mis documentos, los carnés y Mis ingresos) cuelgan de su propio grupo, «inbound-tec», más abajo.
         new("inbound-contratos", "inbound", "inbound/contratos", "solicitud", "MenuInboundContratos",
             ClaveRotulo: "MenuInboundContratos"),
         new("inbound-centros", "inbound", "inbound/centros", "asignaciones", "MenuInboundCentros",
@@ -385,12 +385,18 @@ public static class CatalogoMenuLateral
             Condicion: c => c.TieneAlgunRol(Roles.Administrador)
                             && !CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones(c.Usuario), ClaveRotulo: "MenuInboundGobierno"),
 
-        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cuatro páginas
+        // Inbound del Tenant TEC (la Empresa contratista que autoriza la lectura de sus documentos; demo P4, D6). Las cinco páginas
         // son solo del rol Administrador, el mismo que exige el grupo «inbound-tec», que sus enlaces heredan. No dependen de la
-        // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, QuienLeeMisDocumentos.razor y, del
+        // línea Inbound. Rutas y páginas: Features/Inbound/TenantTec (Requerimientos.razor, MisContratosAcceso.razor, QuienLeeMisDocumentos.razor y, del
         // control de acceso físico AF-04, Credenciales.razor con los carnés de los Trabajadores y, de AF-15b, MisIngresos.razor).
         new("inbound-requerimientos", "inbound-tec", "inbound/requerimientos", "subir", "MenuInboundRequerimientos",
             ClaveRotulo: "MenuInboundRequerimientos"),
+        // Contratos de acceso (#179, maqueta A3Contratos): la entrada hereda del grupo la condición (al menos un contrato de acceso
+        // vinculado, en cualquier estado) y el rol Administrador, como MisContratosAcceso.razor; no lleva condición propia.
+        // Icono «adjunto», no el «solicitud» de la maqueta: ya lo usa «inbound-contratos» y un test exige un icono propio por enlace.
+        // shortcut: sin contador de contratos pendientes (la maqueta lo dibuja), no hay Query que lo dé; añadirlo cuando exista.
+        new("inbound-mis-contratos-acceso", "inbound-tec", "inbound/mis-contratos-acceso", "adjunto", "MenuInboundMisContratosAcceso",
+            ClaveRotulo: "MenuInboundMisContratosAcceso"),
         new("inbound-quien-lee", "inbound-tec", "inbound/quien-lee", "contacto", "MenuInboundQuienLee",
             ClaveRotulo: "MenuInboundQuienLee"),
         new("inbound-credenciales", "inbound-tec", "inbound/credenciales", "descargar", "MenuInboundCredenciales",

@@ -18,7 +18,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <b>La lectura, con el consentimiento único (B-09a2).</b> El Tenant TCE lee los documentos de un contrato si el Tenant TEC
 /// tiene un consentimiento de lectura sin revocar (C1), no le ha revocado la lectura (C2), el contrato está aceptado y el Tenant
 /// TEC ha confirmado al Tenant TCE (C3) y, para los documentos de un Trabajador, este tiene una asignación vigente al contrato y a
-/// su Centro (C4). Los documentos de la Empresa propia del Tenant TEC salen en todos sus contratos. Por eso el perfil ya no
+/// su Centro que el Tenant TCE ha confirmado (C4; la siembra nace pendiente y la confirma
+/// <c>ConfirmacionAsignacionesDemoSeeder</c>). Los documentos de la Empresa propia del Tenant TEC salen en todos sus contratos. Por eso el perfil ya no
 /// declara la lectura por contrato, sino por Tenant TEC y por asignación:
 /// </para>
 /// <list type="bullet">

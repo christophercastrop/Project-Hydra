@@ -229,9 +229,15 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.CrearContratoAccesoCommandHandler",
         // B-06: reutilizar por CIF solo una Empresa que el Gestor CAE puede elegir (AlcanceEmpresasContratistas).
         "ContratosAcceso.DarDeAltaEmpresaContratistaCommandHandler",
+        // B-16: el «No aplica» se marca y se edita con la autoridad del contrato al que pertenece.
+        "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
+        // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
+        "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
+        "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
+        "ContratosAcceso.VincularComoEnContratoCommandHandler",
         "ContratosAcceso.VincularTenantContratistaCommandHandler",
 
         // Control de acceso (Inbound AF-01): los Centros que se asignan salen del alcance de quien asigna.
@@ -258,6 +264,17 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.EditarRequisitoPlantillaCommandHandler",
         "Requisitos.RetirarPlantillaRequisitosCommandHandler",
         "Requisitos.RetirarRequisitoPlantillaCommandHandler",
+        // Equivalencias entre documentos (IN-07): la misma autoridad, por la plantilla del requisito al que apuntan.
+        "Requisitos.CrearEquivalenciaDocumentalCommandHandler",
+        "Requisitos.RetirarEquivalenciaDocumentalCommandHandler",
+        // Ajustes de requisito y Actividades del contrato de acceso (B15b-5): ContratoAccesoAutorizacion.GestionableAsync, por
+        // el Cliente empresarial del contrato y desde el lado de gestión; el requisito que se modifica, con su plantilla visible.
+        "Requisitos.AcabarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.AnularAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CambiarAjusteRequisitoContratoCommandHandler",
+        "Requisitos.CrearAjusteRequisitoContratoCommandHandler",
+        "ContratosAcceso.AnadirActividadContratoCommandHandler",
+        "ContratosAcceso.QuitarActividadContratoCommandHandler",
 
         // Proyectos
         "Proyectos.ActualizarProyectoCommandHandler",
@@ -652,6 +669,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
             "Administrador es el Tenant entero, así que no hay cartera que recortar. Vale SOLO mientras la autoridad sea " +
             "únicamente Administrador, como AutorizacionesLectura",
+        ["CredencialesAcceso"] =
+            "rotación de la clave de firma de las credenciales de acceso (O0-2): plano de Plataforma, un Actor de " +
+            "Plataforma TALVEG con AdminPlataforma global fuera de Sesión Privilegiada; escribe solo " +
+            "RegistrosAuditoriaPlataforma y el llavero, ninguna fila con cartera. La emisión de credenciales vive en " +
+            "AccesoFisico. Vale SOLO para esa escritura: lo ata La_exencion_de_CredencialesAcceso_cubre_solo_la_rotacion_de_la_clave",
         ["Comercial"] =
             "estado comercial y suscripción del Tenant: plano Comercial, autorizado por " +
             "IAutorizacionAdminPlataforma.PuedeGlobalmenteAsync",
@@ -881,6 +903,35 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             ],
             "la exención por carpeta de ConsentimientoLectura se justificó para estas ocho escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
+    }
+
+    /// <summary>
+    /// La exención de <c>CredencialesAcceso</c> es por carpeta, pero su motivo (plano de Plataforma, sin filas de cartera)
+    /// vale solo para la rotación de la clave de firma (O0-2). Una escritura nueva en la carpeta, por ejemplo una del lado del
+    /// Tenant TEC sobre sus carnés, heredaría la exención sin que nadie la mire: este test se pone en rojo para que quien la
+    /// añada decida si comprueba la cartera o amplía el motivo.
+    /// </summary>
+    [Fact]
+    public void La_exencion_de_CredencialesAcceso_cubre_solo_la_rotacion_de_la_clave()
+    {
+        const string carpeta = "CaeManager.Application.Inbound.CredencialesAcceso";
+        var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
+            .Where(t => t is { IsClass: true, IsAbstract: false }
+                        && t.Namespace is { } ns
+                        && (ns == carpeta || ns.StartsWith(carpeta + ".", StringComparison.Ordinal)))
+            .Where(t => t.GetInterfaces().Any(i =>
+                i.IsGenericType
+                && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+                && typeof(ICommandBase).IsAssignableFrom(i.GetGenericArguments()[0])))
+            .Select(t => t.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        escrituras.Should().Equal(
+            ["RotarClaveFirmaCredencialesCommandHandler"],
+            "la exención por carpeta de CredencialesAcceso se justificó solo para la rotación de la clave de firma, de " +
+            "plano de Plataforma; una escritura nueva tiene que comprobar la cartera o ampliar el motivo de " +
+            "CaracteristicasSinCartera en el mismo diff");
     }
 
     [Fact]

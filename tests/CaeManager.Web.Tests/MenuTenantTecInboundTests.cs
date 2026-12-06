@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.TieneAutorizacionLecturaConcedida;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
@@ -14,16 +14,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// El grupo «Mis Clientes» del menú lateral (demo de Inbound, pieza P4; decisión D6 del 2026-11-17): lo ve el
-/// Administrador de un Tenant que, como Tenant propietario, tiene al menos una autorización de lectura documental concedida
-/// (<see cref="IEsTenantTecInbound"/>), con independencia de la línea Inbound. Qué cuenta como «concedida» (vigente y sin
-/// revocar) lo prueban los tests de la Query (Application) y su lectura bajo <c>cae_app_runtime</c> (integración, en CI); aquí
+/// El grupo «Mis Clientes» del menú lateral (demo de Inbound, pieza P4; bloqueo de usabilidad n.º 4, opción A, 2026-12-05): lo ve
+/// el Administrador de un Tenant TEC con al menos un contrato de acceso vinculado, en cualquier estado
+/// (<see cref="IEsTenantTecInbound"/>), con independencia de la línea Inbound. Qué cuenta como «vinculado» lo prueban los tests
+/// de la Query (Application) y la función DEFINER bajo <c>cae_app_runtime</c> (integración, en CI); aquí
 /// se prueba el catálogo, el puerto y el contexto de la paleta y los atajos.
 /// </summary>
 public class MenuTenantTecInboundTests
 {
     private const string GrupoTec = "inbound-tec";
-    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/quien-lee", "inbound/credenciales", "inbound/mis-ingresos"];
+    private static readonly string[] RutasTec = ["inbound/requerimientos", "inbound/mis-contratos-acceso", "inbound/quien-lee", "inbound/credenciales", "inbound/mis-ingresos"];
 
     private static ContextoMenuLateral Contexto(bool tenantTec, string rol = Roles.Administrador, bool lineaInbound = false) => new(
         new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "prueba")),
@@ -33,21 +33,21 @@ public class MenuTenantTecInboundTests
     // ------------------------------------------------------------ catálogo
 
     [Fact]
-    public void Con_una_autorizacion_concedida_el_Administrador_ve_el_grupo_con_sus_cuatro_enlaces()
+    public void Con_un_contrato_vinculado_el_Administrador_ve_el_grupo_con_sus_cinco_enlaces()
     {
         var grupo = CatalogoMenuLateral.Visibles(Contexto(tenantTec: true)).Single(g => g.Grupo.Id == GrupoTec);
 
-        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Quién lee mis documentos, los carnés y Mis ingresos");
-        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos");
+        grupo.Enlaces.Select(e => e.Ruta).Should().Equal(RutasTec, "en este orden: Requerimientos, Mis contratos de acceso, Quién lee mis documentos, los carnés y Mis ingresos");
+        grupo.Enlaces.Select(e => e.Id).Should().Equal("inbound-requerimientos", "inbound-mis-contratos-acceso", "inbound-quien-lee", "inbound-credenciales", "inbound-mis-ingresos");
         grupo.Grupo.ClaveTitulo.Should().Be("MenuGrupoInboundTec", "el título se localiza: no es un literal de varias palabras");
         grupo.Enlaces.Should().OnlyContain(e => e.ClaveRotulo != null && e.RotuloEn(Rotulos) != e.ClaveRotulo,
             "cada rótulo sale de TextosComunes y la clave existe");
     }
 
     [Fact]
-    public void Sin_autorizacion_concedida_el_grupo_no_aparece()
+    public void Sin_contrato_vinculado_el_grupo_no_aparece()
     {
-        // Sin ninguna autorización, o con todas revocadas, caducadas o aún sin empezar, la Query responde «no» y el contexto lo lleva.
+        // Sin ningún contrato de acceso vinculado (o sin la capacidad ParticipanteTec), la Query responde «no» y el contexto lo lleva.
         CatalogoMenuLateral.Visibles(Contexto(tenantTec: false)).Select(g => g.Grupo.Id).Should().NotContain(GrupoTec);
         CatalogoMenuLateral.Visibles(Contexto(tenantTec: false)).SelectMany(g => g.Enlaces).Select(e => e.Ruta)
             .Should().NotContain(RutasTec);
@@ -85,7 +85,7 @@ public class MenuTenantTecInboundTests
 
         visibles.Select(g => g.Grupo.Id).Should().NotContain(GrupoTec, $"el rol {rol} no entra en las páginas del Tenant TEC");
         visibles.SelectMany(g => g.Enlaces).Select(e => e.Ruta).Should().NotContain("inbound/requerimientos").And.NotContain("inbound/quien-lee")
-            .And.NotContain("inbound/mis-ingresos");
+            .And.NotContain("inbound/mis-ingresos").And.NotContain("inbound/mis-contratos-acceso");
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public class MenuTenantTecInboundTests
     [InlineData(true)]
     public void Mis_ingresos_es_solo_del_Tenant_TEC_y_no_cuelga_de_la_seccion_del_Tenant_TCE(bool lineaInbound)
     {
-        // Un Administrador de Tenant TCE (la línea Inbound, sin autorización de lectura concedida) no ve la entrada.
+        // Un Administrador de Tenant TCE (la línea Inbound, sin contrato de acceso vinculado como Tenant TEC) no ve la entrada.
         var comoTce = CatalogoMenuLateral.Visibles(Contexto(tenantTec: false, lineaInbound: lineaInbound));
         comoTce.SelectMany(g => g.Enlaces).Select(e => e.Id).Should().NotContain("inbound-mis-ingresos");
 
@@ -111,10 +111,10 @@ public class MenuTenantTecInboundTests
     }
 
     [Fact]
-    public void El_menu_y_el_Authorize_de_las_cuatro_paginas_coinciden_en_el_rol()
+    public void El_menu_y_el_Authorize_de_las_cinco_paginas_coinciden_en_el_rol()
     {
-        // Los roles del grupo son los de las cuatro páginas: si una cambiara, el menú ofrecería un destino que la página niega.
-        foreach (var pagina in new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) })
+        // Los roles del grupo son los de las cinco páginas: si una cambiara, el menú ofrecería un destino que la página niega.
+        foreach (var pagina in new[] { typeof(Requerimientos), typeof(MisContratosAcceso), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) })
         {
             var autorizados = pagina.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>().Single()
                 .Roles!.Split(',', StringSplitOptions.TrimEntries);
@@ -131,7 +131,7 @@ public class MenuTenantTecInboundTests
     [Fact]
     public void Las_rutas_del_grupo_son_las_de_las_paginas()
     {
-        var rutas = new[] { typeof(Requerimientos), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) }
+        var rutas = new[] { typeof(Requerimientos), typeof(MisContratosAcceso), typeof(QuienLeeMisDocumentos), typeof(Credenciales), typeof(MisIngresos) }
             .SelectMany(p => p.GetCustomAttributes(typeof(Microsoft.AspNetCore.Components.RouteAttribute), true)
                 .Cast<Microsoft.AspNetCore.Components.RouteAttribute>().Select(r => r.Template))
             .ToList();
@@ -160,12 +160,12 @@ public class MenuTenantTecInboundTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_puerto_responde_lo_que_dice_la_Query(bool concedida)
+    public async Task El_puerto_responde_lo_que_dice_la_Query(bool vinculado)
     {
-        var mediador = new MediadorDelTenantTec(_ => concedida);
+        var mediador = new MediadorDelTenantTec(_ => vinculado);
 
-        (await new EsTenantTecPorAutorizacionConcedida(mediador).EsAsync()).Should().Be(concedida);
-        mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<TieneAutorizacionLecturaConcedidaQuery>();
+        (await new EsTenantTecPorContratoVinculado(mediador).EsAsync()).Should().Be(vinculado);
+        mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<TieneContratoAccesoVinculadoQuery>();
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public class MenuTenantTecInboundTests
     {
         var mediador = new MediadorDelTenantTec(_ => throw new UnauthorizedAccessException("denegada por un behavior"));
 
-        (await new EsTenantTecPorAutorizacionConcedida(mediador).EsAsync()).Should().BeFalse(
+        (await new EsTenantTecPorContratoVinculado(mediador).EsAsync()).Should().BeFalse(
             "un error o una denegación (un Encargo no pleno, por ejemplo) no enseñan el grupo");
     }
 
@@ -184,7 +184,7 @@ public class MenuTenantTecInboundTests
         await cancelacion.CancelAsync();
         var mediador = new MediadorDelTenantTec(ct => throw new OperationCanceledException(ct));
 
-        var leer = () => new EsTenantTecPorAutorizacionConcedida(mediador).EsAsync(cancelacion.Token);
+        var leer = () => new EsTenantTecPorContratoVinculado(mediador).EsAsync(cancelacion.Token);
 
         await leer.Should().ThrowAsync<OperationCanceledException>("una cancelación no es una respuesta");
     }
@@ -195,7 +195,7 @@ public class MenuTenantTecInboundTests
         var servicios = InboundServicios.Registrar(new ServiceCollection());
 
         servicios.Should().Contain(s => s.ServiceType == typeof(IEsTenantTecInbound)
-                                        && s.ImplementationType == typeof(EsTenantTecPorAutorizacionConcedida));
+                                        && s.ImplementationType == typeof(EsTenantTecPorContratoVinculado));
     }
 
     // --------------------------------------------------- AdmisionDeDestinos (paleta y atajos)
@@ -272,7 +272,7 @@ public class MenuTenantTecInboundTests
         public Task<bool> EsAsync(CancellationToken cancellationToken = default) => throw new InvalidOperationException("sin base");
     }
 
-    /// <summary>Solo responde a <see cref="TieneAutorizacionLecturaConcedidaQuery"/>; cualquier otra petición es un error del test.</summary>
+    /// <summary>Solo responde a <see cref="TieneContratoAccesoVinculadoQuery"/>; cualquier otra petición es un error del test.</summary>
     private sealed class MediadorDelTenantTec(Func<CancellationToken, bool> respuesta) : IMediator
     {
         public ListaSegura<object> Enviadas { get; } = [];
@@ -281,7 +281,7 @@ public class MenuTenantTecInboundTests
         {
             await Task.Yield();
             Enviadas.Add(request);
-            return request is TieneAutorizacionLecturaConcedidaQuery
+            return request is TieneContratoAccesoVinculadoQuery
                 ? (TResponse)(object)respuesta(cancellationToken)
                 : throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
         }

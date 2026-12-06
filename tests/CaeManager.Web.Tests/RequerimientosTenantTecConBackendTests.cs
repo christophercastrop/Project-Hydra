@@ -26,6 +26,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
+        // El aviso de contrato nuevo ya no lo monta Requerimientos sino el Inicio (ComponenteDeInicio); el sustituto sin backend queda registrado por si una prueba lo resuelve.
+        Services.AddScoped<IAvisoContratoTenantTec, AvisoContratoTenantTecSinBackend>();
     }
 
     private sealed class MediadorDePrueba(IReadOnlyList<RequerimientoTecDto> filas, Exception? fallo = null) : IMediator
@@ -52,9 +54,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     private static RequerimientoTecDto Fila(
         string tipo, SujetoRequerimientoTec sujeto, string sujetoNombre, bool conDocumento,
         string cliente = "Logística Delta Sur S.A.", EstadoDocumento? estadoDocumento = null, DateOnly? vence = null,
-        string capa = "DeCentro") =>
+        string capa = "DeCentro", string[]? capas = null) =>
         new(Guid.NewGuid(), ContratoId, Guid.NewGuid(), sujeto, Guid.NewGuid(), "Logística Delta Sur", cliente, "Planta Zaragoza Norte",
-            tipo, "Certificado vigente", capa, true, "Montajes Moncayo S.L.", sujetoNombre,
+            tipo, "Certificado vigente",
+            (capas ?? [capa]).Select(c => new NivelRequerimientoTecDto(Guid.NewGuid(), c, "GeneralTec")).ToList(),
+            true, "Montajes Moncayo S.L.", sujetoNombre,
             conDocumento ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
             conDocumento ? estadoDocumento ?? EstadoDocumento.Vigente : null, vence, conDocumento ? 1 : 0, false);
 
@@ -116,7 +120,9 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     [InlineData("es-ES", "PorRiesgo", "Riesgo")]
     [InlineData("es-ES", "DeCentro", "Centro")]
     [InlineData("es-ES", "ExigenciasClienteEmpresarial", "Exigencias del Cliente")]
+    [InlineData("es-ES", "ExigenciaContrato", "Exigencia del contrato")]
     [InlineData("es-ES", "UnaCapaNueva", "Otro nivel")]
+    [InlineData("ca-ES", "ExigenciaContrato", "Exigència del contracte")]
     [InlineData("ca-ES", "PorActividad", "Activitat")]
     [InlineData("ca-ES", "PorRiesgo", "Risc")]
     [InlineData("ca-ES", "DeCentro", "Centre")]
@@ -180,6 +186,49 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         subido.TextContent.Should().Contain("Pendiente de validar");
         subido.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
         cut.FindAll("tbody").Single().TextContent.Should().NotContain("Validado").And.NotContain("Rechazado").And.NotContain("Motivo");
+    }
+
+    [Fact]
+    public async Task Un_requerimiento_que_cubre_varios_niveles_lleva_un_nivel_por_capa_en_su_orden()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false,
+            capas: ["PorActividad", "DeCentro", "ExigenciaContrato"]);
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Id.Should().Be(dto.Id);
+        r.Niveles.Select(n => n.Nivel).Should().Equal("Actividad", "Centro", "Exigencia del contrato");
+        r.Niveles.Should().OnlyContain(n => n.Exige == "Formación en altura");
+    }
+
+    [Fact]
+    public void La_pantalla_ensena_una_sola_fila_por_tipo_con_los_niveles_que_cubre_y_sin_textos_internos()
+    {
+        // Clave por tipo (2026-12-03): el mismo documento pedido por dos niveles sale una vez, con los textos que la pantalla
+        // ya tenía para «Cubre N niveles»; nada nuevo, y nunca los nombres internos del modelo.
+        var mediador = new MediadorDePrueba(
+        [
+            Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false,
+                capas: ["PorActividad", "DeCentro"]),
+            Fila("Alta en la Seguridad Social", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false),
+        ]);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(2));
+        var fusionada = cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Formación en altura"));
+        fusionada.TextContent.Should().Contain("Cubre 2 niveles: Actividad, Centro");
+        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Alta en la Seguridad Social"))
+            .TextContent.Should().NotContain("Cubre");
+
+        fusionada.QuerySelector("button.req-nombre")!.Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Se pide una sola vez: un documento cubre los 2 niveles."));
+        var texto = string.Concat(cut.Nodes.Select(n => n.TextContent));
+        texto.Should().NotContainAny("Tenant", "TEC", "TCE", "Inbound", "PorActividad", "DeCentro", "GeneralTec");
     }
 
     [Fact]

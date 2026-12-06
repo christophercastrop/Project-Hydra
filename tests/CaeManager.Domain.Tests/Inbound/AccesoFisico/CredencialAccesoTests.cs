@@ -17,7 +17,7 @@ public class CredencialAccesoTests
     private static CredencialAcceso.Sujeto Sujeto(string nombre = "Ana Pérez", string? documento = "12345678Z") =>
         new(Guid.NewGuid(), Guid.NewGuid(), nombre, documento);
 
-    private static CredencialAcceso Emitida() => CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora);
+    private static CredencialAcceso Emitida() => CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora, serieAnterior: null);
 
     private static string? Consumir(CredencialAcceso credencial) =>
         ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria();
@@ -30,6 +30,26 @@ public class CredencialAccesoTests
         ((CaeManager.Domain.Auditoria.IAccionAuditoriaAlta)credencial).AccionAuditoriaAlta
             .Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida);
         Consumir(credencial).Should().BeNull("la emisión es el alta: la marca de un solo uso es para regenerar y revocar");
+    }
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(1, 2)]
+    [InlineData(4, 5)]
+    public void Emitir_toma_la_serie_siguiente_a_la_anterior_y_la_primera_es_la_uno(int? serieAnterior, int esperada)
+    {
+        CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora, serieAnterior).Serie.Should().Be(esperada);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MaxValue)]
+    public void Emitir_rechaza_una_serie_anterior_que_no_existe_o_no_admite_siguiente(int serieAnterior)
+    {
+        var emitir = () => CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora, serieAnterior);
+
+        emitir.Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]
@@ -70,7 +90,7 @@ public class CredencialAccesoTests
     {
         var sujeto = Sujeto("  Ana Pérez  ", " 12345678Z ");
 
-        var credencial = CredencialAcceso.Emitir(sujeto, Usuario, Ahora);
+        var credencial = CredencialAcceso.Emitir(sujeto, Usuario, Ahora, serieAnterior: null);
 
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
         credencial.Serie.Should().Be(1);
@@ -87,8 +107,8 @@ public class CredencialAccesoTests
     [Fact]
     public void El_documento_de_identidad_es_opcional_y_un_vacio_se_guarda_como_nulo()
     {
-        CredencialAcceso.Emitir(Sujeto(documento: "  "), Usuario, Ahora).SujetoDocumentoIdentidad.Should().BeNull();
-        CredencialAcceso.Emitir(Sujeto(documento: null), Usuario, Ahora).SujetoDocumentoIdentidad.Should().BeNull();
+        CredencialAcceso.Emitir(Sujeto(documento: "  "), Usuario, Ahora, serieAnterior: null).SujetoDocumentoIdentidad.Should().BeNull();
+        CredencialAcceso.Emitir(Sujeto(documento: null), Usuario, Ahora, serieAnterior: null).SujetoDocumentoIdentidad.Should().BeNull();
     }
 
     [Theory]
@@ -96,7 +116,7 @@ public class CredencialAccesoTests
     [InlineData("   ")]
     public void Emitir_exige_el_nombre_del_sujeto(string nombre)
     {
-        var emitir = () => CredencialAcceso.Emitir(Sujeto(nombre), Usuario, Ahora);
+        var emitir = () => CredencialAcceso.Emitir(Sujeto(nombre), Usuario, Ahora, serieAnterior: null);
 
         emitir.Should().Throw<ArgumentException>();
     }
@@ -106,13 +126,13 @@ public class CredencialAccesoTests
     {
         var s = Sujeto();
 
-        var sinTenant = () => CredencialAcceso.Emitir(s with { TenantOrigenId = Guid.Empty }, Usuario, Ahora);
-        var sinTrabajador = () => CredencialAcceso.Emitir(s with { TrabajadorOrigenId = Guid.Empty }, Usuario, Ahora);
-        var sinUsuario = () => CredencialAcceso.Emitir(s, Guid.Empty, Ahora);
+        var sinTenant = () => CredencialAcceso.Emitir(s with { TenantOrigenId = Guid.Empty }, Usuario, Ahora, serieAnterior: null);
+        var sinTrabajador = () => CredencialAcceso.Emitir(s with { TrabajadorOrigenId = Guid.Empty }, Usuario, Ahora, serieAnterior: null);
+        var sinUsuario = () => CredencialAcceso.Emitir(s, Guid.Empty, Ahora, serieAnterior: null);
         var nombreLargo = () => CredencialAcceso.Emitir(
-            s with { Nombre = new string('a', CredencialAcceso.LongitudMaximaSujetoNombre + 1) }, Usuario, Ahora);
+            s with { Nombre = new string('a', CredencialAcceso.LongitudMaximaSujetoNombre + 1) }, Usuario, Ahora, serieAnterior: null);
         var documentoLargo = () => CredencialAcceso.Emitir(
-            s with { DocumentoIdentidad = new string('1', CredencialAcceso.LongitudMaximaDocumentoIdentidad + 1) }, Usuario, Ahora);
+            s with { DocumentoIdentidad = new string('1', CredencialAcceso.LongitudMaximaDocumentoIdentidad + 1) }, Usuario, Ahora, serieAnterior: null);
 
         sinTenant.Should().Throw<ArgumentException>();
         sinTrabajador.Should().Throw<ArgumentException>();

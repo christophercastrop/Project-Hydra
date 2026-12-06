@@ -15,6 +15,12 @@ public class PresupuestoMemoriaDocumentosTests
 {
     private const long Maximo = 1000;
 
+    // Guarda de liveness (que el test no se cuelgue si nunca se concede), no una medida de rapidez: el orden
+    // y los importes se comprueban aparte. La continuación de la concesión corre en un hilo del pool
+    // (RunContinuationsAsynchronously) y, con varios preflights a la vez en la misma máquina, 5 s caducaban
+    // sin que el presupuesto fallara.
+    private static readonly TimeSpan GuardaDeVida = TimeSpan.FromSeconds(30);
+
     private static PresupuestoMemoriaDocumentos Crear(TimeSpan? espera = null, TimeProvider? reloj = null) =>
         new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos
         {
@@ -117,7 +123,7 @@ public class PresupuestoMemoriaDocumentosTests
 
         ocupado.Dispose();
 
-        using var concedida = await esperando.WaitAsync(TimeSpan.FromSeconds(5));
+        using var concedida = await esperando.WaitAsync(GuardaDeVida);
         presupuesto.Reservado.Should().Be(300);
         presupuesto.EnEspera.Should().Be(0);
     }
@@ -136,8 +142,8 @@ public class PresupuestoMemoriaDocumentosTests
         grande.IsCompleted.Should().BeFalse();
 
         ocupado.Dispose();
-        using var reservaGrande = await grande.WaitAsync(TimeSpan.FromSeconds(5));
-        using var reservaPequena = await pequena.WaitAsync(TimeSpan.FromSeconds(5));
+        using var reservaGrande = await grande.WaitAsync(GuardaDeVida);
+        using var reservaPequena = await pequena.WaitAsync(GuardaDeVida);
         presupuesto.Reservado.Should().Be(800);
     }
 
@@ -158,7 +164,7 @@ public class PresupuestoMemoriaDocumentosTests
         reloj.Vencer(0);
 
         await grande.Awaiting(t => t).Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
-        using var reservaPequena = await pequena.WaitAsync(TimeSpan.FromSeconds(5));
+        using var reservaPequena = await pequena.WaitAsync(GuardaDeVida);
         presupuesto.Reservado.Should().Be(700);
     }
 
@@ -173,7 +179,7 @@ public class PresupuestoMemoriaDocumentosTests
         enorme.IsCompleted.Should().BeFalse("control: con algo reservado no le cabe");
 
         ocupado.Dispose();
-        using var reserva = await enorme.WaitAsync(TimeSpan.FromSeconds(5));
+        using var reserva = await enorme.WaitAsync(GuardaDeVida);
 
         reserva.Bytes.Should().Be(Maximo);
         presupuesto.Reservado.Should().Be(Maximo, "descuenta el presupuesto entero, nunca más");
@@ -189,7 +195,7 @@ public class PresupuestoMemoriaDocumentosTests
         esperando.IsCompleted.Should().BeFalse("control: no cabe mientras la primera retiene el presupuesto entero");
 
         reserva.ReducirA(400);
-        using var concedida = await esperando.WaitAsync(TimeSpan.FromSeconds(5));
+        using var concedida = await esperando.WaitAsync(GuardaDeVida);
 
         reserva.Bytes.Should().Be(400);
         presupuesto.Reservado.Should().Be(1000);

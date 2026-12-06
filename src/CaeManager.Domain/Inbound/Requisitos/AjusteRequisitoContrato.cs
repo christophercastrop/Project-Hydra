@@ -87,18 +87,33 @@ public sealed record AtributosInclusionRequisito(
 /// documento. «Vigente» depende del día, así que no cabe en un índice único parcial: la base lo impone con dos restricciones
 /// de exclusión sobre el periodo <c>[VigenteDesde, VigenteHasta]</c> (ninguno se solapa con otro de la misma clave), y el
 /// dominio no lo ve porque mira una sola fila. Como el fin es inclusivo, un ajuste retirado hoy sigue vigente hoy y el que
-/// lo sustituya empieza mañana; cambiar los valores hoy es <see cref="EditarModificacion"/> o <see cref="EditarInclusion"/>.
+/// lo sustituya empieza mañana: cambiar los valores de uno vigente es acabarlo hoy (<see cref="Retirar"/>) y hacer otro desde
+/// mañana, nunca editarlo.
 /// </para>
 ///
 /// <para>
-/// <b>Retirar es editar con fin hoy (D-23)</b>, sin estado Retirado ni borrado (<see cref="Retirar"/>). En la resolución por
-/// capas (<see cref="ResolucionRequisitosPorCapas"/>) cuentan los del contrato vigentes ese día; una modificación sobre un
-/// requisito que no alcanza al contrato no lo añade.
+/// <b>Retirar con fecha, sin borrado (B15b-5, decisión del 2026-12-05; D-1 a: lo ya vivido es inmutable).</b> Se puede
+/// reconstruir a una fecha qué ajustes valían, así que nada reescribe un día ya vivido:
+/// <list type="bullet">
+/// <item>Uno que aún no ha empezado (inicio después de hoy) se edita entero, con un inicio que sigue después de hoy
+/// (<see cref="EditarModificacion"/>, <see cref="EditarInclusion"/>), o se anula (<see cref="Anular"/>).</item>
+/// <item>En uno ya empezado solo se mueve el fin (<see cref="Acabar"/>; <see cref="Retirar"/> es acabarlo hoy), nunca a antes de
+/// hoy; sus valores, su motivo y su inicio no cambian. El fin de uno ya acabado tampoco.</item>
+/// <item>Lo anulado (<see cref="AnuladoEnUtc"/>, <see cref="AnuladoPorUsuarioId"/> y <see cref="MotivoAnulacion"/>, siempre
+/// juntos) no cambia ni cuenta ningún día (<see cref="EstaVigente"/>), tampoco en la resolución por capas
+/// (<see cref="ResolucionRequisitosPorCapas"/>), que solo cuenta los del contrato vigentes ese día; una modificación sobre un
+/// requisito que no alcanza al contrato no lo añade.</item>
+/// </list>
+/// La migración <c>RetirarConFechaAjustesYActividadesContrato</c> repite estas reglas en la base con un disparador, que además
+/// exige que <see cref="AnuladoEnUtc"/> sea la hora en que se escribe. Con qué inicio se da de alta un ajuste no lo miran ni el
+/// dominio ni la base: lo comprueba el Command.
 /// </para>
 /// </summary>
 public sealed class AjusteRequisitoContrato : EntidadBase
 {
     public const int LongitudMaximaMotivo = 500;
+
+    public const int LongitudMaximaMotivoAnulacion = 500;
 
     public Guid ContratoAccesoId { get; private set; }
 
@@ -157,6 +172,15 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     /// <summary>Último día en que vale, o nulo si no tiene fin.</summary>
     public DateOnly? VigenteHasta { get; private set; }
 
+    /// <summary>Cuándo se anuló un ajuste que aún no había empezado; nulo si no está anulado.</summary>
+    public DateTime? AnuladoEnUtc { get; private set; }
+
+    /// <summary>Quién lo anuló; nulo si no está anulado.</summary>
+    public Guid? AnuladoPorUsuarioId { get; private set; }
+
+    /// <summary>Por qué se anuló; nulo si no está anulado.</summary>
+    public string? MotivoAnulacion { get; private set; }
+
     private AjusteRequisitoContrato()
     {
     }
@@ -189,26 +213,32 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         return ajuste;
     }
 
-    /// <summary>Editar una modificación (D-23): sus valores, el motivo y la vigencia. El requisito no cambia.</summary>
+    /// <summary>
+    /// Editar una modificación que aún no ha empezado: sus valores, el motivo y la vigencia, con un inicio que sigue después de
+    /// hoy. El requisito no cambia. Una ya empezada no se edita (D-1 a): se acaba hoy y se hace otra desde mañana.
+    /// </summary>
     public void EditarModificacion(
         RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores, string motivo,
         DateOnly vigenteDesde, DateOnly? vigenteHasta, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(requisito);
-        ExigirEditable(ClaseAjusteRequisito.Modificar, hoy);
+        ExigirEditableAntesDeEmpezar(ClaseAjusteRequisito.Modificar, vigenteDesde, hoy);
         if (requisito.Id != RequisitoId)
             throw new ArgumentException("El requisito de un ajuste no cambia: se hace otro ajuste.", nameof(requisito));
         AplicarModificacion(requisito, tipo, valores);
         AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
     }
 
-    /// <summary>Editar una inclusión (D-23): sus atributos, el motivo y la vigencia. El tipo de documento no cambia.</summary>
+    /// <summary>
+    /// Editar una inclusión que aún no ha empezado: sus atributos, el motivo y la vigencia, con un inicio que sigue después de
+    /// hoy. El tipo de documento no cambia. Una ya empezada no se edita (D-1 a): se acaba hoy y se hace otra desde mañana.
+    /// </summary>
     public void EditarInclusion(
         TipoDocumento tipo, AtributosInclusionRequisito atributos, string motivo, DateOnly vigenteDesde, DateOnly? vigenteHasta,
         DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(tipo);
-        ExigirEditable(ClaseAjusteRequisito.Incluir, hoy);
+        ExigirEditableAntesDeEmpezar(ClaseAjusteRequisito.Incluir, vigenteDesde, hoy);
         if (tipo.Id != TipoDocumentoId)
             throw new ArgumentException("El tipo de documento de una inclusión no cambia: se hace otra inclusión.", nameof(tipo));
         AplicarInclusion(tipo, atributos);
@@ -216,23 +246,68 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     }
 
     /// <summary>
-    /// Retirar (D-23): editar con fin hoy, sin tocar lo demás. Uno que ya acaba hoy no cambia; uno vencido no se edita.
-    /// <para>
-    /// Uno que aún no ha empezado no se retira: acabarlo hoy lo dejaría acabando antes de empezar. Tampoco se puede anular
-    /// sin que valga al menos un día, porque no hay estado de anulado ni borrado. Cómo se anula un ajuste futuro no está
-    /// fijado (pendiente de Chris desde el 2026-12-03); hasta entonces, se acorta a un solo día.
-    /// </para>
+    /// Mover el fin (B15b-5): el último día pasa a <paramref name="ultimoDia"/>, o a ninguno si es nulo, sin tocar lo demás. Es lo
+    /// único que cambia en un ajuste ya empezado (D-1 a). Nunca a antes de hoy ni de su inicio; uno vencido o anulado no cambia.
+    /// </summary>
+    public void Acabar(DateOnly? ultimoDia, DateOnly hoy)
+    {
+        ExigirEditable(Clase, hoy);
+        if (ultimoDia is { } dia)
+        {
+            if (dia < hoy)
+                throw new ArgumentException("El fin de un ajuste no se mueve a antes de hoy: lo ya vivido no cambia (D-1 a).", nameof(ultimoDia));
+            if (dia < VigenteDesde)
+                throw new ArgumentException("La vigencia no acaba antes de empezar.", nameof(ultimoDia));
+        }
+
+        VigenteHasta = ultimoDia;
+    }
+
+    /// <summary>
+    /// Retirar (D-23): acabar con fin hoy, sin tocar lo demás. Uno que ya acaba hoy no cambia; uno vencido no se edita. Uno que
+    /// aún no ha empezado no se retira, porque acabaría antes de empezar: se anula (<see cref="Anular"/>).
     /// </summary>
     public void Retirar(DateOnly hoy)
     {
         ExigirEditable(Clase, hoy);
         if (VigenteDesde > hoy)
-            throw new InvalidOperationException(
-                "Un ajuste que aún no ha empezado no se retira hoy: retirarlo lo acabaría antes de empezar.");
-        VigenteHasta = hoy;
+            throw new InvalidOperationException("Un ajuste que aún no ha empezado no se retira: se anula.");
+        Acabar(hoy, hoy);
     }
 
-    public bool EstaVigente(DateOnly dia) => VigenteDesde <= dia && (VigenteHasta is null || dia <= VigenteHasta);
+    /// <summary>
+    /// Anular un ajuste que aún no ha empezado (B15b-5): no cuenta ningún día y la fila ya no cambia. Se anula una sola vez, con
+    /// motivo, quién y cuándo; lo demás no cambia. Uno ya empezado no se anula, porque borraría días vividos (D-1 a): se acaba.
+    /// </summary>
+    /// <param name="ahoraUtc">
+    /// La hora en que se anula; la base exige que sea la hora en que se escribe. «Hoy» es su día de negocio
+    /// (<see cref="DiaDeNegocio"/>, Europe/Madrid), no su día UTC: no se pasa aparte para que no pueda discrepar de ella.
+    /// </param>
+    public void Anular(string motivo, Guid usuarioId, DateTime ahoraUtc)
+    {
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("La hora de la anulación va en UTC.", nameof(ahoraUtc));
+        if (AnuladoEnUtc is not null)
+            throw new InvalidOperationException("El ajuste ya está anulado: se anula una sola vez.");
+        if (VigenteDesde <= DiaDeNegocio.De(ahoraUtc))
+            throw new InvalidOperationException(
+                "Solo se anula un ajuste que empieza después de hoy: uno ya empezado se acaba (D-1 a).");
+        if (usuarioId == Guid.Empty)
+            throw new ArgumentException("Falta quién anula el ajuste.", nameof(usuarioId));
+        if (string.IsNullOrWhiteSpace(motivo))
+            throw new ArgumentException("Falta el motivo de la anulación.", nameof(motivo));
+        var motivoLimpio = motivo.Trim();
+        if (motivoLimpio.Length > LongitudMaximaMotivoAnulacion)
+            throw new ArgumentException($"Como máximo {LongitudMaximaMotivoAnulacion} caracteres en el motivo.", nameof(motivo));
+
+        AnuladoEnUtc = ahoraUtc;
+        AnuladoPorUsuarioId = usuarioId;
+        MotivoAnulacion = motivoLimpio;
+    }
+
+    /// <summary>Si vale ese día: no está anulado y el día cae en <c>[VigenteDesde, VigenteHasta]</c>.</summary>
+    public bool EstaVigente(DateOnly dia) =>
+        AnuladoEnUtc is null && VigenteDesde <= dia && (VigenteHasta is null || dia <= VigenteHasta);
 
     private static AjusteRequisitoContrato Nuevo(Guid contratoAccesoId, ClaseAjusteRequisito clase, Guid autorUsuarioId)
     {
@@ -247,8 +322,22 @@ public sealed class AjusteRequisitoContrato : EntidadBase
     {
         if (Clase != clase)
             throw new InvalidOperationException($"El ajuste es de la clase {Clase}.");
+        if (AnuladoEnUtc is not null)
+            throw new InvalidOperationException("Un ajuste anulado ya no cambia: se hace otro.");
         if (VigenteHasta is { } fin && fin < hoy)
             throw new InvalidOperationException("Un ajuste vencido no se edita: se hace otro.");
+    }
+
+    private void ExigirEditableAntesDeEmpezar(ClaseAjusteRequisito clase, DateOnly nuevoInicio, DateOnly hoy)
+    {
+        ExigirEditable(clase, hoy);
+        if (VigenteDesde <= hoy)
+            throw new InvalidOperationException(
+                "Lo ya vivido de un ajuste no cambia (D-1 a): uno ya empezado se acaba hoy y se hace otro desde mañana.");
+        if (nuevoInicio <= hoy)
+            throw new ArgumentException(
+                "Un ajuste que aún no ha empezado sigue empezando después de hoy: llevarlo a hoy o antes reescribiría días vividos.",
+                nameof(nuevoInicio));
     }
 
     private void AplicarModificacion(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores)

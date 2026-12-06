@@ -15,8 +15,10 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarT
 
 /// <summary>
 /// El Administrador del Tenant TEC asigna uno de sus Trabajadores a un contrato de acceso de un Tenant TCE y a su Centro
-/// (<see cref="AsignacionTrabajadorContratoAcceso"/>, CA-22, condición C4). Con las demás condiciones, el Tenant TCE lee
-/// los Documentos de ese Trabajador por ese contrato. Devuelve el Id de la asignación.
+/// (<see cref="AsignacionTrabajadorContratoAcceso"/>, CA-22, condición C4). La asignación nace pendiente de confirmar por el
+/// Tenant TCE (D3): el Tenant TEC no se la confirma a sí mismo. Con las demás condiciones, el Tenant TCE lee los Documentos
+/// de ese Trabajador por ese contrato solo cuando la confirma; mientras está pendiente, el Tenant TEC ya ve sus
+/// requerimientos y sube (D5). Devuelve el Id de la asignación.
 /// </summary>
 /// <param name="CentroId">El Centro que la pantalla mostró para el contrato: tiene que seguir siendo el suyo.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
@@ -43,7 +45,9 @@ public class AsignarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 /// </list>
 /// No se limita por estado del contrato: una asignación a un contrato que no da acceso no da lectura (lo decide la base) y
 /// queda lista si el contrato se acepta. Sin recorte por cartera: solo el Administrador, cuyo alcance es el Tenant entero.
-/// El índice único filtrado (una vigente por contrato y Trabajador) cierra la carrera entre dos asignaciones.
+/// Una asignación vigente pendiente o Confirmada al mismo contrato y Trabajador da YaAsignado; una Rechazada no ocupa el
+/// hueco y se puede volver a asignar (otra fila, que nace pendiente). El índice único filtrado (una vigente y no Rechazada
+/// por contrato y Trabajador) cierra la carrera entre dos asignaciones.
 /// </summary>
 public class AsignarTrabajadorContratoAccesoCommandHandler(
     IAutorizacionInbound autorizacionInbound,

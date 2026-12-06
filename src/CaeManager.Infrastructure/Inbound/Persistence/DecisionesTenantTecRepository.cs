@@ -21,7 +21,9 @@ public class DecisionesTenantTecRepository(CaeManagerDbContext dbContext) : IDec
     public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
         Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(
-            a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.RetiradaEnUtc == null,
+            // El mismo criterio que IX_AsignacionesTrabajadorContrato_UnaVigente: una Rechazada no ocupa el hueco.
+            a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.RetiradaEnUtc == null
+                 && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada,
             cancellationToken);
 
     public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>

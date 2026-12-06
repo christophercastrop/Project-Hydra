@@ -204,7 +204,8 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     [Fact]
     public void Un_token_vencido_con_su_clave_vigente_sigue_verificando_para_la_salida_de_DI_4()
     {
-        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide CaducadoEn, no la firma.
+        // DI-4 necesita que Verificar no filtre por fecha: la caducidad la decide Admite, no la firma, y la salida sobre la
+        // entrada abierta solo pide que el token cubra el Centro (Cubre).
         var f = Crear();
         // El reloj del test es fijo (2026-11-18 UTC): el día es esa fecha, no la del reloj real. Se escribe tal cual porque la
         // regla RelojUtcComoHoyEnTestsCongeladoTests prohíbe sacar «hoy» del reloj UTC en IntegrationTests, también del falso.
@@ -215,7 +216,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
         verificada.Should().NotBeNull("la clave que lo firmó sigue en el llavero");
         verificada!.Admite(Centro1, hoy, 3).Should().BeFalse();
-        verificada.CaducadoEn(Centro1, hoy, 3).Should().BeTrue();
+        verificada.Cubre(Centro1).Should().BeTrue();
     }
 
     [Fact]
@@ -248,7 +249,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     }
 
     [Fact]
-    public void La_rotacion_conserva_la_anterior_mientras_tenga_fechas_vivas_y_la_retira_despues()
+    public void La_rotacion_conserva_la_anterior_30_dias_despues_de_su_ultima_fecha_maxima_y_la_retira_despues()
     {
         var f = Crear();
         var t0 = UnToken(f); // fecha máxima 2026-12-31
@@ -267,12 +268,21 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Verificar(t0).Should().NotBeNull("sus credenciales siguen vivas");
         f.Verificar(t1).Should().NotBeNull();
 
-        // Pasada la mayor fecha máxima firmada, la siguiente rotación retira las anteriores. Con ello, un Trabajador que siga
-        // dentro con t0 ya no puede registrar la salida de DI-4: límite declarado en CredencialVerificada.CaducadoEn.
-        _reloj.Ahora = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        // Pasada la fecha máxima, la clave retirada sigue verificando 30 días (DECISION_LOG 2026-11-25), solo para que la
+        // salida de DI-4 con el token caducado siga registrándose: Admite ya lo rechaza por la fecha.
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 30, 12, 0, 0, TimeSpan.Zero);
         f.Rotar();
-        f.Verificar(t0).Should().BeNull("la clave de t0 se retiró y ya no verifica ningún token, tampoco el caducado que DI-4 querría para la salida");
+        var caducado = f.Verificar(t0);
+        caducado.Should().NotBeNull("el 30 de enero es el último día de los 30 posteriores a su fecha máxima");
+        caducado!.Admite(Centro1, new DateOnly(2027, 1, 30), 3).Should().BeFalse("ya no entra");
+        caducado.Cubre(Centro1).Should().BeTrue("sí sale, sobre la entrada abierta de esa credencial");
+
+        // Desde el día siguiente deja de verificar aunque nadie rote, y la siguiente rotación la borra del llavero.
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 31, 0, 0, 0, TimeSpan.Zero);
+        f.Verificar(t0).Should().BeNull("vencido el plazo, la clave de t0 ya no verifica ningún token, tampoco el caducado de la salida de DI-4");
         f.Verificar(t1).Should().BeNull();
+        f.Rotar();
+        LeerClavesDelFichero().Select(c => c.GetProperty("Kid").GetString()).Should().NotContain(kid0);
     }
 
     [Fact]
@@ -356,7 +366,7 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
     }
 
     [Fact]
-    public void Una_clave_anterior_se_conserva_el_mismo_dia_de_su_fecha_maxima_y_se_retira_al_dia_siguiente()
+    public void Una_clave_retirada_se_conserva_hasta_30_dias_despues_de_su_fecha_maxima_y_se_retira_al_dia_siguiente()
     {
         var f = Crear();
         var t0 = UnToken(f); // 2026-12-31
@@ -369,7 +379,92 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
 
         _reloj.Ahora = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
         f.Rotar();
+        f.Verificar(t0).Should().NotBeNull("vencida la credencial, la clave verifica aún 30 días para la salida");
+
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 30, 12, 0, 0, TimeSpan.Zero);
+        f.Rotar();
+        f.Verificar(t0).Should().NotBeNull("2026-12-31 + 30 días = 2027-01-30, ese día incluido");
+
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 31, 0, 0, 0, TimeSpan.Zero);
+        f.Rotar();
         f.Verificar(t0).Should().BeNull();
+    }
+
+    [Fact]
+    public void Una_clave_retirada_que_nunca_firmo_no_se_conserva()
+    {
+        var f = Crear();
+        f.Rotar(); // la primera nace aquí y nunca firma
+        var kidSinFirmar = f.ClavesPublicasVigentes().Single().Kid;
+
+        f.Rotar();
+
+        f.ClavesPublicasVigentes().Should().ContainSingle().Which.Kid.Should().NotBe(kidSinFirmar);
+        LeerClavesDelFichero().Should().ContainSingle("no hay ningún token suyo que verificar");
+    }
+
+    [Fact]
+    public void Rotar_con_un_kid_dado_lo_activa_y_repetirlo_no_rota_otra_vez()
+    {
+        var f = Crear();
+        var t0 = UnToken(f);
+        var kid = f.NuevoKid();
+
+        f.Rotar(kid);
+        var claves = f.ClavesPublicasVigentes();
+        f.Rotar(kid); // un reintento de la transacción del Command
+
+        f.ClavesPublicasVigentes().Should().BeEquivalentTo(claves, "repetir la misma rotación no crea otra clave");
+        f.ClavesPublicasVigentes().Single(c => c.Activa).Kid.Should().Be(kid);
+        f.Verificar(t0).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Rotar_con_el_kid_de_una_clave_retirada_o_con_un_kid_mal_formado_falla_sin_tocar_el_llavero()
+    {
+        var f = Crear();
+        UnToken(f);
+        var kidAnterior = f.ClavesPublicasVigentes().Single().Kid;
+        f.Rotar();
+        var antes = File.ReadAllText(Fichero);
+
+        f.Invoking(x => x.Rotar(kidAnterior)).Should().Throw<RotacionDeClaveSustituidaException>()
+            .Which.Kid.Should().Be(kidAnterior);
+        f.Invoking(x => x.Rotar("NO-HEX")).Should().Throw<ArgumentException>();
+        f.Invoking(x => x.RotarDeEmergencia("NO-HEX")).Should().Throw<ArgumentException>();
+
+        File.ReadAllText(Fichero).Should().Be(antes);
+    }
+
+    [Fact]
+    public void La_emergencia_con_un_kid_dado_deja_solo_esa_clave_y_repetirla_no_la_cambia()
+    {
+        var f = Crear();
+        var t0 = UnToken(f);
+        var kid = f.NuevoKid();
+
+        f.RotarDeEmergencia(kid);
+        var spki = f.ClavesPublicasVigentes().Single().SpkiBase64;
+        f.RotarDeEmergencia(kid);
+
+        f.ClavesPublicasVigentes().Should().ContainSingle().Which.Should().Be(new ClavePublicaCredencial(kid, spki, true));
+        f.Verificar(t0).Should().BeNull("la emergencia retira la clave de t0 al momento, sin los 30 días");
+    }
+
+    [Fact]
+    public void Repetir_una_emergencia_ya_relevada_por_otra_rotacion_falla_sin_vaciar_el_llavero()
+    {
+        var f = Crear();
+        var kid = f.NuevoKid();
+        f.RotarDeEmergencia(kid);
+        UnToken(f); // la clave de la emergencia firma, así sigue verificando tras retirarse
+        f.Rotar(); // otra rotación posterior la releva
+        var antes = File.ReadAllText(Fichero);
+
+        f.Invoking(x => x.RotarDeEmergencia(kid)).Should().Throw<RotacionDeClaveSustituidaException>()
+            .Which.Kid.Should().Be(kid);
+
+        File.ReadAllText(Fichero).Should().Be(antes, "el reintento no deshace la rotación posterior");
     }
 
     [Fact]
@@ -403,6 +498,24 @@ public sealed class FirmanteCredencialAccesoTests : IDisposable
         f.Verificar(t0).Should().BeNull();
         f.Verificar(t1).Should().BeNull();
         f.Verificar(UnToken(f)).Should().NotBeNull("lo emitido después sí vale");
+    }
+
+    [Fact]
+    public void La_emergencia_corta_tambien_la_salida_que_la_conservacion_de_30_dias_mantenia()
+    {
+        // O0-3b convive con O0-2: la salida sobre una entrada abierta exige que el token siga verificando, y la emergencia
+        // retira al momento también la clave que la rotación ordinaria conservaba 30 días solo para las salidas.
+        var f = Crear();
+        var t0 = UnToken(f); // fecha máxima 2026-12-31
+        f.Rotar();
+        _reloj.Ahora = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
+        var caducado = f.Verificar(t0);
+        caducado.Should().NotBeNull("dentro de los 30 días la clave retirada sigue verificando para la salida");
+        caducado!.Cubre(Centro1).Should().BeTrue();
+
+        f.RotarDeEmergencia();
+
+        f.Verificar(t0).Should().BeNull("la emergencia no conserva nada, tampoco para la salida");
     }
 
     [Fact]

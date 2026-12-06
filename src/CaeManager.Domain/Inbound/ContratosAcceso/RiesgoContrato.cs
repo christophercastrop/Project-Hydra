@@ -52,6 +52,17 @@ public sealed class RiesgoContrato : EntidadBase
     {
     }
 
+    /// <summary>
+    /// Si el riesgo admite proponerse en un contrato: solo uno activo del catálogo base, uno retirado no. La única definición: la
+    /// usan <see cref="Proponer"/> y quien comprueba un riesgo antes de que exista el contrato (el simulador «qué se le pedirá»,
+    /// IN-08).
+    /// </summary>
+    public static bool PuedeProponerse(RiesgoCatalogo riesgo)
+    {
+        ArgumentNullException.ThrowIfNull(riesgo);
+        return riesgo.Activo;
+    }
+
     /// <param name="descripcionOtro">Obligatoria si y solo si <paramref name="riesgo"/> es la opción «otro».</param>
     public static RiesgoContrato Proponer(
         Guid contratoAccesoId, RiesgoCatalogo riesgo, Guid propuestoPorUsuarioId, string? descripcionOtro = null)
@@ -61,7 +72,7 @@ public sealed class RiesgoContrato : EntidadBase
             throw new ArgumentException("El riesgo se propone en un contrato de acceso.", nameof(contratoAccesoId));
         if (propuestoPorUsuarioId == Guid.Empty)
             throw new ArgumentException("Falta quién propone el riesgo.", nameof(propuestoPorUsuarioId));
-        if (!riesgo.Activo)
+        if (!PuedeProponerse(riesgo))
             throw new InvalidOperationException("Un riesgo retirado del catálogo base no se propone.");
 
         string? descripcion = null;

@@ -6,6 +6,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
 /// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo.</param>
 /// <param name="CupoTrabajadores">Null = sin límite; igual en <paramref name="CupoSubcontratas"/>.</param>
+/// <param name="Vinculado">Si el contrato ya está vinculado con el Tenant TEC (DN-1): solo el sí o el no, nunca el identificador del Tenant TEC.</param>
 /// <param name="EmpresaContratistaId">La de la primera participación (columna de compatibilidad de IN-44): no cambia aunque se
 /// retire. Las Empresas contratistas del contrato están en <paramref name="Participaciones"/>.</param>
 public record ContratoAccesoDto(
@@ -27,7 +28,8 @@ public record ContratoAccesoDto(
     int? CupoTrabajadores,
     int? CupoSubcontratas,
     string? MotivoCupo,
-    IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones)
+    IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones,
+    bool Vinculado = false)
 {
     /// <summary>
     /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
@@ -38,16 +40,19 @@ public record ContratoAccesoDto(
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
             [.. c.Participaciones
-                .OrderBy(p => p.FechaAlta).ThenBy(p => p.Id)
-                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))]);
+                // Empate de FechaAlta (el relevo del mismo día: la Retirada y la nueva empiezan el mismo día): primero la que
+                // sale, la que termina antes, y la que sigue (sin FechaRetirada) después; el Id solo desempata lo que queda.
+                .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
+                .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
+            c.TenantContratistaId is not null);
 }
 
 /// <summary>
-/// La participación de una Empresa contratista en un contrato de acceso (IN-44), en el orden de alta. Incluye las retiradas y
+/// La participación de una Empresa contratista en un contrato de acceso (IN-44), en el orden de alta (a igual alta, la que termina antes). Incluye las retiradas y
 /// las anuladas, que son su historial; la presencia la da <paramref name="Estado"/>, no la ausencia de
 /// <paramref name="FechaRetirada"/>.
 /// </summary>
-/// <param name="FechaRetirada">El último día en que la Empresa contratista está en el contrato; solo en una Retirada.</param>
+/// <param name="FechaRetirada">El día de la retirada: la Empresa contratista deja de contar ese mismo día; solo en una Retirada.</param>
 public record ParticipacionContratoAccesoDto(
     Guid Id,
     Guid EmpresaContratistaId,

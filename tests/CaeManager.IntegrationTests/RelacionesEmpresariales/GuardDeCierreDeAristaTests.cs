@@ -163,7 +163,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 CrearAlcanceConAccesoTotal(contexto), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
                 new EditarEmpresaCommand(_contratistaId, "Contratista del Guard S.L.", "B87654323", []),
@@ -252,7 +253,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
         new(new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
             new GuardDeCierreDeArista(contexto, contexto, contexto),
             CrearAlcanceConAccesoTotal(contexto), contexto,
-            new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+            new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+            new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
     private IAlcanceDatosService CrearAlcanceConAccesoTotal(CaeManagerDbContext contexto) =>
         new AlcanceDatosService(

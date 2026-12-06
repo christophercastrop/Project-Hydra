@@ -65,9 +65,7 @@ internal sealed class ExigenciasDelCentro(
     /// lo trae): se pasa nulo y se pide todo, que falla cerrado. Ordenados por nombre y, a igualdad, por tipo.
     /// </summary>
     public IReadOnlyList<RequisitoExigido> De(ContratoAcceso contrato, EntidadRequisito entidad, Guid? sujetoId) =>
-        ResolucionRequisitosPorCapas.ResolverConNoAplica(
-                capasPorContrato.TryGetValue(contrato.Id, out var capas) ? capas : [], contrato.Id, contrato.PaisEmpresaContratista,
-                excepciones, equivalencias, ajustes, entidad, sujetoId, null, hoy)
+        Resolver(contrato.Id, contrato.PaisEmpresaContratista, entidad, sujetoId)
             .Select(r => (Efectivo: r, Bloqueantes: r.Niveles.Where(n => n.BloqueaAcceso).ToList()))
             // Sin niveles que bloqueen, sale como «No aplica» si el «No aplica» quitó uno que bloquearía, aunque quede otro que no
             // bloquea: cuenta al día, como cuando solo se leían los que bloquean (B-15a).
@@ -97,6 +95,25 @@ internal sealed class ExigenciasDelCentro(
             })
             .OrderBy(x => x.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.TipoDocumentoId)
             .ToList();
+
+    /// <summary>
+    /// Todo lo que se pide a un sujeto del contrato, con todos sus niveles y su efecto (acceso, pago o solo aviso), sin recortar a
+    /// lo que bloquea el acceso, como sí hace <see cref="De"/> (IN-08, «qué se le pedirá»). Es la misma resolución que la aptitud:
+    /// las dos pasan por <see cref="Resolver"/>, con las mismas capas, país, «No aplica», equivalencias y ajustes. Un requisito con
+    /// «No aplica» en todos sus niveles no se pide y no sale.
+    /// </summary>
+    public IReadOnlyList<RequisitoEfectivo> Pedidos(
+        Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId) =>
+        Resolver(contratoId, paisEmpresaContratista, entidad, sujetoId).Where(r => r.Niveles.Count > 0).ToList();
+
+    /// <summary>El tipo de documento de un requisito ya leído, o nulo si no se encuentra.</summary>
+    public TipoDocumento? Tipo(Guid tipoDocumentoId) => tipos.GetValueOrDefault(tipoDocumentoId);
+
+    private IReadOnlyList<RequisitoEfectivo> Resolver(
+        Guid contratoId, string? paisEmpresaContratista, EntidadRequisito entidad, Guid? sujetoId) =>
+        ResolucionRequisitosPorCapas.ResolverConNoAplica(
+            capasPorContrato.TryGetValue(contratoId, out var capas) ? capas : [], contratoId, paisEmpresaContratista,
+            excepciones, equivalencias, ajustes, entidad, sujetoId, null, hoy);
 }
 
 /// <summary>
@@ -107,6 +124,9 @@ internal sealed class ExigenciasDelCentro(
 /// regla de qué contratos cuentan por participación, B-15a la resolución por capas y B-15b la resolución completa (Actividades y
 /// riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). El informe todavía no separa el recuento
 /// por Tenant TEC (#116).
+/// El simulador «qué se le pedirá» (IN-08, <see cref="QueSeLePedira.ObtenerQueSeLePediraInboundQuery"/>) lee de aquí la misma
+/// resolución (<see cref="ExigenciasDelCentro.Pedidos"/>), también para un contrato que todavía no existe
+/// (<see cref="ExigidosDeUnContratoHipoteticoAsync"/>), sin recortar a lo que bloquea el acceso.
 /// No autoriza nada: quien lo usa comprueba antes la capacidad y el alcance.
 /// </summary>
 internal static class ValoradorRequisitoInbound
@@ -168,18 +188,54 @@ internal static class ValoradorRequisitoInbound
     /// exigencias de su Cliente empresarial, las de sus Actividades y las de sus riesgos Validados, B-15b), los «No aplica» y los
     /// ajustes de esos contratos y las equivalencias activas de esos requisitos, con sus tipos de documento. Se leen también los
     /// requisitos que no bloquean: un ajuste «Modificar» puede hacer que bloqueen en un contrato; <see cref="ExigenciasDelCentro.De"/>
-    /// se queda con los niveles que bloquean con los valores del contrato.
+    /// se queda con los niveles que bloquean con los valores del contrato. Todo se valora en <paramref name="hoy"/>, la fecha de
+    /// valoración: las Actividades que cuentan en el contrato ese día (<see cref="ActividadCuentaEn"/>, B15b-5) y los ajustes y
+    /// «No aplica» vigentes ese día (<see cref="ResolucionRequisitosPorCapas"/>).
     /// </summary>
+    /// <param name="ignorarInicioDelContrato">
+    /// Falso en la aptitud, la portería, el informe de cumplimiento, la reclamación de requisitos (IN-52a) y las caducidades
+    /// (IN-42), estas tres por <c>ValoracionCumplimientoInbound.ValorarCentroAsync</c>: no cuenta una Actividad que aún no vale en
+    /// el día valorado (<paramref name="hoy"/>; anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
+    /// empezado), igual que un ajuste que aún no ha empezado; con un día futuro cuentan las Actividades vigentes ese día. Cierto
+    /// solo en el simulador «qué se le pedirá» (IN-08): las Actividades de un contrato que aún no ha empezado se valoran en su
+    /// inicio (<see cref="ActividadCuentaEn"/>).
+    /// </param>
     public static async Task<ExigenciasDelCentro> ExigidosAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
         ITiposDocumentoQueryContext tiposContext, Guid centroId, IReadOnlyList<ContratoAcceso> contratos, DateOnly hoy,
-        CancellationToken cancellationToken)
+        bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         if (contratos.Count == 0)
             return ExigenciasDelCentro.Ninguna(hoy);
 
-        var contratoIds = contratos.Select(c => c.Id).ToList();
-        var capasPorContrato = await CapasPorContratoAsync(contratosContext, plantillasContext, centroId, contratos, cancellationToken);
+        var capasPorContrato = await CapasPorContratoAsync(
+            contratosContext, plantillasContext, centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken);
+        return await LeerExigenciasAsync(
+            plantillasContext, tiposContext, capasPorContrato, contratos.Select(c => c.Id).ToList(), hoy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lo que se exigiría en un Centro a un contrato de acceso hipotético (IN-08), el que aún no existe: las mismas capas, «No aplica»,
+    /// equivalencias y ajustes que <see cref="ExigidosAsync"/>, con las Actividades y los riesgos que da <paramref name="contrato"/> en
+    /// vez de leerlos de un contrato guardado. Un contrato que no existe no tiene «No aplica» ni ajustes propios.
+    /// </summary>
+    public static async Task<ExigenciasDelCentro> ExigidosDeUnContratoHipoteticoAsync(
+        IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, Guid centroId,
+        ContratoParaCapas contrato, DateOnly hoy, CancellationToken cancellationToken)
+    {
+        var capasPorContrato = await CapasDeAsync(plantillasContext, centroId, [contrato], cancellationToken);
+        return await LeerExigenciasAsync(plantillasContext, tiposContext, capasPorContrato, [contrato.Id], hoy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Del contrato que se resuelve (guardado o hipotético), el resto de lo que decide qué se exige: los «No aplica», las
+    /// equivalencias y los ajustes de esos requisitos, con sus tipos de documento.
+    /// </summary>
+    private static async Task<ExigenciasDelCentro> LeerExigenciasAsync(
+        IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext,
+        IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, List<Guid> contratoIds, DateOnly hoy,
+        CancellationToken cancellationToken)
+    {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
             ? []
@@ -214,26 +270,69 @@ internal static class ValoradorRequisitoInbound
     /// empresariales con contratos en el mismo Centro es un caso irrepresentable, porque la FK (TenantId, CentroId,
     /// ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro lo impide y la titularidad del Centro es inmutable
     /// (cambiar de titular es un Centro nuevo). El filtro se mantiene, con sus tests, por si ese invariante cambia algún día.
-    /// Los requisitos de vehículo o máquina no entran.
+    /// Los requisitos de vehículo o máquina no entran. De las Actividades del contrato solo alcanzan las que cuentan en él en
+    /// <paramref name="fecha"/> (<see cref="ActividadCuentaEn"/>, B15b-5): una anulada, una cerrada antes de esa fecha, una que
+    /// empieza después no suman requisitos, ni una de un contrato que aún no ha empezado salvo con
+    /// <paramref name="ignorarInicioDelContrato"/> (IN-08).
     /// </summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasPorContratoAsync(
         IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext, Guid centroId,
-        IReadOnlyList<ContratoAcceso> contratos, CancellationToken cancellationToken)
+        IReadOnlyList<ContratoAcceso> contratos, DateOnly fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var clientesEmpresariales = contratos.Select(c => c.ClienteEmpresarialId).Distinct().ToList();
+        var contratoPorId = contratos.ToDictionary(c => c.Id);
+        // Se leen enteras y se filtran en memoria con el dominio: la regla de vigencia tiene una sola definición.
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => contratoIds.Contains(a.ContratoAccesoId))
-                .Select(a => new { a.ContratoAccesoId, a.ActividadId })
                 .ToListAsync(cancellationToken))
+            .Where(a => ActividadCuentaEn(a, contratoPorId[a.ContratoAccesoId], fecha, ignorarInicioDelContrato))
             .ToLookup(a => a.ContratoAccesoId, a => a.ActividadId);
         var riesgos = (await contratosContext.RiesgosContrato.AsNoTracking()
                 .Where(r => contratoIds.Contains(r.ContratoAccesoId) && r.Validado)
                 .Select(r => new { r.ContratoAccesoId, r.RiesgoId })
                 .ToListAsync(cancellationToken))
             .ToLookup(r => r.ContratoAccesoId, r => r.RiesgoId);
-        var actividadIds = actividades.SelectMany(a => a).Distinct().ToList();
-        var riesgoIds = riesgos.SelectMany(r => r).Distinct().ToList();
+        return await CapasDeAsync(
+            plantillasContext, centroId,
+            contratos.Select(c => new ContratoParaCapas(c.Id, c.ClienteEmpresarialId, actividades[c.Id].ToList(), riesgos[c.Id].ToList()))
+                .ToList(),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Si una Actividad del contrato cuenta en él en <paramref name="fecha"/> (B15b-5): su ventana propia cubre ese día
+    /// (<see cref="ActividadContrato.EstaVigenteEn"/>: no anulada, ya empezada y sin acabar) y el contrato ya había empezado
+    /// (<see cref="ActividadContrato.PrimerDiaEfectivo"/>), porque antes de que empiece el contrato no vale nada en él. El fin y el
+    /// estado del contrato no se miran aquí: los decide quien elige los contratos (<see cref="ContratosQueCuentanAsync"/> en la
+    /// aptitud). Con un contrato ya empezado es la regla de la lectura del Tenant TEC (<c>app_inbound_tec_requerimientos</c>), que
+    /// solo lee contratos vigentes hoy; el test de paridad de integración la usa para cargar las capas del Tenant TCE.
+    /// Con <paramref name="ignorarInicioDelContrato"/> (solo el simulador «qué se le pedirá», IN-08) no se exige que el contrato haya
+    /// empezado: las Actividades de un contrato que aún no ha empezado se valoran en su <see cref="ContratoAcceso.FechaInicio"/>
+    /// (el más tardío entre <paramref name="fecha"/> y el inicio del contrato: lo que se le pedirá cuando empiece), así que una sin
+    /// primer día propio y una con primer día propio igual al inicio cuentan las dos. Con un contrato ya empezado, los dos modos dan
+    /// lo mismo y la fecha sigue siendo <paramref name="fecha"/>.
+    /// </summary>
+    internal static bool ActividadCuentaEn(
+        ActividadContrato actividad, ContratoAcceso contrato, DateOnly fecha, bool ignorarInicioDelContrato)
+    {
+        var dia = ignorarInicioDelContrato && contrato.FechaInicio > fecha ? contrato.FechaInicio : fecha;
+        return actividad.EstaVigenteEn(dia) && actividad.PrimerDiaEfectivo(contrato) <= dia;
+    }
+
+    /// <summary>
+    /// Lo que decide a qué capas alcanza un contrato, sea guardado o hipotético (IN-08): su Cliente empresarial, sus Actividades
+    /// (de uno guardado, las que cuentan en la fecha de valoración) y sus riesgos Validados.
+    /// </summary>
+    public sealed record ContratoParaCapas(
+        Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados);
+
+    private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
+        IPlantillasRequisitosQueryContext plantillasContext, Guid centroId, IReadOnlyList<ContratoParaCapas> contratos,
+        CancellationToken cancellationToken)
+    {
+        var clientesEmpresariales = contratos.Select(c => c.ClienteEmpresarialId).Distinct().ToList();
+        var actividadIds = contratos.SelectMany(c => c.ActividadIds).Distinct().ToList();
+        var riesgoIds = contratos.SelectMany(c => c.RiesgoIdsValidados).Distinct().ToList();
 
         var plantillas = await plantillasContext.PlantillasRequisitos
             .Where(p => p.Activa
@@ -254,12 +353,12 @@ internal static class ValoradorRequisitoInbound
         }
 
         var plantillaPorId = plantillas.ToDictionary(p => p.Id);
-        bool Alcanza(PlantillaEnCapa p, ContratoAcceso c) => p.Tipo switch
+        bool Alcanza(PlantillaEnCapa p, ContratoParaCapas c) => p.Tipo switch
         {
             TipoPlantillaRequisitos.DeCentro => true,
             TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => p.ClienteEmpresarialId == c.ClienteEmpresarialId,
-            TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } actividad && actividades[c.Id].Contains(actividad),
-            TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } riesgo && riesgos[c.Id].Contains(riesgo),
+            TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } actividad && c.ActividadIds.Contains(actividad),
+            TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } riesgo && c.RiesgoIdsValidados.Contains(riesgo),
             _ => false,
         };
         return contratos.ToDictionary(
@@ -269,7 +368,6 @@ internal static class ValoradorRequisitoInbound
                 .Select(r => new RequisitoEnCapa(r, plantillaPorId[r.PlantillaId].Tipo))
                 .ToList());
     }
-
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>
     private sealed record PlantillaEnCapa(
         Guid Id, TipoPlantillaRequisitos Tipo, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId);

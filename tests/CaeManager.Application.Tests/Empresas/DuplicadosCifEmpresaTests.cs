@@ -107,17 +107,18 @@ public class DuplicadosCifEmpresaTests
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
                 new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false)))
                 .Handle(new CrearClienteCommand("Nueva identidad", cif, false, null), default),
-            "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow)
+            "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow, new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarClienteCommand(empresa.Id, "Nueva identidad", cif, false, null, empresa.Version), default),
             "CrearEmpresa" => await new CrearEmpresaCommandHandler(repo, relaciones, contexto, alcance, uow, CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia())
                 .Handle(new CrearEmpresaCommand("Nueva identidad", cif, []), default),
             "EditarEmpresa" => await new EditarEmpresaCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
-                    new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto())
+                    new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(),
+                    new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarEmpresaCommand(empresa.Id, "Nueva identidad", cif, [], Version: empresa.Version), default),
             "CrearSubcontrata" => await new CrearSubcontrataCommandHandler(repo, relaciones, contexto, alcance, uow)
                 .Handle(new CrearSubcontrataCommand("Nueva identidad", cif, [], []), default),
             "EditarSubcontrata" => await new EditarSubcontrataCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
-                    new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto())
+                    new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarSubcontrataCommand(empresa.Id, "Nueva identidad", cif, [], [], empresa.Version), default),
             _ => throw new ArgumentOutOfRangeException(nameof(comando))
         };

@@ -1,0 +1,215 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Plataforma;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Plataforma;
+
+/// <summary>
+/// O0-2, <b>como <c>cae_app_runtime</c></b> con el interceptor de sesión RLS real: el Command de rotación de la clave de
+/// firma de credenciales, con su autorización, su escritor, su transacción y el llavero reales, deja en
+/// <c>RegistrosAuditoriaPlataforma</c> una fila a nombre de la identidad efectiva del contexto firmado, y rota el llavero.
+/// Si la base niega el alta (aquí, saltándose a propósito la barrera de Application con una autorización falsa), no se
+/// rota nada: el llavero queda byte a byte como estaba.
+/// </summary>
+public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
+{
+    private static readonly Guid CentroId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+
+    private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly string _directorio = Path.Combine(Path.GetTempPath(), "llavero-o02-" + Guid.NewGuid().ToString("N"));
+    private readonly IDataProtectionProvider _proteccion = new EphemeralDataProtectionProvider();
+    private readonly Guid _actorGlobal = Guid.NewGuid();
+    private readonly Guid _actorAcotado = Guid.NewGuid();
+    private Guid _tenantPlataforma;
+
+    private string Fichero => Path.Combine(_directorio, "llavero-credencial-acceso.json");
+
+    public async Task InitializeAsync()
+    {
+        await using var propietario = CrearPropietario();
+        await propietario.Database.MigrateAsync();
+
+        var tenant = new Tenant("Tenant de plataforma de la prueba");
+        propietario.Tenants.Add(tenant);
+        var ahora = DateTime.UtcNow;
+        propietario.ConcesionesPrivilegio.AddRange(
+            ConcesionPrivilegio.Global(_actorGlobal, ahora.AddMinutes(-10), ahora.AddHours(4)),
+            ConcesionPrivilegio.SobreTenants(_actorAcotado, CapacidadPrivilegio.AdminPlataforma, [tenant.Id],
+                vigenciaDesde: ahora.AddMinutes(-10), vigenciaHasta: ahora.AddHours(4)));
+        await propietario.SaveChangesAsync();
+        _tenantPlataforma = tenant.Id;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (Directory.Exists(_directorio))
+            Directory.Delete(_directorio, recursive: true);
+        await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
+    }
+
+    [Fact]
+    public async Task La_rotacion_ordinaria_deja_la_fila_a_nombre_del_actor_real_y_la_clave_anterior_sigue_verificando()
+    {
+        var firmante = CrearFirmante();
+        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+        var kidAnterior = firmante.ClavesPublicasVigentes().Single().Kid;
+
+        await using (var runtime = CrearRuntime(_actorGlobal))
+        {
+            (await runtime.Database.SqlQueryRaw<string>("SELECT current_user::text AS \"Value\"").SingleAsync()).Should().Be(
+                "cae_app_runtime", "control del instrumento: fuera de una Sesión Privilegiada la conexión es la del runtime");
+
+            var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
+                .Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        }
+
+        var activa = firmante.ClavesPublicasVigentes().Single(c => c.Activa).Kid;
+        activa.Should().NotBe(kidAnterior);
+        firmante.Verificar(token).Should().NotBeNull("la clave retirada verifica hasta 30 días después de su última fecha máxima");
+
+        var fila = await FilaUnicaAsync();
+        fila.ActorUsuarioId.Should().Be(_actorGlobal, "la base solo admite la fila a nombre de app_ctx_usuario_id()");
+        fila.Accion.Should().Be(AccionAuditoriaPlataforma.RotacionClaveFirmaCredenciales);
+        fila.Motivo.Should().Be("Rotación anual");
+        fila.SegundoFactorVerificado.Should().BeTrue();
+        fila.TenantObjetivoId.Should().BeNull();
+        fila.Detalle.Should().Contain($"kid nuevo {activa}", "la fila nombra la clave que dejó activa").And.Contain(kidAnterior);
+    }
+
+    [Fact]
+    public async Task La_rotacion_de_emergencia_deja_su_fila_y_lo_emitido_deja_de_verificar_al_momento()
+    {
+        var firmante = CrearFirmante();
+        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+
+        await using (var runtime = CrearRuntime(_actorGlobal))
+        {
+            var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
+                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        }
+
+        firmante.Verificar(token).Should().BeNull();
+        var activa = firmante.ClavesPublicasVigentes().Should().ContainSingle().Subject.Kid;
+        var fila = await FilaUnicaAsync();
+        fila.Accion.Should().Be(AccionAuditoriaPlataforma.RotacionEmergenciaClaveFirmaCredenciales);
+        fila.ActorUsuarioId.Should().Be(_actorGlobal);
+        fila.Detalle.Should().Contain($"kid nuevo {activa}");
+    }
+
+    [Fact]
+    public async Task Con_la_concesion_acotada_ni_la_aplicacion_ni_la_base_dejan_rotar()
+    {
+        var firmante = CrearFirmante();
+        firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1, [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))]));
+        var antes = await File.ReadAllBytesAsync(Fichero);
+
+        await using (var runtime = CrearRuntime(_actorAcotado))
+        {
+            // Barrera de Application con la autorización real.
+            var resultado = await Handler(runtime, _actorAcotado, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
+                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+            resultado.Error.Should().Be(ErroresRotacionClaveFirma.SoloActorDePlataforma);
+
+            // Barrera de la base: una autorización que miente deja pasar al handler, y la RLS lo para antes de rotar.
+            var intento = () => Handler(runtime, _actorAcotado, firmante, new AutorizacionQueSiempreDiceGlobal())
+                .Handle(new RotarClaveFirmaCredencialesCommand(true, "Clave comprometida"), default);
+            (await intento.Should().ThrowAsync<DbUpdateException>()).Which.InnerException.Should().BeOfType<PostgresException>()
+                .Which.SqlState.Should().Be("42501", "la política de alta exige AdminPlataforma global sobre la identidad del contexto firmado");
+        }
+
+        (await File.ReadAllBytesAsync(Fichero)).Should().Equal(antes, "sin la fila de auditoría no se rota nada");
+        await using var propietario = CrearPropietario();
+        (await propietario.RegistrosAuditoriaPlataforma.CountAsync()).Should().Be(0);
+    }
+
+    /// <summary>El mismo usuario que firma el contexto RLS de <paramref name="runtime"/>.</summary>
+    private RotarClaveFirmaCredencialesCommandHandler Handler(
+        CaeManagerDbContext runtime, Guid usuarioId, FirmanteCredencialAcceso firmante, IAutorizacionAdminPlataforma autorizacion) =>
+        new(new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: _tenantPlataforma),
+            new SinSesionPrivilegiada(), autorizacion, firmante, firmante, new PlataformaWriter(runtime), runtime,
+            new TransaccionDeComando(runtime), TimeProvider.System,
+            NullLogger<RotarClaveFirmaCredencialesCommandHandler>.Instance);
+
+    private FirmanteCredencialAcceso CrearFirmante() =>
+        new(new LlaveroCredencialAcceso(Fichero, _proteccion), Options.Create(new OpcionesFirmaCredencialAcceso()));
+
+    private async Task<RegistroAuditoriaPlataforma> FilaUnicaAsync()
+    {
+        await using var propietario = CrearPropietario();
+        return await propietario.RegistrosAuditoriaPlataforma.AsNoTracking().SingleAsync();
+    }
+
+    private CaeManagerDbContext CrearPropietario()
+    {
+        var tenant = new TenantActualAmbiental { TenantId = _tenantPlataforma == Guid.Empty ? null : _tenantPlataforma };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private CaeManagerDbContext CrearRuntime(Guid usuarioId)
+    {
+        var tenant = new TenantFijo(_tenantPlataforma);
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .AddInterceptors(
+                new TenantSelladoInterceptor(tenant),
+                new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(),
+                    new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: _tenantPlataforma),
+                    BaseDatosPostgresDePruebas.FirmanteContextoRls))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class TenantFijo(Guid tenantId) : ITenantActual
+    {
+        public Guid? TenantId => tenantId;
+    }
+
+    private sealed class SinClienteActivo : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+
+    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+
+    /// <summary>Se salta a propósito la barrera de Application para observar la de la base.</summary>
+    private sealed class AutorizacionQueSiempreDiceGlobal : IAutorizacionAdminPlataforma
+    {
+        public Task<bool> PuedeSobreTenantAsync(Guid usuarioId, Guid tenantObjetivoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> PuedeGlobalmenteAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+}
