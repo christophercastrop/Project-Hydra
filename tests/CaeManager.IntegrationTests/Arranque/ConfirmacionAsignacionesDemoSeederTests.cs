@@ -132,10 +132,18 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
         var tecAjeno = Marcado(new Tenant("Tenant TEC ajeno a la demostración"));
 
         await using var bootstrap = Bootstrap();
-        bootstrap.Tenants.AddRange(tce, moncayo, tceAjeno, tecAjeno);
-        if (riberaSinMarcador)
-            bootstrap.Tenants.Add(new Tenant(InboundDemoSeeder.NombreTenantRibera));
-        await bootstrap.SaveChangesAsync();
+        // Cada alta de Tenant se guarda en el ámbito de ese Tenant, como en el resto de seeders: el registro de auditoría
+        // que genera el alta necesita un Tenant resuelto.
+        foreach (var tenant in riberaSinMarcador
+                     ? new[] { tce, moncayo, tceAjeno, tecAjeno, new Tenant(InboundDemoSeeder.NombreTenantRibera) }
+                     : new[] { tce, moncayo, tceAjeno, tecAjeno })
+        {
+            using (AmbitoTenantExplicito.Establecer(tenant.Id))
+            {
+                bootstrap.Tenants.Add(tenant);
+                await bootstrap.SaveChangesAsync();
+            }
+        }
 
         var usuario = Guid.NewGuid();
         var sembradaEn = _hoyUtc.AddDays(-10);
