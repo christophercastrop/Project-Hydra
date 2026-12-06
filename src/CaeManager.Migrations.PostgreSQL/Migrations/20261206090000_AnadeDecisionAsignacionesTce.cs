@@ -123,7 +123,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF v_retirada IS NOT NULL THEN
                     RETURN 'Retirada';
                 END IF;
-                IF v_estado = CASE WHEN p_confirmar THEN 'Confirmada' ELSE 'Rechazada' END THEN
+                -- Entre paréntesis: PL/pgSQL corta la condición de un IF en el primer THEN fuera de paréntesis, y el del
+                -- CASE la dejaría a medias (42601 al crear la función).
+                IF v_estado = (CASE WHEN p_confirmar THEN 'Confirmada' ELSE 'Rechazada' END) THEN
                     RETURN 'SinCambios';
                 END IF;
                 IF p_confirmar AND v_estado = 'Rechazada' THEN

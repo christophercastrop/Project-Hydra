@@ -80,7 +80,7 @@ public class DecisionAsignacionesTceEsquemaTests
     {
         Decidir.Should()
             .Contain("IF v_retirada IS NOT NULL THEN RETURN 'Retirada';")
-            .And.Contain("IF v_estado = CASE WHEN p_confirmar THEN 'Confirmada' ELSE 'Rechazada' END THEN RETURN 'SinCambios';")
+            .And.Contain("IF v_estado = (CASE WHEN p_confirmar THEN 'Confirmada' ELSE 'Rechazada' END) THEN RETURN 'SinCambios';")
             .And.Contain("IF p_confirmar AND v_estado = 'Rechazada' THEN RETURN 'YaRechazada';")
             .And.Contain("v_supera := v_confirmadas >= v_cupo;")
             .And.Contain("IF v_supera AND NOT COALESCE(p_superar_cupo, false) THEN RETURN 'SuperaCupo';")
