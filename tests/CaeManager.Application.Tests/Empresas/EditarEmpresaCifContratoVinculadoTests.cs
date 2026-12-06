@@ -203,13 +203,97 @@ public class EditarEmpresaCifContratoVinculadoTests
         _unidad.VecesGuardado.Should().Be(0);
     }
 
+    // ── La comprobación y el guardado, en la misma transacción bajo bloqueo ──────────
+
+    [Fact]
+    public async Task Cambiar_el_CIF_comprueba_y_guarda_bajo_el_bloqueo_de_los_contratos()
+    {
+        var puerto = new UsoCifEmpresaContratistaEnMemoria(
+            ContratoAcceso.Crear(_clienteEmpresarialId, Guid.NewGuid(), _empresa.Id, Hoy.AddDays(-30), null, null));
+        var guardadoBajoBloqueo = false;
+        _unidad.AlGuardar = () => guardadoBajoBloqueo = puerto.DentroDelBloqueo;
+
+        var resultado = await Ejecutar(puerto, CifNuevo);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error?.Mensaje);
+        puerto.Bloqueadas.Should().Equal([_empresa.Id]);
+        puerto.PreguntasSinBloqueo.Should().Be(0, "una comprobación sin bloqueo deja pasar un vínculo concurrente");
+        guardadoBajoBloqueo.Should().BeTrue("el guardado va en la misma transacción que la comprobación");
+        _unidad.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sin_cambiar_el_CIF_no_bloquea_ni_abre_transaccion()
+    {
+        var puerto = new UsoCifEmpresaContratistaEnMemoria();
+
+        var resultado = await Ejecutar(puerto, CifActual, razonSocial: "Empresa contratista renombrada");
+
+        resultado.EsExitoso.Should().BeTrue();
+        puerto.Bloqueadas.Should().BeEmpty();
+        _unidad.VecesGuardado.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_contrato_vinculado_bajo_el_bloqueo_rechaza_y_deshace_sin_guardar()
+    {
+        var puerto = new UsoCifEmpresaContratistaEnMemoria(ContratoVinculado(EstadoDePrueba.Activo));
+
+        var resultado = await Ejecutar(puerto, CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifConContratoVinculado");
+        (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
+    }
+
+    /// <summary>Un fallo después de tocar la Empresa, ya bajo el bloqueo, deshace la transacción: no queda el CIF nuevo escrito.</summary>
+    [Fact]
+    public async Task Un_fallo_despues_de_cambiar_el_CIF_bajo_el_bloqueo_deshace_sin_guardar()
+    {
+        var puerto = new UsoCifEmpresaContratistaEnMemoria();
+
+        var resultado = await Ejecutar(puerto, CifNuevo, clienteIds: [Guid.NewGuid()]);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.ClienteNoEncontrado");
+        (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
+    }
+
+    /// <summary>Un contrato que se vincula mientras el cambio de CIF espera el bloqueo: la comprobación, posterior, lo ve.</summary>
+    [Fact]
+    public async Task Un_vinculo_que_confirma_mientras_se_espera_el_bloqueo_rechaza_el_cambio()
+    {
+        var contrato = ContratoAcceso.Crear(_clienteEmpresarialId, Guid.NewGuid(), _empresa.Id, Hoy.AddDays(-30), null, null);
+        var puerto = new UsoCifEmpresaContratistaEnMemoria(contrato) { AlBloquear = () => contrato.VincularTenantContratista(Guid.NewGuid()) };
+
+        var resultado = await Ejecutar(puerto, CifNuevo);
+
+        resultado.Error!.Codigo.Should().Be("Empresa.CifConContratoVinculado");
+        _unidad.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Issue #2118: la Asignación de Cartera que dejaba ver la Empresa se revoca mientras el cambio de CIF espera el bloqueo;
+    /// bajo él se vuelve a comprobar y la Empresa ya no se encuentra. No se guarda nada.
+    /// </summary>
+    [Fact]
+    public async Task Una_Asignacion_de_Cartera_revocada_mientras_se_espera_el_bloqueo_no_deja_cambiar_el_CIF()
+    {
+        List<Guid> cartera = [_empresa.Id];
+        var puerto = new UsoCifEmpresaContratistaEnMemoria { AlBloquear = cartera.Clear };
+
+        var resultado = await Ejecutar(puerto, CifNuevo,
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsParaGestion: cartera));
+
+        resultado.Error!.Codigo.Should().Be("Empresa.NoEncontrada");
+        (puerto.Deshechas, _unidad.VecesGuardado).Should().Be((1, 0));
+    }
+
     private Task<Result> Ejecutar(
         IUsoCifEmpresaContratista? puerto, string cif, string razonSocial = "Empresa contratista",
-        AlcanceDatosServiceFalso? alcance = null) =>
+        AlcanceDatosServiceFalso? alcance = null, List<Guid>? clienteIds = null) =>
         new EditarEmpresaCommandHandler(_repo, new RelacionesVacias(), new Documentos.EmpresasQueryContextFalso(), null!,
                 alcance ?? new AlcanceDatosServiceFalso(), _unidad, new TenantActualFijo(Guid.NewGuid()),
                 OutboundCerradoTenantTecFijo.Abierto(), puerto)
-            .Handle(new EditarEmpresaCommand(_empresa.Id, razonSocial, cif, [], Version: _empresa.Version), default);
+            .Handle(new EditarEmpresaCommand(_empresa.Id, razonSocial, cif, clienteIds ?? [], Version: _empresa.Version), default);
 
     /// <summary>Un contrato de acceso de <see cref="_empresa"/>, vinculado y llevado a <paramref name="estado"/>.</summary>
     private ContratoAcceso ContratoVinculado(EstadoDePrueba estado)

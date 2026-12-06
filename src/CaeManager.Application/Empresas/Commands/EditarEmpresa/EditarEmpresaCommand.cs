@@ -63,7 +63,7 @@ public class EditarEmpresaCommandHandler(
         // vía AutorizacionEscrituraBehavior; alcance de gestión como segunda
         // barrera independiente.
         if (empresa is null || !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresa.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa."));
+            return Result.Fallo(NoEncontrada);
 
         if (ConcurrenciaOptimista.Verificar(empresa, request.Version, "esta empresa") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -79,9 +79,20 @@ public class EditarEmpresaCommandHandler(
 
         // DECISION_LOG 2026-12-05: el vínculo de un contrato de acceso con el Tenant de su Empresa contratista se hizo por
         // este CIF y no se deshace, así que no se cambia mientras haya uno vinculado y no finalizado. Solo se pregunta si el
-        // CIF cambia; sin el puerto registrado, falla cerrado.
-        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, cancellationToken) is { } cifBloqueado)
-            return Result.Fallo(cifBloqueado);
+        // CIF cambia, y entonces la comprobación y la escritura van en una transacción con los contratos bloqueados; sin el
+        // puerto registrado, falla cerrado.
+        return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(
+            usoCifEmpresaContratista, empresa, request.Cif, ct => EscribirAsync(request, empresa, ct), cancellationToken);
+    }
+
+    private static Error NoEncontrada => Error.Crear("Empresa.NoEncontrada", "No encontramos esta empresa.");
+
+    private async Task<Result> EscribirAsync(EditarEmpresaCommand request, Empresa empresa, CancellationToken cancellationToken)
+    {
+        // Bajo los bloqueos de un cambio de CIF el alcance llega sin memoizar: una Asignación de Cartera revocada mientras se
+        // esperaba ya no vale (issue #2118). Sin cambio de CIF repite la comprobación de arriba con lo memoizado.
+        if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(empresa.Id, cancellationToken))
+            return Result.Fallo(NoEncontrada);
 
         empresa.Actualizar(request.RazonSocial, request.Cif, request.Cnae, request.ConvenioAplicable, request.EsActividadAnexoI);
 
