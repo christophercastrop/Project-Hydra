@@ -33,7 +33,8 @@ public class SubcontrataLimiteTenantTecTests
         Empresa subcontrata, EmpresaRepositorioFalso repo, UnitOfWorkFalso unidad, Guid? tenantActivo,
         IOutboundCerradoTenantTec limite, RelacionesEmpresarialesFijas relaciones, params Guid[] clienteIds) =>
         new EditarSubcontrataCommandHandler(repo, relaciones, new EmpresasQueryContextFalso(), guardDeCierre: null!,
-                new AlcanceDatosServiceFalso(), unidad, new Configuracion.TenantActualFijo(tenantActivo), limite)
+                new AlcanceDatosServiceFalso(), unidad, new Configuracion.TenantActualFijo(tenantActivo), limite,
+                new CaeManager.Application.Tests.Empresas.UsoCifEmpresaContratistaEnMemoria())
             .Handle(new EditarSubcontrataCommand(subcontrata.Id, "Andamios del Sur renombrada S.L.", "B12345674", clienteIds, [],
                 subcontrata.Version), default);
 

@@ -54,7 +54,9 @@ public class EditarClienteCommandValidator : AbstractValidator<EditarClienteComm
 /// el formulario está abierto) y el token de EF cubre la corta (dos guardados
 /// en el mismo instante); ninguna de las dos sobra.
 /// </summary>
-public class EditarClienteCommandHandler(IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork)
+public class EditarClienteCommandHandler(
+    IEmpresaRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
+    IUsoCifEmpresaContratista? usoCifEmpresaContratista)
     : IRequestHandler<EditarClienteCommand, Result>
 {
     public async Task<Result> Handle(EditarClienteCommand request, CancellationToken cancellationToken)
@@ -74,6 +76,10 @@ public class EditarClienteCommandHandler(IEmpresaRepository repositorio, IAlcanc
 
         if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Cliente.CifDuplicado", cancellationToken) is { } duplicadoCif)
             return Result.Fallo(duplicadoCif);
+
+        // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda.
+        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, cancellationToken) is { } cifBloqueado)
+            return Result.Fallo(cifBloqueado);
 
         empresa.ActualizarComoCliente(request.RazonSocial, request.Cif, request.EsCritico, request.Notas);
         await unitOfWork.SaveChangesAsync(cancellationToken);

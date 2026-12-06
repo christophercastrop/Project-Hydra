@@ -253,7 +253,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
         new(new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
             new GuardDeCierreDeArista(contexto, contexto, contexto),
             CrearAlcanceConAccesoTotal(contexto), contexto,
-            new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+            new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+            new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
     private IAlcanceDatosService CrearAlcanceConAccesoTotal(CaeManagerDbContext contexto) =>
         new AlcanceDatosService(

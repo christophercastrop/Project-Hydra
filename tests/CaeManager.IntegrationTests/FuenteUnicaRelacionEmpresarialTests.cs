@@ -199,7 +199,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 new AlcanceDatosServiceFalso(clienteIds: [], empresaIds: [subcontrataId], subcontrataIds: [subcontrataId]),
-                contexto, new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                contexto, new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
                 new EditarSubcontrataCommand(subcontrataId, "Subcontrata Cartera Uno S.L.", "B10380947", [], []),
@@ -328,7 +329,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
             new GuardDeCierreDeArista(contexto, contexto, contexto),
             new AlcanceDatosServiceFalso(clienteIds: carteraDeClientes, empresaIds: [subcontrataId], subcontrataIds: [subcontrataId]),
-            contexto, new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+            contexto, new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+            new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
         return await handler.Handle(new EditarSubcontrataCommand(subcontrataId, razonSocial, cif, clienteIds, empresaIds), CancellationToken.None);
     }
@@ -459,7 +461,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 CrearAlcanceConAccesoTotal(contexto), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             // Deseado: quitar empresaUno, añadir empresaDos y el cliente.
             var resultado = await handler.Handle(
@@ -682,7 +685,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
                 new GuardDeCierreDeArista(contexto, contexto, contexto),
                 CrearAlcanceConAccesoTotal(contexto), contexto,
-                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia);
+                new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             // Guardado "sin cambios": el request es literalmente lo que el DTO trajo.
             var resultado = await handler.Handle(

@@ -1,15 +1,18 @@
 namespace CaeManager.Application.Empresas;
 
 /// <summary>
-/// Puerto del Núcleo para la guarda del CIF de <c>EditarEmpresaCommand</c> (DECISION_LOG 2026-12-05): ese comando no cambia
-/// el CIF de una Empresa que es la Empresa contratista de un contrato de acceso vinculado y no finalizado. El vínculo con el
-/// Tenant de la Empresa contratista se hizo por ese CIF y no se deshace: se finaliza el contrato y se da de alta otro. Lo
-/// implementa Inbound, así que Empresas no conoce ningún tipo de Inbound.
+/// Puerto del Núcleo para la guarda del CIF (DECISION_LOG 2026-12-05): ningún comando cambia el CIF de una Empresa que es la
+/// Empresa contratista de un contrato de acceso vinculado y no finalizado. El vínculo con el Tenant de la Empresa
+/// contratista se hizo por ese CIF y no se deshace: se finaliza el contrato y se da de alta otro. Lo implementa Inbound, así
+/// que Empresas no conoce ningún tipo de Inbound.
 ///
 /// <para>
-/// Límite conocido: <c>EditarClienteCommand</c> y <c>EditarSubcontrataCommand</c> también escriben el CIF de una Empresa y
-/// todavía no consultan este puerto; la decisión solo nombra <c>EditarEmpresaCommand</c>. Tampoco cierra la carrera con un
-/// vínculo que se escriba entre la comprobación y el guardado: eso exige una guarda en la base.
+/// Lo consultan, por <see cref="DuplicadosEmpresa.ComprobarCambioDeCifAsync"/>, los tres comandos que escriben el CIF de una
+/// Empresa existente: <c>EditarEmpresaCommand</c>, <c>EditarClienteCommand</c> y <c>EditarSubcontrataCommand</c>. Las dos
+/// importaciones que actualizan Empresas existentes (la combinada y la maestra) las encuentran por su CIF y reescriben el
+/// suyo, así que nunca lo cambian. <c>CifEmpresaContratistaPorPuertoTests</c> fija esa lista de escritores en el IL.
+/// Límite conocido: no cierra la carrera con un vínculo que se escriba entre la comprobación y el guardado; eso exige una
+/// guarda en la base.
 /// </para>
 ///
 /// <para>
