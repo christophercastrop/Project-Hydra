@@ -142,6 +142,7 @@ DarDeAltaEmpresaContratistaCommand	no-aplica	alta de Inbound (B-06): Empresa con
 DarDeBajaAsignacionCommand	no-aplica
 DarDeBajaAsignacionesCommand	no-aplica
 DarDeBajaLineaInboundCommand	no-aplica
+DecidirAsignacionTrabajadorCommand	no-aplica
 DecidirContratoAccesoTecCommand	no-aplica
 DecidirIncidenteSeguridadCommand	no-aplica
 DecidirTenantTceCommand	no-aplica

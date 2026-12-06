@@ -195,6 +195,12 @@
   <data name="Accion_ContratoRechazado" xml:space="preserve">
     <value>Contrato de acceso rechazado</value>
   </data>
+  <data name="Accion_AsignacionConfirmada" xml:space="preserve">
+    <value>Asignación de trabajador confirmada</value>
+  </data>
+  <data name="Accion_AsignacionRechazada" xml:space="preserve">
+    <value>Asignación de trabajador rechazada</value>
+  </data>
   <data name="ExcelHoja" xml:space="preserve">
     <value>Auditoría</value>
   </data>

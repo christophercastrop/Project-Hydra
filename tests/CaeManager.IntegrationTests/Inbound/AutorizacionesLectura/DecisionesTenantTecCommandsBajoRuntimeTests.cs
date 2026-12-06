@@ -197,7 +197,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
         primera.EsExitoso.Should().BeTrue();
 
-        // Hasta la función del Tenant TCE (PR 2), el rechazo lo escribe la identidad propietaria, como el disparador admite.
+        // El rechazo lo escribe la identidad propietaria, como el disparador admite: esta prueba mide la reasignación del
+        // Tenant TEC, no la decisión del Tenant TCE, que prueba DecisionAsignacionesTceBajoRuntimeTests con su función.
         await using (var conexion = new NpgsqlConnection(_cadena))
         {
             await conexion.OpenAsync();

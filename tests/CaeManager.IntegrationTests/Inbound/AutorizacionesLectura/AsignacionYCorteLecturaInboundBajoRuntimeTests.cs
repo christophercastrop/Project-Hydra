@@ -634,7 +634,8 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 .Should().Be(EstadoAsignacionTrabajadorContrato.Rechazada);
         await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
 
-        // Confirmada → Rechazada queda permitida hasta que la PR 2 decida si el Tenant TCE rechaza después de confirmar.
+        // Confirmada → Rechazada está permitida: el Tenant TCE puede rechazar después de confirmar (PR 2,
+        // app_inbound_tce_decidir_asignacion; DecisionAsignacionesTceBajoRuntimeTests lo prueba por la función).
         Guid deAna;
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
             deAna = await contexto.AsignacionesTrabajadorContratoAcceso

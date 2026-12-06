@@ -287,6 +287,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorContratoAccesoTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<string?>($"SELECT app_inbound_tec_decidir_contrato({contratoAccesoId}, {aceptar}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
 
+        // Confirmar o rechazar una asignación de un Trabajador del Tenant TEC (asignaciones confirmables, PR 2):
+        // app_inbound_tce_decidir_asignacion de AnadeDecisionAsignacionesTce. La asignación es del Tenant TEC y RLS la oculta a
+        // la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado, exige la línea Inbound (42501 si no),
+        // bloquea el contrato, exige que la asignación sea de ese contrato del Tenant del contexto y cuenta el cupo, y solo
+        // devuelve un texto enumerado. Los cuatro parámetros van interpolados como parámetros de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorAsignacionTrabajadorTceEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, {superarCupo}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista
