@@ -5,12 +5,17 @@ using CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesdeAdj
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Eventos;
+using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
@@ -113,6 +118,61 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         contexto.ChangeTracker.Entries<AdjuntoMensaje>().Single(e => e.Entity.Id == adjuntoId).Entity.DocumentoId.Should().Be(documentoRenovadoId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Gestor_CAE_solo_aplica_el_adjunto_a_Trabajadores_dentro_de_su_cartera(bool hayDocumentoOperativo)
+    {
+        var escenario = await SembrarEscenarioAsync();
+        await using var contexto = escenario.Contexto;
+        var conversacion = await contexto.Conversaciones.SingleAsync(c => c.Id == escenario.ConversacionId);
+        var subcontrata = Empresa.CrearComoSubcontrata("Empresa subcontratista fuera de cartera", null, NivelServicioSubcontrata.Gestionada.ToString());
+        var trabajadorFuera = Trabajador.DeSubcontrata(subcontrata.Id, "Iker", "Fuera", "33445566R");
+        contexto.Empresas.Add(subcontrata);
+        contexto.Trabajadores.Add(trabajadorFuera);
+
+        var gestorCaeId = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Interna(_tenant, ServicioCae.Outbound,
+            AmbitoAsignacion.DeRelacionCliente(conversacion.ClienteId!.Value), ahora, null, ahora);
+        contexto.AsignacionesOperacion.Add(operacion);
+        contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(operacion, gestorCaeId, AmbitoAsignacion.Universal, ahora, null, ahora));
+
+        if (hayDocumentoOperativo)
+        {
+            foreach (var trabajadorId in new[] { escenario.TrabajadorId, trabajadorFuera.Id })
+                contexto.Documentos.Add(Documento.DeTrabajador(trabajadorId, escenario.TipoDocumentoId,
+                    new DateOnly(2026, 7, 1), VigenciaDocumento.VenceEl(new DateOnly(2027, 7, 1))));
+        }
+        await contexto.SaveChangesAsync();
+
+        var usuario = new CurrentUserServiceFalso(gestorCaeId, Roles.GestorCae, tenantOrigenId: _tenant);
+        var alcance = new AlcanceDatosService(contexto, usuario, new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        var almacenamiento = AlmacenamientoConAdjuntoSembrado();
+        var mediadorFuera = new MediatorDocumentoFalso(
+            resultadoCrear: Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "No encontramos este trabajador.")),
+            resultadoRenovar: Result.Fallo<Guid>(Error.Crear("Documento.NoEncontrado", "No encontramos este documento.")));
+        var comando = new ActualizarDocumentoDesdeAdjuntoCommand(escenario.AdjuntoId, escenario.TipoDocumentoId,
+            trabajadorFuera.Id, null, new DateOnly(2026, 8, 1), null, null);
+
+        var denegado = await Handler(contexto, mediadorFuera, almacenamiento, alcance, usuario).Handle(comando, CancellationToken.None);
+
+        denegado.EsFallido.Should().BeTrue();
+        denegado.Error.Codigo.Should().Be("Adjunto.DestinoNoValido");
+        almacenamiento.Aperturas.Should().Be(0);
+        mediadorFuera.ComandoCrearRecibido.Should().BeNull();
+        mediadorFuera.ComandoRenovarRecibido.Should().BeNull();
+
+        var mediadorDentro = new MediatorDocumentoFalso();
+        var permitido = await Handler(contexto, mediadorDentro, almacenamiento, alcance, usuario)
+            .Handle(comando with { TrabajadorId = escenario.TrabajadorId }, CancellationToken.None);
+
+        permitido.EsExitoso.Should().BeTrue();
+        almacenamiento.Aperturas.Should().Be(1);
+        (mediadorDentro.ComandoCrearRecibido is not null).Should().Be(!hayDocumentoOperativo);
+        (mediadorDentro.ComandoRenovarRecibido is not null).Should().Be(hayDocumentoOperativo);
+    }
+
     [Fact]
     public async Task Si_el_comando_interno_falla_propaga_el_error_y_no_publica_nada()
     {
@@ -132,7 +192,7 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
         resultado.Error.Codigo.Should().Be("Documento.AmbitoIncorrecto");
         mediatorFalso.Publicados.Should().BeEmpty();
         // La copia ya se había guardado antes de delegar: si Crear la
-        // rechaza (p. ej. propietario fuera de cartera), no puede quedar
+        // rechaza (p. ej. ámbito documental incorrecto), no puede quedar
         // huérfana. Solo sobrevive el adjunto original de la conversación.
         mediatorFalso.ComandoCrearRecibido.Should().NotBeNull();
         almacenamiento.Identificadores.Should().BeEquivalentTo(["adjuntos/certificado.pdf"]);
@@ -247,9 +307,10 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
     }
 
     private ActualizarDocumentoDesdeAdjuntoCommandHandler Handler(
-        CaeManagerDbContext contexto, MediatorDocumentoFalso mediador, IFileStorageService almacenamiento, AlcanceDatosServiceFalso? alcance = null) =>
+        CaeManagerDbContext contexto, MediatorDocumentoFalso mediador, IFileStorageService almacenamiento,
+        IAlcanceDatosService? alcance = null, ICurrentUserService? usuario = null) =>
         new(contexto, new AdjuntoMensajeRepository(contexto), alcance ?? new AlcanceDatosServiceFalso(), contexto, mediador, mediador, almacenamiento,
-            new CurrentUserServiceFalso(Guid.NewGuid()), new TenantActualAmbiental { TenantId = _tenant },
+            usuario ?? new CurrentUserServiceFalso(Guid.NewGuid()), new TenantActualAmbiental { TenantId = _tenant },
             NullLogger<ActualizarDocumentoDesdeAdjuntoCommandHandler>.Instance);
 
     private async Task<(CaeManagerDbContext Contexto, Guid AdjuntoId, Guid ConversacionId, Guid TrabajadorId, Guid TipoDocumentoId)> SembrarEscenarioAsync()
@@ -315,6 +376,8 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
 
         public IReadOnlyCollection<string> Identificadores => _archivos.Keys;
 
+        public int Aperturas { get; private set; }
+
         public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
             using var memoria = new MemoryStream();
@@ -324,8 +387,11 @@ public class ActualizarDocumentoDesdeAdjuntoCommandTests : IAsyncLifetime
             return identificador;
         }
 
-        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream(_archivos[identificador]));
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Aperturas++;
+            return Task.FromResult<Stream>(new MemoryStream(_archivos[identificador]));
+        }
 
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
