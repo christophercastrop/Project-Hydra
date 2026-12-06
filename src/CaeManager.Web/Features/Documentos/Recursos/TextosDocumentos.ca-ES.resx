@@ -212,7 +212,7 @@
     <value>Aquesta lectura té una alerta: comprova-la al document abans d'acceptar-la. No entra a l'acceptació en bloc.</value>
   </data>
   <data name="RevIaTitularSinCotejar" xml:space="preserve">
-    <value>És un Document de Treballador i encara no es compara el titular del document amb el Treballador, així que no entra a «Confirmar tots». Obre'l, comprova que és d'aquest Treballador i accepta'l d'un en un.</value>
+    <value>No consta que el nom llegit en aquest Document de Treballador sigui el del Treballador (la lectura és anterior a aquesta comprovació), així que no entra a «Confirmar tots». Obre'l, comprova que és d'aquest Treballador i accepta'l d'un en un.</value>
   </data>
   <data name="RevIaDialogoTitulo" xml:space="preserve">
     <value>Confirma les lectures de confiança alta</value>

@@ -326,9 +326,9 @@ public partial class RevisionIaGen2Tests
     }
 
     /// <summary>
-    /// Ningún Documento de Trabajador entra en «Confirmar todos» mientras no exista un cotejo del titular del documento con
-    /// el Trabajador (decisión de Chris, 2026-12-06), aunque tenga 99 %, fecha detectada y ninguna alerta. El de Empresa que
-    /// cumple lo mismo sí entra, como siempre.
+    /// Un Documento de Trabajador sin la marca de titular cotejado (una lectura anterior al cotejo) no entra en «Confirmar
+    /// todos» (decisión de Chris, 2026-12-06), aunque tenga 99 %, fecha detectada y ninguna alerta. El de Empresa que cumple
+    /// lo mismo sí entra, como siempre.
     /// </summary>
     [Fact]
     public async Task Un_documento_de_trabajador_no_entra_en_el_bloque_aunque_tenga_confianza_alta_y_el_de_empresa_si()
@@ -378,6 +378,40 @@ public partial class RevisionIaGen2Tests
         await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
 
         IdsDelBloque(mediador).Should().Equal(deVehiculo.Id);
+    }
+
+    /// <summary>
+    /// Paso 2 de la decisión de Chris (2026-12-06): un Documento de Trabajador cuyo nombre leído es el del Trabajador (marca
+    /// en el motivo) vuelve a entrar en «Confirmar todos» y no lleva la explicación del titular sin cotejar. El de otra
+    /// persona (alerta de titular) y el anterior al cotejo (sin marca) se quedan fuera.
+    /// </summary>
+    [Fact]
+    public async Task Un_documento_de_trabajador_con_el_titular_cotejado_entra_en_el_bloque_y_el_de_otra_persona_no()
+    {
+        var motivoCotejado = $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}";
+        var cotejado = Revision("Cotejado", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = motivoCotejado };
+        var deOtraPersona = Revision("DeOtraPersona", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = MotivosRevisionIa.TitularNoCoincide };
+        var anterior = Revision("Anterior", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid());
+        var mediador = new MediadorFalso { Revisiones = [cotejado, deOtraPersona, anterior] };
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(cotejado.Id);
+        Renderizar(new MediadorFalso { Revisiones = [cotejado] })
+            .FindAll("[data-testid=revision-ia-titular-sin-cotejar]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Un_documento_de_trabajador_con_alerta_de_titular_no_repite_la_explicacion_del_titular_sin_cotejar()
+    {
+        var cut = Renderizar(new MediadorFalso
+        {
+            Revisiones = [Revision("DeOtraPersona", 99, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = MotivosRevisionIa.TitularNoCoincide }]
+        });
+
+        cut.FindAll("[data-testid=revision-ia-titular-sin-cotejar]").Should().BeEmpty();
+        cut.Markup.Should().Contain(MotivosRevisionIa.TitularNoCoincide, "control positivo: el motivo con la alerta está a la vista");
     }
 
     [Fact]

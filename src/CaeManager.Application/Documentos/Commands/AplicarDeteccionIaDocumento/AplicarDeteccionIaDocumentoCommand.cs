@@ -43,12 +43,13 @@ namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento
 /// También de la aceptación en bloque: una revisión con alerta determinista o lectura parcial
 /// (<see cref="RevisionIaDocumento.TieneAlertaDeterminista"/>) no se acepta sin que una persona la abra. La aceptación
 /// individual no lo activa: la única interfaz que la lanza enseña el motivo junto al botón (<c>RevisionIaTab</c>).
-/// Con este indicador tampoco se acepta ningún Documento de Trabajador, tenga o no alerta: mientras no exista un cotejo
-/// del titular del documento con el Trabajador, nadie ve en bloque de quién es el documento y se acepta de uno en uno
-/// (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>; decisión de Chris, 2026-12-06). Se
-/// decide por <see cref="Documento.TrabajadorId"/> y no por el motivo: no depende de <see cref="MotivosRevisionIa"/> ni de
-/// cuándo se creó la revisión. Los Documentos de Empresa y de Vehículo siguen entrando en bloque. La regla es provisional:
-/// cuando exista la alerta determinista de titular, los Documentos de Trabajador sin esa alerta podrán volver al bloque.
+/// Con este indicador, un Documento de Trabajador (<see cref="Documento.TrabajadorId"/>) solo se acepta si la verificación
+/// cotejó el nombre leído con el Trabajador y era el suyo (<see cref="RevisionIaDocumento.TieneTitularCotejado"/>;
+/// decisión de Chris, 2026-12-06, paso 2). Si no coincide o no se leyó, la revisión ya lleva la alerta de titular; si es
+/// anterior al cotejo, no lleva la marca y falla con
+/// <see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>. Se exige por el Documento y no solo
+/// por el motivo, para que una revisión sin la marca no entre por no traer alerta. Los Documentos de Empresa y de
+/// Vehículo siguen entrando en bloque sin cotejo de titular.
 /// </param>
 [AreaDelEncargo("Documentos")]
 public record AplicarDeteccionIaDocumentoCommand(
@@ -103,13 +104,12 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
                 CodigosRevisionIa.CodigoAlertaARevisarIndividualmente,
                 "Esta lectura tiene una alerta que debe ver una persona: ábrela y acéptala de una en una."));
 
-        // Aún no hay cotejo del titular del documento con el Trabajador: un Documento de Trabajador no se acepta sin que una
-        // persona lo abra y compruebe que es de ese Trabajador. Se decide por el Documento, no por el motivo persistido,
-        // para que valga también para las revisiones creadas antes de esta regla.
-        if (request.SoloSinAlertaDeterminista && documento.TrabajadorId is not null)
+        // Un Documento de Trabajador entra en bloque solo con el nombre leído cotejado con el Trabajador. Se decide por el
+        // Documento y la marca, no por la ausencia de alerta: las revisiones anteriores al cotejo no la llevan.
+        if (request.SoloSinAlertaDeterminista && documento.TrabajadorId is not null && !revision.TieneTitularCotejado)
             return Result.Fallo(Error.Crear(
                 CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente,
-                "Es un Documento de Trabajador y aún no se coteja su titular con el Trabajador: ábrelo, comprueba que es de ese Trabajador y acéptalo de uno en uno."));
+                "No consta que el nombre de este Documento de Trabajador sea el del Trabajador: ábrelo, comprueba que es de ese Trabajador y acéptalo de uno en uno."));
 
         var tipoDocumento = await tiposDocumentoContext.TiposDocumento
             .FirstOrDefaultAsync(t => t.Id == documento.TipoDocumentoId, cancellationToken);

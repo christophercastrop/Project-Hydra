@@ -291,7 +291,7 @@ public class VerificacionIaTardiaBajoRuntimeTests
         // QueryContext de Application. Todo sale del mismo DbContext de
         // runtime, como en producción.
         var servicio = new VerificacionIaDocumentoService(
-            contexto, contexto, new AlmacenamientoFalso(), extraccion,
+            contexto, contexto, contexto, new AlmacenamientoFalso(), extraccion,
             new RevisionIaDocumentoRepository(contexto),
             new AuditoriaExtraccionIaRepository(contexto), new InstruccionSiempreHabilitada(), _tenant,
             new TransaccionDocumentoBloqueado(contexto, _tenant), contexto,

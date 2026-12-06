@@ -43,8 +43,10 @@ public class Trabajador : EntidadBase
     /// Nombre alternativo con el que el trabajador firma o está dado de
     /// alta en plataformas externas (p. ej. "Francisco Villa" que firma
     /// como "Pancho Villa") — solo para que las búsquedas por nombre lo
-    /// encuentren también; nunca se usa para verificar identidad, eso lo
-    /// hace siempre el <see cref="Dni"/>.
+    /// encuentren también, y para que la alerta de titular de la Revisión IA
+    /// no salte cuando el documento trae ese nombre
+    /// (<see cref="CaeManager.Domain.Documentos.CotejoTitularDocumento"/>); nunca se usa para
+    /// verificar identidad, eso lo hace siempre el <see cref="Dni"/>.
     /// </summary>
     public string? Alias { get; private set; }
 
