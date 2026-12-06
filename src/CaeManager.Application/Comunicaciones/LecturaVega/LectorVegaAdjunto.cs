@@ -27,7 +27,8 @@ public sealed record LecturaVegaDto(
 /// <summary>
 /// La lectura de un adjunto por Vega que comparten la detección a demanda (F-05,
 /// <c>DetectarActualizacionDocumentoDesdeAdjuntoQuery</c>) y la lectura en segundo plano de los adjuntos de entrada
-/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Antes de llamar al router, C0 comprueba localmente que el
+/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Antes de llamar al router, una comprobación local previa (no es el C0 de
+/// <c>ValidacionesDeterministasDocumento</c>, que además abre el PDF y rechaza formatos no admitidos) verifica que el
 /// adjunto tenga contenido, respete el límite de tamaño y su cabecera coincida si se conoce la firma de la extensión.
 ///
 /// <para>
@@ -48,7 +49,7 @@ public sealed class LectorVegaAdjunto(
 
     /// <summary>
     /// Lee el adjunto. Valor null si alguna de las dos puertas está cerrada: entonces no se abrió el archivo ni se llamó
-    /// al router. Devuelve un fallo si el adjunto no supera C0 o si el router devuelve un fallo.
+    /// al router. Devuelve un fallo si el adjunto no supera la comprobación local previa o si el router devuelve un fallo.
     /// <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
     /// documental; la lectura en segundo plano no la lee ni la escribe (DN-K, decisión de la subcoordinadora de
     /// Comunicaciones del 2026-11-22).
