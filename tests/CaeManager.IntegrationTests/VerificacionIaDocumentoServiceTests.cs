@@ -60,7 +60,7 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
     }
 
     private VerificacionIaDocumentoService CrearServicio(IExtraccionMetadatosDocumentoIaService extraccion, IFileStorageService? almacenamiento = null, ITransaccionDocumentoBloqueado? transaccion = null) =>
-        new(_dbContext, _dbContext, almacenamiento ?? new AlmacenamientoFalso(), extraccion,
+        new(_dbContext, _dbContext, _dbContext, almacenamiento ?? new AlmacenamientoFalso(), extraccion,
             new RevisionIaDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext), new InstruccionTratamientoIaSiempreHabilitada(), _tenantActual,
             transaccion ?? new TransaccionDocumentoBloqueado(_dbContext, _tenantActual), _dbContext,
@@ -146,7 +146,9 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         _dbContext.Documentos.Add(documento);
         await _dbContext.SaveChangesAsync();
 
-        var extraido = new MetadatosDocumentoExtraidosDto(_tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision));
+        var extraido = new MetadatosDocumentoExtraidosDto(
+            _tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision),
+            NombreTitularDetectado: trabajador.NombreCompleto.ToUpperInvariant());
         var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido)));
 
         await servicio.ProcesarDocumentoAsync(Encargo(documento));
@@ -155,6 +157,52 @@ public class VerificacionIaDocumentoServiceTests : IAsyncLifetime
         revisiones.Should().ContainSingle();
         revisiones[0].Resuelta.Should().BeFalse();
         revisiones[0].Motivo.Should().Contain("confirmación humana");
+        revisiones[0].TieneAlertaDeterminista.Should().BeFalse();
+        revisiones[0].TieneTitularCotejado.Should().BeTrue("el nombre leído es el del Trabajador, leído de la base de datos");
+        revisiones[0].TipoDetectado.Should().Be(_tipoApto.Nombre);
+        revisiones[0].ConfianzaGeneral.Should().Be(99);
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();
+    }
+
+    /// <summary>Alerta de titular contra la base de datos (caso C1 del piloto): el nombre leído es el de otra persona.</summary>
+    [Fact]
+    public async Task El_nombre_de_otra_persona_deja_la_alerta_de_titular_y_sin_marca()
+    {
+        var trabajador = CrearTrabajador();
+        _dbContext.Trabajadores.Add(trabajador);
+        var fechaEmision = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(trabajador.Id, _tipoApto.Id, fechaEmision, VigenciaDocumento.NoCaduca, "archivo.pdf");
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+
+        var extraido = new MetadatosDocumentoExtraidosDto(
+            _tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision), NombreTitularDetectado: "Hans Beispiel");
+        await CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido))).ProcesarDocumentoAsync(Encargo(documento));
+
+        var revision = await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.DocumentoId == documento.Id);
+        revision.Motivo.Should().Contain(MotivosRevisionIa.TitularNoCoincide);
+        revision.TieneTitularCotejado.Should().BeFalse();
+    }
+
+    /// <summary>Caso C7 del piloto contra la base de datos: sin nombre leído no hay prueba de titular.</summary>
+    [Fact]
+    public async Task Sin_nombre_leido_la_revision_lleva_la_alerta_de_titular()
+    {
+        var trabajador = CrearTrabajador();
+        _dbContext.Trabajadores.Add(trabajador);
+        var fechaEmision = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(trabajador.Id, _tipoApto.Id, fechaEmision, VigenciaDocumento.NoCaduca, "archivo.pdf");
+        _dbContext.Documentos.Add(documento);
+        await _dbContext.SaveChangesAsync();
+        var extraido = new MetadatosDocumentoExtraidosDto(_tipoApto.Nombre, fechaEmision, null, true, 99, null, ContrasteLimpio(fechaEmision));
+        var servicio = CrearServicio(new ExtraccionIaFalsa(Result.Exito(extraido)));
+
+        await servicio.ProcesarDocumentoAsync(Encargo(documento));
+
+        var revisiones = await _dbContext.RevisionesIaDocumento.Where(r => r.DocumentoId == documento.Id).ToListAsync();
+        revisiones.Should().ContainSingle();
+        revisiones[0].Motivo.Should().Contain(MotivosRevisionIa.TitularNoLeido);
+        revisiones[0].TieneTitularCotejado.Should().BeFalse();
         revisiones[0].TipoDetectado.Should().Be(_tipoApto.Nombre);
         revisiones[0].ConfianzaGeneral.Should().Be(99);
         (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == documento.Id)).Should().BeFalse();

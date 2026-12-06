@@ -787,11 +787,14 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     // determinista ni lectura parcial: lo único que el servidor deja aceptar sin que nadie vea la lectura. La vigencia que
     // confirma el Gestor CAE a mano y las alertas se aceptan de una en una, con el motivo a la vista. El servidor lo impone
     // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría. Un Documento de Trabajador
-    // (TrabajadorId) nunca entra en bloque mientras no exista un cotejo del titular del documento con el Trabajador (decisión
-    // de Chris, 2026-12-06): se abre y se acepta de uno en uno. Los de Empresa y de Vehículo siguen entrando. El servidor
-    // también lo impone (CodigoTitularSinCotejarARevisarIndividualmente), aunque la revisión llegue al bloque a mano.
+    // (TrabajadorId) entra en bloque solo si la verificación cotejó el nombre leído con el Trabajador y era el suyo
+    // (TieneTitularCotejado; decisión de Chris, 2026-12-06, paso 2). Si no coincide o no se leyó, la revisión lleva la alerta
+    // de titular; las anteriores al cotejo no llevan la marca y se aceptan de uno en uno. Con la marca, el tipo no leído
+    // (MotivosRevisionIa.TipoNoLeido) también es alerta y lo deja fuera. Los de Empresa y de Vehículo no
+    // necesitan la marca. El servidor también lo impone (CodigoTitularSinCotejarARevisarIndividualmente).
     private static bool EsAceptableEnBloque(RevisionIaDocumentoDto revision) =>
-        revision.TrabajadorId is null && revision.FechaEmisionDetectada is not null && revision.VigenciaLaFijaElTipo && !revision.TieneAlertaDeterminista;
+        (revision.TrabajadorId is null || revision.TieneTitularCotejado)
+        && revision.FechaEmisionDetectada is not null && revision.VigenciaLaFijaElTipo && !revision.TieneAlertaDeterminista;
 
     // Confirmable = aceptable en bloque Y con la confianza del umbral (UmbralLote, «≥95 %»). Es el único criterio de «Confirmar
     // todos», del filtro «Confirmables» y de la etiqueta «Confirmable», para que el recuento del filtro y el del botón coincidan

@@ -86,7 +86,7 @@ public class DocumentoDeSaludNoDisparaLecturaIaTests
             "si no se encolara, esta prueba no demostraría nada de la guarda del procesador");
 
         var verificacion = new VerificacionIaDocumentoService(
-            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto,
+            _mundo.DocumentosContexto, _mundo.TiposDocumentoContexto, _mundo.TrabajadoresContexto,
             Prohibido<IFileStorageService>(), Prohibido<IExtraccionMetadatosDocumentoIaService>(),
             Prohibido<IRevisionIaDocumentoRepository>(), Prohibido<IAuditoriaExtraccionIaRepository>(),
             new InstruccionHabilitada(), new TenantFijo(_tenantId), Prohibido<ITransaccionDocumentoBloqueado>(),

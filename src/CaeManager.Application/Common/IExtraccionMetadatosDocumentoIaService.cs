@@ -33,6 +33,9 @@ public interface IExtraccionMetadatosDocumentoIaService
 /// null cuando no se pudo calcular, que para decidir cuenta como «no contrastado».
 /// <paramref name="PaginasSinLeer"/> son las páginas que ni la IA ni el contraste
 /// vieron (ver <see cref="ExtraccionEstructuradaDto.PaginasSinLeer"/>).
+/// <paramref name="NombreTitularDetectado"/> es el nombre de la persona a la que se refiere el documento, tal como lo
+/// leyó la IA; null si no leyó ninguno. Solo se coteja con el Trabajador (<c>CotejoTitularDocumento</c>): no se
+/// persiste ni entra en el motivo de la revisión.
 /// </summary>
 public record MetadatosDocumentoExtraidosDto(
     string? TipoDetectado,
@@ -42,4 +45,5 @@ public record MetadatosDocumentoExtraidosDto(
     int ConfianzaGeneral,
     string? NotasValidacion,
     ContrasteTextoDocumentoDto? Contraste = null,
-    int PaginasSinLeer = 0);
+    int PaginasSinLeer = 0,
+    string? NombreTitularDetectado = null);
