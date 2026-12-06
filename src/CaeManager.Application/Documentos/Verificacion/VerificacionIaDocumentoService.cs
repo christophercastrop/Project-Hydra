@@ -281,7 +281,8 @@ public class VerificacionIaDocumentoService(
     /// si el recorte se la lleva, la revisión no entra en bloque.
     ///
     /// Todo Documento que llega aquí es de Trabajador (<see cref="ProcesarDocumentoAsync"/>)
-    /// y se trata como nominativo: sin nombre leído, alerta.
+    /// y se trata como nominativo: sin nombre leído, alerta. Sin tipo leído, también
+    /// (<see cref="MotivosRevisionIa.TipoNoLeido"/>): sin tipo no hay con qué cotejar el del catálogo.
     /// </summary>
     internal static List<string> ComputarMotivos(
         Documento documento, TipoDocumento tipoDocumento, MetadatosDocumentoExtraidosDto extraido, TitularEsperado? titular)
@@ -321,6 +322,8 @@ public class VerificacionIaDocumentoService(
             && !string.Equals(extraido.TipoDetectado!.Trim(), tipoDocumento.Nombre.Trim(), StringComparison.OrdinalIgnoreCase)
             && !tipoDocumento.Aliases.Any(a => string.Equals(extraido.TipoDetectado.Trim(), a.Texto.Trim(), StringComparison.OrdinalIgnoreCase)))
             motivos.Add(MotivosRevisionIa.TipoNoCoincide);
+        else if (!tipoLeido)
+            motivos.Add(MotivosRevisionIa.TipoNoLeido);
 
         if (extraido.FechaEmisionDetectada is { } fechaDetectada && fechaDetectada != documento.FechaEmision)
             motivos.Add(MotivosRevisionIa.FechaIntroducidaNoCoincide);
@@ -333,9 +336,6 @@ public class VerificacionIaDocumentoService(
 
         if (extraido.ConfianzaGeneral < UmbralConfianzaBaja)
             motivos.Add($"Confianza baja ({extraido.ConfianzaGeneral}%)");
-
-        if (!tipoLeido)
-            motivos.Add("No se pudo determinar el tipo real del documento");
 
         if (extraido.FechaEmisionDetectada is null)
             motivos.Add("No se pudo verificar la fecha de emisión en el documento");

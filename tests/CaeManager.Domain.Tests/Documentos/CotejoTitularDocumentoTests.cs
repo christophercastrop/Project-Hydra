@@ -57,7 +57,48 @@ public class CotejoTitularDocumentoTests
     public void C7_sin_nombre_leido_no_hay_prueba_de_titular(string? leido) =>
         CotejoTitularDocumento.Cotejar(leido, "Petra Muster", "Petra M.").Should().Be(ResultadoCotejoNombreTitular.SinNombreLeido);
 
-    /// <summary>Las partículas del piloto (von, de, del) no cuentan; el resto de palabras, sí, y en cualquier orden.</summary>
+    /// <summary>
+    /// Ronda 2 de revisión: el orden cuenta. Mismas palabras en otro orden que no es el oficial ni «APELLIDOS, NOMBRE» no
+    /// coinciden.
+    /// </summary>
+    [Theory]
+    [InlineData("Juan Martín Pérez", "Juan Pérez Martín")]
+    [InlineData("PEREZ JUAN MARTIN", "Juan Pérez Martín")]
+    [InlineData("Muster Petra Beispiel", "Petra Muster Beispiel")]
+    public void Las_mismas_palabras_en_otro_orden_no_coinciden(string leido, string oficial) =>
+        CotejoTitularDocumento.Cotejar(leido, oficial, null).Should().Be(ResultadoCotejoNombreTitular.NoCoincide);
+
+    /// <summary>El orden oficial y la forma «APELLIDOS, NOMBRE» coinciden, también con un nombre de pila compuesto.</summary>
+    [Theory]
+    [InlineData("Juan Pérez Martín")]
+    [InlineData("PEREZ MARTIN, JUAN")]
+    [InlineData("PEREZ MARTIN JUAN")]
+    public void El_orden_oficial_y_apellidos_delante_coinciden(string leido) =>
+        CotejoTitularDocumento.Cotejar(leido, "Juan Pérez Martín", null).Should().Be(ResultadoCotejoNombreTitular.Coincide);
+
+    [Fact]
+    public void Apellidos_delante_con_nombre_de_pila_compuesto_coincide() =>
+        CotejoTitularDocumento.Cotejar("GARCIA LOPEZ, MARIA JOSE", "María José García López", null).Should().Be(ResultadoCotejoNombreTitular.Coincide);
+
+    /// <summary>El alias también exige el orden.</summary>
+    [Fact]
+    public void El_alias_en_otro_orden_no_coincide()
+    {
+        CotejoTitularDocumento.Cotejar("Pérez Pablo Luis", "Pablo Ejemplo Pérez", "Pablo Luis Pérez").Should().Be(ResultadoCotejoNombreTitular.NoCoincide);
+        CotejoTitularDocumento.Cotejar("PEREZ, PABLO LUIS", "Pablo Ejemplo Pérez", "Pablo Luis Pérez")
+            .Should().Be(ResultadoCotejoNombreTitular.Coincide, "control positivo: el alias con los apellidos delante sí coincide");
+    }
+
+    /// <summary>Un alias de una sola palabra no basta: lo comparten demasiadas personas.</summary>
+    [Fact]
+    public void Un_alias_de_una_sola_palabra_no_basta_para_coincidir()
+    {
+        CotejoTitularDocumento.Cotejar("Pablo", "Pablo Ejemplo Pérez", "Pablo").Should().Be(ResultadoCotejoNombreTitular.NoCoincide);
+        CotejoTitularDocumento.Cotejar("Pablo Pérez", "Pablo Ejemplo Pérez", "Pablo Pérez")
+            .Should().Be(ResultadoCotejoNombreTitular.Coincide, "control positivo: un alias de dos palabras sí basta");
+    }
+
+    /// <summary>Las partículas del piloto (von, de, del) no cuentan; el resto de palabras, sí.</summary>
     [Theory]
     [InlineData("KLAUS VON BEISPIEL", "Klaus Beispiel")]
     [InlineData("Klaus Beispiel", "Klaus von Beispiel")]

@@ -18,8 +18,10 @@ public enum ResultadoCotejoNombreTitular
 ///
 /// <b>Normalización:</b> la común de Trabajadores, <see cref="NormalizadorNombrePersona"/> (mayúsculas, tildes,
 /// diéresis alemanas con y sin transliterar, ß, partículas, guiones, comas y apóstrofos). <b>Regla:</b> se compara palabra
-/// a palabra y sin importar el orden; coincide si las palabras leídas y las del nombre oficial (o las del alias) casan
-/// una a una, sin ninguna de más ni de menos. Un nombre leído vacío, con dígitos o con iniciales no prueba nada:
+/// a palabra; coincide si las palabras leídas y las del nombre oficial (o las del alias) casan una a una, sin ninguna de
+/// más ni de menos, en el mismo orden o en la forma «APELLIDOS, NOMBRE» (un giro: «MUELLER SCHMIDT, JUERGEN» frente a
+/// «Jürgen Müller-Schmidt»). Otro orden no coincide: «Juan Martín Pérez» no es «Juan Pérez Martín». Un alias de una sola
+/// palabra no basta para coincidir. Un nombre leído vacío, con dígitos o con iniciales no prueba nada:
 /// «sin nombre leído». Un nombre oficial o un alias que no se pueden normalizar (anonimizado, iniciales) no casan con
 /// nada. En la duda, alerta: el coste de un falso positivo es que la lectura se acepte de una en una.
 ///
@@ -28,6 +30,9 @@ public enum ResultadoCotejoNombreTitular
 /// </summary>
 public static class CotejoTitularDocumento
 {
+    /// <summary>Un alias de una sola palabra («Pablo») lo comparten demasiadas personas para cotejar con él.</summary>
+    private const int MinimoPalabrasAlias = 2;
+
     public static ResultadoCotejoNombreTitular Cotejar(string? nombreLeido, string nombreOficial, string? alias)
     {
         var leido = NormalizadorNombrePersona.Normalizar(nombreLeido);
@@ -35,25 +40,32 @@ public static class CotejoTitularDocumento
             return ResultadoCotejoNombreTitular.SinNombreLeido;
 
         return Casan(leido, NormalizadorNombrePersona.Normalizar(nombreOficial))
-            || (alias is not null && Casan(leido, NormalizadorNombrePersona.Normalizar(alias)))
+            || (alias is not null && Casan(leido, NormalizadorNombrePersona.Normalizar(alias), MinimoPalabrasAlias))
             ? ResultadoCotejoNombreTitular.Coincide
             : ResultadoCotejoNombreTitular.NoCoincide;
     }
 
-    private static bool Casan(NombrePersonaNormalizado leido, NombrePersonaNormalizado esperado)
+    /// <summary>
+    /// Casan si las palabras leídas son las esperadas en el mismo orden, o girado (la forma «APELLIDOS, NOMBRE»: lo leído
+    /// empieza en cualquier palabra de lo esperado y da la vuelta). Un orden distinto de esos no casa: «Juan Martín Pérez»
+    /// no es «Juan Pérez Martín».
+    /// </summary>
+    private static bool Casan(NombrePersonaNormalizado leido, NombrePersonaNormalizado esperado, int minimoPalabras = 1)
     {
-        if (!esperado.EsCotejable || leido.Palabras.Count != esperado.Palabras.Count)
+        var total = esperado.Palabras.Count;
+        if (!esperado.EsCotejable || total < minimoPalabras || leido.Palabras.Count != total)
             return false;
 
-        var disponibles = esperado.Palabras.ToList();
-        foreach (var palabra in leido.Palabras)
+        for (var giro = 0; giro < total; giro++)
         {
-            var indice = disponibles.FindIndex(palabra.Casa);
-            if (indice < 0)
-                return false;
-            disponibles.RemoveAt(indice);
+            var casanEnEsteGiro = true;
+            for (var i = 0; i < total && casanEnEsteGiro; i++)
+                casanEnEsteGiro = leido.Palabras[i].Casa(esperado.Palabras[(i + giro) % total]);
+
+            if (casanEnEsteGiro)
+                return true;
         }
 
-        return true;
+        return false;
     }
 }

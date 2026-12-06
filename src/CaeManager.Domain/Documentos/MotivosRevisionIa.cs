@@ -8,8 +8,8 @@ namespace CaeManager.Domain.Documentos;
 ///
 /// <b>Alerta de titular y motivos que sacan del bloque</b> (decisión de Chris, 2026-12-06, paso 2). El nombre leído que
 /// no es el del Trabajador (<see cref="TitularNoCoincide"/>) o que no se leyó (<see cref="TitularNoLeido"/>; ver
-/// <see cref="CotejoTitularDocumento"/>), el tipo que no coincide, la fecha introducida que no coincide y la falta de
-/// evidencia de firma son alertas: la lectura se acepta de una en una.
+/// <see cref="CotejoTitularDocumento"/>), el tipo que no coincide o que no se leyó (<see cref="TipoNoLeido"/>), la fecha
+/// introducida que no coincide y la falta de evidencia de firma son alertas: la lectura se acepta de una en una.
 ///
 /// <b>Documentos de Trabajador sin cotejo.</b> Una revisión de un Documento de Trabajador entra en bloque solo si su motivo
 /// lleva <see cref="TitularCotejado"/>, que la verificación escribe cuando el nombre leído es el del Trabajador. Las
@@ -49,6 +49,13 @@ public static class MotivosRevisionIa
     public const string FechaIntroducidaNoCoincide = "La fecha de emisión introducida no coincide con la detectada en el documento";
     public const string SinEvidenciaDeFirma = "No hay evidencia de firma en el documento";
 
+    /// <summary>
+    /// El tipo no leído, igual que el nombre no leído: no hay con qué cotejar el tipo del catálogo y la lectura no puede
+    /// entrar en bloque. Solo lo escribe la verificación de Documentos de Trabajador (<c>VerificacionIaDocumentoService</c>),
+    /// así que no saca del bloque a ningún Documento de Empresa ni de Vehículo.
+    /// </summary>
+    public const string TipoNoLeido = "No se pudo determinar el tipo real del documento";
+
     /// <summary>No es una alerta: la marca de que el nombre leído es el del Trabajador (ver el resumen de la clase).</summary>
     public const string TitularCotejado = "El nombre leído en el documento es el del Trabajador";
 
@@ -69,6 +76,7 @@ public static class MotivosRevisionIa
         TitularNoCoincide,
         TitularNoLeido,
         TipoNoCoincide,
+        TipoNoLeido,
         FechaIntroducidaNoCoincide,
         SinEvidenciaDeFirma,
     ];

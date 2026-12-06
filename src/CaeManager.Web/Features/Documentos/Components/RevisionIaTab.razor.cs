@@ -789,7 +789,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría. Un Documento de Trabajador
     // (TrabajadorId) entra en bloque solo si la verificación cotejó el nombre leído con el Trabajador y era el suyo
     // (TieneTitularCotejado; decisión de Chris, 2026-12-06, paso 2). Si no coincide o no se leyó, la revisión lleva la alerta
-    // de titular; las anteriores al cotejo no llevan la marca y se aceptan de uno en uno. Los de Empresa y de Vehículo no
+    // de titular; las anteriores al cotejo no llevan la marca y se aceptan de uno en uno. Con la marca, el tipo no leído
+    // (MotivosRevisionIa.TipoNoLeido) también es alerta y lo deja fuera. Los de Empresa y de Vehículo no
     // necesitan la marca. El servidor también lo impone (CodigoTitularSinCotejarARevisarIndividualmente).
     private static bool EsAceptableEnBloque(RevisionIaDocumentoDto revision) =>
         (revision.TrabajadorId is null || revision.TieneTitularCotejado)

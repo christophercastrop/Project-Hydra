@@ -16,12 +16,13 @@ public class MotivosRevisionIaTests
     [InlineData(MotivosRevisionIa.TitularNoCoincide)]
     [InlineData(MotivosRevisionIa.TitularNoLeido)]
     [InlineData(MotivosRevisionIa.TipoNoCoincide)]
+    [InlineData(MotivosRevisionIa.TipoNoLeido)]
     [InlineData(MotivosRevisionIa.FechaIntroducidaNoCoincide)]
     [InlineData(MotivosRevisionIa.SinEvidenciaDeFirma)]
     public void Cada_alerta_se_reconoce_tambien_entre_otros_motivos(string alerta)
     {
         Revision(alerta).TieneAlertaDeterminista.Should().BeTrue();
-        Revision($"Confianza baja (62%); {alerta}; No se pudo determinar el tipo real del documento").TieneAlertaDeterminista.Should().BeTrue();
+        Revision($"Confianza baja (62%); {alerta}; No se pudo verificar la fecha de emisión en el documento").TieneAlertaDeterminista.Should().BeTrue();
     }
 
     /// <summary>
@@ -63,6 +64,7 @@ public class MotivosRevisionIaTests
         "El nombre leído en el documento no es el del Trabajador",
         "No se leyó en el documento el nombre de la persona a la que se refiere",
         "El tipo detectado no coincide con el nombre ni los alias del tipo de documento",
+        "No se pudo determinar el tipo real del documento",
         "La fecha de emisión introducida no coincide con la detectada en el documento",
         "No hay evidencia de firma en el documento",
     ];
@@ -98,7 +100,6 @@ public class MotivosRevisionIaTests
     [Theory]
     [InlineData("Propuesta lista para confirmación humana")]
     [InlineData("Confianza baja (62%)")]
-    [InlineData("No se pudo determinar el tipo real del documento")]
     [InlineData("No se pudo verificar la fecha de emisión en el documento")]
     [InlineData("El nombre leído en el documento es el del Trabajador")]
     [InlineData("La fecha de emisión introducida no coincide con la del documento.")]

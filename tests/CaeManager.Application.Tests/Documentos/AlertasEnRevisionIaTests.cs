@@ -295,6 +295,66 @@ public class AlertasEnRevisionIaTests
         entra.Should().Be(esperada is null);
     }
 
+    /// <summary>
+    /// Ronda 2 de revisión: un Documento de Trabajador sin tipo leído no entra en el bloque aunque la confianza, el nombre,
+    /// la fecha y la firma cuadren. El tipo no leído es alerta, igual que el nombre no leído. Control positivo: la misma
+    /// lectura con el tipo leído entra.
+    /// </summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("Formación", true)]
+    public async Task En_bloque_un_documento_de_trabajador_sin_tipo_leido_falla_aunque_lo_demas_cuadre(string? tipoLeido, bool entra)
+    {
+        var lectura = new MetadatosDocumentoExtraidosDto(
+            tipoLeido, FechaLeida, null, true, 96, null, new ContrasteTextoDocumentoDto(false, false, [FechaLeida]),
+            NombreTitularDetectado: "Juan Prueba");
+        var motivos = VerificacionIaDocumentoService.ComputarMotivos(
+            DocumentoLeido(), TipoEsperado(), lectura, new TitularEsperado("Juan Prueba", null));
+        motivos.Should().Contain(MotivosRevisionIa.TitularCotejado, "el nombre leído es el del Trabajador");
+        motivos.Where(MotivosRevisionIa.ContieneAlerta).Should().Equal(entra ? [] : new[] { MotivosRevisionIa.TipoNoLeido });
+
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar(VerificacionIaDocumentoService.ComponerMotivo(motivos), deTrabajador: true);
+        var emision = documento.FechaEmision;
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(entra ? 1 : 0);
+        revision.Resuelta.Should().Be(entra);
+        if (!entra)
+        {
+            resultado.Valor.Resultados.Single().CodigoError.Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
+            documento.FechaEmision.Should().Be(emision);
+            escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// Ronda 2 de revisión: las mismas palabras en otro orden no son el Trabajador. La lectura lleva la alerta de titular,
+    /// sin la marca, y no entra en el bloque.
+    /// </summary>
+    [Fact]
+    public async Task En_bloque_un_nombre_con_las_palabras_permutadas_lleva_la_alerta_de_titular_y_falla()
+    {
+        var lectura = new MetadatosDocumentoExtraidosDto(
+            "Formación", FechaLeida, null, true, 96, null, new ContrasteTextoDocumentoDto(false, false, [FechaLeida]),
+            NombreTitularDetectado: "Juan Martín Pérez");
+        var motivos = VerificacionIaDocumentoService.ComputarMotivos(
+            DocumentoLeido(), TipoEsperado(), lectura, new TitularEsperado("Juan Pérez Martín", null));
+        motivos.Should().Equal(MotivosRevisionIa.TitularNoCoincide);
+
+        var escenario = new Escenario();
+        var (_, revision) = escenario.Sembrar(VerificacionIaDocumentoService.ComponerMotivo(motivos), deTrabajador: true);
+
+        var resultado = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(0);
+        resultado.Valor.Resultados.Single().CodigoError.Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
+        revision.Resuelta.Should().BeFalse();
+    }
+
     [Fact]
     public void Sin_trabajador_con_el_que_cotejar_la_lectura_lleva_la_alerta_de_titular()
     {

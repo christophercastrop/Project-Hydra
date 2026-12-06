@@ -400,6 +400,25 @@ public partial class RevisionIaGen2Tests
         IdsDelBloque(mediador).Should().Equal(cotejado.Id);
     }
 
+    /// <summary>
+    /// Ronda 2 de revisión: un Documento de Trabajador con el titular cotejado, 96 %, fecha y firma, pero sin tipo leído, no
+    /// entra en «Confirmar todos»: el tipo no leído es alerta. El cotejado con el tipo leído sí entra (control positivo).
+    /// </summary>
+    [Fact]
+    public async Task Un_documento_de_trabajador_sin_tipo_leido_no_entra_en_el_bloque_aunque_el_titular_este_cotejado()
+    {
+        var motivoCotejado = $"Propuesta lista para confirmación humana; {MotivosRevisionIa.TitularCotejado}";
+        var sinTipo = Revision("SinTipo", 96, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid())
+            with { TipoDetectado = null, Motivo = $"{MotivosRevisionIa.TipoNoLeido}; {MotivosRevisionIa.TitularCotejado}" };
+        var cotejado = Revision("Cotejado", 96, new DateOnly(2026, 9, 1), trabajadorId: Guid.NewGuid()) with { Motivo = motivoCotejado };
+        var mediador = new MediadorFalso { Revisiones = [sinTipo, cotejado] };
+        var cut = Renderizar(mediador);
+
+        await ConfirmarTodosAsync(cut, "Confirmar todos los ≥95 % (1)");
+
+        IdsDelBloque(mediador).Should().Equal(cotejado.Id);
+    }
+
     [Fact]
     public void Un_documento_de_trabajador_con_el_titular_cotejado_no_lleva_la_explicacion_del_titular_sin_cotejar()
     {
