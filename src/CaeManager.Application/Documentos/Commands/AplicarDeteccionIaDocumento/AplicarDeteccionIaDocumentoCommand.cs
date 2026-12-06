@@ -44,7 +44,10 @@ namespace CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento
 /// individual no lo activa: la única interfaz que la lanza enseña el motivo junto al botón (<c>RevisionIaTab</c>).
 /// Con este indicador tampoco se acepta ningún Documento de Trabajador, tenga o no alerta: mientras no exista un cotejo
 /// del titular del documento con el Trabajador, nadie ve en bloque de quién es el documento y se acepta de uno en uno
-/// (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>; decisión de Chris, 2026-12-05).
+/// (<see cref="CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente"/>; decisión de Chris, 2026-12-06). Se
+/// decide por <see cref="Documento.TrabajadorId"/> y no por el motivo: no depende de <see cref="MotivosRevisionIa"/> ni de
+/// cuándo se creó la revisión. Los Documentos de Empresa y de Vehículo siguen entrando en bloque. La regla es provisional:
+/// cuando exista la alerta determinista de titular, los Documentos de Trabajador sin esa alerta podrán volver al bloque.
 /// </param>
 [AreaDelEncargo("Documentos")]
 public record AplicarDeteccionIaDocumentoCommand(

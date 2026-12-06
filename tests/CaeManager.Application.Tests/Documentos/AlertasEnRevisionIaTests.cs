@@ -119,7 +119,7 @@ public class AlertasEnRevisionIaTests
 
     /// <summary>
     /// Ningún Documento de Trabajador se confirma en bloque mientras no exista un cotejo del titular del documento con el
-    /// Trabajador (decisión de Chris, 2026-12-05): ni con confianza alta y sin alerta, ni enviado a mano. El de Empresa que
+    /// Trabajador (decisión de Chris, 2026-12-06): ni con confianza alta y sin alerta, ni enviado a mano. El de Empresa que
     /// va detrás sí se acepta, y el del Trabajador queda intacto.
     /// </summary>
     [Fact]

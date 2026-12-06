@@ -722,7 +722,8 @@ public partial class RevisionIaTab : ComponentBase, IDisposable
     // confirma el Gestor CAE a mano y las alertas se aceptan de una en una, con el motivo a la vista. El servidor lo impone
     // igual (AplicarDeteccionIaDocumentoCommand): este predicado solo evita ofrecer lo que rechazaría. Un Documento de Trabajador
     // (TrabajadorId) nunca entra en bloque mientras no exista un cotejo del titular del documento con el Trabajador (decisión
-    // de Chris, 2026-12-05): se abre y se acepta de uno en uno.
+    // de Chris, 2026-12-06): se abre y se acepta de uno en uno. Los de Empresa y de Vehículo siguen entrando. El servidor
+    // también lo impone (CodigoTitularSinCotejarARevisarIndividualmente), aunque la revisión llegue al bloque a mano.
     private static bool EsAceptableEnBloque(RevisionIaDocumentoDto revision) =>
         revision.TrabajadorId is null && revision.FechaEmisionDetectada is not null && revision.VigenciaLaFijaElTipo && !revision.TieneAlertaDeterminista;
 
