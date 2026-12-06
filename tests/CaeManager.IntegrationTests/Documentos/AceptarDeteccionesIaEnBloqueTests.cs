@@ -38,7 +38,6 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     private TipoDocumento _tipoManual = null!;
     private Empresa _empresa = null!;
     private TipoDocumento _tipoEmpresaAutomatico = null!;
-    private TipoDocumento _tipoEmpresaManual = null!;
     private int _contadorAuditorias;
 
     // Instante único del test: la siembra y las superficies que se miden leen el mismo día de negocio aunque la ejecución cruce
@@ -65,8 +64,7 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         _tipoAutomatico = new TipoDocumento("Apto médico", 12, true, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
         _tipoManual = new TipoDocumento("Formación PRL", null, false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
         _tipoEmpresaAutomatico = new TipoDocumento("Seguro de responsabilidad civil", 12, true, 3, AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
-        _tipoEmpresaManual = new TipoDocumento("Certificado de la empresa", null, false, 4, AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
-        _dbContext.TiposDocumento.AddRange(_tipoAutomatico, _tipoManual, _tipoEmpresaAutomatico, _tipoEmpresaManual);
+        _dbContext.TiposDocumento.AddRange(_tipoAutomatico, _tipoManual, _tipoEmpresaAutomatico);
         await _dbContext.SaveChangesAsync();
     }
 
@@ -97,10 +95,10 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         public void DescartarCambiosPendientes() => db.ChangeTracker.Clear();
     }
 
-    private AceptarDeteccionesIaEnBloqueCommandHandler CrearBloque() => new(
+    private AceptarDeteccionesIaEnBloqueCommandHandler CrearBloque(IReadOnlyList<Guid>? trabajadorIds = null) => new(
         new MediadorDirecto(new AplicarDeteccionIaDocumentoCommandHandler(
             new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
-            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: [_visible.Id]), _dbContext,
+            new AuditoriaExtraccionIaRepository(_dbContext), _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds),
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new AlmacenamientoConPdfMinimoFalso(), new PublisherFalso(), _dbContext)),
         new DescarteDeContexto(_dbContext), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
 
@@ -143,15 +141,15 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     public async Task Un_elemento_que_no_se_puede_aceptar_falla_sin_tocar_su_documento_ni_tumbar_los_demas()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var buena1 = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
-        var fueraDeAlcance = await SembrarAsync(_ajeno, _tipoAutomatico);
-        var vigenciaAMano = await SembrarDeEmpresaAsync(_tipoEmpresaManual);
-        var buena2 = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
+        var buena1 = await SembrarAsync(_visible, _tipoAutomatico, MotivosRevisionIa.TitularCotejado);
+        var fueraDeAlcance = await SembrarAsync(_ajeno, _tipoAutomatico, MotivosRevisionIa.TitularCotejado);
+        var vigenciaAMano = await SembrarAsync(_visible, _tipoManual, MotivosRevisionIa.TitularCotejado);
+        var buena2 = await SembrarAsync(_visible, _tipoAutomatico, MotivosRevisionIa.TitularCotejado);
         var emisionFuera = fueraDeAlcance.Documento.FechaEmision;
         var emisionAMano = vigenciaAMano.Documento.FechaEmision;
         var vencimientoAMano = vigenciaAMano.Documento.FechaVencimiento;
 
-        var resultado = await CrearBloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
+        var resultado = await CrearBloque([_visible.Id]).Handle(new AceptarDeteccionesIaEnBloqueCommand(
             [buena1.Revision.Id, fueraDeAlcance.Revision.Id, vigenciaAMano.Revision.Id, buena2.Revision.Id]), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();

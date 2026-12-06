@@ -30,7 +30,6 @@ Application.Centros.Queries.ObtenerCambiosEstadoPlataformaDeCentro.CambioEstadoP
 Application.Centros.Queries.ObtenerCambiosEstadoPlataformaDeCentro.ObtenerCambiosEstadoPlataformaDeCentroQueryHandler :: -> Outbound = 6
 Application.Centros.Queries.ObtenerCanalesGestionDeCentro.ObtenerCanalesGestionDeCentroQueryHandler :: -> Outbound = 2
 Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeCentro.ObtenerTrabajadoresAsignadosDeCentroQueryHandler :: -> Outbound = 4
-Application.Documentos.Commands.AplicarDeteccionIaDocumento.AplicarDeteccionIaDocumentoCommandHandler :: -> Outbound = 1
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommand :: -> Outbound = 1
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.ConfirmarSubidaDesdeExtensionCommandHandler :: -> Outbound = 10
 Application.Documentos.Commands.ConfirmarSubidaDesdeExtension.DeshacerSubidaDesdeExtensionCommandHandler :: -> Outbound = 6
