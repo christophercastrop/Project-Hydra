@@ -1,6 +1,5 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Eventos;
-using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -28,7 +27,6 @@ public class CorregirRevisionIaDocumentoCommandHandler(
     IAuditoriaExtraccionIaRepository auditoriaRepositorio,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IAlcanceDatosService alcanceDatos,
-    IProyectosQueryContext proyectosContext,
     ICurrentUserService currentUserService,
     IPublisher publisher,
     IUnitOfWork unitOfWork)
@@ -37,8 +35,21 @@ public class CorregirRevisionIaDocumentoCommandHandler(
     public async Task<Result> Handle(CorregirRevisionIaDocumentoCommand request, CancellationToken cancellationToken)
     {
         var revision = await revisionRepositorio.ObtenerPorIdAsync(request.RevisionId, cancellationToken);
-        var documento = revision is null ? null : await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
-        if (revision is null || documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
+        if (revision is null)
+            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
+
+        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        if (documento is null)
+            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
+
+        // Como en la cola de Revisión IA, se comprueba la visibilidad antes de responder por el estado de la revisión.
+        var visible = documento.TrabajadorId is { } trabajadorId
+            ? await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
+            // Sin Trabajador, el Documento es de Empresa, Cliente empresarial, Vehículo o Proyecto: CK_Documentos_PropietarioXor
+            // exige exactamente un propietario. Esos ámbitos solo con visión total, como la cola.
+            : await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is null;
+
+        if (!visible)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
         if (revision.Resuelta)

@@ -42,7 +42,7 @@ public static class DocumentoAlcanceExtensions
 
         // Defensa en profundidad (REC-149): todos los llamantes de este
         // ayudante son Commands (Crear/Firmar/Eliminar/RenovarDocumento,
-        // AplicarDeteccionIaDocumento, MarcarAcreditacion×3, entre otros), ya
+        // MarcarAcreditacion×3, entre otros), ya
         // inalcanzables para el rol Cliente vía AutorizacionEscrituraBehavior;
         // alcance de gestión como segunda barrera independiente.
         return await alcance.EmpresaParaGestionVisibleAsync(documento.EmpresaId!.Value, cancellationToken);

@@ -68,7 +68,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     private AplicarDeteccionIaDocumentoCommandHandler CrearHandler(IReadOnlyList<Guid>? trabajadorIds = null) =>
         new(new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext),
-            _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]), _dbContext,
+            _dbContext, new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]),
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new AlmacenamientoConPdfMinimoFalso(), new PublisherFalso(), _dbContext);
 
     /// <summary>
@@ -80,7 +80,7 @@ public class AplicarDeteccionIaDocumentoTests : IAsyncLifetime
     private CorregirRevisionIaDocumentoCommandHandler CrearHandlerCorreccion(IReadOnlyList<Guid>? trabajadorIds = null) =>
         new(new RevisionIaDocumentoRepository(_dbContext), new DocumentoRepository(_dbContext), new AprobacionDocumentoRepository(_dbContext),
             new AuditoriaExtraccionIaRepository(_dbContext), _dbContext,
-            new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]), _dbContext,
+            new AlcanceDatosServiceFalso(trabajadorIds: trabajadorIds ?? [_trabajador.Id]),
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext);
 
     [Fact]

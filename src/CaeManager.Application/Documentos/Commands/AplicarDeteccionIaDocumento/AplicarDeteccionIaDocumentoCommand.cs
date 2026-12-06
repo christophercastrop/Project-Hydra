@@ -1,8 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
-using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Eventos;
-using CaeManager.Application.Proyectos;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
@@ -70,7 +68,6 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
     IAuditoriaExtraccionIaRepository auditoriaRepositorio,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IAlcanceDatosService alcanceDatos,
-    IProyectosQueryContext proyectosContext,
     ICurrentUserService currentUserService,
     IFileStorageService almacenamiento,
     IPublisher publisher, IUnitOfWork unitOfWork)
@@ -85,7 +82,17 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
         // El alcance va antes que cualquier otra respuesta: una revisión fuera de la cartera del Gestor CAE responde
         // «no encontrada», sin decir si ya se gestionó, si tiene fecha o de quién es el documento.
         var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
-        if (documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
+        if (documento is null)
+            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
+
+        // Como en la cola de Revisión IA y en Descartar: cartera por Trabajador y visión total para los demás ámbitos.
+        var visible = documento.TrabajadorId is { } trabajadorId
+            ? await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken)
+            // Sin Trabajador, el Documento es de Empresa, Cliente empresarial, Vehículo o Proyecto: CK_Documentos_PropietarioXor
+            // exige exactamente un propietario. Esos ámbitos solo con visión total, como la cola.
+            : await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken) is null;
+
+        if (!visible)
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
         if (revision.Resuelta)

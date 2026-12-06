@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
@@ -13,6 +14,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
+using CaeManager.Domain.Proyectos;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -66,6 +68,7 @@ public class AlertasEnRevisionIaTests
         public DocumentoRepositorioFalso Documentos { get; } = new();
         public RevisionesFalsas Revisiones { get; } = new();
         public AprobacionesFalsas Aprobaciones { get; } = new();
+        public AuditoriaExtraccionIaRepositorioFalso Auditorias { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
 
         /// <summary>El almacén del Tenant: cada Documento sembrado guarda aquí su archivo, salvo que se pida lo contrario.</summary>
@@ -84,7 +87,7 @@ public class AlertasEnRevisionIaTests
         /// </param>
         public (Documento Documento, RevisionIaDocumento Revision) Sembrar(
             string motivo, bool deTrabajador = false, bool deVehiculo = false, bool sinFechaLeida = false,
-            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen)
+            ArchivoSembrado archivo = ArchivoSembrado.EnAlmacen, Guid? proyectoId = null, Guid? clienteEmpresarialId = null)
         {
             var archivoUrl = archivo switch
             {
@@ -92,11 +95,16 @@ public class AlertasEnRevisionIaTests
                 ArchivoSembrado.FueraDelAlmacen => "no-esta-en-el-almacen.pdf",
                 _ => null
             };
-            var documento = deTrabajador
-                ? Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl)
-                : deVehiculo
-                    ? Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl)
-                    : Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca, archivoUrl);
+            var fechaEmision = new DateOnly(2025, 1, 1);
+            var vigencia = VigenciaDocumento.NoCaduca;
+            var documento = (deTrabajador, deVehiculo, proyectoId, clienteEmpresarialId) switch
+            {
+                (true, _, _, _) => Documento.DeTrabajador(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, true, _, _) => Documento.DeVehiculo(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, _, Guid id, _) => Documento.DeProyecto(id, _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                (_, _, _, Guid id) => Documento.DeCliente(id, _tipo.Id, fechaEmision, vigencia, archivoUrl),
+                _ => Documento.DeEmpresa(Guid.NewGuid(), _tipo.Id, fechaEmision, vigencia, archivoUrl)
+            };
             Documentos.Agregar(documento);
             var revision = RevisionIaDocumento.Crear(documento.Id, 99, "Formación", sinFechaLeida ? null : FechaLeida, null, true, motivo);
             Revisiones.Agregar(revision);
@@ -104,12 +112,12 @@ public class AlertasEnRevisionIaTests
         }
 
         public AplicarDeteccionIaDocumentoCommandHandler Individual(IAlcanceDatosService? alcance = null) => new(
-            Revisiones, Documentos, Aprobaciones, new AuditoriaExtraccionIaRepositorioFalso(), _tipos,
-            alcance ?? new AlcanceDatosServiceFalso(), new ProyectosQueryContextFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
+            Revisiones, Documentos, Aprobaciones, Auditorias, _tipos,
+            alcance ?? new AlcanceDatosServiceFalso(), new CurrentUserServiceFalso(Guid.NewGuid()),
             Almacen, new PublisherFalso(), UnitOfWork);
 
-        public AceptarDeteccionesIaEnBloqueCommandHandler Bloque() => new(
-            new MediadorDirecto(Individual()), new DescarteFalso(), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
+        public AceptarDeteccionesIaEnBloqueCommandHandler Bloque(IAlcanceDatosService? alcance = null) => new(
+            new MediadorDirecto(Individual(alcance)), new DescarteFalso(), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
     }
 
     [Theory]
@@ -377,17 +385,79 @@ public class AlertasEnRevisionIaTests
     }
 
     [Fact]
-    public async Task De_uno_en_uno_un_documento_de_trabajador_se_sigue_aceptando()
+    public async Task De_uno_en_uno_se_acepta_un_documento_de_trabajador_en_cartera()
     {
         var escenario = new Escenario();
         var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: true);
 
-        var resultado = await escenario.Individual().Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [documento.TrabajadorId!.Value]);
+        var resultado = await escenario.Individual(cartera).Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         revision.Resuelta.Should().BeTrue();
         documento.FechaEmision.Should().Be(FechaLeida);
         escenario.Aprobaciones.Aprobaciones.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(AmbitoAplicacion.Vehiculo, false)]
+    [InlineData(AmbitoAplicacion.Proyecto, false)]
+    [InlineData(AmbitoAplicacion.Cliente, false)]
+    [InlineData(AmbitoAplicacion.Empresa, false)]
+    [InlineData(AmbitoAplicacion.Vehiculo, true)]
+    [InlineData(AmbitoAplicacion.Proyecto, true)]
+    [InlineData(AmbitoAplicacion.Cliente, true)]
+    [InlineData(AmbitoAplicacion.Empresa, true)]
+    public async Task Aceptar_una_revision_de_empresa_cliente_empresarial_vehiculo_o_proyecto_requiere_vision_total(
+        AmbitoAplicacion ambito, bool enBloque)
+    {
+        var escenario = new Escenario();
+        var clienteEmpresarialId = Guid.NewGuid();
+        var proyecto = ambito == AmbitoAplicacion.Proyecto
+            ? Proyecto.Crear(clienteEmpresarialId, Guid.NewGuid(), "Reforma", FechaLeida, null, null)
+            : null;
+        var proyectos = new ProyectosQueryContextFalso();
+        if (proyecto is not null) proyectos.ListaProyectos.Add(proyecto);
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)",
+            deVehiculo: ambito == AmbitoAplicacion.Vehiculo, proyectoId: proyecto?.Id,
+            clienteEmpresarialId: ambito == AmbitoAplicacion.Cliente ? clienteEmpresarialId : null);
+        var (_, auditoria) = VincularAuditoria(revision, escenario.Auditorias);
+        var fechaEmision = documento.FechaEmision;
+        var vigencia = documento.Vigencia;
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            trabajadorIdsVisibles: [Guid.NewGuid()], clienteIdsVisibles: [clienteEmpresarialId],
+            empresaIdsParaGestion: documento.EmpresaId is { } empresaId ? [empresaId] : [],
+            vehiculoIdsVisibles: documento.VehiculoId is { } vehiculoId ? [vehiculoId] : []);
+
+        (await cartera.DocumentoVisibleAsync(documento, proyectos)).Should().BeTrue("la regla por propietario permitiría aceptarla");
+
+        async Task<string?> CodigoAlAceptarAsync(IAlcanceDatosService alcance)
+        {
+            if (enBloque)
+            {
+                var bloque = await escenario.Bloque(alcance).Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+                bloque.EsExitoso.Should().BeTrue();
+                return bloque.Valor.Resultados.Single().CodigoError;
+            }
+
+            var individual = await escenario.Individual(alcance).Handle(new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
+            return individual.EsExitoso ? null : individual.Error.Codigo;
+        }
+
+        (await CodigoAlAceptarAsync(cartera)).Should().Be("RevisionIa.NoEncontrada");
+        documento.FechaEmision.Should().Be(fechaEmision);
+        documento.Vigencia.Should().Be(vigencia);
+        revision.Resuelta.Should().BeFalse();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+
+        (await CodigoAlAceptarAsync(new AlcanceDatosServiceFalso())).Should().BeNull();
+        documento.FechaEmision.Should().Be(FechaLeida);
+        revision.Resuelta.Should().BeTrue();
+        auditoria.DecisionHumana.Should().Be(DecisionHumanaIa.ConfirmadaManual);
+        escenario.Aprobaciones.Aprobaciones.Should().ContainSingle();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(1);
     }
 
     public enum ArchivoSembrado { EnAlmacen, FueraDelAlmacen, SinClave }
@@ -616,9 +686,9 @@ public class AlertasEnRevisionIaTests
     }
 
     private static (AuditoriaExtraccionIaRepositorioFalso Repositorio, AuditoriaExtraccionIa Auditoria) VincularAuditoria(
-        RevisionIaDocumento revision)
+        RevisionIaDocumento revision, AuditoriaExtraccionIaRepositorioFalso? repositorio = null)
     {
-        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
+        var auditorias = repositorio ?? new AuditoriaExtraccionIaRepositorioFalso();
         var auditoria = AuditoriaExtraccionIa.Crear(
             new string('a', AuditoriaExtraccionIa.LongitudHash), "Formación", "prueba", 1, null, null, 2, 65, null, revision.DocumentoId);
         auditorias.Agregar(auditoria);
