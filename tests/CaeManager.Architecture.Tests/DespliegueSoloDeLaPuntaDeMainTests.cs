@@ -69,7 +69,8 @@ public class DespliegueSoloDeLaPuntaDeMainTests
     private static readonly Regex InicioDePasoCanonico = new(@"^      - name: ", RegexOptions.Compiled);
     private static readonly Regex CualquierElementoDeLista = new(@"^\s{0,8}-(\s|$)", RegexOptions.Compiled);
     private static readonly Regex ClaveDeJob = new(@"^    [A-Za-z0-9_-]+:", RegexOptions.Compiled);
-    private static readonly Regex FuncionDeEstado = new(@"\b(always|failure|cancelled|success)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex FuncionDeEstado = new(@"\b(always|failure|cancelled|success)\s*\(",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex EchoDeUnaCadena = new(@"^echo ""([^""\\]|\\.)*""$", RegexOptions.Compiled);
 
     [Theory]
@@ -134,6 +135,16 @@ public class DespliegueSoloDeLaPuntaDeMainTests
             "un paso con `if: always()` (o `failure()`, `cancelled()`, `success() || …`, `continue-on-error`) " +
             "seguiría hasta la clave SSH aunque la comprobación de la punta haya fallado, y escribir en " +
             "GITHUB_ENV podría cambiar SHA_DESPLEGADO después de comprobarlo");
+    }
+
+    [Theory]
+    [InlineData("if: always()")]
+    [InlineData("if: Always()")]
+    [InlineData("if: ALWAYS()")]
+    [InlineData("if: ${{ Always \t( ) }}")]
+    public void La_guarda_detecta_always_con_distintas_mayusculas_y_espacios(string condicion)
+    {
+        FuncionDeEstado.IsMatch(condicion).Should().BeTrue();
     }
 
     /// <summary>
