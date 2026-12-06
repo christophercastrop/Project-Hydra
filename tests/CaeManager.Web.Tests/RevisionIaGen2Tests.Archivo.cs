@@ -103,6 +103,44 @@ public partial class RevisionIaGen2Tests
     }
 
     [Fact]
+    public async Task Una_recarga_descarta_la_respuesta_anterior_sobre_el_archivo()
+    {
+        var revision = Revision("Recargada durante la comprobación", 97, Vence);
+        var inicio = new TaskCompletionSource();
+        var espera = new TaskCompletionSource();
+        ComprobarArchivoRevisionIaQuery? primeraConsulta = null;
+        var mediador = new MediadorFalso
+        {
+            Revisiones = [revision],
+            Retener = peticion =>
+            {
+                if (peticion is not ComprobarArchivoRevisionIaQuery consulta || primeraConsulta is not null)
+                    return null;
+
+                primeraConsulta = consulta;
+                return EsperarComandoAsync(inicio, espera);
+            },
+            AlComprobarArchivo = consulta => ReferenceEquals(consulta, primeraConsulta)
+        };
+        var cut = Renderizar(mediador);
+        await inicio.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await InvocarPrivadoAsync(cut, "CargarAsync", true);
+        mediador.Enviadas.OfType<ObtenerRevisionesIaPendientesQuery>().Should().HaveCount(2);
+        mediador.Enviadas.OfType<ComprobarArchivoRevisionIaQuery>().Should().ContainSingle(
+            "la comprobación de la misma revisión sigue en vuelo durante la recarga");
+
+        await cut.InvokeAsync(espera.SetResult);
+
+        cut.WaitForState(() => cut.FindAll("[data-testid=revision-ia-sin-archivo]").Count > 0
+            || TextosDeBotones(cut).Contains(TextoAceptar));
+        TextosDeBotones(cut).Should().NotContain(TextoAceptar);
+        cut.FindAll("[data-testid=revision-ia-sin-archivo]").Should().ContainSingle();
+        mediador.Enviadas.OfType<ComprobarArchivoRevisionIaQuery>()
+            .Select(consulta => consulta.RevisionId).Should().Equal(revision.Id, revision.Id);
+    }
+
+    [Fact]
     public async Task Cada_revision_se_comprueba_con_su_archivo_al_cambiar_de_seleccion()
     {
         var conArchivo = Revision("Con archivo", 60, Vence);

@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.AceptarDeteccionesIaEnBloque;
 using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
+using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Tests.Clientes;
@@ -10,6 +11,7 @@ using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.DocumentosIa;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -487,6 +489,73 @@ public class AlertasEnRevisionIaTests
             new AplicarDeteccionIaDocumentoCommand(revision.Id), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigoEsperado);
+    }
+
+    /// <summary>
+    /// Fuera de la Asignación de Cartera (o sin visión total, para un Documento de Empresa), una revisión inexistente, una
+    /// abierta y una ya resuelta responden lo mismo: «ya resuelta» confirmaría que existe y revelaría su estado.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Descartar_fuera_de_cartera_no_revela_el_estado_ni_guarda_cambios(bool? resuelta, bool deTrabajador)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: deTrabajador);
+        if (resuelta is true) revision.Resolver();
+
+        var (handler, auditoria) = ResolverConAuditoria(escenario, documento, revision,
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: []));
+
+        var revisionId = resuelta.HasValue ? revision.Id : Guid.NewGuid();
+        var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revisionId), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta revisión.");
+        revision.Resuelta.Should().Be(resuelta is true);
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Control positivo: quien sí ve el Documento recibe el estado real y tampoco se guarda nada.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Descartar_dentro_de_alcance_una_revision_ya_resuelta_responde_ya_resuelta(bool deTrabajador)
+    {
+        var escenario = new Escenario();
+        var (documento, revision) = escenario.Sembrar("Confianza baja (62%)", deTrabajador: deTrabajador);
+        revision.Resolver();
+        var alcance = deTrabajador
+            ? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [documento.TrabajadorId!.Value])
+            : new AlcanceDatosServiceFalso();
+
+        var (handler, auditoria) = ResolverConAuditoria(escenario, documento, revision, alcance);
+        var resultado = await handler.Handle(new ResolverRevisionIaDocumentoCommand(revision.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.YaResuelta");
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        auditoria.DecisionHumana.Should().BeNull();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private static (ResolverRevisionIaDocumentoCommandHandler Handler, AuditoriaExtraccionIa Auditoria) ResolverConAuditoria(
+        Escenario escenario, Documento documento, RevisionIaDocumento revision, IAlcanceDatosService alcance)
+    {
+        var auditorias = new AuditoriaExtraccionIaRepositorioFalso();
+        var auditoria = AuditoriaExtraccionIa.Crear(
+            new string('a', AuditoriaExtraccionIa.LongitudHash), "Formación", "prueba", 1, null, null, 2, 65, null, documento.Id);
+        auditorias.Agregar(auditoria);
+        revision.VincularAuditoriaExtraccionIa(auditoria.Id);
+        var documentos = new DocumentosQueryContextFalso();
+        documentos.ListaDocumentos.Add(documento);
+        var handler = new ResolverRevisionIaDocumentoCommandHandler(
+            escenario.Revisiones, escenario.Aprobaciones, auditorias, documentos, alcance,
+            new CurrentUserServiceFalso(Guid.NewGuid()), escenario.UnitOfWork);
+        return (handler, auditoria);
     }
 
     [Fact]

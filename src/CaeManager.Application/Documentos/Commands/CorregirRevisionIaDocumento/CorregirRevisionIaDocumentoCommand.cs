@@ -37,15 +37,12 @@ public class CorregirRevisionIaDocumentoCommandHandler(
     public async Task<Result> Handle(CorregirRevisionIaDocumentoCommand request, CancellationToken cancellationToken)
     {
         var revision = await revisionRepositorio.ObtenerPorIdAsync(request.RevisionId, cancellationToken);
-        if (revision is null)
+        var documento = revision is null ? null : await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
+        if (revision is null || documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
             return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
         if (revision.Resuelta)
             return Result.Fallo(Error.Crear("RevisionIa.YaResuelta", "Esta revisión ya fue gestionada."));
-
-        var documento = await documentoRepositorio.ObtenerPorIdAsync(revision.DocumentoId, cancellationToken);
-        if (documento is null || !await alcanceDatos.DocumentoVisibleAsync(documento, proyectosContext, cancellationToken))
-            return Result.Fallo(Error.Crear("RevisionIa.NoEncontrada", "No encontramos esta revisión."));
 
         // El historial es inmutable: la corrección de una lectura de la IA sobre un documento que otro ya sustituyó
         // no se aplica.

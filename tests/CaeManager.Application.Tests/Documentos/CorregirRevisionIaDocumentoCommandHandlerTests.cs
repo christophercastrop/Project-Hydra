@@ -89,25 +89,76 @@ public class CorregirRevisionIaDocumentoCommandHandlerTests
         siguienteFueLlamado.Should().BeFalse("control positivo: la autorización no deja llegar al handler");
     }
 
-    [Fact]
-    public async Task Devuelve_no_encontrada_y_no_muta_cuando_el_documento_esta_fuera_de_alcance()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Devuelve_no_encontrada_y_no_muta_cuando_el_documento_esta_fuera_de_alcance(bool? resuelta)
     {
         var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
         var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
         var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        if (resuelta is true) revision.Resolver();
         var documentos = new DocumentoRepositorioFalso();
         documentos.Agregar(documento);
         var tipos = new TiposDocumentoQueryContextFalso();
         tipos.ListaTiposDocumento.Add(tipo);
         var unitOfWork = new UnitOfWorkFalso();
+        var aprobaciones = new AprobacionesFalsas();
 
+        var revisionId = resuelta.HasValue ? revision.Id : Guid.NewGuid();
         var resultado = await CrearHandler(new RevisionesFalsas(revision), documentos, tipos, unitOfWork,
+            aprobaciones: aprobaciones,
             alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [])).Handle(
-            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
+            new CorregirRevisionIaDocumentoCommand(revisionId, new DateOnly(2026, 2, 10)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta revisión.");
         documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
-        revision.Resuelta.Should().BeFalse();
+        documento.Vigencia.Should().Be(VigenciaDocumento.NoCaduca);
+        revision.Resuelta.Should().Be(resuelta is true);
+        aprobaciones.Aprobaciones.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_revision_resuelta_cuyo_documento_no_existe_responde_no_encontrada()
+    {
+        var revision = RevisionIaDocumento.Crear(Guid.NewGuid(), 65, null, null, null, null, "Confianza baja");
+        revision.Resolver();
+        var unitOfWork = new UnitOfWorkFalso();
+
+        var resultado = await CrearHandler(new RevisionesFalsas(revision), new DocumentoRepositorioFalso(),
+            new TiposDocumentoQueryContextFalso(), unitOfWork).Handle(
+            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.NoEncontrada", "sin Documento legible no hay alcance que confirme el estado");
+        resultado.Error.Mensaje.Should().Be("No encontramos esta revisión.");
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Dentro_de_cartera_una_revision_ya_resuelta_responde_ya_resuelta_y_no_muta()
+    {
+        var tipo = new TipoDocumento("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        var documento = Documento.DeTrabajador(Guid.NewGuid(), tipo.Id, new DateOnly(2025, 1, 1), VigenciaDocumento.NoCaduca);
+        var revision = RevisionIaDocumento.Crear(documento.Id, 65, null, null, null, null, "Confianza baja");
+        revision.Resolver();
+        var documentos = new DocumentoRepositorioFalso();
+        documentos.Agregar(documento);
+        var tipos = new TiposDocumentoQueryContextFalso();
+        tipos.ListaTiposDocumento.Add(tipo);
+        var unitOfWork = new UnitOfWorkFalso();
+        var aprobaciones = new AprobacionesFalsas();
+
+        var resultado = await CrearHandler(new RevisionesFalsas(revision), documentos, tipos, unitOfWork,
+            aprobaciones: aprobaciones,
+            alcance: new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [documento.TrabajadorId!.Value])).Handle(
+            new CorregirRevisionIaDocumentoCommand(revision.Id, new DateOnly(2026, 2, 10)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RevisionIa.YaResuelta", "control positivo: quien sí ve el documento recibe el estado real");
+        documento.FechaEmision.Should().Be(new DateOnly(2025, 1, 1));
+        aprobaciones.Aprobaciones.Should().BeEmpty();
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
