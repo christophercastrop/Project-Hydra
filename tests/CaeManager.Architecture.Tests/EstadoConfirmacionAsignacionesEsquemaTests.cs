@@ -85,7 +85,8 @@ public class EstadoConfirmacionAsignacionesEsquemaTests
         var up = new AnadeEstadoConfirmacionAsignaciones().UpOperations;
 
         up.OfType<AddColumnOperation>().Single(c => c.Name == "Estado").DefaultValue.Should().Be("Confirmada", "D1");
-        up.OfType<AddColumnOperation>().Single(c => c.Name == "DecididaEnUtc").DefaultValueSql.Should().Be("now()");
+        up.OfType<AddColumnOperation>().Single(c => c.Name == "DecididaEnUtc").DefaultValueSql.Should().Be("clock_timestamp()",
+            "volátil para que PostgreSQL reescriba la tabla: con now() el instante de la migración quedaría en attmissingval, distinto en cada base migrada");
         var update = new Regex(@"\bUPDATE\s+(ONLY\s+)?(public\s*\.\s*)?""?AsignacionesTrabajadorContratoAcceso""?", RegexOptions.IgnoreCase);
         up.OfType<SqlOperation>().Should().NotContain(o => update.IsMatch(o.Sql), "D1 rellena con el DEFAULT del ADD COLUMN, sin UPDATE");
         up.OfType<CreateIndexOperation>().Single(i => i.Name == "IX_AsignacionesTrabajadorContrato_UnaVigente")

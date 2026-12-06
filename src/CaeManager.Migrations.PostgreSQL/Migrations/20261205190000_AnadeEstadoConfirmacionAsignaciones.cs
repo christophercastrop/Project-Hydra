@@ -11,8 +11,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Esquema.</b> <c>Estado</c> (PendienteDeConfirmar, Confirmada o Rechazada) y <c>DecididaEnUtc</c>, nula si y solo si
     /// está pendiente. D1: las asignaciones que ya existen quedan Confirmada, con la decisión fechada en el instante de la
-    /// migración; se rellenan con el DEFAULT del ADD COLUMN, sin UPDATE, así que ni el disparador de inmutabilidad ni la RLS
-    /// intervienen. Después el DEFAULT de <c>Estado</c> pasa a PendienteDeConfirmar. Quién del Tenant TCE decidió no se guarda
+    /// migración; se rellenan con el DEFAULT volátil del ADD COLUMN (clock_timestamp, que reescribe la tabla y no deja el
+    /// instante en attmissingval), sin UPDATE, así que ni el disparador de inmutabilidad ni la RLS intervienen. Después el DEFAULT de <c>Estado</c> pasa a PendienteDeConfirmar. Quién del Tenant TCE decidió no se guarda
     /// en la fila del Tenant TEC (P-4, D3): va a la auditoría del Tenant TCE. El índice UnaVigente deja fuera las Rechazadas.
     /// </para>
     /// <para>
@@ -203,6 +203,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // D1: las filas que ya existen nacen Confirmada, decididas en el instante de la migración (DEFAULT del ADD COLUMN).
+            //
+            // El DEFAULT de DecididaEnUtc es volátil (clock_timestamp) a propósito, como en AnadeCaducidadClavesApi: con uno
+            // estable como now(), PostgreSQL no reescribe la tabla y guarda el instante de la migración como valor ausente del
+            // catálogo (pg_attribute.attmissingval). Ese valor sería distinto en cada base migrada —el clon de la plantilla de
+            // pruebas y una base migrada después dejarían de coincidir— y quedaría en el catálogo aunque luego se quite el
+            // DEFAULT. Con uno volátil la tabla se reescribe y cada fila existente recibe su valor en ella: un instante tomado
+            // durante la migración, sin UPDATE, así que ni el disparador de inmutabilidad (una reescritura de ALTER TABLE no
+            // dispara disparadores de fila) ni la RLS intervienen. Las filas no comparten el mismo instante al microsegundo.
+            // El ACCESS EXCLUSIVE del ADD COLUMN, que dura hasta el commit, se alarga con la reescritura y sus índices.
             migrationBuilder.AddColumn<string>(
                 name: "Estado",
                 table: Tabla,
@@ -216,7 +225,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 table: Tabla,
                 type: "timestamp with time zone",
                 nullable: true,
-                defaultValueSql: "now()");
+                defaultValueSql: "clock_timestamp()");
 
             migrationBuilder.Sql(DefaultYDisparador);
 
