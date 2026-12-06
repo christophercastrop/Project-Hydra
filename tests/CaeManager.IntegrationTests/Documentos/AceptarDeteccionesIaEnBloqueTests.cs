@@ -36,6 +36,9 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     private Trabajador _ajeno = null!;
     private TipoDocumento _tipoAutomatico = null!;
     private TipoDocumento _tipoManual = null!;
+    private Empresa _empresa = null!;
+    private TipoDocumento _tipoEmpresaAutomatico = null!;
+    private TipoDocumento _tipoEmpresaManual = null!;
     private int _contadorAuditorias;
 
     // Instante único del test: la siembra y las superficies que se miden leen el mismo día de negocio aunque la ejecución cruce
@@ -53,15 +56,17 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
         _dbContext = new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
         await _dbContext.Database.MigrateAsync();
 
-        var empresa = new Empresa("Bloque IA S.L.");
-        _dbContext.Empresas.Add(empresa);
-        _visible = Trabajador.DeEmpresa(empresa.Id, "Ana", "García", "77189989B");
-        _ajeno = Trabajador.DeEmpresa(empresa.Id, "Luis", "Pérez", "12345678Z");
+        _empresa = new Empresa("Bloque IA S.L.");
+        _dbContext.Empresas.Add(_empresa);
+        _visible = Trabajador.DeEmpresa(_empresa.Id, "Ana", "García", "77189989B");
+        _ajeno = Trabajador.DeEmpresa(_empresa.Id, "Luis", "Pérez", "12345678Z");
         _dbContext.Trabajadores.AddRange(_visible, _ajeno);
 
         _tipoAutomatico = new TipoDocumento("Apto médico", 12, true, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
         _tipoManual = new TipoDocumento("Formación PRL", null, false, 2, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
-        _dbContext.TiposDocumento.AddRange(_tipoAutomatico, _tipoManual);
+        _tipoEmpresaAutomatico = new TipoDocumento("Seguro de responsabilidad civil", 12, true, 3, AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
+        _tipoEmpresaManual = new TipoDocumento("Certificado de la empresa", null, false, 4, AmbitoAplicacion.Empresa, requerido: RequisitoDocumental.Si);
+        _dbContext.TiposDocumento.AddRange(_tipoAutomatico, _tipoManual, _tipoEmpresaAutomatico, _tipoEmpresaManual);
         await _dbContext.SaveChangesAsync();
     }
 
@@ -99,10 +104,21 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
             new CurrentUserServiceFalso(usuarioId: _usuarioId), new PublisherFalso(), _dbContext)),
         new DescarteDeContexto(_dbContext), NullLogger<AceptarDeteccionesIaEnBloqueCommandHandler>.Instance);
 
+    private Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarAsync(
+        Trabajador titular, TipoDocumento tipo, string motivo = "Confianza baja") =>
+        SembrarAsync(Documento.DeTrabajador(titular.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca), tipo, motivo);
+
+    /// <summary>
+    /// Un Documento de Empresa: un Documento de Trabajador no entra en bloque mientras no exista un cotejo del titular del
+    /// documento con el Trabajador, así que lo que sí debe aceptarse en bloque se siembra de Empresa.
+    /// </summary>
+    private Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarDeEmpresaAsync(
+        TipoDocumento tipo, string motivo = "Confianza baja") =>
+        SembrarAsync(Documento.DeEmpresa(_empresa.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca), tipo, motivo);
+
     private async Task<(Documento Documento, RevisionIaDocumento Revision, AuditoriaExtraccionIa Auditoria)> SembrarAsync(
-        Trabajador titular, TipoDocumento tipo, string motivo = "Confianza baja")
+        Documento documento, TipoDocumento tipo, string motivo)
     {
-        var documento = Documento.DeTrabajador(titular.Id, tipo.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca);
         _dbContext.Documentos.Add(documento);
         var auditoria = AuditoriaExtraccionIa.Crear(
             new string((char)('a' + _contadorAuditorias++), AuditoriaExtraccionIa.LongitudHash), tipo.Nombre, "anthropic", 900,
@@ -120,10 +136,10 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     public async Task Un_elemento_que_no_se_puede_aceptar_falla_sin_tocar_su_documento_ni_tumbar_los_demas()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var buena1 = await SembrarAsync(_visible, _tipoAutomatico);
+        var buena1 = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
         var fueraDeAlcance = await SembrarAsync(_ajeno, _tipoAutomatico);
-        var vigenciaAMano = await SembrarAsync(_visible, _tipoManual);
-        var buena2 = await SembrarAsync(_visible, _tipoAutomatico);
+        var vigenciaAMano = await SembrarDeEmpresaAsync(_tipoEmpresaManual);
+        var buena2 = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
         var emisionFuera = fueraDeAlcance.Documento.FechaEmision;
         var emisionAMano = vigenciaAMano.Documento.FechaEmision;
         var vencimientoAMano = vigenciaAMano.Documento.FechaVencimiento;
@@ -167,9 +183,9 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     public async Task Una_revision_con_alerta_o_lectura_parcial_persistida_falla_en_el_bloque_y_no_se_toca()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var buena = await SembrarAsync(_visible, _tipoAutomatico);
-        var noApto = await SembrarAsync(_visible, _tipoAutomatico, $"Confianza baja; {MotivosRevisionIa.NoAptoORestriccion}");
-        var parcial = await SembrarAsync(_visible, _tipoAutomatico, MotivosRevisionIa.LecturaParcial(26));
+        var buena = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
+        var noApto = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico, $"Confianza baja; {MotivosRevisionIa.NoAptoORestriccion}");
+        var parcial = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico, MotivosRevisionIa.LecturaParcial(26));
         var emision = noApto.Documento.FechaEmision;
 
         var resultado = await CrearBloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
@@ -190,14 +206,37 @@ public class AceptarDeteccionesIaEnBloqueTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_documento_de_trabajador_falla_en_el_bloque_aunque_no_tenga_alerta_y_no_se_toca()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var deTrabajador = await SembrarAsync(_visible, _tipoAutomatico);
+        var deEmpresa = await SembrarDeEmpresaAsync(_tipoEmpresaAutomatico);
+        var emision = deTrabajador.Documento.FechaEmision;
+
+        var resultado = await CrearBloque().Handle(new AceptarDeteccionesIaEnBloqueCommand(
+            [deTrabajador.Revision.Id, deEmpresa.Revision.Id]), CancellationToken.None);
+
+        resultado.Valor.Aceptadas.Should().Be(1, "control positivo: el de Empresa se acepta tras el que falla");
+        resultado.Valor.Resultados.Single(r => r.RevisionId == deTrabajador.Revision.Id).CodigoError
+            .Should().Be(CodigosRevisionIa.CodigoTitularSinCotejarARevisarIndividualmente);
+
+        _dbContext.ChangeTracker.Clear();
+        (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == deTrabajador.Revision.Id)).Resuelta.Should().BeFalse();
+        (await _dbContext.AprobacionesDocumento.AnyAsync(a => a.DocumentoId == deTrabajador.Documento.Id)).Should().BeFalse();
+        (await _dbContext.AuditoriasExtraccionIa.SingleAsync(a => a.Id == deTrabajador.Auditoria.Id)).DecisionHumana.Should().BeNull();
+        (await _dbContext.Documentos.SingleAsync(d => d.Id == deTrabajador.Documento.Id)).FechaEmision.Should().Be(emision);
+        (await _dbContext.RevisionesIaDocumento.SingleAsync(r => r.Id == deEmpresa.Revision.Id)).Resuelta.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Un_documento_ya_sustituido_falla_en_el_bloque_y_no_se_toca()
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
-        var historial = Documento.DeTrabajador(_visible.Id, _tipoAutomatico.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca);
+        var historial = Documento.DeEmpresa(_empresa.Id, _tipoEmpresaAutomatico.Id, DiaDeNegocio.Hoy().AddYears(-1), VigenciaDocumento.NoCaduca);
         var vigente = historial.NuevoDelMismoTitular(DiaDeNegocio.Hoy().AddDays(-3), VigenciaDocumento.NoCaduca, null, null, AutorVersionDocumento.Desconocido);
         _dbContext.Documentos.AddRange(historial, vigente);
         historial.SustituirPor(vigente, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
-        var revision = RevisionIaDocumento.Crear(historial.Id, 96, "Apto médico", DiaDeNegocio.Hoy(), null, true, "Confianza baja");
+        var revision = RevisionIaDocumento.Crear(historial.Id, 96, _tipoEmpresaAutomatico.Nombre, DiaDeNegocio.Hoy(), null, true, "Confianza baja");
         _dbContext.RevisionesIaDocumento.Add(revision);
         await _dbContext.SaveChangesAsync();
         var emision = historial.FechaEmision;
