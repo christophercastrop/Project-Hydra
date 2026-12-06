@@ -4,7 +4,9 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Xunit;
@@ -38,11 +40,11 @@ public class DecidirAsignacionTrabajadorCommandTests
     }
 
     private DecidirAsignacionTrabajadorCommandHandler Handler(
-        AlcanceDatosServiceFalso? alcance = null, IAutorizacionInbound? autorizacion = null,
-        ISesionPrivilegiadaActual? sesion = null, ActorAuditoria? actor = null) =>
+        IAlcanceDatosService? alcance = null, IAutorizacionInbound? autorizacion = null,
+        ISesionPrivilegiadaActual? sesion = null, ActorAuditoria? actor = null, ITransaccionDeComando? transaccion = null) =>
         new(autorizacion ?? new AutorizacionInboundQuePermite(), alcance ?? new AlcanceDatosServiceFalso(),
             sesion ?? new SesionFija(null), new ActorFijo(actor ?? ActorAuditoria.Normal(_usuario)), _repositorio, _decisor,
-            _auditoria, _transaccion);
+            _auditoria, transaccion ?? _transaccion, alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte());
 
     private DecidirAsignacionTrabajadorCommand Confirmar(bool superarCupo = false) =>
         new(_contrato.Id, _asignacion, DecisionAsignacionTrabajador.Confirmar, superarCupo);
@@ -248,15 +250,134 @@ public class DecidirAsignacionTrabajadorCommandTests
         _decisor.Llamadas.Should().Equal((_contrato.Id, _asignacion, false, false));
     }
 
+    // ── La cartera, otra vez bajo el bloqueo de la función y en cada intento (issue #2118) ──
+
+    private AlcanceMemoizadoRevocableFalso CarteraQueSeRetira() =>
+        new(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []));
+
+    /// <summary>
+    /// Todas las respuestas de la función salvo la negativa de la base: con la cartera retirada durante la espera, ninguna
+    /// distingue «ya estaba así», «ya rechazada», «retirada» o «supera el cupo» de «no existe».
+    /// </summary>
+    [Theory]
+    [InlineData(RespuestaDecisionAsignacion.Confirmada, true)]
+    [InlineData(RespuestaDecisionAsignacion.ConfirmadaSuperandoCupo, true)]
+    [InlineData(RespuestaDecisionAsignacion.Rechazada, false)]
+    [InlineData(RespuestaDecisionAsignacion.RechazadaTrasConfirmar, false)]
+    [InlineData(RespuestaDecisionAsignacion.SinCambios, true)]
+    [InlineData(RespuestaDecisionAsignacion.SinCambios, false)]
+    [InlineData(RespuestaDecisionAsignacion.SuperaCupo, true)]
+    [InlineData(RespuestaDecisionAsignacion.YaRechazada, true)]
+    [InlineData(RespuestaDecisionAsignacion.Retirada, true)]
+    [InlineData(RespuestaDecisionAsignacion.NoEncontrada, true)]
+    public async Task Con_la_cartera_retirada_mientras_la_funcion_espera_el_bloqueo_responde_no_encontrada_y_deshace_sin_auditar(
+        RespuestaDecisionAsignacion respuesta, bool confirmar)
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.Respuesta = respuesta;
+        _decisor.AlDecidir = alcance.Revocar;
+
+        var resultado = await Handler(alcance).Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada,
+            "la cartera se vuelve a comprobar con los bloqueos de la función tomados, sin el alcance memoizado antes");
+        _decisor.Llamadas.Should().ContainSingle();
+        alcance.Invalidaciones.Should().Be(1);
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1, "la decisión de la función se deshace con la transacción");
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Con la negativa de la base (42501) la transacción queda abortada en PostgreSQL: el handler responde sin capacidad sin
+    /// volver a leer el alcance, que en una transacción abortada fallaría (25P02) y daría un error en vez de la respuesta.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_negativa_de_la_base_responde_sin_capacidad_sin_volver_a_leer_la_cartera()
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Denegado;
+        _decisor.AlDecidir = alcance.Revocar;
+
+        var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        alcance.Invalidaciones.Should().Be(0, "después de la negativa no se toca el alcance");
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Con_la_cartera_vigente_tras_la_espera_decide_y_audita()
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+
+        var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        alcance.Invalidaciones.Should().Be(1);
+        _auditoria.Registros.Should().ContainSingle();
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_reintento_de_la_estrategia_de_ejecucion_vuelve_a_comprobar_la_cartera_y_no_decide_con_la_del_primer_intento()
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        // El rollback del primer intento se lleva su fila de auditoría; después, la cartera se retira antes del segundo.
+        var reintento = new TransaccionQueReintentaUnaVez(alcance, entreIntentos: () =>
+        {
+            _auditoria.Registros.Clear();
+            alcance.Revocar();
+        });
+
+        var resultado = await Handler(alcance, transaccion: reintento).Handle(Confirmar(), CancellationToken.None);
+
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada,
+            "el segundo intento decide con la cartera de ese intento, no con la autorización del primero");
+        reintento.Intentos.Should().Be(2);
+        _decisor.Llamadas.Should().HaveCount(2);
+        _auditoria.Registros.Should().BeEmpty("el primer intento se deshizo y el segundo no llega a auditar");
+    }
+
+    /// <summary>
+    /// Como <c>TransaccionDeComando</c> bajo <c>NpgsqlRetryingExecutionStrategy</c>: el primer intento falla de forma
+    /// transitoria después de la operación (se deshace, con lo que hubiera auditado), <paramref name="entreIntentos"/> simula
+    /// lo que otra transacción confirmó entretanto y el segundo intento empieza con el alcance sin memoizar.
+    /// </summary>
+    private sealed class TransaccionQueReintentaUnaVez(IInvalidadorAlcance invalidador, Action entreIntentos) : ITransaccionDeComando
+    {
+        public int Intentos { get; private set; }
+
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Intentos++;
+            invalidador.Invalidar();
+            await operacion(cancellationToken);
+
+            entreIntentos();
+            Intentos++;
+            invalidador.Invalidar();
+            return await operacion(cancellationToken);
+        }
+    }
+
     private sealed class DecisorFalso : IDecisorAsignacionTrabajadorTce
     {
         public RespuestaDecisionAsignacion Respuesta { get; set; } = RespuestaDecisionAsignacion.NoEncontrada;
         public List<(Guid Contrato, Guid Asignacion, bool Confirmar, bool SuperarCupo)> Llamadas { get; } = [];
 
+        /// <summary>Lo que otra transacción confirma mientras la función espera los bloqueos del contrato y la asignación.</summary>
+        public Action? AlDecidir { get; set; }
+
         public Task<RespuestaDecisionAsignacion> DecidirAsync(
             Guid contratoAccesoId, Guid asignacionId, bool confirmar, bool superarCupo, CancellationToken cancellationToken = default)
         {
             Llamadas.Add((contratoAccesoId, asignacionId, confirmar, superarCupo));
+            AlDecidir?.Invoke();
             return Task.FromResult(Respuesta);
         }
     }

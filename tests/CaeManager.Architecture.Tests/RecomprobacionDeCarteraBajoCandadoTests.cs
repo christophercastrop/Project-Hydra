@@ -17,9 +17,13 @@ namespace CaeManager.Architecture.Tests;
 /// <c>InvalidacionAlcanceBehavior</c> invalida el alcance solo al empezar el Command, y <c>TransaccionDeComando</c> antes
 /// del <c>BEGIN</c>. Si la Asignación de Cartera cambia mientras el Command espera un candado de transacción, la
 /// comprobación de antes de la espera, y cualquier otra que lea el alcance memoizado, sigue dando la respuesta vieja. Los
-/// candados que se miran aquí son los que un escritor con cartera espera antes de confirmar: el de la regla A-1
-/// (<see cref="ISerializacionAltasAcreditacionEmpresa"/>), el de Empresa propia (<see cref="ILimiteEmpresaPropia"/>) y el
-/// compartido de cartera (<see cref="IBloqueoCarteraUsuario"/>, cuyo exclusivo lo toma justo quien cambia una cartera).
+/// candados que se miran aquí (<see cref="Candados"/>) son los que un escritor con cartera espera antes de confirmar: el de
+/// la regla A-1 (<see cref="ISerializacionAltasAcreditacionEmpresa"/>), el de Empresa propia
+/// (<see cref="ILimiteEmpresaPropia"/>), el compartido de cartera (<see cref="IBloqueoCarteraUsuario"/>, cuyo exclusivo lo
+/// toma justo quien cambia una cartera), los bloqueos del cambio de CIF (<see cref="IUsoCifEmpresaContratista"/>), el FOR
+/// SHARE de la Empresa contratista del atajo «vincular como en el contrato» y los bloqueos que toma la función de la
+/// decisión del Tenant TCE sobre una asignación (<c>IDecisorAsignacionTrabajadorTce</c>), dentro de la transacción del
+/// Command.
 /// </para>
 ///
 /// <para>
@@ -48,6 +52,9 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         typeof(IUsoCifEmpresaContratista),
         // El FOR SHARE de la Empresa contratista del atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06).
         typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IBloqueoEmpresaContratistaDelAtajo),
+        // La función de la decisión del Tenant TCE sobre una asignación bloquea el contrato y la asignación dentro de la
+        // transacción del Command: la cartera se vuelve a comprobar después de llamarla.
+        typeof(CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce),
     ];
 
     private const string InvalidaElPuertoDelCif =
@@ -89,6 +96,7 @@ public class RecomprobacionDeCarteraBajoCandadoTests
         "RestaurarSubcontrataCommandHandler",
         "ReasignadorCarteraCliente",
         "VincularComoEnContratoCommandHandler",
+        "DecidirAsignacionTrabajadorCommandHandler",
     ];
 
     [Fact]
