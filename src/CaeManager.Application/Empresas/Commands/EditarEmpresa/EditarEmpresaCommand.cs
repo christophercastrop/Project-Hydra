@@ -79,10 +79,14 @@ public class EditarEmpresaCommandHandler(
 
         // DECISION_LOG 2026-12-05: el vínculo de un contrato de acceso con el Tenant de su Empresa contratista se hizo por
         // este CIF y no se deshace, así que no se cambia mientras haya uno vinculado y no finalizado. Solo se pregunta si el
-        // CIF cambia; sin el puerto registrado, falla cerrado.
-        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, cancellationToken) is { } cifBloqueado)
-            return Result.Fallo(cifBloqueado);
+        // CIF cambia, y entonces la comprobación y la escritura van en una transacción con los contratos bloqueados; sin el
+        // puerto registrado, falla cerrado.
+        return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(
+            usoCifEmpresaContratista, empresa, request.Cif, ct => EscribirAsync(request, empresa, ct), cancellationToken);
+    }
 
+    private async Task<Result> EscribirAsync(EditarEmpresaCommand request, Empresa empresa, CancellationToken cancellationToken)
+    {
         empresa.Actualizar(request.RazonSocial, request.Cif, request.Cnae, request.ConvenioAplicable, request.EsActividadAnexoI);
 
         // F4.2c — los DOS lados del diff leen la misma fuente clasificada

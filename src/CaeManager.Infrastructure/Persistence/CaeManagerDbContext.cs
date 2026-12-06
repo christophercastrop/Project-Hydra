@@ -767,7 +767,27 @@ public class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw razonSocial ? new DatoEmpresaDuplicadoException(valores, true, ex) : new CifEmpresaDuplicadoException(valores, ex);
         }
+        catch (DbUpdateException ex) when (EsRechazoDelDiaDeLaBaseEnAjustes(ex))
+        {
+            // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new CaeManager.Domain.Inbound.Requisitos.AjusteRechazadoPorElDiaDeLaBaseException(ex);
+        }
     }
+
+    /// <summary>Función del disparador <c>TR_AjustesRequisitoContrato_RetirarConFecha</c> (migración <c>RetirarConFechaAjustesYActividadesContrato</c>).</summary>
+    internal const string FuncionRetirarConFechaDeAjustes = "ajuste_requisito_contrato_retirar_con_fecha";
+
+    /// <summary>
+    /// Solo el <c>check_violation</c> (23514) que lanza la función del disparador de «retirar con fecha» de los ajustes, que
+    /// decide con su propio día de Madrid: se reconoce por su contexto de PL/pgSQL (<see cref="Npgsql.PostgresException.Where"/>
+    /// nombra la función), no por el texto del mensaje, como en <c>TenantTecDeReferenciaElegibleEnBase</c>. Un 23514 de una
+    /// restricción CHECK de la misma tabla no lleva ese contexto y sigue siendo un error, igual que cualquier otro 23514.
+    /// </summary>
+    internal static bool EsRechazoDelDiaDeLaBaseEnAjustes(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.CheckViolation, Where: { } donde }
+        && donde.Contains("PL/pgSQL function", StringComparison.Ordinal)
+        && donde.Contains($"{FuncionRetirarConFechaDeAjustes}(", StringComparison.Ordinal);
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

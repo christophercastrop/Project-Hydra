@@ -67,10 +67,14 @@ public class EditarSubcontrataCommandHandler(
             return Result.Fallo(duplicadoCif);
 
         // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda, antes de tocar la
-        // Empresa: un rechazo no deja el CIF nuevo en memoria.
-        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, subcontrata, request.Cif, cancellationToken) is { } cifBloqueado)
-            return Result.Fallo(cifBloqueado);
+        // Empresa: un rechazo no deja el CIF nuevo en memoria. Si el CIF cambia, la comprobación y la escritura van en una
+        // transacción con los contratos bloqueados.
+        return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(
+            usoCifEmpresaContratista, subcontrata, request.Cif, ct => EscribirAsync(request, subcontrata, ct), cancellationToken);
+    }
 
+    private async Task<Result> EscribirAsync(EditarSubcontrataCommand request, Empresa subcontrata, CancellationToken cancellationToken)
+    {
         subcontrata.ActualizarComoSubcontrata(request.RazonSocial, request.Cif);
 
         var ahora = DateTime.UtcNow;

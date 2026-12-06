@@ -32,6 +32,13 @@ public static class AjusteRequisitoContratoErrores
         Error.Crear("AjusteRequisitoContrato.SinCambios", "El ajuste ya acaba ese día.");
 
     public static Error Invalido(string mensaje) => Error.Crear("AjusteRequisitoContrato.Invalido", mensaje);
+
+    /// <summary>
+    /// La base rechazó con su propio día lo que el dominio aceptó con el suyo (<see cref="AjusteRechazadoPorElDiaDeLaBaseException"/>):
+    /// la medianoche de Madrid cayó en medio. Al repetirlo, el dominio decide con el día nuevo.
+    /// </summary>
+    public static Error DiaCambiado =>
+        Error.Crear("AjusteRequisitoContrato.DiaCambiado", "El día ha cambiado mientras se guardaba: vuelve a intentarlo.");
 }
 
 /// <summary>Un ajuste con el contrato que ajusta.</summary>
@@ -118,7 +125,18 @@ internal static class AjustesContrato
             : AjusteRequisitoContratoErrores.Invalido("Un ajuste nuevo empieza mañana como pronto: lo ya vivido no cambia.");
     }
 
-    /// <summary>Guarda y responde el solape con otro ajuste (23P01) como error de negocio.</summary>
+    /// <summary>
+    /// Guarda y responde como error de negocio, no como un 500, el solape con otro ajuste (23P01) y el rechazo del disparador
+    /// de «retirar con fecha» cuando su día no es el del dominio (<see cref="AjusteRequisitoContratoErrores.DiaCambiado"/>).
+    /// Cada Command de ajustes guarda dentro de su transacción, que con el fallo deshace y vacía el contexto.
+    /// <para>
+    /// Por qué hay rechazo del disparador: el dominio decide con el día de Madrid de su reloj y el disparador con el del
+    /// <c>now()</c> de la transacción. Como la transacción empieza con las lecturas del Command, antes de leer el reloj, el
+    /// día de la base no pasa del del dominio y lo que el dominio acepta la base también lo acepta; solo un reloj de la base
+    /// adelantado al de la aplicación, junto a la medianoche, lo rechaza. La traducción cubre ese resto y cualquier otro
+    /// rechazo de esa función, que vigila las mismas reglas que el dominio ya comprobó.
+    /// </para>
+    /// </summary>
     public static async Task<Error?> GuardarAsync(IUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
         try
@@ -129,6 +147,10 @@ internal static class AjustesContrato
         catch (DbUpdateException ex) when (RetirarConFechaContrato.EsSolape(ex))
         {
             return AjusteRequisitoContratoErrores.Solapado;
+        }
+        catch (AjusteRechazadoPorElDiaDeLaBaseException)
+        {
+            return AjusteRequisitoContratoErrores.DiaCambiado;
         }
     }
 }
@@ -453,7 +475,8 @@ public class AnularAjusteRequisitoContratoCommandValidator : AbstractValidator<A
 
 public class AnularAjusteRequisitoContratoCommandHandler(
     IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IAlcanceDatosService alcanceDatos,
-    ICurrentUserService currentUserService, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound)
+    ICurrentUserService currentUserService, ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj,
+    IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<AnularAjusteRequisitoContratoCommand, Result>
 {
     public async Task<Result> Handle(AnularAjusteRequisitoContratoCommand request, CancellationToken cancellationToken)
@@ -461,27 +484,30 @@ public class AnularAjusteRequisitoContratoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, cancellationToken) is not { Ajuste: var ajuste })
-            return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
-        if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
-            return Result.Fallo(conflicto);
-        if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
-            return Result.Fallo(ContratoAccesoErrores.SinUsuario);
-
-        try
+        // En una transacción, como los demás Commands de ajustes: su now(), el día con que decide el disparador, es de antes
+        // de leer el reloj (ver AjustesContrato.GuardarAsync). Fuera de ella, el now() sería el del guardado, posterior, y una
+        // anulación de un ajuste que empieza mañana pedida segundos antes de la medianoche de Madrid la rechazaría la base.
+        return await transaccion.EjecutarAsync(async ct =>
         {
-            ajuste.Anular(request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(ex.Message));
-        }
+            if (await AjustesContrato.GestionableAsync(ajustes, contratos, alcanceDatos, request.AjusteId, ct) is not { Ajuste: var ajuste })
+                return Result.Fallo(AjusteRequisitoContratoErrores.NoEncontrado);
+            if (ConcurrenciaOptimista.Verificar(ajuste, request.Version, "este ajuste") is { } conflicto)
+                return Result.Fallo(conflicto);
+            if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+                return Result.Fallo(ContratoAccesoErrores.SinUsuario);
 
-        // Anular saca el ajuste de la exclusión por periodo: este guardado no puede chocar con ella (23P01).
-        // Residual declarado: el dominio decide con el día de Madrid de este reloj y el disparador con el now() del guardado,
-        // posterior. Una anulación de un ajuste que empieza mañana, pedida segundos antes de la medianoche de Madrid y guardada
-        // después, la rechaza la base (23514, sin traducir): falla cerrado, nunca anula lo que el dominio no anularía.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito();
+            try
+            {
+                ajuste.Anular(request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Result.Fallo(AjusteRequisitoContratoErrores.Invalido(ex.Message));
+            }
+
+            // Anular saca el ajuste de la exclusión por periodo: este guardado no choca con ella (23P01). Si el disparador lo
+            // rechaza con su día, responde DiaCambiado y no anula nada.
+            return await AjustesContrato.GuardarAsync(unitOfWork, ct) is { } error ? Result.Fallo(error) : Result.Exito();
+        }, cancellationToken);
     }
 }

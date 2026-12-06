@@ -466,30 +466,73 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
     /// El fallo de CI del 2026-12-05 a las 23:00:05 UTC (00:00:05 en Madrid), reproducido a cualquier hora: el handler cuenta
     /// un día de Madrid anterior al de la base (su reloj, a las 23:30 UTC de dos días antes del de la base, ya es el día
     /// anterior en Madrid), acaba el ajuste «hoy» según él y la base, con su día, lo rechaza: «no se mueve a antes de hoy». El
-    /// disparador manda y falla cerrado; no se escribe nada.
+    /// disparador manda y falla cerrado; no se escribe nada, y el Command lo responde como error de dominio
+    /// (<c>AjusteRequisitoContrato.DiaCambiado</c>), no como un 500.
     /// </summary>
     [Fact]
     public async Task Cambiar_con_el_reloj_del_handler_en_el_dia_anterior_al_de_la_base_lo_rechaza_la_base_sin_escribir_nada()
     {
         var id = await ModificacionAsync(-5);
         var version = await VersionAsync(id);
-        DateOnly hoyDeLaBase;
-        await using (var lectura = Contexto(_usuario))
-            hoyDeLaBase = await lectura.Database.SqlQueryRaw<DateOnly>($"SELECT {HoyEnLaBase} AS \"Value\"").SingleAsync();
-        var onceYMediaUtcDeAnteayer = new DateTimeOffset(hoyDeLaBase.AddDays(-2).ToDateTime(new TimeOnly(23, 30)), TimeSpan.Zero);
-        CaeManager.Domain.Common.DiaDeNegocio.De(onceYMediaUtcDeAnteayer).Should().Be(hoyDeLaBase.AddDays(-1));
+        var onceYMediaUtcDeAnteayer = await OnceYMediaUtcDeAnteayerAsync();
 
         await using (var contexto = Contexto(_usuario))
         {
-            var fallo = await FallaAsync(() => CambiarAsync(contexto, new RelojFijo(onceYMediaUtcDeAnteayer), id, version));
-            fallo.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-            fallo.MessageText.Should().Contain("no se mueve a antes de hoy");
+            var resultado = await CambiarAsync(contexto, new RelojFijo(onceYMediaUtcDeAnteayer), id, version);
+            resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.DiaCambiado");
         }
 
         await using var comprobacion = Contexto(_usuario);
         var ajustes = await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking().Where(a => a.ContratoAccesoId == _contrato).ToListAsync();
         ajustes.Should().ContainSingle(a => a.Id == id).Which.VigenteHasta.Should().BeNull();
         ajustes.Should().ContainSingle("el sustituto no entra si la base rechaza el fin");
+    }
+
+    /// <summary>
+    /// El residual que declaraba Anular, reproducido a cualquier hora: el handler cuenta un día de Madrid anterior al de la
+    /// base, así que un ajuste que empieza hoy según la base empieza mañana según él y su dominio lo deja anular; el disparador,
+    /// con su día, lo rechaza. El Command responde <c>AjusteRequisitoContrato.DiaCambiado</c>, no un 500, y no anula nada.
+    /// </summary>
+    [Fact]
+    public async Task Anular_con_el_reloj_del_handler_en_el_dia_anterior_al_de_la_base_responde_dia_cambiado_sin_anular()
+    {
+        var onceYMediaUtcDeAnteayer = await OnceYMediaUtcDeAnteayerAsync();
+        var hoyDelHandler = CaeManager.Domain.Common.DiaDeNegocio.De(onceYMediaUtcDeAnteayer);
+        var id = await GuardarAsync(AjusteRequisitoContrato.Modificar(
+            _contrato, _requisito, _tipo, SinBloqueo, "Visita puntual", _usuario, hoyDelHandler.AddDays(1), null, hoyDelHandler));
+        var version = await VersionAsync(id);
+
+        await using (var contexto = Contexto(_usuario))
+        {
+            var handler = new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.AnularAjusteRequisitoContratoCommandHandler(
+                new AjusteRequisitoContratoRepository(contexto), new ContratoAccesoRepository(contexto), new AlcanceDatosServiceFalso(),
+                new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), new TransaccionDeComando(contexto),
+                contexto, new RelojFijo(onceYMediaUtcDeAnteayer), new AutorizacionInboundQuePermite());
+            var resultado = await handler.Handle(
+                new CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato.AnularAjusteRequisitoContratoCommand(
+                    id, "Error de alta", version),
+                CancellationToken.None);
+
+            resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.DiaCambiado");
+        }
+
+        await using var comprobacion = Contexto(_usuario);
+        (await comprobacion.Set<AjusteRequisitoContrato>().AsNoTracking().SingleAsync(a => a.Id == id))
+            .AnuladoEnUtc.Should().BeNull("la base no anula lo que empieza hoy según su día");
+    }
+
+    /// <summary>
+    /// Las 23:30 UTC de dos días antes del día de la base: ya es el día anterior al de la base en Madrid (UTC+1 o UTC+2). Un
+    /// reloj fijo en ese instante cuenta el día anterior aunque la medianoche caiga durante el test.
+    /// </summary>
+    private async Task<DateTimeOffset> OnceYMediaUtcDeAnteayerAsync()
+    {
+        DateOnly hoyDeLaBase;
+        await using (var lectura = Contexto(_usuario))
+            hoyDeLaBase = await lectura.Database.SqlQueryRaw<DateOnly>($"SELECT {HoyEnLaBase} AS \"Value\"").SingleAsync();
+        var instante = new DateTimeOffset(hoyDeLaBase.AddDays(-2).ToDateTime(new TimeOnly(23, 30)), TimeSpan.Zero);
+        CaeManager.Domain.Common.DiaDeNegocio.De(instante).Should().Be(hoyDeLaBase.AddDays(-1));
+        return instante;
     }
 
     private async Task<Guid> VersionAsync(Guid id)

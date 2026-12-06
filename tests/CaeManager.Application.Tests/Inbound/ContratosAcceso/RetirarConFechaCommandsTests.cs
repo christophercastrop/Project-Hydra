@@ -127,8 +127,9 @@ public class RetirarConFechaCommandsTests
     private AcabarAjusteRequisitoContratoCommandHandler Acabar(IAlcanceDatosService alcance, TimeProvider? reloj = null) =>
         new(_ajustes, _contratos, alcance, _transaccion, _unitOfWork, reloj ?? Reloj, new AutorizacionInboundQuePermite());
 
-    private AnularAjusteRequisitoContratoCommandHandler Anular(IAlcanceDatosService alcance) =>
-        new(_ajustes, _contratos, alcance, new CurrentUserServiceFalso(_usuario), _unitOfWork, Reloj, new AutorizacionInboundQuePermite());
+    private AnularAjusteRequisitoContratoCommandHandler Anular(IAlcanceDatosService alcance, TimeProvider? reloj = null) =>
+        new(_ajustes, _contratos, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj,
+            new AutorizacionInboundQuePermite());
 
     private AnadirActividadContratoCommandHandler Anadir(IAlcanceDatosService alcance, IAutorizacionInbound? puerta = null, TimeProvider? reloj = null) =>
         new(_contratos, _actividades, _catalogo, alcance, new CurrentUserServiceFalso(_usuario), _transaccion, _unitOfWork, reloj ?? Reloj,
@@ -1071,6 +1072,98 @@ public class RetirarConFechaCommandsTests
         acabar.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
         anadir.Error.Codigo.Should().Be("ActividadContrato.Invalida");
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── El día de la base y el del dominio ───────────────────────────────────────────
+
+    /// <summary>21:59:59 UTC del 10/6: en Madrid aún es el 10, a un segundo de la medianoche.</summary>
+    private static readonly TimeProvider UnSegundoAntesDeLaMedianoche =
+        new RelojFijo(new DateTimeOffset(2026, 6, 10, 21, 59, 59, TimeSpan.Zero));
+
+    /// <summary>Lo que lanza la persistencia cuando el disparador de «retirar con fecha» rechaza el guardado con su día.</summary>
+    private static AjusteRechazadoPorElDiaDeLaBaseException RechazoDelDia() =>
+        new(new DbUpdateException("check_violation", new ExcepcionPostgres("23514")));
+
+    /// <summary>
+    /// El residual que declaraba Anular: pedida a un segundo de la medianoche de Madrid, el dominio la acepta (el ajuste
+    /// empieza mañana) y la base, ya en el día siguiente, la rechaza. Responde DiaCambiado, no un 500, y deshace.
+    /// </summary>
+    [Fact]
+    public async Task Anular_junto_a_la_medianoche_rechazado_por_el_dia_de_la_base_responde_dia_cambiado_y_deshace()
+    {
+        var contrato = Empezado();
+        var futuro = Ajuste(contrato, Manana);
+        _unitOfWork.ExcepcionAlGuardar = RechazoDelDia();
+
+        var resultado = await Anular(Acotado(), UnSegundoAntesDeLaMedianoche).Handle(
+            new AnularAjusteRequisitoContratoCommand(futuro.Id, "Error de alta", futuro.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.DiaCambiado");
+        resultado.Error.Mensaje.Should().Contain("vuelve a intentarlo");
+        _transaccion.Deshechas.Should().Be(1);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Anular_guarda_dentro_de_su_transaccion()
+    {
+        var futuro = Ajuste(Empezado(), Manana);
+
+        var resultado = await Anular(Acotado()).Handle(
+            new AnularAjusteRequisitoContratoCommand(futuro.Id, "Error de alta", futuro.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        (_transaccion.Ejecutadas, _transaccion.Confirmadas, _unitOfWork.VecesGuardado).Should().Be((1, 1, 1));
+    }
+
+    /// <summary>Control: otro 23514 (una restricción CHECK, o cualquier otro) no es el rechazo del día y sigue siendo un error.</summary>
+    [Fact]
+    public async Task Otro_23514_al_anular_no_se_traduce_y_deshace()
+    {
+        var futuro = Ajuste(Empezado(), Manana);
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("check_violation", new ExcepcionPostgres("23514"));
+
+        var accion = () => Anular(Acotado(), UnSegundoAntesDeLaMedianoche).Handle(
+            new AnularAjusteRequisitoContratoCommand(futuro.Id, "Error de alta", futuro.Version), CancellationToken.None);
+
+        await accion.Should().ThrowAsync<DbUpdateException>();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Crear, cambiar (lo futuro y lo en vigor) y acabar guardan con la misma traducción: el rechazo del disparador con su día
+    /// responde DiaCambiado y deshace; otro 23514 sigue siendo un error.
+    /// </summary>
+    [Fact]
+    public async Task Crear_cambiar_y_acabar_rechazados_por_el_dia_de_la_base_responden_dia_cambiado_y_deshacen()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+        var futuro = Ajuste(contrato, Hoy.AddDays(5));
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        var otroVigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+        _unitOfWork.ExcepcionAlGuardar = RechazoDelDia();
+        var reloj = UnSegundoAntesDeLaMedianoche;
+
+        var resultados = new Result[]
+        {
+            await Crear(Acotado(), reloj: reloj).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None),
+            await Cambiar(Acotado(), reloj).Handle(
+                new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Otro motivo", null, null, futuro.Version), CancellationToken.None),
+            await Cambiar(Acotado(), reloj).Handle(
+                new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Otro motivo", null, null, vigente.Version), CancellationToken.None),
+            await Acabar(Acotado(), reloj).Handle(new AcabarAjusteRequisitoContratoCommand(otroVigente.Id, Hoy, otroVigente.Version), CancellationToken.None),
+        };
+
+        resultados.Should().AllSatisfy(r => r.Error.Codigo.Should().Be("AjusteRequisitoContrato.DiaCambiado"));
+        _transaccion.Deshechas.Should().Be(4);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        _unitOfWork.ExcepcionAlGuardar = new DbUpdateException("check_violation", new ExcepcionPostgres("23514"));
+        // Otro último día: el intento anterior ya dejó Hoy en el ajuste en memoria, y repetirlo respondería SinCambios.
+        var acabar = () => Acabar(Acotado(), reloj).Handle(
+            new AcabarAjusteRequisitoContratoCommand(otroVigente.Id, Hoy.AddDays(3), otroVigente.Version), CancellationToken.None);
+        await acabar.Should().ThrowAsync<DbUpdateException>();
     }
 
     // ── Dobles ───────────────────────────────────────────────────────────────────────

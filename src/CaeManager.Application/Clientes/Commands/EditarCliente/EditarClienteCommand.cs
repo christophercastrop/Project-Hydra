@@ -78,12 +78,11 @@ public class EditarClienteCommandHandler(
             return Result.Fallo(duplicadoCif);
 
         // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda.
-        if (await DuplicadosEmpresa.ComprobarCambioDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, cancellationToken) is { } cifBloqueado)
-            return Result.Fallo(cifBloqueado);
-
-        empresa.ActualizarComoCliente(request.RazonSocial, request.Cif, request.EsCritico, request.Notas);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result.Exito();
+        return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, async ct =>
+        {
+            empresa.ActualizarComoCliente(request.RazonSocial, request.Cif, request.EsCritico, request.Notas);
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, cancellationToken);
     }
 }
