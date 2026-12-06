@@ -611,11 +611,18 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
             // TCE los calcula la función con la condición de X-1.
             ["app_inbound_senalar"] = "p_tipo text, p_id uuid",
+            // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): el contrato y su Version; el Tenant TCE, el
+            // Usuario y el CIF los toma la función.
+            ["app_inbound_vincular_contrato_por_cif"] = "p_contrato uuid, p_version uuid",
+            // Predicado del atajo (DN-1 (a)): solo el contrato de referencia; devuelve un booleano.
+            ["app_inbound_tenant_tec_elegible_para_contrato"] = "p_referencia uuid",
         };
         var auxiliares = new[]
         {
             "app_inbound_tenant_contratista_del_contrato", "app_inbound_autorizacion_aplicable", "app_inbound_documentos_del_alcance",
             "app_inbound_nuevo_id", "app_inbound_lectura_del_contrato", "app_inbound_documentos_del_contrato",
+            // La regla de elegibilidad del Tenant TEC que comparten el vínculo por CIF y el predicado del atajo.
+            "app_inbound_tenant_tec_elegible",
         };
         funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
 
@@ -708,6 +715,8 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
+    [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
+    [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

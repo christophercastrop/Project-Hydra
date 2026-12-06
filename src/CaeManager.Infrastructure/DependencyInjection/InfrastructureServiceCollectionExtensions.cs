@@ -668,6 +668,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IPlantillaCredencialRepository, CaeManager.Infrastructure.Inbound.Persistence.PlantillaCredencialRepository>();
         services.AddScoped<CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.Configuracion.IConfiguracionInboundTenantRepository, CaeManager.Infrastructure.Inbound.Persistence.ConfiguracionInboundTenantRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.Requisitos.IEquivalenciaDocumentalRepository, CaeManager.Infrastructure.Inbound.Persistence.EquivalenciaDocumentalRepository>();
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Retencion.IRetencionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
@@ -797,6 +798,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
+        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, fuera de transacción.
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
+        // Elegibilidad del Tenant TEC de la referencia del atajo (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato, solo un booleano.
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible, TenantTecDeReferenciaElegibleEnBase>();
         // Lectura inversa X-2 (demo Inbound, P1): los requisitos que los Tenants TCE piden al Tenant TEC del contexto firmado.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();

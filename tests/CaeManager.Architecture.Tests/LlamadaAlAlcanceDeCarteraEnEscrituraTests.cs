@@ -235,6 +235,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
+        "ContratosAcceso.VincularComoEnContratoCommandHandler",
         "ContratosAcceso.VincularTenantContratistaCommandHandler",
 
         // Control de acceso (Inbound AF-01): los Centros que se asignan salen del alcance de quien asigna.
@@ -261,6 +262,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "Requisitos.EditarRequisitoPlantillaCommandHandler",
         "Requisitos.RetirarPlantillaRequisitosCommandHandler",
         "Requisitos.RetirarRequisitoPlantillaCommandHandler",
+        // Equivalencias entre documentos (IN-07): la misma autoridad, por la plantilla del requisito al que apuntan.
+        "Requisitos.CrearEquivalenciaDocumentalCommandHandler",
+        "Requisitos.RetirarEquivalenciaDocumentalCommandHandler",
         // Ajustes de requisito y Actividades del contrato de acceso (B15b-5): ContratoAccesoAutorizacion.GestionableAsync, por
         // el Cliente empresarial del contrato y desde el lado de gestión; el requisito que se modifica, con su plantilla visible.
         "Requisitos.AcabarAjusteRequisitoContratoCommandHandler",
