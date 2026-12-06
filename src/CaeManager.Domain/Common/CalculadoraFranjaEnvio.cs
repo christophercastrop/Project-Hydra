@@ -5,11 +5,10 @@ public readonly record struct ResultadoFranjaEnvio(DateTimeOffset EnviarDesdeUtc
 /// <summary>Calcula el primer instante elegible de envío de un correo a un destinatario.</summary>
 /// <remarks>
 /// Si el cambio de hora hace que la apertura sea inexistente, se usa el primer tick válido
-/// dentro de la franja. Si la apertura se repite, se usa su primera ocurrencia.
+/// dentro de la franja. Si la apertura se repite, se usa la primera ocurrencia elegible.
 /// Si el salto abarca toda la franja, se salta ese día.
-/// El instante de envío nunca es anterior al de redacción. Si la apertura calculada en UTC
-/// ya pasó, se conserva la redacción si aún está antes del cierre en UTC de ese mismo día.
-/// En otro caso, se sigue buscando en los siguientes días laborables.
+/// El instante de envío nunca es anterior al de redacción. En el envío programado,
+/// su hora local siempre pertenece a la franja.
 /// </remarks>
 public static class CalculadoraFranjaEnvio
 {
@@ -55,12 +54,28 @@ public static class CalculadoraFranjaEnvio
             if (primeraHora is not { } hora)
                 continue;
 
-            var candidatoUtc = EnUtc(hora, zonaHorariaDestinatario);
+            if (zonaHorariaDestinatario.IsAmbiguousTime(hora))
+            {
+                var cierreAmbiguo = zonaHorariaDestinatario.IsAmbiguousTime(cierreLocal);
+                DateTimeOffset? cierreUtc = cierreAmbiguo || zonaHorariaDestinatario.IsInvalidTime(cierreLocal)
+                    ? null
+                    : new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(cierreLocal, zonaHorariaDestinatario));
+
+                // El mayor desfase da la primera ocurrencia. Un cierre repetido usa el mismo desfase.
+                foreach (var desfase in zonaHorariaDestinatario.GetAmbiguousTimeOffsets(hora).OrderDescending())
+                {
+                    var candidato = new DateTimeOffset(hora, desfase);
+                    var cierreOcurrencia = cierreAmbiguo ? new DateTimeOffset(cierreLocal, desfase) : cierreUtc;
+                    if (candidato >= instanteRedaccion && (cierreOcurrencia is not { } limite || candidato < limite))
+                        return new(candidato.ToUniversalTime(), idiomaCorreo);
+                }
+
+                continue;
+            }
+
+            var candidatoUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(hora, zonaHorariaDestinatario));
             if (candidatoUtc >= instanteRedaccion)
                 return new(candidatoUtc, idiomaCorreo);
-
-            if (fechaCandidata == fechaLocal && instanteRedaccion < EnUtc(cierreLocal, zonaHorariaDestinatario))
-                return new(instanteRedaccion.ToUniversalTime(), idiomaCorreo);
         }
 
         throw new InvalidOperationException("No queda ninguna fecha representable con una franja de envío válida.");
@@ -88,17 +103,5 @@ public static class CalculadoraFranjaEnvio
         }
 
         return primeraValida;
-    }
-
-    private static DateTimeOffset EnUtc(DateTime horaLocal, TimeZoneInfo zona)
-    {
-        if (zona.IsAmbiguousTime(horaLocal))
-        {
-            // El mayor desfase da la primera ocurrencia de la hora repetida en UTC.
-            var desfase = zona.GetAmbiguousTimeOffsets(horaLocal).Max();
-            return new DateTimeOffset(horaLocal, desfase).ToUniversalTime();
-        }
-
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(horaLocal, zona));
     }
 }

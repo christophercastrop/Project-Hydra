@@ -159,15 +159,17 @@ public class CalculadoraFranjaEnvioTests
         ComprobarResultado(resultado, "2026-10-25T00:30:00Z", "es-ES");
     }
 
-    [Fact]
-    public void Conserva_la_redaccion_si_la_primera_apertura_ya_paso_y_la_franja_sigue_abierta()
+    [Theory]
+    [InlineData(3, 0)]
+    [InlineData(2, 45)]
+    public void Una_redaccion_antes_de_la_segunda_apertura_espera_a_esa_ocurrencia(int horaCierre, int minutoCierre)
     {
         // Son las 02:15 de la segunda ocurrencia en Madrid.
         const string redaccion = "2026-10-25T01:15:00Z";
-        var resultado = CalculadoraFranjaEnvio.Calcular(Instante(redaccion), new(2, 30), new(3, 0),
+        var resultado = CalculadoraFranjaEnvio.Calcular(Instante(redaccion), new(2, 30), new(horaCierre, minutoCierre),
             DomingoYLunes, Madrid, "es-ES", enviarAhora: false);
 
-        ComprobarResultado(resultado, redaccion, "es-ES");
+        ComprobarResultado(resultado, "2026-10-25T01:30:00Z", "es-ES");
     }
 
     [Theory]
