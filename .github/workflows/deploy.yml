@@ -434,7 +434,11 @@ name: Desplegar
 # tras una aprobación cancelada, o "Re-run job") no pasa por `imagen` ni por
 # `staging`; por eso esos dos jobs empiezan con su propia comprobación, que
 # en un intento posterior al primero (`GITHUB_RUN_ATTEMPT` > 1) exige también
-# la punta vigente de `main` (cambio 2026-12-06).
+# la punta vigente de `main` (cambio 2026-12-06). Al ser un paso, corre
+# después de entrar en el grupo de concurrencia y de la aprobación del
+# environment: un rerun obsoleto no despliega nada, pero puede haber
+# cancelado la aprobación pendiente del run de la punta
+# (`cancel-in-progress: true`); en ese caso hay que reejecutar ese run.
 #
 # Esta comprobación vive en el WORKFLOW, no en `resolve-deploy-sha.sh`: al
 # guion lo invocan tanto la vía automática como el break-glass manual, y no
@@ -953,6 +957,7 @@ jobs:
               echo "Este es el intento $GITHUB_RUN_ATTEMPT de un run cuyo commit"
               echo "(\`$SHA_DESPLEGADO\`) ya no es la punta de \`main\` (\`$PUNTA_ACTUAL\`)."
               echo "Reejecutar un run antiguo no vuelve a desplegar su commit en producción."
+              echo "Si este rerun canceló la aprobación pendiente del run de la punta, reejecuta ese run."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -1128,6 +1133,7 @@ jobs:
               echo "Este es el intento $GITHUB_RUN_ATTEMPT de un run cuyo commit"
               echo "(\`$SHA_DESPLEGADO\`) ya no es la punta de \`main\` (\`$PUNTA_ACTUAL\`)."
               echo "Reejecutar un run antiguo no vuelve a desplegar su commit en producción."
+              echo "Si este rerun canceló la aprobación pendiente del run de la punta, reejecuta ese run."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

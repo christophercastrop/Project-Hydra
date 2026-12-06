@@ -68,6 +68,8 @@ public class DespliegueSoloDeLaPuntaDeMainTests
     private static readonly Regex InicioDeJob = new(@"^  [A-Za-z0-9_-]+:\s*$", RegexOptions.Compiled);
     private static readonly Regex InicioDePasoCanonico = new(@"^      - name: ", RegexOptions.Compiled);
     private static readonly Regex CualquierElementoDeLista = new(@"^\s{0,8}-(\s|$)", RegexOptions.Compiled);
+    private static readonly Regex ClaveDeJob = new(@"^    [A-Za-z0-9_-]+:", RegexOptions.Compiled);
+    private static readonly Regex FuncionDeEstado = new(@"\b(always|failure|cancelled|success)\s*\(", RegexOptions.Compiled);
     private static readonly Regex EchoDeUnaCadena = new(@"^echo ""([^""\\]|\\.)*""$", RegexOptions.Compiled);
 
     [Theory]
@@ -126,12 +128,30 @@ public class DespliegueSoloDeLaPuntaDeMainTests
     [InlineData("produccion")]
     public void Ningun_paso_del_job_sigue_si_la_comprobacion_falla(string nombreDelJob)
     {
-        CodigoDelJob(nombreDelJob).Should().NotContain(l => l.Contains("always()", StringComparison.Ordinal)
-                || l.Contains("failure()", StringComparison.Ordinal)
-                || l.Contains("cancelled()", StringComparison.Ordinal)
-                || l.Contains("continue-on-error", StringComparison.Ordinal),
-            "un paso con `if: always()` (o `failure()`, `cancelled()`, `continue-on-error`) seguiría " +
-            "hasta la clave SSH aunque la comprobación de la punta haya fallado");
+        CodigoDelJob(nombreDelJob).Should().NotContain(l => FuncionDeEstado.IsMatch(l)
+                || l.Contains("continue-on-error", StringComparison.Ordinal)
+                || l.Contains("GITHUB_ENV", StringComparison.Ordinal),
+            "un paso con `if: always()` (o `failure()`, `cancelled()`, `success() || …`, `continue-on-error`) " +
+            "seguiría hasta la clave SSH aunque la comprobación de la punta haya fallado, y escribir en " +
+            "GITHUB_ENV podría cambiar SHA_DESPLEGADO después de comprobarlo");
+    }
+
+    /// <summary>
+    /// La comprobación de los jobs de producción no hace nada en el primer intento porque <c>imagen</c> y
+    /// <c>staging</c> ya la hicieron en ese intento. Eso solo es cierto si producción sigue colgando de
+    /// <c>staging</c> por <c>needs:</c> y ningún <c>if:</c> de job hace de puente.
+    /// </summary>
+    [Theory]
+    [InlineData("aprobacion-produccion", "needs: staging")]
+    [InlineData("produccion", "needs: aprobacion-produccion")]
+    public void Produccion_sigue_colgando_de_staging_en_el_primer_intento(string nombreDelJob, string needsEsperado)
+    {
+        var claves = LineasDelJob(nombreDelJob).Where(l => ClaveDeJob.IsMatch(l)).Select(l => l.Trim()).ToList();
+
+        claves.Where(l => l.StartsWith("needs:", StringComparison.Ordinal)).Should().Equal([needsEsperado],
+            "la exención del primer intento se apoya en que staging ya comprobó la punta");
+        claves.Should().NotContain(l => l.StartsWith("if:", StringComparison.Ordinal),
+            "un `if:` de job podría hacer correr este job aunque staging haya fallado");
     }
 
     [Theory]
