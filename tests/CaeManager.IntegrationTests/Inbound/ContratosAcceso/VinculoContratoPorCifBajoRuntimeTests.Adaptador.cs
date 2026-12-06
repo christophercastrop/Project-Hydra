@@ -1,0 +1,133 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
+
+/// <summary>
+/// Los adaptadores de la aplicación sobre la misma siembra (<see cref="VinculoContratoPorCifEnBase"/> y
+/// <see cref="TenantTecDeReferenciaElegibleEnBase"/>), con el DbContext de runtime y el contexto firmado por su interceptor,
+/// como en producción. El vínculo por CIF no pasa por <c>AuditoriaInterceptor</c>: su única auditoría es la fila
+/// «Modificado» que escribe el adaptador, y la fija este test.
+/// </summary>
+public partial class VinculoContratoPorCifBajoRuntimeTests
+{
+    [Fact]
+    public async Task El_adaptador_vincula_y_escribe_una_fila_Modificado_del_contrato_con_el_Usuario_firmado()
+    {
+        var version = await VersionAsync(_contrato);
+
+        await using (var contexto = ContextoRuntime(_tce.Id))
+            (await new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora)).VincularAsync(_contrato, version))
+                .Should().Be(ResultadoVinculoPorCif.Vinculado);
+
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().Be(_tec.Id.ToString());
+        (await EscalarAsync($"""
+            SELECT string_agg("EntidadTipo" || '|' || "Accion" || '|' || "UsuarioId"::text || '|' || "ActorRealUsuarioId"::text
+                              || '|' || "TipoActor" || '|' || "TenantId"::text, ',')
+              FROM "RegistrosAuditoria" WHERE "EntidadId" = '{_contrato}'
+            """)).Should().Be($"ContratoAcceso|Modificado|{_gestora}|{_gestora}|Persona|{_tce.Id}",
+            "una sola fila, del contrato, con el actor de auditoría, que es el Usuario con el que se firmó el contexto");
+        (await EscalarAsync($"""SELECT "UsuarioConsultanteId"::text FROM "ConsultasCifInbound" WHERE "Papel" = 'Consultante'"""))
+            .Should().Be(_gestora.ToString(), "la función tomó del contexto firmado el mismo Usuario que firma la auditoría");
+        var despues = await EscalarAsync($"""SELECT "DatosDespues" FROM "RegistrosAuditoria" WHERE "EntidadId" = '{_contrato}'""");
+        despues.Should().Contain("CifEmpresaContratista").And.NotContain(_tec.Id.ToString(), "DN-1 (b): el Tenant TEC no sale de la base");
+    }
+
+    [Fact]
+    public async Task El_adaptador_rechaza_el_vinculo_dentro_de_una_transaccion_antes_de_llamar_a_la_base()
+    {
+        var version = await VersionAsync(_contrato);
+        await using (var contexto = ContextoRuntime(_tce.Id))
+        {
+            var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+            await using (var transaccion = await contexto.Database.BeginTransactionAsync())
+            {
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version))
+                    .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
+                await transaccion.RollbackAsync();
+            }
+
+            using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+            {
+                await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version))
+                    .Should().ThrowAsync<InvalidOperationException>("también una transacción ambiental, en la que Npgsql se alista")
+                    .WithMessage("*transacción*");
+            }
+
+            (await ContarTrazaAsync(_tce.Id)).Should().Be(0, "ninguno de los dos llegó a la función");
+            (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+            (await vinculo.VincularAsync(_contrato, version)).Should().Be(ResultadoVinculoPorCif.Vinculado,
+                "control: fuera de la transacción se vincula");
+        }
+
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(1, "la traza del vínculo admitido queda confirmada: nadie la deshace con un ROLLBACK");
+    }
+
+    [Fact]
+    public async Task El_adaptador_de_elegibilidad_da_true_con_la_referencia_elegible_y_false_si_la_funcion_lo_niega()
+    {
+        await VincularComoPropietarioAsync(_contrato);
+        await VincularComoPropietarioAsync(_contratoSinLinea);
+
+        await using (var contexto = ContextoRuntime(_tce.Id))
+            (await new TenantTecDeReferenciaElegibleEnBase(contexto).EsElegibleAsync(_contrato)).Should().BeTrue();
+        await using (var sinLinea = ContextoRuntime(_tceSinLinea.Id))
+            (await new TenantTecDeReferenciaElegibleEnBase(sinLinea).EsElegibleAsync(_contratoSinLinea)).Should().BeFalse(
+                "la función lo niega con 42501 (sin línea Inbound): el atajo no vincula");
+    }
+
+    [Fact]
+    public async Task El_adaptador_de_elegibilidad_no_se_traga_el_permiso_denegado_sobre_la_funcion()
+    {
+        await VincularComoPropietarioAsync(_contrato);
+        // Base de datos propia de este test: el REVOKE no afecta a ningún otro.
+        await EjecutarComoPropietarioAsync(
+            "REVOKE EXECUTE ON FUNCTION public.app_inbound_tenant_tec_elegible_para_contrato(uuid) FROM cae_app_runtime;");
+
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var llamada = () => new TenantTecDeReferenciaElegibleEnBase(contexto).EsElegibleAsync(_contrato);
+
+        (await llamada.Should().ThrowAsync<PostgresException>("un despliegue sin el EXECUTE no puede pasar por «no elegible»"))
+            .Which.SqlState.Should().Be("42501");
+    }
+
+    private CaeManagerDbContext ContextoRuntime(Guid tenantId)
+    {
+        var usuarioActual = new CurrentUserServiceFalso(_gestora, Roles.Administrador, tenantOrigenId: tenantId);
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(
+                new TenantSelladoInterceptor(tenant),
+                new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                new ConcurrenciaOptimistaInterceptor())
+            .Options;
+        return new(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class ActorFijo(Guid usuario) : IActorAuditoria
+    {
+        private readonly ActorAuditoria _actor = new(usuario, null, TipoViaAcceso.Normal, null);
+
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(_actor);
+
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => _actor;
+    }
+
+    private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}

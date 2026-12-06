@@ -84,10 +84,8 @@ internal static class AjustesContrato
     /// <summary>
     /// El requisito que se modifica y su tipo de documento, solo si su plantilla es visible para quien escribe
     /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>: lo que no se ve tampoco se ajusta) y alcanza al
-    /// contrato con el criterio de la resolución por capas (<c>ValoradorRequisitoInbound.CapasDeAsync</c>): una plantilla activa,
-    /// la de su Centro, la de exigencias de su Cliente empresarial, la de una de sus Actividades o la de uno de sus riesgos
-    /// Validados, y un requisito activo que no sea de vehículo o maquinaria. Una Actividad anulada no cuenta, porque no vale
-    /// ningún día (como en la resolución tras L3). Modificar un requisito que la resolución no lee no cambiaría nada.
+    /// contrato (<see cref="PlantillasQueAlcanzanContrato"/>), y un requisito activo que no sea de vehículo o maquinaria.
+    /// Modificar un requisito que la resolución no lee no cambiaría nada.
     /// </summary>
     public static async Task<(RequisitoPlantilla? Requisito, TipoDocumento? Tipo, Error? Error)> RequisitoVisibleAsync(
         IPlantillasRequisitosQueryContext plantillas, IContratosAccesoQueryContext contratosContext, ITipoDocumentoRepository tipos,
@@ -96,22 +94,8 @@ internal static class AjustesContrato
         if (await PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync(alcance, cancellationToken) is not { } filtro)
             return (null, null, AjusteRequisitoContratoErrores.RequisitoNoEncontrado);
 
-        var actividadIds = await contratosContext.ActividadesContrato
-            .Where(a => a.ContratoAccesoId == contrato.Id && !(a.CerradaEnUtc != null && a.VigenteHasta == null))
-            .Select(a => a.ActividadId)
-            .ToListAsync(cancellationToken);
-        var riesgoIds = await contratosContext.RiesgosContrato
-            .Where(r => r.ContratoAccesoId == contrato.Id && r.Validado)
-            .Select(r => r.RiesgoId)
-            .ToListAsync(cancellationToken);
-        var (centroId, clienteEmpresarialId) = (contrato.CentroId, contrato.ClienteEmpresarialId);
-        // shortcut: criterio duplicado de ValoradorRequisitoInbound.CapasDeAsync; unificar en un solo predicado cuando L3 (#173) esté en main
-        var alcanzan = PlantillaRequisitosAutorizacion.AplicarA(plantillas.PlantillasRequisitos, filtro)
-            .Where(p => p.Activa
-                && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
-                    || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial && p.ClienteEmpresarialId == clienteEmpresarialId
-                    || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
-                    || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value)));
+        var alcanzan = await PlantillasQueAlcanzanContrato.FiltrarAsync(
+            PlantillaRequisitosAutorizacion.AplicarA(plantillas.PlantillasRequisitos, filtro), contratosContext, contrato, cancellationToken);
         var requisito = await plantillas.RequisitosPlantilla
             .Where(r => r.Id == requisitoId && r.Activo && r.Entidad != EntidadRequisito.VehiculoOMaquina
                 && alcanzan.Any(p => p.Id == r.PlantillaId))
@@ -494,6 +478,9 @@ public class AnularAjusteRequisitoContratoCommandHandler(
         }
 
         // Anular saca el ajuste de la exclusión por periodo: este guardado no puede chocar con ella (23P01).
+        // Residual declarado: el dominio decide con el día de Madrid de este reloj y el disparador con el now() del guardado,
+        // posterior. Una anulación de un ajuste que empieza mañana, pedida segundos antes de la medianoche de Madrid y guardada
+        // después, la rechaza la base (23514, sin traducir): falla cerrado, nunca anula lo que el dominio no anularía.
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

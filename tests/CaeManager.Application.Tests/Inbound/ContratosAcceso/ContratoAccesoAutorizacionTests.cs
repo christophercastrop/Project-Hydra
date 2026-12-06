@@ -724,7 +724,7 @@ public class ContratoAccesoAutorizacionTests
 
     [Theory]
     [InlineData(-1, null, null, null)]
-    [InlineData(4, null, null, null)]
+    [InlineData(6, null, null, null)]
     [InlineData(null, -1, null, "x")]
     [InlineData(null, null, -1, "x")]
     [InlineData(null, null, null, "Sin cupo")]
@@ -734,6 +734,18 @@ public class ContratoAccesoAutorizacionTests
 
         new CondicionesContratoAccesoDatosValidator().Validate(datos).IsValid.Should().BeFalse();
         datos.ADominio().EsExitoso.Should().BeFalse();
+    }
+
+    // DECISION_LOG 3585: hasta 5 niveles. El validador y el dominio dicen lo mismo que el CHECK.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void El_validador_de_condiciones_acepta_un_nivel_de_4_o_5(int nivel)
+    {
+        var datos = new CondicionesContratoAccesoDatos(NivelMaxSubcontrata: nivel);
+
+        new CondicionesContratoAccesoDatosValidator().Validate(datos).IsValid.Should().BeTrue();
+        datos.ADominio().EsExitoso.Should().BeTrue();
     }
 
     [Fact]

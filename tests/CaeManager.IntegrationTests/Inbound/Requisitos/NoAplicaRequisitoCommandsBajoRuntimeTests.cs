@@ -285,7 +285,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     private MarcarNoAplicaRequisitoCommandHandler Marcar(CaeManagerDbContext contexto) =>
-        new(new ContratoAccesoRepository(contexto), new ExcepcionRequisitoRepository(contexto), contexto, contexto,
+        new(new ContratoAccesoRepository(contexto), new ExcepcionRequisitoRepository(contexto), contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), new TransaccionDeComando(contexto), contexto,
             new CurrentUserServiceFalso(_usuarioX, Roles.GestorCae, tenantOrigenId: _tceX.Id), Reloj, new AutorizacionQuePermite());
 

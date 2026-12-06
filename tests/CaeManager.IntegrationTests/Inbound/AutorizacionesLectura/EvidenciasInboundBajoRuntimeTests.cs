@@ -154,6 +154,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             (_consentimiento, _autorizacion) = (consentimiento.Id, _contrato.Id);
         }
+
+        // La asignación nace pendiente: el Tenant TCE la confirma para que dé lectura (C4).
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id);
     }
 
     public async Task DisposeAsync()

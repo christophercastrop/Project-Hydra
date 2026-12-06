@@ -50,11 +50,15 @@ public class FronteraDeSeedersDeBootstrapTests
             "no lee ni copia datos operativos entre ellos y filtra cada consulta por el Tenant propietario",
         // Decisión de Chris, DECISION_LOG 2026-11-16 («identidad de la siembra de la línea Inbound»; commit 26ea503 de
         // Project-Hydra-Negocio): la opción A, solo esta fila. El resto de la siembra Inbound sigue con dbContext.
+        // Ampliada por la decisión de Chris, DECISION_LOG 2026-12-05 (opción (a); commit ea99f00 de Project-Hydra-Negocio), a
+        // la misma fila del Tenant TCE de la siembra de volumen, con las mismas garantías: solo en Development, con el marcador
+        // de demo y detrás de las dos claves. LineaInboundDemoSoloSobreSusDosTenantsTests fija que no hay un tercer Tenant.
         ["LineaInboundDemoSeeder"] =
-            "escribe una sola fila de ProductosContratados, la línea Inbound vigente del Tenant TCE de la siembra Inbound de " +
-            "Development: en esa tabla cae_app_runtime solo lee y el único rol que inserta, cae_app_aprovisionamiento, exige " +
-            "una Sesión Privilegiada de Aprovisionamiento que el arranque no tiene. Solo en Development, solo sobre ese " +
-            "Tenant con su marcador de demo, dentro de su ámbito explícito e idempotente",
+            "escribe una sola fila de ProductosContratados por Tenant, la línea Inbound vigente del Tenant TCE de la siembra " +
+            "Inbound de Development y la del Tenant TCE de la siembra de volumen de Inbound, y de ningún otro: en esa tabla " +
+            "cae_app_runtime solo lee y el único rol que inserta, cae_app_aprovisionamiento, exige una Sesión Privilegiada de " +
+            "Aprovisionamiento que el arranque no tiene. Solo en Development, con las dos claves de su siembra, solo sobre " +
+            "esos dos Tenants con su marcador de demo, dentro de su ámbito explícito e idempotente",
         // Misma identidad y misma razón que la línea Inbound, para la línea P: la decisión de Chris (DECISION_LOG 2026-11-17,
         // opción (c)) es sin backfill, y un Tenant sin el marcador de TEC participante y sin línea P es «Outbound heredado»; la identidad de bootstrap es una
         // deducción a partir del precedente Inbound del 2026-11-16, no una decisión registrada.
@@ -68,11 +72,23 @@ public class FronteraDeSeedersDeBootstrapTests
         // staging marcan el Tenant TEC con un rol que el trigger admite. La identidad de bootstrap es la deducción a partir
         // del precedente Inbound del 2026-11-16, como la de la línea P.
         ["ParticipanteTecDemoSeeder"] =
-            "pone una sola columna, Tenants.EsParticipanteTec, en los tres Tenants TEC de la siembra Inbound de Development: el " +
-            "trigger proteger_es_participante_tec solo deja ponerla a cae_app_aprovisionamiento o a un superusuario, y el escritor " +
-            "de producción (MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el " +
-            "arranque no tiene. Solo en Development, solo sobre esos Tenants con su marcador de demo, dentro de su ámbito " +
-            "explícito e idempotente",
+            "pone una sola columna, Tenants.EsParticipanteTec, en los tres Tenants TEC de la siembra Inbound de Development, y " +
+            "declara su CIF del Tenant propietario en CifsPropietarioTenant (DN-1, 2026-12-05): el trigger " +
+            "proteger_es_participante_tec solo deja poner la columna a cae_app_aprovisionamiento o a un superusuario, en " +
+            "CifsPropietarioTenant solo inserta cae_app_aprovisionamiento, y el escritor de producción de los dos " +
+            "(MarcarTenantComoParticipanteTecCommand) exige una Sesión Privilegiada de Aprovisionamiento que el arranque no " +
+            "tiene. Desde el arranque, solo en Development (en staging lo mismo se escribe fuera del arranque, por el modo de " +
+            "línea de órdenes de InboundDemoAdministrativa con el servicio migrador, decisión de Chris del 2026-12-05), solo " +
+            "sobre esos Tenants con su marcador de demo, dentro de su ámbito explícito e idempotente",
+        // Asignaciones confirmables (DECISION_LOG 2026-12-05): la asignación nace pendiente y solo el Tenant TCE la confirma.
+        // La identidad de bootstrap es la deducción a partir del precedente de ParticipanteTecDemoSeeder.
+        ["ConfirmacionAsignacionesDemoSeeder"] =
+            "pone Estado a Confirmada y DecididaEnUtc en las asignaciones de Trabajadores a contratos de acceso que sembraron " +
+            "InboundDemoSeeder e InboundVolumenSeeder: cae_app_runtime no tiene UPDATE sobre esas dos columnas, para que el Tenant " +
+            "TEC no se confirme a sí mismo, y la función de confirmación del Tenant TCE aún no existe. Solo en Development, solo " +
+            "sobre los Tenants TEC de esas dos siembras con su marcador de demo (falla si uno de esos nombres existe sin él), solo " +
+            "las asignaciones a contratos de los Tenants TCE de esas dos siembras, solo las pendientes sin retirar fechadas como " +
+            "las fecha la siembra, dentro de su ámbito explícito e idempotente",
     };
 
     /// <summary>
@@ -174,6 +190,29 @@ public class FronteraDeSeedersDeBootstrapTests
         conBootstrap.Should().NotIntersectWith(conInyectado,
             "un mismo seeder con las dos identidades sería ambiguo: la mitad de sus escrituras estaría " +
             "sujeta a RLS y la otra mitad no");
+    }
+
+    /// <summary>
+    /// <b>La confirmación de las asignaciones va antes de la copia de documentos del control de acceso físico.</b>
+    /// <c>AccesoFisicoDemoSeeder</c> copia los documentos que lee el Tenant TCE y solo lee los de un Trabajador con su
+    /// asignación Confirmada (C4): si corriera antes, copiaría cero documentos y lo haría sin fallar. El orden vive solo en
+    /// <c>Program.cs</c>, así que lo fija este test sobre el orden de las invocaciones.
+    /// </summary>
+    [Fact]
+    public void La_confirmacion_de_asignaciones_se_siembra_antes_que_el_acceso_fisico()
+    {
+        var orden = LlamadasDelArranque().Select(l => l.Seeder).ToList();
+
+        var confirmacion = orden.IndexOf("ConfirmacionAsignacionesDemoSeeder");
+        var accesoFisico = orden.IndexOf("AccesoFisicoDemoSeeder");
+
+        // Guarda del instrumento: un -1 significaría que el patrón ya no ve una de las dos llamadas.
+        confirmacion.Should().BeGreaterThanOrEqualTo(0, "Program.cs tiene que invocar ConfirmacionAsignacionesDemoSeeder");
+        accesoFisico.Should().BeGreaterThanOrEqualTo(0, "Program.cs tiene que invocar AccesoFisicoDemoSeeder");
+
+        confirmacion.Should().BeLessThan(accesoFisico,
+            "AccesoFisicoDemoSeeder solo copia los documentos de un Trabajador con su asignación Confirmada (C4): si corre " +
+            "antes de la confirmación no copia nada y no falla");
     }
 
     [Fact]

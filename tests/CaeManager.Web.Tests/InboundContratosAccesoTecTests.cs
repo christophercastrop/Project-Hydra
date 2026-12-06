@@ -127,7 +127,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Fila(cut, "Planta Tarragona Sur").TextContent.Should().Contain("Contrato rechazado");
         // n.º 14: el ciclo de vida va en neutro; el semáforo se reserva a vigencia y cumplimiento.
         cut.FindAll("table .badge").Should().OnlyContain(b => b.ClassList.Contains("badge-neutro"));
-        cut.Find("h1").TextContent.Should().Contain("Contratos de acceso");
+        cut.Find("h1").TextContent.Should().Contain("Mis contratos de acceso");
         cut.Markup.Should().Contain("7 contratos de acceso");
     }
 

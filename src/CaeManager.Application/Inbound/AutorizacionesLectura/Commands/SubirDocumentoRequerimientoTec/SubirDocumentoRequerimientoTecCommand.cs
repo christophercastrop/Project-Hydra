@@ -25,7 +25,9 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// documento es un Documento propio del Tenant TEC (su Tenant propietario), con el tipo de su catálogo del mismo nombre
 /// exacto que el del Tenant TCE (D1); la lectura del Tenant TCE se calcula al leer y, desde B-09a2, solo lo ve si el
 /// Tenant TEC tiene consentimiento vigente, confirmó al Tenant TCE y, para un Trabajador, lo asignó al contrato y a su
-/// Centro (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no basta para que se lea.
+/// Centro y el Tenant TCE confirmó esa asignación (<c>app_inbound_documentos_del_contrato</c>): subir el documento ya no
+/// basta para que se lea. Con la asignación pendiente de confirmar, el Tenant TEC sí sube (D5), pero el Tenant TCE aún no lo
+/// lee.
 ///
 /// <para>
 /// <b>Qué se revalida.</b> El tipo lo pide hoy algún nivel de la lectura inversa X-2 de ese contrato (que ya aplica D10:

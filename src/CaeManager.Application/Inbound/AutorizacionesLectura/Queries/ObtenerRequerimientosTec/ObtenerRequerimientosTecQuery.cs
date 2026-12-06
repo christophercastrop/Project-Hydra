@@ -109,10 +109,13 @@ public sealed record RequerimientoTecDto(
 /// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
 /// en todos los niveles. La vigencia de cada nivel no entra aquí: el estado solo dice si hay un documento vigente hoy.
-/// <b>A quién.</b> Solo a sujetos asignados (D8), con el criterio de sujeto de la lectura del Tenant TCE desde B-09a2 (C4, el
-/// de <c>app_inbound_documentos_del_contrato</c>): los Trabajadores con una asignación sin retirar
-/// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy (el que
-/// devuelve X-2), no eliminados ni anonimizados; y la Empresa propia en cada contrato que devuelve X-2, si el Tenant TEC tiene
+/// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores con una asignación sin retirar
+/// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy, sea cual
+/// sea su <see cref="AsignacionTrabajadorContratoAcceso.Estado"/>. Difiere a propósito de C4
+/// (<c>app_inbound_documentos_del_contrato</c>), que desde las asignaciones confirmables exige además la asignación Confirmada:
+/// estando pendiente, el Tenant TEC ya ve los requerimientos y sube (D5), aunque el Tenant TCE no lea hasta confirmar. Qué
+/// hacer aquí con una asignación Rechazada (hoy sigue saliendo) queda para la PR 2 de las asignaciones confirmables. El
+/// Centro es el que devuelve X-2, y los Trabajadores, no eliminados ni anonimizados; y la Empresa propia en cada contrato que devuelve X-2, si el Tenant TEC tiene
 /// exactamente una Empresa propia no eliminada (EP-6; CA-22: los documentos generales van siempre, ya no hay
 /// <c>IncluyeDocumentosEmpresa</c>). Un contrato sin asignaciones solo da los requerimientos de la Empresa. La autorización M1
 /// (<c>AutorizacionesLecturaDocumental</c>) ya no decide nada aquí (B-09b). El consentimiento único (C1), la revocación del
